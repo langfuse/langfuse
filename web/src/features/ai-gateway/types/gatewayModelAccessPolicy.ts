@@ -55,7 +55,7 @@ export const GatewayModelAccessPolicyAssignmentsInputSchema =
     maxTargets: GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
   });
 
-export type GatewayModelAccessPolicyAssignment =
+type GatewayModelAccessPolicyAssignment =
   | { id: string; scope: "ORGANIZATION"; label: string }
   | {
       id: string;

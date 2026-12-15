@@ -7,6 +7,139 @@ import type { GatewayTargetAssignmentInput } from "@/src/features/ai-gateway/typ
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { assertUnreachable } from "@/src/utils/types";
 
+export const GATEWAY_TARGET_ASSIGNMENT_SELECT = {
+  id: true,
+  scope: true,
+  apiKeyId: true,
+  userId: true,
+  groupId: true,
+  apiKey: {
+    select: {
+      id: true,
+      note: true,
+      displaySecretKey: true,
+      userId: true,
+    },
+  },
+  user: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+    },
+  },
+  group: {
+    select: {
+      id: true,
+      displayName: true,
+    },
+  },
+} as const;
+
+type GatewayTargetAssignmentRecord = {
+  id: string;
+  scope: "ORGANIZATION" | "GROUP" | "USER" | "API_KEY";
+  apiKeyId: string | null;
+  userId: string | null;
+  groupId: string | null;
+  apiKey: {
+    id: string;
+    note: string | null;
+    displaySecretKey: string;
+    userId: string | null;
+  } | null;
+  user: {
+    id: string;
+    name: string | null;
+    email: string | null;
+  } | null;
+  group: {
+    id: string;
+    displayName: string;
+  } | null;
+};
+
+export type MappedGatewayTargetAssignment =
+  | { id: string; scope: "ORGANIZATION"; label: string }
+  | {
+      id: string;
+      scope: "GROUP";
+      groupId: string | null;
+      label: string | null;
+    }
+  | {
+      id: string;
+      scope: "USER";
+      userId: string | null;
+      label: string | null;
+      email: string | null;
+    }
+  | {
+      id: string;
+      scope: "API_KEY";
+      apiKeyId: string | null;
+      label: string | null;
+    };
+
+/** Maps stored target assignments to viewer-safe DTO rows. */
+export function mapGatewayTargetAssignments(
+  assignments: readonly GatewayTargetAssignmentRecord[],
+  viewer: { canManageGateway: boolean; userId: string },
+  everyoneLabel: string,
+): MappedGatewayTargetAssignment[] {
+  return assignments.map((assignment): MappedGatewayTargetAssignment => {
+    switch (assignment.scope) {
+      case "ORGANIZATION":
+        return {
+          id: assignment.id,
+          scope: "ORGANIZATION",
+          label: everyoneLabel,
+        };
+      case "GROUP":
+        return {
+          id: assignment.id,
+          scope: "GROUP",
+          groupId: viewer.canManageGateway ? assignment.groupId : null,
+          label: viewer.canManageGateway
+            ? (assignment.group?.displayName ?? "Group")
+            : null,
+        };
+      case "USER": {
+        const canSeeUser =
+          viewer.canManageGateway || assignment.userId === viewer.userId;
+        return {
+          id: assignment.id,
+          scope: "USER",
+          userId: canSeeUser ? assignment.userId : null,
+          label: canSeeUser
+            ? (assignment.user?.name ??
+              assignment.user?.email ??
+              assignment.userId)
+            : null,
+          email: canSeeUser ? (assignment.user?.email ?? null) : null,
+        };
+      }
+      case "API_KEY": {
+        const canSeeKey =
+          viewer.canManageGateway ||
+          assignment.apiKey?.userId === viewer.userId;
+        return {
+          id: assignment.id,
+          scope: "API_KEY",
+          apiKeyId: canSeeKey ? assignment.apiKeyId : null,
+          label: canSeeKey
+            ? (assignment.apiKey?.note ??
+              assignment.apiKey?.displaySecretKey ??
+              assignment.apiKeyId)
+            : null,
+        };
+      }
+      default:
+        return assertUnreachable(assignment.scope);
+    }
+  });
+}
+
 /** Rejects GROUP target assignments when the organization lacks the groups entitlement. */
 export function requireGroupsEntitlementIfAssigned(params: {
   sessionUser: Parameters<typeof throwIfNoEntitlement>[0]["sessionUser"];

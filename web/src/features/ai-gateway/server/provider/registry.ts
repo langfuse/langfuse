@@ -75,6 +75,19 @@ const gatewayProviderIds = [
 ] as const;
 export type GatewayProviderId = (typeof gatewayProviderIds)[number];
 
+/** Wire shape sent from `/resolve` to `ai-gateway` for enforced RPM counters. */
+const GatewayResolveRateLimitsSchema = z.array(
+  z
+    .object({
+      // Counter key unique within the organization (`<policyId>:<caller>:<model>`).
+      key: z.string(),
+      policy_id: z.string(),
+      name: z.string(),
+      requests_per_minute: z.number().int().positive(),
+    })
+    .strict(),
+);
+
 /** Also the cached shape, so resolve passes the request's limits through unchanged. */
 export const GatewayResolveSpendLimitsSchema = z.array(
   z
@@ -453,6 +466,9 @@ const gatewayResolveResponseBaseFields = {
   ...gatewayResolveIngestionFields,
   // Empty in "none" mode, where spend is not recorded.
   spend_limits: GatewayResolveSpendLimitsSchema,
+  // Checked by the gateway on requests in every ingestion mode, including "none".
+  // Gateways predating rate_limits ignore this field, so deploy the gateway first.
+  rate_limits: GatewayResolveRateLimitsSchema,
   // Checked by the gateway on requests in every ingestion mode. A gateway
   // without guardrail support ignores this field, so deploy the gateway first.
   guardrails: GatewayResolveGuardrailsSchema,

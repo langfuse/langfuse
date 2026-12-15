@@ -105,10 +105,14 @@ const serviceWith = (
   guardrails: unknown[] = [],
   guardrailConnections: unknown[] = [],
   groupMemberships: unknown[] = [],
+  rateLimitPolicies: unknown[] = [],
 ) => {
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
+    gatewayRateLimitPolicy: {
+      findMany: () => Promise.resolve(rateLimitPolicies),
+    },
     gatewayModelAccessPolicy: {
       findMany: () =>
         Promise.resolve([
@@ -255,6 +259,7 @@ describe("GatewayResolveService", () => {
         expires_at: expect.any(Number),
       },
       spend_limits: [],
+      rate_limits: [],
       guardrails: [],
       response_guardrails: [],
       request_limits: {
@@ -913,6 +918,7 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1043,6 +1049,7 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
         gatewayModelAccessPolicy: {
           findMany: () =>
             Promise.resolve([
@@ -1344,6 +1351,7 @@ describe("GatewayResolveService", () => {
           }),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1451,6 +1459,7 @@ describe("GatewayResolveService", () => {
       },
       gatewayVirtualModel: { findMany: () => Promise.resolve([]) },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1553,6 +1562,7 @@ describe("GatewayResolveService", () => {
           ]),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1624,5 +1634,70 @@ describe("GatewayResolveService", () => {
         "openai/text-embedding-3-small",
       );
     }
+  });
+
+  it("returns every matching rate limit counter in /resolve, including in NONE ingestion mode", async () => {
+    const rateLimitPolicies = [
+      {
+        id: "rl-default",
+        name: "Default per key",
+        requestsPerMinute: 120,
+        modelPatterns: [],
+        callerScope: "PER_API_KEY",
+        modelScope: "PER_MODEL",
+        assignments: [{ scope: "ORGANIZATION", groupId: null }],
+      },
+      {
+        id: "rl-other-model",
+        name: "Anthropic only",
+        requestsPerMinute: 10,
+        modelPatterns: ["anthropic:*"],
+        callerScope: "SHARED",
+        modelScope: "SHARED",
+        assignments: [{ scope: "ORGANIZATION", groupId: null }],
+      },
+      {
+        id: "rl-org",
+        name: "Org safety net",
+        requestsPerMinute: 5000,
+        modelPatterns: ["Production OpenAI:*"],
+        callerScope: "SHARED",
+        modelScope: "PER_CONNECTION",
+        assignments: [{ scope: "ORGANIZATION", groupId: null }],
+      },
+    ];
+
+    const service = serviceWith(
+      () =>
+        Promise.resolve(row({ ingestionMode: "NONE", withoutProject: true })),
+      "org-1",
+      [],
+      [],
+      [],
+      rateLimitPolicies,
+    );
+    const response = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        fastHashedSecretKey: "hashed-secret-key",
+        apiFormat: "openai.responses",
+      }),
+    );
+
+    expect(response.ingestion_mode).toBe("none");
+    expect(response.spend_limits).toEqual([]);
+    expect(response.rate_limits).toEqual([
+      {
+        key: "rl-default:key:key-1:model:connection-1:gpt-4o",
+        policy_id: "rl-default",
+        name: "Default per key",
+        requests_per_minute: 120,
+      },
+      {
+        key: "rl-org:shared:conn:connection-1",
+        policy_id: "rl-org",
+        name: "Org safety net",
+        requests_per_minute: 5000,
+      },
+    ]);
   });
 });

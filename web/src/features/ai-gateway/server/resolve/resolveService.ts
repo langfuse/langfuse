@@ -13,8 +13,11 @@ import {
   type Es256JwtSigner,
 } from "@/src/server/utils/jwt";
 
+import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
+import { resolveGatewayRateLimits } from "@/src/features/ai-gateway/fns/resolveGatewayRateLimits";
 import {
   type GatewayApiKeyAuthContext,
   type GatewayVirtualModelResolvedStep,
@@ -195,6 +198,26 @@ export class GatewayResolveService {
         resolveGuardrails(context.guardrails, context.organizationId),
       ]);
       const resolveVersion = params.resolveVersion ?? 1;
+      const policySlug = resolvedTarget.virtualModel
+        ? formatGatewayModelSlug(
+            GATEWAY_VIRTUAL_MODEL_NAMESPACE,
+            resolvedTarget.virtualModel.slug,
+          )
+        : formatGatewayModelSlug(
+            resolvedTarget.primaryConnection.name,
+            resolvedTarget.primaryConnection.provider_model,
+          );
+      // Rate limits run in every ingestion mode, including NONE (like guardrails).
+      const rateLimits = resolveGatewayRateLimits({
+        policies: context.rateLimitPolicies,
+        policySlug,
+        apiKeyId: context.apiKeyId,
+        userId: context.userId,
+        userGroupIds: context.userGroups.map((group) => group.id),
+        connectionId: resolvedTarget.primaryConnection.id,
+        providerModel: resolvedTarget.primaryConnection.provider_model,
+        virtualModelId: resolvedTarget.virtualModel?.id ?? null,
+      });
       const base = {
         attribution: {
           ...buildGatewayResolveBaseAttribution(context, ingestionProjectId),
@@ -207,6 +230,7 @@ export class GatewayResolveService {
           deliversToLangfuse,
         }),
         spend_limits: spendLimits,
+        rate_limits: rateLimits,
         ...resolvedGuardrails,
         request_limits: {
           allow_fast_mode: context.requestOptions.allowFastMode,

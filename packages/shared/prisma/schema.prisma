@@ -86,6 +86,7 @@ model User {
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
   gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  gatewayRateLimitPoliciesCreated   GatewayRateLimitPolicy[]   @relation("GatewayRateLimitPolicyCreatedBy")
   gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
   gatewayMcpServersCreated          GatewayMcpServer[]         @relation("GatewayMcpServerCreatedBy")
   gatewayMcpUserCredentials         GatewayMcpUserCredential[]
@@ -108,6 +109,7 @@ model User {
   manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
+  gatewayRateLimitPolicyAssignments   GatewayRateLimitPolicyAssignment[]   @relation("GatewayRateLimitPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
   reports                 Report[]
@@ -164,6 +166,8 @@ model Organization {
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
   gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayRateLimitPolicies         GatewayRateLimitPolicy[]
+  gatewayRateLimitPolicyAssignments GatewayRateLimitPolicyAssignment[]
   gatewayVirtualModels             GatewayVirtualModel[]
   gatewayMcpServers                GatewayMcpServer[]
   gatewayMcpUserCredentials        GatewayMcpUserCredential[]
@@ -297,6 +301,7 @@ model ApiKey {
   gatewaySpendLimits  GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayRateLimitPolicyAssignments   GatewayRateLimitPolicyAssignment[]
   roleAssignments     RoleAssignment[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentApiKey") @ignore
@@ -690,6 +695,75 @@ model GatewayModelAccessPolicyAssignment {
   @@map("gateway_model_access_policy_assignments")
 }
 
+enum GatewayRateLimitAssignmentScope {
+  ORGANIZATION
+  GROUP
+  USER
+  API_KEY
+}
+
+enum GatewayRateLimitCallerScope {
+  PER_API_KEY
+  PER_USER
+  PER_GROUP
+  SHARED
+}
+
+enum GatewayRateLimitModelScope {
+  PER_MODEL
+  PER_CONNECTION
+  SHARED
+}
+
+// A named per-minute request rate limit rule. Every matching rule applies to a
+// request (all must pass), unlike model access policies.
+model GatewayRateLimitPolicy {
+  id                String                             @id @default(cuid())
+  organizationId    String                             @map("organization_id")
+  organization      Organization                       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name              String
+  requestsPerMinute Int                                @map("requests_per_minute")
+  // Model patterns (`*` glob and `-` excludes); `[]` matches all models.
+  modelPatterns     Json                               @default("[]") @map("model_patterns") @db.JsonB
+  callerScope       GatewayRateLimitCallerScope        @map("caller_scope")
+  modelScope        GatewayRateLimitModelScope         @map("model_scope")
+  createdBy         String?                            @map("created_by")
+  createdByUser     User?                              @relation("GatewayRateLimitPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt         DateTime                           @default(now()) @map("created_at")
+  updatedAt         DateTime                           @default(now()) @updatedAt @map("updated_at")
+  assignments       GatewayRateLimitPolicyAssignment[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("gateway_rate_limit_policies")
+}
+
+// Applies a rate limit rule to Everyone (ORGANIZATION), a Group, a User, or
+// one gateway API key. Each scope sets exactly its subject column (checked in
+// the database); each rule has at most one assignment per subject.
+model GatewayRateLimitPolicyAssignment {
+  id             String                          @id @default(cuid())
+  policyId       String                          @map("policy_id")
+  policy         GatewayRateLimitPolicy          @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  organizationId String                          @map("organization_id")
+  organization   Organization                    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scope          GatewayRateLimitAssignmentScope
+  apiKeyId       String?                         @map("api_key_id")
+  apiKey         ApiKey?                         @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  userId         String?                         @map("user_id")
+  user           User?                           @relation("GatewayRateLimitPolicyAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                         @map("group_id")
+  group          Group?                          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt      DateTime                        @default(now()) @map("created_at")
+
+  @@index([organizationId, policyId], map: "gateway_rate_limit_policy_assignments_org_policy_idx")
+  @@index([organizationId, scope], map: "gateway_rate_limit_policy_assignments_org_scope_idx")
+  @@index([apiKeyId])
+  @@index([userId, organizationId])
+  @@index([groupId, organizationId])
+  @@map("gateway_rate_limit_policy_assignments")
+}
+
 // A virtual model (`route:<slug>`) that routes requests across ordered fallback
 // steps, with optional weighted load balancing within each step.
 model GatewayVirtualModel {
@@ -1014,6 +1088,7 @@ model Group {
   gatewaySpendLimits          GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayRateLimitPolicyAssignments   GatewayRateLimitPolicyAssignment[]
 
   @@index([orgId, displayName])
   @@map("groups")

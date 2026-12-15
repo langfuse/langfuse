@@ -25,6 +25,7 @@ import {
   gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import { GatewayCachedRateLimitPolicySchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import { GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
   GatewayMcpAuthTypeSchema,
@@ -122,6 +123,11 @@ export const CachedResolveContext = z.object({
    * instead of letting the key skip its guardrails.
    */
   guardrails: GatewayCachedGuardrailsSchema,
+  /**
+   * Required, so entries cached before rate limits existed are refetched
+   * instead of letting the key skip its rate limits.
+   */
+  rateLimitPolicies: z.array(GatewayCachedRateLimitPolicySchema),
   ingestionProjectId: z.string().nullable(),
   ingestionMode: z.enum(["NONE", "USAGE", "FULL"]).nullable(),
   plan: z.custom<Plan>((value) => plans.includes(value as Plan)),

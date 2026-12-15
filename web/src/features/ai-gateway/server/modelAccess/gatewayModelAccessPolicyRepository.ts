@@ -5,7 +5,10 @@ import type {
 } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
-import { toGatewayTargetAssignmentCreateData } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
+import {
+  GATEWAY_TARGET_ASSIGNMENT_SELECT,
+  toGatewayTargetAssignmentCreateData,
+} from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import type { GatewayModelAccessPolicyAssignmentInput } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 const POLICY_SELECT = {
@@ -20,34 +23,7 @@ const POLICY_SELECT = {
   createdAt: true,
   updatedAt: true,
   assignments: {
-    select: {
-      id: true,
-      scope: true,
-      apiKeyId: true,
-      userId: true,
-      groupId: true,
-      apiKey: {
-        select: {
-          id: true,
-          note: true,
-          displaySecretKey: true,
-          userId: true,
-        },
-      },
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-      group: {
-        select: {
-          id: true,
-          displayName: true,
-        },
-      },
-    },
+    select: GATEWAY_TARGET_ASSIGNMENT_SELECT,
     orderBy: [
       { scope: "asc" as const },
       { createdAt: "asc" as const },

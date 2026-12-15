@@ -13,22 +13,24 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
+  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
-import { normalizeAndValidateGatewayTargetAssignments } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
+import {
+  mapGatewayTargetAssignments,
+  normalizeAndValidateGatewayTargetAssignments,
+} from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
   GatewayEffectiveModelAccessPolicy,
-  GatewayModelAccessPolicyAssignment,
   GatewayModelAccessPolicyAssignmentInput,
   GatewayModelAccessPolicyRow,
   GatewayReasoningLevel,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
-import { assertUnreachable } from "@/src/utils/types";
 import {
   type GatewayModelAccessPolicyRecord,
   GatewayModelAccessPolicyRepository,
@@ -535,58 +537,10 @@ function toPolicyDto(
     allowFastMode: row.allowFastMode,
     maxReasoningLevel: fromPrismaReasoningLevel(row.maxReasoningLevel),
     updatedAt: row.updatedAt,
-    assignments: row.assignments.map(
-      (assignment): GatewayModelAccessPolicyAssignment => {
-        switch (assignment.scope) {
-          case "ORGANIZATION":
-            return {
-              id: assignment.id,
-              scope: "ORGANIZATION",
-              label: "Everyone (default)",
-            };
-          case "GROUP":
-            return {
-              id: assignment.id,
-              scope: "GROUP",
-              groupId: viewer.canManageGateway ? assignment.groupId : null,
-              label: viewer.canManageGateway
-                ? (assignment.group?.displayName ?? "Group")
-                : null,
-            };
-          case "USER": {
-            const canSeeUser =
-              viewer.canManageGateway || assignment.userId === viewer.userId;
-            return {
-              id: assignment.id,
-              scope: "USER",
-              userId: canSeeUser ? assignment.userId : null,
-              label: canSeeUser
-                ? (assignment.user?.name ??
-                  assignment.user?.email ??
-                  assignment.userId)
-                : null,
-              email: canSeeUser ? (assignment.user?.email ?? null) : null,
-            };
-          }
-          case "API_KEY": {
-            const canSeeKey =
-              viewer.canManageGateway ||
-              assignment.apiKey?.userId === viewer.userId;
-            return {
-              id: assignment.id,
-              scope: "API_KEY",
-              apiKeyId: canSeeKey ? assignment.apiKeyId : null,
-              label: canSeeKey
-                ? (assignment.apiKey?.note ??
-                  assignment.apiKey?.displaySecretKey ??
-                  assignment.apiKeyId)
-                : null,
-            };
-          }
-          default:
-            return assertUnreachable(assignment.scope);
-        }
-      },
+    assignments: mapGatewayTargetAssignments(
+      row.assignments,
+      viewer,
+      GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
     ),
   };
 }
