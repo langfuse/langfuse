@@ -11,6 +11,7 @@ import { withPostgresApplicationName } from "./postgresApplicationName";
 // pool sizing or how long a query waits for a free connection.
 const defaultConnectionLimit = () => availableParallelism() * 2 + 1;
 const DEFAULT_POOL_TIMEOUT_SECONDS = 10;
+const DEFAULT_MAX_IDLE_CONNECTION_LIFETIME_SECONDS = 300;
 
 const intParam = (
   params: URLSearchParams,
@@ -39,7 +40,7 @@ type IamConnectionConfig = {
 /**
  * Reads the connection settings for `DATABASE_AUTH_MODE=aws-iam` from a
  * Prisma-style DATABASE_URL. Supported parameters: `schema`,
- * `connection_limit`, `pool_timeout`, `application_name`, and `sslcert` (an
+ * `connection_limit`, `pool_timeout`, `max_idle_connection_lifetime`, `application_name`, and `sslcert` (an
  * absolute path to the CA bundle, e.g. the RDS global bundle, also read by the
  * Prisma CLI for migrations). TLS with certificate verification is always on.
  */
@@ -77,6 +78,9 @@ export const parseIamConnectionConfig = (
   const port = url.port ? Number(url.port) : 5432;
   const poolTimeoutSeconds =
     intParam(params, "pool_timeout", 0) ?? DEFAULT_POOL_TIMEOUT_SECONDS;
+  const maxIdleSeconds =
+    intParam(params, "max_idle_connection_lifetime", 0) ??
+    DEFAULT_MAX_IDLE_CONNECTION_LIFETIME_SECONDS;
 
   return {
     host,
@@ -92,6 +96,10 @@ export const parseIamConnectionConfig = (
       // pg applies this both to opening a connection and to waiting for a
       // free one; 0 waits without limit, as Prisma's pool_timeout=0 does.
       connectionTimeoutMillis: poolTimeoutSeconds * 1000,
+      // pg closes idle clients after 10s by default; keep them as long as
+      // Prisma's pool does, so quiet periods do not force new logins. 0 keeps
+      // them open, as Prisma's max_idle_connection_lifetime=0 does.
+      idleTimeoutMillis: maxIdleSeconds * 1000,
       application_name: params.get("application_name") ?? undefined,
       ssl: {
         rejectUnauthorized: true,
