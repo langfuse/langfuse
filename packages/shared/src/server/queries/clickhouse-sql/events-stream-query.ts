@@ -23,7 +23,12 @@ import {
   type RootOperationNode,
 } from "kysely";
 import type { FilterCondition } from "../../../types";
-import { compileClickhouseQuery } from "../../query-ast/compile";
+import {
+  compileClickhouseQuery,
+  type ClickhouseCompilable,
+  type ClickhouseCompileOptions,
+  type CompiledClickhouseQuery,
+} from "../../query-ast/compile";
 import { getClickhouseKysely } from "../../query-ast/dialect";
 import { limitBy, toStartOfMinute } from "../../query-ast/extensions";
 import { ClickHouseOperationNodeTransformer } from "../../query-ast/transformer";
@@ -156,14 +161,27 @@ export const buildEventsStreamQuery = ({
  * `QueryCompileError` for an unresolved comment filter or a filter the
  * events predicate cannot lower.
  */
-export const buildEventsBlobExportStreamQuery = ({
+export const buildEventsBlobExportStreamQuery = (
+  input: EventsStreamQueryInput,
+): EventsBlobExportStreamQuery => {
+  const { rows, startTimeFrom } = planEventsBlobExportRows(input);
+  const { sql, params } = compileEventsBlobExport(rows, input.projectId);
+  return { query: sql, params, startTimeFrom };
+};
+
+/**
+ * The uncompiled rows query of {@link buildEventsBlobExportStreamQuery} and
+ * its `startTimeFrom`, for a caller that selects from it before compiling
+ * through {@link compileEventsBlobExport}. Throws as that function does.
+ */
+export function planEventsBlobExportRows({
   projectId,
   cutoffCreatedAt,
   filter,
   searchQuery,
   searchType,
   rowLimit,
-}: EventsStreamQueryInput): EventsBlobExportStreamQuery => {
+}: EventsStreamQueryInput) {
   const filterConditions = filter ?? [];
   assertNoPositionInTrace(filterConditions);
   const filterGroups = groupEventsObservationFilters(
@@ -176,7 +194,7 @@ export const buildEventsBlobExportStreamQuery = ({
     searchType,
   });
   const startTimeFrom = startTimeFromOf(startTimeBoundsOf(predicate));
-  const query = blobExportRowsQuery({
+  const rows = blobExportRowsQuery({
     predicate,
     search,
     scoreConditions: scoreConditionsOf(filterGroups),
@@ -184,12 +202,33 @@ export const buildEventsBlobExportStreamQuery = ({
     skipScoresDedup: shouldSkipScoresDedup(projectId),
     rowLimit,
   });
-  const { sql, params } = compileClickhouseQuery(
+  return { rows, startTimeFrom };
+}
+
+/** The rows query of {@link planEventsBlobExportRows}, as it returns it. */
+export type EventsBlobExportRows = ReturnType<
+  typeof planEventsBlobExportRows
+>["rows"];
+
+/**
+ * Compiles an export query that reads {@link EventsBlobExportRows}, with the
+ * relation `e` renamed by {@link ExportEventsRelationPlugin}. Every relation
+ * the export query adds (the rows subquery's alias included) is named with
+ * the `__lf_` prefix and listed in `EVENTS_BATCH_EXPORT_RELATION_NAMES`; the
+ * "names exactly the listed relations" test checks it.
+ */
+export function compileEventsBlobExport(
+  query: ClickhouseCompilable,
+  projectId: string,
+  options?: ClickhouseCompileOptions,
+): CompiledClickhouseQuery {
+  return compileClickhouseQuery(
     query.withPlugin(new ExportEventsRelationPlugin()),
     projectId,
+    undefined,
+    options,
   );
-  return { query: sql, params, startTimeFrom };
-};
+}
 
 /**
  * The events relation's name in the export. Score names become output
@@ -305,7 +344,9 @@ function blobExportRowsQuery({
           .onRef("__lf_ts.trace_id", "=", "e.trace_id")
           .onRef("__lf_ts.project_id", "=", "e.project_id"),
       )
-      .select(eventsRowFieldSelects(eventsFieldSetKeys("export", "metadata")))
+      .select((eb) =>
+        eventsRowFieldSelects(eventsFieldSetKeys("export", "metadata"))(eb),
+      )
       .select([
         "e.input as input",
         "e.output as output",

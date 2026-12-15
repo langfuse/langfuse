@@ -131,7 +131,9 @@ function expressionNames(
  * pass cannot check.
  */
 function boundName(node: OperationNode): string {
-  // The compiler rejects an identifier that is not a plain name.
+  // The compiler rejects an identifier that is not a plain name, except a
+  // root output alias under `quotedOutputAliases`, which no relation name
+  // (always plain) can equal.
   if (IdentifierNode.is(node)) return node.name;
   const name = nameText(node);
   if (name === undefined || !PLAIN_IDENTIFIER.test(name)) {
