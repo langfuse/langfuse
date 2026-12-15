@@ -73,7 +73,7 @@ function UserOAuthCredentialSection({
     <div className="flex max-w-lg flex-col gap-2 pt-1">
       {hasCredential ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Badge color="success" size="sm" text="Connected" />
+          <Badge color="success" size="lg" text="Connected" />
           <Button
             variant="outline"
             size="sm"

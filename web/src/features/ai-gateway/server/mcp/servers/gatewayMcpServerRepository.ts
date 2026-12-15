@@ -286,6 +286,14 @@ export class GatewayMcpServerRepository {
     removedUserCredentials: string[];
   }> {
     return this.prisma.$transaction(async (tx) => {
+      // Lock the server row FOR UPDATE before snapshotting credentials so a
+      // concurrent callback (FOR SHARE) cannot insert tokens after the read.
+      await tx.$queryRaw`
+        SELECT id
+        FROM gateway_mcp_servers
+        WHERE id = ${params.id} AND organization_id = ${params.organizationId}
+        FOR UPDATE
+      `;
       const rows = await tx.gatewayMcpUserCredential.findMany({
         where: {
           organizationId: params.organizationId,
