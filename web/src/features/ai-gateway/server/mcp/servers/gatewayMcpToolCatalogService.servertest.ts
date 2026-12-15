@@ -1,10 +1,13 @@
+import dns from "node:dns/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import type {
   GatewayMcpCapability,
   PrismaClient,
 } from "@langfuse/shared/src/db";
 import type { Redis } from "ioredis";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   GatewayMcpToolCatalogService,
@@ -65,6 +68,10 @@ function createFakePrisma(server: typeof BASE_SERVER | null = BASE_SERVER) {
 }
 
 describe("GatewayMcpToolCatalogService", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("paginates JSON tools/list, classifies annotations, orders required params first, and caches in Redis", async () => {
     const { prisma } = createFakePrisma();
     const { redis } = createFakeRedis();
@@ -385,5 +392,61 @@ describe("GatewayMcpToolCatalogService", () => {
       error:
         "Upstream MCP server returned error: Method tools/list not supported",
     });
+  });
+
+  it("blocks persisted private-network destinations with the default secure fetch before contacting them", async () => {
+    let upstreamRequests = 0;
+    const upstream = createServer((_req, res) => {
+      upstreamRequests++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [] } }));
+    });
+    await new Promise<void>((resolve) =>
+      upstream.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = upstream.address() as AddressInfo;
+
+    const privateHostname = "mcp.rebind.example.com";
+    const realLookup = dns.lookup;
+    vi.spyOn(dns, "resolve4").mockImplementation(((hostname: string) =>
+      hostname === privateHostname
+        ? Promise.resolve(["127.0.0.1"])
+        : Promise.reject(new Error("ENOTFOUND"))) as typeof dns.resolve4);
+    vi.spyOn(dns, "resolve6").mockRejectedValue(new Error("ENODATA"));
+    vi.spyOn(dns, "lookup").mockImplementation(((
+      hostname: string,
+      options: never,
+    ) =>
+      hostname === privateHostname
+        ? Promise.resolve([{ address: "127.0.0.1", family: 4 }])
+        : realLookup(hostname, options)) as typeof dns.lookup);
+
+    try {
+      const { prisma, setServer } = createFakePrisma();
+      const { redis } = createFakeRedis();
+      const service = new GatewayMcpToolCatalogService(prisma, redis);
+
+      for (const url of [
+        `http://127.0.0.1:${port}/mcp`,
+        `http://${privateHostname}:${port}/mcp`,
+      ]) {
+        setServer({ ...BASE_SERVER, url });
+        await expect(
+          service.listTools({
+            organizationId: "org-1",
+            serverId: "srv-1",
+            forceRefresh: true,
+          }),
+        ).resolves.toEqual({
+          tools: [],
+          syncedAt: null,
+          error: "Configured MCP server URL is blocked or unreachable",
+        });
+      }
+      expect(dns.resolve4).toHaveBeenCalledWith(privateHostname);
+      expect(upstreamRequests).toBe(0);
+    } finally {
+      await new Promise((resolve) => upstream.close(resolve));
+    }
   });
 });

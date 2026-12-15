@@ -2,10 +2,10 @@ import { Ban, ListTree, Pencil, RotateCcw, Trash } from "@langfuse/icons";
 import { formatDistanceToNowStrict } from "date-fns";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
-import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
@@ -27,6 +27,7 @@ import {
   GatewaySubjectFilterDropdown,
   type GatewaySubjectFilterDropdownProps,
 } from "@/src/features/ai-gateway/components/GatewaySubjectFilterDropdown/GatewaySubjectFilterDropdown";
+import { GatewayApiKeyNameCell } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeyNameCell/GatewayApiKeyNameCell";
 import { GatewayApiKeyModelsCell } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeyModelsCell/GatewayApiKeyModelsCell";
 import { buildGatewayTracesHref } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
@@ -116,23 +117,25 @@ export function GatewayApiKeysTable({
       accessorFn: (row) => row.apiKey.createdAt,
       id: "createdAt",
       header: "Created",
+      defaultHidden: true,
       enableResizing: false,
       enableSorting: true,
     }),
-    createTextTableColumn<GatewayApiKey>({
+    createTableColumn<GatewayApiKey, string>({
       accessorFn: (row) => row.apiKey.note,
       id: "description",
       header: "Name",
-      nullValue: "-",
-      enableResizing: false,
-      enableSorting: true,
-    }),
-    createTextTableColumn<GatewayApiKey>({
-      accessorFn: (row) => row.apiKey.displaySecretKey,
-      id: "key",
-      header: "Key",
       sensitive: true,
       enableResizing: false,
+      enableSorting: true,
+      loadingCell: <SkeletonText length={16} />,
+      renderCell: (note, { row }) => (
+        <GatewayApiKeyNameCell
+          name={note}
+          displaySecretKey={row.original.apiKey.displaySecretKey}
+          isExpired={isApiKeyExpired(row.original.apiKey.expiresAt)}
+        />
+      ),
     }),
     createUserTableColumn<GatewayApiKey>({
       accessorFn: (row) => row.apiKey.user,
@@ -225,6 +228,7 @@ export function GatewayApiKeysTable({
       id: "metadata",
       header: "Metadata",
       sensitive: true,
+      defaultHidden: true,
       enableResizing: false,
     }),
   ];
@@ -276,6 +280,9 @@ export function GatewayApiKeysTable({
   return (
     <TableCard
       tableName="gatewayApiKeys"
+      columnVisibilityKey={
+        hasNoKeys ? undefined : "gatewayApiKeysColumnVisibility"
+      }
       height="fill"
       columns={columns}
       data={data}
