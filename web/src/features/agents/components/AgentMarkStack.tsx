@@ -2,12 +2,12 @@ import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { Metric } from "@/src/components/design-system/Metric/Metric";
 import { AgentMarkTile } from "./AgentMarkTile";
 
-/** Several agents as one stack of marks; the hover card links each agent. */
+/** Several agents as one stack of marks; the hover card lists them and a name runs its `onSelect`. */
 export function AgentMarkStack({
   agents,
   max = 4,
 }: {
-  agents: Array<{ name: string; href: string }>;
+  agents: Array<{ name: string; onSelect: () => void }>;
   /** Marks shown before the rest collapse into the count. */
   max?: number;
 }) {
@@ -27,15 +27,21 @@ export function AgentMarkStack({
           <ul className="flex flex-col gap-1">
             {agents.map((agent) => (
               <li key={agent.name} className="flex min-w-0">
-                <Metric href={agent.href} noCapture>
-                  <AgentMarkTile name={agent.name} />
-                  <span
-                    className="truncate py-0.5 underline-offset-2 group-hover/metric:underline"
-                    title={agent.name}
-                  >
-                    {agent.name}
-                  </span>
-                </Metric>
+                <button
+                  type="button"
+                  className="inline-flex min-w-0 cursor-pointer"
+                  onClick={agent.onSelect}
+                >
+                  <Metric noCapture>
+                    <AgentMarkTile name={agent.name} />
+                    <span
+                      className="truncate py-0.5 underline-offset-2 group-hover/metric:underline"
+                      title={agent.name}
+                    >
+                      {agent.name}
+                    </span>
+                  </Metric>
+                </button>
               </li>
             ))}
           </ul>

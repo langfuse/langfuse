@@ -39,6 +39,7 @@ import { type DropdownMenuItemDefinition } from "@/src/components/design-system/
 import { AnnotateDrawerController } from "@/src/features/scores/components/AnnotateDrawerController";
 import { CommentDrawerController } from "@/src/features/comments/CommentDrawerController";
 import { ConnectedAnnotationQueueSubmenuItemController } from "@/src/features/annotation-queues/components/ConnectedAnnotationQueueSubmenuItemController";
+import { useSelection } from "../contexts/SelectionProvider";
 import { useViewPreferences } from "../contexts/ViewPreferencesProvider";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useIsAuthenticatedAndProjectMember } from "@/src/features/auth/hooks";
@@ -52,7 +53,7 @@ import { SessionMetadataJsonPathControl } from "@/src/features/sessions/SessionM
 import { getTraceSessionLinkMetric } from "../fns/getTraceSessionLinkMetric";
 import { useRouter } from "next/router";
 import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
-import { useTraceAgentNames } from "@/src/features/agents/hooks/useTraceAgentNames";
+import { useTraceAgents } from "@/src/features/agents/hooks/useTraceAgents";
 import { agentObservationPeriod } from "@/src/features/agents/lib/agentLinks";
 
 export function TraceHeader({
@@ -165,7 +166,8 @@ function LoadedTraceHeader({
   const topicFacets = useTraceTopicFacets(trace);
   const router = useRouter();
   const canViewAgents = useCanViewAgents(trace.projectId);
-  const agentNames = useTraceAgentNames(
+  const { selectNode } = useSelection();
+  const traceAgents = useTraceAgents(
     trace.projectId,
     trace.id,
     observations,
@@ -261,35 +263,34 @@ function LoadedTraceHeader({
       label: "user",
       searchText: `user ${trace.userId}`,
     });
-  const agentLinks = agentNames.map((name) => {
+  const [onlyAgent] = traceAgents;
+  if (traceAgents.length > 1)
+    metrics.push({
+      id: "agents",
+      type: "agents",
+      agents: traceAgents.map(({ name, observationId }) => ({
+        name,
+        onSelect: () => selectNode(observationId),
+      })),
+      searchText: `agents ${traceAgents.map((agent) => agent.name).join(" ")}`,
+    });
+  else if (onlyAgent) {
     const query = new URLSearchParams({
-      agent: name,
+      agent: onlyAgent.name,
       dateRange: agentObservationPeriod(
         router.query.dateRange,
         trace.timestamp,
       ),
     });
-    return {
-      name,
-      href: `/project/${encodeURIComponent(trace.projectId)}/agents?${query}`,
-    };
-  });
-  if (agentLinks.length > 1)
-    metrics.push({
-      id: "agents",
-      type: "agents",
-      agents: agentLinks,
-      searchText: `agents ${agentNames.join(" ")}`,
-    });
-  else if (agentLinks[0])
     metrics.push({
       id: "agent",
       type: "agent",
       projectId: trace.projectId,
-      name: agentLinks[0].name,
-      href: agentLinks[0].href,
-      searchText: `agent ${agentLinks[0].name}`,
+      name: onlyAgent.name,
+      href: `/project/${encodeURIComponent(trace.projectId)}/agents?${query}`,
+      searchText: `agent ${onlyAgent.name}`,
     });
+  }
   if (topicFacets.some((facet) => facet.summary)) {
     const assigned = topicFacets.filter((facet) => facet.topicName);
     const lead = assigned[0];
