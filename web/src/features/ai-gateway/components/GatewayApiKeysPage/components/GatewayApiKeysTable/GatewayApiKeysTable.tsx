@@ -149,7 +149,6 @@ export function GatewayApiKeysTable({
       accessorFn: (row) => row.apiKey.expiresAt,
       id: "expiresAt",
       header: "Expiration",
-      hideBelowMd: true,
       enableResizing: false,
       enableSorting: true,
       loadingCell: <SkeletonText length={16} />,

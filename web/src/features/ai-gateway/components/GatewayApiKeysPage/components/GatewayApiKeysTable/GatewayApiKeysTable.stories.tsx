@@ -145,8 +145,8 @@ export const Expirations = meta.story({
           apiKey: {
             ...apiKeys[0]!.apiKey,
             id: "gateway-key-soon",
-            note: "Expires next year",
-            expiresAt: new Date("2027-03-01T23:59:59.000Z"),
+            note: "Expires in March",
+            expiresAt: new Date("2099-03-01T12:00:00.000Z"),
           },
         },
         {
@@ -154,8 +154,8 @@ export const Expirations = meta.story({
           apiKey: {
             ...apiKeys[0]!.apiKey,
             id: "gateway-key-later",
-            note: "Expires later",
-            expiresAt: new Date("2028-12-19T23:59:59.000Z"),
+            note: "Expires in December",
+            expiresAt: new Date("2099-12-19T12:00:00.000Z"),
           },
         },
       ],
