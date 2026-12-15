@@ -2,7 +2,9 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 
 import {
   auth as mcpAuth,
+  ClientCredentialsProvider,
   discoverOAuthServerInfo,
+  fetchToken,
   type OAuthClientInformationMixed,
   type OAuthDiscoveryState,
   OAuthError,
@@ -158,6 +160,7 @@ export class GatewayMcpOAuthService {
       clientId: stored.clientId,
       hasClientSecret: stored.hasClientSecret,
       scopes: stored.scopes,
+      tokenUrlOverride: stored.tokenUrlOverride,
     };
   }
 
@@ -569,6 +572,139 @@ export class GatewayMcpOAuthService {
       : null;
   }
 
+  /**
+   * Resolves a shared M2M OAuth 2.1 `client_credentials` Bearer header using
+   * `@modelcontextprotocol/client`'s `ClientCredentialsProvider` + `fetchToken`,
+   * with encrypted Redis caching keyed by `server.updatedAt` and a mutex to
+   * prevent concurrent token minting.
+   */
+  async resolveClientCredentialsBearerHeader(params: {
+    organizationId: string;
+    server: {
+      id: string;
+      url: string;
+      oauthConfig: GatewayMcpStoredOAuthConfig | null;
+      encryptedCredential: string | null;
+      updatedAt: number;
+    };
+    isResolvePath: boolean;
+  }): Promise<{ name: string; value: string } | null> {
+    const { organizationId, server, isResolvePath } = params;
+    const cfg = server.oauthConfig;
+    const clientSecret = decryptOAuthClientSecret(server.encryptedCredential);
+    if (!cfg?.clientId || !clientSecret) return null;
+
+    const cacheKey = `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${server.id}:${server.updatedAt}`;
+    const readCached = async (): Promise<string | null> => {
+      if (!defaultRedis) return null;
+      try {
+        const raw = await defaultRedis.get(cacheKey);
+        const token = decryptUserOAuthToken(raw);
+        return token && isTokenFresh(token) ? token.accessToken : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const cachedToken = await readCached();
+    if (cachedToken) {
+      return { name: "Authorization", value: `Bearer ${cachedToken}` };
+    }
+
+    const lockKey = `ai-gateway:mcp-oauth:m2m-lock:${organizationId}:${server.id}`;
+    const minted = await withRefreshLock(
+      lockKey,
+      async () => {
+        const again = await readCached();
+        if (again) return again;
+
+        const timeoutMs = isResolvePath
+          ? RESOLVE_REFRESH_TIMEOUT_MS
+          : TOKEN_TIMEOUT_MS;
+        const fetchFn = createOAuthFetch(timeoutMs);
+
+        try {
+          let issuer = cfg.tokenUrlOverride ?? cfg.issuer;
+          let tokenEndpoint = cfg.tokenUrlOverride ?? cfg.tokenEndpoint;
+          let resource =
+            cfg.resource ?? resourceUrlFromServerUrl(server.url).toString();
+          let authMethods: string[] = cfg.tokenEndpointAuthMethod
+            ? [cfg.tokenEndpointAuthMethod]
+            : ["client_secret_basic", "client_secret_post"];
+
+          if (!tokenEndpoint || !issuer) {
+            const discovered = await this.discoverAuthorizationServer(
+              server.url,
+            );
+            issuer = discovered.issuer;
+            tokenEndpoint = discovered.asMetadata.token_endpoint;
+            resource = discovered.resource;
+            authMethods =
+              discovered.asMetadata.token_endpoint_auth_methods_supported ??
+              authMethods;
+            await this.repo.saveClientRegistration({
+              organizationId,
+              serverId: server.id,
+              oauthConfig: {
+                ...cfg,
+                issuer,
+                tokenEndpoint,
+                revocationEndpoint: discovered.revocationEndpoint,
+                resource,
+                tokenEndpointAuthMethod: selectClientAuthMethod(
+                  buildClientInfo(cfg.clientId!, clientSecret),
+                  authMethods,
+                ),
+              },
+            });
+          }
+
+          const provider = new ClientCredentialsProvider({
+            clientId: cfg.clientId!,
+            clientSecret,
+            scope: cfg.scopes ?? undefined,
+            expectedIssuer: issuer,
+          });
+          const tokens = await fetchToken(provider, issuer, {
+            metadata: {
+              issuer,
+              authorization_endpoint: tokenEndpoint,
+              token_endpoint: tokenEndpoint,
+              response_types_supported: ["code"],
+              token_endpoint_auth_methods_supported: authMethods,
+            },
+            resource: new URL(resource),
+            scope: cfg.scopes ?? undefined,
+            fetchFn,
+          });
+          const payload = toStoredTokenPayload(tokens, issuer, resource);
+          if (defaultRedis) {
+            const ttlSeconds = tokens.expires_in
+              ? Math.max(15, Math.min(3600, Math.floor(tokens.expires_in) - 60))
+              : 300;
+            await defaultRedis
+              .set(cacheKey, encryptUserOAuthToken(payload), "EX", ttlSeconds)
+              .catch(() => {});
+          }
+          return payload.accessToken;
+        } catch (error) {
+          logger.warn("Upstream MCP OAuth client_credentials grant failed", {
+            organizationId,
+            serverId: server.id,
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          });
+          return null;
+        }
+      },
+      async () => {
+        await new Promise((r) => setTimeout(r, 400));
+        return readCached();
+      },
+    );
+
+    return minted ? { name: "Authorization", value: `Bearer ${minted}` } : null;
+  }
+
   async resolveAccessToken(
     params: ResolveOAuthTokenParams,
   ): Promise<ResolvedOAuthAccessToken> {
@@ -775,13 +911,19 @@ function getClientMetadataUrl(): string {
   ).toString();
 }
 
+function isTokenFresh(token: GatewayMcpOAuthTokenPayload): boolean {
+  return (
+    typeof token.expiresAt !== "number" ||
+    token.expiresAt > Date.now() + OAUTH_PROACTIVE_REFRESH_BUFFER_MS
+  );
+}
+
 function canRefreshToken(
   token: GatewayMcpOAuthTokenPayload,
   cfg: GatewayMcpStoredOAuthConfig | null,
 ): boolean {
   return (
-    typeof token.expiresAt === "number" &&
-    token.expiresAt <= Date.now() + OAUTH_PROACTIVE_REFRESH_BUFFER_MS &&
+    !isTokenFresh(token) &&
     Boolean(token.refreshToken && cfg?.tokenEndpoint && cfg.clientId)
   );
 }

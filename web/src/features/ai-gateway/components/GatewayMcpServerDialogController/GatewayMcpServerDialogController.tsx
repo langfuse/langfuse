@@ -66,9 +66,9 @@ export function GatewayMcpServerDialogController({
             const isApiKeyAuth =
               values.authType === "API_KEY_SHARED" ||
               values.authType === "API_KEY_USER";
-            const isOAuthAuth = values.authType === "OAUTH_USER";
             const trimmedPrefix = values.authHeaderPrefix.trim();
             const trimmedScopes = values.oauthScopes.trim();
+            const trimmedTokenUrl = values.oauthTokenUrl.trim();
             const trimmedClientSecret = values.oauthClientSecret.trim();
 
             const created = await createMutation.mutateAsync({
@@ -85,7 +85,7 @@ export function GatewayMcpServerDialogController({
               ...(values.authType === "API_KEY_SHARED"
                 ? { authHeaderValue: values.authHeaderValue.trim() }
                 : {}),
-              ...(isOAuthAuth
+              ...(values.authType === "OAUTH_USER"
                 ? {
                     oauthRegistrationMode: values.oauthRegistrationMode,
                     ...(values.oauthRegistrationMode === "static"
@@ -96,6 +96,14 @@ export function GatewayMcpServerDialogController({
                             : {}),
                         }
                       : {}),
+                    oauthScopes: trimmedScopes || null,
+                  }
+                : {}),
+              ...(values.authType === "OAUTH_CLIENT_CREDENTIALS"
+                ? {
+                    oauthClientId: values.oauthClientId.trim(),
+                    oauthClientSecret: trimmedClientSecret,
+                    oauthTokenUrl: trimmedTokenUrl || null,
                     oauthScopes: trimmedScopes || null,
                   }
                 : {}),

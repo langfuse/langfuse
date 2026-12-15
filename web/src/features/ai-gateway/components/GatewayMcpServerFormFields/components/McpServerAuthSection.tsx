@@ -3,10 +3,10 @@ import type { UseFormReturn } from "react-hook-form";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { CopyIconButton } from "@/src/components/design-system/CopyIconButton/CopyIconButton";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
+import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import {
@@ -28,6 +28,7 @@ const AUTH_FIELD_NAMES = [
   "authHeaderName",
   "authHeaderPrefix",
   "authHeaderValue",
+  "oauthTokenUrl",
   "oauthClientId",
   "oauthClientSecret",
   "oauthScopes",
@@ -36,7 +37,7 @@ const AUTH_FIELD_NAMES = [
 const METHOD_OPTIONS = [
   {
     value: "NONE",
-    label: "Public",
+    label: "None",
     description: "Public server, no credentials sent.",
   },
   {
@@ -47,12 +48,11 @@ const METHOD_OPTIONS = [
   {
     value: "OAUTH",
     label: "OAuth",
-    description:
-      "Authenticate via OAuth 2.1 (PKCE) with automatic token refresh.",
+    description: "Authenticate via an OAuth 2.0 server.",
   },
 ] as const;
 
-const CREDENTIAL_SCOPE_OPTIONS = [
+const API_KEY_SCOPE_OPTIONS = [
   {
     value: "API_KEY_USER",
     label: "Per user",
@@ -67,17 +67,18 @@ const CREDENTIAL_SCOPE_OPTIONS = [
   },
 ] as const;
 
-const OAUTH_REGISTRATION_OPTIONS = [
+const OAUTH_SCOPE_OPTIONS = [
   {
-    value: "automatic",
-    label: "Automatic",
+    value: "OAUTH_USER",
+    label: "Per user",
     description:
-      "Discovers server metadata and uses Client ID Metadata Documents or Dynamic Client Registration.",
+      "Uses OAuth authorization code with PKCE. Each user signs in with their own account.",
   },
   {
-    value: "static",
-    label: "Pre-registered",
-    description: "Use an OAuth app you registered with the upstream provider.",
+    value: "OAUTH_CLIENT_CREDENTIALS",
+    label: "Shared",
+    description:
+      "Uses OAuth client credentials (machine-to-machine, no user login).",
   },
 ] as const;
 
@@ -90,6 +91,7 @@ export function McpServerAuthSection({
   form,
   readOnly,
   requiresSharedApiKey,
+  requiresOAuthClientSecret,
   hasExistingSharedApiKey,
   hasExistingOAuthClientSecret,
   oauthCallbackUrl,
@@ -98,6 +100,7 @@ export function McpServerAuthSection({
   form: UseFormReturn<GatewayMcpServerFormValues>;
   readOnly: boolean;
   requiresSharedApiKey: boolean;
+  requiresOAuthClientSecret: boolean;
   hasExistingSharedApiKey: boolean;
   hasExistingOAuthClientSecret: boolean;
   oauthCallbackUrl?: string;
@@ -109,7 +112,8 @@ export function McpServerAuthSection({
   const headerPrefix = form.watch("authHeaderPrefix");
 
   const isApiKey = authType === "API_KEY_SHARED" || authType === "API_KEY_USER";
-  const isOAuth = authType === "OAUTH_USER";
+  const isOAuth =
+    authType === "OAUTH_USER" || authType === "OAUTH_CLIENT_CREDENTIALS";
   const methodValue = resolveMethodValue(authType);
   const authSummary = GATEWAY_MCP_AUTH_LABELS[authType];
   const isBearerConfig =
@@ -122,7 +126,8 @@ export function McpServerAuthSection({
   const headerPreview = previewPrefix
     ? `${previewName}: ${previewPrefix} ••••••••`
     : `${previewName}: ••••••••`;
-  const canKeepExisting = hasExistingSharedApiKey && !requiresSharedApiKey;
+  const canKeepExistingApiKey =
+    hasExistingSharedApiKey && !requiresSharedApiKey;
 
   const handleMethodChange = (value: string) => {
     let nextAuthType: GatewayMcpAuthType = "NONE";
@@ -146,12 +151,24 @@ export function McpServerAuthSection({
     form.clearErrors([...AUTH_FIELD_NAMES]);
   };
 
-  const handleScopeChange = (value: string) => {
+  const handleApiKeyScopeChange = (value: string) => {
     const nextAuthType: GatewayMcpAuthType =
       value === "API_KEY_USER" ? "API_KEY_USER" : "API_KEY_SHARED";
     form.setValue("authType", nextAuthType, { shouldDirty: true });
     if (nextAuthType === "API_KEY_USER") {
       form.setValue("authHeaderValue", "", { shouldDirty: true });
+    }
+    form.clearErrors([...AUTH_FIELD_NAMES]);
+  };
+
+  const handleOAuthScopeChange = (value: string) => {
+    const nextAuthType: GatewayMcpAuthType =
+      value === "OAUTH_CLIENT_CREDENTIALS"
+        ? "OAUTH_CLIENT_CREDENTIALS"
+        : "OAUTH_USER";
+    form.setValue("authType", nextAuthType, { shouldDirty: true });
+    if (nextAuthType === "OAUTH_CLIENT_CREDENTIALS") {
+      form.setValue("oauthRegistrationMode", "static", { shouldDirty: true });
     }
     form.clearErrors([...AUTH_FIELD_NAMES]);
   };
@@ -209,55 +226,53 @@ export function McpServerAuthSection({
           <>
             <TabSelectField
               label="Credentials"
-              ariaLabel="Credential scope"
+              ariaLabel="API key credential scope"
               value={authType}
-              options={CREDENTIAL_SCOPE_OPTIONS}
+              options={API_KEY_SCOPE_OPTIONS}
               disabled={readOnly}
-              onChange={handleScopeChange}
+              onChange={handleApiKeyScopeChange}
             />
 
-            <div className="flex flex-col gap-2">
-              <TabSelectField
-                label="Header format"
-                ariaLabel="Header format"
-                value={headerFormat}
-                options={HEADER_FORMAT_OPTIONS}
-                disabled={readOnly}
-                onChange={handleHeaderFormatChange}
-              />
+            <TabSelectField
+              label="Header format"
+              ariaLabel="Header format"
+              value={headerFormat}
+              options={HEADER_FORMAT_OPTIONS}
+              disabled={readOnly}
+              onChange={handleHeaderFormatChange}
+            />
 
-              {headerFormat === "custom" ? (
-                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-                  <Form.InputField
-                    control={form.control}
-                    name="authHeaderName"
-                    label="Header name"
-                    required
-                    placeholder={DEFAULT_CUSTOM_HEADER_NAME}
-                    maxLength={GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH}
-                    disabled={readOnly}
-                    noCapture
-                  />
+            {headerFormat === "custom" ? (
+              <>
+                <Form.InputField
+                  control={form.control}
+                  name="authHeaderName"
+                  label="Header name"
+                  required
+                  placeholder={DEFAULT_CUSTOM_HEADER_NAME}
+                  maxLength={GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH}
+                  disabled={readOnly}
+                  noCapture
+                />
 
-                  <Form.InputField
-                    control={form.control}
-                    name="authHeaderPrefix"
-                    label="Value prefix"
-                    description="Optional token prefix before the key."
-                    placeholder="None"
-                    maxLength={GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH}
-                    disabled={readOnly}
-                    noCapture
-                  />
-                </div>
-              ) : null}
+                <Form.InputField
+                  control={form.control}
+                  name="authHeaderPrefix"
+                  label="Value prefix"
+                  description="Optional token prefix before the key."
+                  placeholder="None"
+                  maxLength={GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH}
+                  disabled={readOnly}
+                  noCapture
+                />
+              </>
+            ) : null}
 
-              <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
-                <span>Sent upstream as:</span>
-                <span className="ph-no-capture inline-flex max-w-full min-w-0">
-                  <Badge color="filled" size="sm" text={headerPreview} />
-                </span>
-              </div>
+            <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+              <span>Sent upstream as:</span>
+              <span className="ph-no-capture inline-flex max-w-full min-w-0">
+                <Badge color="filled" size="sm" text={headerPreview} />
+              </span>
             </div>
 
             {authType === "API_KEY_SHARED" ? (
@@ -265,7 +280,7 @@ export function McpServerAuthSection({
                 form={form}
                 readOnly={readOnly}
                 requiresSharedApiKey={requiresSharedApiKey}
-                canKeepExisting={canKeepExisting}
+                canKeepExisting={canKeepExistingApiKey}
                 hasExistingSharedApiKey={hasExistingSharedApiKey}
               />
             ) : null}
@@ -273,12 +288,32 @@ export function McpServerAuthSection({
         ) : null}
 
         {isOAuth ? (
-          <OAuthFields
-            form={form}
-            readOnly={readOnly}
-            hasExistingClientSecret={hasExistingOAuthClientSecret}
-            oauthCallbackUrl={oauthCallbackUrl}
-          />
+          <>
+            <TabSelectField
+              label="Credentials"
+              ariaLabel="OAuth credential scope"
+              value={authType}
+              options={OAUTH_SCOPE_OPTIONS}
+              disabled={readOnly}
+              onChange={handleOAuthScopeChange}
+            />
+
+            {authType === "OAUTH_CLIENT_CREDENTIALS" ? (
+              <SharedOAuthFields
+                form={form}
+                readOnly={readOnly}
+                requiresClientSecret={requiresOAuthClientSecret}
+                hasExistingClientSecret={hasExistingOAuthClientSecret}
+              />
+            ) : (
+              <PerUserOAuthFields
+                form={form}
+                readOnly={readOnly}
+                hasExistingClientSecret={hasExistingOAuthClientSecret}
+                oauthCallbackUrl={oauthCallbackUrl}
+              />
+            )}
+          </>
         ) : null}
 
         {willClearUserCredentials ? (
@@ -292,7 +327,66 @@ export function McpServerAuthSection({
   );
 }
 
-function OAuthFields({
+function SharedOAuthFields({
+  form,
+  readOnly,
+  requiresClientSecret,
+  hasExistingClientSecret,
+}: {
+  form: UseFormReturn<GatewayMcpServerFormValues>;
+  readOnly: boolean;
+  requiresClientSecret: boolean;
+  hasExistingClientSecret: boolean;
+}) {
+  const canKeepExistingSecret =
+    hasExistingClientSecret && !requiresClientSecret;
+
+  return (
+    <>
+      <Form.InputField
+        control={form.control}
+        name="oauthTokenUrl"
+        label="Token URL"
+        description="Auto-discovered. Override only if discovery fails."
+        placeholder="Discovered from server metadata"
+        disabled={readOnly}
+        noCapture
+      />
+
+      <Form.InputField
+        control={form.control}
+        name="oauthClientId"
+        label="Client ID"
+        required
+        placeholder="Enter OAuth client ID"
+        maxLength={GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH}
+        disabled={readOnly}
+        noCapture
+      />
+
+      <OAuthClientSecretField
+        form={form}
+        readOnly={readOnly}
+        required={requiresClientSecret}
+        hasExistingClientSecret={hasExistingClientSecret}
+        description={
+          canKeepExistingSecret
+            ? "Stored encrypted. Leave blank to keep existing secret."
+            : "Stored encrypted and used to request machine-to-machine tokens."
+        }
+        placeholder={
+          canKeepExistingSecret
+            ? "Leave blank to keep existing secret"
+            : "Enter OAuth client secret"
+        }
+      />
+
+      <OAuthScopesField form={form} readOnly={readOnly} />
+    </>
+  );
+}
+
+function PerUserOAuthFields({
   form,
   readOnly,
   hasExistingClientSecret,
@@ -304,10 +398,12 @@ function OAuthFields({
   oauthCallbackUrl?: string;
 }) {
   const registrationMode = form.watch("oauthRegistrationMode");
+  const isAutomatic = registrationMode === "automatic";
 
-  const handleRegistrationModeChange = (value: string) => {
-    const nextMode: GatewayMcpOAuthRegistrationMode =
-      value === "static" ? "static" : "automatic";
+  const handleAutomaticToggle = (checked: boolean) => {
+    const nextMode: GatewayMcpOAuthRegistrationMode = checked
+      ? "automatic"
+      : "static";
     form.setValue("oauthRegistrationMode", nextMode, { shouldDirty: true });
     if (nextMode === "automatic") {
       form.setValue("oauthClientSecret", "", { shouldDirty: true });
@@ -317,88 +413,133 @@ function OAuthFields({
 
   return (
     <>
-      <TabSelectField
-        label="Client registration"
-        ariaLabel="OAuth client registration mode"
-        value={registrationMode}
-        options={OAUTH_REGISTRATION_OPTIONS}
-        disabled={readOnly}
-        onChange={handleRegistrationModeChange}
-      />
-
-      {registrationMode === "static" ? (
-        <div className="flex flex-col gap-3">
-          {oauthCallbackUrl ? (
-            <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
-              <span>Callback URL:</span>
-              <span className="ph-no-capture inline-flex max-w-full min-w-0">
-                <Badge color="filled" size="sm" text={oauthCallbackUrl} />
-              </span>
-              <CopyIconButton
-                value={oauthCallbackUrl}
-                tooltipLabel="Copy callback URL"
-              />
-            </div>
-          ) : null}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Form.InputField
-              control={form.control}
-              name="oauthClientId"
-              label="Client ID"
-              required
-              placeholder="Enter OAuth client ID"
-              maxLength={GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH}
+      <FormField
+        label="Client"
+        description="Registers Langfuse as a client via metadata document or dynamic client registration, so there's nothing to set up in the provider. Turn off to use a client you registered yourself."
+      >
+        {({ id, inputDescribedById }) => (
+          <div className="flex items-center gap-2.5 pt-0.5">
+            <Switch
+              id={id}
+              aria-describedby={inputDescribedById}
+              checked={isAutomatic}
               disabled={readOnly}
+              onCheckedChange={handleAutomaticToggle}
+            />
+            <label htmlFor={id} className="text-foreground text-sm">
+              Discover automatically
+            </label>
+          </div>
+        )}
+      </FormField>
+
+      {!isAutomatic ? (
+        <>
+          {oauthCallbackUrl ? (
+            <Form.CopyInputField
+              label="Callback URL"
+              description="Register this redirect URI in your OAuth provider."
+              value={oauthCallbackUrl}
+              copyLabel="Copy callback URL"
               noCapture
             />
+          ) : null}
 
-            {readOnly ? (
-              <div className="flex flex-col justify-center gap-1 text-xs">
-                <span className="text-foreground font-bold">Client secret</span>
-                <Badge
-                  color={hasExistingClientSecret ? "success" : "filled"}
-                  size="sm"
-                  text={
-                    hasExistingClientSecret ? "Configured" : "Not configured"
-                  }
-                />
-              </div>
-            ) : (
-              <div className="ph-no-capture">
-                <Form.PasswordInputField
-                  control={form.control}
-                  name="oauthClientSecret"
-                  label="Client secret"
-                  description={
-                    hasExistingClientSecret
-                      ? "Stored encrypted. Leave blank to keep existing secret."
-                      : "Optional for public PKCE clients."
-                  }
-                  autoComplete="new-password"
-                  placeholder={
-                    hasExistingClientSecret
-                      ? "Leave blank to keep existing secret"
-                      : "Optional"
-                  }
-                />
-              </div>
-            )}
-          </div>
-        </div>
+          <Form.InputField
+            control={form.control}
+            name="oauthClientId"
+            label="Client ID"
+            required
+            placeholder="Enter OAuth client ID"
+            maxLength={GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH}
+            disabled={readOnly}
+            noCapture
+          />
+
+          <OAuthClientSecretField
+            form={form}
+            readOnly={readOnly}
+            required={false}
+            hasExistingClientSecret={hasExistingClientSecret}
+            description={
+              hasExistingClientSecret
+                ? "Stored encrypted. Leave blank to keep existing secret."
+                : "Optional for public PKCE clients."
+            }
+            placeholder={
+              hasExistingClientSecret
+                ? "Leave blank to keep existing secret"
+                : "Optional"
+            }
+          />
+        </>
       ) : null}
 
-      <Form.InputField
-        control={form.control}
-        name="oauthScopes"
-        label="Scopes"
-        description="Optional space-separated scopes. Leave empty to use server defaults."
-        placeholder="Leave empty to use server defaults"
-        maxLength={GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH}
-        disabled={readOnly}
-        noCapture
-      />
+      <OAuthScopesField form={form} readOnly={readOnly} />
     </>
+  );
+}
+
+function OAuthClientSecretField({
+  form,
+  readOnly,
+  required,
+  hasExistingClientSecret,
+  description,
+  placeholder,
+}: {
+  form: UseFormReturn<GatewayMcpServerFormValues>;
+  readOnly: boolean;
+  required: boolean;
+  hasExistingClientSecret: boolean;
+  description: string;
+  placeholder: string;
+}) {
+  if (readOnly) {
+    return (
+      <div className="flex items-center gap-2 text-xs">
+        <span className="text-foreground font-bold">Client secret</span>
+        <Badge
+          color={hasExistingClientSecret ? "success" : "filled"}
+          size="sm"
+          text={hasExistingClientSecret ? "Configured" : "Not configured"}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="ph-no-capture">
+      <Form.PasswordInputField
+        control={form.control}
+        name="oauthClientSecret"
+        label="Client secret"
+        required={required}
+        description={description}
+        autoComplete="new-password"
+        placeholder={placeholder}
+      />
+    </div>
+  );
+}
+
+function OAuthScopesField({
+  form,
+  readOnly,
+}: {
+  form: UseFormReturn<GatewayMcpServerFormValues>;
+  readOnly: boolean;
+}) {
+  return (
+    <Form.InputField
+      control={form.control}
+      name="oauthScopes"
+      label="Scopes (optional)"
+      placeholder="Leave empty to use server defaults"
+      maxLength={GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH}
+      disabled={readOnly}
+      noCapture
+    />
   );
 }
 
@@ -495,7 +636,9 @@ function TabSelectField({
 }
 
 function resolveMethodValue(authType: GatewayMcpAuthType): string {
-  if (authType === "OAUTH_USER") return "OAUTH";
+  if (authType === "OAUTH_USER" || authType === "OAUTH_CLIENT_CREDENTIALS") {
+    return "OAUTH";
+  }
   if (authType === "API_KEY_SHARED" || authType === "API_KEY_USER") {
     return "API_KEY";
   }

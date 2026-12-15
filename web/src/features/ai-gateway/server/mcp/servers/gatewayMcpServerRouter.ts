@@ -22,6 +22,7 @@ import {
   GatewayMcpOAuthClientSecretSchema,
   GatewayMcpOAuthRegistrationModeSchema,
   GatewayMcpOAuthScopesSchema,
+  GatewayMcpOAuthTokenUrlSchema,
   GatewayMcpServerNameSchema,
   GatewayMcpServerUrlSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -87,6 +88,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         oauthClientId: GatewayMcpOAuthClientIdSchema.nullable().optional(),
         oauthClientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
         oauthScopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
+        oauthTokenUrl: GatewayMcpOAuthTokenUrlSchema.nullable().optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
@@ -104,6 +106,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         oauthClientId: input.oauthClientId,
         oauthClientSecret: input.oauthClientSecret,
         oauthScopes: input.oauthScopes,
+        oauthTokenUrl: input.oauthTokenUrl,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,
       });
@@ -123,6 +126,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         oauthClientId: GatewayMcpOAuthClientIdSchema.nullable().optional(),
         oauthClientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
         oauthScopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
+        oauthTokenUrl: GatewayMcpOAuthTokenUrlSchema.nullable().optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
@@ -141,6 +145,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         oauthClientId: input.oauthClientId,
         oauthClientSecret: input.oauthClientSecret,
         oauthScopes: input.oauthScopes,
+        oauthTokenUrl: input.oauthTokenUrl,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,
       });

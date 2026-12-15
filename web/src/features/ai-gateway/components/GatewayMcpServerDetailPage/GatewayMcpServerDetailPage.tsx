@@ -278,6 +278,7 @@ export function GatewayMcpServerDetailPage() {
     const trimmedHeaderName = values.authHeaderName.trim();
     const trimmedHeaderPrefix = values.authHeaderPrefix.trim() || null;
     const trimmedHeaderValue = values.authHeaderValue.trim();
+    const trimmedOAuthTokenUrl = values.oauthTokenUrl.trim() || null;
     const trimmedOAuthClientId = values.oauthClientId.trim();
     const trimmedOAuthClientSecret = values.oauthClientSecret.trim();
     const trimmedOAuthScopes = values.oauthScopes.trim() || null;
@@ -290,6 +291,7 @@ export function GatewayMcpServerDetailPage() {
       authHeaderPrefix?: string | null;
       authHeaderValue?: string;
       oauthRegistrationMode?: GatewayMcpOAuthRegistrationMode;
+      oauthTokenUrl?: string | null;
       oauthClientId?: string | null;
       oauthClientSecret?: string;
       oauthScopes?: string | null;
@@ -331,6 +333,26 @@ export function GatewayMcpServerDetailPage() {
         if (trimmedOAuthClientSecret.length > 0) {
           patch.oauthClientSecret = trimmedOAuthClientSecret;
         }
+      }
+      if (trimmedOAuthScopes !== (server.oauthConfig?.scopes ?? null)) {
+        patch.oauthScopes = trimmedOAuthScopes;
+      }
+    }
+
+    if (values.authType === "OAUTH_CLIENT_CREDENTIALS") {
+      if (
+        values.authType !== server.authType ||
+        trimmedOAuthClientId !== (server.oauthConfig?.clientId ?? "")
+      ) {
+        patch.oauthClientId = trimmedOAuthClientId;
+      }
+      if (trimmedOAuthClientSecret.length > 0) {
+        patch.oauthClientSecret = trimmedOAuthClientSecret;
+      }
+      if (
+        trimmedOAuthTokenUrl !== (server.oauthConfig?.tokenUrlOverride ?? null)
+      ) {
+        patch.oauthTokenUrl = trimmedOAuthTokenUrl;
       }
       if (trimmedOAuthScopes !== (server.oauthConfig?.scopes ?? null)) {
         patch.oauthScopes = trimmedOAuthScopes;
@@ -471,12 +493,15 @@ export function GatewayMcpServerDetailPage() {
                 authHeaderName:
                   server.authHeaderName ?? GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
                 authHeaderPrefix:
-                  server.authType === "NONE" || server.authType === "OAUTH_USER"
+                  server.authType === "NONE" ||
+                  server.authType === "OAUTH_USER" ||
+                  server.authType === "OAUTH_CLIENT_CREDENTIALS"
                     ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
                     : (server.authHeaderPrefix ?? ""),
                 authHeaderValue: "",
                 oauthRegistrationMode:
                   server.oauthConfig?.registrationMode ?? "automatic",
+                oauthTokenUrl: server.oauthConfig?.tokenUrlOverride ?? "",
                 oauthClientId: server.oauthConfig?.clientId ?? "",
                 oauthClientSecret: "",
                 oauthScopes: server.oauthConfig?.scopes ?? "",

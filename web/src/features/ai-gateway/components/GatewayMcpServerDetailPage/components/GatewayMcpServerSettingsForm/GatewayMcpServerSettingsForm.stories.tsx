@@ -5,6 +5,7 @@ import { GatewayMcpServerSettingsForm } from "./GatewayMcpServerSettingsForm";
 
 const BASE_OAUTH_FORM_FIELDS = {
   oauthRegistrationMode: "automatic" as const,
+  oauthTokenUrl: "",
   oauthClientId: "",
   oauthClientSecret: "",
   oauthScopes: "",
@@ -95,6 +96,7 @@ export const EditableOAuthPreRegistered = meta.story({
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
       oauthRegistrationMode: "static",
+      oauthTokenUrl: "",
       oauthClientId: "Iv1.1234567890abcdef",
       oauthClientSecret: "",
       oauthScopes: "repo read:user",
@@ -109,6 +111,38 @@ export const EditableOAuthPreRegistered = meta.story({
         clientId: "Iv1.1234567890abcdef",
         hasClientSecret: true,
         scopes: "repo read:user",
+        tokenUrlOverride: null,
+      },
+    },
+  },
+});
+
+export const EditableSharedOAuthM2M = meta.story({
+  args: {
+    initialValues: {
+      name: "internal-mcp",
+      url: "https://mcp.internal.example.com/mcp",
+      authType: "OAUTH_CLIENT_CREDENTIALS",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
+      oauthRegistrationMode: "static",
+      oauthTokenUrl: "",
+      oauthClientId: "m2m-client-id",
+      oauthClientSecret: "",
+      oauthScopes: "mcp:read",
+      disabledCapabilities: [],
+    },
+    existingServer: {
+      url: "https://mcp.internal.example.com/mcp",
+      authType: "OAUTH_CLIENT_CREDENTIALS",
+      hasSharedCredential: true,
+      oauthConfig: {
+        registrationMode: "static",
+        clientId: "m2m-client-id",
+        hasClientSecret: true,
+        scopes: "mcp:read",
+        tokenUrlOverride: null,
       },
     },
   },

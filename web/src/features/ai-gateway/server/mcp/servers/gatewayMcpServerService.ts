@@ -30,6 +30,7 @@ import {
   GatewayMcpOAuthClientSecretSchema,
   type GatewayMcpOAuthRegistrationMode,
   GatewayMcpOAuthScopesSchema,
+  GatewayMcpOAuthTokenUrlSchema,
   type GatewayMcpServerRow,
   type GatewayMcpStoredOAuthConfig,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -203,11 +204,15 @@ export class GatewayMcpServerService {
     oauthClientId?: string | null;
     oauthClientSecret?: string;
     oauthScopes?: string | null;
+    oauthTokenUrl?: string | null;
     disabledCapabilities?: GatewayMcpCapability[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayMcpServerRow> {
     const normalizedName = validateServerName(params.name);
     const normalizedUrl = await validateMcpServerUrl(params.url);
+    const normalizedTokenUrl = await validateOptionalOAuthTokenUrl(
+      params.oauthTokenUrl,
+    );
     const disabledCapabilities = dedupeCapabilities(
       params.disabledCapabilities ?? [],
     );
@@ -220,6 +225,7 @@ export class GatewayMcpServerService {
       oauthClientId: params.oauthClientId,
       oauthClientSecret: params.oauthClientSecret,
       oauthScopes: params.oauthScopes,
+      oauthTokenUrl: normalizedTokenUrl,
       isUrlOriginChanged: false,
     });
 
@@ -296,6 +302,7 @@ export class GatewayMcpServerService {
     oauthClientId?: string | null;
     oauthClientSecret?: string;
     oauthScopes?: string | null;
+    oauthTokenUrl?: string | null;
     disabledCapabilities?: GatewayMcpCapability[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayMcpServerRow> {
@@ -312,6 +319,10 @@ export class GatewayMcpServerService {
     const normalizedUrl =
       params.url !== undefined
         ? await validateMcpServerUrl(params.url)
+        : undefined;
+    const normalizedTokenUrl =
+      params.oauthTokenUrl !== undefined
+        ? await validateOptionalOAuthTokenUrl(params.oauthTokenUrl)
         : undefined;
     const disabledCapabilities =
       params.disabledCapabilities !== undefined
@@ -331,6 +342,7 @@ export class GatewayMcpServerService {
       oauthClientId: params.oauthClientId,
       oauthClientSecret: params.oauthClientSecret,
       oauthScopes: params.oauthScopes,
+      oauthTokenUrl: normalizedTokenUrl,
       isUrlOriginChanged,
     });
 
@@ -478,6 +490,7 @@ export class GatewayMcpServerService {
     oauthClientId?: string | null;
     oauthClientSecret?: string;
     oauthScopes?: string | null;
+    oauthTokenUrl?: string | null;
     isUrlOriginChanged: boolean;
   }): ResolvedAuthWriteConfig {
     const existing = params.existing;
@@ -613,6 +626,80 @@ export class GatewayMcpServerService {
                 scopes: nextScopes,
               },
             }
+          : {}),
+      };
+    }
+
+    if (nextAuthType === "OAUTH_CLIENT_CREDENTIALS") {
+      if (params.authHeaderValue !== undefined) {
+        throw new InvalidRequestError(
+          "OAuth MCP servers do not store a static API key",
+        );
+      }
+      const wasM2m = existing?.authType === "OAUTH_CLIENT_CREDENTIALS";
+      const existingOAuth = wasM2m ? (existing?.oauthConfig ?? null) : null;
+      const nextClientId = validateOAuthClientId(
+        params.oauthClientId !== undefined
+          ? params.oauthClientId
+          : existingOAuth?.clientId,
+      );
+      const nextScopes =
+        params.oauthScopes !== undefined
+          ? validateOAuthScopes(params.oauthScopes)
+          : (existingOAuth?.scopes ?? null);
+      const nextTokenUrlOverride =
+        params.oauthTokenUrl !== undefined
+          ? params.oauthTokenUrl
+          : (existingOAuth?.tokenUrlOverride ?? null);
+      const providedSecret = params.oauthClientSecret?.trim()
+        ? validateOAuthClientSecret(params.oauthClientSecret)
+        : undefined;
+      const needsSecret =
+        !wasM2m || !existing?.encryptedCredential || params.isUrlOriginChanged;
+      if (needsSecret && !providedSecret) {
+        throw new InvalidRequestError(
+          params.isUrlOriginChanged
+            ? "A new OAuth client secret is required when changing the server URL origin"
+            : "Enter an OAuth client secret for shared OAuth authentication",
+        );
+      }
+      const isTokenUrlChanged =
+        nextTokenUrlOverride !== (existingOAuth?.tokenUrlOverride ?? null);
+      const isClientIdChanged =
+        !wasM2m || existingOAuth?.clientId !== nextClientId;
+      const mustResetDiscovery =
+        isAuthTypeChanged ||
+        isClientIdChanged ||
+        isTokenUrlChanged ||
+        params.isUrlOriginChanged;
+      const authChanged =
+        mustResetDiscovery ||
+        providedSecret !== undefined ||
+        nextScopes !== (existingOAuth?.scopes ?? null);
+
+      return {
+        authType: "OAUTH_CLIENT_CREDENTIALS",
+        authHeaderName: null,
+        authHeaderPrefix: null,
+        clearUserCredentials: wasUserScoped,
+        authChanged,
+        ...(authChanged
+          ? {
+              oauthConfig: {
+                ...(mustResetDiscovery
+                  ? defaultStoredOAuthConfig("static")
+                  : (existingOAuth ?? defaultStoredOAuthConfig("static"))),
+                registrationMode: "static",
+                resolvedRegistrationType: "static",
+                clientId: nextClientId,
+                hasClientSecret: true,
+                scopes: nextScopes,
+                tokenUrlOverride: nextTokenUrlOverride,
+              },
+            }
+          : {}),
+        ...(providedSecret !== undefined
+          ? { encryptedCredential: encryptOAuthClientSecret(providedSecret) }
           : {}),
       };
     }
@@ -816,6 +903,27 @@ function validateOAuthClientSecret(rawValue: string): string {
   if (!parsed.success) {
     throw new InvalidRequestError(
       parsed.error.issues[0]?.message ?? "Invalid OAuth client secret.",
+    );
+  }
+  return parsed.data;
+}
+
+async function validateOptionalOAuthTokenUrl(
+  rawUrl: string | null | undefined,
+): Promise<string | null> {
+  if (rawUrl === undefined || rawUrl === null) return null;
+  const parsed = GatewayMcpOAuthTokenUrlSchema.safeParse(rawUrl);
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      parsed.error.issues[0]?.message ?? "Invalid OAuth token URL.",
+    );
+  }
+  if (parsed.data.length === 0) return null;
+  try {
+    await validateLlmConnectionBaseURL(parsed.data);
+  } catch (error) {
+    throw new InvalidRequestError(
+      `Invalid OAuth token URL: ${error instanceof Error ? error.message : "Unknown error"}`,
     );
   }
   return parsed.data;

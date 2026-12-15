@@ -207,12 +207,49 @@ export const GatewayMcpOAuthScopesSchema = z
     "Scopes must contain only printable ASCII characters with no line breaks.",
   );
 
+export const GatewayMcpOAuthTokenUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .superRefine((rawUrl, ctx) => {
+    if (rawUrl.length === 0) return;
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      ctx.addIssue({
+        code: "custom",
+        message: "Enter a valid http:// or https:// token URL.",
+      });
+      return;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      ctx.addIssue({
+        code: "custom",
+        message: "Token URL must start with https:// or http://.",
+      });
+    }
+    if (parsed.username || parsed.password) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Token URL cannot include embedded credentials.",
+      });
+    }
+    if (parsed.hash || rawUrl.includes("#")) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Token URL cannot include a # fragment.",
+      });
+    }
+  });
+
 /** Non-secret OAuth configuration and discovered metadata stored in `GatewayMcpServer.oauthConfig`. */
 export const GatewayMcpStoredOAuthConfigSchema = z.object({
   registrationMode: GatewayMcpOAuthRegistrationModeSchema,
   clientId: z.string().min(1).nullable().default(null),
   hasClientSecret: z.boolean().default(false),
   scopes: z.string().min(1).nullable().default(null),
+  tokenUrlOverride: z.string().min(1).nullable().default(null),
   tokenEndpointAuthMethod:
     GatewayMcpOAuthTokenAuthMethodSchema.nullable().default(null),
   resolvedRegistrationType:
@@ -233,6 +270,7 @@ export type GatewayMcpPublicOAuthConfig = {
   clientId: string | null;
   hasClientSecret: boolean;
   scopes: string | null;
+  tokenUrlOverride: string | null;
 };
 
 export type GatewayMcpServerRow = {

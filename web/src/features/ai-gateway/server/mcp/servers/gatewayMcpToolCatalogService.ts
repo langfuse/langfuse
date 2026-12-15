@@ -48,6 +48,8 @@ const MISSING_DISCOVERY_AUTH_MESSAGE = {
     "Add your API key in the Connect tab to load tools from this server.",
   OAUTH_USER:
     "Sign in with OAuth in the Connect tab to load tools from this server.",
+  OAUTH_CLIENT_CREDENTIALS:
+    "Configure OAuth client credentials in Settings to load tools from this server.",
 } as const;
 
 const cachedToolsEntrySchema = z.object({
@@ -214,7 +216,8 @@ export class GatewayMcpToolCatalogService {
       const tools = await this.fetchUpstreamTools(
         server.url,
         authResolution.header,
-        server.authType === "OAUTH_USER",
+        server.authType === "OAUTH_USER" ||
+          server.authType === "OAUTH_CLIENT_CREDENTIALS",
       );
       const syncedAt = new Date().toISOString();
 
@@ -297,22 +300,33 @@ export class GatewayMcpToolCatalogService {
           })
         : null;
 
-    const header =
-      server.authType === "OAUTH_USER" && userId
-        ? await this.oauthService.resolveBearerHeader({
-            organizationId,
-            server,
-            userId,
-            userEncryptedCredential,
-            isResolvePath: false,
-          })
-        : this.credentialService.decryptHeader({
-            encryptedCredential: isUserScoped
-              ? userEncryptedCredential
-              : server.encryptedCredential,
-            headerName: server.authHeaderName,
-            headerPrefix: server.authHeaderPrefix,
-          });
+    let header: DecryptedMcpAuthHeader | null;
+    if (server.authType === "OAUTH_USER" && userId) {
+      header = await this.oauthService.resolveBearerHeader({
+        organizationId,
+        server,
+        userId,
+        userEncryptedCredential,
+        isResolvePath: false,
+      });
+    } else if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
+      header = await this.oauthService.resolveClientCredentialsBearerHeader({
+        organizationId,
+        server: {
+          ...server,
+          updatedAt: server.updatedAt.getTime(),
+        },
+        isResolvePath: false,
+      });
+    } else {
+      header = this.credentialService.decryptHeader({
+        encryptedCredential: isUserScoped
+          ? userEncryptedCredential
+          : server.encryptedCredential,
+        headerName: server.authHeaderName,
+        headerPrefix: server.authHeaderPrefix,
+      });
+    }
 
     return header ? { status: "ready", header } : missing;
   }

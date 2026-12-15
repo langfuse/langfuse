@@ -39,6 +39,7 @@ export function defaultStoredOAuthConfig(
     clientId: null,
     hasClientSecret: false,
     scopes: null,
+    tokenUrlOverride: null,
     tokenEndpointAuthMethod: null,
     resolvedRegistrationType: null,
     issuer: null,

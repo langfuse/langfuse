@@ -34,6 +34,7 @@ export type GatewayMcpServerFormFieldsProps = {
   oauthCallbackUrl?: string;
   readOnly?: boolean;
   requiresSharedApiKey?: boolean;
+  requiresOAuthClientSecret?: boolean;
   hasExistingSharedApiKey?: boolean;
   hasExistingOAuthClientSecret?: boolean;
   willClearUserCredentials?: boolean;
@@ -47,6 +48,7 @@ export function GatewayMcpServerFormFields({
   oauthCallbackUrl,
   readOnly = false,
   requiresSharedApiKey = true,
+  requiresOAuthClientSecret = true,
   hasExistingSharedApiKey = false,
   hasExistingOAuthClientSecret = false,
   willClearUserCredentials = false,
@@ -130,6 +132,7 @@ export function GatewayMcpServerFormFields({
         form={form}
         readOnly={readOnly}
         requiresSharedApiKey={requiresSharedApiKey}
+        requiresOAuthClientSecret={requiresOAuthClientSecret}
         hasExistingSharedApiKey={hasExistingSharedApiKey}
         hasExistingOAuthClientSecret={hasExistingOAuthClientSecret}
         oauthCallbackUrl={oauthCallbackUrl}

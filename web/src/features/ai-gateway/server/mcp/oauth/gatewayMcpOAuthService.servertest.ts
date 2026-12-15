@@ -88,7 +88,10 @@ vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
 }));
 
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
-import { defaultStoredOAuthConfig } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRepository";
+import {
+  defaultStoredOAuthConfig,
+  encryptOAuthClientSecret,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRepository";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const testSession = {
@@ -634,5 +637,104 @@ describe("GatewayMcpOAuthService", () => {
       expect(revokedBodies).toHaveLength(1);
     });
     expect(revokedBodies[0]).toContain("token=rt_existing");
+  });
+
+  it("mints and caches M2M client_credentials tokens via discovery and supports manual tokenUrlOverride", async () => {
+    const encryptedSecret = encryptOAuthClientSecret("m2m-secret-123");
+    const m2mConfig = {
+      ...defaultStoredOAuthConfig("static"),
+      resolvedRegistrationType: "static" as const,
+      clientId: "m2m-client-1",
+      hasClientSecret: true,
+      scopes: "mcp:read",
+    };
+    const fake = createFakeOAuthPrisma(
+      makeOAuthServer({
+        authType: "OAUTH_CLIENT_CREDENTIALS",
+        oauthConfig: m2mConfig,
+        encryptedCredential: encryptedSecret,
+      }),
+    );
+    const service = new GatewayMcpOAuthService(fake.prisma);
+
+    // 1) Auto-discovered token endpoint + Redis cache hit on second call.
+    mockStandardDiscovery({
+      issuer: "https://auth.example.com",
+      token_endpoint_auth_methods_supported: ["client_secret_basic"],
+    });
+    mockFetch.mockImplementationOnce(async (url, init) => {
+      expect(String(url)).toBe("https://auth.example.com/token");
+      const form = new URLSearchParams(String(init?.body ?? ""));
+      expect(form.get("grant_type")).toBe("client_credentials");
+      expect(form.get("scope")).toBe("mcp:read");
+      expect(form.get("resource")).toBe("https://mcp.example.com/mcp");
+      return jsonResponse({
+        access_token: "at_m2m_discovered",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    });
+
+    const first = await service.resolveClientCredentialsBearerHeader({
+      organizationId: "org-1",
+      server: {
+        id: "srv-1",
+        url: "https://mcp.example.com/mcp",
+        oauthConfig: m2mConfig,
+        encryptedCredential: encryptedSecret,
+        updatedAt: 1000,
+      },
+      isResolvePath: true,
+    });
+    expect(first).toEqual({
+      name: "Authorization",
+      value: "Bearer at_m2m_discovered",
+    });
+
+    const fetchCountAfterMint = mockFetch.mock.calls.length;
+    const cached = await service.resolveClientCredentialsBearerHeader({
+      organizationId: "org-1",
+      server: {
+        id: "srv-1",
+        url: "https://mcp.example.com/mcp",
+        oauthConfig: m2mConfig,
+        encryptedCredential: encryptedSecret,
+        updatedAt: 1000,
+      },
+      isResolvePath: true,
+    });
+    expect(cached).toEqual(first);
+    expect(mockFetch).toHaveBeenCalledTimes(fetchCountAfterMint);
+
+    // 2) Explicit tokenUrlOverride bypasses discovery and calls the override URL directly.
+    mockFetch.mockImplementationOnce(async (url, init) => {
+      expect(String(url)).toBe("https://custom-idp.example.com/oauth/token");
+      const form = new URLSearchParams(String(init?.body ?? ""));
+      expect(form.get("grant_type")).toBe("client_credentials");
+      return jsonResponse({
+        access_token: "at_m2m_override",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    });
+
+    const overridden = await service.resolveClientCredentialsBearerHeader({
+      organizationId: "org-1",
+      server: {
+        id: "srv-1",
+        url: "https://mcp.example.com/mcp",
+        oauthConfig: {
+          ...m2mConfig,
+          tokenUrlOverride: "https://custom-idp.example.com/oauth/token",
+        },
+        encryptedCredential: encryptedSecret,
+        updatedAt: 2000,
+      },
+      isResolvePath: false,
+    });
+    expect(overridden).toEqual({
+      name: "Authorization",
+      value: "Bearer at_m2m_override",
+    });
   });
 });
