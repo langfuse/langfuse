@@ -113,18 +113,7 @@ export function ConnectedGatewayMcpUserCredentialsTab({
     if (revokeMutation.status !== "idle") revokeMutation.reset();
   };
 
-  const tableData = ((): AsyncTableData<GatewayMcpUserCredentialRow[]> => {
-    if (query.isError) {
-      return {
-        status: "error",
-        error: query.error?.message ?? "Could not load user credentials.",
-      };
-    }
-    if (query.isPending || !query.data) {
-      return { status: "loading" };
-    }
-    return { status: "success", data: query.data.credentials };
-  })();
+  const tableData = toAsyncTableData(query);
 
   return (
     <ConfirmationDialogController<GatewayMcpUserCredentialRevokeTarget>
@@ -188,4 +177,20 @@ export function ConnectedGatewayMcpUserCredentialsTab({
 
 function formatUserLabel(row: GatewayMcpUserCredentialRow): string {
   return row.user.name ?? row.user.email ?? "this user";
+}
+
+function toAsyncTableData(query: {
+  isError: boolean;
+  error: { message: string } | null;
+  isPending: boolean;
+  data?: { credentials: GatewayMcpUserCredentialRow[] };
+}): AsyncTableData<GatewayMcpUserCredentialRow[]> {
+  if (query.isError) {
+    return {
+      status: "error",
+      error: query.error?.message ?? "Could not load user credentials.",
+    };
+  }
+  if (query.isPending || !query.data) return { status: "loading" };
+  return { status: "success", data: query.data.credentials };
 }

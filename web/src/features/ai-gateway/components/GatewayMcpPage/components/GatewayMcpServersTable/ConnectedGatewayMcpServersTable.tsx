@@ -62,18 +62,7 @@ export function ConnectedGatewayMcpServersTable({
       ? getGatewayBaseUrl(new URL(window.location.origin))
       : "https://gateway.cloud.langfuse.com/v1");
 
-  const tableData = ((): AsyncTableData<GatewayMcpServerRow[]> => {
-    if (table.servers.isError) {
-      return {
-        status: "error",
-        error: table.servers.error?.message ?? "Could not load MCP servers.",
-      };
-    }
-    if (table.servers.isPending || !table.servers.data) {
-      return { status: "loading" };
-    }
-    return { status: "success", data: table.servers.data.servers };
-  })();
+  const tableData = toAsyncTableData(table.servers);
 
   const handleRowClick = (row: GatewayMcpServerRow) => {
     router.push(buildGatewayMcpServerPath(organizationId, row.id));
@@ -196,4 +185,20 @@ function ConnectedServerConnectDialog({
       userCredential={userCredential}
     />
   );
+}
+
+function toAsyncTableData(query: {
+  isError: boolean;
+  error: { message: string } | null;
+  isPending: boolean;
+  data?: { servers: GatewayMcpServerRow[] };
+}): AsyncTableData<GatewayMcpServerRow[]> {
+  if (query.isError) {
+    return {
+      status: "error",
+      error: query.error?.message ?? "Could not load MCP servers.",
+    };
+  }
+  if (query.isPending || !query.data) return { status: "loading" };
+  return { status: "success", data: query.data.servers };
 }
