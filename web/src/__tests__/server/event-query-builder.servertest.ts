@@ -404,7 +404,7 @@ describe("buildEventsFilterOptionsForColumnsQuery", () => {
       "e.trace_id IN (SELECT DISTINCT trace_id FROM scores WHERE project_id = {projectId: String} AND timestamp >= {scoredTracesFromTime: DateTime64(3, 'UTC')} AND timestamp <= {scoredTracesToTime: DateTime64(3, 'UTC')})",
     );
     expect(built.query).toContain(
-      "COALESCE(nullIf(e.trace_name, ''), if((e.parent_span_id = '' OR e.is_app_root = true), nullIf(e.name, ''), NULL))",
+      "coalesce(nullIf(e.trace_name, ''), if((e.parent_span_id = '' or e.is_app_root = true), nullIf(e.name, ''), null))",
     );
     expect(built.query).toContain("GROUP BY value");
     expect(built.params).toMatchObject({
