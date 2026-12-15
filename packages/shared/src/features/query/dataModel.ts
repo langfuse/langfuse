@@ -10,11 +10,6 @@ import {
   SCORES_LISTABLE_COUNT_VIEW,
 } from "./types";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
-import {
-  eventsTableIsRootObservationSqlForAlias,
-  eventsTableTraceNameAggregationSqlForAlias,
-  eventsTableTraceNameSqlForAlias,
-} from "../../eventsTable";
 import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { EvalExecutionMetadataKey } from "../evals/evalExecutionMetadata";
 import {
@@ -211,14 +206,14 @@ export const eventsTracesView = {
       // This is the GROUP BY identity column
     },
     name: {
-      sql: eventsTableTraceNameSqlForAlias("events_traces"),
+      sql: "coalesce(nullIf(events_traces.trace_name, ''), if((events_traces.parent_span_id = '' or events_traces.is_app_root = true), nullIf(events_traces.name, ''), null))",
       alias: "name",
       type: "string",
       description:
         "Name assigned to the trace (often the endpoint or operation).",
       // First try most-recent non-empty trace_name, then fall back to root event's name
       aggregationFunction:
-        eventsTableTraceNameAggregationSqlForAlias("events_traces"),
+        "coalesce(nullIf(argMaxIf(events_traces.trace_name, events_traces.event_ts, events_traces.trace_name <> ''), ''), nullIf(argMaxIf(events_traces.name, events_traces.event_ts, ((events_traces.parent_span_id = '' or events_traces.is_app_root = true) and events_traces.name <> '')), ''))",
       // Pruning columns for WHERE: OR'd together to help ClickHouse skip blocks,
       // then dimension.sql is AND'd for exact row-level match.
       filterSql: {
@@ -392,7 +387,8 @@ export const eventsTracesView = {
   // changing result cardinality, so app roots remain useful here.
   rootEventCondition: {
     column: "trace_id",
-    condition: eventsTableIsRootObservationSqlForAlias("events_traces"),
+    condition:
+      "(events_traces.parent_span_id = '' or events_traces.is_app_root = true)",
   },
   baseCte: `events_core events_traces`,
 } satisfies ViewDeclarationType;
@@ -1405,7 +1401,7 @@ export const eventsObservationsView = {
       uiHidden: true,
     },
     isRootObservation: {
-      sql: `toBool(${eventsTableIsRootObservationSqlForAlias("events_observations")})`,
+      sql: "toBool((events_observations.parent_span_id = '' or events_observations.is_app_root = true))",
       alias: "isRootObservation",
       type: "boolean",
       description:
@@ -1512,7 +1508,7 @@ export const eventsObservationsView = {
     },
     // Backwards-compatible field definitions (for API parity with v1)
     traceName: {
-      sql: eventsTableTraceNameSqlForAlias("events_observations"),
+      sql: "coalesce(nullIf(events_observations.trace_name, ''), if((events_observations.parent_span_id = '' or events_observations.is_app_root = true), nullIf(events_observations.name, ''), null))",
       alias: "traceName",
       type: "string",
       description: "Name of the parent trace (backwards-compatible with v1).",

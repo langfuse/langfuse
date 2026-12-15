@@ -2,12 +2,11 @@
 import type { Condition } from "../../repositories/events-predicate";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { UNKNOWN_INGESTION_SDK_VALUE } from "../../ingestion/ingestionAttribution";
+import { eventsTableCols } from "../../../eventsTable";
 import {
-  eventsTableCols,
-  eventsTableHasParentObservationSql,
-  eventsTableIsRootObservationSql,
-  eventsTableTraceNameSql,
-} from "../../../eventsTable";
+  EVENTS_FIELD_LOWERINGS,
+  eventsLoweringSql,
+} from "../../repositories/events-predicate-fields";
 import type { FilterState } from "../../../types";
 import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
 import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";
@@ -79,6 +78,8 @@ type EventFilterOptionDefinition =
       sort: "booleanAsc";
     };
 
+const TRACE_NAME_SQL = eventsLoweringSql(EVENTS_FIELD_LOWERINGS.traceName);
+
 const EVENTS_FILTER_OPTION_DEFINITIONS = {
   providedModelName: {
     kind: "scalar",
@@ -101,8 +102,8 @@ const EVENTS_FILTER_OPTION_DEFINITIONS = {
   },
   traceName: {
     kind: "scalar",
-    expression: eventsTableTraceNameSql,
-    includeWhen: `${eventsTableTraceNameSql} IS NOT NULL`,
+    expression: TRACE_NAME_SQL,
+    includeWhen: `${TRACE_NAME_SQL} IS NOT NULL`,
     sort: "countDesc",
   },
   type: {
@@ -210,12 +211,12 @@ const EVENTS_FILTER_OPTION_DEFINITIONS = {
   },
   isRootObservation: {
     kind: "boolean",
-    expression: eventsTableIsRootObservationSql,
+    expression: eventsLoweringSql(EVENTS_FIELD_LOWERINGS.isRootObservation),
     sort: "booleanAsc",
   },
   hasParentObservation: {
     kind: "boolean",
-    expression: eventsTableHasParentObservationSql,
+    expression: eventsLoweringSql(EVENTS_FIELD_LOWERINGS.hasParentObservation),
     sort: "booleanAsc",
   },
   skillNamesAvailable: {

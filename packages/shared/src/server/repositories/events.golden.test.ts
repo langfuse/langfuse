@@ -13,13 +13,11 @@ import {
 } from "vitest";
 
 import { OBSERVATION_FIELD_GROUPS_FULL } from "../../domain/observation-field-groups";
-import { eventsTableTraceNameAggregationSql } from "../../eventsTable";
 import { env } from "../../env";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import {
   capturedQueries,
   describeGolden,
-  formatSql,
   normalizeCapturedQueries,
   resetCaptures,
 } from "./__tests__/goldenHarness";
@@ -82,7 +80,6 @@ import {
   getUsersFromEventsTable,
 } from "./events";
 import { agentScopeConditions } from "../../features/agentScope/server/agentScopeConditions";
-import { TRACE_AGGREGATION_SQL } from "./events-selects";
 import { getEventsStreamForEval } from "./events-stream";
 import { getEventsDispatchEventStream } from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
@@ -1145,16 +1142,6 @@ describeGolden("golden: events trace aggregation family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
-  it("raw trace-name aggregation SQL matches the typed trace name", () => {
-    // ClickHouse function names are case-insensitive and `clickhouse format`
-    // keeps their spelling, so `COALESCE` and `coalesce` compare lowercased.
-    const select = (expression: string) =>
-      formatSql(`SELECT ${expression} FROM events_core AS e`).toLowerCase();
-    expect(select(`${eventsTableTraceNameAggregationSql} AS name`)).toBe(
-      select(TRACE_AGGREGATION_SQL.name),
-    );
-  });
-
   it("getTracesIdentifierForSessionFromEvents", async () => {
     await getTracesIdentifierForSessionFromEvents(
       FIXED_PROJECT_ID,
@@ -2181,7 +2168,7 @@ describeGolden("golden: events column-mapping filter family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
-  // The value expression is the column's own SQL: one case per caller-reachable
+  // The value expression is the column's lowering: one case per caller-reachable
   // numeric column that renders more than a bare column reference.
   it.each(["timeToFirstToken", "totalCost", "totalTokens"] as const)(
     "getEventsNumericStatsByFilterColumn column=%s",
