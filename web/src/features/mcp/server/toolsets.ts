@@ -21,6 +21,7 @@ const MCP_TOOLSETS = [
   "annotation_queues",
   "evaluators",
   "dashboards",
+  "reports",
   "apps",
   "models",
   "topics",
