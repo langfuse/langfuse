@@ -35,9 +35,6 @@ type ModelPatternsInputProps = {
   enabledModels: GatewayEnabledModels | undefined;
   /** True for API keys where empty patterns mean all models; false for policies where `*` must be explicit. */
   emptyRepresentsAll?: boolean;
-  /** Whether to show an "All models" tag when empty and `emptyRepresentsAll` is true. */
-  showEmptyTag?: boolean;
-  placeholder?: string;
   onPatternsChange: (patterns: string[]) => void;
   onBlur: () => void;
   inputRef: Ref<HTMLInputElement>;
@@ -55,8 +52,6 @@ export function ModelPatternsInput({
   patterns,
   enabledModels = NO_ENABLED_MODELS,
   emptyRepresentsAll = true,
-  showEmptyTag = true,
-  placeholder = "Add models, connections or patterns",
   onPatternsChange,
   onBlur,
   inputRef,
@@ -170,10 +165,10 @@ export function ModelPatternsInput({
       onValueChange={handleValueChange}
       onOptionSelect={handleOptionSelect}
       search={{ value: query, onValueChange: handleQueryChange }}
-      placeholder={placeholder}
+      placeholder="Add models, connections or patterns"
       emptyMessage="No matching models."
       emptyTag={
-        emptyRepresentsAll && showEmptyTag
+        emptyRepresentsAll
           ? { label: ALL_MODELS_LABEL, onRemove: handleClear }
           : undefined
       }

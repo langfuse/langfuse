@@ -297,9 +297,6 @@ export function GatewayRateLimitFormDialog({
                 name="modelPatterns"
                 patterns={value}
                 enabledModels={enabledModels}
-                emptyRepresentsAll
-                showEmptyTag={false}
-                placeholder="All models, or add models, connections or patterns"
                 onPatternsChange={onChange}
                 onBlur={onBlur}
                 inputRef={ref}
