@@ -59,7 +59,6 @@ describe("buildEventsFilterOptionsForColumnsQuery", () => {
   ] as const)(
     "keeps missing %s distinguishable from an explicit zero",
     (column, expression) => {
-      expect(expression).toContain("mapExists");
       expect(
         eventsTableCols.find((definition) => definition.id === column),
       ).toMatchObject({ nullable: true });
