@@ -5,6 +5,40 @@ const REDACTED = "[redacted]";
 const PRIVATE_AGENT_FIELD = /^(?:agent|agentName)$|(?:^|\.)agentScope(?:\.|$)/i;
 const URL_IN_TEXT = /(?:https?:\/\/|\/(?:project|api\/trpc)\/)[^\s"'<>]+/g;
 const PRIVATE_AGENT_METADATA_KEYS = new Set<string>(AGENT_NAME_KEYS);
+// Every rule here keys on the word "agent": in a key, a value or a URL. URL
+// parsing decodes escapes, so an escaped letter of the word counts as well.
+const AGENT_MARK = new RegExp(
+  ["agent", "%(?:25)*(?:61|67|65|6e|74)", ...AGENT_NAME_KEYS.map(escaped)].join(
+    "|",
+  ),
+  "i",
+);
+
+function escaped(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Whether any key or string the sanitizer reads carries the mark. */
+function carriesAgentMark(value: unknown, seen: WeakSet<object>): boolean {
+  if (typeof value === "string") return AGENT_MARK.test(value);
+  if (
+    !value ||
+    typeof value !== "object" ||
+    value instanceof Date ||
+    value instanceof Error ||
+    seen.has(value)
+  )
+    return false;
+  seen.add(value);
+  if (Array.isArray(value))
+    return value.some((item) => carriesAgentMark(item, seen));
+  const record = value as Record<string, unknown>;
+  return Object.keys(record).some(
+    (key) =>
+      AGENT_MARK.test(key) ||
+      (key !== "$snapshot_data" && carriesAgentMark(record[key], seen)),
+  );
+}
 
 function containsAgentFilterInput(value: string): boolean {
   return (
@@ -98,6 +132,9 @@ export function hasAgentIdentityInUrl(value: string): boolean {
 
 /** Redacts metadata without dropping errors, status codes, stacks or event names. */
 export function sanitizeAgentsTelemetryPayload<T>(value: T): T {
+  // Most payloads never mention an agent, replay snapshots of a large page
+  // included: those go back as they are, without a copy.
+  if (!carriesAgentMark(value, new WeakSet())) return value;
   const seen = new WeakMap<object, unknown>();
   const visit = (child: unknown, agentPage = false): unknown => {
     if (typeof child === "string") return sanitizeString(child, 0);
