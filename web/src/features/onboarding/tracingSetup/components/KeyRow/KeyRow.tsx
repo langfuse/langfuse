@@ -19,7 +19,7 @@ type KeyRowProps = {
   onAfterCopy: () => void;
 };
 
-/** One environment variable: its name, its value and a copy of that line. */
+/** One environment variable: its name, its value and a copy of that value. */
 export function KeyRow({ row, isCopyable, onAfterCopy }: KeyRowProps) {
   const { copy, copyStatus } = useCopyToClipboard();
   const isCopied = copyStatus.kind === "copied";

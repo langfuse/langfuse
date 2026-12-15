@@ -1,5 +1,5 @@
 import { useReducer, useState } from "react";
-import { expect, fn, waitFor } from "storybook/test";
+import { expect, fn, spyOn, waitFor } from "storybook/test";
 
 import preview from "@/.storybook/preview";
 import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
@@ -422,9 +422,38 @@ export const TestSecretStaysMasked = meta.story({
     await expect(canvasElement).not.toHaveTextContent(
       "sk-lf-e53b07a1-4c2b-6a09",
     );
-    await expect(
-      canvas.getByRole("button", { name: "Copy .env" }),
-    ).toBeVisible();
+    const writeText = spyOn(
+      navigator.clipboard,
+      "writeText",
+    ).mockResolvedValue();
+    try {
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Copy LANGFUSE_SECRET_KEY" }),
+      );
+      await expect(writeText).toHaveBeenLastCalledWith(
+        "sk-lf-e53b07a1-4c2b-6a09",
+      );
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Copy LANGFUSE_PUBLIC_KEY" }),
+      );
+      await expect(writeText).toHaveBeenLastCalledWith(PROJECT_ID);
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Copy LANGFUSE_BASE_URL" }),
+      );
+      await expect(writeText).toHaveBeenLastCalledWith(
+        "https://cloud.langfuse.com",
+      );
+      await userEvent.click(canvas.getByRole("button", { name: "Copy .env" }));
+      await expect(writeText).toHaveBeenLastCalledWith(
+        [
+          'LANGFUSE_SECRET_KEY="sk-lf-e53b07a1-4c2b-6a09"',
+          `LANGFUSE_PUBLIC_KEY="${PROJECT_ID}"`,
+          'LANGFUSE_BASE_URL="https://cloud.langfuse.com"',
+        ].join("\n"),
+      );
+    } finally {
+      writeText.mockRestore();
+    }
     await userEvent.click(canvas.getByRole("button", { name: "Show secret" }));
     await expect(canvasElement).toHaveTextContent("sk-lf-e53b07a1-4c2b-6a09");
   },
