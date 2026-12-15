@@ -169,16 +169,21 @@ describe("isCustomerFaultError", () => {
       ).toBeUndefined();
     });
 
-    it("classifies a Mixpanel 403 as credentials, but not a 429 or 5xx, and not a bare 403 from elsewhere", () => {
-      const mixpanelError = (statusCode: number) =>
+    it("classifies a Mixpanel-rejected 403 as credentials, but not a 429, 5xx, proxy 403, or bare 403 from elsewhere", () => {
+      const mixpanelError = (statusCode: number, detail?: string) =>
         Object.assign(new Error(`Mixpanel API error: ${statusCode}`), {
           name: "MixpanelApiError",
           statusCode,
+          detail,
         });
-      expect(classifyCustomerFault(mixpanelError(403))).toBe("credentials");
-      expect(classifyCustomerFault(wrapped(mixpanelError(403)))).toBe(
+      const regionHint = "project 1234567 does not reside in this region";
+      expect(classifyCustomerFault(mixpanelError(403, regionHint))).toBe(
         "credentials",
       );
+      expect(
+        classifyCustomerFault(wrapped(mixpanelError(403, regionHint))),
+      ).toBe("credentials");
+      expect(classifyCustomerFault(mixpanelError(403))).toBeUndefined();
       expect(classifyCustomerFault(mixpanelError(429))).toBeUndefined();
       expect(classifyCustomerFault(mixpanelError(500))).toBeUndefined();
       expect(classifyCustomerFault(mixpanelError(503))).toBeUndefined();

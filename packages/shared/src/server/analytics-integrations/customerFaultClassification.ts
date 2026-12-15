@@ -176,10 +176,15 @@ function classifyCustomerFaultLink(
   if (status === 401) return "credentials";
   // Mixpanel only: the import API answers 403 when the token cannot write to
   // the project, including a project that lives in another region than the
-  // configured one. Mixpanel throttles with 429, never with 403.
+  // configured one. Mixpanel throttles with 429, never with 403. `detail` is
+  // only set when the body is Mixpanel's own JSON rejection, so a 403 from a
+  // proxy or WAF in front of the API keeps retrying.
+  const { name, detail } = err as { name?: unknown; detail?: unknown };
   if (
     status === 403 &&
-    (err as { name?: unknown }).name === "MixpanelApiError"
+    name === "MixpanelApiError" &&
+    typeof detail === "string" &&
+    detail.length > 0
   ) {
     return "credentials";
   }

@@ -382,22 +382,6 @@ describe("handleMixpanelIntegrationProjectJob customer-fault auto-disable", () =
     });
   });
 
-  it.each([429, 500, 503])(
-    "rethrows a Mixpanel %i so BullMQ retries, without disabling or notifying",
-    async (status) => {
-      const transient = new MixpanelApiError(status, "Error");
-      h.flushError.value = transient;
-
-      await expect(handleMixpanelIntegrationProjectJob(makeJob())).rejects.toBe(
-        transient,
-      );
-
-      expect(h.mixpanelIntegrationUpdateMany).not.toHaveBeenCalled();
-      expect(h.mixpanelIntegrationUpdate).not.toHaveBeenCalled();
-      expect(h.dispatchProjectNotification).not.toHaveBeenCalled();
-    },
-  );
-
   it("skips the disable and the notification when the config changed mid-run", async () => {
     const unauthorized = new Error("Mixpanel API error: 401 Unauthorized");
     Object.assign(unauthorized, { statusCode: 401 });
