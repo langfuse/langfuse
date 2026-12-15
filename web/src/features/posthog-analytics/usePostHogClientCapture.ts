@@ -13,6 +13,7 @@ import type { TracingSetupEventMap } from "@/src/features/onboarding/tracingSetu
 import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
 import type { FeatureStateEventMap } from "@/src/features/onboarding/featureState/featureStateAnalytics";
 import type { PlanLockEventMap } from "@/src/features/plan-locks/planLockAnalytics";
+import { analyticsScope } from "@/src/features/posthog-analytics/analyticsScope";
 import type {
   ToastInteractionEventProperties,
   ToastShownEventProperties,
@@ -439,7 +440,7 @@ const events = {
   members: ["invite_dialog_open", "invite_upgrade_click"],
   // Plan locks: what a lock showed and what was clicked. Props are typed in
   // PlanLockEventMap: lock and plan ids only.
-  plan_lock: ["shown", "action_clicked"],
+  plan_lock: ["shown", "opened", "action_clicked"],
   // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
   public_share: [
     "dialog_open",
@@ -519,6 +520,13 @@ const events = {
     // AI features were turned on from the Halo dialog. Props: entryPoint.
     "ai_features_enabled",
     "entry_point_click",
+    // A slide of the banner under Home's Ask box was clicked. Props: slide
+    // ("coding_agents" | "topics").
+    "home_banner_click",
+    // The Home with the Ask box was shown. Props: aiFeaturesEnabled,
+    // hasTraces. The denominator for how often people ask from Home.
+    "home_viewed",
+    "layout_changed",
     "new_chat_started",
     "new_chat_turn",
     "quick_action_started",
@@ -553,6 +561,10 @@ const events = {
     "guardrail_updated",
     "guardrail_targets_updated",
     "guardrail_deleted",
+    "feedback_card_dismissed",
+    "feedback_dialog_opened",
+    "feedback_book_call_clicked",
+    "feedback_submitted",
   ],
   cmd_k_menu: ["opened", "search_entered", "navigated"],
   // Sidebar presentation, using state flags and static sources.
@@ -678,11 +690,18 @@ type EventProperties = TypedEventMap & {
   [E in Exclude<EventName, keyof TypedEventMap>]: Record<string, any> | null;
 };
 
+/** The properties that have a value, so an event's empty projectId doesn't blank out the page's. */
+const definedOnly = (properties: object | null | undefined) =>
+  Object.fromEntries(
+    Object.entries(properties ?? {}).filter(([, value]) => value !== undefined),
+  );
+
 export const usePostHogClientCapture = () => {
   const posthog = usePostHog();
 
   // wrapped posthog.capture function that only allows events that are in the
-  // allowlist; stable identity so it is safe in useCallback/useMemo deps
+  // allowlist, with the page's organization and project unless the event names
+  // its own; stable identity so it is safe in useCallback/useMemo deps
   return useCallback(
     function capture<E extends EventName>(
       eventName: E,
@@ -690,7 +709,11 @@ export const usePostHogClientCapture = () => {
         ? [properties: EventProperties[E], options?: CaptureOptions]
         : [properties?: EventProperties[E], options?: CaptureOptions]
     ): CaptureResult | void {
-      return posthog.capture(eventName, properties, options);
+      return posthog.capture(
+        eventName,
+        { ...analyticsScope(), ...definedOnly(properties) },
+        options,
+      );
     },
     [posthog],
   );

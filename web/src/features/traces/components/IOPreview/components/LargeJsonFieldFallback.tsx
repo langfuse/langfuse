@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Download } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 /** How much of the raw payload the preview head shows. Bounded regardless of

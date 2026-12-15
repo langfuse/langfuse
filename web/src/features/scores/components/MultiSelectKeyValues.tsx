@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
 import * as React from "react";
 import { Archive, Component, Search } from "@langfuse/icons";
@@ -50,6 +51,7 @@ type MultiSelectKeyValuesProps<
   iconLeft?: React.ReactNode;
 };
 
+/** @deprecated Retained for legacy experiment views. Do not use in new views. */
 export function MultiSelectKeyValues<
   T extends { key: string; value: string } | string,
 >({

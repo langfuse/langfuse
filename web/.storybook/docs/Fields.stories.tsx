@@ -3,7 +3,7 @@ import { type FilterState } from "@langfuse/shared";
 import { expect } from "storybook/test";
 
 import preview from "../preview";
-import { CopyInput } from "../../src/components/design-system/fields/CopyInput/CopyInput";
+import { CopyInput } from "../../src/components/design-system/fields/CopyInput/CopyInput.pure";
 import { DateRangeInput } from "../../src/components/design-system/fields/DateRangeInput/DateRangeInput";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { Input } from "../../src/components/design-system/fields/Input/Input";

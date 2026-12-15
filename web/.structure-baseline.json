@@ -290,7 +290,6 @@
       "src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/fns/buildSampleQueryFilters.ts: 3 exports: buildSampleQueryFilters, removeInternalEvaluationEnvironmentColumnOptions, removeInternalEvaluationEnvironmentOptions (one per file, or a module folder here)",
       "src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/fns/dedupeObservations.ts: 2 exports: dedupeObservations, dedupeObservationPages (one per file, or a module folder here)",
       "src/features/evals/v2/fns/evaluators/evaluatorAlertUrl.ts: 2 exports: evaluatorAlertsListUrl, evaluatorAlertUrl (one per file, or a module folder here)",
-      "src/features/evals/v2/fns/evaluators/evaluatorScoresUrl.ts: 2 exports: evaluatorScoresUrl, evaluatorExecutionsUrl (one per file, or a module folder here)",
       "src/features/evals/v2/fns/evaluators/getEvaluatorCreationAnalyticsProperties.ts: 2 exports: getJudgePromptAnalyticsProperties, getEvaluatorCreationAnalyticsProperties (one per file, or a module folder here)",
       "src/features/evals/v2/fns/promptMessages/hasInvalidSystemPromptMessage.ts: 3 exports: EMPTY_PROMPT_MESSAGE_ERROR, INVALID_SYSTEM_PROMPT_MESSAGE_ERROR, getPromptMessagesValidationError (one per file, or a module folder here)",
       "src/features/evals/v2/fns/scoreOutput/getDuplicateScoreOutputCategoryIndexes.ts: 2 exports: DUPLICATE_CATEGORY_NAMES_MESSAGE, getDuplicateScoreOutputCategoryIndexes (one per file, or a module folder here)",

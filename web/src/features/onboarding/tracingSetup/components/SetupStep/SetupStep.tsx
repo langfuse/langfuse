@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 
+import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 
 type SetupStepProps = {
@@ -7,18 +8,18 @@ type SetupStepProps = {
   title: string;
   /** A line under the title. */
   description?: ComponentProps<typeof Stepper>["description"];
-  /** A done step swaps its number for a check and stays open. */
-  isDone: boolean;
+  /** A muted waiting status line with a spinner under the title. */
+  waitingText?: string;
   /** Left out for a step that only says what happens next. */
   children?: ReactNode;
 };
 
-/** One setup step: always open, its number a check once done. */
+/** One setup step: always open, keeping its step number. */
 export function SetupStep({
   number,
   title,
   description,
-  isDone,
+  waitingText,
   children,
 }: SetupStepProps) {
   return (
@@ -26,11 +27,16 @@ export function SetupStep({
       number={number}
       title={title}
       description={description}
-      status={isDone ? "complete" : "current"}
       isCollapsible={false}
       headingLevel={3}
       size="md"
     >
+      {waitingText ? (
+        <p className="text-muted-foreground flex items-center gap-1.5 pt-1 text-sm">
+          <Spinner size="xs" variant="muted" />
+          {waitingText}
+        </p>
+      ) : null}
       {children ? <div className="pt-3">{children}</div> : null}
     </Stepper>
   );

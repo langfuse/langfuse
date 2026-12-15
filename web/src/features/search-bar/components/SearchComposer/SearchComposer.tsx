@@ -12,7 +12,10 @@ import {
 } from "../../store/SearchBarStoreProvider";
 import { draftsSemanticallyEqual } from "../../store/searchBarStore";
 import { validateQuery } from "../../lib/validate";
-import { deriveQueryTokens } from "../../lib/fns/deriveQueryTokens";
+import {
+  deriveQueryTokens,
+  type FilterValueWarning,
+} from "../../lib/fns/deriveQueryTokens";
 import { EVENTS_FIELD_REGISTRY, type FieldRegistry } from "../../lib/fields";
 import type { FilterNode, Span } from "../../lib/ast";
 import { getRecentSearches } from "../../lib/recent-searches";
@@ -67,6 +70,7 @@ export function SearchComposer({
   onQueryPresetPick,
   presetSections,
   fieldReason,
+  valueWarnings,
   freeTextReason,
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
@@ -86,6 +90,7 @@ export function SearchComposer({
     filter?: Pick<FilterNode, "op" | "quoted" | "values">,
   ) => string | null;
   freeTextReason?: string | null;
+  valueWarnings?: readonly FilterValueWarning[];
   registry?: FieldRegistry;
 }) {
   const store = useSearchBarStoreApi();
@@ -108,6 +113,7 @@ export function SearchComposer({
     scoreTypes,
     registry,
     showDiagnostics,
+    valueWarnings,
     fieldReason,
     freeTextReason,
   });
@@ -363,7 +369,17 @@ export function SearchComposer({
               return commit(reason);
             }}
             onRemoveToken={(token) => {
-              store.getState().actions.removeChipSpan(token.from, token.to);
+              const { actions, draft } = store.getState();
+              const replacement = token.warning?.replacement;
+              if (replacement != null) {
+                actions.setDraft(
+                  draft.slice(0, token.from) +
+                    replacement +
+                    draft.slice(token.to),
+                );
+              } else {
+                actions.removeChipSpan(token.from, token.to);
+              }
               if (store.getState().draftValid) commit("pick");
             }}
             areEquivalent={(left, right) =>

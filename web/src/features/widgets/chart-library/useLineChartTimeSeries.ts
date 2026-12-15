@@ -22,7 +22,7 @@ import {
 } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 import { prepareVisibleSeries } from "@/src/features/widgets/chart-library/prepareVisibleSeries";
 import { seriesColor } from "@/src/features/widgets/chart-library/seriesColors";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 
 const defaultConfig: NonNullable<ChartProps["config"]> = {
   metric: {

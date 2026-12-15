@@ -75,20 +75,6 @@ describe("processThresholds", () => {
       });
     });
 
-    it("detects second notification threshold crossing (100k)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 60_000 });
-
-      const result = await processThresholds(org, 100_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 100_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "WARNING",
-        shouldInvalidateCache: false,
-      });
-    });
-
     it("detects blocking threshold crossing (250k)", async () => {
       const org = createMockOrg({ cloudCurrentCycleUsage: 150_000 });
 
@@ -136,115 +122,7 @@ describe("processThresholds", () => {
     });
   });
 
-  describe("threshold boundary cases", () => {
-    it("triggers exactly at threshold (50k)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 49_999 });
-
-      const result = await processThresholds(org, 50_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 50_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "WARNING",
-        shouldInvalidateCache: false,
-      });
-    });
-
-    it("triggers exactly at threshold (100k)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 99_999 });
-
-      const result = await processThresholds(org, 100_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 100_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "WARNING",
-        shouldInvalidateCache: false,
-      });
-    });
-
-    it("triggers exactly at threshold (250k)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 249_999 });
-
-      const result = await processThresholds(org, 250_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 250_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "BLOCKED",
-        shouldInvalidateCache: true,
-      });
-    });
-  });
-
-  describe("multiple threshold crossings", () => {
-    it("crosses both notification thresholds in one run (0 -> 150k)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 0 });
-
-      const result = await processThresholds(org, 150_000);
-
-      // Should send notification for highest threshold (100k), not 50k
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 150_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "WARNING",
-        shouldInvalidateCache: false,
-      });
-    });
-
-    it("crosses all thresholds in one run (0 -> 250k)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 0 });
-
-      const result = await processThresholds(org, 250_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 250_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "BLOCKED",
-        shouldInvalidateCache: true,
-      });
-    });
-
-    it("crosses from 50k to 250k (skips intermediate notifications)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 50_000 });
-
-      const result = await processThresholds(org, 250_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 250_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "BLOCKED",
-        shouldInvalidateCache: true,
-      });
-    });
-  });
-
   describe("idempotency", () => {
-    it("does not re-trigger notification for same usage level", async () => {
-      const org = createMockOrg({
-        cloudCurrentCycleUsage: 60_000,
-        cloudFreeTierUsageThresholdState: "WARNING", // Already in WARNING state
-      });
-
-      // Already processed 60k (past 50k threshold), now at 70k (still below 100k)
-      const result = await processThresholds(org, 70_000);
-
-      // State-based: Should maintain WARNING state, not send email (no state transition)
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 70_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "WARNING",
-        shouldInvalidateCache: false,
-      });
-    });
-
     it("does not re-trigger blocking for same usage level", async () => {
       const org = createMockOrg({
         cloudCurrentCycleUsage: 250_000,

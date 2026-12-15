@@ -46,6 +46,15 @@ describe("widget chart data", () => {
         metricValue: null,
       }),
     ).toMatchObject({ dimension: "production", metric: null });
+    expect(
+      toWidgetChartDataPoint({
+        ...average,
+        isTimeSeries: false,
+        dimensionValue: "production",
+        metricValue: null,
+        nullMetric: "gap",
+      }).metric,
+    ).toBeNull();
   });
 
   it.each([
