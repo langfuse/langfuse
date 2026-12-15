@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-exotic-operators */
 /**
  * Cheap, stable React Query cache signatures for parsed-I/O hooks
  * (`useParsedTrace`, `useParsedObservation`) — LFE-10992, part of the
@@ -21,25 +20,26 @@
  * exact moment a re-parse is wanted — and is O(1) amortized per render.
  */
 
+const UINT32_MOD = 0x1_0000_0000;
+
+function toUint32(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  if (value === 0) return 0;
+  let n = value % UINT32_MOD;
+  if (n < 0) n += UINT32_MOD;
+  return n;
+}
+
 /**
- * cyrb53 — a fast, well-distributed non-cryptographic 53-bit string hash
- * (public-domain, by bryc). Used only to detect content changes for cache
- * keying, never for security. A single O(n) pass over char codes with
- * `Math.imul`, no allocation.
+ * Fast 32-bit string mixer for cache signatures. Not cryptographic; used only
+ * to detect content changes. One O(n) pass with `Math.imul`, no allocation.
  */
-function cyrb53(str: string, seed = 0): number {
-  let h1 = 0xdeadbeef ^ seed;
-  let h2 = 0x41c6ce57 ^ seed;
+function hashString(str: string, seed = 0): number {
+  let h = toUint32(2166136261 + seed);
   for (let i = 0; i < str.length; i++) {
-    const ch = str.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
+    h = toUint32(Math.imul(h, 16777619) + str.charCodeAt(i));
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
-  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
-  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+  return h;
 }
 
 /**
@@ -52,7 +52,7 @@ function cyrb53(str: string, seed = 0): number {
  */
 function contentHash(value: object): number | string {
   try {
-    return cyrb53(JSON.stringify(value));
+    return hashString(JSON.stringify(value));
   } catch {
     return "x";
   }
@@ -63,7 +63,7 @@ function contentHash(value: object): number | string {
  *
  * Returns a compact descriptor that changes whenever the field's content
  * changes — never the payload itself: `s<len>:<hash>` for strings (length +
- * cyrb53, so same-length-different-content still differs), `a<len>:<hash>` for
+ * hash, so same-length-different-content still differs), `a<len>:<hash>` for
  * arrays and `o<keys>:<hash>` for objects (size + content hash, so a
  * same-shape value change such as `{"status":"pending"}` → `{"status":
  * "running"}` still differs — no cache collision), the literal for primitives,
@@ -76,7 +76,7 @@ function contentHash(value: object): number | string {
  */
 export function cheapHash(value: unknown): string {
   if (value === null || value === undefined) return "∅";
-  if (typeof value === "string") return `s${value.length}:${cyrb53(value)}`;
+  if (typeof value === "string") return `s${value.length}:${hashString(value)}`;
   if (Array.isArray(value)) return `a${value.length}:${contentHash(value)}`;
   if (typeof value === "object")
     return `o${Object.keys(value).length}:${contentHash(value)}`;
