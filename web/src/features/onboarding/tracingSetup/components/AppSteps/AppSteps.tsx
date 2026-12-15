@@ -20,7 +20,7 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
       <SetupStep number={1} title="Set up tracing with your coding agent">
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-2">
-            <BlockHeader label="Paste it into your coding agent">
+            <BlockHeader label="Paste this prompt into your coding agent">
               <PromptActions
                 prompt={props.prompt}
                 isCopied={progress.done.prompt && progress.via.copied}

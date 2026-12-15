@@ -114,7 +114,7 @@ function PromptBlock({
   return (
     <div className="flex flex-col gap-5 pt-2">
       <div className="flex flex-col gap-2">
-        <BlockHeader label="Paste it into your coding agent">
+        <BlockHeader label="Paste this prompt into your coding agent">
           <PromptActions
             prompt={prompt}
             isCopied={isCopied}
