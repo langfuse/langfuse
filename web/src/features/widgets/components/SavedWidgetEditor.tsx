@@ -9,7 +9,7 @@ import {
   DASHBOARD_AGGREGATION_OPTIONS,
 } from "@/src/utils/date-range-utils";
 import { useRouter } from "next/router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { DashboardBlockEditor } from "@/src/features/dashboard-blocks/DashboardBlockEditor";
 import {
   HOME_DASHBOARD_PRESET_IDS,
@@ -78,11 +78,20 @@ export function SavedWidgetEditor({
     );
   };
   const editingOwnedWidget = widget?.owner === "PROJECT";
+  const savedDefinition = useRef<EditableWidgetDefinition | undefined>(
+    undefined,
+  );
   const mutation = api.dashboardWidgets.saveDefinition.useMutation({
     onSuccess: async () => {
+      const saved = savedDefinition.current;
       capture("dashboard:widget_saved", {
         isNew: !editingOwnedWidget,
         format: "versioned",
+        hasThresholds: Boolean(
+          saved?.kind === "multiQuery" &&
+          saved.config.display.chartType === "NUMBER" &&
+          saved.config.display.thresholds?.length,
+        ),
       });
       await Promise.all([
         utils.dashboardWidgets.invalidate(),
@@ -91,7 +100,8 @@ export function SavedWidgetEditor({
       await back();
     },
   });
-  const save = (next: EditableWidgetDefinition) =>
+  const save = (next: EditableWidgetDefinition) => {
+    savedDefinition.current = next;
     mutation.mutate({
       projectId,
       widgetId: editingOwnedWidget ? widget.id : undefined,
@@ -99,6 +109,7 @@ export function SavedWidgetEditor({
       dashboardId: editingOwnedWidget ? undefined : dashboardId,
       definition: next,
     });
+  };
   const error = mutation.error?.message;
   const dismiss = () => {
     if (!mutation.isPending) back();

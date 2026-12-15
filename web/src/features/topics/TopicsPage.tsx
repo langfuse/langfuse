@@ -36,6 +36,10 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
 import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
 import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
@@ -649,6 +653,16 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
+  const facetKind = (facetId: string) => {
+    const stored = facets.data?.find((facet) => facet.id === facetId);
+    if (!stored) return "";
+    const version = Math.max(0, ...stored.versions.map((v) => v.version));
+    return stored.isBuiltIn ? "built-in" : `custom · v${version}`;
+  };
+  const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
+  const customFacets = api.topics.customFacetsEnabled.useQuery({ projectId });
+  const customFacetsOn = customFacets.data === true;
+  const canCreateFacet = canWrite && customFacetsOn;
   const hasCurrentMap = analysisId
     ? analysisResults.data?.execution.status === "completed"
     : !results.isPlaceholderData;
@@ -719,9 +733,22 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
+      onCreateFacet={
+        canCreateFacet
+          ? () =>
+              window.open(
+                topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
+                "_blank",
+                "noopener",
+              )
+          : undefined
+      }
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
+        const storedFacet = facets.data?.find(
+          (facet) => facet.id === headerFacetId,
+        );
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -758,6 +785,52 @@ function TopicsWorkspaceContent({
                   facets={shownFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
+                  activeMenu={
+                    storedFacet && customFacetsOn
+                      ? {
+                          kind: facetKind(storedFacet.id),
+                          items: [
+                            {
+                              type: "item",
+                              id: "open",
+                              title: storedFacet.isBuiltIn
+                                ? "View facet and label display"
+                                : "Edit facet",
+                              onClick: () => {
+                                router
+                                  .push(
+                                    topicFacetHref(projectId, storedFacet.id),
+                                  )
+                                  .catch(() => undefined);
+                              },
+                            },
+                            ...(storedFacet.isBuiltIn && canCreateFacet
+                              ? [
+                                  {
+                                    type: "item" as const,
+                                    id: "duplicate",
+                                    title: "Duplicate to customize",
+                                    onClick: () => {
+                                      router
+                                        .push(
+                                          `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${storedFacet.id}${selectedRule ? `&rule=${selectedRule.id}` : ""}`,
+                                        )
+                                        .catch(() => undefined);
+                                    },
+                                  },
+                                ]
+                              : []),
+                          ],
+                        }
+                      : undefined
+                  }
+                  onNewFacet={
+                    canCreateFacet
+                      ? () => {
+                          router.push(newFacetHref).catch(() => undefined);
+                        }
+                      : undefined
+                  }
                 />
                 {facetUpdates.backfillStatus && (
                   <TopicFacetBackfillProgress
