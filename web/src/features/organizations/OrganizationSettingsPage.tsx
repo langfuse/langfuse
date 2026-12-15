@@ -375,12 +375,16 @@ function OrganizationDebugMetadata({
   organization: DebugMetadataOrganization;
 }) {
   const isSelfHosted = !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-  const instanceIdQuery = api.telemetry.instanceId.useQuery(undefined, {
-    enabled: isSelfHosted,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    throwOnError: false,
-  });
+  const instanceIdQuery = api.telemetry.instanceId.useQuery(
+    { orgId: organization.id },
+    {
+      enabled: isSelfHosted,
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      throwOnError: false,
+      meta: { silentAllErrors: true },
+    },
+  );
   // Omitted while loading or on error; a readable reason replaces the id when telemetry cannot provide one.
   const instanceIdResult = instanceIdQuery.data;
   const instanceId =
