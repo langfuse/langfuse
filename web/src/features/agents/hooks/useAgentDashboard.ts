@@ -207,12 +207,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
   const runContent =
     agentQueryContent(runs, unsupported) ??
     (runCount === 0
-      ? {
-          type: "empty" as const,
-          message: "No recorded starts",
-          description:
-            "Named observations without a start are in Observations.",
-        }
+      ? { type: "empty" as const, message: "No data" }
       : undefined);
   return {
     stats,
@@ -269,7 +264,11 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       data: toolData,
       total: toolData.reduce((total, tool) => total + tool.metric, 0),
       busy: tools.isPending,
-      content: agentQueryContent(tools, unsupported),
+      content:
+        agentQueryContent(tools, unsupported) ??
+        (toolData.length === 0
+          ? { type: "empty" as const, message: "No tools recorded" }
+          : undefined),
     },
   };
 }

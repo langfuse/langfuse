@@ -32,12 +32,11 @@ export function AgentSortMenu() {
       ariaLabel="Sort agents"
       placement="bottom-end"
       items={SORT_OPTIONS.map((option) => ({
-        type: "checkbox" as const,
+        type: "radio" as const,
         id: option.value,
         title: option.label,
         checked: value === option.value,
-        closeOnCheckedChange: true,
-        onCheckedChange: () => pick(option.value),
+        onSelect: () => pick(option.value),
       }))}
     >
       {({ getTriggerProps }) => (

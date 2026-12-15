@@ -86,7 +86,7 @@ export function AgentSummaryCard({
   const toolsNote =
     tools.content && "message" in tools.content ? tools.content.message : null;
   return (
-    <AgentPanel>
+    <AgentPanel fill pane>
       <div className="flex flex-col items-center gap-3 px-4 pt-6 pb-4 text-center">
         {mark === "avatar" && (
           <AgentPhotoUpload projectId={projectId} name={name}>
@@ -177,7 +177,7 @@ export function AgentSummaryCard({
           </ul>
         )}
         {cost.total === null && cost.content && "message" in cost.content && (
-          <p className="text-muted-foreground text-xs">
+          <p className="text-muted-foreground text-sm">
             {cost.content.message}
           </p>
         )}
@@ -185,7 +185,7 @@ export function AgentSummaryCard({
       <section className="flex flex-col gap-3 border-t p-4">
         <h3 className="text-sm font-bold">Tools</h3>
         {toolsNote ? (
-          <p className="text-muted-foreground text-xs">{toolsNote}</p>
+          <p className="text-muted-foreground text-sm">{toolsNote}</p>
         ) : (
           <ul className="flex max-h-64 flex-col gap-2.5 overflow-y-auto">
             {tools.data.map((tool) => (

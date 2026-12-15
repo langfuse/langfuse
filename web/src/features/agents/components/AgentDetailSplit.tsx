@@ -12,7 +12,7 @@ import { AgentPanel } from "./AgentPanel";
 const NO_FILTERS: FilterState = [];
 const NO_SEARCH_TYPES: TracingSearchType[] = [];
 
-/** One agent: its card stays on the left; numbers with a chart, then its rows, scroll on the right. */
+/** One agent: its card is a side pane on the left; numbers with a chart, then its rows, scroll on the right. */
 export function AgentDetailSplit({
   projectId,
   name,
@@ -47,23 +47,27 @@ export function AgentDetailSplit({
   return (
     <div className="bg-surface-sunken @container flex min-h-0 flex-1 flex-col">
       <div className="ph-no-capture flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 @5xl:flex-row @5xl:gap-0 @5xl:overflow-hidden @5xl:p-0">
-        <div className="@5xl:w-84 @5xl:shrink-0 @5xl:overflow-y-auto @5xl:py-4 @5xl:pl-4">
-          <AgentSummaryCard
-            projectId={projectId}
-            name={name}
-            range={range}
-            mark={mark}
-            cost={dashboard.cost}
-            tools={dashboard.tools}
-            picked={picked}
-            onPick={onPick}
-          />
+        <div className="@5xl:bg-background @5xl:w-80 @5xl:shrink-0 @5xl:overflow-y-auto @5xl:border-r">
+          <div className="flex min-h-full flex-col">
+            <AgentSummaryCard
+              projectId={projectId}
+              name={name}
+              range={range}
+              mark={mark}
+              cost={dashboard.cost}
+              tools={dashboard.tools}
+              picked={picked}
+              onPick={onPick}
+            />
+          </div>
         </div>
-        <div className="min-w-0 flex-1 @5xl:overflow-y-auto @5xl:p-4 @5xl:pl-3">
-          <div className="flex flex-col gap-3">
+        <div className="min-w-0 flex-1 @5xl:overflow-y-auto @5xl:p-4">
+          <div className="flex min-h-full flex-col gap-3">
             <AgentStatChart context={context} dashboard={dashboard} />
-            <AgentPanel>
-              <div className="flex flex-col gap-3 p-4">{children}</div>
+            <AgentPanel fill>
+              <div className="flex min-h-96 flex-1 flex-col gap-3 p-4">
+                {children}
+              </div>
             </AgentPanel>
           </div>
         </div>
