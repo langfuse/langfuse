@@ -35,7 +35,6 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
-import { SelfHostedInstanceIdSettings } from "@/src/features/telemetry/components/SelfHostedInstanceIdSettings";
 import {
   describeMissingInstanceId,
   useSelfHostedInstanceId,
@@ -176,9 +175,6 @@ const getOrganizationSettingsPages = ({
           <Header title="Debug Information" />
           <OrganizationDebugMetadata organization={organization} />
         </div>
-        {!env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && (
-          <SelfHostedInstanceIdSettings />
-        )}
         <AIFeatureSwitch />
         <PublicSharingSettings orgId={organization.id} />
         <SettingsDangerZone
@@ -407,7 +403,7 @@ function SelfHostedDebugMetadataCard({
     <DebugMetadataCard
       json={{
         ...json,
-        selfHostedInstanceId:
+        instanceId:
           instanceId.status === "available"
             ? instanceId.instanceId
             : describeMissingInstanceId(instanceId),

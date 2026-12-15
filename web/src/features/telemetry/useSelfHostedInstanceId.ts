@@ -1,6 +1,6 @@
 import { api } from "@/src/utils/api";
 
-export type SelfHostedInstanceIdState =
+type SelfHostedInstanceIdState =
   | { status: "loading" }
   | { status: "available"; instanceId: string }
   | { status: "telemetry-disabled" }
@@ -9,11 +9,12 @@ export type SelfHostedInstanceIdState =
 
 /** Explains why no instance id is shown. */
 export function describeMissingInstanceId(
-  state: Exclude<SelfHostedInstanceIdState, { status: "available" }>,
+  state: Exclude<
+    SelfHostedInstanceIdState,
+    { status: "available" } | { status: "loading" }
+  >,
 ) {
   switch (state.status) {
-    case "loading":
-      return "Loading instance ID";
     case "telemetry-disabled":
       return "Telemetry is disabled";
     case "not-assigned":
