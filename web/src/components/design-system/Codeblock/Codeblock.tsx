@@ -17,7 +17,7 @@ import { DropdownIndicator } from "@/src/components/design-system/DropdownIndica
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SelectDropdown } from "@/src/components/design-system/internal/SelectDropdown/SelectDropdown";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { formatJson } from "@/src/utils/formatJson";
 import { normalizeCodeblockLanguage } from "@/src/utils/normalizeCodeblockLanguage";
 

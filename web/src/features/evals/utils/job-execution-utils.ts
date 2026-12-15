@@ -2,7 +2,7 @@ import {
   JobExecutionStatus,
   type EvaluatorExecutionStatusCount,
 } from "@langfuse/shared";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 
 export const generateJobExecutionCounts = (
   executionCounts?: EvaluatorExecutionStatusCount[],

@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { ScanSearch } from "@langfuse/icons";
 import { InAppAgentRunStatus } from "@langfuse/shared/in-app-agent";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   InAppAgentWindow,
@@ -151,9 +152,11 @@ function windowElement(
   };
 
   return (
-    <LayerProvider>
-      <InAppAgentWindow {...props} />
-    </LayerProvider>
+    <ClipboardProvider>
+      <LayerProvider>
+        <InAppAgentWindow {...props} />
+      </LayerProvider>
+    </ClipboardProvider>
   );
 }
 
@@ -405,6 +408,7 @@ describe("ControlledInAppAgentWindow composer", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     const input = screen.getByRole("textbox", {
@@ -439,6 +443,7 @@ describe("ControlledInAppAgentWindow composer", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     expect(screen.getByRole("textbox", { name: "Message Halo" })).toBeEnabled();
@@ -477,6 +482,7 @@ describe("ControlledInAppAgentWindow stop", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -526,6 +532,7 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
   }
 

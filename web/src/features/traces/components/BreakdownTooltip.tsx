@@ -7,7 +7,8 @@ import { ControlledCustomTooltip } from "@/src/components/design-system/Controll
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { type Details } from "@/src/features/traces/fns/calculateAggregatedUsage";
 import { SquareArrowOutUpRight, InfoIcon } from "@langfuse/icons";
-import { centCostFormatter, usdFormatter } from "@/src/utils/numbers";
+import { centCostFormatter } from "@/src/fns/formatting/centCostFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/src/utils/tailwind";
 

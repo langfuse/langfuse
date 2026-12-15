@@ -40,6 +40,7 @@ type MobileTopicsViewProps = {
   onViewChange: (view: MobileTopicsVisualization) => void;
   mapResult: ComponentProps<typeof MobileTopicVisualization>["mapResult"];
   filters: FilterState;
+  checkTopicValues?: boolean;
   searchQuery: string | null;
   onFiltersChange: (filters: FilterState) => void;
   onSearchQueryChange: (query: string | null) => void;
@@ -61,6 +62,7 @@ export function MobileTopicsView({
   onViewChange,
   mapResult,
   filters,
+  checkTopicValues,
   searchQuery,
   onFiltersChange,
   onSearchQueryChange,
@@ -91,6 +93,7 @@ export function MobileTopicsView({
     mapResult.data?.status === "ready" ? mapResult.data.points : null;
   // The map highlights its own points that match the filters.
   const searchTopics = useMemo(() => orderedFacetTopics(facet), [facet]);
+  const searchFacets = useMemo(() => [facet], [facet]);
   const matchingTraceKey = useMemo(() => {
     if (!(filters.length > 0 || searchQuery?.trim()) || !mapPoints) return null;
     const names = new Map(searchTopics.map((topic) => [topic.id, topic.name]));
@@ -260,6 +263,8 @@ export function MobileTopicsView({
               <TopicsTraceToolbar
                 projectId={projectId}
                 facetName={facet.name}
+                allFacets={searchFacets}
+                checkTopicValues={checkTopicValues}
                 topics={searchTopics}
                 filters={filters}
                 onFiltersChange={onFiltersChange}

@@ -1,6 +1,6 @@
 import { expect } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
-import { ValueChart } from "./ValueChart";
+import { ValueChart } from "./ValueChart.pure";
 
 const meta = preview.meta({
   component: ValueChart,
