@@ -71,11 +71,6 @@ type GatewayMcpServerTemplateAuth =
       type: "OAUTH_USER";
       registrationMode: GatewayMcpOAuthRegistrationMode;
       scopes?: string;
-    }
-  | {
-      type: "OAUTH_CLIENT_CREDENTIALS";
-      tokenUrl?: string;
-      scopes?: string;
     };
 
 export type GatewayMcpServerTemplate = {

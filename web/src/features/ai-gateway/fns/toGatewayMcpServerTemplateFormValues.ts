@@ -39,12 +39,5 @@ export function toGatewayMcpServerTemplateFormValues(
         oauthRegistrationMode: template.auth.registrationMode,
         oauthScopes: template.auth.scopes ?? "",
       };
-    case "OAUTH_CLIENT_CREDENTIALS":
-      return {
-        ...base,
-        authType: "OAUTH_CLIENT_CREDENTIALS",
-        oauthTokenUrl: template.auth.tokenUrl ?? "",
-        oauthScopes: template.auth.scopes ?? "",
-      };
   }
 }
