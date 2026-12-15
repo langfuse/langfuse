@@ -1013,6 +1013,7 @@ export async function getAuthOptions(
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
               publicSharingDisabledByInstance:
                 isPublicSharingDisabledByInstance(),
+              oauthServerEnabled: env.LANGFUSE_OAUTH_SERVER_ENABLED === "true",
             },
             user:
               dbUser !== null

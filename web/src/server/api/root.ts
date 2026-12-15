@@ -1,4 +1,5 @@
 import { createTRPCRouter } from "@/src/server/api/trpc";
+import { oauthConnectionsRouter } from "@/src/features/oauth/server/connectionsRouter";
 import { traceRouter } from "./routers/traces";
 import { generationsRouter } from "./routers/generations";
 import { eventsRouter } from "@/src/features/events/server/eventsRouter";
@@ -154,6 +155,7 @@ export const appRouter = createTRPCRouter({
   v4Transition: v4TransitionRouter,
   aiGateway: aiGatewayRouter,
   skills: skillRouter,
+  oauthConnections: oauthConnectionsRouter,
 });
 
 // export type definition of API

@@ -32,9 +32,11 @@ import { OrgAuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/Org
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { OrganizationFeaturePreviewsSettings } from "@/src/features/feature-flags/components/OrganizationFeaturePreviewsSettings";
 import useSessionStorage from "@/src/components/useSessionStorage";
+import { useSession } from "next-auth/react";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
+import { ConnectedApplicationsSettings } from "@/src/features/oauth/components/ConnectedApplicationsSettings";
 
 type OrganizationSettingsPage = {
   title: string;
@@ -59,6 +61,8 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
   });
   const showGroups = canReadGroups;
   const hasAuditLogsEntitlement = useHasEntitlement("audit-logs");
+  const session = useSession();
+  const oauthEnabled = session.data?.environment.oauthServerEnabled === true;
   const canReadSettings = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationSettings:read",
@@ -107,6 +111,7 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     showV4Migration: showV4Migration && canReadSettings,
     showGeneralSettings: canReadSettings,
     showMembers: canReadSettings,
+    showConnectedApplications: oauthEnabled,
     showProjects: canReadSettings || organization.projects.length > 0,
     showOrganizationLlmConnections: canReadOrganizationLlmConnections,
     showOrganizationModels: canReadOrganizationModels,
@@ -126,6 +131,7 @@ const getOrganizationSettingsPages = ({
   showV4Migration,
   showGeneralSettings,
   showMembers,
+  showConnectedApplications,
   showProjects,
   showOrganizationLlmConnections,
   showOrganizationModels,
@@ -152,6 +158,7 @@ const getOrganizationSettingsPages = ({
   showV4Migration: boolean;
   showGeneralSettings: boolean;
   showMembers: boolean;
+  showConnectedApplications: boolean;
   showProjects: boolean;
   showOrganizationLlmConnections: boolean;
   showOrganizationModels: boolean;
@@ -304,6 +311,14 @@ const getOrganizationSettingsPages = ({
     cmdKKeywords: ["invite", "user", "rbac"],
     content: <OrganizationMembersSettings orgId={organization.id} />,
     show: showMembers,
+  },
+  {
+    title: "Connected applications",
+    slug: "connected-applications",
+    section: "Organization",
+    cmdKKeywords: ["oauth", "mcp", "connections", "claude", "cursor", "revoke"],
+    content: <ConnectedApplicationsSettings orgId={organization.id} />,
+    show: showConnectedApplications,
   },
   {
     title: "Groups",
