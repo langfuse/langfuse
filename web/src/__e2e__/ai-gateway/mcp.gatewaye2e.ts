@@ -766,7 +766,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   );
 
   it(
-    "brokers upstream OAuth 2.1 (DCR + PKCE + RFC 8707 + RFC 9207) for org-shared and per-user MCP servers, including refresh and revoke",
+    "brokers upstream OAuth 2.1 (DCR + PKCE + RFC 8707 + RFC 9207) for per-user MCP servers, including refresh and revoke",
     async () => {
       const mockOAuth = await startMockOAuthMcpServer(LANGFUSE_MCP_HOST);
       const oauthService = new GatewayMcpOAuthService(prisma);

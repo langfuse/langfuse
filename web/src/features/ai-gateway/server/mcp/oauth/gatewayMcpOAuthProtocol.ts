@@ -3,7 +3,6 @@ import {
   type AuthorizationServerMetadata,
   AuthorizationServerMismatchError,
   checkResourceAllowed,
-  discoverOAuthServerInfo,
   extractWWWAuthenticateParams,
   IssuerMismatchError,
   type OAuthDiscoveryState,
@@ -371,38 +370,6 @@ export function validateResourceUrl(serverUrl: string, resource?: string): URL {
     );
   }
   return parsed;
-}
-
-/** @internal */
-export async function discoverOAuthServerMetadata(
-  serverUrl: string,
-  options?: { requirePkce?: boolean; timeoutMs?: number },
-): Promise<ValidatedOAuthDiscovery & { issuer: string }> {
-  const fetchFn = createOAuthFetch(options?.timeoutMs ?? 10_000);
-  const challenge = await probeMcpChallenge(
-    serverUrl,
-    fetchFn,
-    new URL(serverUrl).origin,
-  );
-  let info;
-  try {
-    info = await discoverOAuthServerInfo(serverUrl, {
-      resourceMetadataUrl: challenge.resourceMetadataUrl,
-      fetchFn,
-    });
-  } catch (error) {
-    rethrowOAuthFlowError(error);
-  }
-  const validated = await validateDiscovery(
-    {
-      authorizationServerUrl: String(info.authorizationServerUrl),
-      resourceMetadata: info.resourceMetadata,
-      authorizationServerMetadata: info.authorizationServerMetadata,
-    },
-    serverUrl,
-    options,
-  );
-  return { issuer: validated.asMetadata.issuer, ...validated };
 }
 
 export async function validateDiscovery(
