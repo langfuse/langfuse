@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { AnalyticsIntegrationExportSource } from "@langfuse/shared";
 import { type RouterOutputs } from "@/src/utils/api";
-import { PostHogStatusSection } from "./PostHogStatusSection";
+import { PostHogStatusSection } from "./AnalyticsExportStatusSection";
 
 type PostHogIntegrationConfig = NonNullable<
   RouterOutputs["posthogIntegration"]["get"]["config"]
