@@ -217,6 +217,38 @@ export const GatewayMcpOAuthTokenUrlSchema = createHttpUrlSchema(
   true,
 );
 
+export const GatewayMcpServerAuthInputSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("NONE") }),
+  z.object({
+    type: z.literal("API_KEY_SHARED"),
+    headerName: GatewayMcpAuthHeaderNameSchema.optional(),
+    headerPrefix: GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
+    value: GatewayMcpAuthHeaderValueSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("API_KEY_USER"),
+    headerName: GatewayMcpAuthHeaderNameSchema.optional(),
+    headerPrefix: GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("OAUTH_USER"),
+    registrationMode: GatewayMcpOAuthRegistrationModeSchema.optional(),
+    clientId: GatewayMcpOAuthClientIdSchema.nullable().optional(),
+    clientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
+    scopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("OAUTH_CLIENT_CREDENTIALS"),
+    clientId: GatewayMcpOAuthClientIdSchema.optional(),
+    clientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
+    tokenUrl: GatewayMcpOAuthTokenUrlSchema.nullable().optional(),
+    scopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
+  }),
+]);
+export type GatewayMcpServerAuthInput = z.infer<
+  typeof GatewayMcpServerAuthInputSchema
+>;
+
 /** Non-secret OAuth configuration and discovered metadata stored in `GatewayMcpServer.oauthConfig`. */
 export const GatewayMcpStoredOAuthConfigSchema = z.object({
   registrationMode: GatewayMcpOAuthRegistrationModeSchema,

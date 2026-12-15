@@ -21,6 +21,7 @@ import {
   GatewayMcpOAuthScopesSchema,
   GatewayMcpOAuthTokenUrlSchema,
   type GatewayMcpPublicOAuthConfig,
+  type GatewayMcpServerAuthInput,
   GatewayMcpServerNameSchema,
   GatewayMcpServerUrlSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -109,6 +110,54 @@ export function useGatewayMcpServerForm({
     willClearUserCredentials,
     isDirty: form.formState.isDirty,
   };
+}
+
+export function toGatewayMcpAuthInput(
+  values: GatewayMcpServerFormValues,
+): GatewayMcpServerAuthInput {
+  switch (values.authType) {
+    case "NONE":
+      return { type: "NONE" };
+    case "API_KEY_SHARED":
+      return {
+        type: "API_KEY_SHARED",
+        headerName: values.authHeaderName.trim(),
+        headerPrefix: values.authHeaderPrefix.trim() || null,
+        ...(values.authHeaderValue.trim()
+          ? { value: values.authHeaderValue.trim() }
+          : {}),
+      };
+    case "API_KEY_USER":
+      return {
+        type: "API_KEY_USER",
+        headerName: values.authHeaderName.trim(),
+        headerPrefix: values.authHeaderPrefix.trim() || null,
+      };
+    case "OAUTH_USER": {
+      const secret = values.oauthClientSecret.trim();
+      return {
+        type: "OAUTH_USER",
+        registrationMode: values.oauthRegistrationMode,
+        ...(values.oauthRegistrationMode === "static"
+          ? {
+              clientId: values.oauthClientId.trim(),
+              ...(secret ? { clientSecret: secret } : {}),
+            }
+          : {}),
+        scopes: values.oauthScopes.trim() || null,
+      };
+    }
+    case "OAUTH_CLIENT_CREDENTIALS": {
+      const secret = values.oauthClientSecret.trim();
+      return {
+        type: "OAUTH_CLIENT_CREDENTIALS",
+        clientId: values.oauthClientId.trim(),
+        ...(secret ? { clientSecret: secret } : {}),
+        tokenUrl: values.oauthTokenUrl.trim() || null,
+        scopes: values.oauthScopes.trim() || null,
+      };
+    }
+  }
 }
 
 export function buildDefaultGatewayMcpServerFormValues(): GatewayMcpServerFormValues {

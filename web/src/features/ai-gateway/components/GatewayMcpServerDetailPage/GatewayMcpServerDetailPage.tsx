@@ -27,14 +27,17 @@ import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewa
 import { buildGatewayMcpOAuthAuthorizeUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpOAuthAuthorizeUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
-import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
+import {
+  type GatewayMcpServerFormValues,
+  toGatewayMcpAuthInput,
+} from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type {
   GatewayMcpAuthType,
   GatewayMcpCapability,
-  GatewayMcpOAuthRegistrationMode,
+  GatewayMcpServerAuthInput,
   GatewayMcpServerRow,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
@@ -451,15 +454,7 @@ function buildServerUpdatePatch(
   const patch: {
     name?: string;
     url?: string;
-    authType?: GatewayMcpAuthType;
-    authHeaderName?: string | null;
-    authHeaderPrefix?: string | null;
-    authHeaderValue?: string;
-    oauthRegistrationMode?: GatewayMcpOAuthRegistrationMode;
-    oauthTokenUrl?: string | null;
-    oauthClientId?: string | null;
-    oauthClientSecret?: string;
-    oauthScopes?: string | null;
+    auth?: GatewayMcpServerAuthInput;
     disabledCapabilities?: GatewayMcpCapability[];
   } = {};
 
@@ -467,60 +462,9 @@ function buildServerUpdatePatch(
   const url = values.url.trim();
   if (name !== server.name) patch.name = name;
   if (url !== server.url) patch.url = url;
-  if (values.authType !== server.authType) patch.authType = values.authType;
-
-  if (
-    values.authType === "API_KEY_SHARED" ||
-    values.authType === "API_KEY_USER"
-  ) {
-    const headerName = values.authHeaderName.trim();
-    const headerPrefix = values.authHeaderPrefix.trim() || null;
-    if (headerName !== (server.authHeaderName ?? "")) {
-      patch.authHeaderName = headerName;
-    }
-    if (headerPrefix !== (server.authHeaderPrefix ?? null)) {
-      patch.authHeaderPrefix = headerPrefix;
-    }
-    if (values.authType === "API_KEY_SHARED" && values.authHeaderValue.trim()) {
-      patch.authHeaderValue = values.authHeaderValue.trim();
-    }
-  } else if (
-    values.authType === "OAUTH_USER" ||
-    values.authType === "OAUTH_CLIENT_CREDENTIALS"
-  ) {
-    const isShared = values.authType === "OAUTH_CLIENT_CREDENTIALS";
-    const clientId = values.oauthClientId.trim();
-    const secret = values.oauthClientSecret.trim();
-    const scopes = values.oauthScopes.trim() || null;
-    const tokenUrl = values.oauthTokenUrl.trim() || null;
-    if (
-      !isShared &&
-      (values.authType !== server.authType ||
-        values.oauthRegistrationMode !==
-          (server.oauthConfig?.registrationMode ?? "automatic"))
-    ) {
-      patch.oauthRegistrationMode = values.oauthRegistrationMode;
-    }
-    if (isShared || values.oauthRegistrationMode === "static") {
-      if (
-        values.authType !== server.authType ||
-        clientId !== (server.oauthConfig?.clientId ?? "")
-      ) {
-        patch.oauthClientId = clientId;
-      }
-      if (secret) patch.oauthClientSecret = secret;
-    }
-    if (
-      isShared &&
-      tokenUrl !== (server.oauthConfig?.tokenUrlOverride ?? null)
-    ) {
-      patch.oauthTokenUrl = tokenUrl;
-    }
-    if (scopes !== (server.oauthConfig?.scopes ?? null)) {
-      patch.oauthScopes = scopes;
-    }
+  if (hasAuthChanged(values, server)) {
+    patch.auth = toGatewayMcpAuthInput(values);
   }
-
   if (
     !haveSameCapabilities(
       values.disabledCapabilities,
@@ -530,6 +474,47 @@ function buildServerUpdatePatch(
     patch.disabledCapabilities = values.disabledCapabilities;
   }
   return patch;
+}
+
+function hasAuthChanged(
+  values: GatewayMcpServerFormValues,
+  server: GatewayMcpServerRow,
+): boolean {
+  if (values.authType !== server.authType) return true;
+  if (
+    values.authType === "API_KEY_SHARED" ||
+    values.authType === "API_KEY_USER"
+  ) {
+    return (
+      values.authHeaderName.trim() !== (server.authHeaderName ?? "") ||
+      (values.authHeaderPrefix.trim() || null) !==
+        (server.authHeaderPrefix ?? null) ||
+      (values.authType === "API_KEY_SHARED" &&
+        values.authHeaderValue.trim().length > 0)
+    );
+  }
+  if (values.authType === "OAUTH_USER") {
+    return (
+      values.oauthRegistrationMode !==
+        (server.oauthConfig?.registrationMode ?? "automatic") ||
+      (values.oauthRegistrationMode === "static" &&
+        (values.oauthClientId.trim() !== (server.oauthConfig?.clientId ?? "") ||
+          values.oauthClientSecret.trim().length > 0)) ||
+      (values.oauthScopes.trim() || null) !==
+        (server.oauthConfig?.scopes ?? null)
+    );
+  }
+  if (values.authType === "OAUTH_CLIENT_CREDENTIALS") {
+    return (
+      values.oauthClientId.trim() !== (server.oauthConfig?.clientId ?? "") ||
+      values.oauthClientSecret.trim().length > 0 ||
+      (values.oauthTokenUrl.trim() || null) !==
+        (server.oauthConfig?.tokenUrlOverride ?? null) ||
+      (values.oauthScopes.trim() || null) !==
+        (server.oauthConfig?.scopes ?? null)
+    );
+  }
+  return false;
 }
 
 function getRequiredAuthMode(

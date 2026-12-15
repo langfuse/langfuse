@@ -384,10 +384,12 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           orgId: ORGANIZATION_ID,
           name: sharedServerName,
           url: LANGFUSE_MCP_URL,
-          authType: "API_KEY_SHARED",
-          authHeaderName: "Authorization",
-          authHeaderPrefix: "Bearer",
-          authHeaderValue: projectAKey.secretKey,
+          auth: {
+            type: "API_KEY_SHARED",
+            headerName: "Authorization",
+            headerPrefix: "Bearer",
+            value: projectAKey.secretKey,
+          },
         });
         createdServerIds.push(sharedServer.id);
 
@@ -395,9 +397,11 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           orgId: ORGANIZATION_ID,
           name: userServerName,
           url: LANGFUSE_MCP_URL,
-          authType: "API_KEY_USER",
-          authHeaderName: "Authorization",
-          authHeaderPrefix: "Basic",
+          auth: {
+            type: "API_KEY_USER",
+            headerName: "Authorization",
+            headerPrefix: "Basic",
+          },
         });
         createdServerIds.push(userServer.id);
 
@@ -635,7 +639,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             .update({
               orgId: ORGANIZATION_ID,
               id: sharedServer.id,
-              authHeaderValue: "sk-lf-invalid-shared-e2e-key",
+              auth: {
+                type: "API_KEY_SHARED",
+                value: "sk-lf-invalid-shared-e2e-key",
+              },
             })
             .catch((error: unknown) => error);
           expect(badSharedSaveErr).toBeInstanceOf(TRPCError);
@@ -785,8 +792,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           orgId: ORGANIZATION_ID,
           name: userName,
           url: mockOAuth.mcpUrl,
-          authType: "OAUTH_USER",
-          oauthRegistrationMode: "automatic",
+          auth: {
+            type: "OAUTH_USER",
+            registrationMode: "automatic",
+          },
         });
         createdServerIds.push(userServer.id);
 

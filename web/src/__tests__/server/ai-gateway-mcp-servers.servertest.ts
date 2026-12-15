@@ -208,10 +208,12 @@ describe("AI Gateway MCP servers tRPC router", () => {
           orgId,
           name: "shared-bad-key",
           url: "https://1.1.1.1/mcp",
-          authType: "API_KEY_SHARED",
-          authHeaderName: "Authorization",
-          authHeaderPrefix: "Bearer",
-          authHeaderValue: "sk-wrong-shared-key",
+          auth: {
+            type: "API_KEY_SHARED",
+            headerName: "Authorization",
+            headerPrefix: "Bearer",
+            value: "sk-wrong-shared-key",
+          },
         }),
         400,
         /rejected this API key \(HTTP 401\)/i,
@@ -226,10 +228,12 @@ describe("AI Gateway MCP servers tRPC router", () => {
           orgId,
           name: "shared-upstream-503",
           url: "https://1.1.1.1/mcp",
-          authType: "API_KEY_SHARED",
-          authHeaderName: "Authorization",
-          authHeaderPrefix: "Bearer",
-          authHeaderValue: sharedSecret,
+          auth: {
+            type: "API_KEY_SHARED",
+            headerName: "Authorization",
+            headerPrefix: "Bearer",
+            value: sharedSecret,
+          },
         }),
         503,
         /returned HTTP 503/i,
@@ -239,10 +243,12 @@ describe("AI Gateway MCP servers tRPC router", () => {
         orgId,
         name: "shared-srv",
         url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_SHARED",
-        authHeaderName: "Authorization",
-        authHeaderPrefix: "Bearer",
-        authHeaderValue: sharedSecret,
+        auth: {
+          type: "API_KEY_SHARED",
+          headerName: "Authorization",
+          headerPrefix: "Bearer",
+          value: sharedSecret,
+        },
       });
       expect(sharedServer.authType).toBe("API_KEY_SHARED");
       expect(sharedServer.hasSharedCredential).toBe(true);
@@ -288,9 +294,11 @@ describe("AI Gateway MCP servers tRPC router", () => {
         orgId,
         name: "user-srv",
         url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_USER",
-        authHeaderName: "X-API-Key",
-        authHeaderPrefix: null,
+        auth: {
+          type: "API_KEY_USER",
+          headerName: "X-API-Key",
+          headerPrefix: null,
+        },
       });
 
       const viewerSetErr = await viewerCaller.aiGateway.mcp
@@ -644,11 +652,13 @@ describe("AI Gateway MCP servers tRPC router", () => {
       orgId,
       name: "slack-oauth",
       url: "https://1.1.1.1/mcp",
-      authType: "OAUTH_USER",
-      oauthRegistrationMode: "static",
-      oauthClientId: "slack-cid-1",
-      oauthClientSecret: clientSecret,
-      oauthScopes: "channels:read",
+      auth: {
+        type: "OAUTH_USER",
+        registrationMode: "static",
+        clientId: "slack-cid-1",
+        clientSecret,
+        scopes: "channels:read",
+      },
     });
 
     expect(staticOAuthServer.authType).toBe("OAUTH_USER");
@@ -665,8 +675,10 @@ describe("AI Gateway MCP servers tRPC router", () => {
       orgId,
       name: "linear-oauth",
       url: "https://1.1.1.1/mcp",
-      authType: "OAUTH_USER",
-      oauthRegistrationMode: "automatic",
+      auth: {
+        type: "OAUTH_USER",
+        registrationMode: "automatic",
+      },
     });
     expect(autoOAuthServer.authType).toBe("OAUTH_USER");
     expect(autoOAuthServer.oauthConfig?.registrationMode).toBe("automatic");
@@ -707,6 +719,12 @@ describe("AI Gateway MCP servers tRPC router", () => {
         id: staticOAuthServer.id,
         name: "linear-oauth",
         url: "https://8.8.8.8/mcp",
+        auth: {
+          type: "OAUTH_USER",
+          registrationMode: "static",
+          clientId: "slack-cid-1",
+          clientSecret: "replacement-secret",
+        },
       }),
       409,
       /already exists/i,

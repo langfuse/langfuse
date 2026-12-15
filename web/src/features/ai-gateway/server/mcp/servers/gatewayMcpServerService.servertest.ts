@@ -116,21 +116,11 @@ describe("GatewayMcpServerService", () => {
         organizationId: "org-1",
         name: "shared-missing-key",
         url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_SHARED",
-        authHeaderName: "Authorization",
-        authHeaderPrefix: "Bearer",
-        session: testSession,
-      }),
-    ).rejects.toThrow(InvalidRequestError);
-
-    await expect(
-      service.create({
-        organizationId: "org-1",
-        name: "user-with-shared-key",
-        url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_USER",
-        authHeaderName: "X-API-Key",
-        authHeaderValue: "secret",
+        auth: {
+          type: "API_KEY_SHARED",
+          headerName: "Authorization",
+          headerPrefix: "Bearer",
+        },
         session: testSession,
       }),
     ).rejects.toThrow(InvalidRequestError);
@@ -140,8 +130,10 @@ describe("GatewayMcpServerService", () => {
         organizationId: "org-1",
         name: "reserved-header",
         url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_USER",
-        authHeaderName: "Host",
+        auth: {
+          type: "API_KEY_USER",
+          headerName: "Host",
+        },
         session: testSession,
       }),
     ).rejects.toThrow(InvalidRequestError);
@@ -155,8 +147,10 @@ describe("GatewayMcpServerService", () => {
         organizationId: "org-1",
         name: "oauth-static-missing-id",
         url: "https://1.1.1.1/mcp",
-        authType: "OAUTH_USER",
-        oauthRegistrationMode: "static",
+        auth: {
+          type: "OAUTH_USER",
+          registrationMode: "static",
+        },
         session: testSession,
       }),
     ).rejects.toThrow(InvalidRequestError);
@@ -164,10 +158,12 @@ describe("GatewayMcpServerService", () => {
     await expect(
       service.create({
         organizationId: "org-1",
-        name: "oauth-with-api-key",
+        name: "oauth-m2m-missing-secret",
         url: "https://1.1.1.1/mcp",
-        authType: "OAUTH_USER",
-        authHeaderValue: "secret",
+        auth: {
+          type: "OAUTH_CLIENT_CREDENTIALS",
+          clientId: "cid-1",
+        },
         session: testSession,
       }),
     ).rejects.toThrow(InvalidRequestError);

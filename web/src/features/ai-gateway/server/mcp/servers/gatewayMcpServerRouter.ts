@@ -13,16 +13,9 @@ import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mc
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
-  GatewayMcpAuthHeaderNameSchema,
-  GatewayMcpAuthHeaderPrefixSchema,
   GatewayMcpAuthHeaderValueSchema,
-  GatewayMcpAuthTypeSchema,
   GatewayMcpCapabilitySchema,
-  GatewayMcpOAuthClientIdSchema,
-  GatewayMcpOAuthClientSecretSchema,
-  GatewayMcpOAuthRegistrationModeSchema,
-  GatewayMcpOAuthScopesSchema,
-  GatewayMcpOAuthTokenUrlSchema,
+  GatewayMcpServerAuthInputSchema,
   GatewayMcpServerNameSchema,
   GatewayMcpServerUrlSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -79,16 +72,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       organizationInput.extend({
         name: GatewayMcpServerNameSchema,
         url: GatewayMcpServerUrlSchema,
-        authType: GatewayMcpAuthTypeSchema.default("NONE"),
-        authHeaderName: GatewayMcpAuthHeaderNameSchema.nullable().optional(),
-        authHeaderPrefix:
-          GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
-        authHeaderValue: GatewayMcpAuthHeaderValueSchema.optional(),
-        oauthRegistrationMode: GatewayMcpOAuthRegistrationModeSchema.optional(),
-        oauthClientId: GatewayMcpOAuthClientIdSchema.nullable().optional(),
-        oauthClientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
-        oauthScopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
-        oauthTokenUrl: GatewayMcpOAuthTokenUrlSchema.nullable().optional(),
+        auth: GatewayMcpServerAuthInputSchema.default({ type: "NONE" }),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
@@ -98,15 +82,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         organizationId: input.orgId,
         name: input.name,
         url: input.url,
-        authType: input.authType,
-        authHeaderName: input.authHeaderName,
-        authHeaderPrefix: input.authHeaderPrefix,
-        authHeaderValue: input.authHeaderValue,
-        oauthRegistrationMode: input.oauthRegistrationMode,
-        oauthClientId: input.oauthClientId,
-        oauthClientSecret: input.oauthClientSecret,
-        oauthScopes: input.oauthScopes,
-        oauthTokenUrl: input.oauthTokenUrl,
+        auth: input.auth,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,
       });
@@ -117,16 +93,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       mcpServerIdInput.extend({
         name: GatewayMcpServerNameSchema.optional(),
         url: GatewayMcpServerUrlSchema.optional(),
-        authType: GatewayMcpAuthTypeSchema.optional(),
-        authHeaderName: GatewayMcpAuthHeaderNameSchema.nullable().optional(),
-        authHeaderPrefix:
-          GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
-        authHeaderValue: GatewayMcpAuthHeaderValueSchema.optional(),
-        oauthRegistrationMode: GatewayMcpOAuthRegistrationModeSchema.optional(),
-        oauthClientId: GatewayMcpOAuthClientIdSchema.nullable().optional(),
-        oauthClientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
-        oauthScopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
-        oauthTokenUrl: GatewayMcpOAuthTokenUrlSchema.nullable().optional(),
+        auth: GatewayMcpServerAuthInputSchema.optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
@@ -137,15 +104,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         id: input.id,
         name: input.name,
         url: input.url,
-        authType: input.authType,
-        authHeaderName: input.authHeaderName,
-        authHeaderPrefix: input.authHeaderPrefix,
-        authHeaderValue: input.authHeaderValue,
-        oauthRegistrationMode: input.oauthRegistrationMode,
-        oauthClientId: input.oauthClientId,
-        oauthClientSecret: input.oauthClientSecret,
-        oauthScopes: input.oauthScopes,
-        oauthTokenUrl: input.oauthTokenUrl,
+        auth: input.auth,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,
       });

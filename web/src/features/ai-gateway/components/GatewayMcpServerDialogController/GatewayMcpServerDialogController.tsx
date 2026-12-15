@@ -10,6 +10,7 @@ import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/get
 import {
   buildDefaultGatewayMcpServerFormValues,
   type GatewayMcpServerFormValues,
+  toGatewayMcpAuthInput,
 } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import {
@@ -63,50 +64,11 @@ export function GatewayMcpServerDialogController({
       renderDialog={({ closeDialog }) => {
         const handleSubmit = async (values: GatewayMcpServerFormValues) => {
           try {
-            const isApiKeyAuth =
-              values.authType === "API_KEY_SHARED" ||
-              values.authType === "API_KEY_USER";
-            const trimmedPrefix = values.authHeaderPrefix.trim();
-            const trimmedScopes = values.oauthScopes.trim();
-            const trimmedTokenUrl = values.oauthTokenUrl.trim();
-            const trimmedClientSecret = values.oauthClientSecret.trim();
-
             const created = await createMutation.mutateAsync({
               orgId: organizationId,
               name: values.name.trim(),
               url: values.url.trim(),
-              authType: values.authType,
-              ...(isApiKeyAuth
-                ? {
-                    authHeaderName: values.authHeaderName.trim(),
-                    authHeaderPrefix: trimmedPrefix || null,
-                  }
-                : {}),
-              ...(values.authType === "API_KEY_SHARED"
-                ? { authHeaderValue: values.authHeaderValue.trim() }
-                : {}),
-              ...(values.authType === "OAUTH_USER"
-                ? {
-                    oauthRegistrationMode: values.oauthRegistrationMode,
-                    ...(values.oauthRegistrationMode === "static"
-                      ? {
-                          oauthClientId: values.oauthClientId.trim(),
-                          ...(trimmedClientSecret.length > 0
-                            ? { oauthClientSecret: trimmedClientSecret }
-                            : {}),
-                        }
-                      : {}),
-                    oauthScopes: trimmedScopes || null,
-                  }
-                : {}),
-              ...(values.authType === "OAUTH_CLIENT_CREDENTIALS"
-                ? {
-                    oauthClientId: values.oauthClientId.trim(),
-                    oauthClientSecret: trimmedClientSecret,
-                    oauthTokenUrl: trimmedTokenUrl || null,
-                    oauthScopes: trimmedScopes || null,
-                  }
-                : {}),
+              auth: toGatewayMcpAuthInput(values),
               disabledCapabilities: values.disabledCapabilities,
             });
             await invalidateMcpServers({ updatedServerId: created.id });
