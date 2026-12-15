@@ -43,17 +43,17 @@ export const TestLoadErrorWithSelectedValues = meta.story({
     await expect(canvas.getByText("Couldn't load values")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Retry" })).toBeVisible();
 
-    const userA = canvas.getByRole("checkbox", { name: /user-a/ });
-    const userB = canvas.getByRole("checkbox", { name: /user-b/ });
-    await expect(userA).toBeChecked();
-    await expect(userB).toBeChecked();
+    const firstCheckbox = canvas.getByRole("checkbox", { name: /user-a/ });
+    const secondCheckbox = canvas.getByRole("checkbox", { name: /user-b/ });
+    await expect(firstCheckbox).toBeChecked();
+    await expect(secondCheckbox).toBeChecked();
 
-    await userEvent.click(userA);
-    await expect(userA).not.toBeChecked();
-    await expect(userB).toBeChecked();
+    await userEvent.click(firstCheckbox);
+    await expect(firstCheckbox).not.toBeChecked();
+    await expect(secondCheckbox).toBeChecked();
     await expect(canvas.getByText("Couldn't load values")).toBeVisible();
 
-    await userEvent.click(userB);
+    await userEvent.click(secondCheckbox);
     await expect(
       canvas.queryByRole("checkbox", { name: /user-a/ }),
     ).not.toBeInTheDocument();
