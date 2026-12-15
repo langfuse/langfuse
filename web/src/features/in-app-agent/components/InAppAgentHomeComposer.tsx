@@ -36,9 +36,14 @@ export function InAppAgentHomeComposer() {
   const { request, setRequest, send } = useNewConversationRequest({
     entryPoint: "home_composer",
     submit,
+    // Opens before the request goes out: a refused request stays in the Ask
+    // box, with the reason in the window docked beside it.
+    onBeforeSend: () => {
+      setOpen(true);
+      return true;
+    },
     onAfterStart: (sentRequest) => {
       setLayoutMode("full");
-      setOpen(true);
 
       const picked = pickedStarterRef.current;
       pickedStarterRef.current = null;
@@ -56,15 +61,7 @@ export function InAppAgentHomeComposer() {
   });
 
   const sendRequest = () => {
-    send()
-      .then((started) => {
-        // A refused request stays in the Ask box, so the window docks beside
-        // it with the reason instead of covering it.
-        if (!started) {
-          setOpen(true);
-        }
-      })
-      .catch(() => undefined);
+    send().catch(() => undefined);
   };
 
   return (

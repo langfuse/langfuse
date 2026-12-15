@@ -16,6 +16,7 @@ import {
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
+import { InAppAgentHomeComposer } from "./InAppAgentHomeComposer";
 import { InAppAiAgentProvider, useInAppAiAgent } from "./InAppAiAgentProvider";
 import styles from "./InAppAgentWindow.module.css";
 
@@ -107,7 +108,11 @@ const providerMocks = vi.hoisted(() => {
 vi.mock("next/router", () => ({
   useRouter: () => ({
     asPath: "/project/project-1/traces",
+    pathname: "/project/[projectId]/traces",
     query: { projectId: "project-1" },
+    push: () => Promise.resolve(true),
+    replace: () => Promise.resolve(true),
+    back: () => undefined,
   }),
 }));
 
@@ -243,6 +248,20 @@ function ConcurrentConversationProbe({
         Return to conversation
       </button>
     </>
+  );
+}
+
+function MessagesProbe() {
+  const { messages } = useInAppAiAgent();
+
+  return (
+    <output data-testid="messages">
+      {JSON.stringify(
+        messages.map((message) =>
+          "content" in message ? message.content : null,
+        ),
+      )}
+    </output>
   );
 }
 
@@ -1159,6 +1178,51 @@ describe("in-app agent concurrent conversations", () => {
       );
     });
     expect(providerMocks.cancelRun).not.toHaveBeenCalled();
+  });
+
+  it("shows the question asked from Home, not the conversation selected before", async () => {
+    const previousConversation = {
+      conversation: { id: "conversation-1" },
+      messages: [
+        { id: "previous-user", role: "user", content: "Previous question" },
+      ] as AgUiMessage[],
+      eventCursor: 1,
+      latestRun: null,
+      pendingToolApprovals: [],
+    };
+    providerMocks.conversationQuery.data = previousConversation;
+    providerMocks.utils.inAppAgent.getConversation.fetch.mockImplementation(
+      async () => previousConversation,
+    );
+    // The run start stays in flight.
+    providerMocks.startRun.mockImplementation(() => new Promise(() => {}));
+    window.sessionStorage.setItem(
+      "langfuse:in-app-ai-agent-selected-conversation:project-1",
+      JSON.stringify("conversation-1"),
+    );
+
+    render(
+      <InAppAiAgentProvider defaultOpen={false}>
+        <LayerProvider>
+          <InAppAgentHomeComposer />
+          <MessagesProbe />
+        </LayerProvider>
+      </InAppAiAgentProvider>,
+    );
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Question for Langfuse" }),
+      { target: { value: "New question" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Ask Halo/ }));
+
+    await waitFor(() => {
+      expect(providerMocks.startRun).toHaveBeenCalled();
+    });
+    await act(async () => undefined);
+    expect(screen.getByTestId("messages")).toHaveTextContent(
+      JSON.stringify(["New question"]),
+    );
   });
 
   it("waits for startRun before fetching a new conversation", async () => {
