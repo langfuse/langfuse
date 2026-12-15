@@ -1094,6 +1094,8 @@ export async function getAuthOptions(
               apiKeyOrgRoleSelectionEnabled:
                 env.API_KEY_ORG_ROLES_ENABLE === "true",
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
+              batchExportsDisabledByInstance:
+                env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false",
               publicSharingDisabledByInstance:
                 isPublicSharingDisabledByInstance(),
             },
