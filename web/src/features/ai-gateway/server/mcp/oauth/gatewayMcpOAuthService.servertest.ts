@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
+import { encrypt } from "@langfuse/shared/encryption";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -57,8 +58,9 @@ vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
 import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import {
   createOAuthFetch,
+  decryptJson,
   defaultStoredOAuthConfig,
-  encryptOAuthClientSecret,
+  GatewayMcpOAuthTokenPayloadSchema,
   MAX_OAUTH_RESPONSE_BYTES,
   probeMcpChallenge,
   revokeTokensBestEffort,
@@ -325,7 +327,7 @@ describe("GatewayMcpOAuthService", () => {
     });
     expect(ok.redirectPath).toContain("oauth_status=connected");
     expect(
-      GatewayMcpOAuthService.decryptUserTokenPayload(fake.getUserCred())
+      decryptJson(fake.getUserCred(), GatewayMcpOAuthTokenPayloadSchema)
         ?.accessToken,
     ).toBe("at_fresh");
 
@@ -361,17 +363,19 @@ describe("GatewayMcpOAuthService", () => {
   });
 
   it("enforces issuer/resource binding on refresh, preserves grant on invalid_client, and deletes on invalid_grant", async () => {
-    const expiredToken = GatewayMcpOAuthService.encryptUserTokenPayload({
-      v: 1,
-      kind: "oauth_token",
-      accessToken: "at_expired",
-      refreshToken: "rt_keep_me",
-      tokenType: "Bearer",
-      expiresAt: Date.now() - 10_000,
-      scope: "read",
-      issuer: "https://as.example.com",
-      resource: "https://mcp.example.com/mcp",
-    });
+    const expiredToken = encrypt(
+      JSON.stringify({
+        v: 1,
+        kind: "oauth_token",
+        accessToken: "at_expired",
+        refreshToken: "rt_keep_me",
+        tokenType: "Bearer",
+        expiresAt: Date.now() - 10_000,
+        scope: "read",
+        issuer: "https://as.example.com",
+        resource: "https://mcp.example.com/mcp",
+      }),
+    );
     const oauthConfig = {
       ...defaultStoredOAuthConfig("automatic"),
       clientId: "cid-1",
@@ -436,7 +440,7 @@ describe("GatewayMcpOAuthService", () => {
       }),
     ).toEqual({ status: "ready", accessToken: "at_refreshed" });
     expect(
-      GatewayMcpOAuthService.decryptUserTokenPayload(fake.getUserCred())
+      decryptJson(fake.getUserCred(), GatewayMcpOAuthTokenPayloadSchema)
         ?.refreshToken,
     ).toBe("rt_keep_me");
 
@@ -490,7 +494,7 @@ describe("GatewayMcpOAuthService", () => {
         tokenEndpoint: "https://as1.example.com/token",
         tokenEndpointAuthMethod: "client_secret_basic",
       },
-      encryptedCredential: encryptOAuthClientSecret("as1-secret"),
+      encryptedCredential: encrypt("as1-secret"),
     });
     const service = new GatewayMcpOAuthService(fake.prisma);
 
@@ -560,17 +564,19 @@ describe("GatewayMcpOAuthService", () => {
     expect(hints).toEqual(["refresh_token", "access_token"]);
 
     // API key decryptHeader refuses OAuth token envelopes; fetch rejects >512 KiB bodies; basePath is preserved.
-    const oauthEnvelope = GatewayMcpOAuthService.encryptUserTokenPayload({
-      v: 1,
-      kind: "oauth_token",
-      accessToken: "at_1",
-      refreshToken: "rt_1",
-      tokenType: "Bearer",
-      expiresAt: Date.now() + 60_000,
-      scope: "read",
-      issuer: "https://as.example.com",
-      resource: "https://mcp.example.com/mcp",
-    });
+    const oauthEnvelope = encrypt(
+      JSON.stringify({
+        v: 1,
+        kind: "oauth_token",
+        accessToken: "at_1",
+        refreshToken: "rt_1",
+        tokenType: "Bearer",
+        expiresAt: Date.now() + 60_000,
+        scope: "read",
+        issuer: "https://as.example.com",
+        resource: "https://mcp.example.com/mcp",
+      }),
+    );
     expect(
       new GatewayMcpCredentialService({} as PrismaClient).decryptHeader({
         encryptedCredential: oauthEnvelope,

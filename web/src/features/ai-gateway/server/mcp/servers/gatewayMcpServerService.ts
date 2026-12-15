@@ -3,6 +3,7 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
+import { encrypt } from "@langfuse/shared/encryption";
 import { MAX_TIME_SERIES_BREAKDOWN_VALUES } from "@langfuse/shared/query";
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import {
@@ -20,10 +21,7 @@ import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/get
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
-import {
-  defaultStoredOAuthConfig,
-  encryptOAuthClientSecret,
-} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
+import { defaultStoredOAuthConfig } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
@@ -463,7 +461,7 @@ export class GatewayMcpServerService {
 
       let encryptedCredential: string | null | undefined;
       if (providedSecret !== undefined) {
-        encryptedCredential = encryptOAuthClientSecret(providedSecret);
+        encryptedCredential = encrypt(providedSecret);
       } else if (mustReset) {
         encryptedCredential = null;
       }

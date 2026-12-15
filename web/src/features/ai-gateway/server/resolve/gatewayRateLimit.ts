@@ -113,23 +113,16 @@ export async function enforceGatewayRateLimits({
   );
 }
 
-/**
- * Enforces the dedicated `ai-gateway-mcp-oauth` rate limit on session-authed
- * MCP OAuth HTTP routes via `RateLimitService`, isolated from the production
- * `ai-gateway-requests` inference quota. Writes 429 + headers and returns
- * `true` when exceeded; fails open like every other `RateLimitService` caller.
- */
-export async function rejectIfGatewayMcpOAuthRateLimited(
-  res: NextApiResponse,
-  scope: {
-    id: string;
-    plan: Plan;
-    cloudConfig?: {
-      rateLimitOverrides?: z.infer<typeof CloudConfigRateLimit> | null;
-    } | null;
-  },
-): Promise<boolean> {
-  const rateLimit = await RateLimitService.getInstance().rateLimitRequest(
+type GatewaySessionRateLimitScope = {
+  id: string;
+  plan: Plan;
+  cloudConfig?: {
+    rateLimitOverrides?: z.infer<typeof CloudConfigRateLimit> | null;
+  } | null;
+};
+
+function checkGatewayMcpOAuthRateLimit(scope: GatewaySessionRateLimitScope) {
+  return RateLimitService.getInstance().rateLimitRequest(
     {
       orgId: scope.id,
       projectId: null,
@@ -142,15 +135,18 @@ export async function rejectIfGatewayMcpOAuthRateLimited(
     },
     "ai-gateway-mcp-oauth",
   );
+}
+
+export async function rejectIfGatewayMcpOAuthRateLimited(
+  res: NextApiResponse,
+  scope: GatewaySessionRateLimitScope,
+): Promise<boolean> {
+  const rateLimit = await checkGatewayMcpOAuthRateLimit(scope);
   if (!rateLimit.isRateLimited()) return false;
   rateLimit.sendRestResponseIfLimited(res);
   return true;
 }
 
-/**
- * Enforces the dedicated `ai-gateway-mcp-oauth` rate limit on tRPC MCP
- * credential / tool-refresh mutations. Throws TOO_MANY_REQUESTS when exceeded.
- */
 export async function throwIfGatewayMcpOAuthRateLimited(params: {
   session: Session;
   orgId: string;
@@ -159,19 +155,7 @@ export async function throwIfGatewayMcpOAuthRateLimited(params: {
     (o) => o.id === params.orgId,
   );
   if (!org) return;
-  const rateLimit = await RateLimitService.getInstance().rateLimitRequest(
-    {
-      orgId: org.id,
-      projectId: null,
-      plan: org.plan,
-      rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
-      apiKeyId: "ai-gateway-mcp-oauth",
-      publicKey: "ai-gateway-mcp-oauth",
-      isIngestionSuspended: false,
-      accessAuditLogEnabled: null,
-    },
-    "ai-gateway-mcp-oauth",
-  );
+  const rateLimit = await checkGatewayMcpOAuthRateLimit(org);
   if (!rateLimit.isRateLimited()) return;
   const retryAfterSeconds = Math.max(
     1,

@@ -15,11 +15,13 @@ import {
   InvalidRequestError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
+import { encrypt } from "@langfuse/shared/encryption";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { logger, redis as defaultRedis } from "@langfuse/shared/src/server";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { z } from "zod/v4";
 
+import { GATEWAY_MCP_OAUTH_CALLBACK_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
@@ -41,16 +43,13 @@ import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizati
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import {
   buildBaseClientMetadata,
-  buildClientInfo,
   createOAuthFetch,
-  decryptOAuthClientSecret,
-  decryptUserOAuthToken,
+  decryptJson,
   defaultStoredOAuthConfig,
-  encryptOAuthClientSecret,
-  encryptUserOAuthToken,
   type GatewayMcpOAuthTokenPayload,
-  getCallbackUrl,
+  GatewayMcpOAuthTokenPayloadSchema,
   getClientMetadataUrl,
+  getOAuthProductUrl,
   isValidPublicCimdUrl,
   isValidUserTokenForServer,
   matchesServerResource,
@@ -59,6 +58,7 @@ import {
   rethrowOAuthFlowError,
   revokeTokensBestEffort,
   toStoredTokenPayload,
+  tryDecrypt,
   type ValidatedOAuthDiscovery,
   validateDiscovery,
   validateResourceUrl,
@@ -69,6 +69,7 @@ const OAUTH_REFRESH_LOCK_TTL_SECONDS = 15;
 const DISCOVERY_TIMEOUT_MS = 10_000;
 const TOKEN_TIMEOUT_MS = 10_000;
 const RESOLVE_REFRESH_TIMEOUT_MS = 3_500;
+const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
 
 const PendingOAuthStateSchema = z.object({
   v: z.literal(1),
@@ -113,13 +114,13 @@ export class GatewayMcpOAuthService {
   }
 
   static getCallbackUrl(): string {
-    return getCallbackUrl();
+    return getOAuthProductUrl(GATEWAY_MCP_OAUTH_CALLBACK_PATH);
   }
 
   static buildClientMetadataDocument() {
     return {
       client_id: getClientMetadataUrl(),
-      ...buildBaseClientMetadata(getCallbackUrl()),
+      ...buildBaseClientMetadata(GatewayMcpOAuthService.getCallbackUrl()),
       token_endpoint_auth_method: "none",
     };
   }
@@ -135,9 +136,6 @@ export class GatewayMcpOAuthService {
       scopes: config.scopes,
     };
   }
-
-  static encryptUserTokenPayload = encryptUserOAuthToken;
-  static decryptUserTokenPayload = decryptUserOAuthToken;
 
   async startAuthorization(params: {
     organizationId: string;
@@ -168,14 +166,14 @@ export class GatewayMcpOAuthService {
 
     const existing =
       server.oauthConfig ?? defaultStoredOAuthConfig("automatic");
-    const existingSecret = decryptOAuthClientSecret(server.encryptedCredential);
+    const existingSecret = tryDecrypt(server.encryptedCredential);
     if (existing.registrationMode === "static" && !existing.clientId) {
       throw new InvalidRequestError(
         "Configure a pre-registered OAuth Client ID in Settings before connecting.",
       );
     }
 
-    const callbackUrl = getCallbackUrl();
+    const callbackUrl = GatewayMcpOAuthService.getCallbackUrl();
     const cimdUrl = getClientMetadataUrl();
     const fetchFn = createOAuthFetch(DISCOVERY_TIMEOUT_MS);
     const serverOrigin = new URL(server.url).origin;
@@ -231,7 +229,8 @@ export class GatewayMcpOAuthService {
               return undefined;
             }
             return {
-              ...buildClientInfo(existing.clientId, existingSecret),
+              client_id: existing.clientId,
+              ...(existingSecret ? { client_secret: existingSecret } : {}),
               ...(existing.issuer ? { issuer: existing.issuer } : {}),
             };
           },
@@ -301,7 +300,10 @@ export class GatewayMcpOAuthService {
       clientId: activeClientId,
       hasClientSecret: Boolean(activeSecret),
       tokenEndpointAuthMethod: selectClientAuthMethod(
-        buildClientInfo(activeClientId, activeSecret),
+        {
+          client_id: activeClientId,
+          ...(activeSecret ? { client_secret: activeSecret } : {}),
+        },
         validated.asMetadata.token_endpoint_auth_methods_supported ?? [],
       ),
       resolvedRegistrationType,
@@ -334,7 +336,7 @@ export class GatewayMcpOAuthService {
           ...(shouldWriteSecret
             ? {
                 encryptedClientSecret: activeSecret
-                  ? encryptOAuthClientSecret(activeSecret)
+                  ? encrypt(activeSecret)
                   : null,
               }
             : {}),
@@ -412,7 +414,9 @@ export class GatewayMcpOAuthService {
       );
     }
 
-    if (!safeStringEqual(params.browserNonce, pending.browserNonce)) {
+    const nonceA = Buffer.from(params.browserNonce, "utf8");
+    const nonceB = Buffer.from(pending.browserNonce, "utf8");
+    if (nonceA.length !== nonceB.length || !timingSafeEqual(nonceA, nonceB)) {
       throw new InvalidRequestError(
         "OAuth callback did not match the initiating browser session.",
       );
@@ -427,8 +431,7 @@ export class GatewayMcpOAuthService {
       orgId: pending.organizationId,
     });
 
-    const deleted = await defaultRedis.del(stateKey);
-    if (deleted === 0) {
+    if ((await defaultRedis.del(stateKey)) === 0) {
       throw new InvalidRequestError(
         "OAuth authorization state is invalid or expired. Try connecting again.",
       );
@@ -453,7 +456,6 @@ export class GatewayMcpOAuthService {
       return { redirectPath: `${url.pathname}${url.search}` };
     };
 
-    // RFC 9207: validate `iss` before inspecting error params or redeeming code.
     try {
       validateAuthorizationResponseIssuer({
         iss: params.issParam,
@@ -496,12 +498,15 @@ export class GatewayMcpOAuthService {
       return redirect({ oauth_status: "error", oauth_error: "server_changed" });
     }
 
-    const clientSecret = decryptOAuthClientSecret(server.encryptedCredential);
+    const clientSecret = tryDecrypt(server.encryptedCredential);
     let exchanged: OAuthTokens;
     try {
       exchanged = await exchangeAuthorization(expectedIssuer, {
         metadata: pending.discoveryState.authorizationServerMetadata,
-        clientInformation: buildClientInfo(pending.clientId, clientSecret),
+        clientInformation: {
+          client_id: pending.clientId,
+          ...(clientSecret ? { client_secret: clientSecret } : {}),
+        },
         authorizationCode: params.codeParam,
         iss: params.issParam,
         codeVerifier: pending.codeVerifier,
@@ -530,7 +535,7 @@ export class GatewayMcpOAuthService {
       organizationId: pending.organizationId,
       serverId: server.id,
       userId: pending.userId,
-      encryptedCredential: encryptUserOAuthToken(tokenPayload),
+      encryptedCredential: encrypt(JSON.stringify(tokenPayload)),
       displaySecretKey: null,
       expiresAt: tokenPayload.expiresAt
         ? new Date(tokenPayload.expiresAt)
@@ -571,7 +576,10 @@ export class GatewayMcpOAuthService {
   async resolveAccessToken(
     params: ResolveOAuthTokenParams,
   ): Promise<ResolvedOAuthAccessToken> {
-    const current = decryptUserOAuthToken(params.userEncryptedCredential);
+    const current = decryptJson(
+      params.userEncryptedCredential,
+      GatewayMcpOAuthTokenPayloadSchema,
+    );
     const cfg = params.server.oauthConfig;
     if (!isValidUserTokenForServer(current, cfg, params.server.url)) {
       return { status: "missing" };
@@ -620,7 +628,7 @@ export class GatewayMcpOAuthService {
     }
     const { oauthConfig } = removedOAuth;
     const tokens = removedOAuth.userEncryptedCredentials
-      .map(decryptUserOAuthToken)
+      .map((enc) => decryptJson(enc, GatewayMcpOAuthTokenPayloadSchema))
       .filter(
         (t): t is GatewayMcpOAuthTokenPayload =>
           t !== null &&
@@ -630,7 +638,7 @@ export class GatewayMcpOAuthService {
 
     revokeTokensBestEffort(
       oauthConfig,
-      decryptOAuthClientSecret(removedOAuth.encryptedCredential),
+      tryDecrypt(removedOAuth.encryptedCredential),
       tokens,
     ).catch((error) => {
       logger.warn("Background MCP OAuth token revocation failed", {
@@ -659,8 +667,11 @@ export class GatewayMcpOAuthService {
     return {
       server,
       oauthConfig: server.oauthConfig,
-      clientSecret: decryptOAuthClientSecret(server.encryptedCredential),
-      token: decryptUserOAuthToken(encryptedCredential),
+      clientSecret: tryDecrypt(server.encryptedCredential),
+      token: decryptJson(
+        encryptedCredential,
+        GatewayMcpOAuthTokenPayloadSchema,
+      ),
     };
   }
 
@@ -711,10 +722,12 @@ export class GatewayMcpOAuthService {
     try {
       const refreshed = await refreshAuthorization(issuer, {
         metadata,
-        clientInformation: buildClientInfo(
-          oauthConfig.clientId,
-          latest.clientSecret,
-        ),
+        clientInformation: {
+          client_id: oauthConfig.clientId,
+          ...(latest.clientSecret
+            ? { client_secret: latest.clientSecret }
+            : {}),
+        },
         refreshToken: token.refreshToken,
         ...(oauthConfig.scopes ? { scope: oauthConfig.scopes } : {}),
         resource: new URL(token.resource),
@@ -732,7 +745,7 @@ export class GatewayMcpOAuthService {
         organizationId,
         serverId,
         userId,
-        encryptedCredential: encryptUserOAuthToken(nextToken),
+        encryptedCredential: encrypt(JSON.stringify(nextToken)),
         displaySecretKey: null,
         expiresAt: nextToken.expiresAt ? new Date(nextToken.expiresAt) : null,
       });
@@ -772,8 +785,6 @@ export class GatewayMcpOAuthService {
     }
   }
 }
-
-const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
 
 async function withRefreshLock<T>(
   lockKey: string,
@@ -826,10 +837,6 @@ function parsePendingOAuthState(
   }
 }
 
-function isUnexpired(token: GatewayMcpOAuthTokenPayload): boolean {
-  return token.expiresAt === null || token.expiresAt > Date.now();
-}
-
 function isTokenFresh(token: GatewayMcpOAuthTokenPayload): boolean {
   if (token.refreshAt != null) return Date.now() < token.refreshAt;
   if (token.expiresAt === null) return true;
@@ -851,12 +858,8 @@ function canRefreshToken(
 function toTokenResult(
   token: GatewayMcpOAuthTokenPayload | null,
 ): ResolvedOAuthAccessToken {
-  if (!token || !isUnexpired(token)) return { status: "missing" };
+  if (!token || (token.expiresAt !== null && token.expiresAt <= Date.now())) {
+    return { status: "missing" };
+  }
   return { status: "ready", accessToken: token.accessToken };
-}
-
-function safeStringEqual(left: string, right: string): boolean {
-  const a = Buffer.from(left, "utf8");
-  const b = Buffer.from(right, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
 }

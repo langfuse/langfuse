@@ -21,7 +21,6 @@ import { TRPCError } from "@trpc/server";
 import type { NextApiRequest } from "next";
 import { z } from "zod/v4";
 
-import { env } from "@/src/env.mjs";
 import { GATEWAY_MCP_PROTOCOL_VERSION } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import {
   GATEWAY_MCP_OAUTH_CALLBACK_PATH,
@@ -29,9 +28,10 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import type { GatewayMcpStoredOAuthConfig } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import { getCookieName, getCookieOptions } from "@/src/server/utils/cookies";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
-const GatewayMcpOAuthTokenPayloadSchema = z.object({
+export const GatewayMcpOAuthTokenPayloadSchema = z.object({
   v: z.literal(1),
   kind: z.literal("oauth_token"),
   accessToken: z
@@ -84,28 +84,25 @@ export function defaultStoredOAuthConfig(
   };
 }
 
-export const encryptOAuthClientSecret = (secret: string) => encrypt(secret);
-
-export function decryptOAuthClientSecret(enc: string | null): string | null {
-  if (!enc) return null;
+export function tryDecrypt(
+  encrypted: string | null | undefined,
+): string | null {
+  if (!encrypted) return null;
   try {
-    return decrypt(enc);
+    return decrypt(encrypted);
   } catch {
     return null;
   }
 }
 
-export const encryptUserOAuthToken = (payload: GatewayMcpOAuthTokenPayload) =>
-  encrypt(JSON.stringify(payload));
-
-export function decryptUserOAuthToken(
-  enc: string | null,
-): GatewayMcpOAuthTokenPayload | null {
-  if (!enc) return null;
+export function decryptJson<T>(
+  encrypted: string | null | undefined,
+  schema: z.ZodType<T>,
+): T | null {
+  const plain = tryDecrypt(encrypted);
+  if (!plain) return null;
   try {
-    const parsed = GatewayMcpOAuthTokenPayloadSchema.safeParse(
-      JSON.parse(decrypt(enc)),
-    );
+    const parsed = schema.safeParse(JSON.parse(plain));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
@@ -122,62 +119,51 @@ export function createOAuthFetch(timeoutMs: number): typeof fetch {
     const signal = init?.signal
       ? AbortSignal.any([deadline, init.signal])
       : deadline;
-    const response = await secureFetch(
+    const res = await secureFetch(
       input instanceof URL ? input.toString() : input,
       { ...init, redirect: "manual", signal },
     );
-    return withBoundedResponseBody(response, MAX_OAUTH_RESPONSE_BYTES);
+    const contentLength = Number(res.headers.get("content-length"));
+    if (
+      Number.isFinite(contentLength) &&
+      contentLength > MAX_OAUTH_RESPONSE_BYTES
+    ) {
+      res.body?.cancel().catch(() => {});
+      throw new InvalidRequestError(
+        "Upstream OAuth response exceeded maximum allowed size.",
+      );
+    }
+    if (!res.body) return res;
+
+    let received = 0;
+    const limiter = new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        received += chunk.byteLength;
+        if (received > MAX_OAUTH_RESPONSE_BYTES) {
+          controller.error(
+            new InvalidRequestError(
+              "Upstream OAuth response exceeded maximum allowed size.",
+            ),
+          );
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    });
+    return new Response(res.body.pipeThrough(limiter), {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    });
   };
 }
 
-function withBoundedResponseBody(res: Response, maxBytes: number): Response {
-  const contentLength = Number(res.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    res.body?.cancel().catch(() => {});
-    throw new InvalidRequestError(
-      "Upstream OAuth response exceeded maximum allowed size.",
-    );
-  }
-  if (!res.body) return res;
-
-  let received = 0;
-  const limiter = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      received += chunk.byteLength;
-      if (received > maxBytes) {
-        controller.error(
-          new InvalidRequestError(
-            "Upstream OAuth response exceeded maximum allowed size.",
-          ),
-        );
-        return;
-      }
-      controller.enqueue(chunk);
-    },
-  });
-  return new Response(res.body.pipeThrough(limiter), {
-    status: res.status,
-    statusText: res.statusText,
-    headers: res.headers,
-  });
+export function getOAuthProductUrl(path: string): string {
+  return new URL(path.replace(/^\//, ""), getProductBaseUrl()).toString();
 }
 
-function buildProductUrl(path: string): string {
-  const productUrl = getProductBaseUrl();
-  const base = productUrl.toString().replace(/\/$/, "");
-  const basePath = (env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
-  const productPath = productUrl.pathname.replace(/\/$/, "");
-  const suffix =
-    basePath && productPath !== basePath && !productPath.endsWith(basePath)
-      ? basePath
-      : "";
-  return `${base}${suffix}${path}`;
-}
-
-export const getCallbackUrl = () =>
-  buildProductUrl(GATEWAY_MCP_OAUTH_CALLBACK_PATH);
 export const getClientMetadataUrl = () =>
-  buildProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
+  getOAuthProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
 
 export function buildBaseClientMetadata(callbackUrl: string) {
   return {
@@ -188,14 +174,6 @@ export function buildBaseClientMetadata(callbackUrl: string) {
     response_types: ["code"],
   };
 }
-
-export const buildClientInfo = (
-  clientId: string,
-  clientSecret: string | null,
-) =>
-  clientSecret
-    ? { client_id: clientId, client_secret: clientSecret }
-    : { client_id: clientId };
 
 export function isValidPublicCimdUrl(rawUrl: string): boolean {
   try {
@@ -560,11 +538,13 @@ export function isSameOriginJsonPost(req: NextApiRequest): boolean {
   if (
     typeof ct !== "string" ||
     !ct.toLowerCase().startsWith("application/json")
-  )
+  ) {
     return false;
+  }
   const site = req.headers["sec-fetch-site"];
-  if (typeof site === "string" && site !== "same-origin" && site !== "none")
+  if (typeof site === "string" && site !== "same-origin" && site !== "none") {
     return false;
+  }
   const origin = req.headers.origin;
   if (typeof origin !== "string" || !origin) return false;
   try {
@@ -582,32 +562,25 @@ export function parseSingleQueryParam(
 }
 
 /** @internal */
-export const getFlowCookieName = () =>
-  new URL(getCallbackUrl()).protocol === "https:"
-    ? "__Secure-lf_gw_mcp_flow"
-    : "lf_gw_mcp_flow";
+export const getFlowCookieName = () => getCookieName("lf_gw_mcp_flow");
 
 export function readFlowCookie(req: NextApiRequest): OAuthFlowCookie | null {
-  const raw = req.cookies[getFlowCookieName()];
-  if (!raw) return null;
-  try {
-    const parsed = OAuthFlowCookieSchema.safeParse(JSON.parse(decrypt(raw)));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  return decryptJson(req.cookies[getFlowCookieName()], OAuthFlowCookieSchema);
 }
 
 export function serializeFlowCookie(entry: OAuthFlowCookie | null): string {
-  const cb = new URL(getCallbackUrl());
-  const isHttps = cb.protocol === "https:";
+  const opts = getCookieOptions();
+  const callbackPath = new URL(
+    getOAuthProductUrl(GATEWAY_MCP_OAUTH_CALLBACK_PATH),
+  ).pathname;
   const value = entry ? encodeURIComponent(encrypt(JSON.stringify(entry))) : "";
   return [
     `${getFlowCookieName()}=${value}`,
-    `Path=${cb.pathname}`,
+    `Path=${callbackPath}`,
     "HttpOnly",
     "SameSite=Lax",
     `Max-Age=${entry ? 600 : 0}`,
-    ...(isHttps ? ["Secure"] : []),
+    ...(opts.domain ? [`Domain=${opts.domain}`] : []),
+    ...(opts.secure ? ["Secure"] : []),
   ].join("; ");
 }

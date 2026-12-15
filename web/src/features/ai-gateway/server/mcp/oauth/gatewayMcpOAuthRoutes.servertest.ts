@@ -177,9 +177,9 @@ describe("MCP OAuth HTTP routes", () => {
     });
     await authorizeHandler(ok.req, ok.res);
     expect(ok.status()).toBe(200);
-    expect(ok.header("set-cookie")).toContain("__Secure-lf_gw_mcp_flow=");
+    expect(ok.header("set-cookie")).toContain(`${getFlowCookieName()}=`);
     expect(ok.header("set-cookie")).toContain("HttpOnly");
-    expect(ok.header("set-cookie")).toContain("Secure");
+    expect(ok.header("set-cookie")).toContain("SameSite=Lax");
   });
 
   it('callback rejects duplicate iss, forwards empty iss="", and rate-limits cookie-less calls', async () => {

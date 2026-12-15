@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
 
+import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
@@ -936,13 +937,14 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             },
             select: { encryptedCredential: true },
           });
-        const expiredMemberToken =
-          GatewayMcpOAuthService.encryptUserTokenPayload({
-            ...GatewayMcpOAuthService.decryptUserTokenPayload(
-              storedUserCred.encryptedCredential,
-            )!,
+        const expiredMemberToken = encrypt(
+          JSON.stringify({
+            ...(JSON.parse(
+              decrypt(storedUserCred.encryptedCredential),
+            ) as Record<string, unknown>),
             expiresAt: Date.now() - 5_000,
-          });
+          }),
+        );
         await prisma.gatewayMcpUserCredential.update({
           where: {
             organizationId_serverId_userId: {
