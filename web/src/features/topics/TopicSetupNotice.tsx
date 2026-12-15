@@ -14,9 +14,8 @@ type TopicSetupNoticeProps = {
   onKeepOff: () => void;
   onTurnBackOn: () => void;
   showOnboarding?: boolean;
-  /** False when the project has no traces yet; guides to tracing setup first. */
-  hasTraces?: boolean;
-  tracingHref?: string;
+  /** Link to tracing setup when the project has no traces yet. */
+  tracingSetupHref?: string;
 };
 
 /** Guides projects to their first summaries and surfaces paused processing. */
@@ -29,12 +28,9 @@ export function TopicSetupNotice({
   onKeepOff,
   onTurnBackOn,
   showOnboarding = notice.status?.kind === "setup",
-  hasTraces = true,
-  tracingHref,
+  tracingSetupHref,
 }: TopicSetupNoticeProps) {
   const { status } = notice;
-  const needsTracing =
-    !startBlockedReason && !hasTraces && Boolean(tracingHref);
   return (
     <>
       {status?.kind === "paused" ? (
@@ -65,43 +61,74 @@ export function TopicSetupNotice({
               so recurring patterns surface on their own.
             </p>
           </div>
-          {needsTracing && tracingHref ? (
-            <div className="flex flex-col items-center gap-3 text-center">
-              <p className="text-muted-foreground max-w-100 text-sm text-pretty">
-                Set up tracing to start identifying topics.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button text="Set up tracing" href={tracingHref} />
-                <Button
-                  variant="outline"
-                  text="Learn more"
-                  href="https://langfuse.com/topics"
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {startBlockedReason ? (
-                <p role="status" className="text-muted-foreground text-sm">
-                  {startBlockedReason}
-                </p>
-              ) : (
-                <Button
-                  text="Set up topics"
-                  disabled={!canWrite || !canConfigure}
-                  onClick={onStart}
-                />
-              )}
-              <Button
-                variant="outline"
-                text="Learn more"
-                href="https://langfuse.com/topics"
-              />
-            </div>
-          )}
+          <OnboardingActions
+            startBlockedReason={startBlockedReason}
+            tracingSetupHref={tracingSetupHref}
+            canWrite={canWrite}
+            canConfigure={canConfigure}
+            onStart={onStart}
+          />
         </div>
       ) : null}
     </>
+  );
+}
+
+function OnboardingActions({
+  startBlockedReason,
+  tracingSetupHref,
+  canWrite,
+  canConfigure,
+  onStart,
+}: {
+  startBlockedReason: string | null;
+  tracingSetupHref?: string;
+  canWrite: boolean;
+  canConfigure: boolean;
+  onStart: () => void;
+}) {
+  const learnMore = (
+    <Button
+      variant="outline"
+      text="Learn more"
+      href="https://langfuse.com/topics"
+    />
+  );
+
+  if (startBlockedReason) {
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <p role="status" className="text-muted-foreground text-sm">
+          {startBlockedReason}
+        </p>
+        {learnMore}
+      </div>
+    );
+  }
+
+  if (tracingSetupHref) {
+    return (
+      <div className="flex flex-col items-center gap-3 text-center">
+        <p className="text-muted-foreground max-w-100 text-sm text-pretty">
+          Set up tracing to start identifying topics.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button text="Set up tracing" href={tracingSetupHref} />
+          {learnMore}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      <Button
+        text="Set up topics"
+        disabled={!canWrite || !canConfigure}
+        onClick={onStart}
+      />
+      {learnMore}
+    </div>
   );
 }
 

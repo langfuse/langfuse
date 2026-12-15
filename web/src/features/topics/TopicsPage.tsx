@@ -1061,8 +1061,11 @@ function TopicsWorkspaceContent({
                   onKeepOff={automaticProcessing.clearPause}
                   onTurnBackOn={openConfigure}
                   showOnboarding={landingShown}
-                  hasTraces={tracing.answer !== false}
-                  tracingHref={`/project/${projectId}/traces`}
+                  tracingSetupHref={
+                    tracing.answer === false
+                      ? `/project/${projectId}/traces`
+                      : undefined
+                  }
                 />
                 {waitingForTraces ? (
                   <TopicSetupProgressView
