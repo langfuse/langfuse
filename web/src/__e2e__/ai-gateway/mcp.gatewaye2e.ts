@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { prisma, Role } from "@langfuse/shared/src/db";
@@ -1042,6 +1042,11 @@ async function startMockOAuthMcpServer(hostname: string) {
   let refreshCount = 0;
   let origin = "";
 
+  const sendJson = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -1050,74 +1055,54 @@ async function startMockOAuthMcpServer(hostname: string) {
       const url = new URL(req.url ?? "/", origin);
 
       if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            resource: `${origin}/mcp`,
-            authorization_servers: [origin],
-            scopes_supported: ["mcp:read"],
-          }),
-        );
-        return;
+        return sendJson(res, 200, {
+          resource: `${origin}/mcp`,
+          authorization_servers: [origin],
+          scopes_supported: ["mcp:read"],
+        });
       }
-
       if (url.pathname === "/.well-known/oauth-authorization-server") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            issuer: origin,
-            authorization_endpoint: `${origin}/authorize`,
-            token_endpoint: `${origin}/token`,
-            registration_endpoint: `${origin}/register`,
-            revocation_endpoint: `${origin}/revoke`,
-            response_types_supported: ["code"],
-            code_challenge_methods_supported: ["S256"],
-            authorization_response_iss_parameter_supported: true,
-            scopes_supported: ["mcp:read", "offline_access"],
-            token_endpoint_auth_methods_supported: ["none"],
-          }),
-        );
-        return;
+        return sendJson(res, 200, {
+          issuer: origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          registration_endpoint: `${origin}/register`,
+          revocation_endpoint: `${origin}/revoke`,
+          response_types_supported: ["code"],
+          code_challenge_methods_supported: ["S256"],
+          authorization_response_iss_parameter_supported: true,
+          scopes_supported: ["mcp:read", "offline_access"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
       }
-
       if (url.pathname === "/register" && req.method === "POST") {
         const clientId = `dcr-${randomBytes(6).toString("hex")}`;
         const submitted = JSON.parse(rawBody || "{}") as {
           redirect_uris?: string[];
         };
         registeredClients.add(clientId);
-        res.writeHead(201, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            client_id: clientId,
-            redirect_uris: submitted.redirect_uris ?? [],
-            token_endpoint_auth_method: "none",
-          }),
-        );
-        return;
+        return sendJson(res, 201, {
+          client_id: clientId,
+          redirect_uris: submitted.redirect_uris ?? [],
+          token_endpoint_auth_method: "none",
+        });
       }
-
       if (url.pathname === "/token" && req.method === "POST") {
         const form = new URLSearchParams(rawBody);
         const grantType = form.get("grant_type");
         if (grantType === "authorization_code") {
-          const code = form.get("code") ?? "";
-          const verifier = form.get("code_verifier") ?? "";
-          const resource = form.get("resource") ?? "";
-          const entry = authCodes.get(code);
-          authCodes.delete(code);
-          const computedChallenge = createHash("sha256")
-            .update(verifier, "utf8")
+          const entry = authCodes.get(form.get("code") ?? "");
+          authCodes.delete(form.get("code") ?? "");
+          const challenge = createHash("sha256")
+            .update(form.get("code_verifier") ?? "", "utf8")
             .digest("base64url");
           if (
             !entry ||
-            computedChallenge !== entry.codeChallenge ||
-            resource !== entry.resource ||
+            challenge !== entry.codeChallenge ||
+            form.get("resource") !== entry.resource ||
             form.get("client_id") !== entry.clientId
           ) {
-            res.writeHead(400, { "content-type": "application/json" });
-            res.end(JSON.stringify({ error: "invalid_grant" }));
-            return;
+            return sendJson(res, 400, { error: "invalid_grant" });
           }
           const accessToken = `at_${entry.subject}_${randomBytes(6).toString("hex")}`;
           const refreshToken = `rt_${entry.subject}_${randomBytes(6).toString("hex")}`;
@@ -1126,52 +1111,36 @@ async function startMockOAuthMcpServer(hostname: string) {
             subject: entry.subject,
             resource: entry.resource,
           });
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(
-            JSON.stringify({
-              access_token: accessToken,
-              refresh_token: refreshToken,
-              token_type: "Bearer",
-              expires_in: 3600,
-              scope: "mcp:read offline_access",
-            }),
-          );
-          return;
+          return sendJson(res, 200, {
+            access_token: accessToken,
+            refresh_token: refreshToken,
+            token_type: "Bearer",
+            expires_in: 3600,
+            scope: "mcp:read offline_access",
+          });
         }
         if (grantType === "refresh_token") {
           const rt = form.get("refresh_token") ?? "";
           const entry = refreshTokens.get(rt);
-          if (!entry) {
-            res.writeHead(400, { "content-type": "application/json" });
-            res.end(JSON.stringify({ error: "invalid_grant" }));
-            return;
-          }
+          if (!entry) return sendJson(res, 400, { error: "invalid_grant" });
           refreshTokens.delete(rt);
           refreshCount += 1;
           const nextAccess = `at_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
           const nextRefresh = `rt_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
           accessTokens.set(nextAccess, entry.subject);
           refreshTokens.set(nextRefresh, entry);
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(
-            JSON.stringify({
-              access_token: nextAccess,
-              refresh_token: nextRefresh,
-              token_type: "Bearer",
-              expires_in: 3600,
-              scope: "mcp:read offline_access",
-            }),
-          );
-          return;
+          return sendJson(res, 200, {
+            access_token: nextAccess,
+            refresh_token: nextRefresh,
+            token_type: "Bearer",
+            expires_in: 3600,
+            scope: "mcp:read offline_access",
+          });
         }
-        res.writeHead(400, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: "unsupported_grant_type" }));
-        return;
+        return sendJson(res, 400, { error: "unsupported_grant_type" });
       }
-
       if (url.pathname === "/revoke" && req.method === "POST") {
-        const form = new URLSearchParams(rawBody);
-        const token = form.get("token");
+        const token = new URLSearchParams(rawBody).get("token");
         if (token) {
           revokedTokens.push(token);
           accessTokens.delete(token);
@@ -1180,47 +1149,40 @@ async function startMockOAuthMcpServer(hostname: string) {
         res.writeHead(200).end();
         return;
       }
-
       if (url.pathname === "/mcp" && req.method === "POST") {
         const auth = req.headers.authorization ?? "";
-        const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-        const subject = accessTokens.get(bearer);
+        const subject = accessTokens.get(
+          auth.startsWith("Bearer ") ? auth.slice(7) : "",
+        );
         if (!subject) {
-          res.writeHead(401, {
-            "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read"`,
-          });
-          res.end();
+          res
+            .writeHead(401, {
+              "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read"`,
+            })
+            .end();
           return;
         }
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            result: {
-              tools: [
-                {
-                  name: `tool-for-${subject}`,
-                  description: `Tool scoped to ${subject}`,
-                  inputSchema: { type: "object", properties: {} },
-                },
-              ],
-            },
-          }),
-        );
-        return;
+        return sendJson(res, 200, {
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            tools: [
+              {
+                name: `tool-for-${subject}`,
+                description: `Tool scoped to ${subject}`,
+                inputSchema: { type: "object", properties: {} },
+              },
+            ],
+          },
+        });
       }
-
       res.writeHead(404).end();
     });
   });
 
-  await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
-  const port = typeof address === "object" && address ? address.port : 0;
-  origin = `http://${hostname}:${port}`;
+  origin = `http://${hostname}:${typeof address === "object" && address ? address.port : 0}`;
 
   return {
     issuer: origin,
@@ -1230,27 +1192,20 @@ async function startMockOAuthMcpServer(hostname: string) {
     },
     revokedTokens,
     issueCodeForAuthUrl(authorizationUrl: string, subject: string) {
-      const parsed = new URL(authorizationUrl);
-      const clientId = parsed.searchParams.get("client_id") ?? "";
-      const codeChallenge = parsed.searchParams.get("code_challenge") ?? "";
-      const redirectUri = parsed.searchParams.get("redirect_uri") ?? "";
-      const resource = parsed.searchParams.get("resource") ?? "";
-      const state = parsed.searchParams.get("state") ?? "";
+      const p = new URL(authorizationUrl).searchParams;
+      const clientId = p.get("client_id") ?? "";
       expect(registeredClients.has(clientId)).toBe(true);
       const code = `code_${randomBytes(6).toString("hex")}`;
       authCodes.set(code, {
         clientId,
-        codeChallenge,
-        redirectUri,
-        resource,
+        codeChallenge: p.get("code_challenge") ?? "",
+        redirectUri: p.get("redirect_uri") ?? "",
+        resource: p.get("resource") ?? "",
         subject,
       });
-      return { code, state };
+      return { code, state: p.get("state") ?? "" };
     },
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-      }),
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
 

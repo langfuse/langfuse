@@ -31,12 +31,13 @@ import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gat
 import type { GatewayMcpStoredOAuthConfig } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
-const SAFE_TOKEN_PATTERN = /^[^\r\n\x00-\x1f\x7f]+$/;
-
 const GatewayMcpOAuthTokenPayloadSchema = z.object({
   v: z.literal(1),
   kind: z.literal("oauth_token"),
-  accessToken: z.string().min(1).regex(SAFE_TOKEN_PATTERN),
+  accessToken: z
+    .string()
+    .min(1)
+    .regex(/^[^\r\n\x00-\x1f\x7f]+$/),
   refreshToken: z.string().min(1).nullable(),
   tokenType: z.string().min(1),
   expiresAt: z.number().int().positive().nullable(),
@@ -49,6 +50,20 @@ const GatewayMcpOAuthTokenPayloadSchema = z.object({
 export type GatewayMcpOAuthTokenPayload = z.infer<
   typeof GatewayMcpOAuthTokenPayloadSchema
 >;
+
+export type ValidatedOAuthDiscovery = {
+  asMetadata: AuthorizationServerMetadata;
+  resource: string;
+  revocationEndpoint: string | null;
+};
+
+/** @internal */
+export const MAX_OAUTH_RESPONSE_BYTES = 512 * 1024;
+export const PROACTIVE_REFRESH_MAX_BUFFER_MS = 60_000;
+
+const LOCALHOST_HOST_PATTERN = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
+const DEFAULT_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+const MAX_TOKEN_LIFETIME_MS = 365 * 24 * 60 * 60 * 1000;
 
 export function defaultStoredOAuthConfig(
   registrationMode: "automatic" | "static",
@@ -69,34 +84,27 @@ export function defaultStoredOAuthConfig(
   };
 }
 
-export function encryptOAuthClientSecret(secret: string): string {
-  return encrypt(secret);
-}
+export const encryptOAuthClientSecret = (secret: string) => encrypt(secret);
 
-export function decryptOAuthClientSecret(
-  encrypted: string | null,
-): string | null {
-  if (!encrypted) return null;
+export function decryptOAuthClientSecret(enc: string | null): string | null {
+  if (!enc) return null;
   try {
-    return decrypt(encrypted);
+    return decrypt(enc);
   } catch {
     return null;
   }
 }
 
-export function encryptUserOAuthToken(
-  payload: GatewayMcpOAuthTokenPayload,
-): string {
-  return encrypt(JSON.stringify(payload));
-}
+export const encryptUserOAuthToken = (payload: GatewayMcpOAuthTokenPayload) =>
+  encrypt(JSON.stringify(payload));
 
 export function decryptUserOAuthToken(
-  encrypted: string | null,
+  enc: string | null,
 ): GatewayMcpOAuthTokenPayload | null {
-  if (!encrypted) return null;
+  if (!enc) return null;
   try {
     const parsed = GatewayMcpOAuthTokenPayloadSchema.safeParse(
-      JSON.parse(decrypt(encrypted)),
+      JSON.parse(decrypt(enc)),
     );
     return parsed.success ? parsed.data : null;
   } catch {
@@ -104,32 +112,16 @@ export function decryptUserOAuthToken(
   }
 }
 
-const OAUTH_CLIENT_NAME = "Langfuse AI Gateway";
-const REVOCATION_TIMEOUT_MS = 5_000;
-const REVOCATION_CONCURRENCY = 10;
-/** @internal */
-export const MAX_OAUTH_RESPONSE_BYTES = 512 * 1024;
-const LOCALHOST_HOST_PATTERN = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
-export const PROACTIVE_REFRESH_MAX_BUFFER_MS = 60_000;
-const DEFAULT_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
-const MAX_TOKEN_LIFETIME_MS = 365 * 24 * 60 * 60 * 1000;
-
-export type ValidatedOAuthDiscovery = {
-  asMetadata: AuthorizationServerMetadata;
-  resource: string;
-  revocationEndpoint: string | null;
-};
-
 export function createOAuthFetch(timeoutMs: number): typeof fetch {
   const secureFetch = createSecureLlmFetch({
     logContext: "ai-gateway-mcp-oauth",
     followRedirects: false,
   });
-  const deadlineSignal = AbortSignal.timeout(timeoutMs);
+  const deadline = AbortSignal.timeout(timeoutMs);
   return async (input, init) => {
     const signal = init?.signal
-      ? AbortSignal.any([deadlineSignal, init.signal])
-      : deadlineSignal;
+      ? AbortSignal.any([deadline, init.signal])
+      : deadline;
     const response = await secureFetch(
       input instanceof URL ? input.toString() : input,
       { ...init, redirect: "manual", signal },
@@ -138,18 +130,15 @@ export function createOAuthFetch(timeoutMs: number): typeof fetch {
   };
 }
 
-function withBoundedResponseBody(
-  response: Response,
-  maxBytes: number,
-): Response {
-  const contentLength = Number(response.headers.get("content-length"));
+function withBoundedResponseBody(res: Response, maxBytes: number): Response {
+  const contentLength = Number(res.headers.get("content-length"));
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    response.body?.cancel().catch(() => {});
+    res.body?.cancel().catch(() => {});
     throw new InvalidRequestError(
       "Upstream OAuth response exceeded maximum allowed size.",
     );
   }
-  if (!response.body) return response;
+  if (!res.body) return res;
 
   let received = 0;
   const limiter = new TransformStream<Uint8Array, Uint8Array>({
@@ -166,10 +155,10 @@ function withBoundedResponseBody(
       controller.enqueue(chunk);
     },
   });
-  return new Response(response.body.pipeThrough(limiter), {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
+  return new Response(res.body.pipeThrough(limiter), {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
   });
 }
 
@@ -185,17 +174,14 @@ function buildProductUrl(path: string): string {
   return `${base}${suffix}${path}`;
 }
 
-export function getCallbackUrl(): string {
-  return buildProductUrl(GATEWAY_MCP_OAUTH_CALLBACK_PATH);
-}
-
-export function getClientMetadataUrl(): string {
-  return buildProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
-}
+export const getCallbackUrl = () =>
+  buildProductUrl(GATEWAY_MCP_OAUTH_CALLBACK_PATH);
+export const getClientMetadataUrl = () =>
+  buildProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
 
 export function buildBaseClientMetadata(callbackUrl: string) {
   return {
-    client_name: OAUTH_CLIENT_NAME,
+    client_name: "Langfuse AI Gateway",
     client_uri: getProductBaseUrl().toString().replace(/\/$/, ""),
     redirect_uris: [callbackUrl],
     grant_types: ["authorization_code", "refresh_token"],
@@ -203,11 +189,13 @@ export function buildBaseClientMetadata(callbackUrl: string) {
   };
 }
 
-export function buildClientInfo(clientId: string, clientSecret: string | null) {
-  return clientSecret
+export const buildClientInfo = (
+  clientId: string,
+  clientSecret: string | null,
+) =>
+  clientSecret
     ? { client_id: clientId, client_secret: clientSecret }
     : { client_id: clientId };
-}
 
 export function isValidPublicCimdUrl(rawUrl: string): boolean {
   try {
@@ -375,9 +363,7 @@ export function validateResourceUrl(serverUrl: string, resource?: string): URL {
 export async function validateDiscovery(
   state: OAuthDiscoveryState,
   serverUrl: string,
-  options?: { requirePkce?: boolean },
 ): Promise<ValidatedOAuthDiscovery> {
-  const requirePkce = options?.requirePkce ?? true;
   if (!state.resourceMetadata) {
     throw new InvalidRequestError(
       "Could not discover OAuth Protected Resource Metadata (RFC 9728) for this MCP server.",
@@ -393,10 +379,7 @@ export async function validateDiscovery(
       "Could not discover OAuth Authorization Server Metadata (RFC 8414 / OIDC).",
     );
   }
-  if (
-    requirePkce &&
-    !asMetadata.code_challenge_methods_supported?.includes("S256")
-  ) {
+  if (!asMetadata.code_challenge_methods_supported?.includes("S256")) {
     throw new InvalidRequestError(
       "Upstream authorization server does not advertise PKCE S256 support.",
     );
@@ -421,44 +404,36 @@ export async function validateDiscovery(
   return { asMetadata, resource, revocationEndpoint };
 }
 
-const OAUTH_FLOW_ERROR_RULES: ReadonlyArray<{
-  match: (error: unknown) => boolean;
-  message: (error: unknown, existingIssuer?: string | null) => string;
-}> = [
-  {
-    match: (error) => error instanceof IssuerMismatchError,
-    message: () =>
-      "Authorization server metadata issuer does not match expected issuer.",
-  },
-  {
-    match: (error) => error instanceof AuthorizationServerMismatchError,
-    message: (_error, existingIssuer) =>
-      `MCP server authorization server does not match the issuer "${existingIssuer ?? ""}" bound to the pre-registered client. Delete and recreate the server (or update the Client ID in Settings) to rebind.`,
-  },
-  {
-    match: (error) => error instanceof RegistrationRejectedError,
-    message: (error) =>
-      `OAuth Dynamic Client Registration failed (HTTP ${(error as RegistrationRejectedError).status}).`,
-  },
-  {
-    match: (error) =>
-      error instanceof Error &&
-      error.message.includes("does not support dynamic client registration"),
-    message: () =>
-      "This MCP server's authorization server does not support Client ID Metadata Documents or Dynamic Client Registration. Switch to Pre-registered client in Settings and enter a Client ID.",
-  },
-];
-
 export function rethrowOAuthFlowError(
   error: unknown,
   existingIssuer?: string | null,
 ): never {
   if (error instanceof InvalidRequestError) throw error;
-  const matched = OAUTH_FLOW_ERROR_RULES.find((rule) => rule.match(error));
+  if (error instanceof IssuerMismatchError) {
+    throw new InvalidRequestError(
+      "Authorization server metadata issuer does not match expected issuer.",
+    );
+  }
+  if (error instanceof AuthorizationServerMismatchError) {
+    throw new InvalidRequestError(
+      `MCP server authorization server does not match the issuer "${existingIssuer ?? ""}" bound to the pre-registered client. Delete and recreate the server (or update the Client ID in Settings) to rebind.`,
+    );
+  }
+  if (error instanceof RegistrationRejectedError) {
+    throw new InvalidRequestError(
+      `OAuth Dynamic Client Registration failed (HTTP ${error.status}).`,
+    );
+  }
+  if (
+    error instanceof Error &&
+    error.message.includes("does not support dynamic client registration")
+  ) {
+    throw new InvalidRequestError(
+      "This MCP server's authorization server does not support Client ID Metadata Documents or Dynamic Client Registration. Switch to Pre-registered client in Settings and enter a Client ID.",
+    );
+  }
   throw new InvalidRequestError(
-    matched
-      ? matched.message(error, existingIssuer)
-      : "Could not discover OAuth Authorization Server Metadata (RFC 8414 / OIDC).",
+    "Could not discover OAuth Authorization Server Metadata (RFC 8414 / OIDC).",
   );
 }
 
@@ -485,23 +460,25 @@ export async function revokeTokensBestEffort(
     if (token.refreshToken) {
       revocations.push({ value: token.refreshToken, hint: "refresh_token" });
     }
-    const accessUnexpired = token.expiresAt === null || token.expiresAt > now;
-    if (accessUnexpired && token.accessToken !== token.refreshToken) {
+    if (
+      (token.expiresAt === null || token.expiresAt > now) &&
+      token.accessToken !== token.refreshToken
+    ) {
       revocations.push({ value: token.accessToken, hint: "access_token" });
     }
   }
   if (revocations.length === 0) return;
 
-  const fetchFn = createOAuthFetch(REVOCATION_TIMEOUT_MS);
+  const fetchFn = createOAuthFetch(5_000);
   const authMethod = oauthConfig.tokenEndpointAuthMethod ?? "none";
 
-  for (let i = 0; i < revocations.length; i += REVOCATION_CONCURRENCY) {
+  for (let i = 0; i < revocations.length; i += 10) {
     await Promise.all(
-      revocations.slice(i, i + REVOCATION_CONCURRENCY).map(async (item) => {
+      revocations.slice(i, i + 10).map(async ({ value, hint }) => {
         try {
           const body = new URLSearchParams({
-            token: item.value,
-            token_type_hint: item.hint,
+            token: value,
+            token_type_hint: hint,
           });
           const headers: Record<string, string> = {
             "content-type": "application/x-www-form-urlencoded",
@@ -562,10 +539,6 @@ async function assertSafeOAuthEndpointUrl(
   });
 }
 
-// --- HTTP Route Helpers (CSRF, Query Parsing, Single Flow Cookie) ---
-
-const FLOW_COOKIE_MAX_AGE_SECONDS = 10 * 60;
-
 const OAuthFlowCookieSchema = z.object({
   state: z.string().min(1),
   nonce: z.string().min(1),
@@ -578,35 +551,24 @@ const OAuthFlowCookieSchema = z.object({
 });
 export type OAuthFlowCookie = z.infer<typeof OAuthFlowCookieSchema>;
 
-export function isForbiddenError(error: unknown): error is Error {
-  return (
-    error instanceof ForbiddenError ||
-    (error instanceof TRPCError && error.code === "FORBIDDEN")
-  );
-}
+export const isForbiddenError = (error: unknown): error is Error =>
+  error instanceof ForbiddenError ||
+  (error instanceof TRPCError && error.code === "FORBIDDEN");
 
 export function isSameOriginJsonPost(req: NextApiRequest): boolean {
-  const contentType = req.headers["content-type"];
+  const ct = req.headers["content-type"];
   if (
-    typeof contentType !== "string" ||
-    !contentType.toLowerCase().startsWith("application/json")
-  ) {
+    typeof ct !== "string" ||
+    !ct.toLowerCase().startsWith("application/json")
+  )
     return false;
-  }
-  const secFetchSite = req.headers["sec-fetch-site"];
-  if (
-    typeof secFetchSite === "string" &&
-    secFetchSite !== "same-origin" &&
-    secFetchSite !== "none"
-  ) {
+  const site = req.headers["sec-fetch-site"];
+  if (typeof site === "string" && site !== "same-origin" && site !== "none")
     return false;
-  }
-  const originHeader = req.headers.origin;
-  if (typeof originHeader !== "string" || originHeader.length === 0) {
-    return false;
-  }
+  const origin = req.headers.origin;
+  if (typeof origin !== "string" || !origin) return false;
   try {
-    return new URL(originHeader).origin === getProductBaseUrl().origin;
+    return new URL(origin).origin === getProductBaseUrl().origin;
   } catch {
     return false;
   }
@@ -616,16 +578,14 @@ export function parseSingleQueryParam(
   value: string | string[] | undefined,
 ): { ok: true; present: boolean; value: string | undefined } | { ok: false } {
   if (Array.isArray(value)) return { ok: false };
-  return value === undefined
-    ? { ok: true, present: false, value: undefined }
-    : { ok: true, present: true, value };
+  return { ok: true, present: value !== undefined, value };
 }
 
 /** @internal */
-export function getFlowCookieName(): string {
-  const isHttps = new URL(getCallbackUrl()).protocol === "https:";
-  return isHttps ? "__Secure-lf_gw_mcp_flow" : "lf_gw_mcp_flow";
-}
+export const getFlowCookieName = () =>
+  new URL(getCallbackUrl()).protocol === "https:"
+    ? "__Secure-lf_gw_mcp_flow"
+    : "lf_gw_mcp_flow";
 
 export function readFlowCookie(req: NextApiRequest): OAuthFlowCookie | null {
   const raw = req.cookies[getFlowCookieName()];
@@ -639,16 +599,15 @@ export function readFlowCookie(req: NextApiRequest): OAuthFlowCookie | null {
 }
 
 export function serializeFlowCookie(entry: OAuthFlowCookie | null): string {
-  const callbackUrl = new URL(getCallbackUrl());
-  const isHttps = callbackUrl.protocol === "https:";
+  const cb = new URL(getCallbackUrl());
+  const isHttps = cb.protocol === "https:";
   const value = entry ? encodeURIComponent(encrypt(JSON.stringify(entry))) : "";
-  const maxAge = entry ? FLOW_COOKIE_MAX_AGE_SECONDS : 0;
   return [
     `${getFlowCookieName()}=${value}`,
-    `Path=${callbackUrl.pathname}`,
+    `Path=${cb.pathname}`,
     "HttpOnly",
     "SameSite=Lax",
-    `Max-Age=${maxAge}`,
+    `Max-Age=${entry ? 600 : 0}`,
     ...(isHttps ? ["Secure"] : []),
   ].join("; ");
 }
