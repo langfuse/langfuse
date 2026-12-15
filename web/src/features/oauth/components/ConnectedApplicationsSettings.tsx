@@ -14,36 +14,35 @@ type Connection =
 const ACCESS_LABELS: Record<Connection["access"], string> = {
   read: "Read only",
   write: "Read and write",
-  gateway: "Call models",
+  gateway: "AI gateway",
 };
 
 const baseColumns = [
   createTextTableColumn<Connection>({
     id: "application",
     header: "Application",
+    size: 240,
     accessorFn: (row) =>
       [row.clientName, row.clientHost, row.verified ? null : "unverified"]
         .filter(Boolean)
         .join(" · "),
   }),
   createTextTableColumn<Connection>({
-    id: "api",
-    header: "API",
-    accessorFn: (row) => row.api,
-  }),
-  createTextTableColumn<Connection>({
     id: "access",
     header: "Access",
+    size: 120,
     accessorFn: (row) => ACCESS_LABELS[row.access],
   }),
   createDateTableColumn<Connection>({
     accessorKey: "createdAt",
     header: "Connected",
+    size: 120,
     mode: "relative",
   }),
   createDateTableColumn<Connection>({
     accessorKey: "lastUsedAt",
     header: "Last refreshed",
+    size: 120,
     mode: "relative",
     emptyValue: "Never",
   }),
@@ -52,6 +51,7 @@ const baseColumns = [
 const memberColumn = createTextTableColumn<Connection>({
   id: "member",
   header: "Member",
+  size: 150,
   accessorFn: (row) => row.user.name ?? row.user.email ?? row.user.id,
 });
 

@@ -809,7 +809,6 @@ describe("OAuth authorization server", () => {
     expect(connection).toMatchObject({
       clientName: "Example tool",
       access: "read",
-      api: "MCP",
     });
 
     const colleague = await callerFor(Role.MEMBER);

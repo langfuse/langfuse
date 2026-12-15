@@ -11,7 +11,6 @@ import {
 } from "@/src/server/api/trpc";
 
 import { GATEWAY_SCOPE, offersWriteAccess } from "../scopes";
-import { getGatewayResource } from "./config";
 import { revokeGrant } from "./grants";
 
 type Access = "read" | "write" | "gateway";
@@ -45,7 +44,6 @@ export const oauthConnectionsRouter = createTRPCRouter({
         select: {
           id: true,
           scopes: true,
-          resources: true,
           createdAt: true,
           lastUsedAt: true,
           client: {
@@ -77,9 +75,6 @@ export const oauthConnectionsRouter = createTRPCRouter({
             grant.client.registration === "ADMIN" && grant.client.isVerified,
           user: grant.organizationMembership.user,
           access: accessOf(grant.scopes),
-          api: grant.resources.includes(getGatewayResource())
-            ? ("AI gateway" as const)
-            : ("MCP" as const),
           createdAt: grant.createdAt,
           lastUsedAt: grant.lastUsedAt,
         })),
