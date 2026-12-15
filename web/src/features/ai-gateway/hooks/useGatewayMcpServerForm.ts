@@ -75,17 +75,16 @@ export function useGatewayMcpServerForm({
     Boolean(existingServer?.hasSharedCredential),
     isUrlOriginChanged,
   );
-  const requiresOAuthClientSecret = doesRequireSecret(
-    watched.authType,
-    "OAUTH_CLIENT_CREDENTIALS",
+  const requiresOAuthClientSecret = doesRequireOAuthClientSecret(
+    watched,
     existingServer,
-    Boolean(existingServer?.oauthConfig?.hasClientSecret),
     isUrlOriginChanged,
   );
   const canKeepExistingOAuthClientSecret =
     Boolean(existingServer?.oauthConfig?.hasClientSecret) &&
     existingServer?.authType === watched.authType &&
     !isUrlOriginChanged &&
+    !hasOAuthTokenUrlChanged(existingServer, watched) &&
     (watched.authType === "OAUTH_CLIENT_CREDENTIALS" ||
       !hasOAuthClientChanged(existingServer, watched));
   const willClearUserCredentials =
@@ -176,11 +175,9 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
             "oauthClientId",
             ctx,
           );
-          const needsSecret = doesRequireSecret(
-            values.authType,
-            "OAUTH_CLIENT_CREDENTIALS",
+          const needsSecret = doesRequireOAuthClientSecret(
+            values,
             existingServer,
-            Boolean(existingServer?.oauthConfig?.hasClientSecret),
             originChanged,
           );
           if (needsSecret || values.oauthClientSecret.trim().length > 0) {
@@ -259,6 +256,49 @@ function hasOAuthClientChanged(
     cfg.registrationMode !== values.oauthRegistrationMode ||
     (values.oauthRegistrationMode === "static" &&
       (cfg.clientId ?? "") !== values.oauthClientId.trim())
+  );
+}
+
+function hasOAuthTokenUrlChanged(
+  existingServer: ExistingGatewayMcpServerAuth | undefined,
+  values: GatewayMcpServerFormValues,
+): boolean {
+  if (
+    !existingServer ||
+    existingServer.authType !== "OAUTH_CLIENT_CREDENTIALS"
+  ) {
+    return false;
+  }
+  return (
+    (existingServer.oauthConfig?.tokenUrlOverride ?? "") !==
+    values.oauthTokenUrl.trim()
+  );
+}
+
+function doesRequireOAuthClientSecret(
+  values: GatewayMcpServerFormValues,
+  existingServer: ExistingGatewayMcpServerAuth | undefined,
+  isUrlOriginChanged: boolean,
+): boolean {
+  if (values.authType === "OAUTH_CLIENT_CREDENTIALS") {
+    if (
+      !existingServer ||
+      existingServer.authType !== "OAUTH_CLIENT_CREDENTIALS"
+    ) {
+      return true;
+    }
+    return (
+      !existingServer.oauthConfig?.hasClientSecret ||
+      isUrlOriginChanged ||
+      hasOAuthTokenUrlChanged(existingServer, values)
+    );
+  }
+  return (
+    values.authType === "OAUTH_USER" &&
+    values.oauthRegistrationMode === "static" &&
+    existingServer?.authType === "OAUTH_USER" &&
+    Boolean(existingServer.oauthConfig?.hasClientSecret) &&
+    isUrlOriginChanged
   );
 }
 

@@ -73,11 +73,6 @@ export const GATEWAY_MCP_FLOW_COOKIE_NAME = "lf_gw_mcp_flow";
 
 const CONSUME_STATE_LUA = `local v=redis.call("GET",KEYS[1]); if v then redis.call("DEL",KEYS[1]) end; return v`;
 const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
-const PERMANENT_REFRESH_ERRORS = new Set([
-  "invalid_grant",
-  "invalid_client",
-  "unauthorized_client",
-]);
 
 const PendingOAuthStateSchema = z.object({
   v: z.literal(1),
@@ -122,10 +117,7 @@ export class GatewayMcpOAuthService {
   }
 
   static getCallbackUrl(): string {
-    return new URL(
-      GATEWAY_MCP_OAUTH_CALLBACK_PATH,
-      getProductBaseUrl(),
-    ).toString();
+    return buildProductUrl(GATEWAY_MCP_OAUTH_CALLBACK_PATH);
   }
 
   static serializeFlowCookieHeader(
@@ -819,12 +811,25 @@ export class GatewayMcpOAuthService {
         resource,
         token.refreshToken,
       );
-      await this.repo.saveUserToken({
+      if (!latest.encryptedCredential) {
+        return { status: "missing" };
+      }
+      const persisted = await this.repo.updateUserTokenIfMatches({
         organizationId,
         serverId,
         userId,
+        previousEncryptedCredential: latest.encryptedCredential,
         token: nextToken,
       });
+      if (!persisted) {
+        await invalidateUserOAuthCaches(
+          organizationId,
+          serverId,
+          updatedAt,
+          userId,
+        );
+        return { status: "missing" };
+      }
       await invalidateGatewayMcpUserCredentialCache(
         organizationId,
         serverId,
@@ -833,11 +838,8 @@ export class GatewayMcpOAuthService {
       );
       return { status: "ready", accessToken: nextToken.accessToken };
     } catch (error) {
-      if (
-        error instanceof OAuthError &&
-        PERMANENT_REFRESH_ERRORS.has(error.code)
-      ) {
-        logger.warn("Upstream MCP OAuth refresh permanently rejected", {
+      if (error instanceof OAuthError && error.code === "invalid_grant") {
+        logger.warn("Upstream MCP OAuth refresh grant permanently rejected", {
           organizationId,
           serverId,
           errorCode: error.code,
@@ -851,9 +853,10 @@ export class GatewayMcpOAuthService {
         );
         return { status: "missing" };
       }
-      logger.warn("Upstream MCP OAuth refresh failed transiently", {
+      logger.warn("Upstream MCP OAuth refresh failed without revoking grant", {
         organizationId,
         serverId,
+        errorCode: error instanceof OAuthError ? error.code : undefined,
       });
       return toTokenResult(token);
     }
@@ -919,11 +922,14 @@ function buildTokenMetadata(
   };
 }
 
+function buildProductUrl(path: string): string {
+  const base = getProductBaseUrl();
+  const basePath = base.pathname.replace(/\/$/, "");
+  return `${base.origin}${basePath}${path}`;
+}
+
 function getClientMetadataUrl(): string {
-  return new URL(
-    GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH,
-    getProductBaseUrl(),
-  ).toString();
+  return buildProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
 }
 
 function isTokenFresh(token: GatewayMcpOAuthTokenPayload): boolean {

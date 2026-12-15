@@ -12,6 +12,7 @@ import type { GatewayMcpOAuthErrorCode } from "@/src/features/ai-gateway/constan
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { requireGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
+import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { rejectIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRateLimit";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { getServerAuthSession } from "@/src/server/auth";
@@ -49,8 +50,11 @@ export default async function handler(
     return;
   }
 
+  const orgSession = { ...session, user: session.user, orgId };
+
   try {
     requireGatewayMcpEnabledForOrganization(orgId);
+    requireGatewayMcpInvoke({ session: orgSession, orgId });
   } catch (error) {
     if (error instanceof ForbiddenError) {
       res.status(403).json({ error: error.message });
@@ -68,8 +72,6 @@ export default async function handler(
   ) {
     return;
   }
-
-  const orgSession = { ...session, user: session.user, orgId };
 
   try {
     const { authorizationUrl, browserNonce } = await new GatewayMcpOAuthService(

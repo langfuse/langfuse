@@ -28,6 +28,7 @@ type LoadedUserOAuthContext = {
   server: GatewayMcpServerWithCredentialsRecord;
   oauthConfig: GatewayMcpStoredOAuthConfig;
   clientSecret: string | null;
+  encryptedCredential: string | null;
   token: GatewayMcpOAuthTokenPayload | null;
 };
 
@@ -124,6 +125,7 @@ export class GatewayMcpOAuthRepository {
       server,
       oauthConfig: server.oauthConfig,
       clientSecret: decryptOAuthClientSecret(server.encryptedCredential),
+      encryptedCredential: encryptedUser,
       token: decryptUserOAuthToken(encryptedUser),
     };
   }
@@ -161,6 +163,33 @@ export class GatewayMcpOAuthRepository {
       },
       select: { id: true },
     });
+  }
+
+  async updateUserTokenIfMatches(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+    previousEncryptedCredential: string;
+    token: GatewayMcpOAuthTokenPayload;
+  }): Promise<boolean> {
+    const encrypted = encryptUserOAuthToken(params.token);
+    const expiresAt = params.token.expiresAt
+      ? new Date(params.token.expiresAt)
+      : null;
+    const result = await this.prisma.gatewayMcpUserCredential.updateMany({
+      where: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+        userId: params.userId,
+        encryptedCredential: params.previousEncryptedCredential,
+      },
+      data: {
+        encryptedCredential: encrypted,
+        displaySecretKey: null,
+        expiresAt,
+      },
+    });
+    return result.count > 0;
   }
 
   async deleteUserToken(params: {

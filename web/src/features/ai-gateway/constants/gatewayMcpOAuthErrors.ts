@@ -28,7 +28,7 @@ export function getGatewayMcpOAuthErrorMessage(
   code: string | null | undefined,
 ): string {
   if (!code) return GATEWAY_MCP_OAUTH_ERROR_MESSAGES.oauth_failed;
-  if (code in GATEWAY_MCP_OAUTH_ERROR_MESSAGES) {
+  if (Object.hasOwn(GATEWAY_MCP_OAUTH_ERROR_MESSAGES, code)) {
     return GATEWAY_MCP_OAUTH_ERROR_MESSAGES[code as GatewayMcpOAuthErrorCode];
   }
   return GATEWAY_MCP_OAUTH_ERROR_MESSAGES.oauth_failed;

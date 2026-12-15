@@ -395,7 +395,7 @@ function OAuthFields({
             name="oauthClientSecret"
             label="Client secret"
             readOnly={readOnly}
-            required={isShared && requiresClientSecret}
+            required={requiresClientSecret}
             hasExisting={hasExistingClientSecret}
             description={getOAuthSecretDescription(isShared, canKeepSecret)}
             placeholder={getOAuthSecretPlaceholder(isShared, canKeepSecret)}

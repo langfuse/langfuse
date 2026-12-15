@@ -87,6 +87,7 @@ vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
   requireGatewayMcpInvoke: vi.fn(),
 }));
 
+import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
   defaultStoredOAuthConfig,
@@ -173,6 +174,29 @@ function createFakeOAuthPrisma(initialServer: Record<string, unknown>) {
             expiresAt: create.expiresAt,
           };
           return { id: "ucred-1" };
+        },
+      ),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { encryptedCredential?: string };
+          data: { encryptedCredential: string; expiresAt: Date | null };
+        }) => {
+          if (
+            !storedUserCredential ||
+            (where.encryptedCredential !== undefined &&
+              storedUserCredential.encryptedCredential !==
+                where.encryptedCredential)
+          ) {
+            return { count: 0 };
+          }
+          storedUserCredential = {
+            encryptedCredential: data.encryptedCredential,
+            expiresAt: data.expiresAt,
+          };
+          return { count: 1 };
         },
       ),
       deleteMany: vi.fn(async () => {
@@ -507,7 +531,54 @@ describe("GatewayMcpOAuthService", () => {
       )?.refreshToken,
     ).toBe("rt_keep_me");
 
-    // 3) Permanent invalid_grant clears stored credential and returns missing.
+    // 3) invalid_client does not delete the user's stored refresh grant.
+    fake.setUserCredential({
+      encryptedCredential: expiredToken,
+      expiresAt: new Date(Date.now() - 10_000),
+    });
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ error: "invalid_client" }, 401),
+    );
+    expect(
+      await service.resolveAccessToken({
+        organizationId: "org-1",
+        server: {
+          id: "srv-1",
+          url: "https://mcp.example.com/mcp",
+          oauthConfig,
+        },
+        userId: "user-1",
+        userEncryptedCredential: expiredToken,
+        isResolvePath: true,
+      }),
+    ).toEqual({ status: "missing" });
+    expect(fake.getUserCredential()).not.toBeNull();
+
+    // 4) In-flight refresh discarded if credential was revoked before write.
+    mockFetch.mockImplementationOnce(async () => {
+      fake.setUserCredential(null);
+      return jsonResponse({
+        access_token: "at_should_not_resurrect",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    });
+    expect(
+      await service.resolveAccessToken({
+        organizationId: "org-1",
+        server: {
+          id: "srv-1",
+          url: "https://mcp.example.com/mcp",
+          oauthConfig,
+        },
+        userId: "user-1",
+        userEncryptedCredential: expiredToken,
+        isResolvePath: true,
+      }),
+    ).toEqual({ status: "missing" });
+    expect(fake.getUserCredential()).toBeNull();
+
+    // 5) Permanent invalid_grant clears stored credential and returns missing.
     fake.setUserCredential({
       encryptedCredential: expiredToken,
       expiresAt: new Date(Date.now() - 10_000),
@@ -529,6 +600,16 @@ describe("GatewayMcpOAuthService", () => {
       }),
     ).toEqual({ status: "missing" });
     expect(fake.getUserCredential()).toBeNull();
+
+    // 6) Base path is preserved on OAuth URLs and __proto__ error codes fall back safely.
+    mockProductBaseUrl.current = "https://selfhosted.example.com/langfuse/";
+    expect(GatewayMcpOAuthService.getCallbackUrl()).toBe(
+      "https://selfhosted.example.com/langfuse/api/ai-gateway/mcp/oauth/callback",
+    );
+    expect(GatewayMcpOAuthService.buildClientMetadataDocument().client_id).toBe(
+      "https://selfhosted.example.com/langfuse/api/ai-gateway/mcp/oauth/client-metadata.json",
+    );
+    expect(typeof getGatewayMcpOAuthErrorMessage("__proto__")).toBe("string");
   });
 
   it("keeps existing DCR binding when AS adds CIMD, and clears/revokes user tokens when AS drops CIMD", async () => {

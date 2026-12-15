@@ -226,6 +226,7 @@ export class GatewayMcpServerService {
       oauthClientSecret: params.oauthClientSecret,
       oauthScopes: params.oauthScopes,
       oauthTokenUrl: normalizedTokenUrl,
+      isUrlChanged: false,
       isUrlOriginChanged: false,
     });
 
@@ -328,6 +329,8 @@ export class GatewayMcpServerService {
       params.disabledCapabilities !== undefined
         ? dedupeCapabilities(params.disabledCapabilities)
         : undefined;
+    const isUrlChanged =
+      normalizedUrl !== undefined && normalizedUrl !== existing.url;
     const isUrlOriginChanged =
       normalizedUrl !== undefined &&
       new URL(normalizedUrl).origin !== new URL(existing.url).origin;
@@ -343,6 +346,7 @@ export class GatewayMcpServerService {
       oauthClientSecret: params.oauthClientSecret,
       oauthScopes: params.oauthScopes,
       oauthTokenUrl: normalizedTokenUrl,
+      isUrlChanged,
       isUrlOriginChanged,
     });
 
@@ -491,6 +495,7 @@ export class GatewayMcpServerService {
     oauthClientSecret?: string;
     oauthScopes?: string | null;
     oauthTokenUrl?: string | null;
+    isUrlChanged: boolean;
     isUrlOriginChanged: boolean;
   }): ResolvedAuthWriteConfig {
     const existing = params.existing;
@@ -603,6 +608,7 @@ export class GatewayMcpServerService {
     oauthClientSecret?: string;
     oauthScopes?: string | null;
     oauthTokenUrl?: string | null;
+    isUrlChanged: boolean;
     isUrlOriginChanged: boolean;
   }): ResolvedAuthWriteConfig {
     if (params.authHeaderValue !== undefined) {
@@ -635,22 +641,41 @@ export class GatewayMcpServerService {
           ? params.oauthTokenUrl
           : (prev?.tokenUrlOverride ?? null);
     }
+    const isTokenUrlChanged =
+      isShared && nextTokenUrl !== (prev?.tokenUrlOverride ?? null);
     const providedSecret =
       isStatic && params.oauthClientSecret?.trim()
         ? validateOAuthClientSecret(params.oauthClientSecret)
         : undefined;
 
+    if (isShared && !providedSecret) {
+      if (isTokenUrlChanged) {
+        throw new InvalidRequestError(
+          "A new OAuth client secret is required when changing the token URL",
+        );
+      }
+      if (params.isUrlOriginChanged) {
+        throw new InvalidRequestError(
+          "A new OAuth client secret is required when changing the server URL origin",
+        );
+      }
+      if (!sameType || !params.existing?.encryptedCredential) {
+        throw new InvalidRequestError(
+          "Enter an OAuth client secret for shared OAuth authentication",
+        );
+      }
+    }
+
     if (
-      isShared &&
-      (!sameType ||
-        !params.existing?.encryptedCredential ||
-        params.isUrlOriginChanged) &&
+      !isShared &&
+      sameType &&
+      isStatic &&
+      prev?.hasClientSecret &&
+      params.isUrlOriginChanged &&
       !providedSecret
     ) {
       throw new InvalidRequestError(
-        params.isUrlOriginChanged
-          ? "A new OAuth client secret is required when changing the server URL origin"
-          : "Enter an OAuth client secret for shared OAuth authentication",
+        "A new OAuth client secret is required when changing the server URL origin",
       );
     }
 
@@ -659,8 +684,9 @@ export class GatewayMcpServerService {
       !sameType ||
       prev?.registrationMode !== nextMode ||
       (isStatic && prev?.clientId !== nextClientId) ||
-      (isShared && nextTokenUrl !== (prev?.tokenUrlOverride ?? null)) ||
-      params.isUrlOriginChanged;
+      isTokenUrlChanged ||
+      params.isUrlOriginChanged ||
+      (isShared && params.isUrlChanged);
     const authChanged =
       mustReset ||
       providedSecret !== undefined ||
