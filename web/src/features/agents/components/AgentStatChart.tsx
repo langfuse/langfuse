@@ -7,6 +7,7 @@ import {
 } from "../hooks/useAgentDashboard";
 import { AgentChart, type AgentChartSpec } from "./AgentChart";
 import { AgentStatTabs } from "./AgentStatTabs";
+import { AgentStatTabsLineFade } from "./AgentStatTabsLineFade";
 import { AgentPanel } from "./AgentPanel";
 
 const percent = new Intl.NumberFormat("en-US", {
@@ -84,27 +85,33 @@ export function AgentStatChart({
   const chart = views[selected] ?? runs;
   const change = dashboard.runsChange;
   return (
-    <AgentPanel>
-      <AgentStatTabs
-        stats={dashboard.stats.map((stat) => ({
-          ...stat,
-          corner: stat.label === "Runs" && change !== null && (
-            <>
-              <span className={changeTone(change)}>{change}</span> vs. prev
-              period
-            </>
-          ),
-        }))}
-        selected={selected}
-        onSelect={setSelected}
-      />
-      <div className="h-60 p-4">
-        <div className="relative size-full">
-          <div className="absolute inset-0">
-            <AgentChart key={selected} {...chart} />
+    <div className="relative">
+      <AgentPanel>
+        <AgentStatTabs
+          stats={dashboard.stats.map((stat) => ({
+            ...stat,
+            corner: stat.label === "Runs" && change !== null && (
+              <>
+                <span className={changeTone(change)}>{change}</span> vs. prev
+                period
+              </>
+            ),
+          }))}
+          selected={selected}
+          onSelect={setSelected}
+        />
+        <div className="h-60 p-4">
+          <div className="relative size-full">
+            <div className="absolute inset-0">
+              <AgentChart key={selected} {...chart} />
+            </div>
           </div>
         </div>
-      </div>
-    </AgentPanel>
+      </AgentPanel>
+      <AgentStatTabsLineFade
+        count={dashboard.stats.length}
+        picked={dashboard.stats.findIndex((stat) => stat.label === selected)}
+      />
+    </div>
   );
 }

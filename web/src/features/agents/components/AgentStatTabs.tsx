@@ -9,10 +9,12 @@ export type AgentStatTab = {
 };
 
 const CELL =
-  "focus-visible:inset-ring-foreground/40 flex flex-1 flex-col gap-2 border-x border-b border-transparent p-3 text-left focus-visible:inset-ring focus-visible:outline-hidden";
+  "focus-visible:inset-ring-foreground/40 flex flex-1 flex-col gap-2 border-x border-b border-transparent p-3 text-left @2xl:-mt-px @2xl:border-t focus-visible:inset-ring focus-visible:outline-hidden";
 const PICKED = "bg-background rounded-t-md";
 const IDLE = "hover:bg-background border-b-border";
 const FOOT = "pointer-events-none absolute z-10 hidden @2xl:block";
+/** Covers the last stretch of an idle cell's side border and fills its foot. */
+const IDLE_FOOT_FILL = "M0 0H1V11.6A7 7 0 0 0 7 15H0Z";
 /** Mirrors a shape drawn for a cell's right side onto its left. */
 const sideClass = (side: Side, right: string, left: string) =>
   side === "right" ? right : left + " -scale-x-100";
@@ -22,32 +24,59 @@ type Side = "left" | "right";
 /**
  * Carries a cell's side border out into the line under its neighbour, as on a
  * browser tab. Drawn for `rounded-md` (6px) plus the 1px line. A picked cell's
- * foot opens into the chart; an idle one keeps the line under it.
+ * foot opens into the chart. An idle one keeps the line under it whole, and its
+ * side border fades out over its last stretch as it curves into that line.
  */
 function TabFoot({ side, picked }: { side: Side; picked: boolean }) {
-  return (
-    <svg
-      aria-hidden
-      width={7}
-      height={7}
-      viewBox="0 0 7 7"
-      className={
-        FOOT + " bottom-0 " + sideClass(side, "-right-1.5", "-left-1.5")
-      }
-    >
-      <path d="M0 0A7 7 0 0 0 7 7H0Z" className="fill-background" />
-      {!picked && (
+  const place = " bottom-0 " + sideClass(side, "-right-1.5", "-left-1.5");
+  if (picked) {
+    return (
+      <svg
+        aria-hidden
+        width={7}
+        height={7}
+        viewBox="0 0 7 7"
+        className={FOOT + place}
+      >
+        <path d="M0 0A7 7 0 0 0 7 7H0Z" className="fill-background" />
         <path
-          d="M0 0A7 7 0 0 0 7 7H0Z"
+          d="M.5 0A6.5 6.5 0 0 0 7 6.5"
+          className="stroke-border"
+          fill="none"
+        />
+      </svg>
+    );
+  }
+  return (
+    <>
+      <svg
+        aria-hidden
+        width={7}
+        height={15}
+        viewBox="0 0 7 15"
+        className={FOOT + place}
+      >
+        <path d={IDLE_FOOT_FILL} className="fill-background" />
+        <path
+          d={IDLE_FOOT_FILL}
           className="fill-muted/50 group-hover/tab:fill-transparent"
         />
-      )}
-      <path
-        d={picked ? "M.5 0A6.5 6.5 0 0 0 7 6.5" : "M.5 0A6.5 6.5 0 0 0 7 6.5H0"}
-        className="stroke-border"
-        fill="none"
-      />
-    </svg>
+        <path d="M0 14.5H7" className="stroke-border" />
+      </svg>
+      <svg
+        aria-hidden
+        width={7}
+        height={15}
+        viewBox="0 0 7 15"
+        className={FOOT + place + " mask-b-from-0"}
+      >
+        <path
+          d="M.5 0V8A6.5 6.5 0 0 0 7 14.5"
+          className="stroke-border"
+          fill="none"
+        />
+      </svg>
+    </>
   );
 }
 
@@ -125,6 +154,7 @@ export function AgentStatTabs({
                     !active && side === "right" ? "rounded-tr-md" : "",
                     left ? "border-l-border" : "",
                     right ? "border-r-border" : "",
+                    left || right ? "border-t-border" : "",
                   ].join(" ")}
                 >
                   <span className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
