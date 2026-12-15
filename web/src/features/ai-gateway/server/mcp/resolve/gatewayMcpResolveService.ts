@@ -39,6 +39,33 @@ const GatewayMcpAuthTypeWireSchema = z.enum([
   "oauth_user",
 ]);
 
+const MCP_AUTH_TYPE_META = {
+  API_KEY_SHARED: {
+    wireAuthType: "api_key_shared" as const,
+    scope: "shared" as const,
+    setupTab: GATEWAY_MCP_DETAIL_TABS.settings,
+    missingStatus: "missing_shared_credential" as const,
+  },
+  API_KEY_USER: {
+    wireAuthType: "api_key_user" as const,
+    scope: "user" as const,
+    setupTab: GATEWAY_MCP_DETAIL_TABS.connect,
+    missingStatus: "missing_user_credential" as const,
+  },
+  OAUTH_SHARED: {
+    wireAuthType: "oauth_shared" as const,
+    scope: "shared" as const,
+    setupTab: GATEWAY_MCP_DETAIL_TABS.settings,
+    missingStatus: "missing_shared_credential" as const,
+  },
+  OAUTH_USER: {
+    wireAuthType: "oauth_user" as const,
+    scope: "user" as const,
+    setupTab: GATEWAY_MCP_DETAIL_TABS.connect,
+    missingStatus: "missing_user_credential" as const,
+  },
+};
+
 const GatewayMcpCredentialStatusWireSchema = z.enum([
   "ready",
   "missing_user_credential",
@@ -263,174 +290,61 @@ export class GatewayMcpResolveService {
     loadedUserCredential?: string | null;
   }): Promise<ResolvedMcpCredential> {
     const { organizationId, userId, server } = params;
-
-    switch (server.authType) {
-      case "NONE":
-        return {
-          auth_type: "none",
-          credential_status: "ready",
-          auth_header: null,
-          setup_url: null,
-        };
-      case "API_KEY_SHARED": {
-        const setupUrl = buildSetupUrl(
-          organizationId,
-          server.id,
-          GATEWAY_MCP_DETAIL_TABS.settings,
-        );
-        const authHeader = this.credentialService.decryptHeader({
-          encryptedCredential: server.encryptedCredential,
-          headerName: server.authHeaderName,
-          headerPrefix: server.authHeaderPrefix,
-        });
-        if (!authHeader) {
-          return {
-            auth_type: "api_key_shared",
-            credential_status: "missing_shared_credential",
-            auth_header: null,
-            setup_url: setupUrl,
-          };
-        }
-        return {
-          auth_type: "api_key_shared",
-          credential_status: "ready",
-          auth_header: authHeader,
-          setup_url: setupUrl,
-        };
-      }
-      case "API_KEY_USER": {
-        const setupUrl = buildSetupUrl(
-          organizationId,
-          server.id,
-          GATEWAY_MCP_DETAIL_TABS.connect,
-        );
-        if (!userId) {
-          return {
-            auth_type: "api_key_user",
-            credential_status: "missing_user_identity",
-            auth_header: null,
-            setup_url: setupUrl,
-          };
-        }
-        const encryptedCredential = await this.resolveUserEncryptedCredential({
-          organizationId,
-          server,
-          userId,
-          loadedUserCredential: params.loadedUserCredential,
-        });
-        const authHeader = this.credentialService.decryptHeader({
-          encryptedCredential,
-          headerName: server.authHeaderName,
-          headerPrefix: server.authHeaderPrefix,
-        });
-        if (!authHeader) {
-          return {
-            auth_type: "api_key_user",
-            credential_status: "missing_user_credential",
-            auth_header: null,
-            setup_url: setupUrl,
-          };
-        }
-        return {
-          auth_type: "api_key_user",
-          credential_status: "ready",
-          auth_header: authHeader,
-          setup_url: setupUrl,
-        };
-      }
-      case "OAUTH_SHARED": {
-        const setupUrl = buildSetupUrl(
-          organizationId,
-          server.id,
-          GATEWAY_MCP_DETAIL_TABS.settings,
-        );
-        const token = await this.oauthService.resolveAccessToken({
-          organizationId,
-          server: {
-            id: server.id,
-            name: server.name,
-            url: server.url,
-            authType: "OAUTH_SHARED",
-            oauthConfig: server.oauthConfig,
-            encryptedCredential: server.encryptedCredential,
-          },
-          isResolvePath: true,
-        });
-        if (token.status !== "ready") {
-          return {
-            auth_type: "oauth_shared",
-            credential_status: "missing_shared_credential",
-            auth_header: null,
-            setup_url: setupUrl,
-          };
-        }
-        return {
-          auth_type: "oauth_shared",
-          credential_status: "ready",
-          auth_header: {
-            name: "Authorization",
-            value: `Bearer ${token.accessToken}`,
-          },
-          setup_url: setupUrl,
-        };
-      }
-      case "OAUTH_USER": {
-        const setupUrl = buildSetupUrl(
-          organizationId,
-          server.id,
-          GATEWAY_MCP_DETAIL_TABS.connect,
-        );
-        if (!userId) {
-          return {
-            auth_type: "oauth_user",
-            credential_status: "missing_user_identity",
-            auth_header: null,
-            setup_url: setupUrl,
-          };
-        }
-        const encryptedCredential = await this.resolveUserEncryptedCredential({
-          organizationId,
-          server,
-          userId,
-          loadedUserCredential: params.loadedUserCredential,
-        });
-        const token = await this.oauthService.resolveAccessToken({
-          organizationId,
-          server: {
-            id: server.id,
-            name: server.name,
-            url: server.url,
-            authType: "OAUTH_USER",
-            oauthConfig: server.oauthConfig,
-            encryptedCredential: server.encryptedCredential,
-          },
-          userId,
-          userEncryptedCredential: encryptedCredential,
-          isResolvePath: true,
-        });
-        if (token.status !== "ready") {
-          return {
-            auth_type: "oauth_user",
-            credential_status: "missing_user_credential",
-            auth_header: null,
-            setup_url: setupUrl,
-          };
-        }
-        return {
-          auth_type: "oauth_user",
-          credential_status: "ready",
-          auth_header: {
-            name: "Authorization",
-            value: `Bearer ${token.accessToken}`,
-          },
-          setup_url: setupUrl,
-        };
-      }
-      default: {
-        const exhaustive: never = server.authType;
-        throw new Error(`Unsupported MCP auth type: ${exhaustive}`);
-      }
+    if (server.authType === "NONE") {
+      return {
+        auth_type: "none",
+        credential_status: "ready",
+        auth_header: null,
+        setup_url: null,
+      };
     }
+
+    const meta = MCP_AUTH_TYPE_META[server.authType];
+    const setupUrl = buildSetupUrl(organizationId, server.id, meta.setupTab);
+
+    if (meta.scope === "user" && !userId) {
+      return {
+        auth_type: meta.wireAuthType,
+        credential_status: "missing_user_identity",
+        auth_header: null,
+        setup_url: setupUrl,
+      };
+    }
+
+    const userEncryptedCredential =
+      meta.scope === "user" && userId
+        ? await this.resolveUserEncryptedCredential({
+            organizationId,
+            server,
+            userId,
+            loadedUserCredential: params.loadedUserCredential,
+          })
+        : null;
+
+    const authHeader =
+      server.authType === "OAUTH_SHARED" || server.authType === "OAUTH_USER"
+        ? await this.oauthService.resolveBearerHeader({
+            organizationId,
+            server: { ...server, authType: server.authType },
+            userId: userId ?? undefined,
+            userEncryptedCredential,
+            isResolvePath: true,
+          })
+        : this.credentialService.decryptHeader({
+            encryptedCredential:
+              meta.scope === "user"
+                ? userEncryptedCredential
+                : server.encryptedCredential,
+            headerName: server.authHeaderName,
+            headerPrefix: server.authHeaderPrefix,
+          });
+
+    return {
+      auth_type: meta.wireAuthType,
+      credential_status: authHeader ? "ready" : meta.missingStatus,
+      auth_header: authHeader,
+      setup_url: setupUrl,
+    };
   }
 
   private async resolveUserEncryptedCredential(params: {

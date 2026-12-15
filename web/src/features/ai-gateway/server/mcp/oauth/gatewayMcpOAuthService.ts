@@ -403,6 +403,26 @@ export class GatewayMcpOAuthService {
     };
   }
 
+  async resolveBearerHeader(params: {
+    organizationId: string;
+    server: {
+      id: string;
+      name: string;
+      url: string;
+      authType: "OAUTH_SHARED" | "OAUTH_USER";
+      oauthConfig: GatewayMcpStoredOAuthConfig | null;
+      encryptedCredential: string | null;
+    };
+    userId?: string;
+    userEncryptedCredential?: string | null;
+    isResolvePath: boolean;
+  }): Promise<{ name: string; value: string } | null> {
+    const token = await this.resolveAccessToken(params);
+    return token.status === "ready"
+      ? { name: "Authorization", value: `Bearer ${token.accessToken}` }
+      : null;
+  }
+
   async resolveAccessToken(params: {
     organizationId: string;
     server: {

@@ -41,6 +41,16 @@ const MAX_PARAM_TYPE_LENGTH = 64;
 const MAX_PARAM_DESCRIPTION_LENGTH = 500;
 const MAX_ERROR_MESSAGE_LENGTH = 240;
 
+const MISSING_DISCOVERY_AUTH_MESSAGE = {
+  API_KEY_SHARED:
+    "Configure a shared API key in Settings to load tools from this server.",
+  API_KEY_USER:
+    "Add your API key in the Connect tab to load tools from this server.",
+  OAUTH_SHARED: "Connect OAuth in Settings to load tools from this server.",
+  OAUTH_USER:
+    "Sign in with OAuth in the Connect tab to load tools from this server.",
+} as const;
+
 const cachedToolsEntrySchema = z.object({
   tools: z.array(
     z.object({
@@ -267,125 +277,45 @@ export class GatewayMcpToolCatalogService {
     | { status: "ready"; header: DecryptedMcpAuthHeader | null }
     | { status: "missing"; message: string }
   > {
-    switch (server.authType) {
-      case "NONE":
-        return { status: "ready", header: null };
-      case "API_KEY_SHARED": {
-        const header = this.credentialService.decryptHeader({
-          encryptedCredential: server.encryptedCredential,
-          headerName: server.authHeaderName,
-          headerPrefix: server.authHeaderPrefix,
-        });
-        if (!header) {
-          return {
-            status: "missing",
-            message:
-              "Configure a shared API key in Settings to load tools from this server.",
-          };
-        }
-        return { status: "ready", header };
-      }
-      case "API_KEY_USER": {
-        if (!userId) {
-          return {
-            status: "missing",
-            message:
-              "Add your API key in the Connect tab to load tools from this server.",
-          };
-        }
-        const header = await this.credentialService.getDecryptedUserHeader({
-          organizationId,
-          serverId: server.id,
-          userId,
-          headerName: server.authHeaderName,
-          headerPrefix: server.authHeaderPrefix,
-        });
-        if (!header) {
-          return {
-            status: "missing",
-            message:
-              "Add your API key in the Connect tab to load tools from this server.",
-          };
-        }
-        return { status: "ready", header };
-      }
-      case "OAUTH_SHARED": {
-        const token = await this.oauthService.resolveAccessToken({
-          organizationId,
-          server: {
-            id: server.id,
-            name: server.name,
-            url: server.url,
-            authType: "OAUTH_SHARED",
-            oauthConfig: server.oauthConfig,
-            encryptedCredential: server.encryptedCredential,
-          },
-          isResolvePath: false,
-        });
-        if (token.status !== "ready") {
-          return {
-            status: "missing",
-            message:
-              "Connect OAuth in Settings to load tools from this server.",
-          };
-        }
-        return {
-          status: "ready",
-          header: {
-            name: "Authorization",
-            value: `Bearer ${token.accessToken}`,
-          },
-        };
-      }
-      case "OAUTH_USER": {
-        if (!userId) {
-          return {
-            status: "missing",
-            message:
-              "Sign in with OAuth in the Connect tab to load tools from this server.",
-          };
-        }
-        const encryptedCredential = await this.repo.findUserEncryptedCredential(
-          {
+    if (server.authType === "NONE") {
+      return { status: "ready", header: null };
+    }
+
+    const missing = {
+      status: "missing" as const,
+      message: MISSING_DISCOVERY_AUTH_MESSAGE[server.authType],
+    };
+    const isUserScoped =
+      server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
+    if (isUserScoped && !userId) return missing;
+
+    const userEncryptedCredential =
+      isUserScoped && userId
+        ? await this.repo.findUserEncryptedCredential({
             organizationId,
             serverId: server.id,
             userId,
-          },
-        );
-        const token = await this.oauthService.resolveAccessToken({
-          organizationId,
-          server: {
-            id: server.id,
-            name: server.name,
-            url: server.url,
-            authType: "OAUTH_USER",
-            oauthConfig: server.oauthConfig,
-            encryptedCredential: server.encryptedCredential,
-          },
-          userId,
-          userEncryptedCredential: encryptedCredential,
-          isResolvePath: false,
-        });
-        if (token.status !== "ready") {
-          return {
-            status: "missing",
-            message:
-              "Sign in with OAuth in the Connect tab to load tools from this server.",
-          };
-        }
-        return {
-          status: "ready",
-          header: {
-            name: "Authorization",
-            value: `Bearer ${token.accessToken}`,
-          },
-        };
-      }
-      default: {
-        const exhaustive: never = server.authType;
-        throw new Error(`Unsupported MCP auth type: ${exhaustive}`);
-      }
-    }
+          })
+        : null;
+
+    const header =
+      server.authType === "OAUTH_SHARED" || server.authType === "OAUTH_USER"
+        ? await this.oauthService.resolveBearerHeader({
+            organizationId,
+            server: { ...server, authType: server.authType },
+            userId,
+            userEncryptedCredential,
+            isResolvePath: false,
+          })
+        : this.credentialService.decryptHeader({
+            encryptedCredential: isUserScoped
+              ? userEncryptedCredential
+              : server.encryptedCredential,
+            headerName: server.authHeaderName,
+            headerPrefix: server.authHeaderPrefix,
+          });
+
+    return header ? { status: "ready", header } : missing;
   }
 
   private async fetchUpstreamTools(
