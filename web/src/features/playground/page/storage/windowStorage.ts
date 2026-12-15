@@ -66,17 +66,17 @@ export const cloneWindowState = (
       );
     }
 
-    const sourceModelName = sessionStorage.getItem(
+    const sourceModelName = localStorage.getItem(
       getModelNameKey(sourceWindowId),
     );
     if (sourceModelName) {
-      sessionStorage.setItem(getModelNameKey(targetWindowId), sourceModelName);
+      localStorage.setItem(getModelNameKey(targetWindowId), sourceModelName);
     }
-    const sourceModelProvider = sessionStorage.getItem(
+    const sourceModelProvider = localStorage.getItem(
       getModelProviderKey(sourceWindowId),
     );
     if (sourceModelProvider) {
-      sessionStorage.setItem(
+      localStorage.setItem(
         getModelProviderKey(targetWindowId),
         sourceModelProvider,
       );
