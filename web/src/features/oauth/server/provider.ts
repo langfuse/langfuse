@@ -1,6 +1,5 @@
 import { createHmac } from "crypto";
 
-import { prisma } from "@langfuse/shared/src/db";
 import {
   addSecureOutboundConnectionValidation,
   isIPAddress,
@@ -8,7 +7,7 @@ import {
   type RequestInitWithDispatcher,
   validateOutboundResolvedIp,
 } from "@langfuse/shared/src/server";
-import { exportJWK, generateKeyPair, type JWK } from "jose";
+import { exportJWK, generateKeyPair } from "jose";
 import Provider, {
   type ClientMetadata,
   type Configuration,
@@ -22,134 +21,63 @@ import {
   API_SCOPE_NAMES,
   GATEWAY_SCOPE,
   isApiScope,
-  MCP_CLIENT_SCOPES,
-  OIDC_SCOPES,
+  MCP_SCOPES,
 } from "../scopes";
-import {
-  API_SCOPES_METADATA,
-  clientSecretMatches,
-  generateOAuthApplicationCredentials,
-} from "./applications";
+import { ALLOWED_SCOPES_METADATA, clientSecretMatches } from "./clients";
 import {
   ACCESS_TOKEN_PREFIX,
-  getApiResource,
   getGatewayResource,
   getIssuer,
   getMcpResource,
   interactionPath,
   REFRESH_TOKEN_PREFIX,
 } from "./config";
+import { GRANT_TTL_SECONDS } from "./grants";
 import { PrismaOidcAdapter } from "./prismaAdapter";
-import { isRegistrableRedirectUri } from "./redirectUris";
+import { isCimdRedirectUri } from "./redirectUris";
 
-const HOUR = 60 * 60;
-const DAY = 24 * HOUR;
+const MINUTE = 60;
+const DAY = 24 * 60 * MINUTE;
+const ACCESS_TOKEN_TTL = 15 * MINUTE;
 
-/** signingKeys outside production falls back to a key that lasts until the process restarts. */
-async function signingKeys(): Promise<JWK[]> {
-  if (env.LANGFUSE_OAUTH_JWKS) {
-    const { keys } = JSON.parse(env.LANGFUSE_OAUTH_JWKS) as { keys?: JWK[] };
-    if (!Array.isArray(keys) || keys.length === 0 || !keys.every((k) => k.d)) {
-      throw new Error(
-        "LANGFUSE_OAUTH_JWKS must be a JSON Web Key Set of private keys",
-      );
-    }
-    return keys;
-  }
-  if (env.NODE_ENV === "production") {
-    throw new Error(
-      "LANGFUSE_OAUTH_JWKS is required when LANGFUSE_OAUTH_SERVER_ENABLED is true",
-    );
-  }
-  logger.warn(
-    "LANGFUSE_OAUTH_JWKS is not set; ID tokens are signed with a temporary key",
-  );
-  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
-  return [
-    { ...(await exportJWK(privateKey)), kid: "dev", alg: "ES256", use: "sig" },
-  ];
-}
-
-type SigningAlgorithm = NonNullable<
-  ClientMetadata["id_token_signed_response_alg"]
->;
-
-function signingAlgorithm(key: JWK): SigningAlgorithm {
-  if (key.alg) return key.alg as SigningAlgorithm;
-  return key.kty === "RSA" ? "RS256" : "ES256";
-}
+/** The RFC 8414 metadata Langfuse serves; OpenID Connect fields are left out. */
+const DISCOVERY_FIELDS = [
+  "issuer",
+  "authorization_endpoint",
+  "token_endpoint",
+  "revocation_endpoint",
+  "response_types_supported",
+  "response_modes_supported",
+  "grant_types_supported",
+  "code_challenge_methods_supported",
+  "token_endpoint_auth_methods_supported",
+  "revocation_endpoint_auth_methods_supported",
+  "authorization_response_iss_parameter_supported",
+  "client_id_metadata_document_supported",
+  "scopes_supported",
+];
 
 function requestedScopes(ctx: KoaContextWithOIDC): string[] {
   const scope = ctx.oidc.params?.scope;
   return typeof scope === "string" ? scope.split(" ") : [];
 }
 
-/** defaultResourceFor picks the audience when the client names none: the gateway when only its scope is asked, else the public API. */
+/** defaultResourceFor picks the API when the client names none: the gateway when only its scope is asked, else MCP. */
 function defaultResourceFor(ctx: KoaContextWithOIDC): string | undefined {
   const apiScopes = requestedScopes(ctx).filter(isApiScope);
   if (apiScopes.length === 0) return undefined;
   return apiScopes.every((scope) => scope === GATEWAY_SCOPE)
     ? getGatewayResource()
-    : getApiResource();
+    : getMcpResource();
 }
 
-/**
- * apiScopesAllowed lists the API scopes a client may be granted. A client
- * identified by its metadata document URL describes itself, so the scopes it
- * lists are ignored and it gets what self-registered MCP clients get.
- */
-function apiScopesAllowed(client: {
+/** allowedScopes lists what a client may be granted: what an admin registered, or for a client known by its metadata document, the MCP scopes. */
+function allowedScopes(client: {
   clientIdMetadataDocument?: boolean;
   [key: string]: unknown;
 }): string[] {
-  if (client.clientIdMetadataDocument) return MCP_CLIENT_SCOPES;
-  return (client[API_SCOPES_METADATA] as string[] | undefined) ?? [];
-}
-
-const REGISTRATION_PATH = "/register";
-const MAX_REGISTERED_REDIRECT_URIS = 10;
-const MAX_CLIENT_NAME_LENGTH = 200;
-
-function isRegistrableUri(uri: unknown): boolean {
-  return (
-    typeof uri === "string" &&
-    uri.length <= 2000 &&
-    isRegistrableRedirectUri(uri)
-  );
-}
-
-/**
- * restrictSelfRegisteredClient makes a dynamically registered client (RFC
- * 7591) a public client that authenticates with PKCE only, whatever method it
- * asks for, limited to the callbacks and scopes MCP clients may use. The
- * provider has already issued a secret if one was asked for; it is dropped.
- */
-function restrictSelfRegisteredClient(metadata: ClientMetadata): void {
-  const redirectUris = metadata.redirect_uris ?? [];
-  if (
-    redirectUris.length > MAX_REGISTERED_REDIRECT_URIS ||
-    !redirectUris.every(isRegistrableUri)
-  ) {
-    throw new errors.InvalidRedirectUri(
-      "Use a loopback callback, a private-use scheme, or a supported hosted client callback",
-    );
-  }
-  const name = metadata.client_name;
-  if (typeof name === "string" && name.length > MAX_CLIENT_NAME_LENGTH) {
-    throw new errors.InvalidClientMetadata(
-      `client_name must be at most ${MAX_CLIENT_NAME_LENGTH} characters`,
-    );
-  }
-  delete metadata.client_secret;
-  delete metadata.client_secret_expires_at;
-  Object.assign(metadata, {
-    client_name: (typeof name === "string" && name.trim()) || "MCP client",
-    application_type: "native",
-    token_endpoint_auth_method: "none",
-    grant_types: ["authorization_code", "refresh_token"],
-    response_types: ["code"],
-    [API_SCOPES_METADATA]: MCP_CLIENT_SCOPES,
-  });
+  if (client.clientIdMetadataDocument) return MCP_SCOPES;
+  return (client[ALLOWED_SCOPES_METADATA] as string[] | undefined) ?? [];
 }
 
 const CLIENT_DOCUMENT_LOG_CONTEXT = "OAuth client metadata document";
@@ -194,10 +122,12 @@ function escapeHtml(value: string): string {
 }
 
 async function createProvider(): Promise<Provider> {
-  const keys = await signingKeys();
+  // Access tokens are opaque and no ID tokens are issued, so nothing is signed
+  // with this key; the provider only needs one to start.
+  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
   const configuration: Configuration = {
     adapter: PrismaOidcAdapter,
-    jwks: { keys },
+    jwks: { keys: [{ ...(await exportJWK(privateKey)), alg: "ES256" }] },
     cookies: {
       keys: [
         createHmac("sha256", env.NEXTAUTH_SECRET ?? "")
@@ -205,12 +135,7 @@ async function createProvider(): Promise<Provider> {
           .digest("base64url"),
       ],
     },
-    scopes: Object.keys(OIDC_SCOPES),
-    claims: {
-      openid: ["sub"],
-      profile: ["name", "picture"],
-      email: ["email", "email_verified"],
-    },
+    scopes: [],
     responseTypes: ["code"],
     pkce: { required: () => true },
     allowOmittingSingleRegisteredRedirectUri: false,
@@ -220,70 +145,42 @@ async function createProvider(): Promise<Provider> {
       application_type: "native",
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
-      id_token_signed_response_alg: signingAlgorithm(keys[0]),
+      id_token_signed_response_alg: "ES256",
     },
     extraClientMetadata: {
-      properties: [API_SCOPES_METADATA],
-      // Runs before the provider validates the rest, so what it sets is checked.
-      validator(ctx, key, value, metadata) {
-        if (ctx?.oidc?.route === "registration") {
-          restrictSelfRegisteredClient(metadata);
-          return;
-        }
-        // Metadata documents leave it out; apiScopesAllowed ignores it for them.
+      properties: [ALLOWED_SCOPES_METADATA],
+      validator(_ctx, key, value) {
         if (
-          key === API_SCOPES_METADATA &&
+          key === ALLOWED_SCOPES_METADATA &&
           value !== undefined &&
           (!Array.isArray(value) ||
             !value.every((s) => typeof s === "string" && isApiScope(s)))
         ) {
           throw new errors.InvalidClientMetadata(
-            `${API_SCOPES_METADATA} must list Langfuse API scopes`,
+            `${ALLOWED_SCOPES_METADATA} must list Langfuse API scopes`,
           );
         }
       },
     },
-    // Secrets are stored hashed, which rules out client_secret_jwt.
-    clientAuthMethods: ["client_secret_basic", "none"],
+    clientAuthMethods: ["none", "client_secret_basic"],
     routes: {
       authorization: "/authorize",
       token: "/token",
-      userinfo: "/userinfo",
-      jwks: "/jwks",
       revocation: "/revoke",
-      introspection: "/introspect",
-      registration: REGISTRATION_PATH,
+      jwks: "/jwks",
     },
     features: {
       devInteractions: { enabled: false },
-      // Open dynamic registration for MCP clients, restricted by
-      // restrictSelfRegisteredClient. Registered clients can't be read or
-      // changed afterwards.
-      registration: {
-        enabled: true,
-        idFactory: () => generateOAuthApplicationCredentials(false).clientId,
-        issueRegistrationAccessToken: false,
-      },
-      // Off until the Langfuse API verifies DPoP proofs for bound tokens.
+      userinfo: { enabled: false },
       dPoP: { enabled: false },
-      // An application may only introspect its own tokens: another one that
-      // got hold of a token must not learn its user and organization.
-      introspection: {
-        enabled: true,
-        allowedPolicy: async (_ctx, client, token) =>
-          token.clientId === client.clientId,
-      },
       revocation: { enabled: true },
       rpInitiatedLogout: { enabled: false },
       pushedAuthorizationRequests: { enabled: false },
-      // Clients may use an HTTPS URL as their client_id; the provider fetches
-      // the metadata document there instead of requiring registration.
       clientIdMetadataDocument: {
         enabled: true,
         ack: "draft-03",
-        // Same callbacks as dynamically registered clients.
         allowClient: async (_ctx, client) =>
-          client.redirectUris?.every(isRegistrableRedirectUri) ?? false,
+          client.redirectUris?.every(isCimdRedirectUri) ?? false,
       },
       resourceIndicators: {
         enabled: true,
@@ -292,33 +189,28 @@ async function createProvider(): Promise<Provider> {
         useGrantedResource: () => true,
         getResourceServerInfo: (_ctx, resourceIndicator, client) => {
           const forGateway = resourceIndicator === getGatewayResource();
-          if (
-            !forGateway &&
-            resourceIndicator !== getApiResource() &&
-            resourceIndicator !== getMcpResource()
-          ) {
+          if (!forGateway && resourceIndicator !== getMcpResource()) {
             throw new errors.InvalidTarget();
           }
           // The gateway scope is granted for the gateway only, and nothing else is.
-          const allowed = apiScopesAllowed(client).filter(
-            (scope) => (scope === GATEWAY_SCOPE) === forGateway,
-          );
+          const scope = allowedScopes(client)
+            .filter(isApiScope)
+            .filter((s) => (s === GATEWAY_SCOPE) === forGateway);
           return {
-            scope: allowed.filter(isApiScope).join(" "),
+            scope: scope.join(" "),
             audience: resourceIndicator,
             accessTokenFormat: "opaque",
-            accessTokenTTL: HOUR,
+            accessTokenTTL: ACCESS_TOKEN_TTL,
           };
         },
       },
     },
     ttl: {
-      AccessToken: HOUR,
-      AuthorizationCode: 60,
-      IdToken: HOUR,
-      Interaction: HOUR,
-      Session: 14 * DAY,
-      Grant: 365 * DAY,
+      AccessToken: ACCESS_TOKEN_TTL,
+      AuthorizationCode: MINUTE,
+      Interaction: 10 * MINUTE,
+      Session: 60 * MINUTE,
+      Grant: GRANT_TTL_SECONDS,
       RefreshToken: 30 * DAY,
     },
     rotateRefreshToken: true,
@@ -328,42 +220,16 @@ async function createProvider(): Promise<Provider> {
       client.grantTypeAllowed("refresh_token"),
     expiresWithSession: async () => false,
     fetch: fetchClientMetadataDocument,
-    // Every authorization asks for consent, so the user picks the organization each time.
+    // Public clients cannot be told apart, so every authorization asks for
+    // consent and the user picks the organization each time.
     loadExistingGrant: async (ctx) => {
       const grantId = ctx.oidc.result?.consent?.grantId;
       return grantId ? ctx.oidc.provider.Grant.find(grantId) : undefined;
     },
-    extraTokenClaims: async (_ctx, token) => {
-      if (!("grantId" in token) || !token.grantId) return undefined;
-      const binding = await prisma.oAuthGrantOrganization.findUnique({
-        where: { grantId: token.grantId },
-        select: { orgId: true },
-      });
-      return binding ? { langfuse_org_id: binding.orgId } : undefined;
-    },
-    findAccount: async (_ctx, sub) => {
-      const user = await prisma.user.findUnique({
-        where: { id: sub },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          emailVerified: true,
-          image: true,
-        },
-      });
-      if (!user) return undefined;
-      return {
-        accountId: user.id,
-        claims: async () => ({
-          sub: user.id,
-          name: user.name ?? undefined,
-          picture: user.image ?? undefined,
-          email: user.email ?? undefined,
-          email_verified: user.emailVerified !== null,
-        }),
-      };
-    },
+    findAccount: async (_ctx, sub) => ({
+      accountId: sub,
+      claims: async () => ({ sub }),
+    }),
     interactions: {
       url: (_ctx, interaction) => interactionPath(interaction.uid),
     },
@@ -383,7 +249,7 @@ async function createProvider(): Promise<Provider> {
   ) {
     return this.clientSecret
       ? clientSecretMatches(actual, this.clientSecret)
-      : Promise.resolve(false);
+      : false;
   };
   for (const [Token, prefix] of [
     [provider.AccessToken, ACCESS_TOKEN_PREFIX],
@@ -398,41 +264,27 @@ async function createProvider(): Promise<Provider> {
       return `${prefix}${generateTokenId.call(this)}`;
     };
   }
-  // Browser-based clients register too, and registration takes no
-  // credentials, so any origin may call it.
-  provider.use(async (ctx, next) => {
-    if (ctx.path === REGISTRATION_PATH) {
-      ctx.set({
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers": "content-type",
-        "Access-Control-Allow-Methods": "POST, OPTIONS",
-      });
-      if (ctx.method === "OPTIONS") {
-        ctx.status = 204;
-        return;
-      }
-    }
-    await next();
-  });
   provider.use(async (ctx, next) => {
     await next();
-    if (ctx.oidc?.route === "discovery") {
-      const body = ctx.body as Record<string, unknown> & {
-        scopes_supported: string[];
-      };
-      body.scopes_supported = [...body.scopes_supported, ...API_SCOPE_NAMES];
-      // Discovery may be cached, so its URLs take the configured issuer's
-      // origin, never the request's (possibly forwarded) host.
-      const { origin } = new URL(getIssuer());
-      ctx.body = Object.fromEntries(
-        Object.entries(body).map(([key, value]) =>
-          typeof value === "string" &&
-          (key.endsWith("_endpoint") || key === "jwks_uri")
-            ? [key, `${origin}${new URL(value).pathname}`]
-            : [key, value],
-        ),
-      );
-    }
+    if (ctx.oidc?.route !== "discovery") return;
+    const body = ctx.body as Record<string, unknown>;
+    // Discovery may be cached, so its URLs take the configured issuer's
+    // origin, never the request's (possibly forwarded) host.
+    const { origin } = new URL(getIssuer());
+    ctx.body = Object.fromEntries(
+      DISCOVERY_FIELDS.flatMap((key) => {
+        const value = key === "scopes_supported" ? API_SCOPE_NAMES : body[key];
+        if (value === undefined) return [];
+        return [
+          [
+            key,
+            typeof value === "string" && key.endsWith("_endpoint")
+              ? `${origin}${new URL(value).pathname}`
+              : value,
+          ],
+        ];
+      }),
+    );
   });
   provider.on("server_error", (_ctx, error) => {
     logger.error("OAuth authorization server error", error);

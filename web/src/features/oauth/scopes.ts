@@ -1,15 +1,5 @@
 import { type ProjectScope } from "@langfuse/shared";
 
-/** OIDC_SCOPES identify the user; they never reach project data. */
-export const OIDC_SCOPES = {
-  openid: "Sign you in with your Langfuse account",
-  profile: "Read your name and avatar",
-  email: "Read your email address",
-  offline_access: "Stay connected when you are not using it",
-} as const;
-
-type OidcScope = keyof typeof OIDC_SCOPES;
-
 type ApiScopeDefinition = {
   description: string;
   /** actions are the project actions the scope allows, still capped by the user's role. */
@@ -185,8 +175,6 @@ export type ApiScope = keyof typeof API_SCOPES;
 
 export const API_SCOPE_NAMES = Object.keys(API_SCOPES) as ApiScope[];
 
-/** MCP_SCOPES are the scopes the Langfuse MCP tools need, which the MCP endpoint suggests to clients. */
-export const MCP_SCOPES = [
 const MCP_TOOL_SCOPES = [
   "project:read",
   "traces:read",
@@ -207,8 +195,6 @@ const MCP_TOOL_SCOPES = [
   "llm_connections:read",
 ] as const satisfies readonly ApiScope[];
 
-/** MCP_CLIENT_SCOPES are what self-registered MCP clients may request: MCP_SCOPES and their read counterparts. */
-export const MCP_CLIENT_SCOPES: ApiScope[] = [
 /**
  * MCP_SCOPES are what the MCP tools need, with the read scope of each write
  * scope so that a user can grant read-only access. MCP clients are told to ask
@@ -216,7 +202,6 @@ export const MCP_CLIENT_SCOPES: ApiScope[] = [
  */
 export const MCP_SCOPES: ApiScope[] = [
   ...new Set(
-    MCP_SCOPES.flatMap((scope) => [scope.replace(/:write$/, ":read"), scope]),
     MCP_TOOL_SCOPES.flatMap((scope) => [
       scope.replace(/:write$/, ":read"),
       scope,
