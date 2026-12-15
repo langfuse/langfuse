@@ -16,6 +16,8 @@ import Link from "next/link";
 import {
   ArrowUp10,
   BadgeCheck,
+  Check,
+  Copy,
   HardDriveDownload,
   Info,
   Map,
@@ -32,7 +34,14 @@ import {
   type SidebarVersionState,
 } from "@/src/components/nav/versionState";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
+import {
+  describeMissingInstanceId,
+  useSelfHostedInstanceId,
+  type SelfHostedInstanceIdState,
+} from "@/src/features/telemetry/useSelfHostedInstanceId";
 import { cn } from "@/src/utils/tailwind";
 import { assertUnreachable } from "@/src/utils/types";
 
@@ -345,6 +354,59 @@ function VersionSubmenu({
   );
 }
 
+/** Muted, copyable instance id row; selecting it copies the id and keeps the menu open. */
+function InstanceIdMenuRow({ state }: { state: SelfHostedInstanceIdState }) {
+  const { copy, isCopied } = useCopyToClipboard();
+  if (state.status !== "available") {
+    return (
+      <RadixMenuLabel
+        className="text-muted-foreground grid gap-0.5 px-2 py-1.5 text-xs font-normal"
+        aria-busy={state.status === "loading"}
+      >
+        <span>Instance ID</span>
+        {state.status === "loading" ? (
+          <span
+            className="font-mono"
+            aria-label={describeMissingInstanceId(state)}
+          >
+            <SkeletonText length={36} />
+          </span>
+        ) : (
+          <span>{describeMissingInstanceId(state)}</span>
+        )}
+      </RadixMenuLabel>
+    );
+  }
+  return (
+    <RadixMenuItem
+      aria-label={
+        isCopied
+          ? `Copied instance ID ${state.instanceId}`
+          : `Copy instance ID ${state.instanceId}`
+      }
+      onSelect={(event) => {
+        event.preventDefault();
+        copy(state.instanceId).catch(() => {});
+      }}
+      className={cn(
+        MENU_ROW_CLASS_NAME,
+        "text-muted-foreground focus:text-accent-foreground items-start gap-2 text-xs",
+      )}
+    >
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span>{isCopied ? "Copied instance ID" : "Instance ID"}</span>
+        <span className="font-mono break-all">{state.instanceId}</span>
+      </span>
+      {isCopied ? <Check size="sm" /> : <Copy size="sm" />}
+    </RadixMenuItem>
+  );
+}
+
+function SelfHostedInstanceIdMenuRow() {
+  const state = useSelfHostedInstanceId();
+  return <InstanceIdMenuRow state={state} />;
+}
+
 /** The account menu at the bottom of the sidebar. */
 export function SidebarUserMenu({
   user,
@@ -396,6 +458,9 @@ export function SidebarUserMenu({
           state={versionState}
           submenuSideOffset={submenuSideOffset}
         />
+        {versionState.deployment === "self-hosted" && (
+          <SelfHostedInstanceIdMenuRow />
+        )}
         <SidebarUserMenuSeparator />
         <SidebarUserMenuGroup>
           {items.map((item) => (
