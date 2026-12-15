@@ -26,7 +26,10 @@ import {
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
-import type { RemovedOAuthCredentialsSnapshot } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
+import {
+  GatewayMcpServerRepository,
+  type RemovedOAuthCredentialsSnapshot,
+} from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import { invalidateGatewayMcpToolsCache } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
   invalidateGatewayMcpServerCache,
@@ -43,6 +46,12 @@ import {
   buildBaseClientMetadata,
   buildClientInfo,
   createOAuthFetch,
+  decryptOAuthClientSecret,
+  decryptUserOAuthToken,
+  defaultStoredOAuthConfig,
+  encryptOAuthClientSecret,
+  encryptUserOAuthToken,
+  type GatewayMcpOAuthTokenPayload,
   isValidPublicCimdUrl,
   probeMcpChallenge,
   rethrowOAuthFlowError,
@@ -52,15 +61,6 @@ import {
   type ValidatedOAuthDiscovery,
   validateResourceUrl,
 } from "./gatewayMcpOAuthProtocol";
-import {
-  decryptOAuthClientSecret,
-  decryptUserOAuthToken,
-  defaultStoredOAuthConfig,
-  encryptOAuthClientSecret,
-  encryptUserOAuthToken,
-  type GatewayMcpOAuthTokenPayload,
-  GatewayMcpOAuthRepository,
-} from "./gatewayMcpOAuthRepository";
 
 const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 const OAUTH_REFRESH_LOCK_TTL_SECONDS = 10;
@@ -110,10 +110,10 @@ type ResolvedOAuthAccessToken =
   | { status: "missing" };
 
 export class GatewayMcpOAuthService {
-  private readonly repo: GatewayMcpOAuthRepository;
+  private readonly repo: GatewayMcpServerRepository;
 
   constructor(prisma: PrismaClient) {
-    this.repo = new GatewayMcpOAuthRepository(prisma);
+    this.repo = new GatewayMcpServerRepository(prisma);
   }
 
   static getCallbackUrl(): string {
@@ -190,9 +190,9 @@ export class GatewayMcpOAuthService {
     serverId: string;
     session: OrgAuthedContext["session"];
   }): Promise<{ authorizationUrl: string; browserNonce: string }> {
-    const server = await this.repo.findServerWithCredentials({
+    const server = await this.repo.findByIdWithCredentials({
       organizationId: params.organizationId,
-      serverId: params.serverId,
+      id: params.serverId,
     });
     if (!server) throw new LangfuseNotFoundError("MCP server not found");
     if (server.authType !== "OAUTH_USER") {
@@ -321,36 +321,37 @@ export class GatewayMcpOAuthService {
       resolvedRegistrationType = "cimd";
     }
 
-    const { removedUserCredentials } = await this.repo.saveClientRegistration({
-      organizationId: params.organizationId,
-      serverId: server.id,
-      oauthConfig: {
-        ...existing,
-        clientId: activeClientId,
-        hasClientSecret: Boolean(activeSecret),
-        tokenEndpointAuthMethod: selectClientAuthMethod(
-          buildClientInfo(activeClientId, activeSecret),
-          validated.asMetadata.token_endpoint_auth_methods_supported ?? [],
-        ),
-        resolvedRegistrationType,
-        issuer: validated.asMetadata.issuer,
-        authorizationEndpoint: validated.asMetadata.authorization_endpoint,
-        tokenEndpoint: validated.asMetadata.token_endpoint,
-        revocationEndpoint: validated.revocationEndpoint,
-        resource: validated.resource,
-        authorizationResponseIssParameterSupported:
-          validated.asMetadata
-            .authorization_response_iss_parameter_supported === true,
-      },
-      ...(savedClient
-        ? {
-            encryptedClientSecret: activeSecret
-              ? encryptOAuthClientSecret(activeSecret)
-              : null,
-          }
-        : {}),
-      clearUserCredentials: isRebind,
-    });
+    const { removedUserCredentials } =
+      await this.repo.saveOAuthClientRegistration({
+        organizationId: params.organizationId,
+        serverId: server.id,
+        oauthConfig: {
+          ...existing,
+          clientId: activeClientId,
+          hasClientSecret: Boolean(activeSecret),
+          tokenEndpointAuthMethod: selectClientAuthMethod(
+            buildClientInfo(activeClientId, activeSecret),
+            validated.asMetadata.token_endpoint_auth_methods_supported ?? [],
+          ),
+          resolvedRegistrationType,
+          issuer: validated.asMetadata.issuer,
+          authorizationEndpoint: validated.asMetadata.authorization_endpoint,
+          tokenEndpoint: validated.asMetadata.token_endpoint,
+          revocationEndpoint: validated.revocationEndpoint,
+          resource: validated.resource,
+          authorizationResponseIssParameterSupported:
+            validated.asMetadata
+              .authorization_response_iss_parameter_supported === true,
+        },
+        ...(savedClient
+          ? {
+              encryptedClientSecret: activeSecret
+                ? encryptOAuthClientSecret(activeSecret)
+                : null,
+            }
+          : {}),
+        clearUserCredentials: isRebind,
+      });
 
     await invalidateGatewayMcpServerCache(params.organizationId, [server.name]);
 
@@ -471,7 +472,7 @@ export class GatewayMcpOAuthService {
       return redirect({ oauth_status: "error", oauth_error: "missing_code" });
     }
 
-    const ctx = await this.repo.loadUserTokenContext({
+    const ctx = await this.loadUserTokenContext({
       organizationId: pending.organizationId,
       serverId: pending.serverId,
       userId: pending.userId,
@@ -529,11 +530,20 @@ export class GatewayMcpOAuthService {
       });
     }
 
-    const saved = await this.repo.saveUserToken({
+    const tokenPayload = toStoredTokenPayload(
+      exchanged,
+      expectedIssuer,
+      resource,
+    );
+    const saved = await this.repo.upsertUserCredential({
       organizationId: pending.organizationId,
       serverId: ctx.server.id,
       userId: pending.userId,
-      token: toStoredTokenPayload(exchanged, expectedIssuer, resource),
+      encryptedCredential: encryptUserOAuthToken(tokenPayload),
+      displaySecretKey: null,
+      expiresAt: tokenPayload.expiresAt
+        ? new Date(tokenPayload.expiresAt)
+        : null,
     });
     await invalidateUserOAuthCaches(
       pending.organizationId,
@@ -639,7 +649,7 @@ export class GatewayMcpOAuthService {
             authMethods =
               discovered.asMetadata.token_endpoint_auth_methods_supported ??
               authMethods;
-            await this.repo.saveClientRegistration({
+            await this.repo.saveOAuthClientRegistration({
               organizationId,
               serverId: server.id,
               oauthConfig: {
@@ -715,7 +725,7 @@ export class GatewayMcpOAuthService {
       () => this.performTokenRefresh(params),
       async () => {
         await new Promise((r) => setTimeout(r, 400));
-        const reloaded = await this.repo.loadUserTokenContext({
+        const reloaded = await this.loadUserTokenContext({
           organizationId: params.organizationId,
           serverId: params.server.id,
           userId: params.userId,
@@ -755,12 +765,38 @@ export class GatewayMcpOAuthService {
     });
   }
 
+  private async loadUserTokenContext(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+  }) {
+    const server = await this.repo.findByIdWithCredentials({
+      organizationId: params.organizationId,
+      id: params.serverId,
+    });
+    if (!server || server.authType !== "OAUTH_USER" || !server.oauthConfig) {
+      return null;
+    }
+    const encryptedCredential = await this.repo.findUserEncryptedCredential({
+      organizationId: params.organizationId,
+      serverId: params.serverId,
+      userId: params.userId,
+    });
+    return {
+      server,
+      oauthConfig: server.oauthConfig,
+      clientSecret: decryptOAuthClientSecret(server.encryptedCredential),
+      encryptedCredential,
+      token: decryptUserOAuthToken(encryptedCredential),
+    };
+  }
+
   private async performTokenRefresh(
     params: ResolveOAuthTokenParams,
   ): Promise<ResolvedOAuthAccessToken> {
     const { organizationId, userId, isResolvePath } = params;
     const serverId = params.server.id;
-    const latest = await this.repo.loadUserTokenContext({
+    const latest = await this.loadUserTokenContext({
       organizationId,
       serverId,
       userId,
@@ -814,12 +850,13 @@ export class GatewayMcpOAuthService {
       if (!latest.encryptedCredential) {
         return { status: "missing" };
       }
-      const persisted = await this.repo.updateUserTokenIfMatches({
+      const persisted = await this.repo.updateUserCredentialIfMatches({
         organizationId,
         serverId,
         userId,
         previousEncryptedCredential: latest.encryptedCredential,
-        token: nextToken,
+        encryptedCredential: encryptUserOAuthToken(nextToken),
+        expiresAt: nextToken.expiresAt ? new Date(nextToken.expiresAt) : null,
       });
       if (!persisted) {
         await invalidateUserOAuthCaches(
@@ -844,7 +881,11 @@ export class GatewayMcpOAuthService {
           serverId,
           errorCode: error.code,
         });
-        await this.repo.deleteUserToken({ organizationId, serverId, userId });
+        await this.repo.deleteUserCredentials({
+          organizationId,
+          serverId,
+          userIds: [userId],
+        });
         await invalidateUserOAuthCaches(
           organizationId,
           serverId,

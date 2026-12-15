@@ -312,8 +312,10 @@ export class GatewayMcpServerRepository {
     serverId: string;
     userId: string;
     encryptedCredential: string;
-    displaySecretKey: string;
+    displaySecretKey: string | null;
+    expiresAt?: Date | null;
   }): Promise<{ id: string; serverUpdatedAt: Date }> {
+    const expiresAt = params.expiresAt ?? null;
     const row = await this.prisma.gatewayMcpUserCredential.upsert({
       where: {
         organizationId_serverId_userId: {
@@ -328,14 +330,71 @@ export class GatewayMcpServerRepository {
         userId: params.userId,
         encryptedCredential: params.encryptedCredential,
         displaySecretKey: params.displaySecretKey,
+        expiresAt,
       },
       update: {
         encryptedCredential: params.encryptedCredential,
         displaySecretKey: params.displaySecretKey,
+        expiresAt,
       },
       select: { id: true, server: { select: { updatedAt: true } } },
     });
     return { id: row.id, serverUpdatedAt: row.server.updatedAt };
+  }
+
+  async updateUserCredentialIfMatches(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+    previousEncryptedCredential: string;
+    encryptedCredential: string;
+    expiresAt: Date | null;
+  }): Promise<boolean> {
+    const result = await this.prisma.gatewayMcpUserCredential.updateMany({
+      where: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+        userId: params.userId,
+        encryptedCredential: params.previousEncryptedCredential,
+      },
+      data: {
+        encryptedCredential: params.encryptedCredential,
+        displaySecretKey: null,
+        expiresAt: params.expiresAt,
+      },
+    });
+    return result.count > 0;
+  }
+
+  async saveOAuthClientRegistration(params: {
+    organizationId: string;
+    serverId: string;
+    oauthConfig: GatewayMcpStoredOAuthConfig;
+    encryptedClientSecret?: string | null;
+    clearUserCredentials?: boolean;
+  }): Promise<{ removedUserCredentials: string[] }> {
+    const removedUserCredentials = params.clearUserCredentials
+      ? await this.listUserEncryptedCredentials({
+          organizationId: params.organizationId,
+          serverId: params.serverId,
+        })
+      : [];
+
+    await this.prisma.gatewayMcpServer.update({
+      where: { id: params.serverId, organizationId: params.organizationId },
+      data: {
+        oauthConfig: params.oauthConfig,
+        ...(params.encryptedClientSecret !== undefined
+          ? { encryptedCredential: params.encryptedClientSecret }
+          : {}),
+        ...(params.clearUserCredentials
+          ? { userCredentials: { deleteMany: {} } }
+          : {}),
+      },
+      select: { id: true },
+    });
+
+    return { removedUserCredentials };
   }
 
   async listUserCredentials(params: {

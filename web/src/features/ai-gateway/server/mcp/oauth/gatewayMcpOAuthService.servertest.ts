@@ -92,7 +92,7 @@ import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oau
 import {
   defaultStoredOAuthConfig,
   encryptOAuthClientSecret,
-} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRepository";
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const testSession = {
@@ -138,6 +138,9 @@ function createFakeOAuthPrisma(initialServer: Record<string, unknown>) {
   } | null = null;
 
   const prisma = {
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn(prisma),
+    ),
     gatewayMcpServer: {
       findFirst: vi.fn(async () => storedServer),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -173,7 +176,7 @@ function createFakeOAuthPrisma(initialServer: Record<string, unknown>) {
             encryptedCredential: create.encryptedCredential,
             expiresAt: create.expiresAt,
           };
-          return { id: "ucred-1" };
+          return { id: "ucred-1", server: { updatedAt: new Date() } };
         },
       ),
       updateMany: vi.fn(

@@ -41,7 +41,7 @@ import { GatewayMcpCredentialService } from "./gatewayMcpCredentialService";
 import {
   defaultStoredOAuthConfig,
   encryptOAuthClientSecret,
-} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRepository";
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
   type GatewayMcpServerRecord,
