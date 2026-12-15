@@ -84,7 +84,7 @@ describe("MixpanelClient.flush error handling", () => {
 
   it("throws a MixpanelApiError on a 403 that keeps Mixpanel's region hint out of the message but in `detail`", async () => {
     const regionHint =
-      "project 2245709 does not reside in this region; send requests to https://api.mixpanel.com/import.";
+      "project 1234567 does not reside in this region; send requests to https://api.mixpanel.com/import.";
     fetchWithSecureRedirects.mockResolvedValue({
       response: fakeResponse({
         ok: false,

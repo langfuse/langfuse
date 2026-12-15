@@ -346,7 +346,7 @@ describe("handleMixpanelIntegrationProjectJob customer-fault auto-disable", () =
 
   it("disables on a 403 region mismatch, stores Mixpanel's hint in lastError, notifies once, and resolves", async () => {
     const regionHint =
-      "project 2245709 does not reside in this region; send requests to https://api.mixpanel.com/import.";
+      "project 1234567 does not reside in this region; send requests to https://api.mixpanel.com/import.";
     h.flushError.value = new MixpanelApiError(403, "Forbidden", regionHint);
 
     await expect(
