@@ -15,6 +15,7 @@ export function NewMapDialogView({
   facets,
   facetIds,
   onFacetIdsChange,
+  onCreateFacet,
   disabledReason,
   samplingField,
   costEstimateField,
@@ -51,6 +52,7 @@ export function NewMapDialogView({
             facets={facets}
             selectedIds={facetIds}
             onChange={onFacetIdsChange}
+            onCreateFacet={onCreateFacet}
           />
           {filterField}
           {samplingField}
@@ -102,6 +104,7 @@ type NewMapDialogViewProps = {
   facets: TopicFacet[];
   facetIds: string[];
   onFacetIdsChange: (facetIds: string[]) => void;
+  onCreateFacet?: () => void;
   /** Why no map can be created, e.g. the project's limit. */
   disabledReason?: string;
   /** The share of new matching traces the map analyzes. */

@@ -30,6 +30,21 @@ describe("saved widget definitions", () => {
     expect(toWidgetDefinition({ ...classic, definition: saved })).toEqual(
       saved,
     );
+    const thresholds = [
+      {
+        value: 0.75,
+        operator: "LT" as const,
+        color: "amber",
+        label: "Warning",
+      },
+      { value: 0.6, operator: "LT" as const, color: "red", label: "Critical" },
+    ];
+    expect(
+      toWidgetDefinition({
+        ...classic,
+        chartConfig: { type: "NUMBER", thresholds },
+      }),
+    ).toMatchObject({ config: { display: { thresholds } } });
   });
 
   it("uses one schema generation for every kind and rejects unknown contracts", () => {

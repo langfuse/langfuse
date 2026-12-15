@@ -8,7 +8,10 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
-import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import type {
+  GatewayMcpAuthType,
+  GatewayMcpServerRow,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 export type GatewayMcpServersTableProps = {
   canManage: boolean;
@@ -24,6 +27,15 @@ export type GatewayMcpServersTableProps = {
   onDeleteServer: (row: GatewayMcpServerRow) => void;
 };
 
+const AUTH_BADGE_VARIANTS: Record<
+  GatewayMcpAuthType,
+  "green" | "blue" | "violet"
+> = {
+  NONE: "green",
+  API_KEY_SHARED: "blue",
+  API_KEY_USER: "violet",
+};
+
 const serverColumn = createTextTableColumn<GatewayMcpServerRow, string>({
   accessorFn: (row) => row.name,
   id: "server",
@@ -35,13 +47,20 @@ const serverColumn = createTextTableColumn<GatewayMcpServerRow, string>({
 });
 
 const authColumn = createBadgeTableColumn<GatewayMcpServerRow>({
-  accessorFn: (row) => GATEWAY_MCP_AUTH_LABELS[row.authType],
+  accessorFn: (row) => row.authType,
   id: "authentication",
   header: "Authentication",
   size: 160,
   minSize: 120,
   enableResizing: false,
-  range: "neutral",
+  range: "decorative",
+  getBadge: (_value, context) => {
+    const authType = context.row.original.authType;
+    return {
+      value: GATEWAY_MCP_AUTH_LABELS[authType],
+      variant: AUTH_BADGE_VARIANTS[authType],
+    };
+  },
 });
 
 const STATIC_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
@@ -71,14 +90,18 @@ export function GatewayMcpServersTable({
       columns={[selectColumn, ...STATIC_COLUMNS]}
       data={data}
       onRowClick={onRowClick}
-      primaryAction={(row) => ({
-        text: "Connect",
-        disabled: !canConnect,
-        disabledReason: canConnect
-          ? undefined
-          : "You need gateway invoke permission to create a key and connect.",
-        onClick: () => onConnectServer(row),
-      })}
+      primaryAction={(row) => {
+        const needsUserAuth =
+          row.authType === "API_KEY_USER" && !row.hasUserCredential;
+        return {
+          text: needsUserAuth ? "Authenticate" : "Connect",
+          disabled: !canConnect,
+          disabledReason: canConnect
+            ? undefined
+            : "You need gateway invoke permission to authenticate and connect.",
+          onClick: () => onConnectServer(row),
+        };
+      }}
       actions={
         canManage
           ? (row) => [

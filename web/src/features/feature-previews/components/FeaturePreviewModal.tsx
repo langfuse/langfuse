@@ -76,6 +76,13 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
     details:
       "Switch between Trace and Session scope without leaving the trace UI. Requires the events-backed read path and a trace belonging to a session.",
   },
+  {
+    flag: "reports",
+    description:
+      "Show Reports in the project sidebar and enable Halo report tools.",
+    details:
+      "Requires Internal view. Halo can read, edit, and validate your reports where you have permission.",
+  },
 ];
 
 const FEATURE_PREVIEW_MODAL_TITLE = "Feature preview";

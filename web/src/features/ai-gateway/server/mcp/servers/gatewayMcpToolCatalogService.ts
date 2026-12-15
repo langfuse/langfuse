@@ -9,20 +9,26 @@ import {
 import type { Cluster, Redis } from "ioredis";
 import { z } from "zod/v4";
 
-import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import {
   type GatewayMcpTool,
   type GatewayMcpToolParameter,
   type GatewayMcpToolsResult,
   type GatewayMcpToolType,
 } from "@/src/features/ai-gateway/types/gatewayMcpTool";
-import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
+import {
+  type DecryptedMcpAuthHeader,
+  GatewayMcpCredentialService,
+  postGatewayMcpToolsListRequest,
+} from "./gatewayMcpCredentialService";
+import {
+  GatewayMcpServerRepository,
+  type GatewayMcpServerWithCredentialsRecord,
+} from "./gatewayMcpServerRepository";
 
-const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v3";
+const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v4";
 const MCP_TOOLS_REFRESH_LOCK_PREFIX = `${MCP_TOOLS_CACHE_PREFIX}-refresh`;
 const MCP_TOOLS_CACHE_TTL_SECONDS = 5 * 60;
 const MCP_TOOLS_REFRESH_WINDOW_SECONDS = 30;
-const MCP_PROTOCOL_VERSION = "2026-07-28";
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_PAGES = 10;
@@ -51,25 +57,56 @@ const cachedToolsEntrySchema = z.object({
     }),
   ),
   syncedAt: z.string(),
-  serverUrl: z.string(),
 });
 
 type CachedToolsEntry = z.infer<typeof cachedToolsEntrySchema>;
 
-function toolsCacheKey(organizationId: string, serverId: string): string {
-  return `${MCP_TOOLS_CACHE_PREFIX}:${organizationId}:${serverId}`;
+function toolsCacheScope(
+  organizationId: string,
+  serverId: string,
+  serverUpdatedAt: number,
+  userId?: string,
+): string {
+  return userId
+    ? `${organizationId}:${serverId}:${serverUpdatedAt}:u:${userId}`
+    : `${organizationId}:${serverId}:${serverUpdatedAt}`;
+}
+
+function toolsCacheKey(
+  organizationId: string,
+  serverId: string,
+  serverUpdatedAt: number,
+  userId?: string,
+): string {
+  return `${MCP_TOOLS_CACHE_PREFIX}:${toolsCacheScope(organizationId, serverId, serverUpdatedAt, userId)}`;
+}
+
+function toolsRefreshLockKey(
+  organizationId: string,
+  serverId: string,
+  serverUpdatedAt: number,
+  userId?: string,
+): string {
+  return `${MCP_TOOLS_REFRESH_LOCK_PREFIX}:${toolsCacheScope(organizationId, serverId, serverUpdatedAt, userId)}`;
 }
 
 export async function invalidateGatewayMcpToolsCache(
   organizationId: string,
   serverId: string,
-  redis: Redis | Cluster | null = defaultRedis,
+  serverUpdatedAt: number,
+  options?: { userId?: string; redis?: Redis | Cluster | null },
 ): Promise<void> {
+  const redis = options?.redis !== undefined ? options.redis : defaultRedis;
   if (!redis) return;
   try {
     await safeMultiDel(redis, [
-      toolsCacheKey(organizationId, serverId),
-      `${MCP_TOOLS_REFRESH_LOCK_PREFIX}:${organizationId}:${serverId}`,
+      toolsCacheKey(organizationId, serverId, serverUpdatedAt, options?.userId),
+      toolsRefreshLockKey(
+        organizationId,
+        serverId,
+        serverUpdatedAt,
+        options?.userId,
+      ),
     ]);
   } catch (error) {
     logger.warn("Failed to invalidate AI Gateway MCP tools cache", {
@@ -82,6 +119,7 @@ export async function invalidateGatewayMcpToolsCache(
 
 export class GatewayMcpToolCatalogService {
   private readonly repo: GatewayMcpServerRepository;
+  private readonly credentialService: GatewayMcpCredentialService;
   private readonly customFetchFn?: typeof fetch;
 
   constructor(
@@ -90,26 +128,47 @@ export class GatewayMcpToolCatalogService {
     fetchFn?: typeof fetch,
   ) {
     this.repo = new GatewayMcpServerRepository(prisma);
+    this.credentialService = new GatewayMcpCredentialService(prisma);
     this.customFetchFn = fetchFn;
   }
 
   async listTools(params: {
     organizationId: string;
     serverId: string;
+    userId?: string;
     forceRefresh?: boolean;
+    authorize?: (server: GatewayMcpServerWithCredentialsRecord) => void;
   }): Promise<GatewayMcpToolsResult> {
-    const server = await this.repo.findById({
+    const server = await this.repo.findByIdWithCredentials({
       organizationId: params.organizationId,
       id: params.serverId,
     });
     if (!server) {
       throw new LangfuseNotFoundError("MCP server not found");
     }
+    params.authorize?.(server);
 
+    const authResolution = await this.resolveDiscoveryAuth(
+      server,
+      params.organizationId,
+      params.userId,
+    );
+    if (authResolution.status === "missing") {
+      return {
+        tools: [],
+        syncedAt: null,
+        error: authResolution.message,
+      };
+    }
+
+    const serverUpdatedAt = server.updatedAt.getTime();
+    const cacheUserId =
+      server.authType === "API_KEY_USER" ? params.userId : undefined;
     const cached = await this.readCache(
       params.organizationId,
       server.id,
-      server.url,
+      serverUpdatedAt,
+      cacheUserId,
     );
 
     if (cached && !params.forceRefresh) {
@@ -121,7 +180,12 @@ export class GatewayMcpToolCatalogService {
     }
 
     if (!params.forceRefresh) {
-      const claimed = await this.claimRefresh(params.organizationId, server.id);
+      const claimed = await this.claimRefresh(
+        params.organizationId,
+        server.id,
+        serverUpdatedAt,
+        cacheUserId,
+      );
       if (!claimed) {
         return {
           tools: [],
@@ -133,20 +197,19 @@ export class GatewayMcpToolCatalogService {
     }
 
     try {
-      const tools = await this.fetchUpstreamTools(server.url);
+      const tools = await this.fetchUpstreamTools(
+        server.url,
+        authResolution.header,
+      );
       const syncedAt = new Date().toISOString();
 
-      const latest = await this.repo.findById({
-        organizationId: params.organizationId,
-        id: server.id,
-      });
-      if (latest && latest.url === server.url) {
-        await this.writeCache(params.organizationId, server.id, {
-          tools,
-          syncedAt,
-          serverUrl: server.url,
-        });
-      }
+      await this.writeCache(
+        params.organizationId,
+        server.id,
+        serverUpdatedAt,
+        { tools, syncedAt },
+        cacheUserId,
+      );
 
       return {
         tools,
@@ -159,6 +222,29 @@ export class GatewayMcpToolCatalogService {
         serverId: server.id,
         error,
       });
+      if (error instanceof McpToolDiscoveryError && error.isAuthError) {
+        // Drop only the cached tools so stale tools stay hidden while the
+        // refresh lock continues throttling upstream retries for the window.
+        if (this.redis) {
+          try {
+            await this.redis.del(
+              toolsCacheKey(
+                params.organizationId,
+                server.id,
+                serverUpdatedAt,
+                cacheUserId,
+              ),
+            );
+          } catch {
+            // Redis is optional; still surface the auth error.
+          }
+        }
+        return {
+          tools: [],
+          syncedAt: null,
+          error: formatDiscoveryError(error),
+        };
+      }
       return {
         tools: cached?.tools ?? [],
         syncedAt: cached?.syncedAt ?? null,
@@ -167,49 +253,93 @@ export class GatewayMcpToolCatalogService {
     }
   }
 
-  private async fetchUpstreamTools(url: string): Promise<GatewayMcpTool[]> {
-    const fetchFn =
-      this.customFetchFn ??
-      getGatewayFetch({
-        baseURL: url,
-        extraHeaders: {},
-        logContext: "GatewayMcpToolCatalogService",
-      });
+  private async resolveDiscoveryAuth(
+    server: GatewayMcpServerWithCredentialsRecord,
+    organizationId: string,
+    userId?: string,
+  ): Promise<
+    | { status: "ready"; header: DecryptedMcpAuthHeader | null }
+    | { status: "missing"; message: string }
+  > {
+    switch (server.authType) {
+      case "NONE":
+        return { status: "ready", header: null };
+      case "API_KEY_SHARED": {
+        const header = this.credentialService.decryptHeader({
+          encryptedCredential: server.encryptedCredential,
+          headerName: server.authHeaderName,
+          headerPrefix: server.authHeaderPrefix,
+        });
+        if (!header) {
+          return {
+            status: "missing",
+            message:
+              "Configure a shared API key in Settings to load tools from this server.",
+          };
+        }
+        return { status: "ready", header };
+      }
+      case "API_KEY_USER": {
+        if (!userId) {
+          return {
+            status: "missing",
+            message:
+              "Add your API key in the Connect tab to load tools from this server.",
+          };
+        }
+        const header = await this.credentialService.getDecryptedUserHeader({
+          organizationId,
+          serverId: server.id,
+          userId,
+          headerName: server.authHeaderName,
+          headerPrefix: server.authHeaderPrefix,
+        });
+        if (!header) {
+          return {
+            status: "missing",
+            message:
+              "Add your API key in the Connect tab to load tools from this server.",
+          };
+        }
+        return { status: "ready", header };
+      }
+      default: {
+        const exhaustive: never = server.authType;
+        throw new Error(`Unsupported MCP auth type: ${exhaustive}`);
+      }
+    }
+  }
+
+  private async fetchUpstreamTools(
+    url: string,
+    authHeader: DecryptedMcpAuthHeader | null,
+  ): Promise<GatewayMcpTool[]> {
     const tools: GatewayMcpTool[] = [];
     const seenToolNames = new Set<string>();
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
 
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const rpcParams = {
-        ...(cursor ? { cursor } : {}),
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
-          "io.modelcontextprotocol/clientInfo": {
-            name: "langfuse-ai-gateway",
-            version: "1.0.0",
-          },
-          "io.modelcontextprotocol/clientCapabilities": {},
-        },
-      };
-      const response = await fetchFn(url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          "mcp-protocol-version": MCP_PROTOCOL_VERSION,
-          "mcp-method": "tools/list",
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: page,
-          method: "tools/list",
-          params: rpcParams,
-        }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      const response = await postGatewayMcpToolsListRequest({
+        url,
+        authHeader,
+        logContext: "GatewayMcpToolCatalogService",
+        requestId: page,
+        cursor,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        customFetchFn: this.customFetchFn,
       });
 
       if (!response.ok) {
+        if (
+          (response.status === 401 || response.status === 403) &&
+          authHeader
+        ) {
+          throw new McpToolDiscoveryError(
+            `Upstream MCP server rejected the configured API key (HTTP ${response.status})`,
+            { isAuthError: true },
+          );
+        }
         throw new McpToolDiscoveryError(
           `Upstream MCP server returned HTTP ${response.status}`,
         );
@@ -265,18 +395,17 @@ export class GatewayMcpToolCatalogService {
   private async readCache(
     organizationId: string,
     serverId: string,
-    expectedServerUrl: string,
+    serverUpdatedAt: number,
+    userId?: string,
   ): Promise<CachedToolsEntry | null> {
     if (!this.redis) return null;
     try {
-      const raw = await this.redis.get(toolsCacheKey(organizationId, serverId));
+      const raw = await this.redis.get(
+        toolsCacheKey(organizationId, serverId, serverUpdatedAt, userId),
+      );
       if (!raw) return null;
       const parsed = cachedToolsEntrySchema.safeParse(JSON.parse(raw));
-      if (!parsed.success) return null;
-      if (parsed.data.serverUrl !== expectedServerUrl) {
-        return null;
-      }
-      return parsed.data;
+      return parsed.success ? parsed.data : null;
     } catch {
       return null;
     }
@@ -285,12 +414,14 @@ export class GatewayMcpToolCatalogService {
   private async writeCache(
     organizationId: string,
     serverId: string,
+    serverUpdatedAt: number,
     entry: CachedToolsEntry,
+    userId?: string,
   ): Promise<void> {
     if (!this.redis) return;
     try {
       await this.redis.setex(
-        toolsCacheKey(organizationId, serverId),
+        toolsCacheKey(organizationId, serverId, serverUpdatedAt, userId),
         MCP_TOOLS_CACHE_TTL_SECONDS,
         JSON.stringify(entry),
       );
@@ -303,11 +434,13 @@ export class GatewayMcpToolCatalogService {
   private async claimRefresh(
     organizationId: string,
     serverId: string,
+    serverUpdatedAt: number,
+    userId?: string,
   ): Promise<boolean> {
     if (!this.redis) return true;
     try {
       const claimed = await this.redis.set(
-        `${MCP_TOOLS_REFRESH_LOCK_PREFIX}:${organizationId}:${serverId}`,
+        toolsRefreshLockKey(organizationId, serverId, serverUpdatedAt, userId),
         "1",
         "EX",
         MCP_TOOLS_REFRESH_WINDOW_SECONDS,
@@ -321,9 +454,12 @@ export class GatewayMcpToolCatalogService {
 }
 
 class McpToolDiscoveryError extends Error {
-  constructor(message: string) {
+  readonly isAuthError: boolean;
+
+  constructor(message: string, options?: { isAuthError?: boolean }) {
     super(message);
     this.name = "McpToolDiscoveryError";
+    this.isAuthError = options?.isAuthError ?? false;
   }
 }
 

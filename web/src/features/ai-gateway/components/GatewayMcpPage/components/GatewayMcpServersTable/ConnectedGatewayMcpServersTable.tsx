@@ -5,6 +5,7 @@ import { DialogController } from "@/src/components/design-system/DialogControlle
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { GatewayMcpConnectDialog } from "@/src/features/ai-gateway/components/GatewayMcpConnectDialog/GatewayMcpConnectDialog";
 import { GatewayMcpServersTable } from "@/src/features/ai-gateway/components/GatewayMcpPage/components/GatewayMcpServersTable/GatewayMcpServersTable";
+import { formatDeleteGatewayMcpServerText } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
@@ -12,6 +13,7 @@ import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gateway
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import type { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
+import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -98,27 +100,24 @@ export function ConnectedGatewayMcpServersTable({
 
   return (
     <DialogController<GatewayMcpServerRow>
-      renderDialog={({ state: server }) => (
-        <GatewayMcpConnectDialog
-          serverName={server.name}
-          endpointUrl={buildGatewayMcpEndpointUrl(
-            resolvedGatewayBaseUrl,
-            server.name,
-          )}
-          manageApiKeysHref={
-            canConnect
-              ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.apiKeys)
-              : undefined
-          }
-        />
-      )}
+      renderDialog={({ state: initialServer }) => {
+        const liveServer =
+          rows?.find((candidate) => candidate.id === initialServer.id) ??
+          initialServer;
+        return (
+          <ConnectedServerConnectDialog
+            organizationId={organizationId}
+            server={liveServer}
+            gatewayBaseUrl={resolvedGatewayBaseUrl}
+            canConnect={canConnect}
+          />
+        );
+      }}
     >
       {({ openDialog: openConnectDialog }) => (
         <ConfirmationDialogController<GatewayMcpServerRow>
           title={(server) => `Delete ${server.name}`}
-          text={(server) =>
-            `Delete the "${server.name}" MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`
-          }
+          text={(server) => formatDeleteGatewayMcpServerText(server.name)}
           confirmLabel="Delete server"
           variant="destructive"
           noCapture
@@ -158,20 +157,48 @@ export function ConnectedGatewayMcpServersTable({
   );
 }
 
-function toAsyncTableData(
-  query: ReturnType<typeof useGatewayMcpServersTableState>["servers"],
-): AsyncTableData<GatewayMcpServerRow[]> {
+function ConnectedServerConnectDialog({
+  organizationId,
+  server,
+  gatewayBaseUrl,
+  canConnect,
+}: {
+  organizationId: string;
+  server: GatewayMcpServerRow;
+  gatewayBaseUrl: string;
+  canConnect: boolean;
+}) {
+  const userCredential = useGatewayMcpUserCredentialControl({
+    organizationId,
+    server,
+  });
+
+  return (
+    <GatewayMcpConnectDialog
+      serverName={server.name}
+      endpointUrl={buildGatewayMcpEndpointUrl(gatewayBaseUrl, server.name)}
+      manageApiKeysHref={
+        canConnect
+          ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.apiKeys)
+          : undefined
+      }
+      userCredential={userCredential}
+    />
+  );
+}
+
+function toAsyncTableData(query: {
+  isError: boolean;
+  error: { message: string } | null;
+  isPending: boolean;
+  data?: { servers: GatewayMcpServerRow[] };
+}): AsyncTableData<GatewayMcpServerRow[]> {
   if (query.isError) {
     return {
       status: "error",
-      error: query.error.message,
+      error: query.error?.message ?? "Could not load MCP servers.",
     };
   }
-  if (query.isPending) {
-    return { status: "loading" };
-  }
-  return {
-    status: "success",
-    data: query.data.servers,
-  };
+  if (query.isPending || !query.data) return { status: "loading" };
+  return { status: "success", data: query.data.servers };
 }

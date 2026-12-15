@@ -6,6 +6,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
+import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
@@ -72,6 +73,15 @@ export function ControlledFeaturePreviewModal({
   })();
 
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
+    reports: isInternalViewEnabled(authSession.data)
+      ? {
+          enabled: authSession.data?.user?.featureFlags.reports === true,
+          onToggle: onToggle("reports"),
+          isToggling:
+            setFeaturePreviewEnabled.isPending &&
+            setFeaturePreviewEnabled.variables?.flag === "reports",
+        }
+      : undefined,
     unifiedTraceSessionView: {
       enabled:
         isV4 &&

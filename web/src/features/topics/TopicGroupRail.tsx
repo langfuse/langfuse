@@ -1,7 +1,7 @@
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { cn } from "@/src/utils/tailwind";
 import { shareLabel, topicValue } from "./topic-value-display";
 import { type TopicDisplay } from "./prepare-topic-display";

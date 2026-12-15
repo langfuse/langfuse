@@ -10,7 +10,7 @@ import { cn } from "@/src/utils/tailwind";
 import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 import { LayerContainerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
 
 const Sheet = SheetPrimitive.Root;
 

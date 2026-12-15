@@ -21,18 +21,23 @@ import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getG
 import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
-import type {
-  GatewayMcpCapability,
-  GatewayMcpServerRow,
+import {
+  GatewayMcpAuthHeaderNameSchema,
+  GatewayMcpAuthHeaderPrefixSchema,
+  GatewayMcpServerUrlSchema,
+  type GatewayMcpAuthType,
+  type GatewayMcpCapability,
+  type GatewayMcpServerRow,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { getProductBaseUrl } from "@/src/utils/base-url";
+import { GatewayMcpCredentialService } from "./gatewayMcpCredentialService";
 import {
   type GatewayMcpServerRecord,
   GatewayMcpServerRepository,
+  type GatewayMcpServerWithCredentialsRecord,
 } from "./gatewayMcpServerRepository";
-import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 
 const DUPLICATE_NAME_MESSAGE = GATEWAY_MCP_SERVER_NAME_ERRORS.duplicate;
 
@@ -40,13 +45,24 @@ type GatewayMcpTimeSeriesSelection =
   | { type: "ids"; ids: string[] }
   | { type: "matching"; searchQuery?: string };
 
+type ResolvedAuthWriteConfig = {
+  authType: GatewayMcpAuthType;
+  authHeaderName: string | null;
+  authHeaderPrefix: string | null;
+  encryptedCredential: string | null | undefined;
+  clearUserCredentials: boolean;
+  authChanged: boolean;
+};
+
 export class GatewayMcpServerService {
   private readonly repo: GatewayMcpServerRepository;
   private readonly configService: GatewayConfigService;
+  private readonly credentialService: GatewayMcpCredentialService;
 
   constructor(prisma: PrismaClient) {
     this.repo = new GatewayMcpServerRepository(prisma);
     this.configService = new GatewayConfigService(prisma);
+    this.credentialService = new GatewayMcpCredentialService(prisma);
   }
 
   private getGatewayBaseUrl(): string {
@@ -58,6 +74,7 @@ export class GatewayMcpServerService {
 
   async list(params: {
     organizationId: string;
+    userId?: string;
     searchQuery?: string;
     page: number;
     limit: number;
@@ -73,6 +90,7 @@ export class GatewayMcpServerService {
         ? this.repo.countByOrganization(params.organizationId)
         : Promise.resolve(null),
     ]);
+
     return {
       servers: servers.map(toRow),
       totalCount,
@@ -81,13 +99,18 @@ export class GatewayMcpServerService {
     };
   }
 
-  async getById(params: { organizationId: string; id: string }): Promise<{
+  async getById(params: {
+    organizationId: string;
+    id: string;
+    userId?: string;
+  }): Promise<{
     server: GatewayMcpServerRow;
     gatewayBaseUrl: string;
   }> {
     const existing = await this.repo.findById({
       organizationId: params.organizationId,
       id: params.id,
+      userId: params.userId,
     });
     if (!existing) {
       throw new LangfuseNotFoundError("MCP server not found");
@@ -157,6 +180,10 @@ export class GatewayMcpServerService {
     organizationId: string;
     name: string;
     url: string;
+    authType?: GatewayMcpAuthType;
+    authHeaderName?: string | null;
+    authHeaderPrefix?: string | null;
+    authHeaderValue?: string;
     disabledCapabilities?: GatewayMcpCapability[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayMcpServerRow> {
@@ -165,6 +192,28 @@ export class GatewayMcpServerService {
     const disabledCapabilities = dedupeCapabilities(
       params.disabledCapabilities ?? [],
     );
+    const authConfig = this.resolveAuthWriteConfig({
+      authType: params.authType ?? "NONE",
+      authHeaderName: params.authHeaderName,
+      authHeaderPrefix: params.authHeaderPrefix,
+      authHeaderValue: params.authHeaderValue,
+      isUrlOriginChanged: false,
+    });
+
+    if (
+      authConfig.authType === "API_KEY_SHARED" &&
+      authConfig.authHeaderName &&
+      params.authHeaderValue !== undefined
+    ) {
+      await this.credentialService.verifyHeader({
+        url: normalizedUrl,
+        header: this.credentialService.buildHeader({
+          headerName: authConfig.authHeaderName,
+          headerPrefix: authConfig.authHeaderPrefix,
+          secretValue: params.authHeaderValue,
+        }),
+      });
+    }
 
     const existingCount = await this.repo.countByOrganization(
       params.organizationId,
@@ -181,7 +230,10 @@ export class GatewayMcpServerService {
         organizationId: params.organizationId,
         name: normalizedName,
         url: normalizedUrl,
-        authType: "NONE",
+        authType: authConfig.authType,
+        authHeaderName: authConfig.authHeaderName,
+        authHeaderPrefix: authConfig.authHeaderPrefix,
+        encryptedCredential: authConfig.encryptedCredential ?? null,
         disabledCapabilities,
         createdBy: params.session.user.id,
       });
@@ -212,10 +264,14 @@ export class GatewayMcpServerService {
     id: string;
     name?: string;
     url?: string;
+    authType?: GatewayMcpAuthType;
+    authHeaderName?: string | null;
+    authHeaderPrefix?: string | null;
+    authHeaderValue?: string;
     disabledCapabilities?: GatewayMcpCapability[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayMcpServerRow> {
-    const existing = await this.repo.findById({
+    const existing = await this.repo.findByIdWithCredentials({
       organizationId: params.organizationId,
       id: params.id,
     });
@@ -233,6 +289,44 @@ export class GatewayMcpServerService {
       params.disabledCapabilities !== undefined
         ? dedupeCapabilities(params.disabledCapabilities)
         : undefined;
+    const isUrlOriginChanged =
+      normalizedUrl !== undefined &&
+      new URL(normalizedUrl).origin !== new URL(existing.url).origin;
+
+    const authConfig = this.resolveAuthWriteConfig({
+      existing,
+      authType: params.authType,
+      authHeaderName: params.authHeaderName,
+      authHeaderPrefix: params.authHeaderPrefix,
+      authHeaderValue: params.authHeaderValue,
+      isUrlOriginChanged,
+    });
+
+    const targetUrl = normalizedUrl ?? existing.url;
+    if (
+      authConfig.authType === "API_KEY_SHARED" &&
+      authConfig.authHeaderName &&
+      (authConfig.authChanged || targetUrl !== existing.url)
+    ) {
+      const headerToVerify =
+        params.authHeaderValue !== undefined
+          ? this.credentialService.buildHeader({
+              headerName: authConfig.authHeaderName,
+              headerPrefix: authConfig.authHeaderPrefix,
+              secretValue: params.authHeaderValue,
+            })
+          : this.credentialService.decryptHeader({
+              encryptedCredential: existing.encryptedCredential,
+              headerName: authConfig.authHeaderName,
+              headerPrefix: authConfig.authHeaderPrefix,
+            });
+      if (headerToVerify) {
+        await this.credentialService.verifyHeader({
+          url: targetUrl,
+          header: headerToVerify,
+        });
+      }
+    }
 
     let updated: GatewayMcpServerRecord;
     try {
@@ -241,7 +335,13 @@ export class GatewayMcpServerService {
         id: params.id,
         name: normalizedName,
         url: normalizedUrl,
+        authType: authConfig.authType,
+        authHeaderName: authConfig.authHeaderName,
+        authHeaderPrefix: authConfig.authHeaderPrefix,
+        encryptedCredential: authConfig.encryptedCredential,
         disabledCapabilities,
+        clearUserCredentials: authConfig.clearUserCredentials,
+        userId: params.session.user.id,
       });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
@@ -254,9 +354,6 @@ export class GatewayMcpServerService {
       existing.name,
       updated.name,
     ]);
-    if (existing.url !== updated.url) {
-      await invalidateGatewayMcpToolsCache(params.organizationId, updated.id);
-    }
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -291,7 +388,6 @@ export class GatewayMcpServerService {
     await invalidateGatewayMcpServerCache(params.organizationId, [
       existing.name,
     ]);
-    await invalidateGatewayMcpToolsCache(params.organizationId, existing.id);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -302,6 +398,118 @@ export class GatewayMcpServerService {
     });
 
     return { id: existing.id };
+  }
+
+  private resolveAuthWriteConfig(params: {
+    existing?: GatewayMcpServerWithCredentialsRecord;
+    authType?: GatewayMcpAuthType;
+    authHeaderName?: string | null;
+    authHeaderPrefix?: string | null;
+    authHeaderValue?: string;
+    isUrlOriginChanged: boolean;
+  }): ResolvedAuthWriteConfig {
+    const existing = params.existing;
+    const nextAuthType = params.authType ?? existing?.authType ?? "NONE";
+    const isAuthTypeChanged = existing
+      ? nextAuthType !== existing.authType
+      : true;
+
+    if (nextAuthType === "NONE") {
+      if (params.authHeaderValue !== undefined) {
+        throw new InvalidRequestError(
+          "Public MCP servers cannot store an API key",
+        );
+      }
+      return {
+        authType: "NONE",
+        authHeaderName: null,
+        authHeaderPrefix: null,
+        encryptedCredential: null,
+        clearUserCredentials: existing?.authType === "API_KEY_USER",
+        authChanged:
+          isAuthTypeChanged ||
+          existing?.authHeaderName !== null ||
+          existing?.authHeaderPrefix !== null ||
+          Boolean(existing?.hasSharedCredential),
+      };
+    }
+
+    const nextHeaderName = validateAuthHeaderName(
+      params.authHeaderName !== undefined
+        ? params.authHeaderName
+        : existing?.authHeaderName,
+    );
+    const nextHeaderPrefix = validateAuthHeaderPrefix(
+      params.authHeaderPrefix !== undefined
+        ? params.authHeaderPrefix
+        : existing?.authHeaderPrefix,
+    );
+    const headersChanged =
+      isAuthTypeChanged ||
+      nextHeaderName !== existing?.authHeaderName ||
+      nextHeaderPrefix !== existing?.authHeaderPrefix;
+
+    if (nextAuthType === "API_KEY_SHARED") {
+      const encryptedCredential = this.resolveSharedCredentialWrite({
+        existing,
+        authHeaderValue: params.authHeaderValue,
+        isUrlOriginChanged: params.isUrlOriginChanged,
+      });
+      return {
+        authType: "API_KEY_SHARED",
+        authHeaderName: nextHeaderName,
+        authHeaderPrefix: nextHeaderPrefix,
+        encryptedCredential,
+        clearUserCredentials: existing?.authType === "API_KEY_USER",
+        authChanged: headersChanged || encryptedCredential !== undefined,
+      };
+    }
+
+    if (nextAuthType === "API_KEY_USER") {
+      if (params.authHeaderValue !== undefined) {
+        throw new InvalidRequestError(
+          "Per-user MCP servers do not store a shared API key",
+        );
+      }
+      const clearUserCredentials =
+        existing?.authType === "API_KEY_USER" && params.isUrlOriginChanged;
+      return {
+        authType: "API_KEY_USER",
+        authHeaderName: nextHeaderName,
+        authHeaderPrefix: nextHeaderPrefix,
+        encryptedCredential: null,
+        clearUserCredentials,
+        authChanged: headersChanged || clearUserCredentials,
+      };
+    }
+
+    const exhaustive: never = nextAuthType;
+    throw new InvalidRequestError(`Unsupported auth type: ${exhaustive}`);
+  }
+
+  private resolveSharedCredentialWrite(params: {
+    existing?: GatewayMcpServerWithCredentialsRecord;
+    authHeaderValue?: string;
+    isUrlOriginChanged: boolean;
+  }): string | undefined {
+    if (params.authHeaderValue !== undefined) {
+      return this.credentialService.encryptCredential(params.authHeaderValue);
+    }
+    if (
+      !params.existing ||
+      params.existing.authType !== "API_KEY_SHARED" ||
+      !params.existing.encryptedCredential
+    ) {
+      throw new InvalidRequestError(
+        "Enter an API key for shared authentication",
+      );
+    }
+    if (params.isUrlOriginChanged) {
+      throw new InvalidRequestError(
+        "A new API key is required when changing the server URL origin",
+      );
+    }
+    return undefined;
   }
 }
 
@@ -314,38 +522,50 @@ function validateServerName(rawName: string): string {
   return trimmed;
 }
 
-async function validateMcpServerUrl(rawUrl: string): Promise<string> {
-  const trimmed = rawUrl.trim();
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new InvalidRequestError("MCP server URL must be a valid URL");
-  }
-
-  if (parsed.username || parsed.password) {
+function validateAuthHeaderName(rawName: string | null | undefined): string {
+  const parsed = GatewayMcpAuthHeaderNameSchema.safeParse(rawName ?? "");
+  if (!parsed.success) {
     throw new InvalidRequestError(
-      "MCP server URL must not include embedded credentials",
+      parsed.error.issues[0]?.message ?? "Invalid header name.",
     );
   }
-  if (parsed.hash || trimmed.includes("#")) {
-    throw new InvalidRequestError("MCP server URL must not include a fragment");
+  return parsed.data;
+}
+
+function validateAuthHeaderPrefix(
+  rawPrefix: string | null | undefined,
+): string | null {
+  const parsed = GatewayMcpAuthHeaderPrefixSchema.safeParse(rawPrefix ?? "");
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      parsed.error.issues[0]?.message ?? "Invalid header prefix.",
+    );
+  }
+  return parsed.data || null;
+}
+
+async function validateMcpServerUrl(rawUrl: string): Promise<string> {
+  const parsed = GatewayMcpServerUrlSchema.safeParse(rawUrl);
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      parsed.error.issues[0]?.message ?? "MCP server URL must be a valid URL",
+    );
   }
 
   assertNotGatewayOrigin(
-    trimmed,
+    parsed.data,
     "AI Gateway URL cannot be used as an MCP server URL",
   );
 
   try {
-    await validateLlmConnectionBaseURL(trimmed);
+    await validateLlmConnectionBaseURL(parsed.data);
   } catch (error) {
     throw new InvalidRequestError(
       `Invalid MCP server URL: ${error instanceof Error ? error.message : "Unknown error"}`,
     );
   }
 
-  return trimmed;
+  return parsed.data;
 }
 
 function dedupeCapabilities(
@@ -367,6 +587,11 @@ function toRow(record: GatewayMcpServerRecord): GatewayMcpServerRow {
     name: record.name,
     url: record.url,
     authType: record.authType,
+    authHeaderName: record.authHeaderName,
+    authHeaderPrefix: record.authHeaderPrefix,
+    hasSharedCredential: record.hasSharedCredential,
+    hasUserCredential: record.hasUserCredential,
+    userCredentialDisplayKey: record.userCredentialDisplayKey,
     disabledCapabilities: record.disabledCapabilities,
     createdBy: record.createdBy,
     createdAt: record.createdAt,
@@ -380,6 +605,9 @@ function toAuditPayload(record: GatewayMcpServerRecord) {
     name: record.name,
     url: record.url,
     authType: record.authType,
+    authHeaderName: record.authHeaderName,
+    authHeaderPrefix: record.authHeaderPrefix,
+    hasSharedCredential: record.hasSharedCredential,
     disabledCapabilities: record.disabledCapabilities,
   };
 }

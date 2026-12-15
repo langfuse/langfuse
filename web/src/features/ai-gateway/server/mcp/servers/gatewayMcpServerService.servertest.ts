@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { env } from "@/src/env.mjs";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
-import { GatewayMcpServerNameSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import {
+  GatewayMcpAuthHeaderNameSchema,
+  GatewayMcpServerNameSchema,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const testSession = {
@@ -24,6 +27,32 @@ describe("GatewayMcpServerNameSchema", () => {
       false,
     );
     expect(GatewayMcpServerNameSchema.safeParse("a".repeat(33)).success).toBe(
+      false,
+    );
+  });
+});
+
+describe("GatewayMcpAuthHeaderNameSchema", () => {
+  it("allows Authorization and custom API key headers while blocking reserved headers", () => {
+    expect(
+      GatewayMcpAuthHeaderNameSchema.safeParse("Authorization").success,
+    ).toBe(true);
+    expect(GatewayMcpAuthHeaderNameSchema.safeParse("X-API-Key").success).toBe(
+      true,
+    );
+    expect(GatewayMcpAuthHeaderNameSchema.safeParse("Host").success).toBe(
+      false,
+    );
+    expect(
+      GatewayMcpAuthHeaderNameSchema.safeParse("MCP-Protocol-Version").success,
+    ).toBe(false);
+    expect(
+      GatewayMcpAuthHeaderNameSchema.safeParse("Mcp-Param-Foo").success,
+    ).toBe(false);
+    expect(
+      GatewayMcpAuthHeaderNameSchema.safeParse("Langfuse-Gateway-Key").success,
+    ).toBe(false);
+    expect(GatewayMcpAuthHeaderNameSchema.safeParse("Bad Header").success).toBe(
       false,
     );
   });
@@ -89,6 +118,9 @@ describe("GatewayMcpServerService", () => {
           name: "docs",
           url: "https://mcp.example.com/mcp",
           authType: "NONE",
+          authHeaderName: null,
+          authHeaderPrefix: null,
+          encryptedCredential: null,
           disabledCapabilities: [],
           createdBy: "user-1",
           createdAt: new Date("2026-12-10T00:00:00.000Z"),
@@ -123,5 +155,44 @@ describe("GatewayMcpServerService", () => {
     } finally {
       mutableEnv.LANGFUSE_AI_GATEWAY_PUBLIC_URL = originalPublicUrl;
     }
+  });
+
+  it("enforces static-credential configuration rules for shared and per-user modes", async () => {
+    const service = new GatewayMcpServerService({} as PrismaClient);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "shared-missing-key",
+        url: "https://1.1.1.1/mcp",
+        authType: "API_KEY_SHARED",
+        authHeaderName: "Authorization",
+        authHeaderPrefix: "Bearer",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "user-with-shared-key",
+        url: "https://1.1.1.1/mcp",
+        authType: "API_KEY_USER",
+        authHeaderName: "X-API-Key",
+        authHeaderValue: "secret",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "reserved-header",
+        url: "https://1.1.1.1/mcp",
+        authType: "API_KEY_USER",
+        authHeaderName: "Host",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
   });
 });

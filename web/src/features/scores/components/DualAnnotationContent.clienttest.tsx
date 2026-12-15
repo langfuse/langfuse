@@ -776,12 +776,15 @@ describe("unified annotation targets", () => {
       within(traceRow).getByRole("button", { name: /Score actions/ }),
       { key: "ArrowDown" },
     );
+    // ControlledDropdownMenu opens after the keydown, so the menu role is not
+    // available on the same turn.
+    const menu = await screen.findByRole("menu");
     expect(
-      await screen.findByRole("menuitem", {
+      within(menu).getByRole("menuitem", {
         name: "Also score observation (already selected)",
       }),
     ).toHaveAttribute("aria-disabled", "true");
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() =>
       expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
     );
