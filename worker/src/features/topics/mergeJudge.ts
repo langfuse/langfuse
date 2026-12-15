@@ -3,7 +3,9 @@
 //   1. candidates without a model call: mutual nearest neighbours by centroid (k = 3);
 //   2. a remembered verdict is reused while both leaves keep their names; the rest are judged in batches,
 //      each call with a catalog of the leaves (name, description, sampled member summaries) and a 1-5 score;
-//   3. leaves merge at score >= 4 and only as complete-linkage groups (every member pair approved, no chains);
+//   3. leaves merge at score 5 and only as complete-linkage groups (every member pair approved, no chains);
+//      Score 4 is not enough: on two public datasets a blind review found 99% of score-5 merges and 82% of
+//      score-4 merges to be one topic.
 //   4. the merged leaf keeps the largest leaf's stable ID, gets the judge's name and its geometry from the union.
 // A leaf merged on an earlier refit is never a candidate again: under the claim rule it is carried with its union
 // geometry, so merging it again would widen it refit after refit. A merge never leaves its category with fewer than
@@ -21,7 +23,7 @@ import { buildTopicPrototypes, normalizeVector, topicHash } from "./classifier";
 import { mergeJudgeCall } from "./llm/models";
 
 const NEIGHBOURS = 3;
-const MERGE_AT = 4;
+const MERGE_AT = 5;
 const PAIRS_PER_CALL = 25;
 // Pairs a call skipped are asked again in smaller batches until a round answers none (at most RETRY_ROUNDS).
 const RETRY_PAIRS_PER_CALL = 10;
