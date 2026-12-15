@@ -200,7 +200,8 @@ async fn forward_mcp_request(
     let (telemetry_session, upstream_headers, is_notification, method) = {
         let telemetry_session =
             McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
-        let upstream_headers = build_upstream_headers(incoming_headers, &parsed);
+        let upstream_headers =
+            build_upstream_headers(incoming_headers, &parsed, inference.hop_token());
         let is_notification = parsed.is_notification();
         (
             telemetry_session,
@@ -570,8 +571,16 @@ fn process_buffered_response(
     }
 }
 
-fn build_upstream_headers(incoming: &HeaderMap, parsed: &ParsedMcpRequest) -> HeaderMap {
+fn build_upstream_headers(
+    incoming: &HeaderMap,
+    parsed: &ParsedMcpRequest,
+    own_hop_token: &str,
+) -> HeaderMap {
     let mut headers = HeaderMap::new();
+    headers.insert(
+        HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+        crate::http::next_gateway_hop_header(incoming, own_hop_token),
+    );
     headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
