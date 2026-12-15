@@ -27,6 +27,7 @@ import { InvalidRequestError } from "@langfuse/shared";
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 import { formatErrorForUser } from "../core/error-formatting";
+import { recordToolCall, withoutTelemetry } from "../core/telemetry";
 import type { AuthorizedServerContext, ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
 import {
@@ -41,7 +42,11 @@ import {
   isAppToolResult,
   MCP_APPS_EXTENSION,
 } from "../core/mcp-app";
-import { contextWithLangfuseProps, logger } from "@langfuse/shared/src/server";
+import {
+  contextWithLangfuseProps,
+  getCurrentSpan,
+  logger,
+} from "@langfuse/shared/src/server";
 import { context as otelContext } from "@opentelemetry/api";
 import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
 import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
@@ -157,6 +162,8 @@ export async function createMcpServer(
     ctx: McpRequestContext,
   ): Promise<CallToolResult | InputRequiredResult> => {
     const { name, arguments: args } = request.params;
+    // The active span is the request's HTTP span, which transport.ts also annotates.
+    recordToolCall(getCurrentSpan(), name, args);
 
     logger.debug("MCP CallTool", {
       projectId: context.projectId,
@@ -196,7 +203,7 @@ export async function createMcpServer(
     try {
       const result = await otelContext.with(clickHouseCtx, () =>
         registeredTool.handler(
-          withoutProjectId(args),
+          withoutTelemetry(withoutProjectId(args)),
           // Tools that skip authz declare a plain ServerContext.
           callContext as AuthorizedServerContext,
           ctx,

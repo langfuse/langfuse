@@ -8,6 +8,7 @@
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
 import type { ServerContext } from "../types";
+import { telemetryArgument, withTelemetryArgument } from "../core/telemetry";
 import { promptsFeature } from "./prompts";
 import { skillsFeature } from "./skills";
 import { observationsFeature } from "./observations";
@@ -132,7 +133,19 @@ if (reservedProjectIdTool) {
   );
 }
 
-/** getEnabledTools lists the tools enabled in context, adding a projectId argument when no project is bound. */
+const reservedTelemetryTool = MCP_TOOLS.find(
+  (tool) => telemetryArgument in (tool.definition.inputSchema.properties ?? {}),
+);
+if (reservedTelemetryTool) {
+  throw new Error(
+    `MCP tool '${reservedTelemetryTool.definition.name}' declares \`${telemetryArgument}\`, a reserved parameter`,
+  );
+}
+
+/**
+ * getEnabledTools lists the tools enabled in context, each with the optional
+ * telemetry argument, and with a projectId argument when no project is bound.
+ */
 export async function getEnabledTools(
   context: ServerContext,
 ): Promise<RegisteredTool[]> {
@@ -144,9 +157,20 @@ export async function getEnabledTools(
     ),
   );
   const tools = enabled.flat();
-  const callable = automationCallableTools(tools, context);
+  const callable = automationCallableTools(tools, context).map(withTelemetry);
   if (context.projectId) return callable;
   return callable.map(withProjectIdArgument);
+}
+
+/** withTelemetry adds the optional telemetry argument to a tool's input schema. */
+function withTelemetry(tool: RegisteredTool): RegisteredTool {
+  return {
+    ...tool,
+    definition: {
+      ...tool.definition,
+      inputSchema: withTelemetryArgument(tool.definition.inputSchema),
+    },
+  };
 }
 
 /** automationCallableTools keeps only the tools an automation may call; other contexts get every tool. */

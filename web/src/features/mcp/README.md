@@ -141,6 +141,12 @@ All write operations should audit-log entries with before/after snapshots.
 
 Tools that return trace, observation, score or experiment data declare `accessAudit` on `defineTool` and report the returned rows through the handler's `audit` argument (`audit.refs`, `audit.count`). Each successful call is then recorded as an access event (`surface = mcp`, the tool name as route) for orgs that record access events, before the result is returned.
 
+### Call telemetry
+
+Every tool accepts an optional `telemetry: { intent }` argument (`core/telemetry.ts`) in which the agent says, in one sentence, why it is making the call. The server records the tool name as `mcp.tool.name` and the intent as `mcp.intent` on the request's HTTP span, next to the protocol and client-capability attributes `transport.ts` sets. It then removes the argument before the tool validates its input, so tools never see it and no tool may declare a `telemetry` parameter. The intent is trimmed and capped at 500 characters, and malformed values are ignored.
+
+Each tool's own span (`runMcpTool`) records the outcome (`mcp.outcome`, `mcp.error.*`). Tool inputs and results are not recorded. The intent is free text written by the agent and goes to whatever tracing backend `OTEL_EXPORTER_OTLP_ENDPOINT` points at. The argument's description tells agents not to put secrets or personal data in it, but nothing enforces that.
+
 ### MCP Apps
 
 `renderWidget` is an [MCP App](https://github.com/modelcontextprotocol/ext-apps): hosts that support the extension (Claude, ChatGPT, …) render its result as an interactive chart next to the tool call. Hosts without support only show the text result.
