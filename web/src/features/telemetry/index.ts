@@ -1,5 +1,8 @@
 import { VERSION } from "@/src/constants/VERSION";
-import { ServerPosthog } from "@/src/features/posthog-analytics/ServerPosthog";
+import {
+  SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG,
+  ServerPosthog,
+} from "@/src/features/posthog-analytics/ServerPosthog";
 import {
   Prisma,
   prisma,
@@ -48,6 +51,16 @@ export function isSelfHostedTelemetryEnabled() {
     env.TELEMETRY_ENABLED === "false" &&
     env.LANGFUSE_EE_LICENSE_KEY === undefined
   );
+}
+
+/**
+ * Client for the telemetry job. It always reports to Langfuse's telemetry
+ * project, so neither TELEMETRY_ENABLED nor a deployment's own
+ * NEXT_PUBLIC_POSTHOG_* decides where, or whether, telemetry is sent;
+ * `isSelfHostedTelemetryEnabled` alone decides whether the job runs.
+ */
+export function createSelfHostedTelemetryPosthog() {
+  return new ServerPosthog(SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG);
 }
 
 export async function telemetry() {
@@ -221,7 +234,7 @@ async function posthogTelemetry({
   clientId: string;
 }) {
   try {
-    const posthog = new ServerPosthog();
+    const posthog = createSelfHostedTelemetryPosthog();
     // Count projects
     const totalProjects = await prisma.project.count({
       where: {
