@@ -42,7 +42,7 @@ export async function shouldAlertDeploy({ repo, payload }, repos, sha) {
   const production = payload.inputs.environment.startsWith("prod-");
   const branches = ["main", "production"];
   if (!ref || branches.includes(ref.replace(/^refs\/heads\//, ""))) return true;
-  if (ref.startsWith("refs/heads/") || !sha) return false;
+  if (ref.startsWith("refs/heads/")) return false;
 
   // A feature branch can point at the same commit as main. Only check
   // ancestry for tags and SHAs, so protected-branch rollbacks still alert.
@@ -52,6 +52,9 @@ export async function shouldAlertDeploy({ repo, payload }, repos, sha) {
   } catch (error) {
     if (error.status !== 404) return production;
   }
+
+  // If resolve-ref failed, a production rollback still needs an alert.
+  if (!sha) return production;
 
   for (const base of branches) {
     try {

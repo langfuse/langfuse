@@ -70,8 +70,8 @@ test("manual deploys ignore feature branches but keep protected refs and rollbac
       };
     },
   };
-  const alert = (ref, sha = "abc") => {
-    const inputs = { ref, environment: "staging" };
+  const alert = (ref, sha = "abc", environment = "staging") => {
+    const inputs = { ref, environment };
     return shouldAlertDeploy({ payload: { inputs } }, repos, sha);
   };
   assert.equal(await alert("main"), true);
@@ -79,4 +79,7 @@ test("manual deploys ignore feature branches but keep protected refs and rollbac
   assert.equal(await alert("feature"), false);
   assert.equal(await alert("v4.0.0"), true);
   assert.equal(await alert("topic-tag", "def"), false);
+  assert.equal(await alert("v4.0.0", "", "prod-eu"), true);
+  assert.equal(await alert("feature", "", "prod-eu"), false);
+  assert.equal(await alert("v4.0.0", ""), false);
 });
