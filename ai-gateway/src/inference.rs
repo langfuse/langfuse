@@ -474,7 +474,13 @@ impl InferenceService {
                 .await?;
             let guardrails = self
                 .guardrails
-                .check(api_format, &context, request, correlation.observation())
+                .check(
+                    api_format,
+                    &context,
+                    request,
+                    headers,
+                    correlation.observation(),
+                )
                 .await?;
             if let Some(rejection) = guardrails.rejection() {
                 let error = ResolutionError::GuardrailBlocked(rejection);

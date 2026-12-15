@@ -455,6 +455,7 @@ pub(crate) struct ExternalGuardrailClient {
     pub(super) policy: Arc<OutboundPolicy>,
     pub(super) timeout: Duration,
     hop_token: Arc<str>,
+    hop_header: Option<HeaderValue>,
     #[cfg(test)]
     pub(super) origin_override: Option<String>,
 }
@@ -478,6 +479,7 @@ impl ExternalGuardrailClient {
             policy,
             timeout,
             hop_token: Arc::from("0000000000000000"),
+            hop_header: None,
             #[cfg(test)]
             origin_override: None,
         })
@@ -486,6 +488,15 @@ impl ExternalGuardrailClient {
     pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
         self.hop_token = Arc::from(hop_token);
         self
+    }
+
+    pub(crate) fn with_incoming_headers(&self, incoming: &HeaderMap) -> Self {
+        let mut cloned = self.clone();
+        cloned.hop_header = Some(crate::http::next_gateway_hop_header(
+            incoming,
+            &self.hop_token,
+        ));
+        cloned
     }
 
     /// Evaluates every external guardrail concurrently using its pre-serialized
@@ -616,13 +627,17 @@ impl ExternalGuardrailClient {
             header_value.set_sensitive(true);
             request = request.header(header_name, header_value);
         }
-        if matches!(destination, DestinationKind::Custom)
-            && let Ok(hop_value) = HeaderValue::from_str(&self.hop_token)
-        {
-            request = request.header(
-                HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
-                hop_value,
-            );
+        if matches!(destination, DestinationKind::Custom) {
+            let hop_value = self
+                .hop_header
+                .clone()
+                .or_else(|| HeaderValue::from_str(&self.hop_token).ok());
+            if let Some(hop_value) = hop_value {
+                request = request.header(
+                    HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+                    hop_value,
+                );
+            }
         }
         let request = request
             .header(AUTHORIZATION, authorization)

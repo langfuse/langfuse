@@ -402,6 +402,7 @@ async fn finish_forward_response(
     execution: InFlight,
     api_format: ApiFormat,
     route: Route,
+    incoming_headers: &HeaderMap,
     guardrails: Option<&Guardrails>,
     observation: &RequestObservation,
 ) -> Result<Response<Body>, ForwardError> {
@@ -414,7 +415,7 @@ async fn finish_forward_response(
         .filter(|_| has_active_response_guardrails(run.status, route, &run.execution.context))
     {
         observation.record_guardrails_evaluated();
-        return Box::pin(run.execute(response, guardrails)).await;
+        return Box::pin(run.execute(response, guardrails, incoming_headers)).await;
     }
     Ok(run.relay_passthrough(response))
 }
@@ -661,6 +662,7 @@ impl ResponseGuardrailRun {
         mut self,
         response: reqwest::Response,
         guardrails: &Guardrails,
+        incoming_headers: &HeaderMap,
     ) -> Result<Response<Body>, ForwardError> {
         let Some(format) = ResponseFormat::from_headers(response.headers()) else {
             return self.fail_closed_or_relay(
@@ -715,6 +717,7 @@ impl ResponseGuardrailRun {
                 format,
                 &self.execution.context,
                 raw_bytes.clone(),
+                incoming_headers,
             ),
         )
         .await

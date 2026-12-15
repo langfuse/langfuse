@@ -159,6 +159,7 @@ pub(super) async fn forward(
         execution,
         api_format,
         route,
+        headers,
         guardrails,
         &observation,
     )

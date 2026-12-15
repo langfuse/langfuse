@@ -53,7 +53,9 @@ export function getGatewayFetch(params: {
     ],
   });
   const ownToken = getDeploymentHopToken();
-  const hopValue = params.hopChain ? `${params.hopChain},${ownToken}` : ownToken;
+  const hopValue = params.hopChain
+    ? `${params.hopChain},${ownToken}`
+    : ownToken;
   return (input, init) => {
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
