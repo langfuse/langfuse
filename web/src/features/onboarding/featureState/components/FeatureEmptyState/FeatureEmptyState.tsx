@@ -4,8 +4,8 @@ import { BookOpen, Circle } from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { SplashScreen } from "@/src/components/ui/SplashScreen";
-import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { BlockHeader } from "@/src/features/onboarding/tracingSetup/components/BlockHeader/BlockHeader";
 import { ManualSetupLine } from "@/src/features/onboarding/tracingSetup/components/ManualSetupLine/ManualSetupLine";
 import { PromptActions } from "@/src/features/open-in-agent/components/PromptActions/PromptActions";
@@ -83,10 +83,11 @@ export function FeatureEmptyState({ state, ...props }: FeatureEmptyStateProps) {
           {
             title: props.entry.appearStepTitle,
             description: props.entry.appearStepLine,
-            badge: hasTraces ? (
-              <StepBadge>
-                <StatusBadge type="waiting" />
-              </StepBadge>
+            content: hasTraces ? (
+              <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+                <Spinner size="xs" variant="muted" />
+                {props.entry.waitingText}
+              </p>
             ) : undefined,
           },
         ]}

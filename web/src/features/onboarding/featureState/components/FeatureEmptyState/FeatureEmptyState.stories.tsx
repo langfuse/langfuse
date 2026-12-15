@@ -125,6 +125,9 @@ export const TestCopiesThisPagesPrompt = meta.story({
         "href",
         expect.stringMatching(/\/features\/users#set-up-user-tracking$/),
       );
+      await expect(
+        canvas.getByText("Waiting for traces with a user id"),
+      ).toBeVisible();
     } finally {
       writeText.mockRestore();
     }

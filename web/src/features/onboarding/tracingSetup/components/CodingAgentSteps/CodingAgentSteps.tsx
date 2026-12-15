@@ -84,7 +84,12 @@ export function CodingAgentSteps({
           onAfterCopy={actions.onAfterCopyKeys}
         />
       </SetupStep>
-      <SetupStep number={3} title={finish.title} description={finish.line} />
+      <SetupStep
+        number={3}
+        title={finish.title}
+        description={finish.line}
+        waitingText="Waiting for your first trace"
+      />
     </div>
   );
 }

@@ -24,6 +24,7 @@ export const FEATURE_ENTRIES = {
       "Sessions appear here as soon as traces arrive with a session id",
     appearStepLine:
       "Each session puts every trace of a chat in order, so you can replay it, score it, and share it.",
+    waitingText: "Waiting for traces with a session id",
     errorTitle: "Couldn't load sessions",
     prompt: addSessionIdPrompt,
     guideText: "Read the guide",
@@ -47,6 +48,7 @@ export const FEATURE_ENTRIES = {
       "Users appear here as soon as traces arrive with a user id",
     appearStepLine:
       "Each user rolls up tokens, cost, and scores across all of their traces.",
+    waitingText: "Waiting for traces with a user id",
     errorTitle: "Couldn't load users",
     prompt: addUserIdPrompt,
     guideText: "Read the guide",

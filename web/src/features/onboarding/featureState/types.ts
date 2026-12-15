@@ -66,6 +66,8 @@ export type FeatureEntry = {
   appearStepTitle: string;
   /** Under step 2: what the feature shows once matching traces arrive. */
   appearStepLine: string;
+  /** Muted waiting status shown under step 2 once traces exist without the id. */
+  waitingText: string;
   errorTitle: string;
   prompt: PromptTemplate<Record<string, never>>;
   /** The by-hand link under the prompt: the docs' setup section. */

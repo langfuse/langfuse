@@ -214,6 +214,9 @@ export const CodingAgentCodex = meta.story({
         "Trust the Langfuse hook when Codex asks. Your next session shows up within seconds.",
       ),
     ).toBeVisible();
+    await expect(
+      canvas.getByText("Waiting for your first trace"),
+    ).toBeVisible();
   },
 });
 
