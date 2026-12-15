@@ -70,13 +70,12 @@ export default async function handler(
   }
 
   try {
-    const { authorizationUrl, browserNonce } = await new GatewayMcpOAuthService(
-      prisma,
-    ).startAuthorization({
-      organizationId: orgId,
-      serverId,
-      session: orgSession,
-    });
+    const { authorizationUrl, browserNonce, state } =
+      await new GatewayMcpOAuthService(prisma).startAuthorization({
+        organizationId: orgId,
+        serverId,
+        session: orgSession,
+      });
 
     const encryptedPayload = encrypt(
       JSON.stringify({
@@ -91,6 +90,7 @@ export default async function handler(
       GatewayMcpOAuthService.serializeFlowCookieHeader(
         encodeURIComponent(encryptedPayload),
         COOKIE_MAX_AGE_SECONDS,
+        state,
       ),
     );
     res.redirect(302, authorizationUrl);

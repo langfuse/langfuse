@@ -10,10 +10,7 @@ import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gat
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
-import {
-  GATEWAY_MCP_FLOW_COOKIE_NAME,
-  GatewayMcpOAuthService,
-} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { rejectIfGatewaySessionRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import { getServerAuthSession } from "@/src/server/auth";
 import { getSafeRedirectPath } from "@/src/utils/redirect";
@@ -46,7 +43,9 @@ export default async function handler(
     return;
   }
 
-  const rawCookie = req.cookies[GATEWAY_MCP_FLOW_COOKIE_NAME] ?? null;
+  const stateParam = firstQueryParam(req.query.state);
+  const flowCookieName = GatewayMcpOAuthService.getFlowCookieName(stateParam);
+  const rawCookie = req.cookies[flowCookieName] ?? null;
   const parsedCookie = parseFlowCookie(rawCookie);
   const org = parsedCookie
     ? session.user.organizations.find((o) => o.id === parsedCookie.orgId)
@@ -57,11 +56,10 @@ export default async function handler(
 
   res.setHeader(
     "Set-Cookie",
-    GatewayMcpOAuthService.serializeFlowCookieHeader("", 0),
+    GatewayMcpOAuthService.serializeFlowCookieHeader("", 0, stateParam),
   );
 
   const browserNonce = parsedCookie?.nonce ?? null;
-  const stateParam = firstQueryParam(req.query.state);
   const codeParam = firstQueryParam(req.query.code);
   const errorParam = firstQueryParam(req.query.error);
   const issParam = firstQueryParam(req.query.iss);

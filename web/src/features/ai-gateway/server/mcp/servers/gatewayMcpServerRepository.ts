@@ -366,6 +366,23 @@ export class GatewayMcpServerRepository {
     return result.count > 0;
   }
 
+  async deleteUserCredentialIfMatches(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+    previousEncryptedCredential: string;
+  }): Promise<boolean> {
+    const result = await this.prisma.gatewayMcpUserCredential.deleteMany({
+      where: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+        userId: params.userId,
+        encryptedCredential: params.previousEncryptedCredential,
+      },
+    });
+    return result.count > 0;
+  }
+
   async saveOAuthClientRegistration(params: {
     organizationId: string;
     serverId: string;

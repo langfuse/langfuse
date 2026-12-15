@@ -29,6 +29,7 @@ const GatewayMcpOAuthTokenPayloadSchema = z.object({
   refreshToken: z.string().min(1).nullable(),
   tokenType: z.string().min(1),
   expiresAt: z.number().int().positive().nullable(),
+  refreshAt: z.number().int().positive().nullable().optional(),
   scope: z.string().nullable(),
   issuer: z.string().min(1),
   resource: z.string().min(1).optional(),
@@ -140,21 +141,32 @@ export function isValidPublicCimdUrl(rawUrl: string): boolean {
   }
 }
 
+const PROACTIVE_REFRESH_MAX_BUFFER_MS = 60_000;
+
 export function toStoredTokenPayload(
   tokens: OAuthTokens,
   issuer: string,
   resource: string,
   fallbackRefreshToken?: string | null,
 ): GatewayMcpOAuthTokenPayload {
+  const now = Date.now();
+  const lifetimeMs = tokens.expires_in
+    ? Math.max(1_000, Math.floor(tokens.expires_in * 1000))
+    : null;
+  const expiresAt = lifetimeMs ? now + lifetimeMs : null;
+  const refreshAt = lifetimeMs
+    ? now +
+      lifetimeMs -
+      Math.min(PROACTIVE_REFRESH_MAX_BUFFER_MS, Math.floor(lifetimeMs / 2))
+    : null;
   return {
     v: 1,
     kind: "oauth_token",
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token ?? fallbackRefreshToken ?? null,
     tokenType: tokens.token_type || "Bearer",
-    expiresAt: tokens.expires_in
-      ? Date.now() + Math.floor(tokens.expires_in * 1000)
-      : null,
+    expiresAt,
+    refreshAt,
     scope: tokens.scope?.trim() || null,
     issuer,
     resource,

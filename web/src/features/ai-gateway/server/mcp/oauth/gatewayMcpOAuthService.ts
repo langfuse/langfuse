@@ -69,7 +69,7 @@ const DISCOVERY_TIMEOUT_MS = 10_000;
 const TOKEN_TIMEOUT_MS = 10_000;
 const RESOLVE_REFRESH_TIMEOUT_MS = 3_500;
 
-export const GATEWAY_MCP_FLOW_COOKIE_NAME = "lf_gw_mcp_flow";
+const GATEWAY_MCP_FLOW_COOKIE_NAME = "lf_gw_mcp_flow";
 
 const CONSUME_STATE_LUA = `local v=redis.call("GET",KEYS[1]); if v then redis.call("DEL",KEYS[1]) end; return v`;
 const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
@@ -120,13 +120,21 @@ export class GatewayMcpOAuthService {
     return buildProductUrl(GATEWAY_MCP_OAUTH_CALLBACK_PATH);
   }
 
+  static getFlowCookieName(state: string | null): string {
+    const suffix = state?.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12);
+    return suffix
+      ? `${GATEWAY_MCP_FLOW_COOKIE_NAME}_${suffix}`
+      : GATEWAY_MCP_FLOW_COOKIE_NAME;
+  }
+
   static serializeFlowCookieHeader(
     value: string,
     maxAgeSeconds: number,
+    state: string | null = null,
   ): string {
     const callbackUrl = new URL(GatewayMcpOAuthService.getCallbackUrl());
     return [
-      `${GATEWAY_MCP_FLOW_COOKIE_NAME}=${value}`,
+      `${GatewayMcpOAuthService.getFlowCookieName(state)}=${value}`,
       "HttpOnly",
       "SameSite=Lax",
       `Path=${callbackUrl.pathname}`,
@@ -189,7 +197,11 @@ export class GatewayMcpOAuthService {
     organizationId: string;
     serverId: string;
     session: OrgAuthedContext["session"];
-  }): Promise<{ authorizationUrl: string; browserNonce: string }> {
+  }): Promise<{
+    authorizationUrl: string;
+    browserNonce: string;
+    state: string;
+  }> {
     const server = await this.repo.findByIdWithCredentials({
       organizationId: params.organizationId,
       id: params.serverId,
@@ -383,7 +395,7 @@ export class GatewayMcpOAuthService {
       OAUTH_STATE_TTL_SECONDS,
     );
 
-    return { authorizationUrl, browserNonce };
+    return { authorizationUrl, browserNonce, state };
   }
 
   async completeCallback(params: {
@@ -601,32 +613,31 @@ export class GatewayMcpOAuthService {
     if (!cfg?.clientId || !clientSecret) return null;
 
     const cacheKey = `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${server.id}:${server.updatedAt}`;
-    const readCached = async (): Promise<string | null> => {
-      if (!defaultRedis) return null;
-      try {
-        const raw = await defaultRedis.get(cacheKey);
-        const token = decryptUserOAuthToken(raw);
-        return token && isTokenFresh(token) ? token.accessToken : null;
-      } catch {
-        return null;
-      }
-    };
+    const readCached =
+      async (): Promise<GatewayMcpOAuthTokenPayload | null> => {
+        if (!defaultRedis) return null;
+        try {
+          return decryptUserOAuthToken(await defaultRedis.get(cacheKey));
+        } catch {
+          return null;
+        }
+      };
 
-    const cachedToken = await readCached();
-    if (cachedToken) {
-      return { name: "Authorization", value: `Bearer ${cachedToken}` };
+    const cached = await readCached();
+    if (cached && isTokenFresh(cached)) {
+      return { name: "Authorization", value: `Bearer ${cached.accessToken}` };
     }
 
+    const timeoutMs = isResolvePath
+      ? RESOLVE_REFRESH_TIMEOUT_MS
+      : TOKEN_TIMEOUT_MS;
     const lockKey = `ai-gateway:mcp-oauth:m2m-lock:${organizationId}:${server.id}`;
     const minted = await withRefreshLock(
       lockKey,
       async () => {
         const again = await readCached();
-        if (again) return again;
+        if (again && isTokenFresh(again)) return again.accessToken;
 
-        const timeoutMs = isResolvePath
-          ? RESOLVE_REFRESH_TIMEOUT_MS
-          : TOKEN_TIMEOUT_MS;
         const fetchFn = createOAuthFetch(timeoutMs);
 
         try {
@@ -684,7 +695,7 @@ export class GatewayMcpOAuthService {
           const payload = toStoredTokenPayload(tokens, issuer, resource);
           if (defaultRedis) {
             const ttlSeconds = tokens.expires_in
-              ? Math.max(15, Math.min(3600, Math.floor(tokens.expires_in) - 60))
+              ? Math.max(5, Math.min(3600, Math.floor(tokens.expires_in)))
               : 300;
             await defaultRedis
               .set(cacheKey, encryptUserOAuthToken(payload), "EX", ttlSeconds)
@@ -697,12 +708,18 @@ export class GatewayMcpOAuthService {
             serverId: server.id,
             errorName: error instanceof Error ? error.name : "UnknownError",
           });
-          return null;
+          return again && isUnexpired(again) ? again.accessToken : null;
         }
       },
       async () => {
-        await new Promise((r) => setTimeout(r, 400));
-        return readCached();
+        if (cached && isUnexpired(cached)) return cached.accessToken;
+        const deadline = Date.now() + Math.min(timeoutMs, 2_500);
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 250));
+          const latest = await readCached();
+          if (latest && isUnexpired(latest)) return latest.accessToken;
+        }
+        return null;
       },
     );
 
@@ -881,11 +898,22 @@ export class GatewayMcpOAuthService {
           serverId,
           errorCode: error.code,
         });
-        await this.repo.deleteUserCredentials({
-          organizationId,
-          serverId,
-          userIds: [userId],
-        });
+        if (latest.encryptedCredential) {
+          const deleted = await this.repo.deleteUserCredentialIfMatches({
+            organizationId,
+            serverId,
+            userId,
+            previousEncryptedCredential: latest.encryptedCredential,
+          });
+          if (!deleted) {
+            const reloaded = await this.loadUserTokenContext({
+              organizationId,
+              serverId,
+              userId,
+            });
+            return toTokenResult(reloaded?.token ?? null);
+          }
+        }
         await invalidateUserOAuthCaches(
           organizationId,
           serverId,
@@ -973,7 +1001,14 @@ function getClientMetadataUrl(): string {
   return buildProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
 }
 
+function isUnexpired(token: GatewayMcpOAuthTokenPayload): boolean {
+  return typeof token.expiresAt !== "number" || token.expiresAt > Date.now();
+}
+
 function isTokenFresh(token: GatewayMcpOAuthTokenPayload): boolean {
+  if (typeof token.refreshAt === "number") {
+    return token.refreshAt > Date.now();
+  }
   return (
     typeof token.expiresAt !== "number" ||
     token.expiresAt > Date.now() + OAUTH_PROACTIVE_REFRESH_BUFFER_MS

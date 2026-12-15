@@ -202,10 +202,20 @@ function createFakeOAuthPrisma(initialServer: Record<string, unknown>) {
           return { count: 1 };
         },
       ),
-      deleteMany: vi.fn(async () => {
-        storedUserCredential = null;
-        return { count: 1 };
-      }),
+      deleteMany: vi.fn(
+        async (args?: { where?: { encryptedCredential?: string } }) => {
+          if (
+            !storedUserCredential ||
+            (args?.where?.encryptedCredential !== undefined &&
+              storedUserCredential.encryptedCredential !==
+                args.where.encryptedCredential)
+          ) {
+            return { count: 0 };
+          }
+          storedUserCredential = null;
+          return { count: 1 };
+        },
+      ),
     },
   } as unknown as PrismaClient;
 
@@ -793,7 +803,7 @@ describe("GatewayMcpOAuthService", () => {
     expect(cached).toEqual(first);
     expect(mockFetch).toHaveBeenCalledTimes(fetchCountAfterMint);
 
-    // 2) Explicit tokenUrlOverride bypasses discovery and calls the override URL directly.
+    // 2) Explicit tokenUrlOverride with short-lived token (expires_in: 30) stays fresh and hits cache.
     mockFetch.mockImplementationOnce(async (url, init) => {
       expect(String(url)).toBe("https://custom-idp.example.com/oauth/token");
       const form = new URLSearchParams(String(init?.body ?? ""));
@@ -801,28 +811,38 @@ describe("GatewayMcpOAuthService", () => {
       return jsonResponse({
         access_token: "at_m2m_override",
         token_type: "Bearer",
-        expires_in: 3600,
+        expires_in: 30,
       });
     });
 
+    const overrideServer = {
+      id: "srv-1",
+      name: "linear",
+      url: "https://mcp.example.com/mcp",
+      oauthConfig: {
+        ...m2mConfig,
+        tokenUrlOverride: "https://custom-idp.example.com/oauth/token",
+      },
+      encryptedCredential: encryptedSecret,
+      updatedAt: 2000,
+    };
     const overridden = await service.resolveClientCredentialsBearerHeader({
       organizationId: "org-1",
-      server: {
-        id: "srv-1",
-        name: "linear",
-        url: "https://mcp.example.com/mcp",
-        oauthConfig: {
-          ...m2mConfig,
-          tokenUrlOverride: "https://custom-idp.example.com/oauth/token",
-        },
-        encryptedCredential: encryptedSecret,
-        updatedAt: 2000,
-      },
+      server: overrideServer,
       isResolvePath: false,
     });
     expect(overridden).toEqual({
       name: "Authorization",
       value: "Bearer at_m2m_override",
     });
+    const fetchCountAfterShortMint = mockFetch.mock.calls.length;
+    expect(
+      await service.resolveClientCredentialsBearerHeader({
+        organizationId: "org-1",
+        server: overrideServer,
+        isResolvePath: true,
+      }),
+    ).toEqual(overridden);
+    expect(mockFetch).toHaveBeenCalledTimes(fetchCountAfterShortMint);
   });
 });
