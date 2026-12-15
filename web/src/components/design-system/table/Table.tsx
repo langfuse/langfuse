@@ -7,7 +7,6 @@ import {
   type Column,
   type ColumnDef,
   type ColumnOrderState,
-  type ColumnPinningState,
   type OnChangeFn,
   type VisibilityState,
   flexRender,
@@ -23,7 +22,7 @@ import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/Dropdo
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { useHorizontalScrollEdges } from "@/src/components/design-system/table/hooks/useHorizontalScrollEdges";
+import { useHorizontalOverflowEnd } from "@/src/components/design-system/table/hooks/useHorizontalOverflowEnd";
 // eslint-disable-next-line boundaries/dependencies -- Existing column help popup.
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
@@ -134,9 +133,16 @@ export function Table<TData extends object>({
         header: "",
         size: actionsColumnSize,
         enableResizing: false,
-        isPinnedRight: true,
-        headerClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
-        cellClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
+        // Sticks to the right edge, with a separator only while columns scroll
+        // beneath it. Cells inherit the row's background to stay opaque.
+        headerClassName: clsx(
+          "sticky right-0 z-1 text-right group-data-overflow-end/table:shadow-[inset_1px_0_0_var(--color-border)]",
+          hideColumnBelowMd && "md:hidden",
+        ),
+        cellClassName: clsx(
+          "sticky right-0 z-1 bg-inherit text-right group-data-overflow-end/table:shadow-[inset_1px_0_0_var(--color-border)]",
+          hideColumnBelowMd && "md:hidden",
+        ),
         cell: ({ row }) => {
           const primary = primaryAction?.(row.original) ?? null;
           const items = actions ? actions(row.original) : null;
@@ -171,13 +177,6 @@ export function Table<TData extends object>({
     columns,
     primaryAction,
   ]);
-  const columnPinning = useMemo<ColumnPinningState>(
-    () => ({
-      left: getPinnedColumnIds(tableColumns, "left"),
-      right: getPinnedColumnIds(tableColumns, "right"),
-    }),
-    [tableColumns],
-  );
   const table = useReactTable({
     enableColumnResizing,
     data: data.status === "success" ? data.data : NO_ROWS,
@@ -186,19 +185,19 @@ export function Table<TData extends object>({
     getRowId: (row, index) =>
       "id" in row && typeof row.id === "string" ? row.id : String(index),
     columnResizeMode: "onChange",
-    state: { columnVisibility, columnOrder, columnPinning },
+    state: { columnVisibility, columnOrder },
     onColumnVisibilityChange,
     onColumnOrderChange,
   });
 
   const visibleColumns = table.getVisibleLeafColumns();
-  const scrollEdges = useHorizontalScrollEdges<HTMLDivElement>();
+  const overflow = useHorizontalOverflowEnd<HTMLDivElement>();
   const minWidthStyle = getFlexTableMinWidthStyle(visibleColumns);
 
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
-        ref={scrollEdges.register}
+        ref={overflow.register}
         className={clsx(
           "relative min-h-full w-full overflow-auto",
           topBorder && "border-t",
@@ -206,8 +205,9 @@ export function Table<TData extends object>({
       >
         <table
           aria-label={tableName}
+          data-overflow-end={overflow.isOverflowingEnd ? "" : undefined}
           className={clsx(
-            "w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm",
+            "group/table w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm",
             minWidthStyle &&
               "min-w-(--table-min-width) md:min-w-(--table-min-width-md)",
           )}
@@ -226,7 +226,6 @@ export function Table<TData extends object>({
                     typeof column.header === "string"
                       ? column.header
                       : undefined;
-                  const pinned = getPinnedCellProps(header.column, scrollEdges);
                   let ariaSort: React.AriaAttributes["aria-sort"];
                   if (isSortable) ariaSort = "none";
                   if (isSorted && orderBy.order === "ASC") {
@@ -246,12 +245,10 @@ export function Table<TData extends object>({
                           headerTone === "muted" ? "bg-muted" : "bg-surface",
                           column.headerClassName,
                           column.hideBelowMd && "hidden md:table-cell",
-                          pinned.className,
                         ),
                       )}
                       style={{
                         width: column.isFlexWidth ? "auto" : header.getSize(),
-                        ...pinned.style,
                       }}
                     >
                       <div className="flex min-w-0 items-center select-none">
@@ -362,12 +359,14 @@ export function Table<TData extends object>({
               Array.from({ length: loadingRowCount }).map((_, rowIndex) => (
                 <tr
                   key={`loading-row-${rowIndex}`}
-                  className={rowHeightClasses[rowHeight ?? "s"]}
+                  className={clsx(
+                    "bg-surface",
+                    rowHeightClasses[rowHeight ?? "s"],
+                  )}
                   aria-hidden="true"
                 >
                   {visibleColumns.map((column, columnIndex) => {
                     const loadingCell = column.columnDef.loadingCell;
-                    const pinned = getPinnedCellProps(column, scrollEdges);
                     return (
                       <td
                         key={column.id}
@@ -381,11 +380,8 @@ export function Table<TData extends object>({
                             column.columnDef.sensitive && "ph-no-capture",
                             column.columnDef.hideBelowMd &&
                               "hidden md:table-cell",
-                            pinned.className &&
-                              clsx(pinned.className, "bg-surface"),
                           ),
                         )}
-                        style={pinned.style}
                       >
                         <div className="flex min-w-0 items-center">
                           {typeof loadingCell === "function" && loadingCell()}
@@ -431,7 +427,7 @@ export function Table<TData extends object>({
                       handleRowClick ? "cursor-pointer" : "cursor-default",
                       handleRowClick &&
                         "focus-visible:outline-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
-                      selectedRowId === row.id && "bg-muted",
+                      selectedRowId === row.id ? "bg-muted" : "bg-surface",
                     )}
                     tabIndex={handleRowClick ? 0 : undefined}
                     aria-label={getRowLabel?.(row.original)}
@@ -459,10 +455,6 @@ export function Table<TData extends object>({
                   >
                     {row.getVisibleCells().map((cell) => {
                       const column = cell.column.columnDef;
-                      const pinned = getPinnedCellProps(
-                        cell.column,
-                        scrollEdges,
-                      );
                       return (
                         <td
                           key={cell.id}
@@ -473,18 +465,8 @@ export function Table<TData extends object>({
                               column.cellClassName,
                               column.sensitive && "ph-no-capture",
                               column.hideBelowMd && "hidden md:table-cell",
-                              // Opaque, so scrolled cells stay hidden beneath.
-                              pinned.className &&
-                                clsx(
-                                  pinned.className,
-                                  "group-hover/row:bg-accent transition-colors",
-                                  selectedRowId === row.id
-                                    ? "bg-muted"
-                                    : "bg-surface",
-                                ),
                             ),
                           )}
-                          style={pinned.style}
                         >
                           <div
                             className={clsx(
@@ -622,48 +604,6 @@ function TableActionsLoadingCell({
       {hasActions ? overflowSkeleton : null}
     </div>
   );
-}
-
-function getPinnedColumnIds<TData>(
-  columns: ColumnDef<TData>[],
-  side: "left" | "right",
-) {
-  return columns.flatMap((column) => {
-    const isPinned =
-      side === "left" ? column.isPinnedLeft : column.isPinnedRight;
-    return isPinned && column.id ? [column.id] : [];
-  });
-}
-
-/** The outermost pinned column draws a separator only while content scrolls beneath it. */
-function getPinnedCellProps<TData>(
-  column: Column<TData>,
-  scrollEdges: { start: boolean; end: boolean },
-) {
-  const side = column.getIsPinned();
-  if (side === "left") {
-    return {
-      className: clsx(
-        "sticky z-1",
-        scrollEdges.start &&
-          column.getIsLastColumn("left") &&
-          "shadow-[inset_-1px_0_0_var(--color-border)]",
-      ),
-      style: { left: column.getStart("left") },
-    };
-  }
-  if (side === "right") {
-    return {
-      className: clsx(
-        "sticky z-1",
-        scrollEdges.end &&
-          column.getIsFirstColumn("right") &&
-          "shadow-[inset_1px_0_0_var(--color-border)]",
-      ),
-      style: { right: column.getAfter("right") },
-    };
-  }
-  return { className: undefined, style: undefined };
 }
 
 /**

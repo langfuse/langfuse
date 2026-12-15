@@ -3,12 +3,12 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 const getServerSnapshot = () => false;
 
 /**
- * Tracks whether a horizontal scroll container hides content past its start or
- * end edge, so pinned columns can show a separator only while content scrolls
- * beneath them. Re-measures on scroll and when the container or its content
+ * Tracks whether a horizontal scroll container hides content past its end edge,
+ * so the sticky actions column shows a separator only while columns scroll
+ * beneath it. Re-measures on scroll and when the container or its content
  * resizes.
  */
-export function useHorizontalScrollEdges<TElement extends HTMLElement>() {
+export function useHorizontalOverflowEnd<TElement extends HTMLElement>() {
   const [element, setElement] = useState<TElement | null>(null);
   const register = useCallback((element: TElement | null) => {
     setElement(element);
@@ -36,12 +36,7 @@ export function useHorizontalScrollEdges<TElement extends HTMLElement>() {
     [element],
   );
 
-  const start = useSyncExternalStore(
-    subscribe,
-    () => (element ? element.scrollLeft > 0 : false),
-    getServerSnapshot,
-  );
-  const end = useSyncExternalStore(
+  const isOverflowingEnd = useSyncExternalStore(
     subscribe,
     // Fractional scroll positions can leave a sub-pixel gap at the end.
     () =>
@@ -51,5 +46,5 @@ export function useHorizontalScrollEdges<TElement extends HTMLElement>() {
     getServerSnapshot,
   );
 
-  return { register, start, end };
+  return { register, isOverflowingEnd };
 }

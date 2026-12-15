@@ -284,12 +284,12 @@ export const PinnedActions = meta.story({
       scrollContainer.getBoundingClientRect().right,
     );
     await waitFor(() =>
-      expect(actionsCell.className).toContain("shadow-[inset_1px"),
+      expect(getComputedStyle(actionsCell).boxShadow).not.toBe("none"),
     );
 
     scrollContainer.scrollLeft = scrollContainer.scrollWidth;
     await waitFor(() =>
-      expect(actionsCell.className).not.toContain("shadow-[inset_1px"),
+      expect(getComputedStyle(actionsCell).boxShadow).toBe("none"),
     );
   },
 });
