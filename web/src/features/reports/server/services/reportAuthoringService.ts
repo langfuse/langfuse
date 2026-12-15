@@ -9,10 +9,8 @@ import { z } from "zod";
 import { type AuditLogActor } from "@/src/features/audit-logs/auditLog";
 import { decodeReportBlockLine } from "../../fns/decodeReportBlockLine";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
-import {
-  findReportBlock,
-  isReportBlockObject,
-} from "../../fns/findReportBlock";
+import { findReportBlock } from "../../fns/findReportBlock";
+import { isReportBlockObject } from "../../fns/isReportBlockObject";
 import {
   type reportDocumentReadSchema,
   type reportDraftPatchSchema,

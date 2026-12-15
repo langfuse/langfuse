@@ -1,8 +1,4 @@
-export function isReportBlockObject(
-  value: unknown,
-): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+import { isReportBlockObject } from "./isReportBlockObject";
 
 export function findReportBlock(
   value: unknown,
