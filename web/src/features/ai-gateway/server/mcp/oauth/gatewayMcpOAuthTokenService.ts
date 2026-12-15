@@ -1,10 +1,7 @@
 import {
   type AuthorizationServerMetadata,
-  ClientCredentialsProvider,
-  fetchToken,
   OAuthError,
   refreshAuthorization,
-  resourceUrlFromServerUrl,
 } from "@modelcontextprotocol/client";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { logger, redis as defaultRedis } from "@langfuse/shared/src/server";
@@ -19,7 +16,6 @@ import { invalidateGatewayMcpToolsCache } from "@/src/features/ai-gateway/server
 import { invalidateGatewayMcpUserCredentialCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type { GatewayMcpStoredOAuthConfig } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
-  assertSafeOAuthEndpointUrl,
   buildClientInfo,
   createOAuthFetch,
   decryptOAuthClientSecret,
@@ -35,7 +31,6 @@ import {
 const OAUTH_REFRESH_LOCK_TTL_SECONDS = 15;
 const TOKEN_TIMEOUT_MS = 10_000;
 const RESOLVE_REFRESH_TIMEOUT_MS = 3_500;
-const DEFAULT_M2M_CACHE_TTL_SECONDS = 300;
 const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
 
 export type ResolvedOAuthAccessToken =
@@ -101,106 +96,6 @@ export class GatewayMcpOAuthTokenService {
       : null;
   }
 
-  /**
-   * Mints and caches an M2M `client_credentials` access token using the
-   * server's required `tokenUrlOverride`. Never performs runtime discovery or
-   * DB writes.
-   */
-  async resolveClientCredentialsBearerHeader(params: {
-    organizationId: string;
-    server: {
-      id: string;
-      url: string;
-      oauthConfig: GatewayMcpStoredOAuthConfig | null;
-      encryptedCredential: string | null;
-      updatedAt: number;
-    };
-    isResolvePath: boolean;
-  }): Promise<{ name: string; value: string } | null> {
-    const { organizationId, server, isResolvePath } = params;
-    const cfg = server.oauthConfig;
-    const tokenEndpoint = cfg?.tokenUrlOverride ?? cfg?.tokenEndpoint ?? null;
-    const clientSecret = decryptOAuthClientSecret(server.encryptedCredential);
-    if (!cfg?.clientId || !clientSecret || !tokenEndpoint) return null;
-
-    const cacheKey = `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${server.id}:${server.updatedAt}`;
-    const readCached =
-      async (): Promise<GatewayMcpOAuthTokenPayload | null> => {
-        if (!defaultRedis) return null;
-        const raw = await defaultRedis.get(cacheKey).catch(() => null);
-        const token = decryptUserOAuthToken(raw);
-        return token && token.issuer === tokenEndpoint ? token : null;
-      };
-
-    const cached = await readCached();
-    if (cached && isTokenFresh(cached)) {
-      return { name: "Authorization", value: `Bearer ${cached.accessToken}` };
-    }
-
-    const timeoutMs = isResolvePath
-      ? RESOLVE_REFRESH_TIMEOUT_MS
-      : TOKEN_TIMEOUT_MS;
-    const lockKey = `ai-gateway:mcp-oauth:m2m-lock:${organizationId}:${server.id}`;
-    const minted = await withRefreshLock(
-      lockKey,
-      async () => {
-        const again = await readCached();
-        if (again && isTokenFresh(again)) return again.accessToken;
-
-        try {
-          await assertSafeOAuthEndpointUrl(tokenEndpoint, "token_endpoint");
-          const fetchFn = createOAuthFetch(timeoutMs);
-          const resource = resourceUrlFromServerUrl(server.url).toString();
-          const authMethods = cfg.tokenEndpointAuthMethod
-            ? [cfg.tokenEndpointAuthMethod]
-            : ["client_secret_basic", "client_secret_post"];
-          const provider = new ClientCredentialsProvider({
-            clientId: cfg.clientId!,
-            clientSecret,
-            expectedIssuer: tokenEndpoint,
-            scope: cfg.scopes ?? undefined,
-          });
-          const tokens = await fetchToken(provider, tokenEndpoint, {
-            metadata: buildTokenMetadata(
-              tokenEndpoint,
-              tokenEndpoint,
-              authMethods,
-              false,
-            ),
-            resource: new URL(resource),
-            scope: cfg.scopes ?? undefined,
-            fetchFn,
-          });
-          const payload = toStoredTokenPayload(tokens, tokenEndpoint, resource);
-          const ttlSeconds = payload.expiresAt
-            ? Math.max(1, Math.floor((payload.expiresAt - Date.now()) / 1000))
-            : DEFAULT_M2M_CACHE_TTL_SECONDS;
-          if (defaultRedis && ttlSeconds > 0) {
-            await defaultRedis
-              .set(cacheKey, encryptUserOAuthToken(payload), "EX", ttlSeconds)
-              .catch(() => {});
-          }
-          return payload.accessToken;
-        } catch (error) {
-          logger.warn("Upstream MCP OAuth client_credentials request failed", {
-            organizationId,
-            serverId: server.id,
-            errorName: error instanceof Error ? error.name : "UnknownError",
-          });
-          return cached && isUnexpired(cached) ? cached.accessToken : null;
-        }
-      },
-      async () => {
-        await new Promise((r) => setTimeout(r, 400));
-        const waited = await readCached();
-        if (waited && isUnexpired(waited)) return waited.accessToken;
-        return cached && isUnexpired(cached) ? cached.accessToken : null;
-      },
-    );
-
-    return minted ? { name: "Authorization", value: `Bearer ${minted}` } : null;
-  }
-
   async resolveAccessToken(
     params: ResolveOAuthTokenParams,
   ): Promise<ResolvedOAuthAccessToken> {
@@ -216,23 +111,45 @@ export class GatewayMcpOAuthTokenService {
       lockKey,
       () => this.performTokenRefresh(params),
       async () => {
-        await new Promise((r) => setTimeout(r, 400));
-        const reloaded = await this.loadUserTokenContext({
+        const waitBudgetMs = params.isResolvePath ? 2_500 : 4_000;
+        const deadline = Date.now() + waitBudgetMs;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 250));
+          const reloaded = await this.loadUserTokenContext({
+            organizationId: params.organizationId,
+            serverId: params.server.id,
+            userId: params.userId,
+          });
+          if (
+            !reloaded ||
+            !isValidUserTokenForServer(
+              reloaded.token,
+              reloaded.oauthConfig,
+              reloaded.server.url,
+            )
+          ) {
+            return { status: "missing" };
+          }
+          if (isTokenFresh(reloaded.token)) {
+            return toTokenResult(reloaded.token);
+          }
+        }
+        const finalReload = await this.loadUserTokenContext({
           organizationId: params.organizationId,
           serverId: params.server.id,
           userId: params.userId,
         });
         if (
-          !reloaded ||
+          !finalReload ||
           !isValidUserTokenForServer(
-            reloaded.token,
-            reloaded.oauthConfig,
-            reloaded.server.url,
+            finalReload.token,
+            finalReload.oauthConfig,
+            finalReload.server.url,
           )
         ) {
           return { status: "missing" };
         }
-        return toTokenResult(reloaded.token);
+        return toTokenResult(finalReload.token);
       },
     );
   }
@@ -335,16 +252,37 @@ export class GatewayMcpOAuthTokenService {
         expiresAt: nextToken.expiresAt ? new Date(nextToken.expiresAt) : null,
       });
       if (!persisted) {
-        revokeTokensBestEffort(oauthConfig, latest.clientSecret, [
-          nextToken,
-        ]).catch(() => {});
+        const reloaded = await this.loadUserTokenContext({
+          organizationId,
+          serverId,
+          userId,
+        });
+        const shouldRevokeNext =
+          !reloaded?.token ||
+          (nextToken.refreshToken !== null &&
+            nextToken.refreshToken !== token.refreshToken);
+        if (shouldRevokeNext) {
+          revokeTokensBestEffort(oauthConfig, latest.clientSecret, [
+            nextToken,
+          ]).catch(() => {});
+        }
         await invalidateUserOAuthCaches(
           organizationId,
           serverId,
           updatedAt,
           userId,
         );
-        return { status: "missing" };
+        if (
+          !reloaded ||
+          !isValidUserTokenForServer(
+            reloaded.token,
+            reloaded.oauthConfig,
+            reloaded.server.url,
+          )
+        ) {
+          return { status: "missing" };
+        }
+        return toTokenResult(reloaded.token);
       }
       await invalidateGatewayMcpUserCredentialCache(
         organizationId,

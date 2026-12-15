@@ -54,7 +54,6 @@ export class GatewayMcpOAuthService {
       clientId: config.clientId,
       hasClientSecret: config.hasClientSecret,
       scopes: config.scopes,
-      tokenUrlOverride: config.tokenUrlOverride,
     };
   }
 
@@ -82,20 +81,6 @@ export class GatewayMcpOAuthService {
 
   resolveBearerHeader(params: ResolveOAuthTokenParams) {
     return this.tokenService.resolveBearerHeader(params);
-  }
-
-  resolveClientCredentialsBearerHeader(params: {
-    organizationId: string;
-    server: {
-      id: string;
-      url: string;
-      oauthConfig: GatewayMcpStoredOAuthConfig | null;
-      encryptedCredential: string | null;
-      updatedAt: number;
-    };
-    isResolvePath: boolean;
-  }) {
-    return this.tokenService.resolveClientCredentialsBearerHeader(params);
   }
 
   resolveAccessToken(

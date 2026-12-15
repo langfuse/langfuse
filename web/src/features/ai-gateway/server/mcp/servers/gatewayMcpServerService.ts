@@ -31,7 +31,6 @@ import { GatewayMcpCredentialService } from "./gatewayMcpCredentialService";
 import {
   resolveAuthWriteConfig,
   validateMcpServerUrl,
-  validateRequiredOAuthTokenUrl,
   validateServerName,
 } from "./gatewayMcpServerAuthConfig";
 import {
@@ -183,16 +182,11 @@ export class GatewayMcpServerService {
     const normalizedName = validateServerName(params.name);
     const normalizedUrl = await validateMcpServerUrl(params.url);
     const authInput = params.auth ?? { type: "NONE" };
-    const normalizedTokenUrl =
-      authInput.type === "OAUTH_CLIENT_CREDENTIALS"
-        ? await validateRequiredOAuthTokenUrl(authInput.tokenUrl)
-        : undefined;
     const disabledCapabilities = dedupeCapabilities(
       params.disabledCapabilities ?? [],
     );
     const authConfig = resolveAuthWriteConfig({
       auth: authInput,
-      normalizedTokenUrl,
       encryptApiKey: (secretValue) =>
         this.credentialService.encryptCredential(secretValue),
     });
@@ -276,16 +270,6 @@ export class GatewayMcpServerService {
     if (params.auth && params.auth.type !== existing.authType) {
       throw new InvalidRequestError(
         "Authentication method cannot be changed after creation. Delete and recreate the server instead.",
-      );
-    }
-    if (
-      params.auth?.type === "OAUTH_CLIENT_CREDENTIALS" &&
-      params.auth.tokenUrl !== undefined &&
-      (params.auth.tokenUrl?.trim() || null) !==
-        (existing.oauthConfig?.tokenUrlOverride ?? null)
-    ) {
-      throw new InvalidRequestError(
-        "Token URL cannot be changed after creation. Delete and recreate the server instead.",
       );
     }
 

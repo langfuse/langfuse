@@ -49,8 +49,6 @@ const MISSING_DISCOVERY_AUTH_MESSAGE = {
     "Add your API key in the Connect tab to load tools from this server.",
   OAUTH_USER:
     "Sign in with OAuth in the Connect tab to load tools from this server.",
-  OAUTH_CLIENT_CREDENTIALS:
-    "Configure OAuth client credentials in Settings to load tools from this server.",
 } as const;
 
 const cachedToolsEntrySchema = z.object({
@@ -154,7 +152,6 @@ export class GatewayMcpToolCatalogService {
     serverId: string;
     userId?: string;
     forceRefresh?: boolean;
-    canManage?: boolean;
     canInvoke?: boolean;
     authorize?: (server: GatewayMcpServerWithCredentialsRecord) => void;
   }): Promise<GatewayMcpToolsResult> {
@@ -172,7 +169,6 @@ export class GatewayMcpToolCatalogService {
       server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
     const cacheUserId = isUserScoped ? params.userId : undefined;
     const canInvoke = params.canInvoke ?? true;
-    const canManage = params.canManage ?? true;
 
     // Prevent downgraded VIEWER users from using/refreshing leftover user credentials.
     if (
@@ -213,14 +209,6 @@ export class GatewayMcpToolCatalogService {
         return {
           tools: cached.tools,
           syncedAt: cached.syncedAt,
-          error: null,
-        };
-      }
-      // Only admins/owners may mint M2M tokens and fetch upstream tools on cache miss.
-      if (server.authType === "OAUTH_CLIENT_CREDENTIALS" && !canManage) {
-        return {
-          tools: [],
-          syncedAt: null,
           error: null,
         };
       }
@@ -269,8 +257,7 @@ export class GatewayMcpToolCatalogService {
       const tools = await this.fetchUpstreamTools(
         server.url,
         authResolution.header,
-        server.authType === "OAUTH_USER" ||
-          server.authType === "OAUTH_CLIENT_CREDENTIALS",
+        server.authType === "OAUTH_USER",
       );
       const syncedAt = new Date().toISOString();
 
@@ -381,15 +368,6 @@ export class GatewayMcpToolCatalogService {
         server,
         userId,
         userEncryptedCredential,
-        isResolvePath: false,
-      });
-    } else if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
-      header = await this.oauthService.resolveClientCredentialsBearerHeader({
-        organizationId,
-        server: {
-          ...server,
-          updatedAt: server.updatedAt.getTime(),
-        },
         isResolvePath: false,
       });
     } else {

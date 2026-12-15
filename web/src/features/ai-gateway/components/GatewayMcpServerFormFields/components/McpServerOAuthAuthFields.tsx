@@ -9,48 +9,19 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import { McpServerSecretField } from "./McpServerSecretField";
-import { McpServerTabSelectField } from "./McpServerTabSelectField";
-
-const OAUTH_SCOPE_OPTIONS = [
-  {
-    value: "OAUTH_USER",
-    label: "Per user",
-    description:
-      "Uses OAuth authorization code with PKCE. Each user signs in with their own account.",
-  },
-  {
-    value: "OAUTH_CLIENT_CREDENTIALS",
-    label: "Shared",
-    description:
-      "Uses OAuth client credentials (machine-to-machine, no user login).",
-  },
-] as const;
 
 export function McpServerOAuthAuthFields({
   form,
-  authType,
   readOnly,
-  isEditMode,
-  requiresClientSecret,
   hasExistingClientSecret,
   oauthCallbackUrl,
-  onScopeChange,
 }: {
   form: UseFormReturn<GatewayMcpServerFormValues>;
-  authType: "OAUTH_USER" | "OAUTH_CLIENT_CREDENTIALS";
   readOnly: boolean;
-  isEditMode: boolean;
-  requiresClientSecret: boolean;
   hasExistingClientSecret: boolean;
   oauthCallbackUrl?: string;
-  onScopeChange: (value: string) => void;
 }) {
-  const isShared = authType === "OAUTH_CLIENT_CREDENTIALS";
-  const isAutomatic =
-    !isShared && form.watch("oauthRegistrationMode") === "automatic";
-  const showClientFields = isShared || !isAutomatic;
-  const canKeepSecret =
-    hasExistingClientSecret && (!isShared || !requiresClientSecret);
+  const isAutomatic = form.watch("oauthRegistrationMode") === "automatic";
 
   const handleAutomaticToggle = (checked: boolean) => {
     form.setValue("oauthRegistrationMode", checked ? "automatic" : "static", {
@@ -62,38 +33,27 @@ export function McpServerOAuthAuthFields({
 
   return (
     <>
-      <McpServerTabSelectField
-        label="Credentials"
-        ariaLabel="OAuth credential scope"
-        value={authType}
-        options={OAUTH_SCOPE_OPTIONS}
-        disabled={readOnly || isEditMode}
-        onChange={onScopeChange}
-      />
+      <FormField
+        label="Client"
+        description="Registers Langfuse as a client via metadata document or dynamic client registration, so there's nothing to set up in the provider. Turn off to use a client you registered yourself."
+      >
+        {({ id, inputDescribedById }) => (
+          <div className="flex items-center gap-2.5 pt-0.5">
+            <Switch
+              id={id}
+              aria-describedby={inputDescribedById}
+              checked={isAutomatic}
+              disabled={readOnly}
+              onCheckedChange={handleAutomaticToggle}
+            />
+            <label htmlFor={id} className="text-foreground text-sm">
+              Discover automatically
+            </label>
+          </div>
+        )}
+      </FormField>
 
-      {!isShared ? (
-        <FormField
-          label="Client"
-          description="Registers Langfuse as a client via metadata document or dynamic client registration, so there's nothing to set up in the provider. Turn off to use a client you registered yourself."
-        >
-          {({ id, inputDescribedById }) => (
-            <div className="flex items-center gap-2.5 pt-0.5">
-              <Switch
-                id={id}
-                aria-describedby={inputDescribedById}
-                checked={isAutomatic}
-                disabled={readOnly}
-                onCheckedChange={handleAutomaticToggle}
-              />
-              <label htmlFor={id} className="text-foreground text-sm">
-                Discover automatically
-              </label>
-            </div>
-          )}
-        </FormField>
-      ) : null}
-
-      {!isShared && !isAutomatic && oauthCallbackUrl ? (
+      {!isAutomatic && oauthCallbackUrl ? (
         <Form.CopyInputField
           label="Callback URL"
           description="Register this redirect URI in your OAuth provider."
@@ -103,7 +63,7 @@ export function McpServerOAuthAuthFields({
         />
       ) : null}
 
-      {showClientFields ? (
+      {!isAutomatic ? (
         <>
           <Form.InputField
             control={form.control}
@@ -120,29 +80,20 @@ export function McpServerOAuthAuthFields({
             name="oauthClientSecret"
             label="Client secret"
             readOnly={readOnly}
-            required={requiresClientSecret}
+            required={false}
             hasExisting={hasExistingClientSecret}
-            description={getOAuthSecretDescription(isShared, canKeepSecret)}
-            placeholder={getOAuthSecretPlaceholder(isShared, canKeepSecret)}
+            description={
+              hasExistingClientSecret
+                ? "Stored encrypted. Leave blank to keep existing secret."
+                : "Optional for public PKCE clients."
+            }
+            placeholder={
+              hasExistingClientSecret
+                ? "Leave blank to keep existing secret"
+                : "Optional"
+            }
           />
         </>
-      ) : null}
-
-      {isShared ? (
-        <Form.InputField
-          control={form.control}
-          name="oauthTokenUrl"
-          label="Token URL"
-          required
-          description={
-            isEditMode
-              ? "Token URL cannot be changed after creation."
-              : "OAuth 2.0 token endpoint for client credentials grants."
-          }
-          placeholder="https://auth.example.com/oauth/token"
-          disabled={readOnly || isEditMode}
-          noCapture
-        />
       ) : null}
 
       <Form.InputField
@@ -156,24 +107,4 @@ export function McpServerOAuthAuthFields({
       />
     </>
   );
-}
-
-function getOAuthSecretDescription(
-  isShared: boolean,
-  canKeepSecret: boolean,
-): string {
-  if (canKeepSecret) {
-    return "Stored encrypted. Leave blank to keep existing secret.";
-  }
-  return isShared
-    ? "Stored encrypted and used to request machine-to-machine tokens."
-    : "Optional for public PKCE clients.";
-}
-
-function getOAuthSecretPlaceholder(
-  isShared: boolean,
-  canKeepSecret: boolean,
-): string {
-  if (canKeepSecret) return "Leave blank to keep existing secret";
-  return isShared ? "Enter OAuth client secret" : "Optional";
 }

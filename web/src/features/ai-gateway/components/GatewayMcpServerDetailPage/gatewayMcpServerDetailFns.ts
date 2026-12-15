@@ -66,16 +66,6 @@ function hasAuthChanged(
         (server.oauthConfig?.scopes ?? null)
     );
   }
-  if (values.authType === "OAUTH_CLIENT_CREDENTIALS") {
-    return (
-      values.oauthClientId.trim() !== (server.oauthConfig?.clientId ?? "") ||
-      values.oauthClientSecret.trim().length > 0 ||
-      (values.oauthTokenUrl.trim() || null) !==
-        (server.oauthConfig?.tokenUrlOverride ?? null) ||
-      (values.oauthScopes.trim() || null) !==
-        (server.oauthConfig?.scopes ?? null)
-    );
-  }
   return false;
 }
 

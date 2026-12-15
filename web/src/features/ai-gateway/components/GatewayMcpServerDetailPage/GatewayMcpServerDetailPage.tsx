@@ -406,9 +406,7 @@ export function GatewayMcpServerDetailPage() {
                 authHeaderName:
                   server.authHeaderName ?? GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
                 authHeaderPrefix:
-                  server.authType === "NONE" ||
-                  server.authType === "OAUTH_USER" ||
-                  server.authType === "OAUTH_CLIENT_CREDENTIALS"
+                  server.authType === "NONE" || server.authType === "OAUTH_USER"
                     ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
                     : (server.authHeaderPrefix ?? ""),
                 authHeaderValue: "",
@@ -416,7 +414,6 @@ export function GatewayMcpServerDetailPage() {
                   server.authType === "OAUTH_USER"
                     ? (server.oauthConfig?.registrationMode ?? "automatic")
                     : "automatic",
-                oauthTokenUrl: server.oauthConfig?.tokenUrlOverride ?? "",
                 oauthClientId: server.oauthConfig?.clientId ?? "",
                 oauthClientSecret: "",
                 oauthScopes: server.oauthConfig?.scopes ?? "",

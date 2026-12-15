@@ -53,7 +53,6 @@ export function defaultStoredOAuthConfig(
     clientId: null,
     hasClientSecret: false,
     scopes: null,
-    tokenUrlOverride: null,
     tokenEndpointAuthMethod: null,
     resolvedRegistrationType: null,
     issuer: null,
@@ -179,9 +178,15 @@ function withBoundedResponseBody(
 }
 
 export function buildProductUrl(path: string): string {
-  const base = getProductBaseUrl().toString().replace(/\/$/, "");
+  const productUrl = getProductBaseUrl();
+  const base = productUrl.toString().replace(/\/$/, "");
   const basePath = (env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
-  return `${base}${basePath}${path}`;
+  const productPath = productUrl.pathname.replace(/\/$/, "");
+  const suffix =
+    basePath && productPath !== basePath && !productPath.endsWith(basePath)
+      ? basePath
+      : "";
+  return `${base}${suffix}${path}`;
 }
 
 export function getClientMetadataUrl(): string {
@@ -557,7 +562,7 @@ export async function revokeTokensBestEffort(
   }
 }
 
-export async function assertSafeOAuthEndpointUrl(
+async function assertSafeOAuthEndpointUrl(
   rawUrl: string,
   label: string,
 ): Promise<void> {

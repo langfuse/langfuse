@@ -42,7 +42,6 @@ export function GatewayMcpServerSettingsForm({
     endpointUrl,
     submitDisabledReason,
     requiresSharedApiKey,
-    requiresOAuthClientSecret,
     canKeepExistingOAuthClientSecret,
     willClearUserCredentials,
     isDirty,
@@ -79,7 +78,6 @@ export function GatewayMcpServerSettingsForm({
               readOnly={readOnly}
               isEditMode={Boolean(existingServer)}
               requiresSharedApiKey={requiresSharedApiKey}
-              requiresOAuthClientSecret={requiresOAuthClientSecret}
               hasExistingSharedApiKey={existingServer?.hasSharedCredential}
               hasExistingOAuthClientSecret={canKeepExistingOAuthClientSecret}
               willClearUserCredentials={willClearUserCredentials}

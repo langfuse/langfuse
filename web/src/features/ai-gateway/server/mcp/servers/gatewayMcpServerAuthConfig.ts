@@ -4,7 +4,6 @@ import { validateLlmConnectionBaseURL } from "@langfuse/shared/src/server";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import {
-  assertSafeOAuthEndpointUrl,
   defaultStoredOAuthConfig,
   encryptOAuthClientSecret,
 } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
@@ -14,7 +13,6 @@ import {
   GatewayMcpOAuthClientIdSchema,
   GatewayMcpOAuthClientSecretSchema,
   GatewayMcpOAuthScopesSchema,
-  GatewayMcpOAuthTokenUrlSchema,
   GatewayMcpServerUrlSchema,
   type GatewayMcpAuthType,
   type GatewayMcpOAuthRegistrationMode,
@@ -66,30 +64,9 @@ export async function validateMcpServerUrl(rawUrl: string): Promise<string> {
   return parsed.data;
 }
 
-export async function validateRequiredOAuthTokenUrl(
-  rawUrl: string | null | undefined,
-): Promise<string> {
-  const parsed = GatewayMcpOAuthTokenUrlSchema.safeParse(rawUrl ?? "");
-  if (!parsed.success || parsed.data.length === 0) {
-    throw new InvalidRequestError(
-      parsed.success
-        ? "Enter a Token URL for shared OAuth authentication."
-        : (parsed.error.issues[0]?.message ?? "Invalid OAuth token URL."),
-    );
-  }
-
-  assertNotGatewayOrigin(
-    parsed.data,
-    "AI Gateway URL cannot be used as an OAuth token URL",
-  );
-  await assertSafeOAuthEndpointUrl(parsed.data, "OAuth token URL");
-  return parsed.data;
-}
-
 export function resolveAuthWriteConfig(params: {
   existing?: GatewayMcpServerWithCredentialsRecord;
   auth?: GatewayMcpServerAuthInput;
-  normalizedTokenUrl?: string | null;
   encryptApiKey: (secretValue: string) => string;
 }): ResolvedAuthWriteConfig {
   const existing = params.existing;
@@ -110,12 +87,8 @@ export function resolveAuthWriteConfig(params: {
     };
   }
 
-  if (auth.type === "OAUTH_USER" || auth.type === "OAUTH_CLIENT_CREDENTIALS") {
-    return resolveOAuthWriteConfig({
-      existing,
-      auth,
-      normalizedTokenUrl: params.normalizedTokenUrl,
-    });
+  if (auth.type === "OAUTH_USER") {
+    return resolveOAuthWriteConfig({ existing, auth });
   }
 
   const nextHeaderName = validateAuthHeaderName(
@@ -164,19 +137,13 @@ export function resolveAuthWriteConfig(params: {
 
 function resolveOAuthWriteConfig(params: {
   existing?: GatewayMcpServerWithCredentialsRecord;
-  auth: Extract<
-    GatewayMcpServerAuthInput,
-    { type: "OAUTH_USER" | "OAUTH_CLIENT_CREDENTIALS" }
-  >;
-  normalizedTokenUrl?: string | null;
+  auth: Extract<GatewayMcpServerAuthInput, { type: "OAUTH_USER" }>;
 }): ResolvedAuthWriteConfig {
   const { auth, existing } = params;
   const isCreate = !existing;
-  const isShared = auth.type === "OAUTH_CLIENT_CREDENTIALS";
   const prev = existing?.oauthConfig ?? null;
-  const nextMode: GatewayMcpOAuthRegistrationMode = isShared
-    ? "static"
-    : (auth.registrationMode ?? prev?.registrationMode ?? "automatic");
+  const nextMode: GatewayMcpOAuthRegistrationMode =
+    auth.registrationMode ?? prev?.registrationMode ?? "automatic";
   const isStatic = nextMode === "static";
   const nextClientId = isStatic
     ? validateOAuthClientId(
@@ -187,31 +154,10 @@ function resolveOAuthWriteConfig(params: {
     auth.scopes !== undefined
       ? validateOAuthScopes(auth.scopes)
       : (prev?.scopes ?? null);
-  const nextTokenUrl = isShared
-    ? (params.normalizedTokenUrl ?? prev?.tokenUrlOverride ?? null)
-    : null;
-  if (isShared && !nextTokenUrl) {
-    throw new InvalidRequestError(
-      "Enter a Token URL for shared OAuth authentication.",
-    );
-  }
   const providedSecret =
     isStatic && auth.clientSecret?.trim()
       ? validateOAuthClientSecret(auth.clientSecret)
       : undefined;
-
-  if (isShared && !providedSecret) {
-    if (!isCreate && prev?.clientId !== nextClientId) {
-      throw new InvalidRequestError(
-        "A new OAuth client secret is required when changing the client ID",
-      );
-    }
-    if (!existing?.encryptedCredential) {
-      throw new InvalidRequestError(
-        "Enter an OAuth client secret for shared OAuth authentication",
-      );
-    }
-  }
 
   const mustReset =
     isCreate ||
@@ -224,18 +170,17 @@ function resolveOAuthWriteConfig(params: {
   let encryptedCredential: string | null | undefined;
   if (providedSecret !== undefined) {
     encryptedCredential = encryptOAuthClientSecret(providedSecret);
-  } else if (mustReset && !isShared) {
+  } else if (mustReset) {
     encryptedCredential = null;
   }
 
   return {
-    authType: auth.type,
+    authType: "OAUTH_USER",
     authHeaderName: null,
     authHeaderPrefix: null,
     // Clear and revoke existing user OAuth tokens when registration, client ID,
     // or scopes change so reduced scopes cannot remain active across refreshes.
-    clearUserCredentials:
-      !isCreate && !isShared && (mustReset || scopesChanged),
+    clearUserCredentials: !isCreate && (mustReset || scopesChanged),
     authChanged,
     ...(authChanged
       ? {
@@ -244,19 +189,11 @@ function resolveOAuthWriteConfig(params: {
               ? defaultStoredOAuthConfig(nextMode)
               : (prev ?? defaultStoredOAuthConfig(nextMode))),
             registrationMode: nextMode,
-            ...(isShared
-              ? {
-                  resolvedRegistrationType: "static",
-                  tokenEndpoint: nextTokenUrl,
-                }
-              : {}),
             ...(isStatic ? { clientId: nextClientId } : {}),
             hasClientSecret:
-              isShared ||
               Boolean(providedSecret) ||
               (!mustReset && Boolean(prev?.hasClientSecret)),
             scopes: nextScopes,
-            tokenUrlOverride: nextTokenUrl,
           },
         }
       : {}),

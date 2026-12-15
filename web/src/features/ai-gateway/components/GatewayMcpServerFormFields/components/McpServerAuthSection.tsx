@@ -18,7 +18,6 @@ const AUTH_FIELD_NAMES = [
   "authHeaderName",
   "authHeaderPrefix",
   "authHeaderValue",
-  "oauthTokenUrl",
   "oauthClientId",
   "oauthClientSecret",
   "oauthScopes",
@@ -47,7 +46,6 @@ export function McpServerAuthSection({
   readOnly,
   isEditMode = false,
   requiresSharedApiKey,
-  requiresOAuthClientSecret,
   hasExistingSharedApiKey,
   hasExistingOAuthClientSecret,
   oauthCallbackUrl,
@@ -57,7 +55,6 @@ export function McpServerAuthSection({
   readOnly: boolean;
   isEditMode?: boolean;
   requiresSharedApiKey: boolean;
-  requiresOAuthClientSecret: boolean;
   hasExistingSharedApiKey: boolean;
   hasExistingOAuthClientSecret: boolean;
   oauthCallbackUrl?: string;
@@ -67,8 +64,7 @@ export function McpServerAuthSection({
   const authType = form.watch("authType");
 
   const isApiKey = authType === "API_KEY_SHARED" || authType === "API_KEY_USER";
-  const isOAuth =
-    authType === "OAUTH_USER" || authType === "OAUTH_CLIENT_CREDENTIALS";
+  const isOAuth = authType === "OAUTH_USER";
 
   const setAuthType = (next: GatewayMcpAuthType) => {
     form.setValue("authType", next, { shouldDirty: true });
@@ -137,13 +133,9 @@ export function McpServerAuthSection({
         {isOAuth ? (
           <McpServerOAuthAuthFields
             form={form}
-            authType={authType}
             readOnly={readOnly}
-            isEditMode={isEditMode}
-            requiresClientSecret={requiresOAuthClientSecret}
             hasExistingClientSecret={hasExistingOAuthClientSecret}
             oauthCallbackUrl={oauthCallbackUrl}
-            onScopeChange={(v) => setAuthType(v as GatewayMcpAuthType)}
           />
         ) : null}
 
