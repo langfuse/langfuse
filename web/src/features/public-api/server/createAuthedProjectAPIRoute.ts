@@ -55,10 +55,6 @@ import {
   type AccessAuditMeta,
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { recordPublicApiAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
-import {
-  OAUTH_INVALID_TOKEN_CHALLENGE,
-  presentsOAuthAccessToken,
-} from "@/src/features/oauth/server/config";
 
 /** The read a route performs, recorded as an audit access event. */
 type PublicApiAccessAudit<TResponse> = Omit<AccessAuditMeta, "idKey"> & {
@@ -211,12 +207,6 @@ export const createAuthedProjectAPIRoute = <
 
     const renderAuthError = (error: BaseError) => {
       const publicError = toMiddlewareAuthError(error);
-      if (
-        publicError.httpCode === 401 &&
-        presentsOAuthAccessToken(req.headers.authorization)
-      ) {
-        res.setHeader("WWW-Authenticate", OAUTH_INVALID_TOKEN_CHALLENGE);
-      }
       if (routeConfig.errorContract === structuredPublicApiErrorContract) {
         return sendStructuredPublicApiErrorResponse(
           res,

@@ -101,7 +101,7 @@ vi.mock("@langfuse/shared/encryption", () => ({
 }));
 
     // No OAuth access token matches either.
-    oidcProviderRecord: { findFirst: () => Promise.resolve(null) },
+    oAuthToken: { findFirst: () => Promise.resolve(null) },
 type ResolvePrismaOverrides = {
   apiKey?: unknown;
   roleAssignments?: unknown[];
