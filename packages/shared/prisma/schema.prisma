@@ -87,6 +87,7 @@ model User {
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
   gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
   gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
+  gatewayMcpServersCreated          GatewayMcpServer[]         @relation("GatewayMcpServerCreatedBy")
   annotationQueueAssignment AnnotationQueueAssignment[]
   surveys                   Survey[]
   commentReactions          CommentReaction[]
@@ -162,6 +163,7 @@ model Organization {
   gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
   gatewayVirtualModels             GatewayVirtualModel[]
+  gatewayMcpServers                GatewayMcpServer[]
   organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
@@ -204,6 +206,7 @@ model Project {
   Evaluator                         Evaluator[]
   EvaluationRule                    EvaluationRule[]
   EvaluationRuleEvaluatorAssignment EvaluationRuleEvaluatorAssignment[]
+  facetEvaluatorOutputConfigs       FacetEvaluatorOutputConfig[]
   tracingReadinessSettings          TracingReadinessSettings?
   LlmApiKeys                        LlmApiKeys[]
   PosthogIntegration                PosthogIntegration[]
@@ -699,6 +702,35 @@ model GatewayVirtualModel {
   @@unique([organizationId, slug])
   @@index([organizationId])
   @@map("gateway_virtual_models")
+}
+
+enum GatewayMcpAuthType {
+  NONE
+}
+
+enum GatewayMcpCapability {
+  TOOLS
+  PROMPTS
+  RESOURCES
+}
+
+// A remote MCP server registered on the organization's AI Gateway (`/mcp/<name>`).
+model GatewayMcpServer {
+  id                   String                  @id @default(cuid())
+  organizationId       String                  @map("organization_id")
+  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                 String
+  url                  String
+  authType             GatewayMcpAuthType      @default(NONE) @map("auth_type")
+  disabledCapabilities GatewayMcpCapability[]  @default([]) @map("disabled_capabilities")
+  createdBy            String?                 @map("created_by")
+  createdByUser        User?                   @relation("GatewayMcpServerCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt            DateTime                @default(now()) @map("created_at")
+  updatedAt            DateTime                @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([organizationId, name])
+  @@index([organizationId, createdAt, id], map: "gateway_mcp_servers_org_created_at_id_idx")
+  @@map("gateway_mcp_servers")
 }
 
 enum InAppAgentConversationVisibilityScope {
@@ -1608,11 +1640,31 @@ model Evaluator {
   blockReason     EvaluatorBlockReason? @map("block_reason")
   blockMessage    String?               @map("block_message")
 
-  versions    EvaluatorVersion[]
-  assignments EvaluationRuleEvaluatorAssignment[]
+  versions          EvaluatorVersion[]
+  assignments       EvaluationRuleEvaluatorAssignment[]
+  facetOutputConfig FacetEvaluatorOutputConfig?
 
   @@index([projectId, createdAt(sort: Desc)])
   @@map("evaluators")
+}
+
+// Unversioned Topics settings of a FACET evaluator. Partial overrides: a
+// missing key inherits the catalog or code default, `{}` means no overrides.
+model FacetEvaluatorOutputConfig {
+  evaluatorId String    @id @map("evaluator_id")
+  evaluator   Evaluator @relation(fields: [evaluatorId], references: [id], onDelete: Cascade)
+
+  projectId String  @map("project_id")
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  clustering Json @default("{}") @db.JsonB
+  display    Json @default("{}") @db.JsonB
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([projectId])
+  @@map("facet_evaluator_output_configs")
 }
 
 model EvaluatorVersion {
@@ -1638,7 +1690,6 @@ model EvaluatorVersion {
   sourceCode         String?                      @map("source_code") @db.VarChar(262144)
   sourceCodeLanguage EvaluatorSourceCodeLanguage? @map("source_code_language")
   questions          Json?
-  // Catalog version a built-in Topics facet version was created from; null for custom facets and older rows.
 
   topicClusteringRuns TopicClusteringRun[]
 
@@ -1870,6 +1921,8 @@ model TopicConfig {
   summaryLlmApiKeyId String?     @map("summary_llm_api_key_id")
   summaryLlmApiKey   LlmApiKeys? @relation("TopicConfigSummaryLlmApiKey", fields: [summaryLlmApiKeyId], references: [id], onDelete: SetNull)
   summaryModel       String?     @map("summary_model")
+  // Request settings the model check found working, e.g. { "reasoning_effort": "low" }; null = not checked yet.
+  summaryModelParams Json?       @map("summary_model_params") @db.JsonB
 
   embeddingLlmApiKeyId String?     @map("embedding_llm_api_key_id")
   embeddingLlmApiKey   LlmApiKeys? @relation("TopicConfigEmbeddingLlmApiKey", fields: [embeddingLlmApiKeyId], references: [id], onDelete: SetNull)
@@ -1880,6 +1933,7 @@ model TopicConfig {
   clusteringLlmApiKeyId String?     @map("clustering_llm_api_key_id")
   clusteringLlmApiKey   LlmApiKeys? @relation("TopicConfigClusteringLlmApiKey", fields: [clusteringLlmApiKeyId], references: [id], onDelete: SetNull)
   clusteringModel       String?     @map("clustering_model")
+  clusteringModelParams Json?       @map("clustering_model_params") @db.JsonB
 
   @@index([summaryLlmApiKeyId])
   @@index([embeddingLlmApiKeyId])
@@ -2656,8 +2710,9 @@ model Monitor {
   severity          MonitorSeverity @default(UNKNOWN)
   severityChangedAt DateTime?       @map("severity_changed_at")
 
-  noData   Json @map("no_data")
-  renotify Json
+  noData           Json    @map("no_data")
+  renotify         Json
+  notifyOnRecovery Boolean @default(true) @map("notify_on_recovery")
 
   // === Scheduling ===
   status           MonitorStatus @default(ACTIVE)

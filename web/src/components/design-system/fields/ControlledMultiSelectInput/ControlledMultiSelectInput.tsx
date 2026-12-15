@@ -8,8 +8,8 @@ import { Command as CommandPrimitive } from "cmdk";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
-import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
-import { type SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
+import { InputDropdown } from "../../internal/InputDropdown/InputDropdown";
+import { type SelectDropdown } from "../../internal/SelectDropdown/SelectDropdown";
 
 type MultiSelectOption<V> = {
   value: V;

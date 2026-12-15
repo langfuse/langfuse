@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props -- Legacy UI usage retained during migration to design-system components. */
 "use client";
 
 import * as React from "react";
@@ -13,10 +12,9 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 interface TimePickerProps {
   date: Date | undefined;
   setDate: (date: Date | undefined) => void;
-  className?: string;
 }
 
-export function TimePicker({ date, setDate, className }: TimePickerProps) {
+export function TimePicker({ date, setDate }: TimePickerProps) {
   const getInitialPeriod = (date: Date | undefined): Period => {
     if (!date) return "AM";
     return date.getHours() >= 12 ? "PM" : "AM";
@@ -39,7 +37,7 @@ export function TimePicker({ date, setDate, className }: TimePickerProps) {
     <div
       className={cn(
         "ring-offset-background flex w-full flex-1 items-center gap-1 rounded-b-md border-t-2 bg-transparent px-3 py-2 text-sm",
-        className,
+        "border-0 px-0 py-0",
       )}
     >
       <div className="mx-1 grid gap-1 text-center">

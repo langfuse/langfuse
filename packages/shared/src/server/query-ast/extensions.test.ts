@@ -31,6 +31,7 @@ import {
 } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
+  array,
   arrayDistinct,
   arrayEnumerateUniq,
   arrayExists,
@@ -60,6 +61,7 @@ import {
   leftUTF8,
   limitBy,
   literal,
+  literalInt,
   mapExists,
   mapFilter,
   mapLength,
@@ -434,6 +436,26 @@ describe("arrayReverse", () => {
     expect(compiled).toBe(
       "select arrayReverse(e.tags) as tags from events_core as e where e.project_id = {p1:String}",
     );
+  });
+});
+
+describe("array", () => {
+  it("renders constant elements inline and types the array by its elements", () => {
+    const keys = array(literal("a"), literal("b"));
+    expectTypeOf(keys.expressionType).toEqualTypeOf<
+      ("a" | "b")[] | undefined
+    >();
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap((key) => concat(key, eb.ref("e.name")), [keys]).as("keyed"),
+      ]);
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select arrayMap(v -> concat(v, e.name), array('a', 'b')) as keyed from events_core as e where e.project_id = {p1:String}",
+    );
+    expect(Object.keys(params)).toEqual(["p1"]);
   });
 });
 
@@ -1300,6 +1322,13 @@ describe("literal", () => {
       ),
     ).toThrow(QueryCompileError);
   });
+
+  it.each([1.5, NaN, Infinity, 2 ** 53])(
+    "rejects %s as a literalInt, which writes only integer digits",
+    (value) => {
+      expect(() => literalInt(value)).toThrow(QueryCompileError);
+    },
+  );
 });
 
 describe("cast", () => {

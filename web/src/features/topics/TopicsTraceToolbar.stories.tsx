@@ -327,10 +327,10 @@ export const FacetFiltersPersist = meta.story({
   beforeEach: () => {
     const storageKey = "topics-trace-filters-v3";
     const snapshots = JSON.parse(
-      sessionStorage.getItem(storageKey) ?? "{}",
+      localStorage.getItem(storageKey) ?? "{}",
     ) as Record<string, unknown>;
     delete snapshots[JSON.stringify([facetPersistenceProject])];
-    sessionStorage.setItem(storageKey, JSON.stringify(snapshots));
+    localStorage.setItem(storageKey, JSON.stringify(snapshots));
   },
   render: () => (
     <QueryParamProvider

@@ -19,7 +19,10 @@ type SendFeatureEnablementRequestParams = {
   requesterName: string;
   requesterEmail: string;
   featureName: string;
-  settingName: string;
+  actionVerb?: "enable" | "set up";
+  settingName?: string;
+  setupInstructions?: string;
+  actionLabel?: string;
   orgName: string;
   /** App path the admin should open, e.g. `/organization/<id>/settings`. */
   settingsPath: string;
@@ -33,7 +36,10 @@ export const sendFeatureEnablementRequestEmail = async ({
   requesterName,
   requesterEmail,
   featureName,
+  actionVerb = "enable",
   settingName,
+  setupInstructions,
+  actionLabel,
   orgName,
   settingsPath,
 }: SendFeatureEnablementRequestParams): Promise<boolean> => {
@@ -64,7 +70,10 @@ export const sendFeatureEnablementRequestEmail = async ({
             requesterName,
             requesterEmail,
             featureName,
+            actionVerb,
             settingName,
+            setupInstructions,
+            actionLabel,
             orgName,
             receiverEmail,
             settingsLink,
@@ -75,8 +84,8 @@ export const sendFeatureEnablementRequestEmail = async ({
         const info = await mailer.sendMail({
           to: receiverEmail,
           from: `Langfuse <${emailFromAddress}>`,
-          replyTo: requesterEmail,
-          subject: `${requesterName} asked you to enable ${featureName} for "${orgName}" on Langfuse`,
+          replyTo: requesterEmail || undefined,
+          subject: `${requesterName} asked you to ${actionVerb} ${featureName} for "${orgName}" on Langfuse`,
           html,
         });
         // SES sends no per-recipient lists; SMTP lists refused recipients.

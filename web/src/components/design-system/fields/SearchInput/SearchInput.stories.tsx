@@ -1,10 +1,13 @@
 import { useState, type ComponentProps } from "react";
-import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
-import preview from "../../../../../.storybook/preview";
 import {
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-} from "@/src/components/ui/dropdown-menu";
+  expect,
+  fireEvent,
+  fn,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test";
+import preview from "../../../../../.storybook/preview";
 import { SearchInput } from "./SearchInput";
 
 function InteractiveSearchInput(props: ComponentProps<typeof SearchInput>) {
@@ -22,16 +25,26 @@ function InteractiveSearchInput(props: ComponentProps<typeof SearchInput>) {
   );
 }
 
-const dropdown = {
+const dropdown: ComponentProps<typeof SearchInput>["dropdown"] = {
   label: "Names, Tags",
-  content: (
-    <DropdownMenuRadioGroup value="metadata">
-      <DropdownMenuRadioItem value="metadata">
-        Names, Tags
-      </DropdownMenuRadioItem>
-      <DropdownMenuRadioItem value="content">Full Text</DropdownMenuRadioItem>
-    </DropdownMenuRadioGroup>
-  ),
+  items: [
+    {
+      type: "checkbox",
+      id: "metadata",
+      title: "Names, Tags",
+      checked: true,
+      closeOnCheckedChange: true,
+      onCheckedChange: fn(),
+    },
+    {
+      type: "checkbox",
+      id: "content",
+      title: "Full Text",
+      checked: false,
+      closeOnCheckedChange: true,
+      onCheckedChange: fn(),
+    },
+  ],
 };
 
 const meta = preview.meta({
@@ -99,7 +112,16 @@ export const TestOpensDropdown = meta.story({
     const canvas = within(canvasElement);
     const trigger = canvas.getByRole("button", { name: "Names, Tags" });
     await userEvent.click(trigger);
-    await expect(trigger).toHaveAttribute("data-state", "open");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(
+        body.getByRole("menuitemcheckbox", {
+          name: "Names, Tags",
+          checked: true,
+        }),
+      ).toBeVisible(),
+    );
   },
 });
 

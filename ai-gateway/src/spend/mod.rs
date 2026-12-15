@@ -470,27 +470,20 @@ impl SpendRecording {
     /// A successful response that adds nothing usually means its usage is missing or
     /// named differently from the model's prices; a provider-reported zero is real.
     /// A cancelled execution without usage is reported whatever its status: the
-    /// provider may still bill a request the caller hung up on.
+    /// provider may still bill a request the caller hung up on. An in-stream
+    /// provider failure without usage is reported as `provider_failed` rather than
+    /// `no_usage`, while retained unpriced usage still reports `zero_cost`.
     fn report_uncharged(&self, facts: &InferenceFacts, cost: Option<&GenerationCost>) {
-        let cancelled = facts.outcome == RelayOutcome::Cancelled;
-        if !cancelled
-            && !facts
-                .http_status
-                .is_some_and(|status| (200..300).contains(&status))
-        {
+        let Some(reason) = uncharged_reason(facts, cost) else {
             return;
-        }
-        let reason = match cost {
-            Some(cost) if cost.provided => return,
-            Some(cost) if cost.has_usage => "zero_cost",
-            _ if cancelled => "cancelled",
-            _ => "no_usage",
         };
         crate::observability::spend_uncharged(reason, self.provider);
         tracing::warn!(
             reason,
             provider = self.provider,
             model_id = self.model.model.as_ref().map(|model| model.id.as_str()),
+            outcome = facts.outcome.as_str(),
+            provider_status = facts.inference.provider_status.as_deref(),
             "spend-limited request added no cost"
         );
     }
@@ -543,6 +536,26 @@ struct GenerationCost {
     provided: bool,
     /// The usage counted some units, so a zero total means they had no price.
     has_usage: bool,
+}
+
+fn uncharged_reason(facts: &InferenceFacts, cost: Option<&GenerationCost>) -> Option<&'static str> {
+    let cancelled = facts.outcome == RelayOutcome::Cancelled;
+    if !cancelled
+        && !facts
+            .http_status
+            .is_some_and(|status| (200..300).contains(&status))
+    {
+        return None;
+    }
+    match cost {
+        Some(cost) if cost.provided => None,
+        Some(cost) if cost.has_usage => Some("zero_cost"),
+        _ if cancelled => Some("cancelled"),
+        _ if facts.inference.provider_status.as_deref() == Some("failed") => {
+            Some("provider_failed")
+        }
+        _ => Some("no_usage"),
+    }
 }
 
 /// What Langfuse will charge for the generation: the provider's own cost when it

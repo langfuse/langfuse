@@ -5,6 +5,7 @@ export * from "./read-after-write";
 export * from "./queue";
 export * from "./embeddings";
 export * from "./text";
+export * from "./summary-request";
 export * from "./processing-gate";
 export * from "./model-config";
 export * from "./setup";
@@ -23,3 +24,4 @@ export {
   renderStoredTopicText,
   TOPICS_TEXT_VERSION,
 } from "./render/model-input";
+export * from "./facet-labels";

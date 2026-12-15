@@ -20,7 +20,7 @@ import {
   testModelCall,
   validateLlmConnectionBaseURL,
 } from "@langfuse/shared/src/server";
-import { getDisplaySecretKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
 import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyRepository";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
@@ -818,7 +818,7 @@ function toDisplaySecret(provider: GatewayProvider, credential: string) {
   }
   return provider === "VERTEX"
     ? parseVertexServiceAccountKey(credential).client_email
-    : getDisplaySecretKey(credential);
+    : redactApiKey(credential);
 }
 
 function resolveConnectionBedrockExternalId(params: {

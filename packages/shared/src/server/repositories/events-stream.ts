@@ -4,8 +4,7 @@ import type { FilterCondition } from "../../types";
 import type { TracingSearchType } from "../../interfaces/search";
 import type { EventsStreamCursor } from "../../domain/eventsStreamCursor";
 import type { EventsQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
-import { groupEventsObservationFilters } from "../queries/clickhouse-sql/events-observation-row-selection";
+import { groupEventsObservationFilters } from "./events-row-selection";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { buildEventsStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -213,7 +212,6 @@ function streamEvalPage(
     usage_details: Record<string, number>;
     provided_cost_details: Record<string, number>;
     cost_details: Record<string, number>;
-    tool_definitions: Record<string, unknown>;
     tool_calls: unknown[];
     tool_call_names: string[];
     input: unknown;

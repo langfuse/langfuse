@@ -157,7 +157,6 @@ export function DetailAttributesTab({
               <IOSection title="Custom Metadata">
                 <LargeJsonFieldFallback
                   title="Custom Metadata"
-                  hideTitle
                   serialized={metadataProbe.serialized}
                   isString={metadataProbe.isString}
                   charCount={metadataProbe.size}

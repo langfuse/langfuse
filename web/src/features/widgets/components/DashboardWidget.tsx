@@ -284,7 +284,7 @@ function ClassicDashboardWidget({
       },
       queryId: `${schedulerId ?? `dashboard-widget:${placement.id}`}:execute`,
       meta: {
-        silentHttpCodes: [412, 422],
+        silentAllErrors: true,
       },
       refreshKey: retryCount,
       useSSE: shouldUseWidgetSSE({

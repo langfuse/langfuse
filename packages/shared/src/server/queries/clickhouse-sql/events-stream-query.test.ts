@@ -5,10 +5,8 @@ import { QueryCompileError } from "../../query-ast/errors";
 import { describe, expect, it, vi } from "vitest";
 import { fromFilterState } from "../../../query-ast/filterStateCodec";
 import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
-import {
-  buildEventsObservationRowSelection,
-  groupEventsObservationFilters,
-} from "./events-observation-row-selection";
+import { groupEventsObservationFilters } from "../../repositories/events-row-selection";
+import { buildEventsObservationRowSelection } from "./events-observation-row-selection";
 import { BatchExportFileFormat } from "../../../features/batchExport/types";
 import {
   buildEventsBatchExportFormattedQuery,

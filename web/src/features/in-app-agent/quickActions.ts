@@ -7,15 +7,11 @@ import {
   Clock,
   Coins,
   Database,
-  FileJson,
   FilePlus,
   FlaskConical,
   GitCompareArrows,
   Layers,
-  LayoutDashboard,
-  Lightbulb,
   ListChecks,
-  ListTree,
   MessageSquareText,
   Radar,
   ScanSearch,
@@ -44,8 +40,8 @@ export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS: Record<
 > = {
   observability: "Observe",
   prompts: "Prompts",
-  evaluation: "Evaluation",
-  dashboards: "Dashboard",
+  evaluation: "Evals",
+  dashboards: "Dashboards",
 };
 
 export type InAppAgentQuickAction = {
@@ -54,16 +50,6 @@ export type InAppAgentQuickAction = {
   description: string;
   prompt: string;
   icon: IconComponent;
-};
-
-export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS: Record<
-  InAppAgentQuickActionContext,
-  IconComponent
-> = {
-  observability: ListTree,
-  dashboards: LayoutDashboard,
-  prompts: FileJson,
-  evaluation: Lightbulb,
 };
 
 export type InAppAgentSubmitOptions = {
@@ -379,7 +365,7 @@ const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
 
 // Coarse section -> tab classifier for the quick-action picker.
 // getInAppAgentScreenContextDescription() in context.ts classifies the same
-// URL at entity granularity (for the banner and focused action sets).
+// URL at entity granularity (for the page tag and focused action sets).
 const QUICK_ACTION_CONTEXT_BY_PROJECT_SECTION: Record<
   string,
   InAppAgentQuickActionContext

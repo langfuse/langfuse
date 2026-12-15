@@ -25,6 +25,7 @@ import {
   Box,
   Gauge,
   KeyRound,
+  Plug,
   ShieldCheck,
 } from "@langfuse/icons";
 import { useRouter } from "next/router";
@@ -64,10 +65,6 @@ export enum RouteGroup {
   AiGateway = "AI Gateway",
   Infrastructure = "Infrastructure",
 }
-
-export const ROUTE_GROUP_BADGES: Partial<Record<RouteGroup, ReactNode>> = {
-  [RouteGroup.AiGateway]: <FeatureReleaseStatus status="beta" />,
-};
 
 export type Route = {
   id?:
@@ -145,6 +142,11 @@ export const ROUTES: Route[] = [
         title: "Connections & Models",
         slug: GATEWAY_PAGE_SLUGS.models,
         icon: Box,
+      },
+      {
+        title: "MCP Gateway",
+        slug: GATEWAY_PAGE_SLUGS.mcp,
+        icon: Plug,
       },
       {
         title: "Budgets",

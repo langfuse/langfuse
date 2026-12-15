@@ -207,7 +207,7 @@ function EvaluatorRuleRelationshipsSheetContent({
             <SheetDescription>
               {assignments.isPending
                 ? "Loading attached rules…"
-                : `This evaluator is used by ${assignmentCount} ${assignmentCount === 1 ? "rule" : "rules"}. Attach it to a rule to run the evaluator on incoming observations.`}
+                : `This evaluator is used by ${assignmentCount} ${assignmentCount === 1 ? "rule" : "rules"}. Attach it to a rule to run the evaluator on incoming tracing data.`}
             </SheetDescription>
           </SheetHeader>
 

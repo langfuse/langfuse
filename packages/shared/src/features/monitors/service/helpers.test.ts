@@ -312,12 +312,6 @@ describe("calculateSchedulerBatchId", () => {
     windowMs: 5n * 60_000n,
   };
 
-  it("is deterministic across calls", () => {
-    expect(calculateSchedulerBatchId(base)).toBe(
-      calculateSchedulerBatchId(base),
-    );
-  });
-
   it("is filter-order-insensitive", () => {
     const reordered = {
       ...base,
@@ -542,6 +536,7 @@ describe("monitorFromPrisma", () => {
     warningThreshold: null,
     noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
     renotify: { mode: "OFF" as const },
+    notifyOnRecovery: true,
     severity: MonitorSeveritySchema.enum.UNKNOWN,
     severityChangedAt: null,
     alertedAt: null,

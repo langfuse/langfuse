@@ -353,6 +353,34 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
+    fn snake_case_tool_names_load_skill_resources() {
+        let attributes = json!({SKILLS_AVAILABLE_ATTRIBUTE: [{"name": "pdf"}]});
+        for (tool_name, input, file_path) in [
+            ("load_skill", json!({"name": "pdf"}), "SKILL.md"),
+            (
+                "read_file",
+                json!({"file_path": "/home/agent/skills/pdf/forms.md"}),
+                "forms.md",
+            ),
+        ] {
+            let (_, loaded) = extract_skills(
+                attributes.as_object().unwrap(),
+                &JsonObject::new(),
+                "TOOL",
+                tool_name,
+                Some(&input),
+                Some(&json!("ok")),
+                false,
+            );
+            let loaded = loaded
+                .iter()
+                .map(|resource| (resource.skill_name.as_str(), resource.file_path.as_str()))
+                .collect::<Vec<_>>();
+            assert_eq!(loaded, [("pdf", file_path)], "{tool_name}");
+        }
+    }
+
+    #[test]
     fn command_resource_input_limit_is_preserved() {
         let available = vec![SkillAvailableInput {
             name: "alpha".into(),
@@ -366,6 +394,26 @@ mod tests {
         );
         command.push(' ');
         assert!(get_skill_resources_from_command(Some(&command), &available).is_empty());
+    }
+
+    #[test]
+    fn skill_tool_reads_opencode_id_argument() {
+        let metadata = JsonObject::new();
+        let input = json!({"id": "alpha"});
+        let (_, loaded) = extract_skills(
+            &JsonObject::new(),
+            &metadata,
+            "TOOL",
+            "skill",
+            Some(&input),
+            Some(&Value::Bool(true)),
+            false,
+        );
+        let loaded = loaded
+            .iter()
+            .map(|resource| (resource.skill_name.as_str(), resource.file_path.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(loaded, [("alpha", "SKILL.md")]);
     }
 
     proptest! {

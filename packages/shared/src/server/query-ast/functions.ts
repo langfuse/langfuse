@@ -22,6 +22,7 @@
 export const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   // Scalar functions.
   "CAST",
+  "array",
   "arrayConcat",
   "arrayDistinct",
   "arrayElement",

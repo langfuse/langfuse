@@ -91,10 +91,11 @@ const UNAUTHENTICATED_REQUESTS = [
     body: { model: "gpt-6-sol", input: "hello" },
     error: {
       error: {
-        message: "Invalid gateway credential",
+        message:
+          "No gateway credential was sent. Set your Langfuse gateway key as the API key.",
         type: "authentication_error",
         param: null,
-        code: "invalid_api_key",
+        code: "missing_api_key",
       },
     },
   },
@@ -109,7 +110,8 @@ const UNAUTHENTICATED_REQUESTS = [
       type: "error",
       error: {
         type: "authentication_error",
-        message: "Invalid gateway credential",
+        message:
+          "No gateway credential was sent. Set your Langfuse gateway key as the API key.",
       },
     },
   },
@@ -487,6 +489,10 @@ describe.skipIf(skip)("AI gateway OpenAI end-to-end", () => {
           key_name: `Gateway E2E ${connection.provider} ${apiFormat}`,
           user_name: admin.userName || null,
           user_email: admin.userEmail || null,
+          user_groups: [
+            { id: "seed-group-engineering", name: "Engineering" },
+            { id: "seed-group-platform", name: "Platform" },
+          ],
           key_metadata: {
             test: true,
             provider: connection.provider,

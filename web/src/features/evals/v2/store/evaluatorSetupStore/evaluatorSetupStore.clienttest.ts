@@ -1,7 +1,6 @@
 import {
   DecisionModelQuestionType,
   EvalTargetObject,
-  TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
   type FilterState,
 } from "@langfuse/shared";
@@ -94,7 +93,7 @@ describe("createEvaluatorSetupStore", () => {
       jsonSelector: "$.answer",
     });
 
-    actions.setTargetObject(TopicsTargetObject);
+    actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().variableFields).toEqual({
       input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
       output: TRACE_TRANSCRIPT_DEFAULT_FIELD,
@@ -112,7 +111,7 @@ describe("createEvaluatorSetupStore", () => {
     const { actions } = store.getState();
     const starter = store.getState().promptMessages;
 
-    actions.setTargetObject(TopicsTargetObject);
+    actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().promptMessages[0]?.content).toContain(
       "{{messages}}",
     );
@@ -125,7 +124,7 @@ describe("createEvaluatorSetupStore", () => {
 
     const edited = { role: "user" as const, content: "Judge {{output}}" };
     actions.setPromptMessage(0, edited);
-    actions.setTargetObject(TopicsTargetObject);
+    actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().promptMessages).toEqual([edited]);
   });
 
@@ -135,7 +134,7 @@ describe("createEvaluatorSetupStore", () => {
       mode: "create",
     });
     const { actions } = store.getState();
-    actions.setTargetObject(TopicsTargetObject);
+    actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
 
     actions.setType("DECISION_MODEL");
     expect(store.getState().stateKeys).toEqual(["messages"]);
@@ -155,7 +154,9 @@ describe("createEvaluatorSetupStore", () => {
       initialType: "DECISION_MODEL",
       mode: "create",
     });
-    untouched.getState().actions.setTargetObject(TopicsTargetObject);
+    untouched
+      .getState()
+      .actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(untouched.getState().stateKeys).toEqual(["messages"]);
     untouched.getState().actions.setTargetObject(EvalTargetObject.EVENT);
     expect(untouched.getState().stateKeys).toEqual(["input", "output"]);
@@ -170,7 +171,9 @@ describe("createEvaluatorSetupStore", () => {
       instructions: "Is the answer acceptable?",
       criteria: { true: "`output` answers `input`", false: "" },
     });
-    referenced.getState().actions.setTargetObject(TopicsTargetObject);
+    referenced
+      .getState()
+      .actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(referenced.getState().stateKeys).toEqual(["input", "output"]);
 
     const edited = createEvaluatorSetupStore({
@@ -179,7 +182,9 @@ describe("createEvaluatorSetupStore", () => {
       mode: "create",
     });
     edited.getState().actions.renameStateKey("output", "answer");
-    edited.getState().actions.setTargetObject(TopicsTargetObject);
+    edited
+      .getState()
+      .actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(edited.getState().stateKeys).toEqual(["input", "answer"]);
   });
 
@@ -218,14 +223,16 @@ describe("createEvaluatorSetupStore", () => {
 
     const store = createEvaluatorSetupStore({
       initialEvaluator: evaluator,
-      initialTargetObject: TopicsTargetObject,
+      initialTargetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       mode: "edit",
     });
-    expect(store.getState().targetObject).toBe(TopicsTargetObject);
+    expect(store.getState().targetObject).toBe(
+      EvalTargetObject.TRACE_TRANSCRIPT,
+    );
     expect(store.getState().variableFields).toEqual(storedFields);
     expect(
       variableFieldsForTarget(
-        TopicsTargetObject,
+        EvalTargetObject.TRACE_TRANSCRIPT,
         store.getState().variableFields,
       ),
     ).toEqual({
@@ -237,7 +244,7 @@ describe("createEvaluatorSetupStore", () => {
     expect(store.getState().variableFields).toEqual(storedFields);
 
     store.getState().actions.setTargetObject(EvalTargetObject.EVENT);
-    store.getState().actions.setTargetObject(TopicsTargetObject);
+    store.getState().actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().variableFields).toEqual({
       threads: storedFields.threads,
       input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
@@ -387,22 +394,22 @@ describe("createEvaluatorSetupStore", () => {
     const opened = createEvaluatorSetupStore({
       initialEvaluator: null,
       initialType: "CODE",
-      initialTargetObject: TopicsTargetObject,
+      initialTargetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       mode: "create",
     });
     expect(opened.getState().sourceCode).toBe(
-      getDefaultCodeEvalSource("TYPESCRIPT", TopicsTargetObject),
+      getDefaultCodeEvalSource("TYPESCRIPT", EvalTargetObject.TRACE_TRANSCRIPT),
     );
 
     const switched = createEvaluatorSetupStore({
       initialEvaluator: null,
       initialType: "LLM_AS_JUDGE",
-      initialTargetObject: TopicsTargetObject,
+      initialTargetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       mode: "create",
     });
     switched.getState().actions.setType("CODE");
     expect(switched.getState().sourceCode).toBe(
-      getDefaultCodeEvalSource("TYPESCRIPT", TopicsTargetObject),
+      getDefaultCodeEvalSource("TYPESCRIPT", EvalTargetObject.TRACE_TRANSCRIPT),
     );
   });
 
@@ -477,13 +484,13 @@ describe("createEvaluatorSetupStore", () => {
           sourceCodeLanguage: "TYPESCRIPT",
         },
       },
-      initialTargetObject: TopicsTargetObject,
+      initialTargetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       mode: "edit",
     });
 
     store.getState().actions.setSourceCodeLanguage("PYTHON");
     expect(store.getState().sourceCode).toBe(
-      getDefaultCodeEvalSource("PYTHON", TopicsTargetObject),
+      getDefaultCodeEvalSource("PYTHON", EvalTargetObject.TRACE_TRANSCRIPT),
     );
   });
 
