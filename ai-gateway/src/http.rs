@@ -29,6 +29,7 @@ use crate::{
 };
 
 const MAX_GATEWAY_KEY_BYTES: usize = 8192;
+pub(crate) const GATEWAY_HOP_HEADER: &str = "langfuse-gateway-hop";
 
 #[derive(Clone)]
 pub(crate) struct InferenceRouteState {
@@ -176,6 +177,9 @@ fn prepare_request(
     headers: &HeaderMap,
     api_format: ApiFormat,
 ) -> Result<(Arc<InferenceService>, String), InferenceHttpError> {
+    if headers.contains_key(GATEWAY_HOP_HEADER) {
+        return Err(InferenceHttpError::LoopDetected);
+    }
     let inference = state
         .inference
         .as_ref()
@@ -629,6 +633,7 @@ fn single_header<'a>(
 
 pub(crate) enum InferenceHttpError {
     Unavailable,
+    LoopDetected,
     MissingCredential,
     Credential,
     AmbiguousCredential,
@@ -673,6 +678,7 @@ impl InferenceHttpError {
         use ResolutionError as R;
         match self {
             Self::Unavailable => ("admission", "unavailable"),
+            Self::LoopDetected => ("request", "loop_detected"),
             Self::MissingCredential => ("authentication", "missing_credential"),
             Self::Credential => ("authentication", "invalid_credential"),
             Self::AmbiguousCredential => ("authentication", "ambiguous_credential"),
@@ -698,6 +704,7 @@ impl InferenceHttpError {
                     R::SpendLimitUnpricedModel => "spend_limit_unpriced_model",
                     R::GuardrailBlocked(rejection) => rejection.error_code(),
                     R::Busy => "capacity",
+                    R::ModelDiscoveryUnavailable => "model_discovery_unavailable",
                     R::Timeout => "timeout",
                     R::Unavailable => "unavailable",
                     R::Configuration => "configuration",
@@ -719,6 +726,12 @@ impl InferenceHttpError {
 
     pub(crate) fn classify(&self) -> Classification {
         match self {
+            Self::LoopDetected => (
+                StatusCode::BAD_REQUEST,
+                "Request looped back into Langfuse AI Gateway",
+                "invalid_request_error",
+                "loop_detected",
+            ),
             Self::MissingCredential => (
                 StatusCode::UNAUTHORIZED,
                 "No gateway credential was sent. Set your Langfuse gateway key as the API key.",
@@ -786,6 +799,7 @@ impl InferenceHttpError {
     pub(crate) fn origin(&self) -> (ErrorOrigin, &'static str) {
         match self {
             Self::Unavailable => (ErrorOrigin::Gateway, "unavailable"),
+            Self::LoopDetected => (ErrorOrigin::Client, "loop_detected"),
             Self::MissingCredential => (ErrorOrigin::Client, "missing_credential"),
             Self::Credential => (ErrorOrigin::Client, "invalid_credential"),
             Self::AmbiguousCredential => (ErrorOrigin::Client, "ambiguous_credential"),
@@ -1005,6 +1019,12 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "Invalid gateway model",
             "invalid_request_error",
             "invalid_model",
+        ),
+        R::ModelDiscoveryUnavailable => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Gateway model discovery is temporarily unavailable",
+            "server_error",
+            "model_discovery_unavailable",
         ),
         R::Unavailable | R::Configuration | R::Busy | R::SpendLimitUnavailable => (
             StatusCode::SERVICE_UNAVAILABLE,

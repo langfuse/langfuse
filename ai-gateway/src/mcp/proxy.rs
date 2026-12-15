@@ -573,6 +573,10 @@ fn process_buffered_response(
 fn build_upstream_headers(incoming: &HeaderMap, parsed: &ParsedMcpRequest) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
+        HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+        HeaderValue::from_static("1"),
+    );
+    headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );

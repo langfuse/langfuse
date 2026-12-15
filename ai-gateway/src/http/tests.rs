@@ -3801,3 +3801,67 @@ async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_400
     assert_eq!(allowed.status(), StatusCode::OK);
     assert_eq!(provider.calls(), 1);
 }
+
+#[tokio::test]
+async fn rejects_requests_carrying_the_gateway_hop_header_before_resolution() {
+    let web = FakeServer::start(|request| async move {
+        panic!("looped request must not reach Web: {}", request.uri())
+    })
+    .await;
+    let provider = FakeServer::start(|request| async move {
+        panic!("looped request must not reach provider: {}", request.uri())
+    })
+    .await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+
+    for (method, path) in [
+        (axum::http::Method::GET, "openai/v1/models"),
+        (axum::http::Method::POST, "openai/v1/chat/completions"),
+        (axum::http::Method::POST, "mcp/test-server"),
+    ] {
+        let response = reqwest::Client::new()
+            .request(method, format!("{}/{path}", gateway.url))
+            .header("authorization", "Bearer gateway-key")
+            .header(GATEWAY_HOP_HEADER, "1")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "path={path}");
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+        assert_eq!(body["error"]["code"], "loop_detected", "path={path}");
+    }
+    assert_eq!(web.calls(), 0);
+    assert_eq!(provider.calls(), 0);
+}
+
+#[tokio::test]
+async fn model_discovery_unavailable_is_classified_as_provider_not_control_plane() {
+    let web = FakeServer::start(|_| async {
+        Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .header("langfuse-gateway-error-code", "model_discovery_unavailable")
+            .body(Body::from(
+                r#"{"error":"Gateway model discovery is temporarily unavailable"}"#,
+            ))
+            .unwrap()
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+
+    let response = reqwest::Client::new()
+        .get(format!("{}/openai/v1/models", gateway.url))
+        .header("authorization", "Bearer gateway-key")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: serde_json::Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+    assert_eq!(body["error"]["code"], "model_discovery_unavailable");
+
+    let (origin, reason) = resolution_origin(&ResolutionError::ModelDiscoveryUnavailable);
+    assert_eq!(origin, ErrorOrigin::ProviderTransport);
+    assert!(!origin.is_ours());
+    assert_eq!(reason, "model_discovery_unavailable");
+}

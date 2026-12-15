@@ -205,6 +205,53 @@ async fn private_destinations_need_an_operator_exemption() {
     assert_eq!(upstream.calls(), 2);
 }
 
+#[tokio::test]
+async fn custom_base_url_forwarding_sets_gateway_hop_header() {
+    let hop_seen = Arc::new(std::sync::Mutex::new(Vec::<Option<String>>::new()));
+    let recorded = hop_seen.clone();
+    let hop_server = FakeServer::start(move |request| {
+        let recorded = recorded.clone();
+        async move {
+            let value = request
+                .headers()
+                .get(crate::http::GATEWAY_HOP_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            recorded.lock().unwrap().push(value);
+            Response::new(Body::empty())
+        }
+    })
+    .await;
+    let hop_port = hop_server.url.rsplit(':').next().unwrap().to_owned();
+    let custom_relay = provider_with_policy(
+        format!("http://localhost:{hop_port}"),
+        OutboundPolicy {
+            whitelisted_hosts: vec!["localhost".to_owned()],
+            ..OutboundPolicy::default()
+        },
+    );
+    custom_relay
+        .forward(
+            custom_relay.admit(None),
+            resolved_custom_base_url_context("https://llm-proxy.example/v1").await,
+            &HeaderMap::new(),
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    let official_relay = provider_with_policy(hop_server.url.clone(), OutboundPolicy::default());
+    official_relay
+        .forward(
+            official_relay.admit(None),
+            resolved_request_context("provider-secret").await,
+            &HeaderMap::new(),
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(*hop_seen.lock().unwrap(), vec![Some("1".to_owned()), None]);
+}
+
 #[test]
 fn model_rewrite_accepts_a_shorter_provider_model() {
     let original = Bytes::from_static(br#"{"model":"connection:model","input":"large"}"#);

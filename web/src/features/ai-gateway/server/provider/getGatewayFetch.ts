@@ -5,6 +5,7 @@ import {
 
 const ANTHROPIC_API_KEY_HEADER = "x-api-key";
 const AZURE_API_KEY_HEADER = "api-key";
+const GATEWAY_HOP_HEADER = "langfuse-gateway-hop";
 
 const allowlistedFetch: typeof fetch = async (input, init) => {
   assertLlmProviderHostAllowed(
@@ -27,7 +28,7 @@ export function getGatewayFetch(params: {
   // A cross-origin redirect strips only `authorization`-style headers by
   // default, so the Anthropic and Azure keys and extra headers that can carry
   // proxy credentials are listed explicitly.
-  return createSecureLlmFetch({
+  const secureFetch = createSecureLlmFetch({
     logContext: params.logContext,
     additionalSensitiveHeaders: [
       ANTHROPIC_API_KEY_HEADER,
@@ -35,4 +36,13 @@ export function getGatewayFetch(params: {
       ...Object.keys(params.extraHeaders),
     ],
   });
+  return (input, init) => {
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    // Marks outbound custom-endpoint traffic so the AI Gateway rejects any
+    // connection that points back at itself, directly or via a proxy.
+    headers.set(GATEWAY_HOP_HEADER, "1");
+    return secureFetch(input, { ...init, headers });
+  };
 }

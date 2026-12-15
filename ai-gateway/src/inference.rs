@@ -57,6 +57,10 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::SpendLimitUnavailable => (ErrorOrigin::Gateway, "spend_limit_unavailable"),
         R::SpendLimitUnpricedModel => (ErrorOrigin::Client, "spend_limit_unpriced_model"),
         R::GuardrailBlocked(rejection) => (rejection.error_origin(), rejection.error_code()),
+        R::ModelDiscoveryUnavailable => (
+            ErrorOrigin::ProviderTransport,
+            "model_discovery_unavailable",
+        ),
         R::Unavailable => (ErrorOrigin::ControlPlane, "unavailable"),
         R::Timeout => (ErrorOrigin::ControlPlane, "timeout"),
         R::Transport => (ErrorOrigin::ControlPlane, "transport"),

@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::{
     correlation::RequestCorrelation,
-    http::{InferenceHttpError, InferenceRouteState, extract_gateway_key},
+    http::{GATEWAY_HOP_HEADER, InferenceHttpError, InferenceRouteState, extract_gateway_key},
     observability::ErrorOrigin,
 };
 
@@ -73,6 +73,9 @@ fn prepare_mcp_request(
     state: &InferenceRouteState,
     headers: &HeaderMap,
 ) -> Result<(std::sync::Arc<crate::inference::InferenceService>, String), InferenceHttpError> {
+    if headers.contains_key(GATEWAY_HOP_HEADER) {
+        return Err(InferenceHttpError::LoopDetected);
+    }
     let Some(inference) = state.ready_inference() else {
         return Err(InferenceHttpError::Unavailable);
     };

@@ -1146,6 +1146,7 @@ describe("AI gateway provider registry", () => {
     expect(redis.get).not.toHaveBeenCalled();
     expect(vi.mocked(redis.del).mock.calls.flat(2)).toEqual([
       "ai-gateway:models:v3:org-1:connection-1",
+      "ai-gateway:models:v3-failure:org-1:connection-1",
       "ai-gateway:models:v2:org-1:connection-1",
       "ai-gateway:models:org-1:connection-1",
     ]);

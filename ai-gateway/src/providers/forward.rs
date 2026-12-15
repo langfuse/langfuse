@@ -392,6 +392,12 @@ impl ForwardAttempts {
         for (name, value) in extra_headers {
             upstream_headers.insert(name, value);
         }
+        if connection.has_custom_base_url() {
+            upstream_headers.insert(
+                HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+                HeaderValue::from_static("1"),
+            );
+        }
         apply_connection_auth(
             &mut upstream_headers,
             &url,

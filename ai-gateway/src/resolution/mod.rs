@@ -61,6 +61,7 @@ const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
 const MCP_NOT_ENABLED_ERROR_CODE: &str = "mcp_not_enabled";
 const MCP_SERVER_NOT_FOUND_ERROR_CODE: &str = "mcp_server_not_found";
+const MODEL_DISCOVERY_UNAVAILABLE_ERROR_CODE: &str = "model_discovery_unavailable";
 /// Shown when Web's rate-limit body is missing or unreadable.
 const RATE_LIMIT_FALLBACK_MESSAGE: &str =
     "Langfuse AI Gateway rate limit exceeded for your organization's plan.";
@@ -592,6 +593,13 @@ async fn read_response(
                 RateLimit::from_response(response, limit).await,
             )));
         }
+        503 if response
+            .headers()
+            .get(ERROR_CODE_HEADER)
+            .is_some_and(|value| value == MODEL_DISCOVERY_UNAVAILABLE_ERROR_CODE) =>
+        {
+            return Err(ResolutionError::ModelDiscoveryUnavailable);
+        }
         429 | 500..=599 => return Err(ResolutionError::Unavailable),
         _ => return Err(ResolutionError::InvalidResponse),
     }
@@ -796,6 +804,9 @@ pub enum ResolutionError {
     /// The gateway's memory budget cannot cover another request.
     #[error("gateway at capacity")]
     Busy,
+    /// All enabled provider connections failed upstream model discovery.
+    #[error("provider model discovery unavailable")]
+    ModelDiscoveryUnavailable,
     #[error("resolution unavailable")]
     Unavailable,
     #[error("resolution deadline exceeded")]

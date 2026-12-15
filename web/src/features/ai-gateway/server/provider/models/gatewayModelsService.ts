@@ -88,6 +88,7 @@ export class GatewayModelsService {
       throw new GatewayControlPlaneError(
         "Gateway model discovery is temporarily unavailable",
         503,
+        "model_discovery_unavailable",
       );
     }
 

@@ -79,12 +79,26 @@ const LEGACY_MODEL_CACHE_PREFIXES = [
   "ai-gateway:models",
 ];
 const MODEL_CACHE_REFRESH_LOCK_PREFIX = `${MODEL_CACHE_PREFIX}-refresh`;
+const MODEL_CACHE_FAILURE_PREFIX = `${MODEL_CACHE_PREFIX}-failure`;
 const MODEL_CACHE_TTL_SECONDS = 5 * 60;
 /**
  * A cached catalog this close to expiry is still served but refreshed in the background.
  * The refresh lock lives exactly as long, so each connection gets at most one refresh per window.
  */
 const MODEL_CACHE_REFRESH_WINDOW_SECONDS = 30;
+/** Short cooldown so failing upstreams cannot be stampeded by repeated uncached /models calls. */
+const MODEL_CACHE_FAILURE_TTL_SECONDS = 30;
+const MODEL_DISCOVERY_ERRORS = new Set<ModelDiscoveryError>([
+  "unauthorized",
+  "rate_limited",
+  "provider_error",
+  "timeout",
+]);
+/** Per-process single-flight map so concurrent uncached catalog reads share one provider call. */
+const inFlightDiscoveries = new Map<
+  string,
+  Promise<ModelCatalogRefreshResult>
+>();
 /**
  * Codex sends its auto-review requests as `codex-auto-review`, which OpenAI serves but does not list in `/v1/models`.
  * Listing it here keeps it allowed by default on official OpenAI connections while admins can still disable it.
@@ -234,6 +248,7 @@ export class GatewayModelCatalogService {
     try {
       await safeMultiDel(this.redis, [
         this.modelCacheKey(organizationId, connectionId),
+        this.modelFailureCacheKey(organizationId, connectionId),
         ...LEGACY_MODEL_CACHE_PREFIXES.map(
           (prefix) => `${prefix}:${organizationId}:${connectionId}`,
         ),
@@ -318,6 +333,38 @@ export class GatewayModelCatalogService {
       }
     }
 
+    if (!params.forceRefresh && !params.readOnly) {
+      const cachedFailure = await this.getCachedDiscoveryFailure(
+        params.organizationId,
+        params.connectionId,
+      );
+      if (cachedFailure) {
+        return {
+          connectionId: params.connectionId,
+          success: false,
+          error: cachedFailure,
+        };
+      }
+
+      const flightKey = `${params.organizationId}:${params.connectionId}`;
+      const existing = inFlightDiscoveries.get(flightKey);
+      if (existing) return existing;
+
+      const discovery = this.loadAndDiscoverModels(params).finally(() => {
+        if (inFlightDiscoveries.get(flightKey) === discovery) {
+          inFlightDiscoveries.delete(flightKey);
+        }
+      });
+      inFlightDiscoveries.set(flightKey, discovery);
+      return discovery;
+    }
+
+    return this.loadAndDiscoverModels(params);
+  }
+
+  private async loadAndDiscoverModels(
+    params: CatalogRefreshParams,
+  ): Promise<ModelCatalogRefreshResult> {
     const connection = await this.repository.getConnectionWithCredential({
       organizationId: params.organizationId,
       id: params.connectionId,
@@ -416,6 +463,13 @@ export class GatewayModelCatalogService {
           );
         }
       }
+      if (!params.readOnly) {
+        await this.cacheDiscoveryFailure(
+          params.organizationId,
+          connection.id,
+          models.error,
+        );
+      }
       return {
         connectionId: connection.id,
         success: false,
@@ -465,6 +519,44 @@ export class GatewayModelCatalogService {
 
   private modelCacheKey(organizationId: string, connectionId: string) {
     return `${MODEL_CACHE_PREFIX}:${organizationId}:${connectionId}`;
+  }
+
+  private modelFailureCacheKey(organizationId: string, connectionId: string) {
+    return `${MODEL_CACHE_FAILURE_PREFIX}:${organizationId}:${connectionId}`;
+  }
+
+  private async getCachedDiscoveryFailure(
+    organizationId: string,
+    connectionId: string,
+  ): Promise<ModelDiscoveryError | null> {
+    if (!this.redis) return null;
+    try {
+      const cached = await this.redis.get(
+        this.modelFailureCacheKey(organizationId, connectionId),
+      );
+      return cached && MODEL_DISCOVERY_ERRORS.has(cached as ModelDiscoveryError)
+        ? (cached as ModelDiscoveryError)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async cacheDiscoveryFailure(
+    organizationId: string,
+    connectionId: string,
+    error: ModelDiscoveryError,
+  ) {
+    if (!this.redis) return;
+    try {
+      await this.redis.setex(
+        this.modelFailureCacheKey(organizationId, connectionId),
+        MODEL_CACHE_FAILURE_TTL_SECONDS,
+        error,
+      );
+    } catch {
+      // Redis is optional. Discovery still returns the failure when it is unavailable.
+    }
   }
 
   private async getCachedModels(organizationId: string, connectionId: string) {
