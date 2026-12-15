@@ -91,8 +91,6 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   update: protectedOrganizationProcedure
     .input(
       mcpServerIdInput.extend({
-        name: GatewayMcpServerNameSchema.optional(),
-        url: GatewayMcpServerUrlSchema.optional(),
         auth: GatewayMcpServerAuthInputSchema.optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
@@ -102,8 +100,6 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       return new GatewayMcpServerService(ctx.prisma).update({
         organizationId: input.orgId,
         id: input.id,
-        name: input.name,
-        url: input.url,
         auth: input.auth,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,

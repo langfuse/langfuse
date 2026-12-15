@@ -212,9 +212,6 @@ export class GatewayMcpServerRepository {
     organizationId: string;
     id: string;
     expectedUpdatedAt: Date;
-    name?: string;
-    url?: string;
-    authType?: GatewayMcpAuthType;
     authHeaderName?: string | null;
     authHeaderPrefix?: string | null;
     oauthConfig?: GatewayMcpStoredOAuthConfig | null;
@@ -227,9 +224,6 @@ export class GatewayMcpServerRepository {
     removedUserCredentials: string[];
   } | null> {
     const updateData: Prisma.GatewayMcpServerUpdateManyMutationInput = {
-      ...(params.name !== undefined ? { name: params.name } : {}),
-      ...(params.url !== undefined ? { url: params.url } : {}),
-      ...(params.authType !== undefined ? { authType: params.authType } : {}),
       ...(params.authHeaderName !== undefined
         ? { authHeaderName: params.authHeaderName }
         : {}),

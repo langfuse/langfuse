@@ -214,8 +214,6 @@ export class GatewayMcpServerService {
     const authConfig = this.resolveAuthWriteConfig({
       auth: authInput,
       normalizedTokenUrl,
-      isUrlChanged: false,
-      isUrlOriginChanged: false,
     });
 
     if (
@@ -282,8 +280,6 @@ export class GatewayMcpServerService {
   async update(params: {
     organizationId: string;
     id: string;
-    name?: string;
-    url?: string;
     auth?: GatewayMcpServerAuthInput;
     disabledCapabilities?: GatewayMcpCapability[];
     session: OrgAuthedContext["session"];
@@ -296,42 +292,38 @@ export class GatewayMcpServerService {
       throw new LangfuseNotFoundError("MCP server not found");
     }
 
-    const normalizedName =
-      params.name !== undefined ? validateServerName(params.name) : undefined;
-    const normalizedUrl =
-      params.url !== undefined
-        ? await validateMcpServerUrl(params.url)
-        : undefined;
-    const normalizedTokenUrl =
+    if (params.auth && params.auth.type !== existing.authType) {
+      throw new InvalidRequestError(
+        "Authentication method cannot be changed after creation. Delete and recreate the server instead.",
+      );
+    }
+    if (
       params.auth?.type === "OAUTH_CLIENT_CREDENTIALS" &&
-      params.auth.tokenUrl !== undefined
-        ? await validateOptionalOAuthTokenUrl(params.auth.tokenUrl)
-        : undefined;
+      params.auth.tokenUrl !== undefined &&
+      (params.auth.tokenUrl?.trim() || null) !==
+        (existing.oauthConfig?.tokenUrlOverride ?? null)
+    ) {
+      throw new InvalidRequestError(
+        "Token URL cannot be changed after creation. Delete and recreate the server instead.",
+      );
+    }
+
     const disabledCapabilities =
       params.disabledCapabilities !== undefined
         ? dedupeCapabilities(params.disabledCapabilities)
         : undefined;
-    const isUrlChanged =
-      normalizedUrl !== undefined && normalizedUrl !== existing.url;
-    const isUrlOriginChanged =
-      normalizedUrl !== undefined &&
-      new URL(normalizedUrl).origin !== new URL(existing.url).origin;
 
     const authConfig = this.resolveAuthWriteConfig({
       existing,
       auth: params.auth,
-      normalizedTokenUrl,
-      isUrlChanged,
-      isUrlOriginChanged,
     });
 
-    const targetUrl = normalizedUrl ?? existing.url;
     const newSharedApiKey =
       params.auth?.type === "API_KEY_SHARED" ? params.auth.value : undefined;
     if (
       authConfig.authType === "API_KEY_SHARED" &&
       authConfig.authHeaderName &&
-      (authConfig.authChanged || targetUrl !== existing.url)
+      authConfig.authChanged
     ) {
       const headerToVerify =
         newSharedApiKey !== undefined
@@ -347,48 +339,35 @@ export class GatewayMcpServerService {
             });
       if (headerToVerify) {
         await this.credentialService.verifyHeader({
-          url: targetUrl,
+          url: existing.url,
           header: headerToVerify,
         });
       }
     }
 
-    let updated: GatewayMcpServerRecord;
-    let userCredentialsToRevoke: string[] = [];
-    try {
-      const result = await this.repo.update({
-        organizationId: params.organizationId,
-        id: params.id,
-        expectedUpdatedAt: existing.updatedAt,
-        name: normalizedName,
-        url: normalizedUrl,
-        authType: authConfig.authType,
-        authHeaderName: authConfig.authHeaderName,
-        authHeaderPrefix: authConfig.authHeaderPrefix,
-        oauthConfig: authConfig.oauthConfig,
-        encryptedCredential: authConfig.encryptedCredential,
-        disabledCapabilities,
-        clearUserCredentials: authConfig.clearUserCredentials,
-        userId: params.session.user.id,
-      });
-      if (!result) {
-        throw new LangfuseConflictError(
-          "This MCP server was updated concurrently. Reload and try again.",
-        );
-      }
-      updated = result.record;
-      userCredentialsToRevoke =
-        existing.authType === "OAUTH_USER" ? result.removedUserCredentials : [];
-    } catch (error) {
-      if (isUniqueConstraintError(error)) {
-        throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
-      }
-      throw error;
+    const result = await this.repo.update({
+      organizationId: params.organizationId,
+      id: params.id,
+      expectedUpdatedAt: existing.updatedAt,
+      authHeaderName: authConfig.authHeaderName,
+      authHeaderPrefix: authConfig.authHeaderPrefix,
+      oauthConfig: authConfig.oauthConfig,
+      encryptedCredential: authConfig.encryptedCredential,
+      disabledCapabilities,
+      clearUserCredentials: authConfig.clearUserCredentials,
+      userId: params.session.user.id,
+    });
+    if (!result) {
+      throw new LangfuseConflictError(
+        "This MCP server was updated concurrently. Reload and try again.",
+      );
     }
+    const updated = result.record;
+    const userCredentialsToRevoke =
+      existing.authType === "OAUTH_USER" ? result.removedUserCredentials : [];
 
     await invalidateGatewayMcpServerCache(params.organizationId, [
       existing.name,
-      updated.name,
     ]);
     await auditLog({
       session: params.session,
@@ -461,17 +440,12 @@ export class GatewayMcpServerService {
     existing?: GatewayMcpServerWithCredentialsRecord;
     auth?: GatewayMcpServerAuthInput;
     normalizedTokenUrl?: string | null;
-    isUrlChanged: boolean;
-    isUrlOriginChanged: boolean;
   }): ResolvedAuthWriteConfig {
     const existing = params.existing;
+    const isCreate = !existing;
     const auth: GatewayMcpServerAuthInput =
       params.auth ??
       ({ type: existing?.authType ?? "NONE" } as GatewayMcpServerAuthInput);
-    const isAuthTypeChanged = existing ? auth.type !== existing.authType : true;
-    const wasUserScoped = existing
-      ? isUserScopedAuthType(existing.authType)
-      : false;
 
     if (auth.type === "NONE") {
       return {
@@ -480,13 +454,8 @@ export class GatewayMcpServerService {
         authHeaderPrefix: null,
         oauthConfig: null,
         encryptedCredential: null,
-        clearUserCredentials: wasUserScoped,
-        authChanged:
-          isAuthTypeChanged ||
-          existing?.authHeaderName !== null ||
-          existing?.authHeaderPrefix !== null ||
-          existing?.oauthConfig !== null ||
-          Boolean(existing?.hasSharedCredential),
+        clearUserCredentials: false,
+        authChanged: isCreate,
       };
     }
 
@@ -498,10 +467,6 @@ export class GatewayMcpServerService {
         existing,
         auth,
         normalizedTokenUrl: params.normalizedTokenUrl,
-        isAuthTypeChanged,
-        wasUserScoped,
-        isUrlChanged: params.isUrlChanged,
-        isUrlOriginChanged: params.isUrlOriginChanged,
       });
     }
 
@@ -516,38 +481,40 @@ export class GatewayMcpServerService {
         : existing?.authHeaderPrefix,
     );
     const headersChanged =
-      isAuthTypeChanged ||
-      nextHeaderName !== existing?.authHeaderName ||
-      nextHeaderPrefix !== existing?.authHeaderPrefix;
+      isCreate ||
+      nextHeaderName !== existing.authHeaderName ||
+      nextHeaderPrefix !== existing.authHeaderPrefix;
 
     if (auth.type === "API_KEY_SHARED") {
-      const encryptedCredential = this.resolveSharedCredentialWrite({
-        existing,
-        authHeaderValue: auth.value,
-        isUrlOriginChanged: params.isUrlOriginChanged,
-      });
+      let encryptedCredential: string | undefined;
+      if (auth.value !== undefined) {
+        encryptedCredential = this.credentialService.encryptCredential(
+          auth.value,
+        );
+      } else if (!existing?.encryptedCredential) {
+        throw new InvalidRequestError(
+          "Enter an API key for shared authentication",
+        );
+      }
       return {
         authType: "API_KEY_SHARED",
         authHeaderName: nextHeaderName,
         authHeaderPrefix: nextHeaderPrefix,
         oauthConfig: null,
         encryptedCredential,
-        clearUserCredentials: wasUserScoped,
+        clearUserCredentials: false,
         authChanged: headersChanged || encryptedCredential !== undefined,
       };
     }
 
-    const clearUserCredentials =
-      wasUserScoped &&
-      (existing?.authType !== "API_KEY_USER" || params.isUrlOriginChanged);
     return {
       authType: "API_KEY_USER",
       authHeaderName: nextHeaderName,
       authHeaderPrefix: nextHeaderPrefix,
       oauthConfig: null,
       encryptedCredential: null,
-      clearUserCredentials,
-      authChanged: headersChanged || clearUserCredentials,
+      clearUserCredentials: false,
+      authChanged: headersChanged,
     };
   }
 
@@ -558,15 +525,11 @@ export class GatewayMcpServerService {
       { type: "OAUTH_USER" | "OAUTH_CLIENT_CREDENTIALS" }
     >;
     normalizedTokenUrl?: string | null;
-    isAuthTypeChanged: boolean;
-    wasUserScoped: boolean;
-    isUrlChanged: boolean;
-    isUrlOriginChanged: boolean;
   }): ResolvedAuthWriteConfig {
-    const { auth } = params;
+    const { auth, existing } = params;
+    const isCreate = !existing;
     const isShared = auth.type === "OAUTH_CLIENT_CREDENTIALS";
-    const sameType = params.existing?.authType === auth.type;
-    const prev = sameType ? (params.existing?.oauthConfig ?? null) : null;
+    const prev = existing?.oauthConfig ?? null;
     const nextMode: GatewayMcpOAuthRegistrationMode = isShared
       ? "static"
       : (auth.registrationMode ?? prev?.registrationMode ?? "automatic");
@@ -580,64 +543,31 @@ export class GatewayMcpServerService {
       auth.scopes !== undefined
         ? validateOAuthScopes(auth.scopes)
         : (prev?.scopes ?? null);
-    let nextTokenUrl: string | null = null;
-    if (isShared) {
-      nextTokenUrl =
-        params.normalizedTokenUrl !== undefined
-          ? params.normalizedTokenUrl
-          : (prev?.tokenUrlOverride ?? null);
-    }
-    const isTokenUrlChanged =
-      isShared && nextTokenUrl !== (prev?.tokenUrlOverride ?? null);
+    const nextTokenUrl = isShared
+      ? (params.normalizedTokenUrl ?? prev?.tokenUrlOverride ?? null)
+      : null;
     const providedSecret =
       isStatic && auth.clientSecret?.trim()
         ? validateOAuthClientSecret(auth.clientSecret)
         : undefined;
 
     if (isShared && !providedSecret) {
-      if (isTokenUrlChanged) {
-        throw new InvalidRequestError(
-          "A new OAuth client secret is required when changing the token URL",
-        );
-      }
-      if (params.isUrlOriginChanged || (params.isUrlChanged && !nextTokenUrl)) {
-        throw new InvalidRequestError(
-          "A new OAuth client secret is required when changing the server URL",
-        );
-      }
-      if (sameType && prev?.clientId !== nextClientId) {
+      if (!isCreate && prev?.clientId !== nextClientId) {
         throw new InvalidRequestError(
           "A new OAuth client secret is required when changing the client ID",
         );
       }
-      if (!sameType || !params.existing?.encryptedCredential) {
+      if (!existing?.encryptedCredential) {
         throw new InvalidRequestError(
           "Enter an OAuth client secret for shared OAuth authentication",
         );
       }
     }
 
-    if (
-      !isShared &&
-      sameType &&
-      isStatic &&
-      prev?.hasClientSecret &&
-      (params.isUrlOriginChanged || params.isUrlChanged) &&
-      !providedSecret
-    ) {
-      throw new InvalidRequestError(
-        "A new OAuth client secret is required when changing the server URL",
-      );
-    }
-
     const mustReset =
-      params.isAuthTypeChanged ||
-      !sameType ||
+      isCreate ||
       prev?.registrationMode !== nextMode ||
-      (isStatic && prev?.clientId !== nextClientId) ||
-      isTokenUrlChanged ||
-      params.isUrlOriginChanged ||
-      params.isUrlChanged;
+      (isStatic && prev?.clientId !== nextClientId);
     const authChanged =
       mustReset ||
       providedSecret !== undefined ||
@@ -654,9 +584,7 @@ export class GatewayMcpServerService {
       authType: auth.type,
       authHeaderName: null,
       authHeaderPrefix: null,
-      clearUserCredentials:
-        params.wasUserScoped &&
-        (isShared || params.existing?.authType !== "OAUTH_USER" || mustReset),
+      clearUserCredentials: !isCreate && !isShared && mustReset,
       authChanged,
       ...(authChanged
         ? {
@@ -678,31 +606,6 @@ export class GatewayMcpServerService {
         : {}),
       ...(encryptedCredential !== undefined ? { encryptedCredential } : {}),
     };
-  }
-
-  private resolveSharedCredentialWrite(params: {
-    existing?: GatewayMcpServerWithCredentialsRecord;
-    authHeaderValue?: string;
-    isUrlOriginChanged: boolean;
-  }): string | undefined {
-    if (params.authHeaderValue !== undefined) {
-      return this.credentialService.encryptCredential(params.authHeaderValue);
-    }
-    if (
-      !params.existing ||
-      params.existing.authType !== "API_KEY_SHARED" ||
-      !params.existing.encryptedCredential
-    ) {
-      throw new InvalidRequestError(
-        "Enter an API key for shared authentication",
-      );
-    }
-    if (params.isUrlOriginChanged) {
-      throw new InvalidRequestError(
-        "A new API key is required when changing the server URL origin",
-      );
-    }
-    return undefined;
   }
 }
 
@@ -802,10 +705,6 @@ function toAuditPayload(record: GatewayMcpServerRecord) {
     hasSharedCredential: record.hasSharedCredential,
     disabledCapabilities: record.disabledCapabilities,
   };
-}
-
-function isUserScopedAuthType(authType: GatewayMcpAuthType): boolean {
-  return authType === "API_KEY_USER" || authType === "OAUTH_USER";
 }
 
 function validateOAuthClientId(rawValue: string | null | undefined): string {

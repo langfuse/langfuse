@@ -452,16 +452,10 @@ function buildServerUpdatePatch(
   server: GatewayMcpServerRow,
 ) {
   const patch: {
-    name?: string;
-    url?: string;
     auth?: GatewayMcpServerAuthInput;
     disabledCapabilities?: GatewayMcpCapability[];
   } = {};
 
-  const name = values.name.trim();
-  const url = values.url.trim();
-  if (name !== server.name) patch.name = name;
-  if (url !== server.url) patch.url = url;
   if (hasAuthChanged(values, server)) {
     patch.auth = toGatewayMcpAuthInput(values);
   }

@@ -77,6 +77,7 @@ export function GatewayMcpServerSettingsForm({
               endpointUrl={endpointUrl}
               oauthCallbackUrl={oauthCallbackUrl}
               readOnly={readOnly}
+              isEditMode={Boolean(existingServer)}
               requiresSharedApiKey={requiresSharedApiKey}
               requiresOAuthClientSecret={requiresOAuthClientSecret}
               hasExistingSharedApiKey={existingServer?.hasSharedCredential}

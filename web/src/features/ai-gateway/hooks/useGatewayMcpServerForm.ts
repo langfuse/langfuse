@@ -65,39 +65,20 @@ export function useGatewayMcpServerForm({
   });
 
   const watched = form.watch();
-  const isUrlOriginChanged = hasUrlOriginChanged(
-    existingServer?.url,
-    watched.url,
-  );
-  const requiresSharedApiKey = doesRequireSecret(
-    watched.authType,
-    "API_KEY_SHARED",
-    existingServer,
-    Boolean(existingServer?.hasSharedCredential),
-    isUrlOriginChanged,
-  );
+  const requiresSharedApiKey =
+    watched.authType === "API_KEY_SHARED" &&
+    (!existingServer || !existingServer.hasSharedCredential);
   const requiresOAuthClientSecret = doesRequireOAuthClientSecret(
     watched,
     existingServer,
-    isUrlOriginChanged,
   );
   const canKeepExistingOAuthClientSecret =
     Boolean(existingServer?.oauthConfig?.hasClientSecret) &&
-    existingServer?.authType === watched.authType &&
     !requiresOAuthClientSecret &&
-    !isUrlOriginChanged &&
-    !hasOAuthTokenUrlChanged(existingServer, watched) &&
     !hasOAuthClientChanged(existingServer, watched);
-  const isUrlChanged =
-    Boolean(existingServer?.url) && watched.url.trim() !== existingServer?.url;
   const willClearUserCredentials =
-    (existingServer?.authType === "API_KEY_USER" &&
-      (watched.authType !== "API_KEY_USER" || isUrlOriginChanged)) ||
-    (existingServer?.authType === "OAUTH_USER" &&
-      (watched.authType !== "OAUTH_USER" ||
-        isUrlOriginChanged ||
-        isUrlChanged ||
-        hasOAuthClientChanged(existingServer, watched)));
+    existingServer?.authType === "OAUTH_USER" &&
+    hasOAuthClientChanged(existingServer, watched);
 
   const parsed = schema.safeParse(watched);
   return {
@@ -199,11 +180,6 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
     .superRefine((values, ctx) => {
       if (values.authType === "NONE") return;
 
-      const originChanged = hasUrlOriginChanged(
-        existingServer?.url,
-        values.url,
-      );
-
       if (
         values.authType === "OAUTH_USER" ||
         values.authType === "OAUTH_CLIENT_CREDENTIALS"
@@ -227,12 +203,10 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
             "oauthClientId",
             ctx,
           );
-          const needsSecret = doesRequireOAuthClientSecret(
-            values,
-            existingServer,
-            originChanged,
-          );
-          if (needsSecret || values.oauthClientSecret.trim().length > 0) {
+          if (
+            doesRequireOAuthClientSecret(values, existingServer) ||
+            values.oauthClientSecret.trim().length > 0
+          ) {
             addIssues(
               GatewayMcpOAuthClientSecretSchema.safeParse(
                 values.oauthClientSecret,
@@ -255,13 +229,9 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
         "authHeaderPrefix",
         ctx,
       );
-      const needsKey = doesRequireSecret(
-        values.authType,
-        "API_KEY_SHARED",
-        existingServer,
-        Boolean(existingServer?.hasSharedCredential),
-        originChanged,
-      );
+      const needsKey =
+        values.authType === "API_KEY_SHARED" &&
+        (!existingServer || !existingServer.hasSharedCredential);
       if (
         values.authType === "API_KEY_SHARED" &&
         (needsKey || values.authHeaderValue.trim().length > 0)
@@ -286,18 +256,6 @@ function addIssues(
   }
 }
 
-function hasUrlOriginChanged(
-  existingUrl: string | undefined,
-  nextUrl: string,
-): boolean {
-  if (!existingUrl) return false;
-  try {
-    return new URL(nextUrl.trim()).origin !== new URL(existingUrl).origin;
-  } catch {
-    return false;
-  }
-}
-
 function hasOAuthClientChanged(
   existingServer: ExistingGatewayMcpServerAuth | undefined,
   values: GatewayMcpServerFormValues,
@@ -311,64 +269,15 @@ function hasOAuthClientChanged(
   );
 }
 
-function hasOAuthTokenUrlChanged(
-  existingServer: ExistingGatewayMcpServerAuth | undefined,
-  values: GatewayMcpServerFormValues,
-): boolean {
-  if (
-    !existingServer ||
-    existingServer.authType !== "OAUTH_CLIENT_CREDENTIALS"
-  ) {
-    return false;
-  }
-  return (
-    (existingServer.oauthConfig?.tokenUrlOverride ?? "") !==
-    values.oauthTokenUrl.trim()
-  );
-}
-
 function doesRequireOAuthClientSecret(
   values: GatewayMcpServerFormValues,
   existingServer: ExistingGatewayMcpServerAuth | undefined,
-  isUrlOriginChanged: boolean,
 ): boolean {
-  if (values.authType === "OAUTH_CLIENT_CREDENTIALS") {
-    if (
-      !existingServer ||
-      existingServer.authType !== "OAUTH_CLIENT_CREDENTIALS"
-    ) {
-      return true;
-    }
-    const isUrlChanged = values.url.trim() !== existingServer.url;
-    const hasTokenUrl = values.oauthTokenUrl.trim().length > 0;
-    const isClientIdChanged =
-      (existingServer.oauthConfig?.clientId ?? "") !==
-      values.oauthClientId.trim();
-    return (
-      !existingServer.oauthConfig?.hasClientSecret ||
-      isUrlOriginChanged ||
-      (isUrlChanged && !hasTokenUrl) ||
-      isClientIdChanged ||
-      hasOAuthTokenUrlChanged(existingServer, values)
-    );
+  if (values.authType !== "OAUTH_CLIENT_CREDENTIALS") return false;
+  if (!existingServer || !existingServer.oauthConfig?.hasClientSecret) {
+    return true;
   }
   return (
-    values.authType === "OAUTH_USER" &&
-    values.oauthRegistrationMode === "static" &&
-    existingServer?.authType === "OAUTH_USER" &&
-    Boolean(existingServer.oauthConfig?.hasClientSecret) &&
-    (isUrlOriginChanged || values.url.trim() !== existingServer.url)
+    (existingServer.oauthConfig.clientId ?? "") !== values.oauthClientId.trim()
   );
-}
-
-function doesRequireSecret(
-  authType: GatewayMcpAuthType,
-  targetType: GatewayMcpAuthType,
-  existingServer: ExistingGatewayMcpServerAuth | undefined,
-  hasExistingSecret: boolean,
-  isUrlOriginChanged: boolean,
-): boolean {
-  if (authType !== targetType) return false;
-  if (!existingServer || existingServer.authType !== targetType) return true;
-  return !hasExistingSecret || isUrlOriginChanged;
 }

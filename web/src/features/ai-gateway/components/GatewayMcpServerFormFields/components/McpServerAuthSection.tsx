@@ -87,6 +87,7 @@ const HEADER_FORMAT_OPTIONS = [
 export function McpServerAuthSection({
   form,
   readOnly,
+  isEditMode = false,
   requiresSharedApiKey,
   requiresOAuthClientSecret,
   hasExistingSharedApiKey,
@@ -96,6 +97,7 @@ export function McpServerAuthSection({
 }: {
   form: UseFormReturn<GatewayMcpServerFormValues>;
   readOnly: boolean;
+  isEditMode?: boolean;
   requiresSharedApiKey: boolean;
   requiresOAuthClientSecret: boolean;
   hasExistingSharedApiKey: boolean;
@@ -192,7 +194,7 @@ export function McpServerAuthSection({
           ariaLabel="Authentication method"
           value={methodValue}
           options={METHOD_OPTIONS}
-          disabled={readOnly}
+          disabled={readOnly || isEditMode}
           onChange={handleMethodChange}
         />
 
@@ -203,7 +205,7 @@ export function McpServerAuthSection({
               ariaLabel="API key credential scope"
               value={authType}
               options={API_KEY_SCOPE_OPTIONS}
-              disabled={readOnly}
+              disabled={readOnly || isEditMode}
               onChange={(v) => setAuthType(v as GatewayMcpAuthType)}
             />
             <TabSelectField
@@ -272,6 +274,7 @@ export function McpServerAuthSection({
             form={form}
             authType={authType}
             readOnly={readOnly}
+            isEditMode={isEditMode}
             requiresClientSecret={requiresOAuthClientSecret}
             hasExistingClientSecret={hasExistingOAuthClientSecret}
             oauthCallbackUrl={oauthCallbackUrl}
@@ -281,8 +284,8 @@ export function McpServerAuthSection({
 
         {willClearUserCredentials ? (
           <Banner variant="warning">
-            Changing authentication, the OAuth client, or the server URL origin
-            removes all stored user credentials for this server.
+            Changing the OAuth client removes all stored user credentials for
+            this server.
           </Banner>
         ) : null}
       </div>
@@ -294,6 +297,7 @@ function OAuthFields({
   form,
   authType,
   readOnly,
+  isEditMode,
   requiresClientSecret,
   hasExistingClientSecret,
   oauthCallbackUrl,
@@ -302,6 +306,7 @@ function OAuthFields({
   form: UseFormReturn<GatewayMcpServerFormValues>;
   authType: "OAUTH_USER" | "OAUTH_CLIENT_CREDENTIALS";
   readOnly: boolean;
+  isEditMode: boolean;
   requiresClientSecret: boolean;
   hasExistingClientSecret: boolean;
   oauthCallbackUrl?: string;
@@ -329,7 +334,7 @@ function OAuthFields({
         ariaLabel="OAuth credential scope"
         value={authType}
         options={OAUTH_SCOPE_OPTIONS}
-        disabled={readOnly}
+        disabled={readOnly || isEditMode}
         onChange={onScopeChange}
       />
 
@@ -395,9 +400,13 @@ function OAuthFields({
           control={form.control}
           name="oauthTokenUrl"
           label="Token URL (optional)"
-          description="Auto-discovered from server metadata. Override only if discovery fails."
+          description={
+            isEditMode
+              ? "Token URL cannot be changed after creation."
+              : "Auto-discovered from server metadata. Override only if discovery fails."
+          }
           placeholder="Discovered from server metadata"
-          disabled={readOnly}
+          disabled={readOnly || isEditMode}
           noCapture
         />
       ) : null}

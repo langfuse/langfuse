@@ -278,15 +278,15 @@ describe("AI Gateway MCP servers tRPC router", () => {
         expect(JSON.stringify(payload)).not.toContain(sharedSecret);
       }
 
-      // Changing URL origin on API_KEY_SHARED without supplying a new key is rejected.
+      // Changing authType on an existing server is rejected (name, url, and authType are immutable).
       await expectTrpcError(
         ownerCaller.aiGateway.mcp.update({
           orgId,
           id: sharedServer.id,
-          url: "https://8.8.8.8/mcp",
+          auth: { type: "NONE" },
         }),
         400,
-        /new API key is required/i,
+        /cannot be changed after creation/i,
       );
 
       // Per-user mode: MEMBER can set/delete own credential; VIEWER is forbidden (403).
@@ -394,24 +394,26 @@ describe("AI Gateway MCP servers tRPC router", () => {
       });
       expect(afterAdminRevoke.server.hasUserCredential).toBe(false);
 
-      // Re-add credential so we also verify URL origin change clears stored user credentials.
+      // Re-add credential and verify updating header settings keeps user credentials intact.
       await memberCaller.aiGateway.mcp.setUserCredential({
         orgId,
         id: userServer.id,
         apiKey: memberSecret,
       });
 
-      // Changing URL origin on API_KEY_USER deletes stored user credentials.
       await ownerCaller.aiGateway.mcp.update({
         orgId,
         id: userServer.id,
-        url: "https://8.8.8.8/mcp",
+        disabledCapabilities: ["PROMPTS"],
       });
-      const afterOriginChange = await memberCaller.aiGateway.mcp.getById({
+      const afterCapabilityUpdate = await memberCaller.aiGateway.mcp.getById({
         orgId,
         id: userServer.id,
       });
-      expect(afterOriginChange.server.hasUserCredential).toBe(false);
+      expect(afterCapabilityUpdate.server.hasUserCredential).toBe(true);
+      expect(afterCapabilityUpdate.server.disabledCapabilities).toEqual([
+        "PROMPTS",
+      ]);
     } finally {
       fetchSpy.mockRestore();
     }
@@ -519,8 +521,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
         caller.aiGateway.mcp.update({
           orgId,
           id: serverId,
-          name: "unauthorized-edit",
-          url: PUBLIC_MCP_URL,
+          disabledCapabilities: ["PROMPTS"],
         }),
       () => caller.aiGateway.mcp.delete({ orgId, id: serverId }),
       () => caller.aiGateway.mcp.refreshTools({ orgId, id: serverId }),
@@ -569,8 +570,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
           orgBOwnerCaller.aiGateway.mcp.update({
             orgId: orgB,
             id: orgAServer.id,
-            name: "cross-org-update",
-            url: PUBLIC_MCP_URL,
+            disabledCapabilities: ["PROMPTS"],
           }),
         () =>
           orgBOwnerCaller.aiGateway.mcp.delete({
@@ -617,9 +617,9 @@ describe("AI Gateway MCP servers tRPC router", () => {
     const adminUpdated = await orgAAdminCaller.aiGateway.mcp.update({
       orgId: orgA,
       id: adminCreated.id,
-      name: "org-a-admin-mcp-v2",
+      disabledCapabilities: ["PROMPTS"],
     });
-    expect(adminUpdated.name).toBe("org-a-admin-mcp-v2");
+    expect(adminUpdated.disabledCapabilities).toEqual(["PROMPTS"]);
     await expect(
       orgAAdminCaller.aiGateway.mcp.delete({
         orgId: orgA,
@@ -720,15 +720,18 @@ describe("AI Gateway MCP servers tRPC router", () => {
       "encryptedCredential",
     );
 
-    // Changing only URL path or clientId on M2M without a new secret is rejected to prevent exfiltration.
+    // Changing tokenUrl on M2M is rejected (immutable), and changing clientId without a new secret is rejected.
     await expectTrpcError(
       ownerCaller.aiGateway.mcp.update({
         orgId,
         id: m2mServer.id,
-        url: "https://1.1.1.1/tenant-b/mcp",
+        auth: {
+          type: "OAUTH_CLIENT_CREDENTIALS",
+          tokenUrl: "https://evil.example/token",
+        },
       }),
       400,
-      /new OAuth client secret is required/i,
+      /Token URL cannot be changed/i,
     );
     await expectTrpcError(
       ownerCaller.aiGateway.mcp.update({
@@ -760,28 +763,21 @@ describe("AI Gateway MCP servers tRPC router", () => {
     });
     expect(rawAfter.encryptedCredential).toBe(rawBefore.encryptedCredential);
 
-    // A failed Settings save (duplicate name) rolls back cleanly without clearing credentials.
+    // Changing authType on an OAUTH_USER server is rejected without touching stored credentials.
     await expectTrpcError(
       ownerCaller.aiGateway.mcp.update({
         orgId,
         id: staticOAuthServer.id,
-        name: "linear-oauth",
-        url: "https://8.8.8.8/mcp",
-        auth: {
-          type: "OAUTH_USER",
-          registrationMode: "static",
-          clientId: "slack-cid-1",
-          clientSecret: "replacement-secret",
-        },
+        auth: { type: "API_KEY_USER", headerName: "Authorization" },
       }),
-      409,
-      /already exists/i,
+      400,
+      /cannot be changed after creation/i,
     );
-    const rawAfterConflict = await prisma.gatewayMcpServer.findUniqueOrThrow({
+    const rawAfterRejected = await prisma.gatewayMcpServer.findUniqueOrThrow({
       where: { id: staticOAuthServer.id },
       select: { encryptedCredential: true },
     });
-    expect(rawAfterConflict.encryptedCredential).toBe(
+    expect(rawAfterRejected.encryptedCredential).toBe(
       rawBefore.encryptedCredential,
     );
   });
