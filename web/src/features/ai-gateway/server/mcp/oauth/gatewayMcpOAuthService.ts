@@ -704,13 +704,18 @@ export class GatewayMcpOAuthService {
               });
               if (
                 latestServer?.authType === "OAUTH_CLIENT_CREDENTIALS" &&
+                latestServer.url === server.url &&
                 defaultRedis
               ) {
                 const latestKey = `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${server.id}:${latestServer.updatedAt.getTime()}`;
                 const latestToken = decryptUserOAuthToken(
                   await defaultRedis.get(latestKey).catch(() => null),
                 );
-                if (latestToken && isUnexpired(latestToken)) {
+                if (
+                  latestToken &&
+                  isUnexpired(latestToken) &&
+                  matchesServerResource(latestToken.resource, server.url)
+                ) {
                   return latestToken.accessToken;
                 }
               }
