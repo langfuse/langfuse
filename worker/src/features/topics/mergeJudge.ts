@@ -9,12 +9,16 @@
 import { z } from "zod";
 import type { TopicDefinition, TopicSummary } from "@langfuse/shared/topics";
 import type { TopicsModels } from "@langfuse/shared/topics/server";
+import { logger } from "@langfuse/shared/src/server";
 import { buildTopicPrototypes, normalizeVector, topicHash } from "./classifier";
 import { hierarchyCall } from "./llm/models";
 
 const NEIGHBOURS = 3;
 const MERGE_AT = 4;
 const PAIRS_PER_CALL = 25;
+// Pairs a call skipped are asked again in smaller batches until a round answers none (at most RETRY_ROUNDS).
+const RETRY_PAIRS_PER_CALL = 10;
+const RETRY_ROUNDS = 3;
 const SAMPLES = 6;
 const SAMPLE_CHARS = 600;
 
@@ -172,7 +176,7 @@ export async function mergeDuplicateLeaves(input: {
   }
   const reused = pairs.length - toJudge.length;
 
-  // Judge in batches; pairs a call skipped are asked once more together.
+  // Judge in batches; skipped pairs are asked again in smaller batches while that still adds answers.
   const costs: Record<string, number> = {};
   let calls = 0;
   let failedCalls = 0;
@@ -224,6 +228,17 @@ export async function mergeDuplicateLeaves(input: {
             costs[key] = (costs[key] ?? 0) + value;
         },
       );
+      const unknownIds = output.pairs
+        .map((answer) => answer.id)
+        .filter((id) => !chunk.some((candidate) => candidate.id === id));
+      logger.info("Topics merge judge call", {
+        runId,
+        asked: chunk.length,
+        answered: output.pairs.length - unknownIds.length,
+        unknownIds: unknownIds.slice(0, 10),
+        leaves: keys.size,
+        promptChars: prompt.length,
+      });
       for (const answer of output.pairs) {
         const pair = chunk.find((candidate) => candidate.id === answer.id);
         if (!pair) continue;
@@ -237,17 +252,28 @@ export async function mergeDuplicateLeaves(input: {
           mergedDescription: answer.mergedDescription.trim(),
         };
       }
-    } catch {
+    } catch (error) {
       failedCalls++;
+      logger.warn("Topics merge judge call failed", {
+        runId,
+        asked: chunk.length,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   };
   for (let start = 0; start < toJudge.length; start += PAIRS_PER_CALL)
     await judge(toJudge.slice(start, start + PAIRS_PER_CALL));
-  const skipped = toJudge.filter(
-    (pair) => !verdicts[pairKey(pair.a.topicId, pair.b.topicId)],
-  );
-  for (let start = 0; start < skipped.length; start += PAIRS_PER_CALL)
-    await judge(skipped.slice(start, start + PAIRS_PER_CALL));
+  const unjudged = () =>
+    toJudge.filter(
+      (pair) => !verdicts[pairKey(pair.a.topicId, pair.b.topicId)],
+    );
+  for (let round = 0; round < RETRY_ROUNDS; round++) {
+    const skipped = unjudged();
+    if (skipped.length === 0) break;
+    for (let start = 0; start < skipped.length; start += RETRY_PAIRS_PER_CALL)
+      await judge(skipped.slice(start, start + RETRY_PAIRS_PER_CALL));
+    if (unjudged().length === skipped.length) break;
+  }
 
   // Complete-linkage groups of approved pairs, then one merged leaf per group.
   const approved = pairs
