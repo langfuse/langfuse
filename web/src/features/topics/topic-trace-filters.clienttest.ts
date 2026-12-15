@@ -11,6 +11,7 @@ import { runSearchBarInvariants } from "@/src/features/search-bar/__tests__/sear
 import {
   createTopicTraceRegistry,
   filterTopicTraces,
+  findUnavailableTopic,
   partitionTopicTraceFilters,
   topicTraceQuery,
   topicTracingFilters,
@@ -84,6 +85,46 @@ const ids = (result: readonly { traceId: string }[]) =>
   result.map((row) => row.traceId);
 
 describe("topic trace filtering", () => {
+  it("recovers from an unavailable sibling topic without clearing other selections", () => {
+    const issues = {
+      facetId: "issues",
+      name: "Issues",
+      topics: [],
+      map: { topics: [{ id: "delivery", name: "Delivery" }] },
+    };
+    const facets = [{ ...facet, map: { topics } }, issues];
+    const filters = [
+      topicFilter("any of", ["Billing questions"]),
+      topicFilter("any of", ["retired"], "Issues"),
+      topicFilter("none of", ["delivery", "missing"], "Issues"),
+    ];
+    expect(
+      topicTraceQuery(filters, null, facet, { allFacets: facets }),
+    ).toBeNull();
+    const first = findUnavailableTopic(filters, facets);
+    expect(first).toMatchObject({
+      facetName: "Issues",
+      value: "retired",
+      remainingFilters: [filters[0], filters[2]],
+    });
+    expect(
+      topicTraceQuery(first!.remainingFilters, null, facet, {
+        allFacets: facets,
+      }),
+    ).toMatchObject({
+      topicIds: { values: ["billing"] },
+    });
+    const second = findUnavailableTopic(first!.remainingFilters, facets);
+    expect(second!.remainingFilters).toEqual([
+      filters[0],
+      topicFilter("none of", ["delivery"], "Issues"),
+    ]);
+    expect(findUnavailableTopic(second!.remainingFilters, facets)).toBeNull();
+    expect(
+      findUnavailableTopic(filters, [facet, { ...issues, map: null }]),
+    ).toBeNull();
+  });
+
   it("turns map and card selections into canonical stable-ID filters and back", () => {
     const billing = pickedTopicFilters("Intent", "billing");
     expect(billing).toEqual([topicFilter("any of", ["billing"])]);
