@@ -30,9 +30,10 @@ export function useExperimentNameValidation({
   }, [runNamesByDatasetId.data]);
 
   useUniqueNameValidation({
-    currentName: enabled ? form.watch("name") : undefined,
-    allNames: enabled ? allExperimentNames : [],
+    currentName: form.watch("name"),
+    allNames: allExperimentNames,
     form,
     errorMessage: "Experiment name already exists for this dataset.",
+    enabled,
   });
 }
