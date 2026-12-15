@@ -114,7 +114,7 @@ export function GatewayMcpUserCredentialsTab({
       <div className="ml-auto flex items-center justify-end">
         <Button
           type="button"
-          variant="destructive"
+          variant="outline"
           size="sm"
           icon={Trash}
           text={isOAuth ? "Revoke" : "Revoke key"}
@@ -146,7 +146,7 @@ export function GatewayMcpUserCredentialsTab({
                 {
                   id: "revoke-selected",
                   label: `Revoke selected (${selectedCount})`,
-                  variant: "destructive",
+                  variant: "outline",
                   size: "sm",
                   icon: <Trash size="sm" />,
                   disabled: isRevoking,

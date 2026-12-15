@@ -167,7 +167,10 @@ export class GatewayMcpOAuthService {
   static encryptUserTokenPayload = encryptUserOAuthToken;
   static decryptUserTokenPayload = decryptUserOAuthToken;
 
-  async discoverAuthorizationServer(serverUrl: string) {
+  async discoverAuthorizationServer(
+    serverUrl: string,
+    options?: { requirePkce?: boolean },
+  ) {
     const fetchFn = createOAuthFetch(DISCOVERY_TIMEOUT_MS);
     const challenge = await probeMcpChallenge(
       serverUrl,
@@ -185,6 +188,7 @@ export class GatewayMcpOAuthService {
         authorizationServerMetadata: info.authorizationServerMetadata,
       },
       serverUrl,
+      options,
     );
     return { issuer: validated.asMetadata.issuer, ...validated };
   }
@@ -356,10 +360,9 @@ export class GatewayMcpOAuthService {
       clearUserCredentials: isRebind,
     });
 
+    await invalidateGatewayMcpServerCache(params.organizationId, [server.name]);
+
     if (isRebind) {
-      await invalidateGatewayMcpServerCache(params.organizationId, [
-        server.name,
-      ]);
       this.scheduleRemovedOAuthRevocation({
         oauthConfig: existing,
         encryptedCredential: server.encryptedCredential,
@@ -582,6 +585,7 @@ export class GatewayMcpOAuthService {
     organizationId: string;
     server: {
       id: string;
+      name: string;
       url: string;
       oauthConfig: GatewayMcpStoredOAuthConfig | null;
       encryptedCredential: string | null;
@@ -635,6 +639,7 @@ export class GatewayMcpOAuthService {
           if (!tokenEndpoint || !issuer) {
             const discovered = await this.discoverAuthorizationServer(
               server.url,
+              { requirePkce: false },
             );
             issuer = discovered.issuer;
             tokenEndpoint = discovered.asMetadata.token_endpoint;
@@ -657,6 +662,9 @@ export class GatewayMcpOAuthService {
                 ),
               },
             });
+            await invalidateGatewayMcpServerCache(organizationId, [
+              server.name,
+            ]);
           }
 
           const provider = new ClientCredentialsProvider({

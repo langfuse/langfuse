@@ -657,9 +657,10 @@ describe("GatewayMcpOAuthService", () => {
     );
     const service = new GatewayMcpOAuthService(fake.prisma);
 
-    // 1) Auto-discovered token endpoint + Redis cache hit on second call.
+    // 1) Auto-discovered M2M token endpoint (no PKCE required) + Redis cache hit on second call.
     mockStandardDiscovery({
       issuer: "https://auth.example.com",
+      code_challenge_methods_supported: undefined,
       token_endpoint_auth_methods_supported: ["client_secret_basic"],
     });
     mockFetch.mockImplementationOnce(async (url, init) => {
@@ -679,6 +680,7 @@ describe("GatewayMcpOAuthService", () => {
       organizationId: "org-1",
       server: {
         id: "srv-1",
+        name: "linear",
         url: "https://mcp.example.com/mcp",
         oauthConfig: m2mConfig,
         encryptedCredential: encryptedSecret,
@@ -696,6 +698,7 @@ describe("GatewayMcpOAuthService", () => {
       organizationId: "org-1",
       server: {
         id: "srv-1",
+        name: "linear",
         url: "https://mcp.example.com/mcp",
         oauthConfig: m2mConfig,
         encryptedCredential: encryptedSecret,
@@ -722,6 +725,7 @@ describe("GatewayMcpOAuthService", () => {
       organizationId: "org-1",
       server: {
         id: "srv-1",
+        name: "linear",
         url: "https://mcp.example.com/mcp",
         oauthConfig: {
           ...m2mConfig,

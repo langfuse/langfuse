@@ -82,6 +82,12 @@ export function useGatewayMcpServerForm({
     Boolean(existingServer?.oauthConfig?.hasClientSecret),
     isUrlOriginChanged,
   );
+  const canKeepExistingOAuthClientSecret =
+    Boolean(existingServer?.oauthConfig?.hasClientSecret) &&
+    existingServer?.authType === watched.authType &&
+    !isUrlOriginChanged &&
+    (watched.authType === "OAUTH_CLIENT_CREDENTIALS" ||
+      !hasOAuthClientChanged(existingServer, watched));
   const willClearUserCredentials =
     (existingServer?.authType === "API_KEY_USER" &&
       (watched.authType !== "API_KEY_USER" || isUrlOriginChanged)) ||
@@ -100,6 +106,7 @@ export function useGatewayMcpServerForm({
         "Fix the highlighted fields to continue."),
     requiresSharedApiKey,
     requiresOAuthClientSecret,
+    canKeepExistingOAuthClientSecret,
     willClearUserCredentials,
     isDirty: form.formState.isDirty,
   };

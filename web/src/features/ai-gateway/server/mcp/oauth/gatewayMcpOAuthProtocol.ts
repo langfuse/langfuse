@@ -161,7 +161,9 @@ export function validateResourceUrl(serverUrl: string, resource?: string): URL {
 export async function validateDiscovery(
   state: OAuthDiscoveryState,
   serverUrl: string,
+  options?: { requirePkce?: boolean },
 ): Promise<ValidatedOAuthDiscovery> {
+  const requirePkce = options?.requirePkce ?? true;
   if (!state.resourceMetadata) {
     throw new InvalidRequestError(
       "Could not discover OAuth Protected Resource Metadata (RFC 9728) for this MCP server.",
@@ -177,7 +179,10 @@ export async function validateDiscovery(
       "Could not discover OAuth Authorization Server Metadata (RFC 8414 / OIDC).",
     );
   }
-  if (!asMetadata.code_challenge_methods_supported?.includes("S256")) {
+  if (
+    requirePkce &&
+    !asMetadata.code_challenge_methods_supported?.includes("S256")
+  ) {
     throw new InvalidRequestError(
       "Upstream authorization server does not advertise PKCE S256 support.",
     );

@@ -176,7 +176,7 @@ function UserApiKeyCredentialSection({
           </div>
           <Button
             type="button"
-            variant="destructive"
+            variant="outline"
             size="sm"
             icon={Trash}
             text="Revoke key"
