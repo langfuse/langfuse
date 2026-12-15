@@ -1,32 +1,42 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
+import { Card } from "@/src/components/design-system/Card/Card";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/utils/numbers";
 import { rangeToString } from "@/src/utils/date-range-utils";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
 import {
   useAgentInventory,
   type ListedAgent,
 } from "../hooks/useAgentInventory";
 import { useAgentListCounts } from "../hooks/useAgentListCounts";
-import { useAgentCostTotal } from "../hooks/useAgentCostTotal";
-import { useAgentUserTotal } from "../hooks/useAgentUserTotal";
-import { useAgentLastRun } from "../hooks/useAgentLastRun";
+import { useAgentSortValues } from "../hooks/useAgentSortValues";
 import { agentHref } from "../lib/agentLinks";
+import {
+  AGENT_PLUS_WIDTH,
+  AGENT_TABLE_WIDTH,
+  type AgentSort,
+  agentBoxedOf,
+  agentSortOf,
+  agentViewOf,
+} from "../lib/agentViewSwitches";
 import { isCappedFacetValue } from "../lib/discovery";
-import { changeText, previousRange } from "../lib/periodChange";
 import { AgentMark } from "../marks/AgentMark";
 import { identityOfAgent } from "../marks/agentMarks";
 import { AgentCalls } from "./AgentCalls";
+import { AgentTopPaths } from "./AgentTopPaths";
 import { AgentDetail } from "./AgentDetail";
-import { AgentMetricTile } from "./AgentMetricTile";
-import { AgentMarkTile } from "./AgentMarkTile";
+import { AgentSortMenu } from "./AgentSortMenu";
+import {
+  AgentGalleryPreview,
+  galleryLookOf,
+  trendHeightOf,
+} from "./AgentGalleryPreview";
 import { AgentsEmptyState } from "./AgentsEmptyState";
 import { AgentNameConfirmationCard } from "./AgentNameConfirmationCard";
 
@@ -84,61 +94,32 @@ function NavItem({
   );
 }
 
-type Inventory = ReturnType<typeof useAgentInventory>;
-
-/** Every name of the period is known and fits the first page. */
-const complete = (inventory: Inventory) =>
-  !inventory.discovery.isPending &&
-  !inventory.discovery.isRefreshing &&
-  !inventory.discovery.accessDenied &&
-  inventory.discovery.failed === 0 &&
-  inventory.all.length <= PAGE_SIZE &&
-  !inventory.limited &&
-  !inventory.incomplete;
-
-/** Sum of settled per-agent counts; undefined while they load or belong to another list. */
-const totalOf = (counts: ReturnType<typeof useAgentListCounts>) => {
-  if (!counts.data || counts.isPlaceholderData) return undefined;
-  let total = 0;
-  for (const count of counts.data.values()) total += count;
-  return total;
-};
+const VIEW_LOOKS = {
+  cards: "soft-lighter",
+  list: "side",
+  table: "table",
+  tableplus: "plus",
+} as const;
 
 /** The agent's mark, name and latest run above its page. */
-function AgentHeading({
-  projectId,
-  name,
-  range,
-  marks,
-}: {
-  projectId: string;
-  name: string;
-  range: AbsoluteTimeRange;
-  marks: boolean;
-}) {
-  const lastRun = useAgentLastRun(projectId, name, range);
-  return (
-    <div className="flex shrink-0 items-center gap-3 px-4 pt-3">
-      {marks && <AgentMarkTile name={name} size="xl" />}
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        <h2 className="truncate text-xl font-bold" title={name}>
-          {name}
-        </h2>
-        {lastRun && (
-          <span
-            className="text-muted-foreground ml-auto shrink-0 text-xs"
-            title={lastRun.toLocaleString()}
-          >
-            Last run {formatCompactRelativeTime(lastRun)}
-          </span>
-        )}
-      </div>
-    </div>
+const LOOK_WIDTHS: Partial<Record<string, string>> = {
+  table: AGENT_TABLE_WIDTH,
+  plus: AGENT_PLUS_WIDTH,
+};
+
+/** The list in the picked order; a value still loading, or missing for an agent, keeps the trace order. */
+function orderAgents<Agent extends { name: string }>(
+  byTraces: Agent[],
+  sort: AgentSort,
+  values: Map<string, number> | undefined,
+) {
+  if (sort === "name")
+    return [...byTraces].sort((a, b) => a.name.localeCompare(b.name));
+  if (sort === "traces" || !values) return byTraces;
+  return [...byTraces].sort(
+    (a, b) => (values.get(b.name) ?? -1) - (values.get(a.name) ?? -1),
   );
 }
-
-const versusPrevious = (change: string | null) =>
-  change === null ? null : change + " vs previous period";
 
 /** Agent list on the left; the overview of all agents or one agent's views on the right. */
 export function AgentSplitView({
@@ -219,8 +200,37 @@ export function AgentSplitView({
   const data = typeof router.query.data === "string" ? router.query.data : "";
   // `list=on` brings the agent list on the left back while its removal is reviewed.
   const listed = router.query.list === "on";
+  // All agents shows cards, with `view=list` a list beside the call flow, with `view=table` a table.
+  // `surface=` puts the sections in boxes, and with `soft` on a filled page.
+  // Review switches: `gallery=` picks another look, with the call flow under it (`today` =
+  // names under the call flow),
+  // `first=calls` puts the call flow above the cards, `avatar=marks` brings the marks back.
+  const view = agentViewOf(router.query);
+  const boxed = agentBoxedOf(router.query);
+  const requested =
+    typeof router.query.gallery === "string" ? router.query.gallery : "";
+  const fallback = VIEW_LOOKS[view];
+  const gallery =
+    requested === "today" ? null : (galleryLookOf(requested) ?? fallback);
+  const callsFirst = router.query.first === "calls";
+  const wrapped = router.query.avatar !== "marks";
+  const picture = wrapped ? "avatar" : "mark";
+  const detailMark = marks ? picture : null;
+  const trendHeight = trendHeightOf(router.query.trend);
+  const sectioned = router.query.groups === "demo";
   const keepSwitches = (href: string) =>
     href +
+    (requested ? "&gallery=" + encodeURIComponent(requested) : "") +
+    (view === "cards" ? "" : "&view=" + view) +
+    (boxed ? "&surface=boxes" : "") +
+    (callsFirst ? "&first=calls" : "") +
+    (typeof router.query.sort === "string"
+      ? "&sort=" + encodeURIComponent(router.query.sort)
+      : "") +
+    (wrapped ? "" : "&avatar=marks") +
+    (trendHeight === "lg" ? "" : "&trend=" + trendHeight) +
+    (router.query.card === "eval" ? "&card=eval" : "") +
+    (sectioned ? "&groups=demo" : "") +
     (listed ? "&list=on" : "") +
     (data ? "&data=" + encodeURIComponent(data) : "") +
     (measure === "runs" ? "&count=runs" : "") +
@@ -231,54 +241,14 @@ export function AgentSplitView({
     range,
     measure,
   );
-  // A total needs every agent; beyond the first page only part of them is read.
-  const totalled = inventory.all.length <= PAGE_SIZE;
-  const overview = name === undefined;
-  const totalNames = inventory.all.filter(openable).map((agent) => agent.name);
-  const cost = useAgentCostTotal(
+  // Sorting is the table+ view's; cost and last run are read for the listed agents once picked.
+  const sort = view === "tableplus" ? agentSortOf(router.query) : "traces";
+  const sortValues = useAgentSortValues(
     projectId,
-    totalNames,
+    agents.map((agent) => agent.name),
     range,
-    overview && totalled,
+    sort === "cost" || sort === "lastRun" ? sort : null,
   );
-  const runs = useAgentListCounts(
-    projectId,
-    totalNames,
-    range,
-    "runs",
-    overview && totalled,
-  );
-  const before = useMemo(() => previousRange(range), [range]);
-  const previous = useAgentInventory(projectId, scope, before, "", PAGE_SIZE, {
-    enabled: overview,
-    snapshot: false,
-  });
-  // A change compares two full periods; a partly read one shows none.
-  const compared = overview && complete(inventory) && complete(previous);
-  const previousNames = previous.all
-    .filter(openable)
-    .map((agent) => agent.name);
-  const previousRuns = useAgentListCounts(
-    projectId,
-    previousNames,
-    before,
-    "runs",
-    compared,
-  );
-  const previousCost = useAgentCostTotal(
-    projectId,
-    previousNames,
-    before,
-    compared,
-  );
-  const users = useAgentUserTotal(projectId, range, overview);
-  const previousUsers = useAgentUserTotal(projectId, before, overview);
-  const runTotal = overview && totalled ? totalOf(runs) : undefined;
-  const change = (
-    current: number | null | undefined,
-    past: number | null | undefined,
-    unit: "percent" | "count",
-  ) => (compared ? changeText(current, past, unit) : null);
   const empty =
     !discovery.accessDenied &&
     !discovery.isPending &&
@@ -348,6 +318,43 @@ export function AgentSplitView({
     discovery.names.length > 0 &&
     !inventory.incomplete;
   const more = inventory.matching.length - shown;
+  const calls = (loadingNames || agents.length > 0) && (
+    <AgentCalls
+      projectId={projectId}
+      range={range}
+      hrefOf={(agent) => keepSwitches(agentHref(projectId, agent, range))}
+      highlight={pointed}
+      fill={gallery === "side"}
+    />
+  );
+  // The cards and table views as they open, with no look picked in the address.
+  const paths =
+    gallery !== null &&
+    gallery !== "side" &&
+    gallery !== "plus" &&
+    !requested &&
+    !loadingAgents &&
+    agents.length > 0;
+  const galleryItems = gallery && !loadingAgents && agents.length > 0 && (
+    <AgentGalleryPreview
+      look={gallery}
+      sectioned={sectioned}
+      onPoint={setPointed}
+      items={orderAgents(sorted, sort, sortValues.data).map((agent) => ({
+        name: agent.name,
+        count: countOf(agent.name),
+        href: keepSwitches(agentHref(projectId, agent.name, range)),
+      }))}
+      scope={{
+        projectId,
+        range,
+        measure,
+        avatar: wrapped ? "wrapped" : "marks",
+        trend: trendHeight,
+        card: router.query.card === "eval" ? "eval" : "soft",
+      }}
+    />
+  );
   const searchInput = (
     <SearchInput
       value={search}
@@ -359,6 +366,21 @@ export function AgentSplitView({
       placeholder="Find an agent…"
       aria-label="Find a discovered agent"
     />
+  );
+  // The search stays put while the list scrolls with the page under it.
+  const listColumn = (
+    <>
+      <div
+        className={
+          boxed
+            ? "pb-3"
+            : "bg-background z-10 -mx-2 px-2 pb-3 @5xl:sticky @5xl:top-0"
+        }
+      >
+        {searchInput}
+      </div>
+      {galleryItems}
+    </>
   );
 
   return (
@@ -443,63 +465,19 @@ export function AgentSplitView({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {name === undefined ? (
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
-              <h2 className="text-base font-bold">All agents</h2>
-              <div className={listed ? "lg:hidden" : undefined}>
-                {searchInput}
-              </div>
-              <div className="@container">
-                <dl className="grid grid-cols-2 gap-3 @6xl:grid-cols-4">
-                  <AgentMetricTile
-                    label="Agents"
-                    value={loadingNames ? "—" : inventory.all.length}
-                    note={versusPrevious(
-                      change(
-                        inventory.all.length,
-                        previous.all.length,
-                        "count",
-                      ),
-                    )}
-                  />
-                  <AgentMetricTile
-                    label="Runs"
-                    value={
-                      runTotal === undefined
-                        ? "—"
-                        : compactNumberFormatter(runTotal)
+              {gallery !== "side" && (
+                <div className={"@container" + (listed ? " lg:hidden" : "")}>
+                  <div
+                    className={
+                      "flex items-center gap-2 " +
+                      (LOOK_WIDTHS[gallery ?? ""] ?? "")
                     }
-                    note={versusPrevious(
-                      change(runTotal, totalOf(previousRuns), "percent"),
-                    )}
-                    busy={
-                      totalled && (runs.isPending || runs.isPlaceholderData)
-                    }
-                  />
-                  <AgentMetricTile
-                    label="Users"
-                    value={
-                      typeof users.data === "number"
-                        ? compactNumberFormatter(users.data)
-                        : "—"
-                    }
-                    note={versusPrevious(
-                      changeText(users.data, previousUsers.data, "percent"),
-                    )}
-                    busy={users.isPending}
-                  />
-                  <AgentMetricTile
-                    label="Cost"
-                    value={
-                      typeof cost.data === "number"
-                        ? costFormatter(cost.data)
-                        : "—"
-                    }
-                    note={versusPrevious(
-                      change(cost.data, previousCost.data, "percent"),
-                    )}
-                    busy={totalled && cost.isPending}
-                  />
-                </dl>
-              </div>
+                  >
+                    <div className="min-w-0 flex-1">{searchInput}</div>
+                    {gallery === "plus" && <AgentSortMenu />}
+                  </div>
+                </div>
+              )}
               {(inventory.partial.length > 0 || inventory.limited) && (
                 <div
                   role="status"
@@ -528,17 +506,53 @@ export function AgentSplitView({
                   )}
                 </div>
               )}
-              {(loadingNames || agents.length > 0) && (
-                <AgentCalls
+              {gallery === "side" && (
+                <div className="@container flex min-h-0 flex-1 flex-col">
+                  {/* The row scrolls, so the wheel moves the list from anywhere on it; the call flow stays in place. */}
+                  <div className="flex flex-col gap-6 @5xl:-mr-4 @5xl:-ml-2 @5xl:min-h-0 @5xl:flex-1 @5xl:flex-row @5xl:overflow-y-auto @5xl:pr-4 @5xl:pl-2">
+                    <div className="flex flex-col @5xl:w-80 @5xl:shrink-0 @5xl:self-start">
+                      {boxed ? (
+                        <Card>
+                          <div className="flex flex-col p-3">{listColumn}</div>
+                        </Card>
+                      ) : (
+                        <div className="flex flex-col">{listColumn}</div>
+                      )}
+                    </div>
+                    <div className="flex min-w-0 flex-1 flex-col @5xl:sticky @5xl:top-0 @5xl:min-h-0">
+                      {calls}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {gallery !== "side" && (!gallery || callsFirst) && calls}
+              {gallery !== "side" &&
+                gallery !== "plus" &&
+                !paths &&
+                galleryItems}
+              {gallery === "plus" && (
+                <div className="@container">
+                  <div className={AGENT_PLUS_WIDTH}>{galleryItems}</div>
+                </div>
+              )}
+              {paths && (
+                <AgentTopPaths
                   projectId={projectId}
                   range={range}
                   hrefOf={(agent) =>
                     keepSwitches(agentHref(projectId, agent, range))
                   }
-                  highlight={pointed}
-                />
+                  fill={gallery === "table"}
+                >
+                  {galleryItems}
+                </AgentTopPaths>
               )}
-              {!loadingAgents && agents.length > 0 && (
+              {gallery &&
+                gallery !== "side" &&
+                !callsFirst &&
+                requested &&
+                calls}
+              {!gallery && !loadingAgents && agents.length > 0 && (
                 <div
                   className={
                     "flex flex-col gap-1" + (listed ? " lg:hidden" : "")
@@ -572,21 +586,14 @@ export function AgentSplitView({
               )}
             </div>
           ) : (
-            <>
-              <AgentHeading
-                projectId={projectId}
-                name={name}
-                range={range}
-                marks={marks}
-              />
-              <AgentDetail
-                key={name}
-                projectId={projectId}
-                name={name}
-                range={range}
-                onDateRangeChange={onDateRangeChange}
-              />
-            </>
+            <AgentDetail
+              key={name}
+              projectId={projectId}
+              name={name}
+              range={range}
+              onDateRangeChange={onDateRangeChange}
+              mark={detailMark}
+            />
           )}
         </div>
       </div>

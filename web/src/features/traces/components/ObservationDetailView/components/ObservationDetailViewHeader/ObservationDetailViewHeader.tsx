@@ -128,6 +128,7 @@ export const ObservationDetailViewHeader = memo(
       },
     );
     const metrics: HeaderMetric[] = [];
+    const agentMetrics: HeaderMetric[] = [];
     const preparedDate = buildLocalIsoDatePresentation({
       date: observation.startTime,
       accuracy: "millisecond",
@@ -160,7 +161,7 @@ export const ObservationDetailViewHeader = memo(
               for (const item of value) query.append(key, item);
           }
         }
-        metrics.unshift({
+        agentMetrics.push({
           id: "agent",
           type: "agent",
           projectId,
@@ -170,7 +171,7 @@ export const ObservationDetailViewHeader = memo(
         });
       }
       if (canViewAgents && !isPlaceholderData && agentNames.length > 1) {
-        metrics.unshift({
+        agentMetrics.unshift({
           id: "agent",
           type: "value",
           text: "Conflicting agent names",
@@ -349,9 +350,10 @@ export const ObservationDetailViewHeader = memo(
             onCreate: openModelDialog,
             searchText: `model ${observation.model}`,
           },
+          ...agentMetrics,
         ];
       }
-      return metrics;
+      return [...metrics, ...agentMetrics];
     };
     return (
       <UpsertModelFormDialogController

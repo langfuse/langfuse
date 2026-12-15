@@ -5,15 +5,18 @@ import { Card } from "@/src/components/design-system/Card/Card";
 export function AgentViewFrame({
   status,
   switches,
+  fill = false,
   children,
 }: {
   status: ReactNode;
   /** The switches at the right of the header. */
   switches: ReactNode;
+  /** Stretches the card to the height of a sized parent; the view takes what is left. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   return (
-    <Card>
+    <Card layout={fill ? "fill" : "default"}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
         <div className="flex flex-col gap-0.5">
           <h2 className="text-base font-bold">Agents</h2>
@@ -24,7 +27,15 @@ export function AgentViewFrame({
         <div className="flex flex-wrap items-center gap-4">{switches}</div>
       </div>
       {/* Holds the fan out chart with its padding, so every view takes the same room. */}
-      <div className="flex min-h-163 flex-col">{children}</div>
+      <div
+        className={
+          fill
+            ? "relative flex min-h-0 flex-1 basis-163 flex-col"
+            : "flex min-h-163 flex-col"
+        }
+      >
+        {children}
+      </div>
     </Card>
   );
 }

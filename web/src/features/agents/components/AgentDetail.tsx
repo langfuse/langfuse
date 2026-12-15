@@ -1,12 +1,6 @@
 import { useMemo, useState } from "react";
-import { useRouter } from "next/router";
 import { useQueryParams } from "use-query-params";
-import {
-  type AbsoluteTimeRange,
-  type AgentScope,
-  type FilterState,
-  type TracingSearchType,
-} from "@langfuse/shared";
+import { type AbsoluteTimeRange, type AgentScope } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
@@ -17,9 +11,8 @@ import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFil
 import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
 import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
-import { EventsOutlierStrip } from "@/src/features/events/components/outlier-strip/EventsOutlierStrip";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
-import { AgentDashboard } from "./AgentDashboard";
+import { AgentDetailSplit } from "./AgentDetailSplit";
 import { AGENT_TRACE_ID_FILTER } from "../lib/agentQueries";
 import { agentRowsHref } from "../lib/agentLinks";
 import {
@@ -33,12 +26,11 @@ import {
 } from "../lib/agentNavigation";
 
 const FILTER_CONFIG = getObservationEventsFilterConfig(["topics"]);
+/** The rows column a pick in the agent's card filters on. */
+const PICK_COLUMNS = { model: "providedModelName", tool: "name" } as const;
 const SEARCH_REGISTRY = withAgentSearchField(eventsSearchRegistry(["topics"]));
 const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
-// The charts show the whole agent: the search bar filters the rows below them.
-const NO_FILTERS: FilterState = [];
-const NO_SEARCH_TYPES: TracingSearchType[] = [];
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 20;
 // Scope chips of the bar that are not stored columns, so they have no observed values to load.
 const SCOPE_COLUMNS = new Set(["agentName", "isAgentRun", "requireAgentRun"]);
 
@@ -48,19 +40,21 @@ type Rows = "runs" | "observations";
 const scopeOf = (rows: Rows, name: string): AgentScope =>
   rows === "runs" ? { name, requireRun: true } : { name };
 
-/** One agent: its charts, then its runs or observations as a searchable list. */
+/** One agent: its card, its numbers with a chart, and its runs or observations as a searchable list. */
 export function AgentDetail({
   projectId,
   name,
   range,
   onDateRangeChange,
+  mark = null,
 }: {
   projectId: string;
   name: string;
   range: AbsoluteTimeRange;
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
+  /** The agent's picture in its card. */
+  mark?: "avatar" | "mark" | null;
 }) {
-  const router = useRouter();
   const [rows, setRows] = useState<Rows>("runs");
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
   // Kept in the address only, so filters set on the Tracing table never follow the user back here.
@@ -93,115 +87,115 @@ export function AgentDetail({
   );
   // A changed list starts at its first page with no row open.
   const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
+  // A model or tool picked in the agent's card is an ordinary filter on the rows.
+  const pickedOf = (column: string) => {
+    const filter = filters.find((entry) => entry.column === column);
+    return filter?.type === "stringOptions" && filter.value.length === 1
+      ? (filter.value[0] ?? null)
+      : null;
+  };
+  const togglePick = (kind: "model" | "tool", value: string) => {
+    const column = PICK_COLUMNS[kind];
+    const rest = filters.filter((entry) => entry.column !== column);
+    core.setFilterState(
+      pickedOf(column) === value
+        ? rest
+        : [
+            ...rest,
+            {
+              column,
+              type: "stringOptions",
+              operator: "any of",
+              value: [value],
+            },
+          ],
+    );
+    // Models and tools are observations, not recorded starts.
+    setRows("observations");
+    restart();
+  };
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="shrink-0">
-        <AgentDashboard
-          projectId={projectId}
-          name={name}
-          range={range}
-          filters={NO_FILTERS}
-          searchQuery={null}
-          searchType={NO_SEARCH_TYPES}
-          unsupported={false}
-          onOpenRows={(opened, extraFilters) => {
-            router.push(
-              agentRowsHref(
-                projectId,
-                scopeOf(opened, name),
-                range,
-                extraFilters,
-              ),
-            );
+    <AgentDetailSplit
+      projectId={projectId}
+      name={name}
+      range={range}
+      mark={mark}
+      picked={{
+        model: pickedOf(PICK_COLUMNS.model),
+        tool: pickedOf(PICK_COLUMNS.tool),
+      }}
+      onPick={togglePick}
+    >
+      <div className="flex items-center gap-3">
+        <Tabs
+          value={rows}
+          onValueChange={(value) => {
+            setRows(value === "observations" ? "observations" : "runs");
+            restart();
           }}
-        />
-      </div>
-      <div className="flex shrink-0 flex-col gap-3 px-4 pb-3">
-        <div className="flex items-center gap-3">
-          <Tabs
-            value={rows}
-            onValueChange={(value) => {
-              setRows(value === "observations" ? "observations" : "runs");
+        >
+          <Tabs.List variant="inset" size="md" aria-label="Rows">
+            <Tabs.Trigger value="runs" label="Runs" />
+            <Tabs.Trigger value="observations" label="Observations" />
+          </Tabs.List>
+        </Tabs>
+        <div className="min-w-0 flex-1">
+          <TableSearchBar
+            projectId={projectId}
+            tableName="observations-events"
+            registry={SEARCH_REGISTRY}
+            filterState={shownFilters}
+            setFilterState={(next) => {
+              // The page owns the agent; the bar can only switch between runs and observations.
+              const split = splitAgentSearchFilters(next);
+              core.setFilterState(split.filters);
+              setRows(split.requireRun ? "runs" : "observations");
               restart();
             }}
-          >
-            <Tabs.List variant="inset" size="md" aria-label="Rows">
-              <Tabs.Trigger value="runs" label="Runs" />
-              <Tabs.Trigger value="observations" label="Observations" />
-            </Tabs.List>
-          </Tabs>
-          <div className="min-w-0 flex-1">
-            <TableSearchBar
-              projectId={projectId}
-              tableName="observations-events"
-              registry={SEARCH_REGISTRY}
-              filterState={shownFilters}
-              setFilterState={(next) => {
-                // The page owns the agent; the bar can only switch between runs and observations.
-                const split = splitAgentSearchFilters(next);
-                core.setFilterState(split.filters);
-                setRows(split.requireRun ? "runs" : "observations");
+            observed={toObservedOptions(
+              options.filterOptions,
+              options.isFilterOptionsPending,
+            )}
+            isV4
+            search={{
+              query: search.searchQuery,
+              type: search.searchType,
+              setQuery: (query) => {
+                search.setSearchQuery(query);
                 restart();
-              }}
-              observed={toObservedOptions(
-                options.filterOptions,
-                options.isFilterOptionsPending,
-              )}
-              isV4
-              search={{
-                query: search.searchQuery,
-                type: search.searchType,
-                setQuery: (query) => {
-                  search.setSearchQuery(query);
-                  restart();
-                },
-                setType: search.setSearchType,
-              }}
-              onRequestColumns={(columns) => {
-                const stored = columns.filter(
-                  (column) => !SCOPE_COLUMNS.has(column),
-                );
-                if (stored.length > 0) options.requestColumns(stored);
-              }}
-              erroredColumns={options.erroredColumns}
-              spacing="flush"
-            />
-          </div>
-          <Button
-            text="Open Tracing"
-            variant="outline"
-            href={agentRowsHref(projectId, scope, range, filters)}
+              },
+              setType: search.setSearchType,
+            }}
+            onRequestColumns={(columns) => {
+              const stored = columns.filter(
+                (column) => !SCOPE_COLUMNS.has(column),
+              );
+              if (stored.length > 0) options.requestColumns(stored);
+            }}
+            erroredColumns={options.erroredColumns}
+            spacing="flush"
           />
         </div>
-        <div className="flex flex-col">
-          {/* The chart cannot apply free text, so it steps aside for a text search. */}
-          {!search.searchQuery?.trim() && (
-            <EventsOutlierStrip
-              projectId={projectId}
-              agentScope={scope}
-              filterState={listFilters}
-              fromTimestamp={range.from}
-              toTimestamp={range.to}
-              onSelectRange={onDateRangeChange}
-              defaultMode="latency"
-            />
-          )}
-          <ObservationsEventsTable
-            key={rows}
-            projectId={projectId}
-            agentScope={scope}
-            externalFilterState={listFilters}
-            omittedFilter={AGENT_OMITTED_FILTERS}
-            externalDateRange={range}
-            onDateRangeChange={onDateRangeChange}
-            defaultPageSize={PAGE_SIZE}
-            showSearchBar={false}
-            showToolbar={false}
-            showFilterSidebar={false}
-            showAllEnvironments
-          />
-        </div>
+        <Button
+          text="Open Tracing"
+          variant="outline"
+          href={agentRowsHref(projectId, scope, range, filters)}
+        />
       </div>
-    </div>
+      <ObservationsEventsTable
+        key={rows}
+        projectId={projectId}
+        agentScope={scope}
+        externalFilterState={listFilters}
+        omittedFilter={AGENT_OMITTED_FILTERS}
+        externalDateRange={range}
+        onDateRangeChange={onDateRangeChange}
+        defaultPageSize={PAGE_SIZE}
+        showSearchBar={false}
+        showToolbar={false}
+        showFilterSidebar={false}
+        showAllEnvironments
+      />
+    </AgentDetailSplit>
   );
 }

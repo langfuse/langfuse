@@ -46,10 +46,9 @@ export function AgentMarkStack({
         <Metric {...getTriggerProps()}>
           <span className="inline-flex items-center -space-x-1">
             {agents.slice(0, max).map((agent) => (
-              // Opaque backing, so the mark before does not show through the tint.
               <span
                 key={agent.name}
-                className="bg-background ring-background relative inline-flex shrink-0 rounded-sm ring-2"
+                className="ring-background relative inline-flex shrink-0 rounded-full ring-2"
               >
                 <AgentMarkTile name={agent.name} />
               </span>

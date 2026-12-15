@@ -23,6 +23,7 @@ import { useAgentAccess } from "./hooks/useAgentAccess";
 import { agentNameSnapshotScope } from "./lib/nameSnapshot";
 import { AgentGallery } from "./components/AgentGallery";
 import { AgentSplitView } from "./components/AgentSplitView";
+import { AgentViewToggle } from "./components/AgentViewToggle";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
@@ -77,7 +78,25 @@ function AgentsWorkspace({
   });
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
   // The card gallery stays reachable for comparison while the list layout is reviewed.
-  const cards = useRouter().query.layout === "cards" && name === undefined;
+  const query = useRouter().query;
+  const cards = query.layout === "cards" && name === undefined;
+  const all = name === undefined && !cards;
+  // An agent's page has no heading of its own, so the top bar names the way back.
+  const backParams = new URLSearchParams();
+  for (const key of ["dateRange", "view"]) {
+    const value = query[key];
+    if (typeof value === "string") backParams.set(key, value);
+  }
+  const breadcrumb =
+    name !== undefined
+      ? [
+          {
+            name: "Agents",
+            href: "/project/" + projectId + "/agents?" + backParams.toString(),
+          },
+          { name },
+        ]
+      : undefined;
   const changeTimeRange = (next: TimeRange) => {
     setTimeRange(next);
     setNavigation(CLEAR_AGENT_SELECTION);
@@ -101,7 +120,10 @@ function AgentsWorkspace({
       headerProps={{
         title: "Agents",
         divider: false,
+        hideTitleRow: name !== undefined,
+        breadcrumb,
         titleBadges: <FeatureReleaseStatus status="internal" />,
+        actionButtonsLeft: all ? <AgentViewToggle /> : undefined,
       }}
     >
       <PageHeaderControlsPortal>

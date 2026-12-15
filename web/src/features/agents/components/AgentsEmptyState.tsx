@@ -17,12 +17,6 @@ export function AgentsEmptyState({
   const [copyFailed, setCopyFailed] = useState(false);
   return (
     <EmptyState size="lg">
-      <EmptyState.Illustration
-        drawing="traces"
-        motion="subtle"
-        backdrop="none"
-        accent="highlight"
-      />
       <EmptyState.Title level="h2">
         {emptyPeriod
           ? "No agent names found in this period"

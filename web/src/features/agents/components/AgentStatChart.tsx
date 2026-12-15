@@ -1,0 +1,105 @@
+import { useState } from "react";
+import {
+  type AgentDashboardContext,
+  agentQueryContent,
+  type useAgentDashboard,
+  useAgentWidget,
+} from "../hooks/useAgentDashboard";
+import { AgentChart, type AgentChartSpec } from "./AgentChart";
+import { AgentStatTabs } from "./AgentStatTabs";
+import { AgentPanel } from "./AgentPanel";
+
+const percent = new Intl.NumberFormat("en-US", {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+const LATENCY_SERIES = ["p50", "p75", "p90", "p95", "p99"];
+
+/** The agent's four numbers; the picked one is charted over the period under them. */
+export function AgentStatChart({
+  context,
+  dashboard,
+}: {
+  context: AgentDashboardContext;
+  dashboard: ReturnType<typeof useAgentDashboard>;
+}) {
+  const [selected, setSelected] = useState("Runs");
+  const latency = useAgentWidget(
+    context,
+    "latencySeries",
+    selected === "Latency p95",
+  );
+  const runs: AgentChartSpec = {
+    chartType: "BAR_TIME_SERIES",
+    data: dashboard.runs.totals,
+    config: dashboard.runs.config,
+    line: dashboard.runs.line,
+    label: "Runs",
+    missingValue: "zero",
+    content: dashboard.runs.content,
+  };
+  const views: Record<string, AgentChartSpec> = {
+    "Error rate": {
+      chartType: "LINE_TIME_SERIES",
+      data: dashboard.errorRate.data,
+      label: "Error rate",
+      missingValue: "gap",
+      metricFormatter: (value) => ({ main: percent.format(value) }),
+      content: dashboard.errorRate.content,
+    },
+    "Latency p95": {
+      chartType: "LINE_TIME_SERIES",
+      data: (latency.data ?? []).flatMap((row) =>
+        LATENCY_SERIES.map((series) => {
+          const value = row[series + "_latency"];
+          return {
+            time_dimension: String(row.time_dimension),
+            dimension: series,
+            metric:
+              value === null || value === undefined ? null : Number(value),
+          };
+        }),
+      ),
+      label: "Latency",
+      unit: "milliseconds",
+      missingValue: "gap",
+      content: agentQueryContent(latency, context.unsupported),
+    },
+    Cost: {
+      chartType: "BAR_TIME_SERIES",
+      data: dashboard.cost.data,
+      label: "Cost",
+      unit: "USD",
+      missingValue: "gap",
+      content: dashboard.cost.content,
+    },
+  };
+  const chart = views[selected] ?? runs;
+  const change = dashboard.runsChange;
+  return (
+    <AgentPanel>
+      <AgentStatTabs
+        stats={dashboard.stats.map((stat) => ({
+          ...stat,
+          corner: stat.label === "Runs" && change !== null && (
+            <>
+              <span className={change.startsWith("−") ? "text-dark-red" : ""}>
+                {change}
+              </span>{" "}
+              vs. prev period
+            </>
+          ),
+        }))}
+        selected={selected}
+        onSelect={setSelected}
+      />
+      <div className="h-60 p-4">
+        <div className="relative size-full">
+          <div className="absolute inset-0">
+            <AgentChart key={selected} {...chart} />
+          </div>
+        </div>
+      </div>
+    </AgentPanel>
+  );
+}

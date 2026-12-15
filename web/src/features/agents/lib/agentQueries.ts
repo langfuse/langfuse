@@ -11,6 +11,7 @@ export type AgentRecipe =
   | "cost"
   | "costByModel"
   | "latency"
+  | "latencySeries"
   | "tools";
 /** Recipes that count recorded agent starts, not every named observation. */
 export const AGENT_RUN_RECIPES: ReadonlySet<AgentRecipe> = new Set([
@@ -18,6 +19,7 @@ export const AGENT_RUN_RECIPES: ReadonlySet<AgentRecipe> = new Set([
   "runsByLevel",
   "traces",
   "latency",
+  "latencySeries",
 ]);
 /** Recipes that return one total over the period, not a series. */
 const AGENT_TOTAL_RECIPES: ReadonlySet<AgentRecipe> = new Set([
@@ -39,7 +41,7 @@ const AGENT_DIMENSIONS: Partial<
   costByModel: ["costType", "providedModelName"],
   tools: ["name", "level"],
 };
-export const AGENT_TOOL_FILTER: FilterState = [
+const AGENT_TOOL_FILTER: FilterState = [
   {
     column: "type",
     type: "stringOptions",
@@ -50,7 +52,7 @@ export const AGENT_TOOL_FILTER: FilterState = [
 export const AGENT_TRACE_ID_FILTER: FilterState = [
   { column: "traceId", type: "string", operator: "is not empty", value: "" },
 ];
-export const AGENT_MODEL_FILTER: FilterState = [
+const AGENT_MODEL_FILTER: FilterState = [
   {
     column: "type",
     type: "stringOptions",
@@ -84,9 +86,14 @@ export function agentQuery(
       if (kind === "traces")
         return [{ measure: "traceId", aggregation: "uniq" }] as const;
       if (kind === "latency")
+        return [{ measure: "latency", aggregation: "p95" }] as const;
+      if (kind === "latencySeries")
         return [
-          { measure: "latency", aggregation: "p95" },
           { measure: "latency", aggregation: "p50" },
+          { measure: "latency", aggregation: "p75" },
+          { measure: "latency", aggregation: "p90" },
+          { measure: "latency", aggregation: "p95" },
+          { measure: "latency", aggregation: "p99" },
         ] as const;
       return [{ measure: "count", aggregation: "count" }] as const;
     })().map((metric) => ({ ...metric })),
@@ -105,17 +112,17 @@ export function agentQuery(
   });
 }
 
-/** Distinct users with a recorded agent start in the period, as one number. */
-export function agentUsersQuery(range: AbsoluteTimeRange) {
-  return dashboardQuery("v2", "observations", {
-    dimensions: [],
-    metrics: [{ measure: "uniqueUserIds", aggregation: "uniq" }],
-    filters: toChartFilters(AGENT_TRACE_ID_FILTER),
-    timeDimension: null,
-    fromTimestamp: range.from.toISOString(),
-    toTimestamp: range.to.toISOString(),
-    orderBy: null,
-  });
+/** The start of every interval `activityValues` counts, in the same order. */
+export function activityTimes(range: AbsoluteTimeRange): Date[] {
+  const interval = agentActivityInterval(range).milliseconds;
+  const times: Date[] = [];
+  for (
+    let time = Math.floor(range.from.getTime() / interval) * interval;
+    time <= range.to.getTime();
+    time += interval
+  )
+    times.push(new Date(time));
+  return times;
 }
 
 export function activityValues(

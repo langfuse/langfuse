@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
+import { ChartMarkTooltip } from "@/src/components/design-system/charts/ChartMarkTooltip/ChartMarkTooltip";
 import { compactNumberFormatter } from "@/src/utils/numbers";
 import { identityOfAgent } from "../../marks/agentMarks";
 import { type FanOutMeasure } from "./fanOutFlows";
@@ -31,13 +31,14 @@ import {
 const STEPS = ["Entry", "Called first", "Second", "Third", "Last"];
 /** Room above the chart for the column headers. */
 const HEAD = 52;
+/** The least height the bars are drawn for when the chart fits a given room. */
+const MIN_HEIGHT = 320;
 const GUIDE_TOP = -48;
 const STEP_BASELINE = -32.5;
 const TOTAL_BASELINE = -13.5;
 const LABEL_HEIGHT = 32;
 const NAME_BASELINE = 13;
 const COUNT_BASELINE = 29;
-const COUNT_GAP = 6;
 /** Soft glow in the surface colour, so a label stays readable on a band. */
 const HALO = [2, 4]
   .map((blur) => `0 0 ${blur}px hsl(var(--background))`)
@@ -49,55 +50,17 @@ const MONO_TEXT = "text-2xs font-mono";
 
 const formatCount = (value: number) =>
   compactNumberFormatter(value, value >= 10_000 ? 0 : 1);
-const formatShare = (value: number, total: number) =>
-  ((value / total) * 100).toFixed(1) + "%";
+
+function bandHint(opensTrace: boolean, opensTraces: boolean) {
+  if (opensTrace) return "Click to open a trace";
+  return opensTraces ? "Click to open traces" : undefined;
+}
 
 type Measured = {
   layout: FanOutLayout;
   /** Width of each node's label, by node id. */
   labels: Map<string, number>;
 };
-
-function BandCard({
-  band,
-  href,
-  unit,
-}: {
-  band: FanOutBand;
-  href: string | null;
-  unit: FanOutMeasure;
-}) {
-  return (
-    <div className="grid min-w-32 gap-1.5 px-2.5 py-1.5 text-xs">
-      <p className="flex items-center gap-1.5 font-bold whitespace-nowrap">
-        {band.source.name}
-        <span className="text-muted-foreground font-normal">→</span>
-        {band.target.name}
-      </p>
-      <p className="text-muted-foreground flex items-center justify-between gap-x-3 leading-tight">
-        <span>{unit === "runs" ? "Runs" : "Traces"}</span>
-        <span className="text-foreground font-mono whitespace-nowrap tabular-nums">
-          {formatCount(band.value)}
-        </span>
-      </p>
-      <p className="text-muted-foreground flex items-center justify-between gap-x-3 leading-tight">
-        <span className="whitespace-nowrap">Share of {band.source.name}</span>
-        <span className="text-foreground font-mono whitespace-nowrap tabular-nums">
-          {Math.round((band.value / band.source.value) * 100)}%
-        </span>
-      </p>
-      {href !== null && (
-        <Link
-          href={href}
-          prefetch={false}
-          className="text-dark-blue w-fit hover:underline"
-        >
-          Open traces →
-        </Link>
-      )}
-    </div>
-  );
-}
 
 /**
  * Traces from the entry bar through the agents they reach, one column per call depth. Band width
@@ -110,11 +73,12 @@ export function AgentFanOut({
   colorMode = "candy",
   unit = "traces",
   label = "Agent fan out",
-  whole,
   spread = false,
   hrefOf,
   tracesHrefOf,
+  openTraceOf,
   highlight = null,
+  height,
   colorOf = (agent) => identityOfAgent(agent).color,
   colorSlotOf,
 }: {
@@ -127,16 +91,18 @@ export function AgentFanOut({
   unit?: FanOutMeasure;
   /** Accessible name of the chart. */
   label?: string;
-  /** What a bar's share is taken of. Defaults to the entry bar, or the largest first call. */
-  whole?: number;
   /** Space the columns evenly across the width. */
   spread?: boolean;
   /** Where a bar leads, by its name and id; null for a bar that leads nowhere. */
   hrefOf: (name: string, id: string) => string | null;
   /** The traces behind a band, by the names of the bar it reaches and the bar it leaves. */
   tracesHrefOf: (target: string, source: string) => string | null;
+  /** Opens one trace behind a call between two agents; null when none is known. */
+  openTraceOf?: (target: string, source: string) => (() => void) | null;
   /** An agent pointed at elsewhere on the page. */
   highlight?: string | null;
+  /** Room for the chart with its column headers; the bars are drawn to fit it. */
+  height?: number;
   /** The agent's slot in a palette that colours by identity. */
   colorOf?: (agent: string) => number;
   /** A bar's palette slot by its id; overrides the palette's own rule. */
@@ -152,7 +118,6 @@ export function AgentFanOut({
   const [pointed, setPointed] = useState<string | null>(null);
   const [tabbed, setTabbed] = useState<string | null>(null);
   const [hoverBand, setHoverBand] = useState<string | null>(null);
-  const [openBand, setOpenBand] = useState<string | null>(null);
 
   // Parents rebuild these arrays on every render; lay out again only when the content changes.
   const signature = JSON.stringify({ nodes, links, steps });
@@ -165,15 +130,6 @@ export function AgentFanOut({
       },
     [signature],
   );
-  const total =
-    whole ??
-    data.nodes.find((node) => node.kind === "entry")?.value ??
-    Math.max(
-      0,
-      ...data.nodes
-        .filter((node) => node.column === 1)
-        .map((node) => node.value),
-    );
 
   useEffect(() => {
     const host = hostRef.current;
@@ -212,19 +168,13 @@ export function AgentFanOut({
       return Math.ceil(ruler.getComputedTextLength());
     };
     const labels = new Map(
-      data.nodes.map((node) => {
-        const share =
-          node.kind === "entry" || total === 0
-            ? 0
-            : COUNT_GAP + measure(formatShare(node.value, total), MONO_TEXT);
-        return [
-          node.id,
-          Math.max(
-            measure(node.name, NAME_TEXT),
-            measure(formatCount(node.value), MONO_TEXT) + share,
-          ),
-        ];
-      }),
+      data.nodes.map((node) => [
+        node.id,
+        Math.max(
+          measure(node.name, NAME_TEXT),
+          measure(formatCount(node.value), MONO_TEXT),
+        ),
+      ]),
     );
     const sums = data.steps.map((_, column) =>
       data.nodes
@@ -241,12 +191,21 @@ export function AgentFanOut({
       ),
     );
     setMeasured({
-      layout: layoutFanOut({ ...data, width, textWidths, spread }),
+      layout: layoutFanOut({
+        ...data,
+        width,
+        textWidths,
+        spread,
+        height:
+          height === undefined
+            ? undefined
+            : Math.max(MIN_HEIGHT, height - HEAD),
+      }),
       labels,
     });
     ruler.setAttribute("class", "invisible");
     ruler.textContent = "";
-  }, [data, width, fonts, total, unit, spread]);
+  }, [data, width, fonts, unit, spread, height]);
 
   const layout = measured?.layout ?? null;
   const bands = layout?.bands ?? [];
@@ -312,7 +271,7 @@ export function AgentFanOut({
     after === null ||
     (before.has(band.source.id) && before.has(band.target.id)) ||
     (after.has(band.source.id) && after.has(band.target.id));
-  const activeBand = hoverBand ?? openBand;
+  const activeBand = hoverBand;
   const bandOpacity = (band: FanOutBand) => {
     if (activeBand !== null) {
       return activeBand === band.key ? 0.5 : 0.35;
@@ -371,47 +330,115 @@ export function AgentFanOut({
                 />
               ))}
             </g>
-            {bands.map((band, index) => (
-              <HoverCard
-                key={band.key}
-                placement="top"
-                content={
-                  <BandCard
-                    unit={unit}
-                    band={band}
-                    href={
+            <ChartMarkTooltip placementStrategy="chart-bottom">
+              {({ getReferenceProps }) => (
+                <>
+                  {bands.map((band, index) => {
+                    const href =
                       band.target.kind === "agent"
                         ? tracesHrefOf(band.target.name, band.source.name)
-                        : null
+                        : null;
+                    const openTrace =
+                      band.source.kind === "agent" &&
+                      band.target.kind === "agent"
+                        ? (openTraceOf?.(band.target.name, band.source.name) ??
+                          null)
+                        : null;
+                    const tip = getReferenceProps({
+                      type: "items",
+                      index,
+                      heading: band.source.name + " → " + band.target.name,
+                      hint: bandHint(openTrace !== null, href !== null),
+                      anchor: { type: "pointer" },
+                      items: [
+                        {
+                          id: "count",
+                          label: unit === "runs" ? "Runs" : "Traces",
+                          value: formatCount(band.value),
+                        },
+                      ],
+                    });
+                    const ribbon = (
+                      <path
+                        d={band.d}
+                        fill={
+                          activeBand === band.key
+                            ? bandColor(band.source)
+                            : "url(#" + gradientId + "-" + index + ")"
+                        }
+                        fillOpacity={bandOpacity(band)}
+                        onPointerEnter={(event) => {
+                          setHoverBand(band.key);
+                          tip.onPointerEnter(event);
+                        }}
+                        onPointerMove={tip.onPointerMove}
+                        onPointerLeave={() => {
+                          setHoverBand(null);
+                          tip.onPointerLeave();
+                        }}
+                      />
+                    );
+                    if (openTrace !== null) {
+                      return (
+                        <g
+                          key={band.key}
+                          role="button"
+                          tabIndex={0}
+                          className="cursor-pointer"
+                          aria-label={
+                            "Open a trace from " +
+                            band.source.name +
+                            " to " +
+                            band.target.name
+                          }
+                          onClick={openTrace}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter" && event.key !== " ")
+                              return;
+                            event.preventDefault();
+                            openTrace();
+                          }}
+                          onFocus={(event) => {
+                            setHoverBand(band.key);
+                            tip.onFocus(event);
+                          }}
+                          onBlur={() => {
+                            setHoverBand(null);
+                            tip.onBlur();
+                          }}
+                        >
+                          {ribbon}
+                        </g>
+                      );
                     }
-                  />
-                }
-                onOpenChange={(open) =>
-                  setOpenBand((current) => {
-                    if (open) {
-                      return band.key;
-                    }
-                    return current === band.key ? null : current;
-                  })
-                }
-              >
-                {({ getTriggerProps }) => (
-                  <path
-                    {...getTriggerProps({
-                      onPointerEnter: () => setHoverBand(band.key),
-                      onPointerLeave: () => setHoverBand(null),
-                    })}
-                    d={band.d}
-                    fill={
-                      activeBand === band.key
-                        ? bandColor(band.source)
-                        : "url(#" + gradientId + "-" + index + ")"
-                    }
-                    fillOpacity={bandOpacity(band)}
-                  />
-                )}
-              </HoverCard>
-            ))}
+                    if (href === null) return <g key={band.key}>{ribbon}</g>;
+                    return (
+                      <Link
+                        key={band.key}
+                        href={href}
+                        prefetch={false}
+                        aria-label={
+                          "Open traces from " +
+                          band.source.name +
+                          " to " +
+                          band.target.name
+                        }
+                        onFocus={(event) => {
+                          setHoverBand(band.key);
+                          tip.onFocus(event);
+                        }}
+                        onBlur={() => {
+                          setHoverBand(null);
+                          tip.onBlur();
+                        }}
+                      >
+                        {ribbon}
+                      </Link>
+                    );
+                  })}
+                </>
+              )}
+            </ChartMarkTooltip>
             {layout.nodes.map((node) => {
               const onPath = activeBand !== null || nodeOnPath(node.id);
               const textX = layout.columns[node.column].textX;
@@ -448,11 +475,6 @@ export function AgentFanOut({
                     <tspan className="fill-foreground/75">
                       {formatCount(node.value)}
                     </tspan>
-                    {node.kind !== "entry" && total > 0 && (
-                      <tspan dx={COUNT_GAP} className="fill-muted-foreground">
-                        {formatShare(node.value, total)}
-                      </tspan>
-                    )}
                   </text>
                 </g>
               );

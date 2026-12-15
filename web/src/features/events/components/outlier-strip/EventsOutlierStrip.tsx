@@ -176,7 +176,6 @@ export function EventsOutlierStrip({
   searchIgnored = false,
   onSelectRange,
   topicStripe,
-  defaultMode,
 }: {
   projectId: string;
   agentScope?: AgentScope;
@@ -188,8 +187,6 @@ export function EventsOutlierStrip({
   onSelectRange: (range: { from: Date; to: Date }) => void;
   /** Topic shares shown at the end of the header row. */
   topicStripe?: TopicStripeProps | null;
-  /** The metric shown until the user picks one; a strip with its own default saves its own choice. */
-  defaultMode?: StripMode;
 }) {
   const capture = usePostHogClientCapture();
   const [wrapperRef, size] = useElementSize<HTMLDivElement>();
@@ -201,7 +198,7 @@ export function EventsOutlierStrip({
     toMs: number;
     windowKey: string;
   } | null>(null);
-  const { settings, update } = useOutlierStripSettings(defaultMode);
+  const { settings, update } = useOutlierStripSettings();
 
   const fromMs = fromTimestamp.getTime();
   const toMs = toTimestamp.getTime();
