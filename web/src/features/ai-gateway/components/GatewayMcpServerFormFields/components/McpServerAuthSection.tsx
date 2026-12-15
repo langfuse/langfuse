@@ -336,17 +336,7 @@ function OAuthFields({
         onChange={onScopeChange}
       />
 
-      {isShared ? (
-        <Form.InputField
-          control={form.control}
-          name="oauthTokenUrl"
-          label="Token URL"
-          description="Auto-discovered. Override only if discovery fails."
-          placeholder="Discovered from server metadata"
-          disabled={readOnly}
-          noCapture
-        />
-      ) : (
+      {!isShared ? (
         <FormField
           label="Client"
           description="Registers Langfuse as a client via metadata document or dynamic client registration, so there's nothing to set up in the provider. Turn off to use a client you registered yourself."
@@ -366,7 +356,7 @@ function OAuthFields({
             </div>
           )}
         </FormField>
-      )}
+      ) : null}
 
       {!isShared && !isAutomatic && oauthCallbackUrl ? (
         <Form.CopyInputField
@@ -401,6 +391,18 @@ function OAuthFields({
             placeholder={getOAuthSecretPlaceholder(isShared, canKeepSecret)}
           />
         </>
+      ) : null}
+
+      {isShared ? (
+        <Form.InputField
+          control={form.control}
+          name="oauthTokenUrl"
+          label="Token URL (optional)"
+          description="Auto-discovered from server metadata. Override only if discovery fails."
+          placeholder="Discovered from server metadata"
+          disabled={readOnly}
+          noCapture
+        />
       ) : null}
 
       <Form.InputField
