@@ -10,6 +10,9 @@ import {
 import { useSidebarNotificationState } from "@/src/components/nav/useSidebarNotificationState";
 import { useSidebarVersionState } from "@/src/components/nav/useSidebarVersionState";
 import { env } from "@/src/env.mjs";
+import { GatewayFeedbackSidebarCard } from "@/src/features/ai-gateway/components/GatewayFeedbackSidebarCard/GatewayFeedbackSidebarCard";
+import { gatewayPageSlugFromPath } from "@/src/features/ai-gateway/fns/gatewayUrls/gatewayPageSlugFromPath";
+import { useIsGatewayFeedbackVisible } from "@/src/features/ai-gateway/hooks/useIsGatewayFeedbackVisible";
 import { SidebarAccountButton } from "@/src/features/app-shell/components/SidebarAccountButton";
 import { SidebarDemoNotice } from "@/src/features/app-shell/components/SidebarDemoNotice";
 import { SidebarNavigation } from "@/src/features/app-shell/components/SidebarNavigation";
@@ -49,6 +52,16 @@ export function AppShellSidebarPanel({
     typeof router.query.projectId === "string"
       ? router.query.projectId
       : undefined;
+  const routerOrganizationId =
+    typeof router.query.organizationId === "string"
+      ? router.query.organizationId
+      : undefined;
+  const gatewayPageSlug = gatewayPageSlugFromPath(router.asPath);
+  const isGatewayFeedbackVisible = useIsGatewayFeedbackVisible();
+  const showGatewayFeedbackCard =
+    isGatewayFeedbackVisible &&
+    gatewayPageSlug !== null &&
+    routerOrganizationId !== undefined;
   const versionState = useSidebarVersionState({ isLangfuseCloud });
   const notificationState = useSidebarNotificationState();
   const v4UpgradeUiEnabled = useV4UpgradeUiEnabled(routerProjectId);
@@ -100,6 +113,21 @@ export function AppShellSidebarPanel({
           </div>
         )}
         <SidebarNavigation label="More" items={secondaryNavigation} />
+        {showGatewayFeedbackCard && (
+          <div
+            className={motion.expandedSection}
+            data-collapsed={isCollapsed}
+            data-sidebar-expanded-only=""
+            inert={isCollapsed}
+          >
+            <div className={cn(motion.sectionContent, motion.label)}>
+              <GatewayFeedbackSidebarCard
+                organizationId={routerOrganizationId}
+                pageSlug={gatewayPageSlug}
+              />
+            </div>
+          </div>
+        )}
       </SidebarPanel.Body>
       <SidebarPanel.Footer>
         <SidebarUserMenu
