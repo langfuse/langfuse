@@ -204,17 +204,18 @@ export default async function handler(
 
       // The challenge is how a client learns to sign in with OAuth, through
       // the protected resource metadata, or to send Basic auth.
+      const bearer = (error?: string) =>
+        `Bearer ${error ? `error="${error}", ` : ""}resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`;
       if (status === 401) {
         const basic = 'Basic realm="Langfuse MCP"';
         res.setHeader(
           "WWW-Authenticate",
           isOAuthServerEnabled()
-            ? [
-                `Bearer ${oauth ? 'error="invalid_token", ' : ""}resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`,
-                basic,
-              ]
+            ? [bearer(oauth ? "invalid_token" : undefined), basic]
             : basic,
         );
+      } else if (status === 403 && oauth) {
+        res.setHeader("WWW-Authenticate", bearer("insufficient_scope"));
       }
 
       res.status(status).json({

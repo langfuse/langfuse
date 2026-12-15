@@ -6,7 +6,8 @@ import { interactionJsonRoute } from "@/src/features/oauth/server/interactionRou
 const DecisionSchema = z.discriminatedUnion("approve", [
   z.object({
     approve: z.literal(true),
-    organizationId: z.string().min(1).optional(),
+    organizationId: z.string().min(1),
+    access: z.enum(["read", "write"]),
   }),
   z.object({ approve: z.literal(false) }),
 ]);

@@ -4,42 +4,39 @@ import { createServer, type Server as HttpServer } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-import {
-  ForbiddenError,
-  LangfuseNotFoundError,
-  Role,
-  UnauthorizedError,
-} from "@langfuse/shared";
+import { Role, UnauthorizedError } from "@langfuse/shared";
 import {
   createOrgMembership,
   deleteOrgMembership,
 } from "@langfuse/shared/memberships";
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import type { env } from "@/src/env.mjs";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import { authenticator } from "@/src/features/apiKey/authenticator";
+import { generateClientCredentials } from "@/src/features/oauth/server/clients";
 import {
-  generateOAuthApplicationCredentials,
-  hashClientSecret,
-} from "@/src/features/oauth/server/applications";
-import { tokenRecordId } from "@/src/features/oauth/server/prismaAdapter";
-import {
-  getApiResource,
   getGatewayResource,
   getIssuer,
   getMcpResource,
   getMcpResourceMetadataUrl,
+  hashOAuthCredential,
 } from "@/src/features/oauth/server/config";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
-import adminApplicationRoute from "@/src/pages/api/admin/oauth-applications/[clientId]";
-import adminApplicationsRoute from "@/src/pages/api/admin/oauth-applications/index";
-import mcpRoute from "@/src/pages/api/public/mcp/index";
+import { authorize } from "@/src/features/rbac/authorize";
+import adminClientRoute from "@/src/pages/api/admin/oauth-clients/[clientId]";
+import adminClientsRoute from "@/src/pages/api/admin/oauth-clients/index";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
 import interactionRoute from "@/src/pages/api/oauth/interaction/[uid]/index";
+import mcpRoute from "@/src/pages/api/public/mcp/index";
+import protectedResourceRoute from "@/src/pages/api/well-known/oauth-protected-resource";
+import { appRouter } from "@/src/server/api/root";
+import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
 const { mockGetServerAuthSession, ADMIN_API_KEY } = vi.hoisted(() => ({
   mockGetServerAuthSession: vi.fn(),
@@ -58,7 +55,7 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
     env: {
       ...actual.env,
       LANGFUSE_OAUTH_SERVER_ENABLED: "true",
-      ADMIN_API_KEY: ADMIN_API_KEY,
+      ADMIN_API_KEY,
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       // So role changes and revocation show without waiting for a cache.
@@ -77,7 +74,8 @@ const INTERACTION_STEPS: Record<string, Route> = {
 
 const JSON_ROUTES: Record<string, Route> = {
   "/api/public/mcp": mcpRoute,
-  "/api/admin/oauth-applications": adminApplicationsRoute,
+  "/api/admin/oauth-clients": adminClientsRoute,
+  "/api/well-known/oauth-protected-resource": protectedResourceRoute,
 };
 
 function jsonRouteFor(
@@ -87,15 +85,18 @@ function jsonRouteFor(
     return { route: JSON_ROUTES[pathname], query: {} };
   }
   const clientId = pathname.match(
-    /^\/api\/admin\/oauth-applications\/([^/]+)$/,
+    /^\/api\/admin\/oauth-clients\/([^/]+)$/,
   )?.[1];
   return clientId
-    ? { route: adminApplicationRoute, query: { clientId } }
+    ? {
+        route: adminClientRoute,
+        query: { clientId: decodeURIComponent(clientId) },
+      }
     : null;
 }
 
-// Serves the routes as Next.js would: /api/oauth/interaction/<uid>[/<step>]
-// with a parsed JSON body, everything else under /api/oauth unparsed.
+// Serves the routes as Next.js would: interaction steps and JSON routes with a
+// parsed body, everything else under /api/oauth unparsed.
 let server: HttpServer;
 let baseUrl: string;
 
@@ -121,21 +122,16 @@ beforeAll(async () => {
     const interaction = url.pathname.match(
       /^\/api\/oauth\/interaction\/([^/]+)(|\/details|\/decision)$/,
     );
-    if (interaction) {
-      let raw = "";
-      for await (const chunk of req) raw += chunk;
-      const nextReq = req as unknown as NextApiRequest;
-      nextReq.query = { uid: interaction[1] };
-      nextReq.body = raw ? JSON.parse(raw) : undefined;
-      await INTERACTION_STEPS[interaction[2]](nextReq, nextRes);
-      return;
-    }
-    const jsonRoute = jsonRouteFor(url.pathname);
+    const jsonRoute = interaction
+      ? {
+          route: INTERACTION_STEPS[interaction[2]],
+          query: { uid: interaction[1] },
+        }
+      : jsonRouteFor(url.pathname);
     if (jsonRoute) {
       let raw = "";
       for await (const chunk of req) raw += chunk;
       const nextReq = req as unknown as NextApiRequest;
-      // As Next.js does, the query string and the path parameters are merged.
       nextReq.query = {
         ...Object.fromEntries(url.searchParams),
         ...jsonRoute.query,
@@ -193,597 +189,404 @@ const postJson = (body: Record<string, unknown>): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
 type TestClient = {
   clientId: string;
   clientSecret: string | null;
   redirectUri: string;
 };
 
-/** registerExampleApp registers a confidential application allowed traces:read and prompts:read. */
-async function registerExampleApp(): Promise<TestClient> {
-  const { clientId, clientSecret } = generateOAuthApplicationCredentials(true);
-  const redirectUri = "https://app.example.com/callback";
-  await prisma.oAuthApplication.create({
+/** registerClient registers a client the way the admin API does, public unless asked otherwise. */
+async function registerClient({
+  allowedScopes,
+  confidential = false,
+  name = "Example tool",
+  redirectUri = "http://127.0.0.1/callback",
+}: {
+  allowedScopes: string[];
+  confidential?: boolean;
+  name?: string;
+  redirectUri?: string;
+}): Promise<TestClient> {
+  const { clientId, clientSecret } = generateClientCredentials(confidential);
+  await prisma.oAuthClient.create({
     data: {
       clientId,
-      clientSecretHash: await hashClientSecret(clientSecret!),
-      name: "Example app",
+      registration: "ADMIN",
+      name,
+      clientSecretHash: clientSecret ? hashOAuthCredential(clientSecret) : null,
       redirectUris: [redirectUri],
-      scopes: ["traces:read", "prompts:read"],
+      allowedScopes,
     },
   });
   return { clientId, clientSecret, redirectUri };
 }
 
-describe("OAuth authorization server", () => {
-  type ConnectOptions = {
-    client?: TestClient;
-    scope?: string;
-    resource?: string;
-  };
-
-  /**
-   * openConsent has a member of a new project start authorizing a client, by
-   * default the example app asking for traces:read and traces:write, up to the
-   * consent page.
-   */
-  async function openConsent({
-    client,
-    scope = "openid email traces:read traces:write",
-    resource,
-  }: ConnectOptions = {}) {
-    const { orgId, projectId } = await createOrgProjectAndApiKey();
-    const user = await prisma.user.create({
-      data: { email: `oauth-${randomUUID()}@example.com`, name: "OAuth User" },
-    });
-    await createOrgMembership(prisma, {
-      orgId,
-      userId: user.id,
-      role: Role.MEMBER,
-    });
-    mockGetServerAuthSession.mockResolvedValue(
-      createSession({ user: { id: user.id } }),
-    );
-
-    const { clientId, clientSecret, redirectUri } =
-      client ?? (await registerExampleApp());
-    const basicAuth = clientSecret
-      ? `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`
-      : undefined;
-    const tokenRequest = (params: Record<string, string>) =>
-      fetch(`${baseUrl}/api/oauth/token`, {
-        method: "POST",
-        headers: {
-          ...(basicAuth ? { authorization: basicAuth } : {}),
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams(
-          basicAuth ? params : { ...params, client_id: clientId },
-        ),
-      });
-
-    const verifier = randomBytes(32).toString("base64url");
-    const go = browser();
-    let response = await go(
-      `/api/oauth/authorize?${new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: "code",
-        scope,
-        ...(resource ? { resource } : {}),
-        state: "state-1",
-        code_challenge: createHash("sha256")
-          .update(verifier)
-          .digest("base64url"),
-        code_challenge_method: "S256",
-      })}`,
-    );
-
-    // The provider hands the request over; signing in resumes it and it
-    // comes back for consent, which the consent page shows.
-    let location = response.headers.get("location")!;
-    expect(location).toMatch(/^\/api\/oauth\/interaction\//);
-    response = await go(location);
-    response = await go(response.headers.get("location")!);
-    location = response.headers.get("location")!;
-    const uid = location.split("/").pop()!;
-    response = await go(location);
-    expect(response.headers.get("location")).toBe(`/oauth/consent/${uid}`);
-
-    const view = await (
-      await go(`/api/oauth/interaction/${uid}/details`)
-    ).json();
-    return {
-      go,
-      uid,
-      view,
-      orgId,
-      projectId,
-      user,
-      clientId,
-      redirectUri,
-      verifier,
-      basicAuth,
-      tokenRequest,
-    };
-  }
-
-  /** connect approves the consent for the user's organization and exchanges the code. */
-  async function connect(options: ConnectOptions = {}) {
-    const consent = await openConsent(options);
-    const { go, uid, orgId, redirectUri, verifier, tokenRequest } = consent;
-
-    // The consent page navigates to the URL the decision returns.
-    const { redirectTo } = await (
-      await go(
-        `/api/oauth/interaction/${uid}/decision`,
-        postJson({ approve: true, organizationId: orgId }),
-      )
-    ).json();
-    const response = await go(redirectTo);
-
-    const callback = new URL(response.headers.get("location")!);
-    expect(`${callback.origin}${callback.pathname}`).toBe(redirectUri);
-    expect(callback.searchParams.get("state")).toBe("state-1");
-
-    const tokens = await (
-      await tokenRequest({
-        grant_type: "authorization_code",
-        code: callback.searchParams.get("code")!,
-        redirect_uri: redirectUri,
-        code_verifier: verifier,
-      })
-    ).json();
-    expect(tokens.token_type).toBe("Bearer");
-    return { ...consent, tokens };
-  }
-
-  it("issues organization-bound tokens limited to the application's scopes through the authorization code flow", async () => {
-    const { view, orgId, user, clientId, basicAuth, tokenRequest, tokens } =
-      await connect();
-    expect(view).toMatchObject({
-      clientName: "Example app",
-      oidcScopes: ["openid", "email"],
-      apiScopes: ["traces:read"],
-      needsOrganization: true,
-    });
-    expect(tokens.scope).toBe("traces:read");
-    expect(tokens.id_token).toEqual(expect.any(String));
-
-    const introspection = await (
-      await fetch(`${baseUrl}/api/oauth/introspect`, {
-        method: "POST",
-        headers: {
-          authorization: basicAuth!,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({ token: tokens.access_token }),
-      })
-    ).json();
-    expect(introspection).toMatchObject({
-      active: true,
-      client_id: clientId,
-      sub: user.id,
-      aud: getApiResource(),
-      scope: "traces:read",
-      langfuse_org_id: orgId,
-    });
-    expect(introspection).not.toHaveProperty("langfuse_project_id");
-
-    // Another application holding the token learns nothing about it.
-    const other = await registerExampleApp();
-    const otherIntrospection = await (
-      await fetch(`${baseUrl}/api/oauth/introspect`, {
-        method: "POST",
-        headers: {
-          authorization: `Basic ${Buffer.from(`${other.clientId}:${other.clientSecret}`).toString("base64")}`,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({ token: tokens.access_token }),
-      })
-    ).json();
-    expect(otherIntrospection).toEqual({ active: false });
-
-    // The database holds no usable token.
-    const stored = await prisma.oidcProviderRecord.findMany({
-      where: { grantId: { not: null } },
-      select: { id: true, payload: true },
-    });
-    const storedText = JSON.stringify(stored);
-    expect(storedText).not.toContain(tokens.access_token);
-    expect(storedText).not.toContain(tokens.refresh_token);
-
-    const refreshed = await (
-      await tokenRequest({
-        grant_type: "refresh_token",
-        refresh_token: tokens.refresh_token,
-      })
-    ).json();
-    expect(refreshed.access_token).toEqual(expect.any(String));
-    expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
-    // Replaying a used refresh token ends the grant, on the audit log.
-    const { grantId } = await prisma.oAuthGrantOrganization.findFirstOrThrow({
-      where: { userId: user.id },
-    });
-    const replay = await tokenRequest({
-      grant_type: "refresh_token",
-      refresh_token: tokens.refresh_token,
-    });
-    expect((await replay.json()).error).toBe("invalid_grant");
-    expect(
-      await prisma.auditLog.findFirst({
-        where: { resourceType: "oauthGrant", resourceId: grantId },
-        orderBy: { createdAt: "desc" },
-      }),
-    ).toMatchObject({ action: "delete", orgId, userId: user.id });
+/** newMember creates a project in a new organization and a member of it, who is the signed-in user. */
+async function newMember(role: Role = Role.MEMBER) {
+  const { orgId, projectId } = await createOrgProjectAndApiKey();
+  const user = await prisma.user.create({
+    data: { email: `oauth-${randomUUID()}@example.com`, name: "OAuth User" },
   });
+  await createOrgMembership(prisma, { orgId, userId: user.id, role });
+  mockGetServerAuthSession.mockResolvedValue(
+    createSession({ user: { id: user.id } }),
+  );
+  return { orgId, projectId, user };
+}
 
-  it("keeps tokens working after the browser session that approved them ends", async () => {
-    const { user, tokenRequest, tokens } = await connect();
-    await prisma.oidcProviderRecord.deleteMany({
-      where: {
-        model: "Session",
-        payload: { path: ["accountId"], equals: user.id },
-      },
-    });
-
-    const refreshed = await (
-      await tokenRequest({
-        grant_type: "refresh_token",
-        refresh_token: tokens.refresh_token,
-      })
-    ).json();
-    expect(refreshed.access_token).toEqual(expect.any(String));
-  });
-
-  it("accepts its access tokens on the public API for the organization's projects, within their scopes and the user's current role", async () => {
-    const { orgId, projectId, user, basicAuth, tokens } = await connect();
-    expect(tokens.access_token).toMatch(/^lf_oat_/);
-    const authorizeAs = (
-      action: "traces:read" | "traces:create" | "prompts:read",
-      target: string | null = projectId,
-    ) =>
-      enforceAuth({
-        req: {
-          headers: {
-            authorization: `Bearer ${tokens.access_token}`,
-            ...(target ? { "langfuse-project-id": target } : {}),
-          },
-          query: {},
-          url: "/api/public/traces",
-        } as unknown as NextApiRequest,
-        action,
-      });
-
-    expect(await authorizeAs("traces:read")).toMatchObject({
-      success: true,
-      scope: { orgId, projectId },
-    });
-    // The token covers the organization: any of its projects can be named.
-    const second = await prisma.project.create({
-      data: { name: "Second project", orgId },
-    });
-    expect(await authorizeAs("traces:read", second.id)).toMatchObject({
-      success: true,
-      scope: { orgId, projectId: second.id },
-    });
-    // Without a project the answer says how to name one. Project names need
-    // project:read, which this token was not granted.
-    const unnamed = await authorizeAs("traces:read", null);
-    expect(unnamed).toMatchObject({
-      success: false,
-      error: expect.any(ForbiddenError),
-    });
-    const unnamedMessage = !unnamed.success && unnamed.error.message;
-    expect(unnamedMessage).toContain("'projectId' query parameter");
-    expect(unnamedMessage).not.toContain(second.id);
-    // A project of another organization is out of reach.
-    const foreign = await createOrgProjectAndApiKey();
-    expect(await authorizeAs("traces:read", foreign.projectId)).toMatchObject({
-      success: false,
-      error: expect.any(LangfuseNotFoundError),
-    });
-    // traces:write was not allowed for the application, prompts:read was not requested.
-    expect((await authorizeAs("traces:create")).success).toBe(false);
-    expect((await authorizeAs("prompts:read")).success).toBe(false);
-
-    await deleteOrgMembership(prisma, { orgId, userId: user.id });
-    expect((await authorizeAs("traces:read")).success).toBe(false);
-
-    await fetch(`${baseUrl}/api/oauth/revoke`, {
+/** tokenClient sends token and revocation requests as the client: with its secret, or its client_id if it has none. */
+function tokenClient({ clientId, clientSecret }: TestClient) {
+  const post = (path: string, params: Record<string, string>) =>
+    fetch(`${baseUrl}/api/oauth/${path}`, {
       method: "POST",
       headers: {
-        authorization: basicAuth!,
+        ...(clientSecret
+          ? {
+              authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+            }
+          : {}),
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: new URLSearchParams({ token: tokens.access_token }),
+      body: new URLSearchParams(
+        clientSecret ? params : { ...params, client_id: clientId },
+      ),
     });
-    expect(await authorizeAs("traces:read")).toMatchObject({
-      success: false,
-      error: expect.any(UnauthorizedError),
+  return {
+    token: (params: Record<string, string>) => post("token", params),
+    revoke: (token: string) => post("revoke", { token }),
+  };
+}
+
+/** openConsent has the signed-in user start authorizing a client, up to the consent page. */
+async function openConsent(
+  client: TestClient,
+  { scope, resource }: { scope: string; resource?: string },
+) {
+  const verifier = randomBytes(32).toString("base64url");
+  const go = browser();
+  let response = await go(
+    `/api/oauth/authorize?${new URLSearchParams({
+      client_id: client.clientId,
+      redirect_uri: client.redirectUri,
+      response_type: "code",
+      scope,
+      ...(resource ? { resource } : {}),
+      state: "state-1",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    })}`,
+  );
+  // The provider hands the request over; signing in resumes it and it comes
+  // back for consent, which the consent page shows.
+  let location = response.headers.get("location")!;
+  expect(location).toMatch(/^\/api\/oauth\/interaction\//);
+  response = await go(location);
+  response = await go(response.headers.get("location")!);
+  location = response.headers.get("location")!;
+  const uid = location.split("/").pop()!;
+  response = await go(location);
+  expect(response.headers.get("location")).toBe(`/oauth/consent/${uid}`);
+  const view = await (await go(`/api/oauth/interaction/${uid}/details`)).json();
+  return { go, uid, view, verifier };
+}
+
+/** approve answers the consent and exchanges the code, as the client. */
+async function approve(
+  client: TestClient,
+  consent: Awaited<ReturnType<typeof openConsent>>,
+  decision: { organizationId: string; access: "read" | "write" },
+) {
+  const { go, uid, verifier } = consent;
+  const { redirectTo } = await (
+    await go(
+      `/api/oauth/interaction/${uid}/decision`,
+      postJson({ approve: true, ...decision }),
+    )
+  ).json();
+  const callback = new URL((await go(redirectTo)).headers.get("location")!);
+  expect(`${callback.origin}${callback.pathname}`).toBe(client.redirectUri);
+  expect(callback.searchParams.get("state")).toBe("state-1");
+  expect(callback.searchParams.get("iss")).toBe(getIssuer());
+  const exchange = () =>
+    tokenClient(client).token({
+      grant_type: "authorization_code",
+      code: callback.searchParams.get("code")!,
+      redirect_uri: client.redirectUri,
+      code_verifier: verifier,
     });
+  const tokens = await (await exchange()).json();
+  expect(tokens.token_type).toBe("Bearer");
+  return { tokens, exchange };
+}
+
+/** authenticateFor authenticates a token as the API serving `resource` would; without one, as the public API does. */
+const authenticateFor = (token: string, resource?: string) =>
+  authenticator.authenticate({
+    headers: bearer(token),
+    oauthResource: resource,
   });
 
-  it("lets MCP clients discover the server, register themselves and get tokens that only work at the MCP endpoint", async () => {
-    const initializeMcp = (authorization?: string, query = "") =>
-      fetch(`${baseUrl}/api/public/mcp${query}`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          ...(authorization ? { authorization } : {}),
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "oauth-test", version: "1.0.0" },
-          },
-        }),
-      });
-    const unauthenticated = await initializeMcp();
-    expect(unauthenticated.status).toBe(401);
-    expect(unauthenticated.headers.get("www-authenticate")).toContain(
-      `Bearer resource_metadata="${getMcpResourceMetadataUrl()}"`,
-    );
-    // A rejected token is told so in OAuth terms, so the client signs in again.
-    const unknownToken = await initializeMcp("Bearer lf_oat_unknown");
-    expect(unknownToken.status).toBe(401);
-    expect(unknownToken.headers.get("www-authenticate")).toContain(
-      'Bearer error="invalid_token"',
-    );
+const resolveAtGateway = (token: string) =>
+  new GatewayApiKeyAuthenticator(prisma).authenticateKey({
+    fastHashedSecretKey: hashOAuthCredential(token),
+    apiFormat: "anthropic.messages",
+  });
 
-    // Discovery may be cached, so a forwarded host must not reach its URLs.
-    const discovery = await (
-      await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`, {
-        headers: { "x-forwarded-host": "attacker.example" },
-      })
-    ).json();
-    for (const key of ["token_endpoint", "registration_endpoint", "jwks_uri"]) {
-      expect(new URL(discovery[key]).origin).toBe(new URL(getIssuer()).origin);
-    }
-    const registrationPath = new URL(discovery.registration_endpoint).pathname;
-    expect(registrationPath).toBe("/api/oauth/register");
-    const register = (redirectUris: string[]) =>
-      fetch(`${baseUrl}${registrationPath}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          client_name: "Example MCP client",
-          redirect_uris: redirectUris,
-          token_endpoint_auth_method: "client_secret_basic",
-        }),
-      });
-    // Codes may not go to a website: not an arbitrary host, not another page of
-    // a hosted client, not a page that forwards them, not through a scheme
-    // that opens the URL in a browser.
-    for (const redirectUri of [
-      "https://attacker.example/callback",
-      "https://claude.ai/attacker-readable-page",
-      "https://vscode.dev/redirect",
-      "microsoft-edge:https://attacker.example/callback",
-      "googlechromes://attacker.example/callback",
-    ]) {
-      expect((await register([redirectUri])).status).toBe(400);
-    }
-    const registration = await register(["http://127.0.0.1/callback"]);
-    expect(registration.status).toBe(201);
-    const registered = await registration.json();
-    expect(registered.token_endpoint_auth_method).toBe("none");
-    expect(registered.client_secret).toBeUndefined();
-
-    // Loopback callbacks may use any port.
-    const { tokens, projectId } = await connect({
-      client: {
-        clientId: registered.client_id,
-        clientSecret: null,
-        redirectUri: "http://127.0.0.1:53682/callback",
+const initializeMcp = (headers: Record<string, string> = {}) =>
+  fetch(`${baseUrl}/api/public/mcp`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...headers,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "oauth-test", version: "1.0.0" },
       },
-      scope: "project:read prompts:read",
+    }),
+  });
+
+describe("OAuth authorization server", () => {
+  it("issues organization-bound MCP tokens within the client's scopes and the picked access level, stores only their hashes and rotates refresh tokens", async () => {
+    const { orgId, user } = await newMember();
+    const client = await registerClient({
+      allowedScopes: ["traces:read", "traces:write", "prompts:read"],
+    });
+    const consent = await openConsent(client, {
+      scope: "traces:read traces:write prompts:write",
       resource: getMcpResource(),
     });
-    // The token covers the organization: the server URL may pin a project.
-    const bearer = `Bearer ${tokens.access_token}`;
-    expect(
-      (await initializeMcp(bearer, `?projectId=${projectId}`)).status,
-    ).toBe(200);
-    const foreign = await createOrgProjectAndApiKey();
-    expect(
-      (await initializeMcp(bearer, `?projectId=${foreign.projectId}`)).status,
-    ).toBe(404);
+    // prompts:write is not allowed for the client, so it is not asked for.
+    expect(consent.view).toEqual({
+      clientName: "Example tool",
+      verified: false,
+      clientHost: null,
+      redirectTarget: "127.0.0.1",
+      scopes: ["traces:read", "traces:write"],
+    });
 
-    // Without a pin, each tool call names its project.
-    expect((await initializeMcp(bearer)).status).toBe(200);
-    const callMcp = async (method: string, params: unknown) => {
-      const response = await fetch(`${baseUrl}/api/public/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          "mcp-protocol-version": "2025-06-18",
-          authorization: bearer,
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
-      });
-      const text = await response.text();
-      const data = text.startsWith("{")
-        ? text
-        : (
-            text.split("\n").find((line) => line.startsWith("data: ")) ?? ""
-          ).slice("data: ".length);
-      return JSON.parse(data);
-    };
-    const { result: listed } = await callMcp("tools/list", {});
-    const listPrompts = listed.tools.find(
-      (tool: { name: string }) => tool.name === "listPrompts",
+    const { tokens } = await approve(client, consent, {
+      organizationId: orgId,
+      access: "read",
+    });
+    expect(tokens).toMatchObject({ scope: "traces:read", expires_in: 900 });
+    expect(tokens.access_token).toMatch(/^lf_oat_/);
+    expect(tokens.refresh_token).toMatch(/^lf_ort_/);
+
+    const membership = await prisma.organizationMembership.findUniqueOrThrow({
+      where: { orgId_userId: { orgId, userId: user.id } },
+    });
+    const grant = await prisma.oAuthGrant.findFirstOrThrow({
+      where: { orgMembershipId: membership.id },
+      include: { tokens: true },
+    });
+    expect(grant).toMatchObject({
+      scopes: ["traces:read"],
+      resources: [getMcpResource()],
+    });
+    // Only hashes are stored, and the tokens appear nowhere in a row.
+    expect(grant.tokens.map((t) => t.id).sort()).toEqual(
+      [tokens.access_token, tokens.refresh_token]
+        .map(hashOAuthCredential)
+        .sort(),
     );
-    expect(listPrompts.inputSchema.properties.projectId).toBeDefined();
-    const { result: projects } = await callMcp("tools/call", {
-      name: "listProjects",
-      arguments: {},
+    const stored = JSON.stringify(grant);
+    expect(stored).not.toContain(tokens.access_token);
+    expect(stored).not.toContain(tokens.refresh_token);
+
+    const { token } = tokenClient(client);
+    const refresh = (refreshToken: string) =>
+      token({ grant_type: "refresh_token", refresh_token: refreshToken });
+    const refreshed = await (await refresh(tokens.refresh_token)).json();
+    expect(refreshed.refresh_token).toMatch(/^lf_ort_/);
+    expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
+
+    // A client retrying a refresh whose answer it lost still gets tokens.
+    const retried = await refresh(tokens.refresh_token);
+    expect(retried.status).toBe(200);
+
+    // Past the grace period, a used refresh token is replay: the grant ends.
+    await prisma.oAuthToken.update({
+      where: { id: hashOAuthCredential(tokens.refresh_token) },
+      data: { consumedAt: new Date(Date.now() - 2 * 60 * 1000) },
     });
-    expect(JSON.parse(projects.content[0].text).projects).toEqual([
-      expect.objectContaining({ id: projectId }),
-    ]);
-    const { result: prompts } = await callMcp("tools/call", {
-      name: "listPrompts",
-      arguments: { projectId, limit: 1 },
-    });
-    expect(prompts.isError).toBeFalsy();
-    const { error: foreignCall } = await callMcp("tools/call", {
-      name: "listPrompts",
-      arguments: { projectId: foreign.projectId, limit: 1 },
-    });
-    expect(foreignCall.message).toContain("Project not found");
+    const replay = await refresh(tokens.refresh_token);
+    expect((await replay.json()).error).toBe("invalid_grant");
+    expect(await prisma.oAuthGrant.count({ where: { id: grant.id } })).toBe(0);
     expect(
-      await enforceAuth({
-        req: {
-          headers: { authorization: `Bearer ${tokens.access_token}` },
-          query: {},
-          url: "/api/public/prompts",
-        } as unknown as NextApiRequest,
-        action: "prompts:read",
-      }),
-    ).toMatchObject({
-      success: false,
-      error: expect.any(UnauthorizedError),
-    });
+      await prisma.oAuthToken.count({ where: { grantId: grant.id } }),
+    ).toBe(0);
   });
 
-  it("issues organization-bound gateway tokens that the AI gateway resolves as the user, and nothing else accepts", async () => {
-    const { clientId, clientSecret } =
-      generateOAuthApplicationCredentials(true);
-    const redirectUri = "https://app.example.com/callback";
-    await prisma.oAuthApplication.create({
-      data: {
-        clientId,
-        clientSecretHash: await hashClientSecret(clientSecret!),
-        name: "Gateway app",
-        redirectUris: [redirectUri],
-        scopes: ["gateway:invoke", "traces:read"],
-      },
+  it("accepts its tokens at MCP only, within their scopes and the user's current role, until the user leaves the organization", async () => {
+    const { orgId, projectId, user } = await newMember();
+    const client = await registerClient({
+      allowedScopes: ["traces:read", "traces:write", "prompts:read"],
     });
-    const client = { clientId, clientSecret, redirectUri };
-    const { go, uid, view, orgId, user, verifier, tokenRequest } =
-      await openConsent({ client, scope: "openid gateway:invoke" });
-    expect(view).toMatchObject({
-      apiScopes: ["gateway:invoke"],
-      needsOrganization: true,
+    const consent = await openConsent(client, {
+      scope: "traces:read traces:write",
+      resource: getMcpResource(),
+    });
+    const { tokens } = await approve(client, consent, {
+      organizationId: orgId,
+      access: "write",
     });
 
-    // The gateway needs an organization, and one the user is in.
-    const decide = (body: Record<string, unknown>) =>
-      go(`/api/oauth/interaction/${uid}/decision`, postJson(body));
-    expect((await decide({ approve: true })).status).toBe(403);
-    const other = await createOrgProjectAndApiKey();
-    expect(
-      (await decide({ approve: true, organizationId: other.orgId })).status,
-    ).toBe(403);
+    const auth = await authenticateFor(tokens.access_token, getMcpResource());
+    if (!auth.success) throw auth.error;
+    const can = (action: "traces:create" | "prompts:read") =>
+      authorize(
+        auth.context,
+        OrganizationId(orgId),
+        action,
+        ProjectId(projectId),
+      ).success;
+    expect(can("traces:create")).toBe(true);
+    // The user could read prompts, the token was not granted it.
+    expect(can("prompts:read")).toBe(false);
+    expect((await initializeMcp(bearer(tokens.access_token))).status).toBe(200);
 
-    const { redirectTo } = await (
-      await decide({ approve: true, organizationId: orgId })
-    ).json();
-    const callback = new URL((await go(redirectTo)).headers.get("location")!);
-    const tokens = await (
-      await tokenRequest({
-        grant_type: "authorization_code",
-        code: callback.searchParams.get("code")!,
-        redirect_uri: redirectUri,
-        code_verifier: verifier,
-      })
-    ).json();
-    expect(tokens.scope).toBe("gateway:invoke");
-
-    const basicAuth = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
-    const introspection = await (
-      await fetch(`${baseUrl}/api/oauth/introspect`, {
-        method: "POST",
-        headers: {
-          authorization: basicAuth,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({ token: tokens.access_token }),
-      })
-    ).json();
-    expect(introspection).toMatchObject({
-      active: true,
-      aud: getGatewayResource(),
-      scope: "gateway:invoke",
-      langfuse_org_id: orgId,
-    });
-    expect(introspection).not.toHaveProperty("langfuse_project_id");
-
-    // The public API refuses a gateway token.
+    // Not an API key: the public API and the gateway refuse it.
     expect(
       await enforceAuth({
         req: {
-          headers: { authorization: `Bearer ${tokens.access_token}` },
+          headers: bearer(tokens.access_token),
           query: {},
           url: "/api/public/traces",
         } as unknown as NextApiRequest,
         action: "traces:read",
       }),
     ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
+    await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject({
+      status: 401,
+    });
 
-    // The gateway only ever sends the credential's hash.
-    const resolveAs = (token: string) =>
-      new GatewayApiKeyAuthenticator(prisma).authenticateKey({
-        fastHashedSecretKey: tokenRecordId(token),
-        apiFormat: "anthropic.messages",
-      });
-    expect(await resolveAs(tokens.access_token)).toMatchObject({
+    // Leaving the organization deletes the grant and its tokens.
+    await deleteOrgMembership(prisma, { orgId, userId: user.id });
+    expect(
+      await prisma.oAuthToken.count({
+        where: { id: hashOAuthCredential(tokens.access_token) },
+      }),
+    ).toBe(0);
+    expect(
+      await authenticateFor(tokens.access_token, getMcpResource()),
+    ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
+  });
+
+  it("issues gateway tokens that the AI gateway resolves as the user and nothing else accepts", async () => {
+    const { orgId, user } = await newMember();
+    const client = await registerClient({
+      allowedScopes: ["gateway:invoke", "traces:read"],
+      name: "Gateway tool",
+    });
+    const consent = await openConsent(client, { scope: "gateway:invoke" });
+    expect(consent.view.scopes).toEqual(["gateway:invoke"]);
+
+    // The user must be in the organization.
+    const other = await createOrgProjectAndApiKey();
+    const decide = (organizationId: string) =>
+      consent.go(
+        `/api/oauth/interaction/${consent.uid}/decision`,
+        postJson({ approve: true, organizationId, access: "read" }),
+      );
+    expect((await decide(other.orgId)).status).toBe(403);
+
+    const { tokens } = await approve(client, consent, {
+      organizationId: orgId,
+      access: "read",
+    });
+    expect(tokens.scope).toBe("gateway:invoke");
+    expect(
+      await authenticateFor(tokens.access_token, getMcpResource()),
+    ).toMatchObject({ success: false });
+
+    expect(await resolveAtGateway(tokens.access_token)).toMatchObject({
       organizationId: orgId,
       userId: user.id,
-      apiKeyName: "Gateway app (OAuth)",
+      apiKeyName: "Gateway tool (OAuth)",
       keyAllowedModels: null,
     });
-    // Refresh tokens and unknown values are not credentials for the gateway.
-    await expect(resolveAs(tokens.refresh_token)).rejects.toMatchObject({
+    await expect(resolveAtGateway(tokens.refresh_token)).rejects.toMatchObject({
       status: 401,
     });
-
-    // The token acts with the user's current role.
-    await deleteOrgMembership(prisma, { orgId, userId: user.id });
-    await expect(resolveAs(tokens.access_token)).rejects.toMatchObject({
-      status: 403,
-    });
-    await createOrgMembership(prisma, {
-      orgId,
-      userId: user.id,
-      role: Role.MEMBER,
-    });
-    expect(await resolveAs(tokens.access_token)).toMatchObject({
-      userId: user.id,
-    });
-
-    await fetch(`${baseUrl}/api/oauth/revoke`, {
-      method: "POST",
-      headers: {
-        authorization: basicAuth,
-        "content-type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ token: tokens.refresh_token }),
-    });
-    await expect(resolveAs(tokens.access_token)).rejects.toMatchObject({
-      status: 401,
-    });
-  });
-
-  it("does not let the gateway resolve a token issued for the API", async () => {
-    const { tokens } = await connect();
-    await expect(
-      new GatewayApiKeyAuthenticator(prisma).authenticateKey({
-        fastHashedSecretKey: tokenRecordId(tokens.access_token),
-        apiFormat: "anthropic.messages",
+    expect(
+      await prisma.oAuthToken.findUniqueOrThrow({
+        where: { id: hashOAuthCredential(tokens.access_token) },
+        select: { resource: true },
       }),
-    ).rejects.toMatchObject({ status: 401 });
+    ).toEqual({ resource: getGatewayResource() });
+
+    // Revoking the refresh token ends the grant, and with it access tokens.
+    await tokenClient(client).revoke(tokens.refresh_token);
+    await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject({
+      status: 401,
+    });
   });
 
-  it("sends signed-out users to sign in, refuses organizations the user is not in and reports a denial to the client", async () => {
-    const { go, uid, redirectUri } = await openConsent();
+  it("lets MCP clients discover the server, with no dynamic registration and no OpenID Connect", async () => {
+    const unauthenticated = await initializeMcp();
+    expect(unauthenticated.status).toBe(401);
+    const challenge = unauthenticated.headers.get("www-authenticate");
+    expect(challenge).toContain(
+      `Bearer resource_metadata="${getMcpResourceMetadataUrl()}"`,
+    );
+    expect(challenge).toContain("prompts:read");
+    expect(
+      (await initializeMcp(bearer("lf_oat_unknown"))).headers.get(
+        "www-authenticate",
+      ),
+    ).toContain('Bearer error="invalid_token"');
+
+    const resourceMetadata = await (
+      await fetch(`${baseUrl}/api/well-known/oauth-protected-resource`)
+    ).json();
+    expect(resourceMetadata).toMatchObject({
+      resource: getMcpResource(),
+      authorization_servers: [getIssuer()],
+    });
+
+    const metadata = await (
+      await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
+    ).json();
+    expect(metadata).toMatchObject({
+      issuer: getIssuer(),
+      token_endpoint: `${getIssuer()}/api/oauth/token`,
+      code_challenge_methods_supported: ["S256"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
+    });
+    for (const key of [
+      "registration_endpoint",
+      "userinfo_endpoint",
+      "introspection_endpoint",
+      "id_token_signing_alg_values_supported",
+    ]) {
+      expect(metadata).not.toHaveProperty(key);
+    }
+    expect(
+      (
+        await fetch(`${baseUrl}/api/oauth/register`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ redirect_uris: ["http://127.0.0.1/cb"] }),
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("sends signed-out users to sign in, refuses organizations the user is not in, reports a denial and refuses to ask for nothing", async () => {
+    await newMember();
+    const client = await registerClient({ allowedScopes: ["traces:read"] });
+    const { go, uid } = await openConsent(client, { scope: "traces:read" });
 
     mockGetServerAuthSession.mockResolvedValueOnce(null);
     const signedOut = await fetch(`${baseUrl}/api/oauth/interaction/${uid}`, {
@@ -794,11 +597,18 @@ describe("OAuth authorization server", () => {
     );
 
     const other = await createOrgProjectAndApiKey();
-    const forbidden = await go(
-      `/api/oauth/interaction/${uid}/decision`,
-      postJson({ approve: true, organizationId: other.orgId }),
-    );
-    expect(forbidden.status).toBe(403);
+    expect(
+      (
+        await go(
+          `/api/oauth/interaction/${uid}/decision`,
+          postJson({
+            approve: true,
+            organizationId: other.orgId,
+            access: "read",
+          }),
+        )
+      ).status,
+    ).toBe(403);
 
     const { redirectTo } = await (
       await go(
@@ -806,63 +616,53 @@ describe("OAuth authorization server", () => {
         postJson({ approve: false }),
       )
     ).json();
-    const callback = new URL((await go(redirectTo)).headers.get("location")!);
-    expect(`${callback.origin}${callback.pathname}`).toBe(redirectUri);
-    expect(callback.searchParams.get("error")).toBe("access_denied");
-    expect(callback.searchParams.get("state")).toBe("state-1");
-  });
+    const denied = new URL((await go(redirectTo)).headers.get("location")!);
+    expect(denied.searchParams.get("error")).toBe("access_denied");
+    expect(denied.searchParams.get("state")).toBe("state-1");
 
-  it("answers invalid_scope instead of asking to approve nothing", async () => {
-    const user = await prisma.user.create({
-      data: { email: `oauth-${randomUUID()}@example.com` },
-    });
-    mockGetServerAuthSession.mockResolvedValue(
-      createSession({ user: { id: user.id } }),
-    );
-    // A public app always gets the consent prompt; it may not have
-    // prompts:write, so nothing is left to grant.
-    const { clientId } = generateOAuthApplicationCredentials(false);
-    const redirectUri = "http://127.0.0.1/callback";
-    await prisma.oAuthApplication.create({
-      data: {
-        clientId,
-        name: "Public app",
-        redirectUris: [redirectUri],
-        scopes: ["traces:read"],
-      },
-    });
-    const go = browser();
-    let response = await go(
+    // Nothing the client may have is asked for: back to it, not to a consent page.
+    const nothing = browser();
+    let response = await nothing(
       `/api/oauth/authorize?${new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
+        client_id: client.clientId,
+        redirect_uri: client.redirectUri,
         response_type: "code",
         scope: "prompts:write",
+        resource: getMcpResource(),
         state: "state-1",
-        code_challenge: createHash("sha256")
-          .update(randomBytes(32).toString("base64url"))
-          .digest("base64url"),
+        code_challenge: createHash("sha256").update("v").digest("base64url"),
         code_challenge_method: "S256",
       })}`,
     );
     let location = response.headers.get("location")!;
-    while (
-      location.startsWith("/api/oauth/") ||
-      location.includes("/api/oauth/authorize/")
-    ) {
-      response = await go(location);
+    while (location.includes("/api/oauth/")) {
+      response = await nothing(location);
       location = response.headers.get("location")!;
     }
-    // Back at the application, not on a consent page with nothing on it.
-    expect(location).toMatch(new RegExp(`^${redirectUri}\\?`));
-    const callback = new URL(location);
-    expect(callback.searchParams.get("error")).toBe("invalid_scope");
-    expect(callback.searchParams.get("state")).toBe("state-1");
+    expect(new URL(location).searchParams.get("error")).toBe("invalid_scope");
   });
 
-  it("registers, lists and deletes applications through the admin API", async () => {
+  it("revokes the tokens issued from an authorization code that comes back", async () => {
+    const { orgId } = await newMember();
+    const client = await registerClient({ allowedScopes: ["traces:read"] });
+    const consent = await openConsent(client, {
+      scope: "traces:read",
+      resource: getMcpResource(),
+    });
+    const { tokens, exchange } = await approve(client, consent, {
+      organizationId: orgId,
+      access: "read",
+    });
+    expect((await (await exchange()).json()).error).toBe("invalid_grant");
+    expect(
+      await authenticateFor(tokens.access_token, getMcpResource()),
+    ).toMatchObject({ success: false });
+  });
+
+  it("registers, lists, verifies and deletes clients through the admin API, ending their connections", async () => {
+    const { orgId } = await newMember();
     const admin = (path: string, init: RequestInit = {}) =>
-      fetch(`${baseUrl}/api/admin/oauth-applications${path}`, {
+      fetch(`${baseUrl}/api/admin/oauth-clients${path}`, {
         ...init,
         headers: {
           authorization: `Bearer ${ADMIN_API_KEY}`,
@@ -871,126 +671,137 @@ describe("OAuth authorization server", () => {
       });
     const create = (body: Record<string, unknown>) =>
       admin("", { method: "POST", body: JSON.stringify(body) });
+    const redirectUri = "http://127.0.0.1/callback";
 
     expect(
       (
         await create({
-          name: "Bad app",
-          redirectUris: ["https://app.example.com/callback"],
-          scopes: ["everything:write"],
+          name: "Bad",
+          redirectUris: [redirectUri],
+          allowedScopes: ["everything:write"],
         })
       ).status,
     ).toBe(400);
-    // Codes must not travel over plain http outside loopback.
     expect(
       (
         await create({
-          name: "Plain http app",
-          redirectUris: ["http://app.example.com/callback"],
+          name: "Bad",
+          redirectUris: ["http://tool.example/callback"],
+          allowedScopes: ["traces:read"],
         })
       ).status,
     ).toBe(400);
 
     const created = await create({
-      name: "Admin registered app",
-      redirectUris: ["https://app.example.com/callback"],
-      scopes: ["traces:read"],
+      name: "Admin tool",
+      redirectUris: [redirectUri],
+      allowedScopes: ["traces:read"],
     });
     expect(created.status).toBe(201);
-    const application = await created.json();
-    expect(application.clientSecret).toMatch(/^lf_oauth_secret_/);
-
+    const registered = await created.json();
+    expect(registered).toMatchObject({
+      registration: "ADMIN",
+      confidential: false,
+      clientSecret: null,
+    });
     const listed = await (await admin("")).json();
-    expect(
-      listed.data.find(
-        (app: { clientId: string }) => app.clientId === application.clientId,
-      ),
-    ).toEqual({
-      clientId: application.clientId,
-      name: "Admin registered app",
-      redirectUris: ["https://app.example.com/callback"],
-      scopes: ["traces:read"],
-      confidential: true,
-      firstParty: false,
-      createdAt: expect.any(String),
-    });
-
-    const { tokens, projectId } = await connect({
-      client: {
-        clientId: application.clientId,
-        clientSecret: application.clientSecret,
-        redirectUri: "https://app.example.com/callback",
-      },
-      scope: "traces:read",
-    });
-    const authorizeTraces = () =>
-      enforceAuth({
-        req: {
-          headers: {
-            authorization: `Bearer ${tokens.access_token}`,
-            "langfuse-project-id": projectId,
-          },
-          query: {},
-          url: "/api/public/traces",
-        } as unknown as NextApiRequest,
-        action: "traces:read",
-      });
-    expect((await authorizeTraces()).success).toBe(true);
+    expect(JSON.stringify(listed)).not.toContain("client_secret_hash");
 
     expect(
-      (await admin(`/${application.clientId}`, { method: "DELETE" })).status,
+      (
+        await admin(`/${registered.clientId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ verified: true }),
+        })
+      ).status,
     ).toBe(200);
-    expect(await authorizeTraces()).toMatchObject({
-      success: false,
-      error: expect.any(UnauthorizedError),
-    });
-  });
-
-  it("marks an application as verified on the consent page once an admin flags it first-party", async () => {
-    const redirectUri = "https://first-party.example.com/callback";
-    const admin = (path: string, method: string, body: unknown) =>
-      fetch(`${baseUrl}/api/admin/oauth-applications${path}`, {
-        method,
-        body: JSON.stringify(body),
-        headers: {
-          authorization: `Bearer ${ADMIN_API_KEY}`,
-          "content-type": "application/json",
-        },
-      });
-    const created = await admin("", "POST", {
-      name: "Langfuse CLI",
-      redirectUris: [redirectUri],
-      scopes: ["traces:read"],
-    });
-    const application = await created.json();
-    expect(application.firstParty).toBe(false);
     const client = {
-      clientId: application.clientId,
-      clientSecret: application.clientSecret,
+      clientId: registered.clientId,
+      clientSecret: null,
       redirectUri,
     };
-
-    const before = await openConsent({ client, scope: "traces:read" });
-    expect(before.view.firstParty).toBe(false);
-
-    const flagged = await admin(`/${application.clientId}`, "PATCH", {
-      firstParty: true,
+    const consent = await openConsent(client, {
+      scope: "traces:read",
+      resource: getMcpResource(),
     });
-    expect(flagged.status).toBe(200);
-    expect(await flagged.json()).toEqual({
-      clientId: application.clientId,
-      firstParty: true,
+    expect(consent.view.verified).toBe(true);
+    const { tokens } = await approve(client, consent, {
+      organizationId: orgId,
+      access: "read",
     });
-    const after = await openConsent({ client, scope: "traces:read" });
-    expect(after.view.firstParty).toBe(true);
 
     expect(
-      (await admin("/lf_oauth_missing", "PATCH", { firstParty: true })).status,
-    ).toBe(404);
+      (await admin(`/${registered.clientId}`, { method: "DELETE" })).status,
+    ).toBe(200);
     expect(
-      (await admin(`/${application.clientId}`, "PATCH", { firstParty: "yes" }))
-        .status,
-    ).toBe(400);
+      await authenticateFor(tokens.access_token, getMcpResource()),
+    ).toMatchObject({ success: false });
+    expect(
+      await prisma.oAuthClient.count({
+        where: { clientId: registered.clientId },
+      }),
+    ).toBe(0);
+  });
+
+  it("lists members' connections to admins, lets members see and disconnect only their own", async () => {
+    const { orgId, projectId, user } = await newMember();
+    const client = await registerClient({ allowedScopes: ["traces:read"] });
+    const consent = await openConsent(client, {
+      scope: "traces:read",
+      resource: getMcpResource(),
+    });
+    const { tokens } = await approve(client, consent, {
+      organizationId: orgId,
+      access: "read",
+    });
+
+    const callerFor = async (role: Role, userId?: string) => {
+      const id =
+        userId ??
+        (
+          await prisma.user.create({
+            data: { email: `oauth-${randomUUID()}@example.com` },
+          })
+        ).id;
+      if (!userId) {
+        await createOrgMembership(prisma, { orgId, userId: id, role });
+      }
+      const session = createSession({
+        user: { id },
+        organizations: [{ id: orgId, role, projects: [{ id: projectId }] }],
+      });
+      return appRouter.createCaller({
+        ...createInnerTRPCContext({ session, headers: {} }),
+        prisma,
+      });
+    };
+
+    const owner = await callerFor(Role.MEMBER, user.id);
+    const mine = await owner.oauthConnections.list({ orgId });
+    expect(mine).toMatchObject({ canManage: false });
+    expect(mine.connections).toHaveLength(1);
+    const [connection] = mine.connections;
+    expect(connection).toMatchObject({
+      clientName: "Example tool",
+      access: "read",
+      api: "MCP",
+    });
+
+    const colleague = await callerFor(Role.MEMBER);
+    expect(
+      (await colleague.oauthConnections.list({ orgId })).connections,
+    ).toEqual([]);
+    await expect(
+      colleague.oauthConnections.revoke({ orgId, grantId: connection.id }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    const admin = await callerFor(Role.ADMIN);
+    const all = await admin.oauthConnections.list({ orgId });
+    expect(all.connections.map((c) => c.user.id)).toEqual([user.id]);
+    await admin.oauthConnections.revoke({ orgId, grantId: connection.id });
+    expect(
+      await authenticateFor(tokens.access_token, getMcpResource()),
+    ).toMatchObject({ success: false });
   });
 
   describe("clients identified by a metadata document URL", () => {
@@ -1042,7 +853,8 @@ describe("OAuth authorization server", () => {
           client_id: clientId,
           redirect_uri: redirectUri,
           response_type: "code",
-          scope: "openid",
+          scope: "prompts:read",
+          resource: getMcpResource(),
           code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
           code_challenge_method: "S256",
         })}`,
@@ -1052,61 +864,48 @@ describe("OAuth authorization server", () => {
       return { status: response.status, body: await response.text() };
     }
 
-    it("advertises support in discovery", async () => {
-      const discovery = await (
-        await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
-      ).json();
-      expect(discovery.client_id_metadata_document_supported).toBe(true);
-    });
-
-    it("lets a client sign in without registering, names its host on the consent page and caps it at the MCP scopes", async () => {
-      // The document asks for scopes beyond what MCP clients may have.
+    it("lets a client sign in without registering, names its host, caps it at the MCP scopes and records it on approval", async () => {
+      const { orgId } = await newMember();
       const clientId = publishDocument({
-        langfuse_api_scopes: ["traces:read", "traces:write"],
+        langfuse_allowed_scopes: ["llm_connections:write"],
       });
-      const { view, tokens, basicAuth, projectId } = await connect({
-        client: {
-          clientId,
-          clientSecret: null,
-          // Loopback callbacks may use any port.
-          redirectUri: "http://127.0.0.1:53682/callback",
-        },
-        scope: "openid traces:read traces:write",
+      const client = {
+        clientId,
+        clientSecret: null,
+        // Loopback callbacks may use any port.
+        redirectUri: "http://127.0.0.1:53682/callback",
+      };
+      const consent = await openConsent(client, {
+        scope: "prompts:read prompts:write llm_connections:write",
+        resource: getMcpResource(),
       });
-      expect(basicAuth).toBeUndefined();
-      expect(view).toMatchObject({
+      expect(consent.view).toMatchObject({
         clientName: "Example CIMD client",
         clientHost: "client.example",
-        firstParty: false,
-        apiScopes: ["traces:read"],
+        verified: false,
+        scopes: ["prompts:read", "prompts:write"],
       });
-      expect(tokens.scope).toBe("traces:read");
+      const { tokens } = await approve(client, consent, {
+        organizationId: orgId,
+        access: "read",
+      });
+      expect(tokens.scope).toBe("prompts:read");
       expect(
-        await enforceAuth({
-          req: {
-            headers: {
-              authorization: `Bearer ${tokens.access_token}`,
-              "langfuse-project-id": projectId,
-            },
-            query: {},
-            url: "/api/public/traces",
-          } as unknown as NextApiRequest,
-          action: "traces:read",
+        await prisma.oAuthClient.findUniqueOrThrow({
+          where: { clientId },
+          select: { registration: true, name: true },
         }),
-      ).toMatchObject({ success: true });
+      ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
     });
 
-    it("refuses documents with callbacks self-registered clients may not use", async () => {
-      const clientId = publishDocument({
-        redirect_uris: ["https://attacker.example/callback"],
-        application_type: "web",
-      });
-      const { status, body } = await authorizeError(
-        clientId,
-        "https://attacker.example/callback",
-      );
-      expect(status).toBe(400);
-      expect(body).toContain("client is not allowed");
+    it("refuses documents with callbacks that are neither https nor loopback", async () => {
+      for (const redirectUri of [
+        "http://attacker.example/callback",
+        "com.example.app:/callback",
+      ]) {
+        const clientId = publishDocument({ redirect_uris: [redirectUri] });
+        expect((await authorizeError(clientId, redirectUri)).status).toBe(400);
+      }
     });
 
     it("does not connect to internal addresses to fetch a document", async () => {
@@ -1119,7 +918,6 @@ describe("OAuth authorization server", () => {
         listener.listen(0, "127.0.0.1", resolve),
       );
       const { port } = listener.address() as AddressInfo;
-
       for (const host of ["127.0.0.1", "localhost"]) {
         const { status } = await authorizeError(
           `https://${host}:${port}/client.json`,
@@ -1140,16 +938,10 @@ describe("OAuth authorization server", () => {
       expect(
         (await authorizeError(mismatched, "http://127.0.0.1/callback")).body,
       ).toContain("client_id does not match");
-
       const withSecret = publishDocument({ client_secret: "shared" });
       expect(
         (await authorizeError(withSecret, "http://127.0.0.1/callback")).body,
       ).toContain("must not contain client_secret");
-    });
-
-    it("does not show a host for registered applications", async () => {
-      const { view } = await openConsent();
-      expect(view.clientHost).toBeNull();
     });
   });
 });

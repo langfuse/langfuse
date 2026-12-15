@@ -79,7 +79,7 @@ const { envMock, prismaMock, loggerMock, fetchMock } = vi.hoisted(() => {
         deleteMany: vi.fn(async () => ({ count: 0 })),
       },
       // A role change also evicts the gateway cache of the user's OAuth tokens.
-      oAuthGrantOrganization: {
+      oAuthToken: {
         findMany: vi.fn(async (): Promise<unknown[]> => []),
       },
       // Starter-org provisioning serializes on SELECT ... FOR UPDATE.

@@ -366,21 +366,15 @@ export async function evictUserGatewayResolveCache(
     select: { fastHashedSecretKey: true },
   });
   // OAuth access tokens act with their user's roles too.
-  const grants = await prisma.oAuthGrantOrganization.findMany({
-    where: { orgId: p.orgId, userId: { in: p.userIds } },
-    select: { grantId: true },
+  const tokens = await prisma.oAuthToken.findMany({
+    where: {
+      type: "ACCESS",
+      grant: {
+        organizationMembership: { orgId: p.orgId, userId: { in: p.userIds } },
+      },
+    },
+    select: { id: true },
   });
-  // Access tokens are stored under the hash the gateway caches them by.
-  const tokens =
-    grants.length === 0
-      ? []
-      : await prisma.oidcProviderRecord.findMany({
-          where: {
-            grantId: { in: grants.map(({ grantId }) => grantId) },
-            model: "AccessToken",
-          },
-          select: { id: true },
-        });
   const hashes = [
     ...keys.flatMap(({ fastHashedSecretKey }) => fastHashedSecretKey ?? []),
     ...tokens.map(({ id }) => id),

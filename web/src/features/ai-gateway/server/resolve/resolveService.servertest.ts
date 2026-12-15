@@ -109,7 +109,7 @@ const serviceWith = (
   const prisma = {
     apiKey: { findFirst },
     // No OAuth access token matches either.
-    oidcProviderRecord: { findFirst: () => Promise.resolve(null) },
+    oAuthToken: { findFirst: () => Promise.resolve(null) },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
     gatewayModelAccessPolicy: {
       findMany: () =>

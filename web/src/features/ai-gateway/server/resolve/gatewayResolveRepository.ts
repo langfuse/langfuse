@@ -132,75 +132,53 @@ export class GatewayResolveRepository {
   /**
    * resolveOAuthContext finds the OAuth access token with this hash and
    * returns it in the shape of a user's organization key, or null unless the
-   * token is live, was issued for the gateway with the gateway scope, and its
-   * grant still stands. The id stands in for an API key id: it is stable for
-   * the grant, so rate limits follow the connection rather than each token.
+   * token and its grant are live and it was issued for the gateway with the
+   * gateway scope. The id stands in for an API key id: it is stable for the
+   * grant, so rate limits follow the connection rather than each token.
    */
   async resolveOAuthContext(params: {
     fastHashedSecretKey: string;
     providers: GatewayProvider[];
   }) {
     const now = new Date();
-    // Access tokens are stored under the same salted hash the gateway sends.
-    const token = await this.prisma.oidcProviderRecord.findFirst({
+    const token = await this.prisma.oAuthToken.findFirst({
       where: {
-        model: "AccessToken",
         id: params.fastHashedSecretKey,
+        type: "ACCESS",
+        resource: getGatewayResource(),
+        scopes: { has: GATEWAY_SCOPE },
         expiresAt: { gt: now },
+        grant: { expiresAt: { gt: now } },
       },
-      select: { payload: true, grantId: true, expiresAt: true },
-    });
-    const payload = token?.payload as
-      | { aud?: unknown; scope?: unknown; accountId?: unknown }
-      | undefined;
-    if (
-      !token?.grantId ||
-      payload?.aud !== getGatewayResource() ||
-      typeof payload.scope !== "string" ||
-      !payload.scope.split(" ").includes(GATEWAY_SCOPE) ||
-      typeof payload.accountId !== "string"
-    ) {
-      return null;
-    }
-    const [grant, binding] = await Promise.all([
-      this.prisma.oidcProviderRecord.findFirst({
-        where: {
-          model: "Grant",
-          id: token.grantId,
-          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      select: {
+        expiresAt: true,
+        grant: {
+          select: {
+            id: true,
+            createdAt: true,
+            client: { select: { name: true } },
+            organizationMembership: {
+              select: {
+                orgId: true,
+                userId: true,
+                user: { select: userSelect },
+                organization: { select: organizationSelect(params.providers) },
+              },
+            },
+          },
         },
-        select: { id: true },
-      }),
-      this.prisma.oAuthGrantOrganization.findUnique({
-        where: { grantId: token.grantId },
-        select: { orgId: true, userId: true, clientId: true, createdAt: true },
-      }),
-    ]);
-    if (!grant || !binding || binding.userId !== payload.accountId) {
-      return null;
-    }
-    const [user, organization, application] = await Promise.all([
-      this.prisma.user.findUnique({
-        where: { id: binding.userId },
-        select: userSelect,
-      }),
-      this.prisma.organization.findUnique({
-        where: { id: binding.orgId },
-        select: organizationSelect(params.providers),
-      }),
-      this.prisma.oAuthApplication.findUnique({
-        where: { clientId: binding.clientId },
-        select: { name: true },
-      }),
-    ]);
-    if (!user || !organization) return null;
+      },
+    });
+    if (!token) return null;
+    const { grant } = token;
+    const { orgId, userId, user, organization } = grant.organizationMembership;
     return {
-      id: `oauth-grant:${token.grantId}`,
-      orgId: binding.orgId,
-      userId: binding.userId,
+      id: `oauth-grant:${grant.id}`,
+      orgId,
+      userId,
       expiresAt: token.expiresAt,
-      note: application ? `${application.name} (OAuth)` : "OAuth application",
-      createdAt: binding.createdAt,
+      note: `${grant.client.name} (OAuth)`,
+      createdAt: grant.createdAt,
       user,
       organization,
     };

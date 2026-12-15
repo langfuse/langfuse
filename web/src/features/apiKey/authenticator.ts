@@ -16,6 +16,7 @@ import {
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { Verifier, invalidCredentials } from "@/src/features/apiKey/verifier";
 import { isOAuthAccessToken } from "@/src/features/oauth/server/config";
+import { authenticateOAuthAccessToken } from "@/src/features/oauth/server/accessTokens";
 import {
   forbiddenError,
   unauthorizedError,
@@ -42,8 +43,6 @@ export class Authenticator {
     }
     // Uncached, so revoking a grant or changing the user's role applies on the next request.
     if (credential.kind === "bearer" && isOAuthAccessToken(credential.token)) {
-      const { authenticateOAuthAccessToken } =
-        await import("@/src/features/oauth/server/accessTokens");
       return authenticateOAuthAccessToken(
         credential.token,
         params.oauthResource,
@@ -122,7 +121,7 @@ type ApiKeyAuthParams = {
   headers: IncomingHttpHeaders;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
-  /** The resource OAuth access tokens must be issued for; the Langfuse API by default. */
+  /** The API OAuth access tokens must be issued for; without one they are refused. */
   oauthResource?: string;
 };
 

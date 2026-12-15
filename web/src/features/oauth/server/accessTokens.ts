@@ -6,7 +6,6 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { type ApiKeyAuthResults } from "@/src/features/apiKey/authenticator";
-import { invalidCredentials } from "@/src/features/apiKey/verifier";
 import {
   getPoliciesForUser,
   toPrincipalOrganization,
@@ -17,61 +16,60 @@ import { unauthorizedError } from "@/src/features/auth/policy/types";
 import { type Policy } from "@/src/features/rbac/types";
 
 import { apiScopeActions } from "../scopes";
-import { getApiResource, isOAuthServerEnabled } from "./config";
-import { getOAuthProvider } from "./provider";
+import { hashOAuthCredential, isOAuthServerEnabled } from "./config";
 
 const scopeRoleId = CustomRoleId("oauth-scopes");
 
+/** Every project of the tenant the policy belongs to. */
+const everyProject: ProjectId = "project/*";
+
+const invalidToken = () =>
+  unauthorizedError("Invalid or expired OAuth access token");
+
 /**
- * authenticateOAuthAccessToken resolves a token issued for `resource` into a
- * context whose two policy sets must both allow an action: the user's current
- * roles and the token's scopes, which apply to every project of the grant's
- * organization. Nothing is cached, so revocation and role changes apply on the
- * next request.
+ * authenticateOAuthAccessToken resolves an access token issued for `resource`
+ * into a context whose two policy sets must both allow an action: the user's
+ * current roles and the token's scopes in the grant's organization. Nothing is
+ * cached, so revocation and role changes apply on the next request; leaving
+ * the organization deletes the grant and its tokens.
  */
 export async function authenticateOAuthAccessToken(
   token: string,
-  resource: string = getApiResource(),
+  resource: string | undefined,
 ): Promise<ApiKeyAuthResults> {
-  if (!isOAuthServerEnabled()) return unauthorizedError(invalidCredentials);
+  if (!isOAuthServerEnabled() || resource === undefined) {
+    return invalidToken();
+  }
   try {
-    const provider = await getOAuthProvider();
-    const accessToken = await provider.AccessToken.find(token);
-    if (!accessToken || accessToken.aud !== resource) {
-      return unauthorizedError("Invalid or expired OAuth access token");
-    }
-    const { accountId: userId, clientId, grantId } = accessToken;
-    if (!userId || !clientId || !grantId) {
-      return unauthorizedError("Invalid or expired OAuth access token");
-    }
-    // The client is not loaded: for one identified by its metadata document
-    // URL that could fetch the document. Deleting an application removes its
-    // grants' bindings, so the binding vouches for the client.
-    const [grant, binding] = await Promise.all([
-      provider.Grant.find(grantId),
-      prisma.oAuthGrantOrganization.findUnique({ where: { grantId } }),
-    ]);
-    if (
-      !grant ||
-      grant.isExpired ||
-      grant.accountId !== userId ||
-      grant.clientId !== clientId ||
-      !binding ||
-      binding.userId !== userId ||
-      binding.clientId !== clientId
-    ) {
-      return unauthorizedError("Invalid or expired OAuth access token");
-    }
+    const now = new Date();
+    const row = await prisma.oAuthToken.findFirst({
+      where: {
+        id: hashOAuthCredential(token),
+        type: "ACCESS",
+        resource,
+        expiresAt: { gt: now },
+        grant: { expiresAt: { gt: now } },
+      },
+      select: {
+        scopes: true,
+        grant: {
+          select: {
+            id: true,
+            client: { select: { clientId: true } },
+            organizationMembership: { select: { userId: true, orgId: true } },
+          },
+        },
+      },
+    });
+    if (!row) return invalidToken();
+    const { grant } = row;
+    const { userId, orgId } = grant.organizationMembership;
 
     const found = await new OrganizationRepository().getOrganizationByOrgId(
-      binding.orgId,
+      orgId,
     );
     if (!found.success) return found;
-    if (!found.organization) {
-      return unauthorizedError(
-        "The organization of this OAuth grant was deleted",
-      );
-    }
+    if (!found.organization) return invalidToken();
 
     return {
       success: true,
@@ -79,14 +77,14 @@ export async function authenticateOAuthAccessToken(
         principal: {
           kind: "oauth",
           userId,
-          clientId,
-          grantId,
+          clientId: grant.client.clientId,
+          grantId: grant.id,
           organizations: [toPrincipalOrganization(found.organization)],
-          boundResource: { orgId: binding.orgId },
+          boundResource: { orgId },
         },
         policies: [
           await getPoliciesForUser(prisma, userId),
-          scopePolicies(binding.orgId, accessToken.scopes),
+          scopePolicies(orgId, row.scopes),
         ],
       },
     };
@@ -95,11 +93,8 @@ export async function authenticateOAuthAccessToken(
   }
 }
 
-/** Every project of the tenant the policy belongs to. */
-const everyProject: ProjectId = "project/*";
-
 /** scopePolicies grants the actions of the token's scopes on the projects of its organization only. */
-function scopePolicies(orgId: string, scopes: Set<string>): Policy[] {
+function scopePolicies(orgId: string, scopes: string[]): Policy[] {
   const actions = apiScopeActions(scopes);
   if (actions.length === 0) return [];
   return [
