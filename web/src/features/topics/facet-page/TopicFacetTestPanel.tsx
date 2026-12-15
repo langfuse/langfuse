@@ -34,11 +34,14 @@ export function TopicFacetTestPanel({
   projectId,
   prompt,
   outputDefinition,
+  outputError,
   canRun,
 }: {
   projectId: string;
   prompt: string;
   outputDefinition: TopicFacetOutputDefinition | null;
+  /** Why the labels cannot be tested yet, or null. */
+  outputError: string | null;
   canRun: boolean;
 }) {
   const [timeRange] = useState(() => {
@@ -84,7 +87,12 @@ export function TopicFacetTestPanel({
     });
   };
 
-  const disabledReason = testDisabledReason(canRun, prompt, selected);
+  const disabledReason = testDisabledReason(
+    canRun,
+    prompt,
+    outputError,
+    selected,
+  );
   const shown = result && result.traceId === selected?.traceId ? result : null;
 
   return (
@@ -181,7 +189,7 @@ function FacetTestResult({
   onRawOpenChange: (open: boolean) => void;
 }) {
   return (
-    <div className="overflow-hidden rounded-md border">
+    <div className="ph-no-capture overflow-hidden rounded-md border">
       <div className="bg-secondary text-secondary-foreground flex items-center gap-2 border-b px-3 py-2">
         <p className="text-sm font-bold">Facet output</p>
         <span
@@ -260,10 +268,12 @@ function ResultBody({
 function testDisabledReason(
   canRun: boolean,
   prompt: string,
+  outputError: string | null,
   selected: SampleObservation | null,
 ): string | null {
   if (!canRun) return "You need edit access to Topics to run tests.";
   if (prompt.trim().length < 10) return "Write the instructions first.";
+  if (outputError) return outputError;
   if (!selected) return "Pick a matching trace first.";
   return null;
 }

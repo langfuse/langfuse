@@ -165,6 +165,9 @@ function TopicFacetPageContent({
   const save = async (
     openSaved: (saved: { id: string; name: string }) => void,
   ) => {
+    // Each save shows only its own outcome.
+    saveFacet.reset();
+    saveOutputConfig.reset();
     if (facet && (builtIn || change === "config")) {
       const outputConfig = facetDraftOutputConfig(draft);
       if (outputConfig)
@@ -327,6 +330,7 @@ function TopicFacetPageContent({
                   projectId={projectId}
                   prompt={draft.prompt}
                   outputDefinition={facetDraftOutputDefinition(draft)}
+                  outputError={labelTableError(draft)}
                   canRun={canWrite}
                 />
               </div>

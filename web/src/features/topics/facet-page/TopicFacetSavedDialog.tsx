@@ -50,11 +50,17 @@ export function TopicFacetSavedDialog({
   );
   const [backfill, setBackfill] = useState(true);
   const [traces, setTraces] = useState<BackfillSize>(1000);
-  const sample = rules.find((rule) => rule.id === ruleIds[0]);
+  const selected = rules.filter((rule) => ruleIds.includes(rule.id));
+  // Paused maps are not backfilled; they pick the facet up once resumed.
+  const backfilled = selected.filter((rule) => rule.enabled !== false);
+  const sample = backfilled[0];
   const forecast = useTopicCostEstimate({
     projectId,
     filter: sample?.filter ?? [],
-    facetIds: [facet.id],
+    // A backfilled trace is summarized for every facet of its maps.
+    facetIds: [
+      ...new Set([facet.id, ...backfilled.flatMap((rule) => rule.facetIds)]),
+    ],
     source: "edit_map",
   });
   const mapsId = useId();
@@ -118,6 +124,12 @@ export function TopicFacetSavedDialog({
                   waiting for new traces.
                 </span>
               </label>
+              {backfill && backfilled.length < selected.length && (
+                <span className="text-muted-foreground text-xs">
+                  Paused maps are not backfilled. They summarize new traces with
+                  this facet once resumed.
+                </span>
+              )}
               {backfill && (
                 <>
                   <span className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">

@@ -43,6 +43,7 @@ import {
   getTopicRule,
   saveTopicRule,
   backfillTopicFacet,
+  assertTopicFacetBackfillCanStart,
   deleteTopicRule,
   deleteTopicAnalysis,
   getTopicRun,
@@ -678,13 +679,18 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const rules = await listTopicRules(input.projectId);
-      for (const ruleId of input.ruleIds) {
-        const before = rules.find((rule) => rule.id === ruleId);
-        if (!before)
-          throw new LangfuseNotFoundError(
-            "Topic rule not found in this project.",
-          );
+      const rules = (await listTopicRules(input.projectId)).filter((rule) =>
+        input.ruleIds.includes(rule.id),
+      );
+      if (rules.length !== new Set(input.ruleIds).size)
+        throw new LangfuseNotFoundError(
+          "Topic rule not found in this project.",
+        );
+      // Fail before any map changes, so a rejected backfill leaves nothing half-added.
+      const active = rules.filter((rule) => rule.enabled);
+      if (input.backfillTraces && active.length > 0)
+        await assertTopicFacetBackfillCanStart(input.projectId, active);
+      for (const before of rules) {
         if (before.facetIds.includes(input.facetId)) continue;
         const after = await saveTopicRule({
           ...before,

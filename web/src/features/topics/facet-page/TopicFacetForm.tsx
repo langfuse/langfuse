@@ -1,3 +1,4 @@
+import { cn } from "@/src/utils/tailwind";
 import { ChevronDown, Sparkles } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
@@ -166,7 +167,11 @@ export function TopicFacetForm({
                 ).map((output) => (
                   <label
                     key={output.value}
-                    className="has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5 hover:bg-accent flex cursor-pointer flex-col gap-1.5 rounded-md border p-3 text-sm"
+                    className={cn(
+                      "hover:bg-accent flex cursor-pointer flex-col gap-1.5 rounded-md border p-3 text-sm",
+                      draft.withLabels === (output.value === "label") &&
+                        "border-primary bg-primary/5",
+                    )}
                   >
                     <span className="flex items-center gap-2">
                       <RadioGroup.Item

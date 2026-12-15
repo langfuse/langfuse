@@ -577,6 +577,28 @@ describe("Topics tRPC access", () => {
     ).not.toBeNull();
   });
 
+  it("adds a facet to no map when its backfill cannot start", async () => {
+    const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
+    const facet = await createTopicFacet({
+      projectId: a.projectId,
+      name: `New facet ${randomUUID()}`,
+      description: "",
+      prompt: "Summarize the trace.",
+    });
+    // Automatic processing is off in this fixture, so the backfill is refused.
+    await expect(
+      admin.addFacetToMaps({
+        projectId: a.projectId,
+        facetId: facet.id,
+        ruleIds: [a.ruleId],
+        backfillTraces: 500,
+      }),
+    ).rejects.toThrow("Turn on automatic processing");
+    expect((await getTopicRule(a.projectId, a.ruleId))?.facetIds).not.toContain(
+      facet.id,
+    );
+  });
+
   it("rejects a one-off scan filter that a live scan could not save", async () => {
     const admin = caller(userId, [[a.orgId, a.projectId, "ADMIN"]]);
     await expect(
