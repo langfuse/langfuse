@@ -46,7 +46,11 @@ import {
   eventsTraceAttributes,
   TRACE_ATTRIBUTE_COLUMNS,
 } from "./eventsTraceAttributes";
-import { dedup, withoutDedup } from "../../../server/query-ast/extensions";
+import {
+  columnsOf,
+  dedup,
+  withoutDedup,
+} from "../../../server/query-ast/extensions";
 import { SKIP_SCORES_DEDUP_REASON } from "../../../server/clickhouse/queryOptions";
 import {
   defineAstView,
@@ -263,26 +267,25 @@ function scoresJoins(
             .onRef("scores.observation_id", "=", "e.span_id"),
         ),
       )
-      // … inner join (select * from (<trace attributes>) as events_traces_all
+      // … inner join (select <columns> from (<trace attributes>) as events_traces_all
       // where events_traces_all.id in (<scored trace ids>)) as events_traces on …
-      .$if(relation === SCORE_TRACES, (qb) =>
-        qb.innerJoin(
+      .$if(relation === SCORE_TRACES, (qb) => {
+        const traceAttributes = traceAttributesFor(scope.window, [
+          ...traceDimensions,
+          ...traceFilterDimensions(scope.filters),
+        ]);
+        return qb.innerJoin(
           db
-            .selectFrom(
-              traceAttributesFor(scope.window, [
-                ...traceDimensions,
-                ...traceFilterDimensions(scope.filters),
-              ]).as("events_traces_all"),
-            )
-            .selectAll()
+            .selectFrom(traceAttributes.as("events_traces_all"))
+            .select(columnsOf("events_traces_all", traceAttributes))
             .where("events_traces_all.id", "in", scoredTraceIds(scope))
             .as("events_traces"),
           (join) =>
             join
               .onRef("scores.trace_id", "=", "events_traces.id")
               .onRef("scores.project_id", "=", "events_traces.project_id"),
-        ),
-      );
+        );
+      });
   }
   return source;
 }

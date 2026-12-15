@@ -22,6 +22,7 @@ import {
   arrayReverse,
   assumeNotNull,
   cast,
+  columnsOf,
   has,
   ifElse,
   literal,
@@ -100,7 +101,7 @@ const scoredRowsQuery = (
 ) =>
   getClickhouseKysely()
     .selectFrom(rows.as("__lf_export_rows"))
-    .selectAll()
+    .select(columnsOf("__lf_export_rows", rows))
     .select((eb) => scoreMapSelects(eb, fileFormat));
 
 /** One row of {@link scoredRowsQuery}. */

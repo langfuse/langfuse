@@ -35,8 +35,8 @@
  * name) of that name. Shapes that cannot be resolved to one relation are rejected
  * rather than routed to `events_full`, so `events_full` is read only where a
  * query needs it:
- * - `*`, `e.*` or `COLUMNS(…)` over a logical relation (`count(*)` reads no
- *   column);
+ * - `COLUMNS(…)` over a logical relation (`*` and `e.*` never reach this
+ *   pass: `stars.ts` rejects them first);
  * - an unqualified truncated column while a logical relation is in scope,
  *   outside an emptiness check.
  *
@@ -55,7 +55,7 @@
  *
  * Only the select's own WHERE decides; an aggregate's `FILTER (WHERE …)`,
  * HAVING and JOIN ON read cut values. Once on `events_full`, the relation
- * rejects the reads that cannot be cut: `*` and an unqualified truncated
+ * rejects the reads that cannot be cut: `COLUMNS(…)` and an unqualified truncated
  * column in a select that reads it. While it stays on `events_core` they read
  * the cut copy and are allowed.
  *
@@ -77,7 +77,6 @@ import {
   JoinNode,
   OperatorNode,
   ParensNode,
-  SelectAllNode,
   SelectionNode,
   TableNode,
   ValueNode,
@@ -123,12 +122,14 @@ const LOGICAL_EVENTS_TRUNCATED = "events_truncated";
 
 export class EventsTableRoutingPlugin implements KyselyPlugin {
   /**
-   * `args.node` unchanged when it reads no logical `events` relation.
-   * Otherwise the tree with each logical relation on `events_core` or
-   * `events_full`, and truncated reads of an `events_truncated` relation on
-   * `events_full` cut to the core value. Throws `QueryCompileError` when such
-   * a relation also has a read it cannot cut (`*`, an unqualified column, raw
-   * SQL).
+   * Returns:
+   * - `args.node` unchanged when it reads no logical `events` relation;
+   * - otherwise the tree with each logical relation on `events_core` or
+   *   `events_full`, and truncated reads of an `events_truncated` relation on
+   *   `events_full` cut to the core value.
+   *
+   * Throws `QueryCompileError` when such a relation also has a read it cannot
+   * cut: `COLUMNS(…)`, an unqualified column, raw SQL.
    */
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
     // Builders share unchanged child nodes, so one relation node can sit at
@@ -170,7 +171,7 @@ class EventsReadAnalysis extends ClickHouseOperationNodeTransformer {
    */
   readonly copyReads = new Map<OperationNode, OperationNode>();
   /**
-   * Reads of `events_truncated` relations the router cannot cut (`*`, an
+   * Reads of `events_truncated` relations the router cannot cut (`COLUMNS(…)`, an
    * unqualified truncated column), each with the relations it may read.
    */
   private readonly uncutReads: {
@@ -223,8 +224,8 @@ class EventsReadAnalysis extends ClickHouseOperationNodeTransformer {
    *
    * Errors: the emptiness check and the metadata comparison still reject a
    * physical table qualifier (a vouched prefilter has its comparison's); the
-   * walk throws for an unqualified truncated column or `*` over a logical
-   * relation.
+   * walk throws for an unqualified truncated column or `COLUMNS(…)` over a
+   * logical relation.
    */
   protected override transformNodeImpl<T extends OperationNode>(
     node: T,
@@ -341,49 +342,25 @@ class EventsReadAnalysis extends ClickHouseOperationNodeTransformer {
   ): ReferenceNode {
     const qualifier = node.table?.table.identifier.name;
     rejectPhysicalName(qualifier);
-    // `sql.ref("e.*")` parses the star as a column named `*`.
-    if (SelectAllNode.is(node.column) || node.column.column.name === "*") {
-      if (qualifier === undefined) {
-        this.rejectStar("*");
-      } else {
-        const relation = this.resolveQualified(qualifier);
-        if (relation?.logical) throw starError(`${qualifier}.*`);
-        if (relation?.truncatedCopy) {
-          this.readCopiesUncut(`${qualifier}.*`, [relation]);
-        }
-      }
-    } else {
+    // No `*` reaches routing (`stars.ts` runs first), so the column is a ColumnNode.
+    if (ColumnNode.is(node.column)) {
       this.readColumn(node.column.column.name, qualifier, node);
     }
     return node;
   }
 
-  /** Reached only outside a reference: `selectAll()`. */
-  protected override transformSelectAll(node: SelectAllNode): SelectAllNode {
-    this.rejectStar("*");
-    return node;
-  }
-
   /** Reached only outside a reference. */
   protected override transformColumn(node: ColumnNode): ColumnNode {
-    if (node.column.name === "*") this.rejectStar("*");
-    else this.readColumn(node.column.name, undefined);
+    this.readColumn(node.column.name, undefined);
     return node;
   }
 
-  /**
-   * Rejects `columns` like any function ({@link rejectColumnsMatcher}). `count(*)`
-   * reads no column; its clauses are walked as usual.
-   */
+  /** Rejects `columns` like any function ({@link rejectColumnsMatcher}). */
   protected override transformAggregateFunction(
     node: AggregateFunctionNode,
     queryId?: QueryId,
   ): AggregateFunctionNode {
     this.rejectColumnsMatcher(node.func);
-    if (isCountStar(node)) {
-      super.transformAggregateFunction({ ...node, aggregated: [] }, queryId);
-      return node;
-    }
     return super.transformAggregateFunction(node, queryId);
   }
 
@@ -649,16 +626,6 @@ function logicalEventsTableName(node: OperationNode): string | undefined {
   if (!TableNode.is(node)) return undefined;
   const name = node.table.identifier.name;
   return LOGICAL_EVENTS_TABLES.has(name) ? name : undefined;
-}
-
-/** `count(*)` with any `distinct`, `filter`, `over`, … clause. */
-function isCountStar(node: AggregateFunctionNode): boolean {
-  if (node.func !== "count" || node.aggregated.length !== 1) return false;
-  const [arg] = node.aggregated;
-  return (
-    SelectAllNode.is(arg) ||
-    (SelectionNode.is(arg) && SelectAllNode.is(arg.selection))
-  );
 }
 
 /** String columns `events_core` cuts to their first 200 code points. */
