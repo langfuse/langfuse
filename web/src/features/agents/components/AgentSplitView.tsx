@@ -112,12 +112,15 @@ function AgentHeading({
   range,
   marks,
   allHref,
+  listed,
 }: {
   projectId: string;
   name: string;
   range: AbsoluteTimeRange;
   marks: boolean;
   allHref: string;
+  /** The agent list is on screen at wide widths, so the way back hides there. */
+  listed: boolean;
 }) {
   const lastRun = useAgentLastRun(projectId, name, range);
   return (
@@ -127,11 +130,17 @@ function AgentHeading({
         <Link
           href={allHref}
           prefetch={false}
-          className="text-muted-foreground hover:text-foreground text-sm lg:hidden"
+          className={
+            "text-muted-foreground hover:text-foreground text-sm" +
+            (listed ? " lg:hidden" : "")
+          }
         >
           All agents
         </Link>
-        <span aria-hidden className="text-muted-foreground lg:hidden">
+        <span
+          aria-hidden
+          className={"text-muted-foreground" + (listed ? " lg:hidden" : "")}
+        >
           /
         </span>
         <h2 className="truncate text-xl font-bold" title={name}>
@@ -236,8 +245,11 @@ export function AgentSplitView({
   // `tiles=...` previews other looks of the agent's name and numbers.
   const tiles =
     typeof router.query.tiles === "string" ? router.query.tiles : "";
+  // `list=on` brings the agent list on the left back while its removal is reviewed.
+  const listed = router.query.list === "on";
   const keepSwitches = (href: string) =>
     href +
+    (listed ? "&list=on" : "") +
     (tiles ? "&tiles=" + encodeURIComponent(tiles) : "") +
     (data ? "&data=" + encodeURIComponent(data) : "") +
     (viz ? "&viz=" + encodeURIComponent(viz) : "") +
@@ -401,67 +413,71 @@ export function AgentSplitView({
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <nav
-          aria-label="Agents"
-          className="hidden w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r p-3 lg:flex"
-        >
-          <div className="pb-2">{searchInput}</div>
-          <NavItem
-            href={allHref}
-            label="All agents"
-            selected={name === undefined}
-          />
-          {selectedElsewhere && (
+        {listed && (
+          <nav
+            aria-label="Agents"
+            className="hidden w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r p-3 lg:flex"
+          >
+            <div className="pb-2">{searchInput}</div>
             <NavItem
-              href={keepSwitches(agentHref(projectId, name, range))}
-              label={name}
-              count={countOf(name)}
-              selected
-              marked={marks}
+              href={allHref}
+              label="All agents"
+              selected={name === undefined}
             />
-          )}
-          {loadingAgents ? (
-            <SkeletonGroup className="flex flex-col gap-2 pt-1">
-              {Array.from({ length: 6 }, (_, index) => (
-                <div key={index} className="bg-skeleton h-6 rounded" />
-              ))}
-            </SkeletonGroup>
-          ) : (
-            agentItems
-          )}
-          {unresolved.map((agent) => (
-            <span
-              key={agent.name}
-              className="text-muted-foreground truncate px-2 py-1.5 text-sm"
-              title={agent.name}
-            >
-              {agent.name}
-            </span>
-          ))}
-          {noMatch && name !== undefined && (
-            <p
-              role="status"
-              className="text-muted-foreground px-2 py-1.5 text-sm"
-            >
-              No discovered names match this search.
-            </p>
-          )}
-          {more > 0 && (
-            <div className="pt-1">
-              <Button
-                text={"Show more (" + more + ")"}
-                variant="ghost"
-                size="sm"
-                onClick={() => setShown(shown + PAGE_SIZE)}
+            {selectedElsewhere && (
+              <NavItem
+                href={keepSwitches(agentHref(projectId, name, range))}
+                label={name}
+                count={countOf(name)}
+                selected
+                marked={marks}
               />
-            </div>
-          )}
-        </nav>
+            )}
+            {loadingAgents ? (
+              <SkeletonGroup className="flex flex-col gap-2 pt-1">
+                {Array.from({ length: 6 }, (_, index) => (
+                  <div key={index} className="bg-skeleton h-6 rounded" />
+                ))}
+              </SkeletonGroup>
+            ) : (
+              agentItems
+            )}
+            {unresolved.map((agent) => (
+              <span
+                key={agent.name}
+                className="text-muted-foreground truncate px-2 py-1.5 text-sm"
+                title={agent.name}
+              >
+                {agent.name}
+              </span>
+            ))}
+            {noMatch && name !== undefined && (
+              <p
+                role="status"
+                className="text-muted-foreground px-2 py-1.5 text-sm"
+              >
+                No discovered names match this search.
+              </p>
+            )}
+            {more > 0 && (
+              <div className="pt-1">
+                <Button
+                  text={"Show more (" + more + ")"}
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShown(shown + PAGE_SIZE)}
+                />
+              </div>
+            )}
+          </nav>
+        )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {name === undefined ? (
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
               <h2 className="text-base font-bold">All agents</h2>
-              <div className="lg:hidden">{searchInput}</div>
+              <div className={listed ? "lg:hidden" : undefined}>
+                {searchInput}
+              </div>
               <div className="@container">
                 <dl className="grid grid-cols-2 gap-3 @6xl:grid-cols-4">
                   <AgentMetricTile
@@ -562,7 +578,11 @@ export function AgentSplitView({
                 />
               )}
               {!loadingAgents && agents.length > 0 && (
-                <div className="flex flex-col gap-1 lg:hidden">
+                <div
+                  className={
+                    "flex flex-col gap-1" + (listed ? " lg:hidden" : "")
+                  }
+                >
                   {agentItems}
                 </div>
               )}
@@ -577,7 +597,11 @@ export function AgentSplitView({
                 </p>
               )}
               {more > 0 && (
-                <div className="flex justify-center lg:hidden">
+                <div
+                  className={
+                    "flex justify-center" + (listed ? " lg:hidden" : "")
+                  }
+                >
                   <Button
                     text={"Show more (" + more + ")"}
                     variant="outline"
@@ -595,6 +619,7 @@ export function AgentSplitView({
                   range={range}
                   marks={marks}
                   allHref={allHref}
+                  listed={listed}
                 />
               )}
               <AgentDetail
