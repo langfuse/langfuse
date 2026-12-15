@@ -15,8 +15,7 @@ const APPROVAL_MODES = {
   auto: {
     title: "Auto-approve changes",
     shortTitle: "Auto",
-    description:
-      "Halo makes changes without asking. Deletes and label changes still ask.",
+    description: "Halo makes most changes without asking",
     icon: FastForward,
   },
 } as const;

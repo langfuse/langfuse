@@ -114,7 +114,7 @@ export function InAppAgentToolCallCard({
                   size="sm"
                   variant="outline"
                   className="h-7"
-                  title="Approves this change and later changes in this conversation, except deletes and label changes"
+                  title="Also approves most later changes in this conversation"
                   disabled={isDisabled || isDecisionSubmitting}
                   aria-busy={activeDecision === "auto"}
                   onClick={() => {
@@ -189,7 +189,7 @@ export function InAppAgentToolCallCard({
             ) : null}
             {approvalMode === "auto" && !isAutoModeTool ? (
               <p className="text-muted-foreground text-xs">
-                This change always asks, even in auto mode.
+                Always asks, even in auto mode.
               </p>
             ) : null}
           </div>
