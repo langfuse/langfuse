@@ -57,31 +57,31 @@ const METHOD_OPTIONS = [
 
 const CREDENTIAL_SCOPE_OPTIONS = [
   {
-    value: "API_KEY_SHARED",
-    label: "Shared by organization",
-    description:
-      "An admin enters one API key that the gateway injects for all users.",
-  },
-  {
     value: "API_KEY_USER",
     label: "Per user",
     description:
       "Each user enters their own API key in Connect before calling this server.",
   },
+  {
+    value: "API_KEY_SHARED",
+    label: "Shared",
+    description:
+      "An admin enters one API key that the gateway injects for all users.",
+  },
 ] as const;
 
 const OAUTH_SCOPE_OPTIONS = [
-  {
-    value: "OAUTH_SHARED",
-    label: "Shared by organization",
-    description:
-      "An admin signs in once via OAuth and the gateway injects the access token for all users.",
-  },
   {
     value: "OAUTH_USER",
     label: "Per user",
     description:
       "Each user signs in with their own account in Connect before calling this server.",
+  },
+  {
+    value: "OAUTH_SHARED",
+    label: "Shared",
+    description:
+      "An admin signs in once via OAuth and the gateway injects the access token for all users.",
   },
 ] as const;
 
@@ -158,11 +158,11 @@ export function McpServerAuthSection({
 
   const handleMethodChange = (value: string) => {
     let nextAuthType: GatewayMcpAuthType = "NONE";
-    if (value === "API_KEY") nextAuthType = "API_KEY_SHARED";
+    if (value === "API_KEY") nextAuthType = "API_KEY_USER";
     else if (value === "OAUTH") nextAuthType = "OAUTH_USER";
     form.setValue("authType", nextAuthType, { shouldDirty: true });
     if (
-      nextAuthType === "API_KEY_SHARED" &&
+      (nextAuthType === "API_KEY_USER" || nextAuthType === "API_KEY_SHARED") &&
       !form.getValues("authHeaderName").trim()
     ) {
       form.setValue("authHeaderName", GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME, {
