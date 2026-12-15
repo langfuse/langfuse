@@ -1050,9 +1050,11 @@ fn apply_gateway_rate_limit_headers(headers: &mut HeaderMap, limit: &GatewayRate
     );
     headers.insert(
         header::HeaderName::from_static("x-ratelimit-remaining-requests"),
-        limit.remaining().into(),
+        header::HeaderValue::from_static("0"),
     );
-    if let Ok(reset_value) = header::HeaderValue::from_str(&format!("{}s", limit.reset_secs())) {
+    if let Ok(reset_value) =
+        header::HeaderValue::from_str(&format!("{}s", limit.retry_after_secs()))
+    {
         headers.insert(
             header::HeaderName::from_static("x-ratelimit-reset-requests"),
             reset_value,

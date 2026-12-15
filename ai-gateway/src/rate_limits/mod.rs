@@ -21,7 +21,7 @@ const COUNTER_TTL_SECONDS: u64 = 120;
 /// `KEYS`: `gateway-rl:{<orgId>}:<counter_key>` for each matched rule.
 /// `ARGV`: `[ttl_secs, rpm_1, rpm_2, ...]`.
 ///
-/// Returns `{admitted (1|0), denied_index_1based, retry_after_ms, limit, remaining, reset_ms}`.
+/// Returns `{admitted (1|0), denied_index_1based, retry_after_ms}`.
 /// When any rule is denied, no counter is decremented and `retry_after_ms` comes
 /// from the latest-resetting breached rule.
 const TOKEN_BUCKET_LUA: &str = r"
@@ -62,29 +62,15 @@ for i = 1, count do
 end
 
 if denied_index > 0 then
-  local tightest_limit = tonumber(ARGV[denied_index + 1])
-  local tightest_remaining = math.max(0, math.floor(tokens_list[denied_index]))
-  return {0, denied_index, max_retry_ms, tightest_limit, tightest_remaining, max_retry_ms}
+  return {0, denied_index, max_retry_ms}
 end
-
-local tightest_limit = tonumber(ARGV[2])
-local first_rem = math.max(0.0, tokens_list[1] - 1.0)
-local tightest_remaining = math.floor(first_rem)
-local tightest_reset_ms = math.ceil(((tightest_limit - first_rem) * 60000.0) / tightest_limit)
 
 for i = 1, count do
-  local rpm = tonumber(ARGV[i + 1])
-  local remaining_f = math.max(0.0, tokens_list[i] - 1.0)
-  redis.call('SET', KEYS[i], string.format('%.6f %d', remaining_f, now_ms), 'EX', ttl)
-  local remaining = math.floor(remaining_f)
-  if remaining < tightest_remaining or (remaining == tightest_remaining and rpm < tightest_limit) then
-    tightest_limit = rpm
-    tightest_remaining = remaining
-    tightest_reset_ms = math.ceil(((rpm - remaining_f) * 60000.0) / rpm)
-  end
+  local remaining = math.max(0.0, tokens_list[i] - 1.0)
+  redis.call('SET', KEYS[i], string.format('%.6f %d', remaining, now_ms), 'EX', ttl)
 end
 
-return {1, 0, 0, tightest_limit, tightest_remaining, tightest_reset_ms}
+return {1, 0, 0}
 ";
 
 /// A resolved RPM counter returned by Web `/resolve` for a request.
@@ -140,11 +126,9 @@ impl RateLimits {
 
         let limits = deduplicate_limits(raw_limits);
         let cmd = build_eval_command(organization_id, &limits);
-        let outcome: Result<(i64, i64, i64, i64, i64, i64), _> =
-            redis.query_cmd("rate_limit.check", &cmd).await;
+        let outcome: Result<(i64, i64, i64), _> = redis.query_cmd("rate_limit.check", &cmd).await;
 
-        let Ok((admitted, denied_index, retry_ms, limit_val, remaining_val, reset_ms)) = outcome
-        else {
+        let Ok((admitted, denied_index, retry_ms)) = outcome else {
             crate::observability::rate_limit_unavailable(organization_id);
             return Ok(());
         };
@@ -164,10 +148,6 @@ impl RateLimits {
         };
 
         let retry_after_secs = ms_to_retry_after_secs(retry_ms);
-        let reset_secs = ms_to_retry_after_secs(reset_ms);
-        let limit = u32::try_from(limit_val).unwrap_or(breached.requests_per_minute);
-        let remaining = u32::try_from(remaining_val).unwrap_or(0);
-
         crate::observability::rate_limit_exceeded(organization_id);
 
         Err(ResolutionError::GatewayRateLimited(Box::new(
@@ -176,9 +156,7 @@ impl RateLimits {
                 format_exceeded_message(breached, retry_after_secs),
                 organization_id.to_owned(),
                 retry_after_secs,
-                limit,
-                remaining,
-                reset_secs,
+                breached.requests_per_minute,
             ),
         )))
     }

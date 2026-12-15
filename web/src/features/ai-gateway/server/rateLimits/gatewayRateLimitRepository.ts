@@ -217,62 +217,39 @@ export class GatewayRateLimitRepository {
     expectedUpdatedAt?: Date;
     assignments: GatewayRateLimitAssignmentInput[];
   }) {
-    if (params.expectedUpdatedAt !== undefined) {
-      const result = await this.prisma.gatewayRateLimitPolicy.updateMany({
-        where: {
-          id: params.id,
-          organizationId: params.organizationId,
-          updatedAt: params.expectedUpdatedAt,
-        },
-        data: {
-          name: params.name,
-          requestsPerMinute: params.requestsPerMinute,
-          modelPatterns: params.modelPatterns,
-          callerScope: params.callerScope,
-          modelScope: params.modelScope,
-          updatedAt: new Date(),
-        },
-      });
-      if (result.count === 0) return null;
-      await this.prisma.gatewayRateLimitPolicyAssignment.deleteMany({
-        where: { policyId: params.id, organizationId: params.organizationId },
-      });
-      await this.prisma.gatewayRateLimitPolicyAssignment.createMany({
-        data: params.assignments.map((assignment) => ({
-          policyId: params.id,
-          ...toGatewayTargetAssignmentCreateData(
-            params.organizationId,
-            assignment,
-          ),
-        })),
-      });
-      return this.findById({
-        organizationId: params.organizationId,
+    const result = await this.prisma.gatewayRateLimitPolicy.updateMany({
+      where: {
         id: params.id,
-      });
-    }
-
-    await this.prisma.gatewayRateLimitPolicyAssignment.deleteMany({
-      where: { policyId: params.id, organizationId: params.organizationId },
-    });
-    return this.prisma.gatewayRateLimitPolicy.update({
-      where: { id: params.id },
+        organizationId: params.organizationId,
+        ...(params.expectedUpdatedAt !== undefined
+          ? { updatedAt: params.expectedUpdatedAt }
+          : {}),
+      },
       data: {
         name: params.name,
         requestsPerMinute: params.requestsPerMinute,
         modelPatterns: params.modelPatterns,
         callerScope: params.callerScope,
         modelScope: params.modelScope,
-        assignments: {
-          create: params.assignments.map((assignment) =>
-            toGatewayTargetAssignmentCreateData(
-              params.organizationId,
-              assignment,
-            ),
-          ),
-        },
+        updatedAt: new Date(),
       },
-      select: RATE_LIMIT_POLICY_SELECT,
+    });
+    if (result.count === 0) return null;
+    await this.prisma.gatewayRateLimitPolicyAssignment.deleteMany({
+      where: { policyId: params.id, organizationId: params.organizationId },
+    });
+    await this.prisma.gatewayRateLimitPolicyAssignment.createMany({
+      data: params.assignments.map((assignment) => ({
+        policyId: params.id,
+        ...toGatewayTargetAssignmentCreateData(
+          params.organizationId,
+          assignment,
+        ),
+      })),
+    });
+    return this.findById({
+      organizationId: params.organizationId,
+      id: params.id,
     });
   }
 

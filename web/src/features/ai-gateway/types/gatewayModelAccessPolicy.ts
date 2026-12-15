@@ -9,6 +9,7 @@ import {
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import {
   createGatewayTargetAssignmentsInputSchema,
+  type GatewayTargetAssignment,
   type GatewayTargetAssignmentInput,
 } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
@@ -55,28 +56,6 @@ export const GatewayModelAccessPolicyAssignmentsInputSchema =
     maxTargets: GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
   });
 
-type GatewayModelAccessPolicyAssignment =
-  | { id: string; scope: "ORGANIZATION"; label: string }
-  | {
-      id: string;
-      scope: "GROUP";
-      groupId: string | null;
-      label: string | null;
-    }
-  | {
-      id: string;
-      scope: "USER";
-      userId: string | null;
-      label: string | null;
-      email: string | null;
-    }
-  | {
-      id: string;
-      scope: "API_KEY";
-      apiKeyId: string | null;
-      label: string | null;
-    };
-
 export const GatewayReasoningLevelSchema = z.enum(GATEWAY_REASONING_LEVELS);
 export type GatewayReasoningLevel = z.infer<typeof GatewayReasoningLevelSchema>;
 
@@ -93,7 +72,7 @@ export type GatewayModelAccessPolicyRow = {
   allowFastMode: boolean;
   maxReasoningLevel: GatewayReasoningLevel | null;
   updatedAt: Date;
-  assignments: GatewayModelAccessPolicyAssignment[];
+  assignments: GatewayTargetAssignment[];
 };
 
 export type GatewayEffectiveModelAccessPolicy = {

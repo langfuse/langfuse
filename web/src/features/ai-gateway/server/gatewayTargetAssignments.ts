@@ -3,7 +3,10 @@ import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { gatewayApiKeyWhere } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
-import type { GatewayTargetAssignmentInput } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
+import type {
+  GatewayTargetAssignment,
+  GatewayTargetAssignmentInput,
+} from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { assertUnreachable } from "@/src/utils/types";
 
@@ -59,35 +62,13 @@ type GatewayTargetAssignmentRecord = {
   } | null;
 };
 
-export type MappedGatewayTargetAssignment =
-  | { id: string; scope: "ORGANIZATION"; label: string }
-  | {
-      id: string;
-      scope: "GROUP";
-      groupId: string | null;
-      label: string | null;
-    }
-  | {
-      id: string;
-      scope: "USER";
-      userId: string | null;
-      label: string | null;
-      email: string | null;
-    }
-  | {
-      id: string;
-      scope: "API_KEY";
-      apiKeyId: string | null;
-      label: string | null;
-    };
-
 /** Maps stored target assignments to viewer-safe DTO rows. */
 export function mapGatewayTargetAssignments(
   assignments: readonly GatewayTargetAssignmentRecord[],
   viewer: { canManageGateway: boolean; userId: string },
   everyoneLabel: string,
-): MappedGatewayTargetAssignment[] {
-  return assignments.map((assignment): MappedGatewayTargetAssignment => {
+): GatewayTargetAssignment[] {
+  return assignments.map((assignment): GatewayTargetAssignment => {
     switch (assignment.scope) {
       case "ORGANIZATION":
         return {

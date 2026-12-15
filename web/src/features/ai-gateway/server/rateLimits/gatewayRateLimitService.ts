@@ -101,10 +101,6 @@ export class GatewayRateLimitService {
     };
   }
 
-  listMatching(params: { organizationId: string; searchQuery?: string }) {
-    return this.repository.listMatching(params);
-  }
-
   async create(params: {
     organizationId: string;
     name: string;
@@ -401,32 +397,62 @@ export class GatewayRateLimitService {
   }
 }
 
+const CALLER_SCOPE_TO_PRISMA: Record<
+  GatewayRateLimitCallerScope,
+  PrismaGatewayRateLimitCallerScope
+> = {
+  per_api_key: "PER_API_KEY",
+  per_user: "PER_USER",
+  per_group: "PER_GROUP",
+  shared: "SHARED",
+};
+
+const PRISMA_TO_CALLER_SCOPE: Record<
+  PrismaGatewayRateLimitCallerScope,
+  GatewayRateLimitCallerScope
+> = {
+  PER_API_KEY: "per_api_key",
+  PER_USER: "per_user",
+  PER_GROUP: "per_group",
+  SHARED: "shared",
+};
+
+const MODEL_SCOPE_TO_PRISMA: Record<
+  GatewayRateLimitModelScope,
+  PrismaGatewayRateLimitModelScope
+> = {
+  per_model: "PER_MODEL",
+  per_connection: "PER_CONNECTION",
+  shared: "SHARED",
+};
+
+const PRISMA_TO_MODEL_SCOPE: Record<
+  PrismaGatewayRateLimitModelScope,
+  GatewayRateLimitModelScope
+> = {
+  PER_MODEL: "per_model",
+  PER_CONNECTION: "per_connection",
+  SHARED: "shared",
+};
+
 function toStoredPatterns(value: unknown): string[] {
   return parseGatewayAllowedModels(value) ?? [];
 }
 
-function toPrismaCallerScope(
-  scope: GatewayRateLimitCallerScope,
-): PrismaGatewayRateLimitCallerScope {
-  return scope.toUpperCase() as PrismaGatewayRateLimitCallerScope;
+function toPrismaCallerScope(scope: GatewayRateLimitCallerScope) {
+  return CALLER_SCOPE_TO_PRISMA[scope];
 }
 
-function fromPrismaCallerScope(
-  scope: PrismaGatewayRateLimitCallerScope,
-): GatewayRateLimitCallerScope {
-  return scope.toLowerCase() as GatewayRateLimitCallerScope;
+function fromPrismaCallerScope(scope: PrismaGatewayRateLimitCallerScope) {
+  return PRISMA_TO_CALLER_SCOPE[scope];
 }
 
-function toPrismaModelScope(
-  scope: GatewayRateLimitModelScope,
-): PrismaGatewayRateLimitModelScope {
-  return scope.toUpperCase() as PrismaGatewayRateLimitModelScope;
+function toPrismaModelScope(scope: GatewayRateLimitModelScope) {
+  return MODEL_SCOPE_TO_PRISMA[scope];
 }
 
-function fromPrismaModelScope(
-  scope: PrismaGatewayRateLimitModelScope,
-): GatewayRateLimitModelScope {
-  return scope.toLowerCase() as GatewayRateLimitModelScope;
+function fromPrismaModelScope(scope: PrismaGatewayRateLimitModelScope) {
+  return PRISMA_TO_MODEL_SCOPE[scope];
 }
 
 function toRateLimitDto(

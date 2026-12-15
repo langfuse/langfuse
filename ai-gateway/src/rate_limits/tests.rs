@@ -72,30 +72,20 @@ async fn lua_token_bucket_enforces_all_rules_atomically_with_ttl_when_redis_conf
     let both = [&fast, &slow];
 
     // First 2 requests pass both rules.
-    for expected_remaining in [1_i64, 0_i64] {
+    for _ in 0..2 {
         let cmd = build_eval_command(&org_id, &both);
-        let (admitted, _, _, tightest_limit, remaining, _): (i64, i64, i64, i64, i64, i64) =
+        let (admitted, denied_index, retry_ms): (i64, i64, i64) =
             redis.query_cmd("test.eval", &cmd).await.unwrap();
-        assert_eq!(admitted, 1);
-        assert_eq!(tightest_limit, 2);
-        assert_eq!(remaining, expected_remaining);
+        assert_eq!((admitted, denied_index, retry_ms), (1, 0, 0));
     }
 
     // Third request is denied by the slow rule, does NOT deduct from fast rule,
     // and returns ~30s retry_after.
     let cmd = build_eval_command(&org_id, &both);
-    let (admitted, denied_index, retry_ms, limit_val, remaining_val, _): (
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-        i64,
-    ) = redis.query_cmd("test.eval", &cmd).await.unwrap();
+    let (admitted, denied_index, retry_ms): (i64, i64, i64) =
+        redis.query_cmd("test.eval", &cmd).await.unwrap();
     assert_eq!(admitted, 0);
     assert_eq!(denied_index, 2);
-    assert_eq!(limit_val, 2);
-    assert_eq!(remaining_val, 0);
     let retry_secs = ms_to_retry_after_secs(retry_ms);
     assert!(
         (25..=30).contains(&retry_secs),

@@ -48,6 +48,26 @@ const bulkTargetInput = z.discriminatedUnion("type", [
   }),
 ]);
 
+function requireRateLimitGroupsEntitlement(params: {
+  sessionUser: Parameters<typeof throwIfNoEntitlement>[0]["sessionUser"];
+  orgId: string;
+  callerScope: z.infer<typeof GatewayRateLimitCallerScopeSchema>;
+  assignments: readonly { scope: string }[];
+}) {
+  requireGroupsEntitlementIfAssigned({
+    sessionUser: params.sessionUser,
+    orgId: params.orgId,
+    assignments: params.assignments,
+  });
+  if (params.callerScope === "per_group") {
+    throwIfNoEntitlement({
+      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+      sessionUser: params.sessionUser,
+      orgId: params.orgId,
+    });
+  }
+}
+
 export const gatewayRateLimitRouter = createTRPCRouter({
   list: protectedOrganizationProcedure
     .input(
@@ -66,20 +86,6 @@ export const gatewayRateLimitRouter = createTRPCRouter({
       });
     }),
 
-  listMatching: protectedOrganizationProcedure
-    .input(
-      organizationInput.extend({
-        searchQuery: z.string().trim().optional(),
-      }),
-    )
-    .query(async ({ input, ctx }) => {
-      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      return new GatewayRateLimitService(ctx.prisma).listMatching({
-        organizationId: input.orgId,
-        searchQuery: input.searchQuery || undefined,
-      });
-    }),
-
   create: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
@@ -93,18 +99,12 @@ export const gatewayRateLimitRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      requireGroupsEntitlementIfAssigned({
+      requireRateLimitGroupsEntitlement({
         sessionUser: ctx.session.user,
         orgId: input.orgId,
+        callerScope: input.callerScope,
         assignments: input.assignments,
       });
-      if (input.callerScope === "per_group") {
-        throwIfNoEntitlement({
-          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
-          sessionUser: ctx.session.user,
-          orgId: input.orgId,
-        });
-      }
       return new GatewayRateLimitService(ctx.prisma).create({
         organizationId: input.orgId,
         name: input.name,
@@ -131,18 +131,12 @@ export const gatewayRateLimitRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      requireGroupsEntitlementIfAssigned({
+      requireRateLimitGroupsEntitlement({
         sessionUser: ctx.session.user,
         orgId: input.orgId,
+        callerScope: input.callerScope,
         assignments: input.assignments,
       });
-      if (input.callerScope === "per_group") {
-        throwIfNoEntitlement({
-          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
-          sessionUser: ctx.session.user,
-          orgId: input.orgId,
-        });
-      }
       return new GatewayRateLimitService(ctx.prisma).update({
         organizationId: input.orgId,
         id: input.id,

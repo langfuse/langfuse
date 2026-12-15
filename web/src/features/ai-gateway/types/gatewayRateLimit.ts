@@ -11,6 +11,7 @@ import {
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import {
   createGatewayTargetAssignmentsInputSchema,
+  type GatewayTargetAssignment,
   type GatewayTargetAssignmentInput,
 } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
@@ -69,28 +70,6 @@ export const GatewayRateLimitAssignmentsInputSchema =
     maxTargets: GATEWAY_RATE_LIMIT_MAX_TARGETS,
   });
 
-type GatewayRateLimitAssignment =
-  | { id: string; scope: "ORGANIZATION"; label: string }
-  | {
-      id: string;
-      scope: "GROUP";
-      groupId: string | null;
-      label: string | null;
-    }
-  | {
-      id: string;
-      scope: "USER";
-      userId: string | null;
-      label: string | null;
-      email: string | null;
-    }
-  | {
-      id: string;
-      scope: "API_KEY";
-      apiKeyId: string | null;
-      label: string | null;
-    };
-
 export type GatewayRateLimitRow = {
   id: string;
   name: string;
@@ -99,7 +78,7 @@ export type GatewayRateLimitRow = {
   callerScope: GatewayRateLimitCallerScope;
   modelScope: GatewayRateLimitModelScope;
   updatedAt: Date;
-  assignments: GatewayRateLimitAssignment[];
+  assignments: GatewayTargetAssignment[];
 };
 
 export const GatewayCachedRateLimitPolicySchema = z.object({

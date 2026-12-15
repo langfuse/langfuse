@@ -11,6 +11,28 @@ export type GatewayTargetAssignmentInput = z.infer<
   typeof GatewayTargetAssignmentInputSchema
 >;
 
+export type GatewayTargetAssignment =
+  | { id: string; scope: "ORGANIZATION"; label: string }
+  | {
+      id: string;
+      scope: "GROUP";
+      groupId: string | null;
+      label: string | null;
+    }
+  | {
+      id: string;
+      scope: "USER";
+      userId: string | null;
+      label: string | null;
+      email: string | null;
+    }
+  | {
+      id: string;
+      scope: "API_KEY";
+      apiKeyId: string | null;
+      label: string | null;
+    };
+
 /** Shared assignment array schema enforcing non-empty targets and Everyone mutual exclusivity. */
 export function createGatewayTargetAssignmentsInputSchema(params: {
   emptyMessage: string;

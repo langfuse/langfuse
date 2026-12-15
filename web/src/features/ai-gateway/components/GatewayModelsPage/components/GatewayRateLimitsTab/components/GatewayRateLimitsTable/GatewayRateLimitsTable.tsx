@@ -182,10 +182,7 @@ export function GatewayRateLimitsTable({
 
 function toModelBadges(row: GatewayRateLimitRow): RateLimitBadge[] {
   const patterns = row.modelPatterns;
-  if (patterns.length === 0) {
-    return [{ key: "all", value: "All models" }];
-  }
-  if (patterns.length === 1 && patterns[0] === "*") {
+  if (patterns.length === 0 || (patterns.length === 1 && patterns[0] === "*")) {
     return [{ key: "all", value: "All models" }];
   }
   return patterns.map((pattern) => ({

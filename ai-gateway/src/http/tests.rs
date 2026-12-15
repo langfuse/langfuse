@@ -3958,8 +3958,6 @@ async fn gateway_rate_limits_do_not_block_without_redis_and_format_native_429_re
         "org-1".to_owned(),
         6,
         10,
-        0,
-        6,
     );
     let correlation = RequestCorrelation::default();
     for (format, expected_type, expected_code) in [

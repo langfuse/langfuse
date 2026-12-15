@@ -793,8 +793,6 @@ pub struct GatewayRateLimitExceeded {
     organization_id: Box<str>,
     retry_after_secs: u64,
     limit: u32,
-    remaining: u32,
-    reset_secs: u64,
 }
 
 impl GatewayRateLimitExceeded {
@@ -804,8 +802,6 @@ impl GatewayRateLimitExceeded {
         organization_id: String,
         retry_after_secs: u64,
         limit: u32,
-        remaining: u32,
-        reset_secs: u64,
     ) -> Self {
         Self {
             policy_id: policy_id.into_boxed_str(),
@@ -813,8 +809,6 @@ impl GatewayRateLimitExceeded {
             organization_id: organization_id.into_boxed_str(),
             retry_after_secs,
             limit,
-            remaining,
-            reset_secs,
         }
     }
 
@@ -841,16 +835,6 @@ impl GatewayRateLimitExceeded {
     #[must_use]
     pub fn limit(&self) -> u32 {
         self.limit
-    }
-
-    #[must_use]
-    pub fn remaining(&self) -> u32 {
-        self.remaining
-    }
-
-    #[must_use]
-    pub fn reset_secs(&self) -> u64 {
-        self.reset_secs
     }
 }
 

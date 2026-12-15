@@ -1,15 +1,10 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
   type Server,
   type ServerResponse,
 } from "node:http";
-import { createServer as createNetServer } from "node:net";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { encrypt } from "@langfuse/shared/encryption";
 import {
@@ -23,7 +18,13 @@ import Redis from "ioredis";
 import type { Session } from "next-auth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { assertLocalTestTarget } from "./gatewayE2eHarness";
+import {
+  assertLocalTestTarget,
+  gatewayRedisUrl,
+  ORGANIZATION_ID,
+  startGatewayProcess,
+  TEST_TIMEOUT_MS,
+} from "./gatewayE2eHarness";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
@@ -35,10 +36,7 @@ import { createInnerTRPCContext } from "@/src/server/api/trpc";
 const BASE_URL = (
   process.env.LANGFUSE_AI_GATEWAY_E2E_BASE_URL ?? "http://localhost:3000"
 ).replace(/\/$/, "");
-const ORGANIZATION_ID =
-  process.env.LANGFUSE_AI_GATEWAY_E2E_ORGANIZATION_ID ?? "seed-org-id";
 const DEFAULT_PROJECT_ID = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
-const TEST_TIMEOUT_MS = 120_000;
 
 type MockUpstreamCounts = {
   openaiCalls: number;
@@ -123,127 +121,6 @@ function startMockUpstreamServer(counts: MockUpstreamCounts): Promise<{
   });
 }
 
-function gatewayRedisUrl() {
-  const configured =
-    process.env.LANGFUSE_AI_GATEWAY_REDIS_URL ??
-    process.env.REDIS_CONNECTION_STRING;
-  if (configured) return configured;
-  const auth = process.env.REDIS_AUTH
-    ? `:${encodeURIComponent(process.env.REDIS_AUTH)}@`
-    : "";
-  return `redis://${auth}${process.env.REDIS_HOST ?? "127.0.0.1"}:${process.env.REDIS_PORT ?? "6379"}`;
-}
-
-function resolveGatewayBinary() {
-  const override = process.env.LANGFUSE_AI_GATEWAY_BIN;
-  if (override && existsSync(override)) return override;
-  const root = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../../../..",
-  );
-  const binaryName =
-    process.platform === "win32" ? "ai-gateway.exe" : "ai-gateway";
-  for (const profile of ["release", "debug"]) {
-    const candidate = path.join(
-      root,
-      "ai-gateway",
-      "target",
-      profile,
-      binaryName,
-    );
-    if (existsSync(candidate)) return candidate;
-  }
-  throw new Error(
-    "Build the AI gateway before this suite (`pnpm --filter ai-gateway build:dev`) or set LANGFUSE_AI_GATEWAY_BIN.",
-  );
-}
-
-function reserveLoopbackPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createNetServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        server.close();
-        reject(new Error("Could not reserve loopback port"));
-        return;
-      }
-      const { port } = address;
-      server.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
-
-async function startLocalGateway(): Promise<{
-  url: string;
-  stop: () => Promise<void>;
-}> {
-  if (!env.LANGFUSE_AI_GATEWAY_SERVICE_KEY) {
-    throw new Error("Set LANGFUSE_AI_GATEWAY_SERVICE_KEY in .env");
-  }
-  const binary = resolveGatewayBinary();
-  const port = await reserveLoopbackPort();
-  const logs: string[] = [];
-  const child: ChildProcess = spawn(binary, [], {
-    env: {
-      ...process.env,
-      LANGFUSE_AI_GATEWAY_WEB_URL: BASE_URL,
-      LANGFUSE_AI_GATEWAY_SERVICE_KEY: env.LANGFUSE_AI_GATEWAY_SERVICE_KEY,
-      LANGFUSE_AI_GATEWAY_REDIS_URL: gatewayRedisUrl(),
-      LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS: `127.0.0.1:${port}`,
-      LANGFUSE_AI_GATEWAY_AUTO_INCREMENT_LISTEN_PORT: "false",
-      LANGFUSE_AI_GATEWAY_CONNECTION_DRAIN_TIMEOUT_SECONDS: "5",
-      LANGFUSE_AI_GATEWAY_TELEMETRY_BATCH_LINGER_MS: "10",
-      LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS: "127.0.0.1",
-      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "",
-      LANGFUSE_LOG_FORMAT: "json",
-      LANGFUSE_LOG_LEVEL: "info",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stdout?.setEncoding("utf8");
-  child.stderr?.setEncoding("utf8");
-  child.stdout?.on("data", (chunk: string) => logs.push(chunk));
-  child.stderr?.on("data", (chunk: string) => logs.push(chunk));
-
-  const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(
-        `AI gateway exited with ${child.exitCode}\n${logs.join("")}`,
-      );
-    }
-    try {
-      const res = await fetch(`${url}/ready`);
-      if (res.ok) {
-        return {
-          url,
-          stop: async () => {
-            if (child.exitCode !== null) return;
-            child.kill("SIGTERM");
-            await new Promise<void>((resolve) => {
-              child.once("exit", () => resolve());
-              setTimeout(() => {
-                child.kill("SIGKILL");
-                resolve();
-              }, 5_000);
-            });
-          },
-        };
-      }
-    } catch {
-      // Gateway is still binding its port.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  child.kill("SIGKILL");
-  throw new Error(
-    `AI gateway did not become ready at ${url}\n${logs.join("")}`,
-  );
-}
-
 async function createGatewayAdmin() {
   const membership = await prisma.organizationMembership.findFirst({
     where: {
@@ -287,7 +164,7 @@ describe("AI Gateway rate limits end-to-end", () => {
   };
   let mockServer: Awaited<ReturnType<typeof startMockUpstreamServer>> | null =
     null;
-  let gateway: Awaited<ReturnType<typeof startLocalGateway>> | null = null;
+  let gateway: Awaited<ReturnType<typeof startGatewayProcess>> | null = null;
   let adminCaller: Awaited<ReturnType<typeof createGatewayAdmin>>;
   let openAiConnectionId = "";
   let anthropicConnectionId = "";
@@ -395,7 +272,10 @@ describe("AI Gateway rate limits end-to-end", () => {
     anthropicConnectionId = anthropicConn.id;
 
     await invalidateGatewayResolveCacheForOrganization(ORGANIZATION_ID);
-    gateway = await startLocalGateway();
+    gateway = await startGatewayProcess({
+      LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS: "127.0.0.1",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "",
+    });
   }, TEST_TIMEOUT_MS);
 
   afterAll(async () => {

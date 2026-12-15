@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Gauge } from "@langfuse/icons";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
@@ -150,10 +150,11 @@ export function GatewayRateLimitFormDialog({
     mode: "onChange",
   });
 
-  const watchedRpm = form.watch("requestsPerMinute");
-  const watchedPatterns = form.watch("modelPatterns");
-  const watchedCallerScope = form.watch("callerScope");
-  const watchedModelScope = form.watch("modelScope");
+  const [watchedRpm, watchedPatterns, watchedCallerScope, watchedModelScope] =
+    useWatch({
+      control: form.control,
+      name: ["requestsPerMinute", "modelPatterns", "callerScope", "modelScope"],
+    });
   const supportsGroups = targetPicker.supportsGroups ?? true;
 
   const callerScopeOptions = GATEWAY_RATE_LIMIT_CALLER_SCOPES.filter(
@@ -379,22 +380,17 @@ export function GatewayRateLimitFormDialog({
             )}
           </FormField>
 
-          <div className="bg-muted/40 border-border flex items-center gap-2 rounded-md border px-3 py-2.5 text-sm">
-            <span className="flex shrink-0">
-              <Gauge size="base" color="muted" aria-hidden />
-            </span>
-            <span>
-              {summarySegments.map((segment, index) =>
-                segment.bold ? (
-                  <strong key={index} className="font-bold">
-                    {segment.text}
-                  </strong>
-                ) : (
-                  <span key={index}>{segment.text}</span>
-                ),
-              )}
-            </span>
-          </div>
+          <Banner variant="neutral" icon={Gauge} role="status">
+            {summarySegments.map((segment, index) =>
+              segment.bold ? (
+                <strong key={index} className="font-bold">
+                  {segment.text}
+                </strong>
+              ) : (
+                <span key={index}>{segment.text}</span>
+              ),
+            )}
+          </Banner>
 
           {errorMessage !== null ? (
             <Banner variant="error" title="Rate limit could not be saved">
