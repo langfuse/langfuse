@@ -19,15 +19,8 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
     <div>
       <SetupStep
         number={1}
-        title="Hand this prompt to your coding agent"
+        title="Set up tracing with your coding agent"
         isDone={progress.done.prompt}
-        description={[
-          { type: "strong", text: "Recommended." },
-          {
-            type: "text",
-            text: " Your preferred coding agent takes about a minute to get you set up.",
-          },
-        ]}
       >
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-2">
@@ -69,12 +62,8 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
       </SetupStep>
       <SetupStep
         number={2}
-        title="Put your keys in .env"
-        description={keysStepDescription(
-          props.keys,
-          props.keyHint,
-          props.manageKeysHref,
-        )}
+        title="Add your keys to .env"
+        description={keysStepDescription(props.keys, props.keyHint)}
         isDone={progress.done.env}
       >
         <KeysStep
@@ -93,8 +82,8 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
       </SetupStep>
       <SetupStep
         number={3}
-        title="Run your app: traces will appear here"
-        description="Once your app makes an LLM call, traces show up within seconds."
+        title="Run your app, traces will appear here"
+        waitingText="Waiting for your first trace"
         isDone={false}
       />
     </div>

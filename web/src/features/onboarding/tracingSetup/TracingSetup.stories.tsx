@@ -271,7 +271,7 @@ export const KeyReadyExplainsTheKey = meta.story({
   name: "(Test) A ready key says what it can do",
   args: { ...base, state: setup({}), keys: READY },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText("What a Developer key can do")).toBeVisible();
+    await expect(canvas.getByText("What the key can do")).toBeVisible();
   },
 });
 
@@ -331,8 +331,16 @@ export const TestWalkthrough = meta.story({
     );
     await expect(
       canvas.getByRole("heading", {
-        name: "Hand this prompt to your coding agent",
+        name: "Set up tracing with your coding agent",
       }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("heading", { name: "Add your keys to .env" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Copy these keys before leaving this page. The secret is shown only once.",
+      ),
     ).toBeVisible();
     // The picked card is gone, so focus moves to the setup's title, not the top of the page.
     await waitFor(() =>
@@ -368,8 +376,11 @@ export const TestWalkthrough = meta.story({
     // Step 3 says what happens next.
     await expect(
       canvas.getByRole("heading", {
-        name: "Run your app: traces will appear here",
+        name: "Run your app, traces will appear here",
       }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("Waiting for your first trace"),
     ).toBeVisible();
 
     await userEvent.click(canvas.getByRole("button", { name: /Pick target/ }));

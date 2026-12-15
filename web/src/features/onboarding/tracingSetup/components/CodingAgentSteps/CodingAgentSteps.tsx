@@ -69,11 +69,7 @@ export function CodingAgentSteps({
             ? `Install and connect ${name}`
             : `Add your keys to ${name}`
         }
-        description={keysStepDescription(
-          props.keys,
-          props.keyHint,
-          props.manageKeysHref,
-        )}
+        description={keysStepDescription(props.keys, props.keyHint)}
         isDone={progress.done.env}
       >
         <KeysStep
