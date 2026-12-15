@@ -470,11 +470,13 @@ impl SpendRecording {
     /// A successful response that adds nothing usually means its usage is missing or
     /// named differently from the model's prices; a provider-reported zero is real.
     /// A cancelled execution without usage is reported whatever its status: the
-    /// provider may still bill a request the caller hung up on. An in-stream
-    /// provider failure without usage is reported as `provider_failed` rather than
-    /// `no_usage`, while retained unpriced usage still reports `zero_cost`.
+    /// provider may still bill a request the caller hung up on. A cancelled stream
+    /// on an unpriced model whose estimated tokens price to $0 is reported as
+    /// `unpriced_cancelled` rather than `zero_cost`; an in-stream provider failure
+    /// without usage is reported as `provider_failed` rather than `no_usage`, while
+    /// retained unpriced usage still reports `zero_cost`.
     fn report_uncharged(&self, facts: &InferenceFacts, cost: Option<&GenerationCost>) {
-        let Some(reason) = uncharged_reason(facts, cost) else {
+        let Some(reason) = uncharged_reason(facts, cost, &self.model) else {
             return;
         };
         crate::observability::spend_uncharged(reason, self.provider);
@@ -538,7 +540,11 @@ struct GenerationCost {
     has_usage: bool,
 }
 
-fn uncharged_reason(facts: &InferenceFacts, cost: Option<&GenerationCost>) -> Option<&'static str> {
+fn uncharged_reason(
+    facts: &InferenceFacts,
+    cost: Option<&GenerationCost>,
+    model: &ModelWithPrices,
+) -> Option<&'static str> {
     let cancelled = facts.outcome == RelayOutcome::Cancelled;
     if !cancelled
         && !facts
@@ -549,6 +555,14 @@ fn uncharged_reason(facts: &InferenceFacts, cost: Option<&GenerationCost>) -> Op
     }
     match cost {
         Some(cost) if cost.provided => None,
+        Some(cost)
+            if cost.has_usage
+                && cancelled
+                && facts.usage_estimated
+                && model.pricing_tiers.is_empty() =>
+        {
+            Some("unpriced_cancelled")
+        }
         Some(cost) if cost.has_usage => Some("zero_cost"),
         _ if cancelled => Some("cancelled"),
         _ if facts.inference.provider_status.as_deref() == Some("failed") => {

@@ -301,27 +301,62 @@ fn only_total_counters_that_may_have_been_written_long_enough_ago_are_restored()
 }
 
 #[test]
-fn provider_failed_streams_report_provider_failed_unless_cancelled_or_with_usage() {
-    let mut facts = xai_chat_completion(json!({}));
-    facts.inference.usage_details = None;
-    facts.inference.provider_status = Some("failed".into());
-    assert_eq!(uncharged_reason(&facts, None), Some("provider_failed"));
-
-    facts.outcome = RelayOutcome::Cancelled;
-    assert_eq!(uncharged_reason(&facts, None), Some("cancelled"));
-
-    facts.outcome = RelayOutcome::Eof;
+fn uncharged_reason_distinguishes_unpriced_cancelled_provider_failed_and_zero_cost() {
+    let priced = model(tiers());
+    let unpriced = model(Vec::new());
     let unpriced_usage = GenerationCost {
         details: UsageCostType::new(),
         total: None,
         provided: false,
         has_usage: true,
     };
+
+    let mut facts = xai_chat_completion(json!({}));
+    facts.inference.usage_details = None;
+    facts.inference.provider_status = Some("failed".into());
     assert_eq!(
-        uncharged_reason(&facts, Some(&unpriced_usage)),
+        uncharged_reason(&facts, None, &priced),
+        Some("provider_failed")
+    );
+
+    facts.outcome = RelayOutcome::Cancelled;
+    assert_eq!(uncharged_reason(&facts, None, &priced), Some("cancelled"));
+    assert_eq!(uncharged_reason(&facts, None, &unpriced), Some("cancelled"));
+
+    facts.outcome = RelayOutcome::Eof;
+    assert_eq!(
+        uncharged_reason(&facts, Some(&unpriced_usage), &priced),
+        Some("zero_cost")
+    );
+
+    // Cancelled stream on an unpriced model with estimated tokens reports `unpriced_cancelled`;
+    // priced models, completed streams, and non-estimated usage keep `zero_cost`.
+    facts.inference.provider_status = None;
+    facts.outcome = RelayOutcome::Cancelled;
+    facts.usage_estimated = true;
+    assert_eq!(
+        uncharged_reason(&facts, Some(&unpriced_usage), &unpriced),
+        Some("unpriced_cancelled")
+    );
+    assert_eq!(
+        uncharged_reason(&facts, Some(&unpriced_usage), &priced),
+        Some("zero_cost")
+    );
+
+    facts.usage_estimated = false;
+    assert_eq!(
+        uncharged_reason(&facts, Some(&unpriced_usage), &unpriced),
+        Some("zero_cost")
+    );
+
+    facts.outcome = RelayOutcome::Eof;
+    facts.usage_estimated = true;
+    assert_eq!(
+        uncharged_reason(&facts, Some(&unpriced_usage), &unpriced),
         Some("zero_cost")
     );
 
     facts.inference.provider_status = Some("completed".into());
-    assert_eq!(uncharged_reason(&facts, None), Some("no_usage"));
+    facts.usage_estimated = false;
+    assert_eq!(uncharged_reason(&facts, None, &priced), Some("no_usage"));
 }
