@@ -710,8 +710,9 @@ function DropdownMenuNode({
             onClick: toggle,
             onKeyDown: (event) => {
               if (event.key !== "Enter" && event.key !== " ") return;
-              // Disabled items consume the key too, so it never reaches the menu's host.
+              // The item consumes the key, disabled or not, so it never reaches the menu's host.
               event.preventDefault();
+              event.stopPropagation();
               toggle();
             },
           })}
@@ -901,8 +902,9 @@ function DropdownMenuNode({
           onKeyDown: (event) => {
             if (event.target !== event.currentTarget) return;
             if (event.key !== "Enter" && event.key !== " ") return;
-            // Disabled items consume the key too, so it never reaches the menu's host.
+            // The item consumes the key, disabled or not, so it never reaches the menu's host.
             event.preventDefault();
+            event.stopPropagation();
             if (item.disabled) return;
             event.currentTarget
               .querySelector<HTMLElement>("[data-primary-action]")
