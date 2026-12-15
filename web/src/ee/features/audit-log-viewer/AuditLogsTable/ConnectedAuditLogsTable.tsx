@@ -47,14 +47,12 @@ function exportAction(props: {
       description: props.disabledReason ? undefined : props.description,
       emptyText: props.disabledReason,
       disabled: props.loading,
-      items: (formats as BatchExportFileFormat[]).map(
-        (format) => ({
-          type: "item" as const,
-          id: `export-${format}`,
-          title: `as ${exportOptions[format].label}`,
-          onClick: () => props.onExport(format),
-        })
-      ),
+      items: (formats as BatchExportFileFormat[]).map((format) => ({
+        type: "item" as const,
+        id: `export-${format}`,
+        title: `as ${exportOptions[format].label}`,
+        onClick: () => props.onExport(format),
+      })),
     },
   };
 }
