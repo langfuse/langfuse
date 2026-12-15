@@ -1091,6 +1091,7 @@ async function mintClientCredentialsToken(params: {
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
     if (defaultRedis) {
+      // NX avoids overwriting an existing unexpired cached token during a failed proactive refresh.
       await defaultRedis
         .set(
           params.cacheKey,
