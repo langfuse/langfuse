@@ -755,7 +755,7 @@ export class GatewayMcpOAuthService {
         updatedAt,
         [userId],
       );
-      return { status: "ready", accessToken: nextToken.accessToken };
+      return toTokenResult(nextToken);
     } catch (error) {
       if (error instanceof OAuthError && error.code === "invalid_grant") {
         logger.warn("Upstream MCP OAuth refresh grant permanently rejected", {

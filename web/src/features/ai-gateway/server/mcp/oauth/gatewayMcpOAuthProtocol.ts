@@ -218,12 +218,19 @@ export function toStoredTokenPayload(
     refreshAt = now + DEFAULT_REFRESH_INTERVAL_MS;
   }
 
+  const tokenType = tokens.token_type?.trim() || "Bearer";
+  if (tokenType.toLowerCase() !== "bearer") {
+    throw new InvalidRequestError(
+      "Upstream authorization server returned an unsupported OAuth token type.",
+    );
+  }
+
   const parsed = GatewayMcpOAuthTokenPayloadSchema.safeParse({
     v: 1,
     kind: "oauth_token",
     accessToken: tokens.access_token,
     refreshToken,
-    tokenType: tokens.token_type?.trim() || "Bearer",
+    tokenType: "Bearer",
     expiresAt,
     refreshAt,
     scope: tokens.scope?.trim() || null,
@@ -347,10 +354,8 @@ export async function validateDiscovery(
       "Could not discover OAuth Protected Resource Metadata (RFC 9728) for this MCP server.",
     );
   }
-  const resource = validateResourceUrl(
-    serverUrl,
-    state.resourceMetadata.resource,
-  ).toString();
+  validateResourceUrl(serverUrl, state.resourceMetadata.resource);
+  const resource = state.resourceMetadata.resource;
   const asMetadata = state.authorizationServerMetadata;
   if (!asMetadata) {
     throw new InvalidRequestError(
@@ -447,10 +452,10 @@ export async function revokeTokensBestEffort(
   }
   if (revocations.length === 0) return;
 
-  const fetchFn = createOAuthFetch(5_000);
   const authMethod = oauthConfig.tokenEndpointAuthMethod ?? "none";
 
   for (let i = 0; i < revocations.length; i += 10) {
+    const fetchFn = createOAuthFetch(5_000);
     await Promise.all(
       revocations.slice(i, i + 10).map(async ({ value, hint }) => {
         try {

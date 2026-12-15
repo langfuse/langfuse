@@ -72,6 +72,9 @@ export function useGatewayMcpUserCredentialControl({
           tab: GATEWAY_MCP_DETAIL_TABS.connect,
         });
         await router.push(destination);
+        if (destination.startsWith("/")) {
+          setIsAuthorizing(false);
+        }
       } catch (error) {
         setIsAuthorizing(false);
         setAuthorizeError(
