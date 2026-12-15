@@ -5,7 +5,7 @@ import {
   type BannerAction,
 } from "@/src/components/design-system/Banner/Banner";
 import { GATEWAY_UNPRICED_CANCELLED_WINDOW_DAYS } from "@/src/features/ai-gateway/constants/gatewayUnpricedCancelled";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 
 export type GatewayUnpricedCancelledBannerProps = {
   count: number;

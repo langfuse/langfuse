@@ -1,6 +1,6 @@
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { type CategoricalAggregate } from "@langfuse/shared";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 
 const COLLAPSE_CATEGORICAL_SCORES_AFTER = 2;
 

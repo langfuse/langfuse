@@ -38,7 +38,7 @@ import { default as useColumnVisibility } from "@/src/features/column-visibility
 import type { RuleTableRow } from "@/src/features/evals/v2/types/rules";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { api, type RouterInputs } from "@/src/utils/api";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import {
   isLegacyEvalTarget,

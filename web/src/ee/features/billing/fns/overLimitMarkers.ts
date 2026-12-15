@@ -3,7 +3,7 @@ import {
   type PlanLimitKind,
   pricingPlans,
 } from "@/src/ee/features/billing/constants/pricingPlans";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 
 export type OverLimitMarkers = Partial<Record<PlanLimitKind, string>>;
 

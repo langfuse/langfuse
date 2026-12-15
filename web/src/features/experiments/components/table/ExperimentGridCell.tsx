@@ -26,7 +26,7 @@ import {
 } from "@/src/features/experiments/components/table/types";
 import { markerColors } from "@/src/components/design-system/Tag/Tag";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { SquarePen } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { decomposeAggregateScoreKey } from "@/src/features/scores/lib/aggregateScores";
