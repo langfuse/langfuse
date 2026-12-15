@@ -180,6 +180,19 @@ describe("MCP OAuth HTTP routes", () => {
     expect(ok.header("set-cookie")).toContain(`${getFlowCookieName()}=`);
     expect(ok.header("set-cookie")).toContain("HttpOnly");
     expect(ok.header("set-cookie")).toContain("SameSite=Lax");
+
+    // Instance admins accessing an org outside session.user.organizations still hit the per-user fallback rate limit.
+    mockRateLimit.mockResolvedValueOnce(true);
+    const wildcardOrg = mockReqRes({
+      method: "POST",
+      headers: sameOriginHeaders,
+      body: { orgId: "org-other", serverId: "srv-1" },
+    });
+    await authorizeHandler(wildcardOrg.req, wildcardOrg.res);
+    expect(mockRateLimit).toHaveBeenLastCalledWith(
+      wildcardOrg.res,
+      expect.objectContaining({ id: "user:user-1" }),
+    );
   });
 
   it('callback rejects duplicate iss, forwards empty iss="", and rate-limits cookie-less calls', async () => {

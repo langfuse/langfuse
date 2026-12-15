@@ -208,8 +208,8 @@ export const GatewayMcpOAuthScopesSchema = z
     `Scopes can be at most ${GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH} characters.`,
   )
   .regex(
-    /^[\x20-\x7E]*$/,
-    "Scopes must contain only printable ASCII characters with no line breaks.",
+    /^(?:[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*)?$/,
+    "Scopes must be space-separated RFC 6749 scope tokens (printable ASCII without quotes or backslashes).",
   );
 
 export const GatewayMcpServerAuthInputSchema = z.discriminatedUnion("type", [
@@ -244,6 +244,8 @@ export const GatewayMcpStoredOAuthConfigSchema = z.object({
   hasClientSecret: z.boolean().default(false),
   scopes: z.string().min(1).nullable().default(null),
   tokenEndpointAuthMethod:
+    GatewayMcpOAuthTokenAuthMethodSchema.nullable().default(null),
+  revocationEndpointAuthMethod:
     GatewayMcpOAuthTokenAuthMethodSchema.nullable().default(null),
   resolvedRegistrationType:
     GatewayMcpOAuthResolvedRegistrationTypeSchema.nullable().default(null),

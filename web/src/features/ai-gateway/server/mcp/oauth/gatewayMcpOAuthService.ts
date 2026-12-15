@@ -295,17 +295,34 @@ export class GatewayMcpOAuthService {
       );
     }
 
+    const preferredAuthMethod =
+      savedClient && "token_endpoint_auth_method" in savedClient
+        ? savedClient.token_endpoint_auth_method
+        : existing.tokenEndpointAuthMethod;
+    const clientAuthInfo = {
+      client_id: activeClientId,
+      ...(activeSecret ? { client_secret: activeSecret } : {}),
+      ...(preferredAuthMethod
+        ? { token_endpoint_auth_method: preferredAuthMethod }
+        : {}),
+    };
+    const tokenEndpointAuthMethod = selectClientAuthMethod(
+      clientAuthInfo,
+      validated.asMetadata.token_endpoint_auth_methods_supported ?? [],
+    );
+    const revocationEndpointAuthMethod = validated.revocationEndpointAuthMethods
+      ? selectClientAuthMethod(
+          clientAuthInfo,
+          validated.revocationEndpointAuthMethods,
+        )
+      : tokenEndpointAuthMethod;
+
     const nextOAuthConfig: GatewayMcpStoredOAuthConfig = {
       ...existing,
       clientId: activeClientId,
       hasClientSecret: Boolean(activeSecret),
-      tokenEndpointAuthMethod: selectClientAuthMethod(
-        {
-          client_id: activeClientId,
-          ...(activeSecret ? { client_secret: activeSecret } : {}),
-        },
-        validated.asMetadata.token_endpoint_auth_methods_supported ?? [],
-      ),
+      tokenEndpointAuthMethod,
+      revocationEndpointAuthMethod,
       resolvedRegistrationType,
       issuer: validated.asMetadata.issuer,
       authorizationEndpoint: validated.asMetadata.authorization_endpoint,
@@ -506,12 +523,17 @@ export class GatewayMcpOAuthService {
         clientInformation: {
           client_id: pending.clientId,
           ...(clientSecret ? { client_secret: clientSecret } : {}),
+          ...(oauthConfig.tokenEndpointAuthMethod
+            ? {
+                token_endpoint_auth_method: oauthConfig.tokenEndpointAuthMethod,
+              }
+            : {}),
         },
         authorizationCode: params.codeParam,
         iss: params.issParam,
         codeVerifier: pending.codeVerifier,
         redirectUri: pending.redirectUri,
-        resource: new URL(resource),
+        resource,
         fetchFn: createOAuthFetch(TOKEN_TIMEOUT_MS),
       });
     } catch (error) {
@@ -727,10 +749,14 @@ export class GatewayMcpOAuthService {
           ...(latest.clientSecret
             ? { client_secret: latest.clientSecret }
             : {}),
+          ...(oauthConfig.tokenEndpointAuthMethod
+            ? {
+                token_endpoint_auth_method: oauthConfig.tokenEndpointAuthMethod,
+              }
+            : {}),
         },
         refreshToken: token.refreshToken,
-        ...(oauthConfig.scopes ? { scope: oauthConfig.scopes } : {}),
-        resource: new URL(token.resource),
+        resource: token.resource,
         fetchFn: createOAuthFetch(
           isResolvePath ? RESOLVE_REFRESH_TIMEOUT_MS : TOKEN_TIMEOUT_MS,
         ),

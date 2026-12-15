@@ -72,8 +72,14 @@ export default async function handler(
     throw error;
   }
 
-  const org = session.user.organizations.find((o) => o.id === orgId);
-  if (org && (await rejectIfGatewayMcpOAuthRateLimited(res, org))) {
+  const rateLimitScope = session.user.organizations.find(
+    (o) => o.id === orgId,
+  ) ?? {
+    id: `user:${session.user.id}`,
+    plan: session.user.organizations[0]?.plan ?? ("cloud:hobby" as const),
+    cloudConfig: null,
+  };
+  if (await rejectIfGatewayMcpOAuthRateLimited(res, rateLimitScope)) {
     return;
   }
 

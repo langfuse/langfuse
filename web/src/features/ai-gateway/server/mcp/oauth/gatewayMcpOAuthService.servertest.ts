@@ -56,6 +56,7 @@ vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
 }));
 
 import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
+import { GatewayMcpOAuthScopesSchema } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
   createOAuthFetch,
   decryptJson,
@@ -151,6 +152,9 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
         return { count: 1 };
       }),
     },
+    $transaction: vi.fn(async (fn: (tx: PrismaClient) => Promise<unknown>) =>
+      fn(prisma),
+    ),
   } as unknown as PrismaClient;
 
   return {
@@ -523,19 +527,39 @@ describe("GatewayMcpOAuthService", () => {
     });
     expect(fake.getServer().encryptedCredential).toBeNull();
 
-    // expires_in: 0 is immediately expired; RFC 7009 revokes both refresh and access tokens.
+    // expires_in: 0 is immediately expired; non-ASCII access tokens and invalid RFC 6749 scopes are rejected; RFC 7009 revokes both refresh and access tokens using revocationEndpointAuthMethod.
     const zeroExpiry = toStoredTokenPayload(
       { access_token: "at_zero", token_type: "Bearer", expires_in: 0 },
       "https://as.example.com",
       "https://mcp.example.com/mcp",
     );
     expect(zeroExpiry.expiresAt).toBeLessThanOrEqual(Date.now());
+    expect(() =>
+      toStoredTokenPayload(
+        { access_token: "at_ünicode", token_type: "Bearer" },
+        "https://as.example.com",
+        "https://mcp.example.com/mcp",
+      ),
+    ).toThrow(InvalidRequestError);
+    expect(
+      GatewayMcpOAuthScopesSchema.safeParse("read write:mcp").success,
+    ).toBe(true);
+    expect(GatewayMcpOAuthScopesSchema.safeParse('read "bad"').success).toBe(
+      false,
+    );
+    expect(GatewayMcpOAuthScopesSchema.safeParse("read\\write").success).toBe(
+      false,
+    );
 
     const hints: string[] = [];
+    const authHeaders: Array<string | undefined> = [];
     mockFetch.mockImplementation(async (_url, init) => {
       hints.push(
         new URLSearchParams(String(init?.body ?? "")).get("token_type_hint") ??
           "",
+      );
+      authHeaders.push(
+        (init?.headers as Record<string, string> | undefined)?.authorization,
       );
       return new Response("", { status: 200 });
     });
@@ -544,9 +568,10 @@ describe("GatewayMcpOAuthService", () => {
         ...defaultStoredOAuthConfig("static"),
         clientId: "cid-1",
         revocationEndpoint: "https://as.example.com/revoke",
-        tokenEndpointAuthMethod: "none",
+        tokenEndpointAuthMethod: "client_secret_post",
+        revocationEndpointAuthMethod: "client_secret_basic",
       },
-      null,
+      "sec-1",
       [
         {
           v: 1,
@@ -562,6 +587,7 @@ describe("GatewayMcpOAuthService", () => {
       ],
     );
     expect(hints).toEqual(["refresh_token", "access_token"]);
+    expect(authHeaders[0]).toMatch(/^Basic /);
 
     // API key decryptHeader refuses OAuth token envelopes; fetch rejects >512 KiB bodies; basePath is preserved.
     const oauthEnvelope = encrypt(

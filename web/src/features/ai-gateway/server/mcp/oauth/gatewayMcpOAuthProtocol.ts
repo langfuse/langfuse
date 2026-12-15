@@ -37,7 +37,7 @@ export const GatewayMcpOAuthTokenPayloadSchema = z.object({
   accessToken: z
     .string()
     .min(1)
-    .regex(/^[^\r\n\x00-\x1f\x7f]+$/),
+    .regex(/^[\x21-\x7E]+$/),
   refreshToken: z.string().min(1).nullable(),
   tokenType: z.string().min(1),
   expiresAt: z.number().int().positive().nullable(),
@@ -55,6 +55,7 @@ export type ValidatedOAuthDiscovery = {
   asMetadata: AuthorizationServerMetadata;
   resource: string;
   revocationEndpoint: string | null;
+  revocationEndpointAuthMethods: string[] | null;
 };
 
 /** @internal */
@@ -64,6 +65,7 @@ export const PROACTIVE_REFRESH_MAX_BUFFER_MS = 60_000;
 const LOCALHOST_HOST_PATTERN = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 const DEFAULT_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_TOKEN_LIFETIME_MS = 365 * 24 * 60 * 60 * 1000;
+const MAX_BEST_EFFORT_REVOCATIONS = 100;
 
 export function defaultStoredOAuthConfig(
   registrationMode: "automatic" | "static",
@@ -74,6 +76,7 @@ export function defaultStoredOAuthConfig(
     hasClientSecret: false,
     scopes: null,
     tokenEndpointAuthMethod: null,
+    revocationEndpointAuthMethod: null,
     resolvedRegistrationType: null,
     issuer: null,
     authorizationEndpoint: null,
@@ -373,6 +376,13 @@ export async function validateDiscovery(
     typeof asMetadata.revocation_endpoint === "string"
       ? asMetadata.revocation_endpoint
       : null;
+  const revocationEndpointAuthMethods =
+    "revocation_endpoint_auth_methods_supported" in asMetadata &&
+    Array.isArray(asMetadata.revocation_endpoint_auth_methods_supported)
+      ? asMetadata.revocation_endpoint_auth_methods_supported.filter(
+          (m): m is string => typeof m === "string",
+        )
+      : null;
 
   for (const [label, url] of [
     ["authorization server issuer", asMetadata.issuer],
@@ -384,7 +394,12 @@ export async function validateDiscovery(
     if (url) await assertSafeOAuthEndpointUrl(url, label);
   }
 
-  return { asMetadata, resource, revocationEndpoint };
+  return {
+    asMetadata,
+    resource,
+    revocationEndpoint,
+    revocationEndpointAuthMethods,
+  };
 }
 
 export function rethrowOAuthFlowError(
@@ -435,24 +450,41 @@ export async function revokeTokensBestEffort(
   }
 
   const now = Date.now();
-  const revocations: Array<{
+  const refreshRevocations: Array<{
+    value: string;
+    hint: "refresh_token" | "access_token";
+  }> = [];
+  const accessRevocations: Array<{
     value: string;
     hint: "refresh_token" | "access_token";
   }> = [];
   for (const token of tokens) {
     if (token.refreshToken) {
-      revocations.push({ value: token.refreshToken, hint: "refresh_token" });
+      refreshRevocations.push({
+        value: token.refreshToken,
+        hint: "refresh_token",
+      });
     }
     if (
       (token.expiresAt === null || token.expiresAt > now) &&
       token.accessToken !== token.refreshToken
     ) {
-      revocations.push({ value: token.accessToken, hint: "access_token" });
+      accessRevocations.push({
+        value: token.accessToken,
+        hint: "access_token",
+      });
     }
   }
+  const revocations = [...refreshRevocations, ...accessRevocations].slice(
+    0,
+    MAX_BEST_EFFORT_REVOCATIONS,
+  );
   if (revocations.length === 0) return;
 
-  const authMethod = oauthConfig.tokenEndpointAuthMethod ?? "none";
+  const authMethod =
+    oauthConfig.revocationEndpointAuthMethod ??
+    oauthConfig.tokenEndpointAuthMethod ??
+    "none";
 
   for (let i = 0; i < revocations.length; i += 10) {
     const fetchFn = createOAuthFetch(5_000);
