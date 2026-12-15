@@ -41,7 +41,11 @@ import {
   isAppToolResult,
   MCP_APPS_EXTENSION,
 } from "../core/mcp-app";
-import { contextWithLangfuseProps, logger } from "@langfuse/shared/src/server";
+import {
+  contextWithLangfuseProps,
+  logger,
+  recordDistribution,
+} from "@langfuse/shared/src/server";
 import { context as otelContext } from "@opentelemetry/api";
 import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
 import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
@@ -67,6 +71,20 @@ export const getMcpServerInstructions = (): string =>
   isProductFeedbackAvailable()
     ? [...MCP_SERVER_INSTRUCTIONS, MCP_FEEDBACK_INSTRUCTION].join("\n")
     : MCP_SERVER_INSTRUCTIONS.join("\n");
+
+/**
+ * Records what a `tools/list` response costs the client: the number of tools
+ * as `langfuse.mcp.tools_list.tool_count` and the serialized size as
+ * `langfuse.mcp.tools_list.response_bytes`, a proxy for the context the
+ * definitions take when a client loads them all up front.
+ */
+const recordToolsList = (tools: unknown[]) => {
+  recordDistribution("langfuse.mcp.tools_list.tool_count", tools.length);
+  recordDistribution(
+    "langfuse.mcp.tools_list.response_bytes",
+    Buffer.byteLength(JSON.stringify({ tools })),
+  );
+};
 
 /**
  * Create and configure the MCP server instance.
@@ -147,6 +165,8 @@ export async function createMcpServer(
       toolCount: tools.length,
       toolNames: tools.map((t) => t.name),
     });
+
+    recordToolsList(tools);
 
     return { tools };
   });

@@ -5,6 +5,7 @@
  * create a module in /server/[feature-name]/ and list it in MCP_FEATURES.
  */
 
+import { canCallWithoutWriteApproval } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
@@ -33,6 +34,7 @@ import { monitorsFeature } from "./monitors";
 import { topicsFeature } from "./topics";
 import { v4MigrationFeature } from "./v4Migration";
 import { appsFeature } from "./apps";
+import { reportsFeature } from "./reports";
 
 /** projectIdArgument names the project a tool call runs in, for keys bound to no project. */
 export const projectIdArgument = "projectId";
@@ -103,6 +105,7 @@ const MCP_FEATURES = [
   topicsFeature,
   v4MigrationFeature,
   appsFeature,
+  reportsFeature,
 ] as const satisfies readonly McpFeatureModule[];
 
 export type McpToolName =
@@ -115,6 +118,15 @@ export type McpToolName =
 export const MCP_TOOLS: readonly RegisteredTool[] = MCP_FEATURES.flatMap(
   (feature: McpFeatureModule) => feature.tools,
 );
+
+const invalidToolName = MCP_TOOLS.find(
+  ({ definition }) => !/^[a-z][a-zA-Z0-9]*$/.test(definition.name),
+);
+if (invalidToolName) {
+  throw new Error(
+    `MCP tool '${invalidToolName.definition.name}' must use camelCase`,
+  );
+}
 
 const duplicate = MCP_TOOLS.find(
   (tool, index) =>
@@ -149,11 +161,17 @@ export async function getEnabledTools(
         : [],
     ),
   );
-  const listed = enabled
+  const tools = enabled
     .flat()
-    .filter((tool) => isAuthorizedToList(tool, context));
-  if (context.projectId) return listed;
-  return listed.map(withProjectIdArgument);
+    .filter(
+      (tool) =>
+        (tool.definition.isAvailable?.(context) ?? true) &&
+        isAuthorizedToList(tool, context) &&
+        (context.inAppAgent?.permissions !== "automation" ||
+          canCallTool(tool, context)),
+    );
+  if (context.projectId) return tools;
+  return tools.map(withProjectIdArgument);
 }
 
 /** isFeatureSelected is whether the client's `?toolsets=` selection lists the feature. */
@@ -199,6 +217,7 @@ export async function getEnabledTool(
   for (const feature of MCP_FEATURES as readonly McpFeatureModule[]) {
     const tool = feature.tools.find((t) => t.definition.name === name);
     if (tool) {
+      if (tool.definition.isAvailable?.(context) === false) return undefined;
       return !feature.isEnabled || (await feature.isEnabled(context))
         ? tool
         : undefined;
@@ -222,9 +241,12 @@ export function canCallTool(
       (name) => name === tool.definition.name,
     );
   }
+  const principal = context.auth?.principal;
   return (
     !inAppAgent ||
     tool.definition.annotations?.readOnlyHint === true ||
+    (canCallWithoutWriteApproval(tool.definition.name) &&
+      Boolean(principal?.kind === "apiKey" && principal.isInAppAgentKey)) ||
     (inAppAgent.permissions === "tool-allowlist" &&
       inAppAgent.allowedToolNames.some((name) => name === tool.definition.name))
   );

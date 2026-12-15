@@ -1,6 +1,6 @@
 import { isGenerationLike, type ObservationType } from "@langfuse/shared";
 
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 /**
  * Matches EMPTY_VALUE_PLACEHOLDER in the design-system table constants. Held

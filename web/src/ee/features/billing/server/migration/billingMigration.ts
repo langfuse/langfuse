@@ -161,6 +161,13 @@ function storedStripeIds(
   return { customerId, subscriptionId, productId };
 }
 
+// A trial ends at its period end like a paid period, so it moves the same
+// way. Every other status owes money, was never paid or no longer bills.
+const MIGRATABLE_STATUSES: ReadonlySet<Stripe.Subscription.Status> = new Set([
+  "active",
+  "trialing",
+]);
+
 function subscriptionProblems(
   subscription: Stripe.Subscription,
   orgId: string,
@@ -173,8 +180,10 @@ function subscriptionProblems(
       `Subscription ${id} belongs to customer ${idOf(subscription.customer)}, not to ${stored.customerId}.`,
     );
   }
-  if (subscription.status !== "active") {
-    problems.push(`Subscription ${id} is ${subscription.status}, not active.`);
+  if (!MIGRATABLE_STATUSES.has(subscription.status)) {
+    problems.push(
+      `Subscription ${id} is ${subscription.status}, not active or trialing.`,
+    );
   }
   if (subscription.schedule) {
     problems.push(

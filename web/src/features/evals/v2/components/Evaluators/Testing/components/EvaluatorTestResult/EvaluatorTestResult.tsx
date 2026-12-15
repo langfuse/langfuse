@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
-import { useResizeObserver } from "@/src/hooks/useResizeObserver";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver.pure";
 import { cn } from "@/src/utils/tailwind";
 import { DecisionModelResultView } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelResultView/DecisionModelResultView";
 import type { TestResultPanelState } from "@/src/features/evals/v2/components/Evaluators/Testing/components/TestResultPanelView/TestResultPanelView";

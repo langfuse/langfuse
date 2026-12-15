@@ -5,7 +5,7 @@ import { SearchInput } from "@/src/components/design-system/fields/SearchInput/S
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { rankFacetOptions } from "../lib/facet-display";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { cn } from "@/src/utils/tailwind";
 
 export type CategoricalFilterSelectProps = {

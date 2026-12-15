@@ -712,4 +712,39 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(authFail.error).toContain("HTTP 403");
     expect(fetchMock).toHaveBeenCalledTimes(7);
   });
+
+  it("sends the deployment langfuse-gateway-hop header on upstream tools/list discovery", async () => {
+    const resolve4Spy = vi
+      .spyOn(dns, "resolve4")
+      .mockResolvedValue(["93.184.216.34"]);
+    const resolve6Spy = vi
+      .spyOn(dns, "resolve6")
+      .mockRejectedValue(new Error("ENODATA"));
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [] } }),
+      );
+
+    try {
+      const { prisma } = createFakePrisma();
+      const { redis } = createFakeRedis();
+      const service = new GatewayMcpToolCatalogService(prisma, redis);
+
+      await expect(
+        service.listTools({
+          organizationId: "org-1",
+          serverId: "srv-1",
+          forceRefresh: true,
+        }),
+      ).resolves.toMatchObject({ tools: [], error: null });
+
+      const headers = new Headers(fetchSpy.mock.calls[0]?.[1]?.headers);
+      expect(headers.get("langfuse-gateway-hop")).toMatch(/^[0-9a-f]{16}$/);
+    } finally {
+      fetchSpy.mockRestore();
+      resolve4Spy.mockRestore();
+      resolve6Spy.mockRestore();
+    }
+  });
 });

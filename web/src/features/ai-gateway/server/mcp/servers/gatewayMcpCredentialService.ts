@@ -5,14 +5,11 @@ import {
 } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
-import {
-  createSecureLlmFetch,
-  LLMValidationError,
-  logger,
-} from "@langfuse/shared/src/server";
+import { LLMValidationError, logger } from "@langfuse/shared/src/server";
 import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { GATEWAY_MCP_PROTOCOL_VERSION } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import { invalidateGatewayMcpUserCredentialCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   GatewayMcpAuthHeaderValueSchema,
@@ -494,17 +491,19 @@ function parseSecretValue(rawValue: string): string {
 }
 
 function resolveMcpFetch(params: {
+  url: string;
   authHeader: DecryptedMcpAuthHeader | null;
   logContext: string;
   customFetchFn?: typeof fetch;
 }): typeof fetch {
   return (
     params.customFetchFn ??
-    createSecureLlmFetch({
+    getGatewayFetch({
+      baseURL: params.url,
+      extraHeaders: params.authHeader
+        ? { [params.authHeader.name]: params.authHeader.value }
+        : {},
       logContext: params.logContext,
-      additionalSensitiveHeaders: params.authHeader
-        ? [params.authHeader.name]
-        : undefined,
     })
   );
 }
