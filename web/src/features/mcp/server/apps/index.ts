@@ -8,6 +8,7 @@ import { handleRenderWidget, renderWidgetTool } from "./tools/renderWidget";
  */
 export const appsFeature = {
   name: "apps",
+  toolset: "apps",
   description: "Render Langfuse charts inline in the chat (MCP Apps)",
   tools: [{ definition: renderWidgetTool, handler: handleRenderWidget }],
   // renderWidget queries the v2 views, so it is offered where queryMetrics

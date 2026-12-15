@@ -9,6 +9,7 @@ import { canCallWithoutWriteApproval } from "@langfuse/shared/in-app-agent/serve
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
 import type { ServerContext } from "../types";
+import type { McpToolset } from "./toolsets";
 import { promptsFeature } from "./prompts";
 import { skillsFeature } from "./skills";
 import { observationsFeature } from "./observations";
@@ -64,6 +65,9 @@ export interface RegisteredTool<TName extends string = string> {
 export interface McpFeatureModule {
   /** Feature identifier (e.g., 'prompts', 'datasets') */
   name: string;
+
+  /** The toolset clients list this feature's tools by (`?toolsets=`) */
+  toolset: McpToolset;
 
   /** Feature description */
   description: string;
@@ -150,7 +154,8 @@ export async function getEnabledTools(
 ): Promise<RegisteredTool[]> {
   const enabled = await Promise.all(
     MCP_FEATURES.map(async (feature: McpFeatureModule) =>
-      !feature.isEnabled || (await feature.isEnabled(context))
+      isFeatureSelected(feature, context.selectedToolsets) &&
+      (!feature.isEnabled || (await feature.isEnabled(context)))
         ? feature.tools
         : [],
     ),
@@ -161,6 +166,14 @@ export async function getEnabledTools(
   const callable = automationCallableTools(tools, context);
   if (context.projectId) return callable;
   return callable.map(withProjectIdArgument);
+}
+
+/** isFeatureSelected is whether the client's `?toolsets=` selection lists the feature. */
+function isFeatureSelected(
+  feature: McpFeatureModule,
+  selectedToolsets: ReadonlySet<McpToolset> | undefined,
+): boolean {
+  return !selectedToolsets || selectedToolsets.has(feature.toolset);
 }
 
 /** automationCallableTools keeps only the tools an automation may call; other contexts get every tool. */

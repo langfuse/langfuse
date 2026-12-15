@@ -908,6 +908,9 @@ function DashboardDetailView({
   // Gate the dashboard-menu "Paste widget" item on the clipboard actually
   // holding a pasteable payload, where the browser lets us check silently.
   const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
+  const [activeDashboardMenuItemId, setActiveDashboardMenuItemId] = useState<
+    string | null
+  >(null);
   const isPasteablePayload = useCallback(
     (text: string) => isPasteablePlacementPayload(text, { isV4 }),
     [isV4],
@@ -1608,6 +1611,8 @@ function DashboardDetailView({
                             <ControlledDropdownMenu
                               open={isDashboardMenuOpen}
                               onOpenChange={setIsDashboardMenuOpen}
+                              activeItemId={activeDashboardMenuItemId}
+                              onActiveItemChange={setActiveDashboardMenuItemId}
                               placement="bottom-end"
                               items={[
                                 ...(hasCUDAccess

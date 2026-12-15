@@ -168,6 +168,31 @@ describe("isCustomerFaultError", () => {
         classifyCustomerFault(new PostHogFetchHttpError({ status: 413 })),
       ).toBeUndefined();
     });
+
+    it("classifies a Mixpanel-rejected 403 as credentials, but not a 429, 5xx, proxy 403, or bare 403 from elsewhere", () => {
+      const mixpanelError = (statusCode: number, detail?: string) =>
+        Object.assign(new Error(`Mixpanel API error: ${statusCode}`), {
+          name: "MixpanelApiError",
+          statusCode,
+          detail,
+        });
+      const regionHint = "project 1234567 does not reside in this region";
+      expect(classifyCustomerFault(mixpanelError(403, regionHint))).toBe(
+        "credentials",
+      );
+      expect(
+        classifyCustomerFault(wrapped(mixpanelError(403, regionHint))),
+      ).toBe("credentials");
+      expect(classifyCustomerFault(mixpanelError(403))).toBeUndefined();
+      expect(classifyCustomerFault(mixpanelError(429))).toBeUndefined();
+      expect(classifyCustomerFault(mixpanelError(500))).toBeUndefined();
+      expect(classifyCustomerFault(mixpanelError(503))).toBeUndefined();
+      expect(
+        classifyCustomerFault(
+          Object.assign(new Error("Forbidden"), { statusCode: 403 }),
+        ),
+      ).toBeUndefined();
+    });
   });
 
   describe("other — transient / infra / unknown (bias toward investigation)", () => {

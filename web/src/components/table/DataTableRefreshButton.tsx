@@ -79,6 +79,7 @@ function RefreshIntervalMenu({
   compact,
 }: Pick<DataTableRefreshButtonProps, "interval" | "setInterval" | "compact">) {
   const [open, setOpen] = useState(false);
+  const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const activeInterval = REFRESH_INTERVALS.find(
     (option) => option.value === interval,
   );
@@ -90,6 +91,8 @@ function RefreshIntervalMenu({
       placement="bottom-end"
       open={open}
       onOpenChange={setOpen}
+      activeItemId={activeItemId}
+      onActiveItemChange={setActiveItemId}
       items={REFRESH_INTERVALS.map((option) => ({
         type: "radio",
         id: String(option.value),

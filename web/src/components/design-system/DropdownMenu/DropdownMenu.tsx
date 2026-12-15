@@ -8,7 +8,7 @@ export type { DropdownMenuItemDefinition } from "../ControlledDropdownMenu/Contr
 function DropdownMenu(
   props: Omit<
     ComponentProps<typeof ControlledDropdownMenu>,
-    "open" | "onOpenChange"
+    "open" | "onOpenChange" | "activeItemId" | "onActiveItemChange"
   >,
 ) {
   return (
@@ -21,11 +21,14 @@ function DropdownMenu(
 
 function DropdownMenuState(props: ComponentProps<typeof DropdownMenu>) {
   const [open, onOpenChange] = useState(false);
+  const [activeItemId, onActiveItemChange] = useState<string | null>(null);
   return (
     <ControlledDropdownMenu
       {...props}
       open={open}
       onOpenChange={onOpenChange}
+      activeItemId={activeItemId}
+      onActiveItemChange={onActiveItemChange}
     />
   );
 }
