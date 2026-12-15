@@ -18,7 +18,7 @@ export function GatewayApiKeyNameCell({
     <span className="flex min-w-0 flex-col items-start gap-0.5 leading-tight">
       <span className="flex max-w-full min-w-0 items-center gap-1.5">
         <span
-          className={clsx("truncate", !name && "font-mono")}
+          className={clsx("min-w-0 truncate", !name && "font-mono")}
           title={name || displaySecretKey}
         >
           {name || displaySecretKey}
