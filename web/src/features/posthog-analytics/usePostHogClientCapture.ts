@@ -561,6 +561,10 @@ const events = {
     "guardrail_updated",
     "guardrail_targets_updated",
     "guardrail_deleted",
+    "feedback_card_dismissed",
+    "feedback_dialog_opened",
+    "feedback_book_call_clicked",
+    "feedback_submitted",
   ],
   cmd_k_menu: ["opened", "search_entered", "navigated"],
   // Sidebar presentation, using state flags and static sources.

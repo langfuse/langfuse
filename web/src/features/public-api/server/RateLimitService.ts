@@ -411,6 +411,12 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
         case "ai-gateway-requests":
           return { resource, points: 100, durationInSec: 60 };
         case "ai-gateway-request-bytes":
@@ -521,6 +527,12 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
         case "ai-gateway-requests":
           return { resource, points: 500, durationInSec: 60 };
         case "ai-gateway-request-bytes":
@@ -623,6 +635,12 @@ const getPlanBasedRateLimitConfig = (
         case "feedback":
           return {
             resource: "feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };

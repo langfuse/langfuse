@@ -2,7 +2,7 @@
 
 ## Surface and entry points
 
-The empty states of the Sessions and Users pages. Each page asks `useFeatureFacts` what it knows and turns that into a state with `resolveFeatureState`. While the checks answer, and once the page's check says there is data, it renders its table through `TableReveal`: mounted at once so its queries start with the check, hidden until the check says there is data or 400 ms pass. Otherwise it renders `ConnectedFeatureEmptyState`: the app's `SplashScreen` with three steps (send your first trace, add the missing id with a prompt for a coding agent or by hand, and the page filling in), each done, current or locked, and a "Learn more" link; or Retry when a check failed. When the sign-in session already knows the project has no traces, the no-traces state paints at once.
+The empty states of the Sessions and Users pages. Each page asks `useFeatureFacts` what it knows and turns that into a state with `resolveFeatureState`. While the checks answer, and once the page's check says there is data, it renders its table through `TableReveal`: mounted at once so its queries start with the check, hidden until the check says there is data or 400 ms pass. Otherwise it renders `ConnectedFeatureEmptyState`: the app's `SplashScreen` with two steps — either sending your first trace (`No traces yet` + `Set up tracing`) and the page filling in when there are no traces yet, or adding the missing id with a coding-agent prompt (or by hand) and waiting when traces exist without it — plus a "Learn more" link; or Retry when a check failed. When the sign-in session already knows the project has no traces, the no-traces state paints at once.
 
 ## Structure
 

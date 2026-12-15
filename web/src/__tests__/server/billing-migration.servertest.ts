@@ -161,6 +161,18 @@ describe("billing migration admin steps", () => {
     await prisma.organization.delete({ where: { id: orgId } }).catch(() => {});
   });
 
+  it("lets a subscription in its trial through the preflight", async () => {
+    mocks.retrieveSubscription.mockResolvedValue({
+      ...subscription(false),
+      status: "trialing",
+    });
+
+    const preflight = await preflightBillingMigration(orgId);
+
+    expect(preflight?.problems).toEqual([]);
+    expect(preflight?.migrate?.startDate).toBe(startDate);
+  });
+
   it("schedules an eligible org once, however often schedule is called", async () => {
     mocks.retrieveSubscription.mockResolvedValue(subscription(false));
 

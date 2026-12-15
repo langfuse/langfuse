@@ -788,6 +788,7 @@ function InAppAiAgentProviderInner({
                   toolCallId,
                   toolName,
                   toolError: event.metadata?.["langfuse.toolError"],
+                  toolResult: event.content,
                 },
               ],
               handledToolCallIds: handledToolCallIdsRef.current,

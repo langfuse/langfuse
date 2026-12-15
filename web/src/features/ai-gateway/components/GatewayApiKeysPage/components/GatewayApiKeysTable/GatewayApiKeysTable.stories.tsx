@@ -117,6 +117,54 @@ const budgetApiKeys = (
   },
 }));
 
+export const Expirations = meta.story({
+  args: {
+    data: {
+      status: "success",
+      data: [
+        {
+          ...apiKeys[0]!,
+          apiKey: {
+            ...apiKeys[0]!.apiKey,
+            id: "gateway-key-never",
+            note: "Never expires",
+            expiresAt: null,
+          },
+        },
+        {
+          ...apiKeys[0]!,
+          apiKey: {
+            ...apiKeys[0]!.apiKey,
+            id: "gateway-key-expired",
+            note: "Expired key",
+            expiresAt: new Date("2026-01-01T12:00:00.000Z"),
+          },
+        },
+        {
+          ...apiKeys[0]!,
+          apiKey: {
+            ...apiKeys[0]!.apiKey,
+            id: "gateway-key-soon",
+            note: "Expires in March",
+            expiresAt: new Date("2099-03-01T12:00:00.000Z"),
+          },
+        },
+        {
+          ...apiKeys[0]!,
+          apiKey: {
+            ...apiKeys[0]!.apiKey,
+            id: "gateway-key-later",
+            note: "Expires in December",
+            expiresAt: new Date("2099-12-19T12:00:00.000Z"),
+          },
+        },
+      ],
+    },
+    ...actions,
+    pagination: { ...actions.pagination, totalCount: 4 },
+  },
+});
+
 export const BudgetsLoading = meta.story({
   name: "(Test) Budget shows a skeleton only for keys with a limit",
   args: {
@@ -240,29 +288,6 @@ export const NameShowsKey = meta.story({
       "Production applicationsk-lf-gw-...91bc",
     );
     await expect(nameCell).toHaveClass("ph-no-capture");
-  },
-});
-
-export const ExpiredKey = meta.story({
-  name: "(Test) Expired key shows a badge next to its name",
-  args: {
-    data: {
-      status: "success",
-      data: [
-        {
-          ...apiKeys[0]!,
-          apiKey: {
-            ...apiKeys[0]!.apiKey,
-            expiresAt: new Date("2026-01-01T00:00:00.000Z"),
-          },
-        },
-      ],
-    },
-    ...actions,
-  },
-  play: async ({ canvas }) => {
-    const nameCell = canvas.getAllByRole("row")[1]!.querySelectorAll("td")[0]!;
-    await expect(nameCell).toHaveTextContent("Expired");
   },
 });
 
