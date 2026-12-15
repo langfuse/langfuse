@@ -8,7 +8,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { env } from "@/src/env.mjs";
+import { selfHostedTelemetryEnv } from "@/src/__tests__/fixtures/self-hosted-telemetry-env";
 import { SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG } from "@/src/features/posthog-analytics/ServerPosthog";
 import {
   isSelfHostedTelemetryEnabled,
@@ -110,28 +110,8 @@ const modes: Array<{
   },
 ];
 
-const ENV_NAMES = [
-  "NEXT_PUBLIC_LANGFUSE_CLOUD_REGION",
-  "LANGFUSE_EE_LICENSE_KEY",
-  "TELEMETRY_ENABLED",
-  "NEXT_PUBLIC_POSTHOG_KEY",
-  "NEXT_PUBLIC_POSTHOG_HOST",
-] as const;
-const originalEnv = Object.fromEntries(
-  ENV_NAMES.map((name) => [name, env[name]]),
-);
-const originalSharedLicenseKey = sharedEnv.LANGFUSE_EE_LICENSE_KEY;
+const telemetryEnv = selfHostedTelemetryEnv(sharedEnv);
 let originalJob: Awaited<ReturnType<typeof prisma.cronJobs.findUnique>>;
-
-const setEnv = (values: Record<string, string | undefined>) => {
-  Object.assign(
-    env,
-    Object.fromEntries(ENV_NAMES.map((name) => [name, values[name]])),
-  );
-  // The self-hosted plan, and with it the opt-out entitlement, is read from
-  // the shared package's env.
-  sharedEnv.LANGFUSE_EE_LICENSE_KEY = values.LANGFUSE_EE_LICENSE_KEY;
-};
 
 const deleteTelemetryJob = () =>
   prisma.cronJobs.deleteMany({ where: { name: TELEMETRY_CRON_JOB_NAME } });
@@ -154,8 +134,7 @@ describe("self-hosted telemetry deployment modes", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    Object.assign(env, originalEnv);
-    sharedEnv.LANGFUSE_EE_LICENSE_KEY = originalSharedLicenseKey;
+    telemetryEnv.restore();
   });
 
   afterAll(async () => {
@@ -164,7 +143,7 @@ describe("self-hosted telemetry deployment modes", () => {
   });
 
   it.each(modes)("$mode", async ({ env: modeEnv, sendsTelemetry }) => {
-    setEnv(modeEnv);
+    telemetryEnv.set(modeEnv);
 
     expect(isSelfHostedTelemetryEnabled()).toBe(sendsTelemetry);
     await telemetry();
@@ -191,7 +170,7 @@ describe("self-hosted telemetry deployment modes", () => {
   });
 
   it("checks for a due job after startup, without any request", async () => {
-    setEnv({});
+    telemetryEnv.set({});
     vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
     try {
       startTelemetryScheduler();
