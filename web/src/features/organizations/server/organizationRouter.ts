@@ -387,9 +387,15 @@ export const organizationsRouter = createTRPCRouter({
           const { service } = await resolveBillingService(ctx, input.orgId);
           await service.cancelImmediatelyAndInvoice(input.orgId);
         } catch (e) {
-          // A billing state that forbids the cancellation keeps its own reason.
+          // A billing state that forbids the cancellation keeps its reason.
+          // CONFLICT, because the dialog reads PRECONDITION_FAILED as the
+          // project purge and hides the message.
           if (e instanceof TRPCError && e.code === "PRECONDITION_FAILED") {
-            throw e;
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: e.message,
+              cause: e,
+            });
           }
           // If billing cancellation fails for reasons other than no subscription, abort deletion
           throw new TRPCError({
