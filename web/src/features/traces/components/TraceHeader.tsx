@@ -47,6 +47,10 @@ import { ConnectedTraceObservationAddToDropdownMenuController } from "@/src/feat
 import { SessionHeaderMetricsControl } from "@/src/features/sessions/SessionHeaderMetricsControl/SessionHeaderMetricsControl";
 import { SessionMetadataJsonPathControl } from "@/src/features/sessions/SessionMetadataJsonPathControl";
 import { getTraceSessionLinkMetric } from "../fns/getTraceSessionLinkMetric";
+import { useRouter } from "next/router";
+import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
+import { useTraceAgentNames } from "@/src/features/agents/hooks/useTraceAgentNames";
+import { agentObservationPeriod } from "@/src/features/agents/lib/agentLinks";
 
 export function TraceHeader({
   isLoading = false,
@@ -156,6 +160,14 @@ function LoadedTraceHeader({
   const isProjectMember = useIsAuthenticatedAndProjectMember(trace.projectId);
   const { traceContext } = useViewPreferences();
   const topicFacets = useTraceTopicFacets(trace);
+  const router = useRouter();
+  const canViewAgents = useCanViewAgents(trace.projectId);
+  const agentNames = useTraceAgentNames(
+    trace.projectId,
+    trace.id,
+    observations,
+    canViewAgents && !isPlaceholderData,
+  );
 
   const aggregatedMetrics = useMemo(
     () => aggregateTraceMetrics(observations),
@@ -245,6 +257,35 @@ function LoadedTraceHeader({
       text: trace.userId,
       label: "user",
       searchText: `user ${trace.userId}`,
+    });
+  const agentLinks = agentNames.map((name) => {
+    const query = new URLSearchParams({
+      agent: name,
+      dateRange: agentObservationPeriod(
+        router.query.dateRange,
+        trace.timestamp,
+      ),
+    });
+    return {
+      name,
+      href: `/project/${encodeURIComponent(trace.projectId)}/agents?${query}`,
+    };
+  });
+  if (agentLinks.length > 1)
+    metrics.push({
+      id: "agents",
+      type: "agents",
+      agents: agentLinks,
+      searchText: `agents ${agentNames.join(" ")}`,
+    });
+  else if (agentLinks[0])
+    metrics.push({
+      id: "agent",
+      type: "agent",
+      projectId: trace.projectId,
+      name: agentLinks[0].name,
+      href: agentLinks[0].href,
+      searchText: `agent ${agentLinks[0].name}`,
     });
   if (topicFacets.some((facet) => facet.summary)) {
     const assigned = topicFacets.filter((facet) => facet.topicName);

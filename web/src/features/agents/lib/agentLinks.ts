@@ -1,6 +1,13 @@
-import { type AgentScope } from "@langfuse/shared";
 import {
+  TIME_RANGES,
+  encodeFiltersGeneric,
+  type AgentScope,
+  type FilterState,
+} from "@langfuse/shared";
+import {
+  rangeFromString,
   rangeToString,
+  toAbsoluteTimeRange,
   type AbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 
@@ -10,14 +17,36 @@ export function agentHref(
   projectId: string,
   name: string,
   range: AbsoluteTimeRange,
-  tab = "dashboard",
 ) {
   const params = new URLSearchParams({
     agent: name,
     dateRange: rangeToString(range),
-    tab,
   });
   return "/project/" + projectId + "/agents?" + params.toString();
+}
+
+/** The page's period when it holds `startTime`, else an hour either side of it. */
+export function agentObservationPeriod(
+  value: unknown,
+  startTime: Date,
+): string {
+  if (typeof value === "string") {
+    const parsed = rangeFromString(
+      value,
+      Object.keys(TIME_RANGES),
+      "last7Days",
+    );
+    const valid =
+      rangeToString(parsed) === value ||
+      ("range" in parsed && parsed.range === value);
+    const range = valid ? toAbsoluteTimeRange(parsed) : undefined;
+    if (range && range.from <= startTime && range.to >= startTime)
+      return rangeToString(range);
+  }
+  return rangeToString({
+    from: new Date(startTime.getTime() - 3_600_000),
+    to: new Date(startTime.getTime() + 3_600_000),
+  });
 }
 
 /** Preserve the visible native Agent filter when opening its source records. */
@@ -30,4 +59,19 @@ export function withAgentFilter(href: string, scope: AgentScope | undefined) {
   if (scope.requireRun === true) url.searchParams.set("isAgentRun", "true");
   else url.searchParams.delete("isAgentRun");
   return url.pathname + url.search + url.hash;
+}
+
+/** The Tracing table for one agent's rows in a period, with any extra filters applied. */
+export function agentRowsHref(
+  projectId: string,
+  scope: AgentScope,
+  range: AbsoluteTimeRange,
+  filters: FilterState = [],
+) {
+  const params = new URLSearchParams({ dateRange: rangeToString(range) });
+  if (filters.length > 0) params.set("filter", encodeFiltersGeneric(filters));
+  return withAgentFilter(
+    "/project/" + projectId + "/traces?" + params.toString(),
+    scope,
+  );
 }

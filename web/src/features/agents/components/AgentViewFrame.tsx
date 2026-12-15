@@ -1,0 +1,30 @@
+import { type ReactNode } from "react";
+import { Card } from "@/src/components/design-system/Card/Card";
+
+/** The card every view of the agents sits in: title, status line and switches, then the view. */
+export function AgentViewFrame({
+  status,
+  switches,
+  children,
+}: {
+  status: ReactNode;
+  /** The switches at the right of the header. */
+  switches: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-base font-bold">Agents</h2>
+          <p role="status" className="text-muted-foreground text-xs">
+            {status}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-4">{switches}</div>
+      </div>
+      {/* Holds the fan out chart with its padding, so every view takes the same room. */}
+      <div className="flex min-h-163 flex-col">{children}</div>
+    </Card>
+  );
+}

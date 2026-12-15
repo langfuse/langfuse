@@ -9,36 +9,55 @@ import useLocalStorage from "@/src/components/useLocalStorage";
  * legacy values structurally incapable of crashing the page — every field
  * independently falls back to its default via `.catch`.
  */
-const outlierStripSettingsSchema = z
-  .object({
-    mode: z.enum(["count", "cost", "latency"]).catch("count"),
-    latencyAgg: z.enum(["p95", "p50"]).catch("p95"),
-    costAgg: z.enum(["sum"]).catch("sum"),
-  })
-  .catch({ mode: "count", latencyAgg: "p95", costAgg: "sum" });
+const modeSchema = z.enum(["count", "cost", "latency"]);
+type OutlierStripMode = z.infer<typeof modeSchema>;
 
-export type OutlierStripSettings = z.infer<typeof outlierStripSettingsSchema>;
+const outlierStripSettingsSchema = (defaultMode: OutlierStripMode) =>
+  z
+    .object({
+      mode: modeSchema.catch(defaultMode),
+      latencyAgg: z.enum(["p95", "p50"]).catch("p95"),
+      costAgg: z.enum(["sum"]).catch("sum"),
+    })
+    .catch({ mode: defaultMode, latencyAgg: "p95", costAgg: "sum" });
+
+export type OutlierStripSettings = z.infer<
+  ReturnType<typeof outlierStripSettingsSchema>
+>;
 
 const OUTLIER_STRIP_SETTINGS_VERSION = 1;
+const STORAGE_KEY = "events-pulse-chart-settings";
 
-const parseOutlierStripSettings = (raw: unknown) => {
-  const settings = outlierStripSettingsSchema.parse(raw ?? {});
+const parseOutlierStripSettings = (
+  raw: unknown,
+  defaultMode: OutlierStripMode,
+) => {
+  const settings = outlierStripSettingsSchema(defaultMode).parse(raw ?? {});
   const isCurrentVersion = z
     .object({ version: z.literal(OUTLIER_STRIP_SETTINGS_VERSION) })
     .safeParse(raw).success;
 
-  return isCurrentVersion ? settings : { ...settings, mode: "count" as const };
+  return isCurrentVersion ? settings : { ...settings, mode: defaultMode };
 };
 
-export function useOutlierStripSettings(): {
+/**
+ * `defaultMode` is the metric shown until the user picks one. A strip with its
+ * own default also keeps its own saved choice.
+ */
+export function useOutlierStripSettings(
+  defaultMode: OutlierStripMode = "count",
+): {
   settings: OutlierStripSettings;
   update: (patch: Partial<OutlierStripSettings>) => void;
 } {
   const [raw, setRaw] = useLocalStorage<unknown>(
-    "events-pulse-chart-settings",
+    defaultMode === "count" ? STORAGE_KEY : STORAGE_KEY + ":" + defaultMode,
     {},
   );
-  const settings = useMemo(() => parseOutlierStripSettings(raw), [raw]);
+  const settings = useMemo(
+    () => parseOutlierStripSettings(raw, defaultMode),
+    [raw, defaultMode],
+  );
   return {
     settings,
     update: (patch) =>

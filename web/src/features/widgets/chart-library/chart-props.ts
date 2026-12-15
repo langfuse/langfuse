@@ -193,4 +193,6 @@ export interface ChartProps {
    * out of scope here. Every vertical bar chart ought to have it.
    */
   zeroBaseline?: boolean;
+  /** A second metric drawn as a line over a bar time series, on the same value axis. Consumed by BAR_TIME_SERIES. */
+  line?: { label: string; data: DataPoint[] };
 }

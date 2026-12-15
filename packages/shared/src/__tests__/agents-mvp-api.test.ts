@@ -380,6 +380,39 @@ describe("public Agents preview seed", () => {
     expect(recordedCost / runs.length).toBeGreaterThan(0.005);
     expect(recordedCost / runs.length).toBeLessThan(0.05);
   });
+  it("adds multi-agent workflows with complete parent chains without changing the baseline", () => {
+    const anchor = Date.parse("2026-12-10T00:00:00Z");
+    const baseline = buildAgentsMvpFixture(context, params, anchor);
+    const fixture = buildAgentsMvpFixture(
+      context,
+      { ...params, "workflows-per-day": 200 },
+      anchor,
+    );
+    const rows = fixture.observations.filter(
+      (row) => row.metadata?.fixture === "workflow",
+    );
+    const ids = new Set(rows.map((row) => row.id));
+    const time = (value: string | null | undefined) =>
+      parseClickhouseUTCDateTimeFormat(value ?? "").getTime();
+    for (const row of rows) {
+      expect(time(row.end_time)).toBeGreaterThan(time(row.start_time));
+      if (row.parent_observation_id)
+        expect(ids.has(row.parent_observation_id)).toBe(true);
+    }
+    // A handoff is an agent start whose tool parent belongs to another agent start.
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const handoffs = rows.filter(
+      (row) =>
+        row.type === "AGENT" &&
+        byId.get(row.parent_observation_id ?? "")?.type === "TOOL",
+    );
+    expect(new Set(handoffs.map((row) => row.name)).size).toBeGreaterThan(6);
+    expect(
+      fixture.observations
+        .filter((row) => row.metadata?.fixture !== "workflow")
+        .map((row) => [row.id, row.start_time]),
+    ).toEqual(baseline.observations.map((row) => [row.id, row.start_time]));
+  });
   it("adds recent deterministic handoffs and conservative negative controls without changing the baseline", () => {
     const anchor = Date.parse("2026-12-10T00:00:00Z");
     const baseline = buildAgentsMvpFixture(context, params, anchor);

@@ -3,7 +3,44 @@ import { dashboardQuery } from "@langfuse/shared/query";
 import { toChartFilters } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { parseChartTimestamp } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 
-export type AgentRecipe = "activity" | "runs" | "cost" | "modelCalls";
+export type AgentRecipe =
+  | "activity"
+  | "runs"
+  | "runsByLevel"
+  | "traces"
+  | "cost"
+  | "costByModel"
+  | "modelCalls"
+  | "tools";
+/** Recipes that count recorded agent starts, not every named observation. */
+export const AGENT_RUN_RECIPES: ReadonlySet<AgentRecipe> = new Set([
+  "runs",
+  "runsByLevel",
+  "traces",
+]);
+const AGENT_COST_RECIPES: ReadonlySet<AgentRecipe> = new Set([
+  "cost",
+  "costByModel",
+]);
+const AGENT_DIMENSIONS: Partial<
+  Record<
+    AgentRecipe,
+    Array<"level" | "costType" | "providedModelName" | "name">
+  >
+> = {
+  runsByLevel: ["level"],
+  cost: ["costType"],
+  costByModel: ["costType", "providedModelName"],
+  tools: ["name", "level"],
+};
+export const AGENT_TOOL_FILTER: FilterState = [
+  {
+    column: "type",
+    type: "stringOptions",
+    operator: "any of",
+    value: ["TOOL"],
+  },
+];
 export const AGENT_TRACE_ID_FILTER: FilterState = [
   { column: "traceId", type: "string", operator: "is not empty", value: "" },
 ];
@@ -31,21 +68,43 @@ export function agentQuery(
   filters: FilterState = [],
 ) {
   return dashboardQuery("v2", "observations", {
-    dimensions: kind === "cost" ? [{ field: "costType" }] : [],
+    dimensions: (AGENT_DIMENSIONS[kind] ?? []).map((field) => ({ field })),
     metrics: (() => {
-      if (kind === "cost")
+      if (AGENT_COST_RECIPES.has(kind))
         return [
           { measure: "costByType", aggregation: "sum" },
           { measure: "count", aggregation: "count" },
         ] as const;
+      if (kind === "traces")
+        return [{ measure: "traceId", aggregation: "uniq" }] as const;
       return [{ measure: "count", aggregation: "count" }] as const;
     })().map((metric) => ({ ...metric })),
     filters: toChartFilters([
       ...filters,
-      ...(kind === "runs" ? AGENT_TRACE_ID_FILTER : []),
-      ...(kind === "cost" || kind === "modelCalls" ? AGENT_MODEL_FILTER : []),
+      ...(AGENT_RUN_RECIPES.has(kind) ? AGENT_TRACE_ID_FILTER : []),
+      ...(AGENT_COST_RECIPES.has(kind) || kind === "modelCalls"
+        ? AGENT_MODEL_FILTER
+        : []),
+      ...(kind === "tools" ? AGENT_TOOL_FILTER : []),
     ]),
-    timeDimension: { granularity: agentActivityInterval(range).granularity },
+    // Tools are one total per tool over the period, not a series.
+    timeDimension:
+      kind === "tools"
+        ? null
+        : { granularity: agentActivityInterval(range).granularity },
+    fromTimestamp: range.from.toISOString(),
+    toTimestamp: range.to.toISOString(),
+    orderBy: null,
+  });
+}
+
+/** Distinct users with a recorded agent start in the period, as one number. */
+export function agentUsersQuery(range: AbsoluteTimeRange) {
+  return dashboardQuery("v2", "observations", {
+    dimensions: [],
+    metrics: [{ measure: "uniqueUserIds", aggregation: "uniq" }],
+    filters: toChartFilters(AGENT_TRACE_ID_FILTER),
+    timeDimension: null,
     fromTimestamp: range.from.toISOString(),
     toTimestamp: range.to.toISOString(),
     orderBy: null,

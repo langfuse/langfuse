@@ -298,6 +298,22 @@ function callsFromNativeTrace(nodes: AgentCallNode[]): AgentCall[] {
   return [...calls.values()];
 }
 
+/** Named agents whose parent chain reaches the trace root past no other named agent and no barrier. */
+function entriesFromNativeTrace(nodes: AgentCallNode[]) {
+  if (!completeParentChains(nodes)) return [];
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  return nodes.filter((node) => {
+    if (!node.recognized || !node.agentName) return false;
+    let parentId = node.parentObservationId;
+    while (parentId) {
+      const parent = byId.get(parentId)!;
+      if (parent.recognized || parent.barrier) return false;
+      parentId = parent.parentObservationId;
+    }
+    return true;
+  });
+}
+
 /** Opt-in browser inspection through existing native reads, with no inferred-run edges. */
 export async function readRecentAgentCalls(
   reader: NativeAgentReader,
@@ -337,6 +353,11 @@ async function readCallSample(
   let skippedTraceCount = 0;
   let bytes = 0;
   const calls = new Map<string, AgentCall>();
+  const traces: Array<{
+    traceId: string;
+    entries: Array<{ name: string; runs: number }>;
+    pairs: Array<{ from: string; to: string; runs: number }>;
+  }> = [];
   for (const traceId of selected) {
     if (externalSignal.aborted)
       throw new DOMException("Canceled", "AbortError");
@@ -447,6 +468,29 @@ async function readCallSample(
         return call.count > 0;
       });
       inspectedTraceCount++;
+      const entryRuns = new Map<string, number>();
+      for (const node of entriesFromNativeTrace(evidence)) {
+        const time = node.startTime.getTime();
+        if (
+          node.agentName &&
+          time >= range.from.getTime() &&
+          time <= range.to.getTime()
+        ) {
+          entryRuns.set(
+            node.agentName,
+            (entryRuns.get(node.agentName) ?? 0) + 1,
+          );
+        }
+      }
+      traces.push({
+        traceId,
+        entries: [...entryRuns].map(([name, runs]) => ({ name, runs })),
+        pairs: traceCalls.map((call) => ({
+          from: call.from,
+          to: call.to,
+          runs: call.count,
+        })),
+      });
       for (const call of traceCalls) {
         const key = JSON.stringify([call.from, call.to]);
         const existing = calls.get(key) ?? { ...call, count: 0, examples: [] };
@@ -464,6 +508,7 @@ async function readCallSample(
   }
   return {
     calls: [...calls.values()],
+    traces,
     inspectedTraceCount,
     skippedTraceCount,
     capped: candidates.hasMore || traceIds.length > selected.length,

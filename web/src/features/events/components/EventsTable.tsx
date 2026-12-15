@@ -312,6 +312,8 @@ export type EventsTableProps = {
   /** Applies a pulse zoom to the owner of a controlled date range. */
   onDateRangeChange?: (range: AbsoluteTimeRange) => void;
   limitRows?: number;
+  /** Rows per page until the user picks another size. */
+  defaultPageSize?: number;
   /**
    * When true, render the time-range picker and auto-refresh button in the
    * page header (next to the title) via the header controls slot, instead of
@@ -373,6 +375,7 @@ export default function ObservationsEventsTable({
   externalDateRange,
   onDateRangeChange,
   limitRows,
+  defaultPageSize = 50,
   showControlsInPageHeader = false,
   enableAppRootDefault = false,
   isolateTableState = false,
@@ -434,7 +437,10 @@ export default function ObservationsEventsTable({
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
   const [showAddToDatasetDialog, setShowAddToDatasetDialog] = useState(false);
 
-  const [paginationState, setPaginationState] = usePaginationState(1, 50);
+  const [paginationState, setPaginationState] = usePaginationState(
+    1,
+    defaultPageSize,
+  );
 
   const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     "observations",
