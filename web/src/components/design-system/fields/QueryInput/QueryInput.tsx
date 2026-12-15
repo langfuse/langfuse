@@ -989,8 +989,7 @@ function QueryInputEditor({
   })();
   const explainTargetId = explainTarget?.id ?? null;
   const explanation = (() => {
-    if (explainTarget?.warningValue !== undefined)
-      return explainTarget.explanation;
+    if (explainTarget?.warning) return explainTarget.explanation;
     // Collections without warnings open their value picker on click.
     if (onEditToken !== undefined && explainTarget?.collection !== undefined) {
       return explainTarget.inactiveReason === null
@@ -1379,9 +1378,7 @@ function QueryInputEditor({
       scrollCaretIntoView(root);
     }
     // Let keyboard focus announce an existing warning before offering edits.
-    setAutocompleteOpen(
-      !segments.some((segment) => segment.warningValue !== undefined),
-    );
+    setAutocompleteOpen(!segments.some((segment) => segment.warning));
   };
 
   const onBlur = (event: React.FocusEvent<HTMLElement>) => {
@@ -1405,8 +1402,13 @@ function QueryInputEditor({
       return;
     if (
       event.target instanceof Element &&
-      event.target.closest("[data-warning] svg")
+      event.target.closest("[data-query-warning-icon]")
     ) {
+      setHoveredTokenId(
+        event.target
+          .closest("[data-segment-id]")
+          ?.getAttribute("data-segment-id") ?? null,
+      );
       setTooltipDismissed(false);
       setAutocompleteOpen(false);
       return;
@@ -1486,8 +1488,7 @@ function QueryInputEditor({
   // description regardless of the popover — including the "not applied" note,
   // which the visible tooltip also carries.
   const caretExplanation = (() => {
-    if (caretSegment?.warningValue !== undefined)
-      return caretSegment.explanation;
+    if (caretSegment?.warning) return caretSegment.explanation;
     if (onEditToken !== undefined && caretSegment?.collection !== undefined) {
       return { subject: caretSegment.collection.label, predicate: "" };
     }
@@ -2080,7 +2081,7 @@ function RemoveTokenButton({
   position: { left: number; top: number };
   onRemove: (segment: QueryToken) => void;
 }) {
-  const label = `Remove ${segment.warningValue ?? segment.collection?.label ?? segment.raw}`;
+  const label = `Remove ${segment.warning?.value ?? segment.collection?.label ?? segment.raw}`;
   return (
     <button
       type="button"

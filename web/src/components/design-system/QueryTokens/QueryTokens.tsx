@@ -52,11 +52,15 @@ function renderGroups(
       )}
     >
       {warning && index === 0 && (
-        <TriangleAlert
-          size="sm"
+        <span
+          data-query-warning-icon
+          contentEditable={false}
           aria-hidden
-          __rawClassName="text-dark-yellow mr-1 inline align-text-bottom"
-        />
+          onMouseDown={(event) => event.preventDefault()}
+          className="mr-1 inline-flex cursor-help align-text-bottom select-none"
+        >
+          <TriangleAlert size="sm" __rawClassName="text-dark-yellow" />
+        </span>
       )}
       {group.parts.map((part, partIndex) => (
         <span
@@ -98,8 +102,8 @@ export function QueryTokens({
     error: string | null;
     explanation: { subject: string; predicate: string } | null;
     inactiveReason: string | null;
-    /** Unmatched selection. The filter remains active and editable. */
-    warningValue?: string;
+    /** The × removes only this value; null means no other values remain. */
+    warning?: { value: string; replacement: string | null };
     kind: "filter" | "freeText" | "operator" | "paren" | "invalid";
     groups?: readonly TokenGroup[];
     /** An interactive value collection over complete source, with optional compaction. */
@@ -139,7 +143,7 @@ export function QueryTokens({
         </span>
       ));
   for (const token of tokens) {
-    const warning = token.warningValue !== undefined;
+    const warning = token.warning !== undefined;
     const collection =
       onActivateToken === undefined ? undefined : token.collection;
     if (token.from > cursor)
@@ -164,7 +168,7 @@ export function QueryTokens({
               type="button"
               data-query-collection
               disabled={token.error !== null}
-              aria-label={`Edit ${collection.label}${token.inactiveReason === null ? "" : `. Not applied on this view: ${token.inactiveReason}`}${warning ? `. ${token.explanation?.subject} ${token.warningValue}` : ""}`}
+              aria-label={`Edit ${collection.label}${token.inactiveReason === null ? "" : `. Not applied on this view: ${token.inactiveReason}`}${warning ? `. ${token.explanation?.subject} ${token.warning?.value}` : ""}`}
               aria-haspopup="dialog"
               aria-expanded={tokenEditor?.from === token.from}
               aria-controls={

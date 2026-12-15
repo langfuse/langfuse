@@ -370,17 +370,13 @@ export function SearchComposer({
             }}
             onRemoveToken={(token) => {
               const { actions, draft } = store.getState();
-              if (token.warningValue !== undefined && token.collection) {
-                // The × on a warning targets that value, not the rest of the group.
-                const state = createTokenFacetState(draft, token, registry);
-                if (!state) return;
-                const next = applyTokenFacetAction(
-                  state,
-                  [],
-                  { kind: "toggle", value: token.warningValue },
-                  registry,
+              const replacement = token.warning?.replacement;
+              if (replacement != null) {
+                actions.setDraft(
+                  draft.slice(0, token.from) +
+                    replacement +
+                    draft.slice(token.to),
                 );
-                actions.setDraft(next.query);
               } else {
                 actions.removeChipSpan(token.from, token.to);
               }

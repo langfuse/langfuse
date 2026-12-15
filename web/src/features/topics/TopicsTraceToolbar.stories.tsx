@@ -295,6 +295,21 @@ export const RemoveUnavailableValue = meta.story({
     await expect(search).toHaveTextContent("Billing questions");
     await expect(search).toHaveTextContent("trace-1");
     await expect(canvas.getByRole("status")).toHaveTextContent("0 of 4 traces");
+
+    // The comma spelling stays editable text instead of opening the collection picker.
+    await replaceQuery(
+      search,
+      '-topics.Intent:"Billing questions",retired-topic trace-1',
+    );
+    await userEvent.hover(canvas.getByText("topics.Intent"));
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Remove retired-topic" }),
+    );
+    await waitFor(() => expect(search).not.toHaveTextContent("retired-topic"));
+    await expect(search).toHaveTextContent(
+      '-topics.Intent:"Billing questions"',
+    );
+    await expect(search).toHaveTextContent("trace-1");
   },
 });
 

@@ -9,7 +9,7 @@ import {
 } from "../composer-segments";
 import { type FieldRegistry } from "../fields";
 import type { FilterNode } from "../ast";
-import { indexOfOutsideQuotes } from "../langQ";
+import { indexOfOutsideQuotes, serialize } from "../langQ";
 import { explainSegment } from "../explain";
 import { deactivationReason } from "../../components/presentation";
 
@@ -71,18 +71,37 @@ export function deriveQueryTokens(options: ProjectionOptions) {
     return {
       ...token,
       ...(warning && {
-        warningValue: warning.value,
+        warning: {
+          value: warning.value,
+          replacement: withoutValue(filter, warning.value),
+        },
         explanation: {
           subject: warning.subject,
-          predicate: collection
-            ? `“${warning.value}” — ${warning.predicate}`
-            : warning.predicate,
+          predicate:
+            filter.values.length > 1
+              ? `“${warning.value}” — ${warning.predicate}`
+              : warning.predicate,
         },
       }),
       groups: [layout.fieldGroup, layout.valueGroup],
       ...(collection ? { collection } : {}),
     };
   });
+}
+
+// A comma list and a folded group have the same parsed values. Only the
+// token's own negation belongs in its replacement; an outer NOT stays in place.
+function withoutValue(filter: FilterPresentation, value: string) {
+  const values = filter.values.filter((item) => item !== value);
+  if (values.length === 0) return null;
+  const expression = serialize({
+    kind: "filter",
+    key: filter.displayField,
+    op: filter.op,
+    valueOp: filter.valueOp,
+    values,
+  });
+  return filter.negated ? `-${expression}` : expression;
 }
 
 function baseTokenOf(
