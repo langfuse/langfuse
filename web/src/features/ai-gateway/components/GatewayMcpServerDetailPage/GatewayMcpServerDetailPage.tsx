@@ -1,5 +1,6 @@
+import { ArrowUpRight } from "@langfuse/icons";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import Page from "@/src/components/layouts/Page";
 import type { PageTabsProps } from "@/src/components/layouts/PageTabs";
@@ -23,6 +24,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
+import { buildGatewayMcpOAuthAuthorizeUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpOAuthAuthorizeUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
@@ -93,6 +95,8 @@ export function GatewayMcpServerDetailPage() {
   const serverAuthType = serverQuery.data?.server.authType;
   const isUserScopedServer =
     serverAuthType === "API_KEY_USER" || serverAuthType === "OAUTH_USER";
+  const requiresUserAuth =
+    isUserScopedServer && !serverQuery.data?.server.hasUserCredential;
   const canManageCredentials = access.canManageGateway && isUserScopedServer;
   const shouldRedirectOffConnectTab =
     !shouldRedirectAway &&
@@ -136,6 +140,7 @@ export function GatewayMcpServerDetailPage() {
       enabled:
         isServerQueryEnabled &&
         Boolean(serverQuery.data) &&
+        !requiresUserAuth &&
         activeTab === GATEWAY_MCP_DETAIL_TABS.tools,
       retry: false,
       meta: { silentHttpCodes: [404] },
@@ -248,11 +253,23 @@ export function GatewayMcpServerDetailPage() {
     canConnect,
     canManageCredentials,
   );
-  const canRefreshTools =
-    access.canManageGateway ||
-    ((server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER") &&
-      canConnect &&
-      server.hasUserCredential);
+  const canRefreshTools = isUserScopedServer
+    ? canConnect && server.hasUserCredential
+    : access.canManageGateway;
+  const requiredAuthMode = getRequiredAuthMode(
+    server.authType,
+    server.hasUserCredential,
+  );
+  const headerAuthAction =
+    requiredAuthMode !== null &&
+    canConnect &&
+    activeTab !== GATEWAY_MCP_DETAIL_TABS.connect
+      ? renderHeaderAuthAction({
+          organizationId,
+          serverId: server.id,
+          requiredAuthMode,
+        })
+      : null;
 
   const handleSaveSettings = async (values: GatewayMcpServerFormValues) => {
     setSavedNotice(false);
@@ -371,6 +388,7 @@ export function GatewayMcpServerDetailPage() {
           { name: "MCP Gateway", href: listHref },
           { name: server.name },
         ],
+        actionButtonsRight: headerAuthAction,
         tabsProps,
       }}
     >
@@ -379,11 +397,13 @@ export function GatewayMcpServerDetailPage() {
           organizationId={organizationId}
           serverId={server.id}
           isLoading={
-            toolsQuery.isPending || (toolsQuery.isFetching && !toolsQuery.data)
+            !requiresUserAuth &&
+            (toolsQuery.isPending ||
+              (toolsQuery.isFetching && !toolsQuery.data))
           }
-          data={toolsQuery.data}
+          data={requiresUserAuth ? undefined : toolsQuery.data}
           queryError={
-            toolsQuery.isError
+            !requiresUserAuth && toolsQuery.isError
               ? (toolsQuery.error?.message ?? "Could not load tools.")
               : null
           }
@@ -391,6 +411,7 @@ export function GatewayMcpServerDetailPage() {
             "TOOLS",
           )}
           canManage={canRefreshTools}
+          requiredAuthMode={requiredAuthMode}
         />
       ) : null}
 
@@ -482,6 +503,48 @@ export function GatewayMcpServerDetailPage() {
         </ConfirmationDialogController>
       ) : null}
     </Page>
+  );
+}
+
+function getRequiredAuthMode(
+  authType: GatewayMcpAuthType,
+  hasUserCredential: boolean,
+): "oauth" | "api_key" | null {
+  if (hasUserCredential) return null;
+  if (authType === "OAUTH_USER") return "oauth";
+  if (authType === "API_KEY_USER") return "api_key";
+  return null;
+}
+
+function renderHeaderAuthAction({
+  organizationId,
+  serverId,
+  requiredAuthMode,
+}: {
+  organizationId: string;
+  serverId: string;
+  requiredAuthMode: "oauth" | "api_key";
+}): ReactNode {
+  if (requiredAuthMode === "oauth") {
+    return (
+      <Button
+        icon={ArrowUpRight}
+        text="Sign in with OAuth"
+        href={buildGatewayMcpOAuthAuthorizeUrl({
+          organizationId,
+          serverId,
+          tab: GATEWAY_MCP_DETAIL_TABS.connect,
+        })}
+      />
+    );
+  }
+  return (
+    <Button
+      text="Authenticate"
+      href={buildGatewayMcpServerPath(organizationId, serverId, {
+        tab: GATEWAY_MCP_DETAIL_TABS.connect,
+      })}
+    />
   );
 }
 
