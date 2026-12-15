@@ -8,7 +8,6 @@ import type {
   PrismaClient,
 } from "@langfuse/shared/src/db";
 import { encrypt } from "@langfuse/shared/encryption";
-import { env as sharedEnv } from "@langfuse/shared/src/env";
 import type { Redis } from "ioredis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -577,33 +576,20 @@ describe("GatewayMcpToolCatalogService", () => {
   });
 
   it("sends the deployment langfuse-gateway-hop header on upstream tools/list discovery", async () => {
-    let seenHopHeader: string | string[] | undefined;
-    const upstream = createServer((req, res) => {
-      seenHopHeader = req.headers["langfuse-gateway-hop"];
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [] } }));
-    });
-    await new Promise<void>((resolve) =>
-      upstream.listen(0, "127.0.0.1", resolve),
-    );
-    const { port } = upstream.address() as AddressInfo;
-
-    const mutableSharedEnv = sharedEnv as {
-      LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS?: string[];
-      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION?: string;
-    };
-    const originalIps =
-      mutableSharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS;
-    const originalCloudRegion =
-      mutableSharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-    mutableSharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS = ["127.0.0.1"];
-    mutableSharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+    const resolve4Spy = vi
+      .spyOn(dns, "resolve4")
+      .mockResolvedValue(["93.184.216.34"]);
+    const resolve6Spy = vi
+      .spyOn(dns, "resolve6")
+      .mockRejectedValue(new Error("ENODATA"));
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [] } }),
+      );
 
     try {
-      const { prisma } = createFakePrisma({
-        ...BASE_SERVER,
-        url: `http://127.0.0.1:${port}/mcp`,
-      });
+      const { prisma } = createFakePrisma();
       const { redis } = createFakeRedis();
       const service = new GatewayMcpToolCatalogService(prisma, redis);
 
@@ -614,11 +600,13 @@ describe("GatewayMcpToolCatalogService", () => {
           forceRefresh: true,
         }),
       ).resolves.toMatchObject({ tools: [], error: null });
-      expect(seenHopHeader).toMatch(/^[0-9a-f]{16}$/);
+
+      const headers = new Headers(fetchSpy.mock.calls[0]?.[1]?.headers);
+      expect(headers.get("langfuse-gateway-hop")).toMatch(/^[0-9a-f]{16}$/);
     } finally {
-      mutableSharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS = originalIps;
-      mutableSharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
-      await new Promise((resolve) => upstream.close(resolve));
+      fetchSpy.mockRestore();
+      resolve4Spy.mockRestore();
+      resolve6Spy.mockRestore();
     }
   });
 });
