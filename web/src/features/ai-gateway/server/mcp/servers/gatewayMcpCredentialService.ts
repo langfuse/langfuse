@@ -20,7 +20,7 @@ import {
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
-import { GatewayMcpOAuthService } from "./gatewayMcpOAuthService";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
 import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 

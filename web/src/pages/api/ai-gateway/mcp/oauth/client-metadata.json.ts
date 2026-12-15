@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 
 import { env } from "@/src/env.mjs";
 import { isGatewayMcpEnabled } from "@/src/features/ai-gateway/fns/isGatewayMcpEnabled";
-import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpOAuthService";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 
 /**
  * OAuth Client ID Metadata Document (draft-ietf-oauth-client-id-metadata-document-00)

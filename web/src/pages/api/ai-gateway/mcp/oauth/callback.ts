@@ -12,7 +12,7 @@ import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/
 import {
   GATEWAY_MCP_FLOW_COOKIE_NAME,
   GatewayMcpOAuthService,
-} from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpOAuthService";
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { getServerAuthSession } from "@/src/server/auth";
 import { getSafeRedirectPath } from "@/src/utils/redirect";
 

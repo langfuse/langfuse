@@ -12,7 +12,7 @@ import waitForExpect from "wait-for-expect";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpOAuthService";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import {

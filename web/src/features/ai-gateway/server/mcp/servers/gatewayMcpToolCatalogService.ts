@@ -20,7 +20,7 @@ import {
   GatewayMcpCredentialService,
   postGatewayMcpToolsListRequest,
 } from "./gatewayMcpCredentialService";
-import { GatewayMcpOAuthService } from "./gatewayMcpOAuthService";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
