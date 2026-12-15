@@ -19,7 +19,9 @@ fi
 # Check if DATABASE_URL is not set
 if [ -z "$DATABASE_URL" ]; then
     # Check if all required variables are provided
-    if [ -n "$DATABASE_HOST" ] && [ -n "$DATABASE_USERNAME" ] && [ -n "$DATABASE_PASSWORD" ]  && [ -n "$DATABASE_NAME" ]; then
+    # In aws-iam mode the URL carries no password: the app signs a token per connection.
+    if [ -n "$DATABASE_HOST" ] && [ -n "$DATABASE_USERNAME" ] && [ -n "$DATABASE_NAME" ] && \
+        { [ -n "$DATABASE_PASSWORD" ] || [ "$DATABASE_AUTH_MODE" = "aws-iam" ]; }; then
         # Append DATABASE_PORT only when it is explicitly set, so existing
         # deployments that embed the port in DATABASE_HOST keep working.
         db_host_with_port="${DATABASE_HOST}"
@@ -38,7 +40,11 @@ if [ -z "$DATABASE_URL" ]; then
             esac
         fi
         # Construct DATABASE_URL from the provided variables
-        DATABASE_URL="postgresql://${DATABASE_USERNAME}:${DATABASE_PASSWORD}@${db_host_with_port}/${DATABASE_NAME}"
+        db_credentials="${DATABASE_USERNAME}:${DATABASE_PASSWORD}"
+        if [ "$DATABASE_AUTH_MODE" = "aws-iam" ]; then
+            db_credentials="${DATABASE_USERNAME}"
+        fi
+        DATABASE_URL="postgresql://${db_credentials}@${db_host_with_port}/${DATABASE_NAME}"
         export DATABASE_URL
     else
         echo "Error: Required database environment variables are not set. Provide a postgres url for DATABASE_URL."

@@ -147,6 +147,10 @@ RUN npm install -g --prefix /opt/prisma-cli --no-package-lock --no-save prisma@6
     rm -rf /opt/prisma-cli/lib/node_modules/prisma/prisma-client \
     /opt/prisma-cli/lib/node_modules/prisma/build/public && \
     prune-node-modules /opt/prisma-cli/lib/node_modules
+# Signs the RDS IAM token that entrypoint.sh hands to the prisma CLI when
+# DATABASE_AUTH_MODE=aws-iam (packages/shared/scripts/rds-iam-url.mjs).
+RUN npm install --prefix /opt/rds-iam --no-package-lock --no-save @aws-sdk/rds-signer@3.1074.0 && \
+    prune-node-modules /opt/rds-iam/node_modules
 ARG NEXT_PUBLIC_LANGFUSE_CLOUD_REGION
 RUN mkdir -p /opt/dd/node_modules && \
     if [ -n "$NEXT_PUBLIC_LANGFUSE_CLOUD_REGION" ]; then \
@@ -346,6 +350,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/packages/shared/clickhouse ./pack
 
 COPY --chown=nextjs:nodejs ./web/entrypoint.sh ./web/entrypoint.sh
 COPY --chown=nextjs:nodejs ./packages/shared/scripts/cleanup.sql ./packages/shared/scripts/cleanup.sql
+COPY --chown=nextjs:nodejs ./packages/shared/scripts/rds-iam-url.mjs ./packages/shared/scripts/rds-iam-url.mjs
+COPY --from=web-tools --chown=nextjs:nodejs /opt/rds-iam/node_modules ./packages/shared/scripts/node_modules
 RUN chmod +x ./web/entrypoint.sh
 
 # Numeric USER (uid of nextjs) so runAsNonRoot checks and Iron Bank hardening
