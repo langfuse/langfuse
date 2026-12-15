@@ -222,5 +222,4 @@ jobs:
         with:
           message: "❌ Cut release failed on ${{ github.ref_name }}"
           severity: CI
-          dedupe-window-minutes: "0"
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}

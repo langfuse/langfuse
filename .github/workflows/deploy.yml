@@ -111,75 +111,32 @@ jobs:
       contents: read
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
-      is_protected_ref: ${{ steps.resolve.outputs.is_protected_ref }}
     steps:
       - name: Resolve deploy ref
         id: resolve
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           TARGET_REF: ${{ inputs.ref || '' }}
-          DEPLOY_ENVIRONMENT: ${{ inputs.environment || '' }}
         with:
           script: |
             const rawRef = (process.env.TARGET_REF || "").trim();
-            const isProtectedWorkflowRef =
-              context.ref === "refs/heads/main" ||
-              context.ref === "refs/heads/production";
             if (rawRef === "") {
               core.setOutput("sha", context.sha);
-              core.setOutput("is_protected_ref", isProtectedWorkflowRef ? "true" : "false");
               return;
             }
-            const isMainRef = rawRef === "main" || rawRef === "refs/heads/main";
-            const isProdRef = rawRef === "production" || rawRef === "refs/heads/production";
-            const apiRef = isMainRef
-              ? "refs/heads/main"
-              : isProdRef
-                ? "refs/heads/production"
-                : rawRef;
+            const apiRef =
+              rawRef === "main"
+                ? "refs/heads/main"
+                : rawRef === "production"
+                  ? "refs/heads/production"
+                  : rawRef;
             const { data: sha } = await github.rest.repos.getCommit({
               owner: context.repo.owner,
               repo: context.repo.repo,
               ref: apiRef,
               mediaType: { format: "sha" },
             });
-            const resolvedSha = String(sha).trim();
-            core.setOutput("sha", resolvedSha);
-
-            if (isMainRef || isProdRef) {
-              core.setOutput("is_protected_ref", isProtectedWorkflowRef ? "true" : "false");
-              return;
-            }
-
-            // Treat tags or commit SHAs on main/production (e.g. prod rollbacks) as protected
-            // refs, while excluding feature/test branches not merged into main or production.
-            let isProtected = false;
-            if (isProtectedWorkflowRef) {
-              let compareError = false;
-              for (const base of ["refs/heads/main", "refs/heads/production"]) {
-                try {
-                  const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    basehead: `${base}...${resolvedSha}`,
-                  });
-                  if (cmp.status === "identical" || cmp.status === "behind") {
-                    isProtected = true;
-                    break;
-                  }
-                } catch {
-                  compareError = true;
-                }
-              }
-              if (
-                !isProtected &&
-                compareError &&
-                (process.env.DEPLOY_ENVIRONMENT || "").startsWith("prod-")
-              ) {
-                isProtected = true;
-              }
-            }
-            core.setOutput("is_protected_ref", isProtected ? "true" : "false");
+            core.setOutput("sha", String(sha).trim());
 
   ecs-deploy:
     uses: ./.github/workflows/_deploy_ecs_service.yml
@@ -205,23 +162,7 @@ jobs:
 
   notify-slack-on-failure:
     needs: [affected-services, affected-environments, resolve-ref, ecs-deploy]
-    # Only alert on push deploys (main / production) and manual dispatches targeting
-    # main, production, or a tag/commit SHA on main or production (e.g. rollbacks).
-    if: >-
-      failure() && (
-        github.event_name != 'workflow_dispatch' ||
-        (
-          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production') &&
-          (
-            inputs.ref == '' ||
-            inputs.ref == 'main' ||
-            inputs.ref == 'refs/heads/main' ||
-            inputs.ref == 'production' ||
-            inputs.ref == 'refs/heads/production' ||
-            needs.resolve-ref.outputs.is_protected_ref == 'true'
-          )
-        )
-      )
+    if: failure() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production')
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -231,9 +172,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check manual deploy target
+        if: inputs.ref != ''
+        id: target
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_SHA: ${{ needs.resolve-ref.outputs.sha }}
+        with:
+          script: |
+            const { shouldAlertDeploy } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/notify-slack-failure.mjs`);
+            return shouldAlertDeploy(context, github.rest.repos, process.env.DEPLOY_SHA);
       - name: Notify Slack
+        if: steps.target.outputs.result != 'false'
         uses: ./.github/actions/notify-slack-failure
         with:
-          message: "❌ Deploy failed on ${{ github.event_name == 'workflow_dispatch' && format('{0} / {1}', inputs.ref || github.ref_name, inputs.environment) || github.ref_name }} (${{ needs.resolve-ref.outputs.sha || github.sha }})"
-          severity: ${{ ((github.event_name == 'workflow_dispatch' && startsWith(inputs.environment, 'prod-')) || (github.event_name != 'workflow_dispatch' && github.ref == 'refs/heads/production')) && 'PROD' || 'STAGING' }}
+          message: "❌ Deploy failed on ${{ inputs.ref || github.ref_name }} (${{ needs.resolve-ref.outputs.sha || github.sha }})"
+          severity: ${{ (startsWith(inputs.environment, 'prod-') || (github.event_name == 'push' && github.ref == 'refs/heads/production')) && 'PROD' || 'STAGING' }}
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
