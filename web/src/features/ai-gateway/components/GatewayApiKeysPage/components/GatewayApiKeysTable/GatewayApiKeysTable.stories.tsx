@@ -226,7 +226,12 @@ export const DefaultColumns = meta.story({
 export const NameShowsKey = meta.story({
   name: "(Test) Name shows the masked key beneath, excluded from recordings",
   args: {
-    data: { status: "success", data: apiKeys },
+    data: {
+      status: "success",
+      data: [
+        { ...apiKeys[0]!, apiKey: { ...apiKeys[0]!.apiKey, expiresAt: null } },
+      ],
+    },
     ...actions,
   },
   play: async ({ canvas }) => {
@@ -388,7 +393,12 @@ export const MissingDescription = meta.story({
   args: {
     data: {
       status: "success",
-      data: [{ ...apiKeys[0]!, apiKey: { ...apiKeys[0]!.apiKey, note: "" } }],
+      data: [
+        {
+          ...apiKeys[0]!,
+          apiKey: { ...apiKeys[0]!.apiKey, note: "", expiresAt: null },
+        },
+      ],
     },
     ...actions,
   },
