@@ -29,6 +29,14 @@ const intParam = (
   return value;
 };
 
+// Sets search_path at login, as Prisma's engine does for `schema`, so raw
+// queries with unqualified table names resolve in that schema. The value is a
+// quoted identifier; libpq option syntax escapes backslashes and spaces.
+const searchPathOption = (schema: string): string => {
+  const identifier = `"${schema.replace(/"/g, '""')}"`;
+  return `-c search_path=${identifier.replace(/[\\ ]/g, "\\$&")}`;
+};
+
 type IamConnectionConfig = {
   host: string;
   port: number;
@@ -75,6 +83,7 @@ export const parseIamConnectionConfig = (
   }
 
   const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
+  const schema = params.get("schema") ?? undefined;
   const port = url.port ? Number(url.port) : 5432;
   const poolTimeoutSeconds =
     intParam(params, "pool_timeout", 0) ?? DEFAULT_POOL_TIMEOUT_SECONDS;
@@ -86,7 +95,7 @@ export const parseIamConnectionConfig = (
     host,
     port,
     user,
-    schema: params.get("schema") ?? undefined,
+    schema,
     poolConfig: {
       host,
       port,
@@ -101,6 +110,7 @@ export const parseIamConnectionConfig = (
       // them open, as Prisma's max_idle_connection_lifetime=0 does.
       idleTimeoutMillis: maxIdleSeconds * 1000,
       application_name: params.get("application_name") ?? undefined,
+      ...(schema !== undefined ? { options: searchPathOption(schema) } : {}),
       ssl: {
         rejectUnauthorized: true,
         ...(caFile !== null ? { ca: readFileSync(caFile, "utf8") } : {}),
