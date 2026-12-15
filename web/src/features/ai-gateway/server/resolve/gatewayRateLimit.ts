@@ -1,5 +1,12 @@
-import { planLabels, type Plan, type RateLimitResult } from "@langfuse/shared";
+import {
+  type CloudConfigRateLimit,
+  planLabels,
+  type Plan,
+  type RateLimitResult,
+} from "@langfuse/shared";
 import { getCurrentSpan, logger } from "@langfuse/shared/src/server";
+import type { NextApiResponse } from "next";
+import type { z } from "zod/v4";
 
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -102,6 +109,39 @@ export async function enforceGatewayRateLimits({
     retryAfterSeconds,
     context.organizationId,
   );
+}
+
+/**
+ * Enforces the organization's `ai-gateway-requests` rate limit on session-authed
+ * AI Gateway HTTP routes via `RateLimitService`. Writes 429 + headers and returns
+ * `true` when exceeded; fails open like every other `RateLimitService` caller.
+ */
+export async function rejectIfGatewaySessionRateLimited(
+  res: NextApiResponse,
+  org: {
+    id: string;
+    plan: Plan;
+    cloudConfig?: {
+      rateLimitOverrides?: z.infer<typeof CloudConfigRateLimit> | null;
+    } | null;
+  },
+): Promise<boolean> {
+  const rateLimit = await RateLimitService.getInstance().rateLimitRequest(
+    {
+      orgId: org.id,
+      projectId: null,
+      plan: org.plan,
+      rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
+      apiKeyId: "ai-gateway-mcp-oauth",
+      publicKey: "ai-gateway-mcp-oauth",
+      isIngestionSuspended: false,
+      accessAuditLogEnabled: null,
+    },
+    "ai-gateway-requests",
+  );
+  if (!rateLimit.isRateLimited()) return false;
+  rateLimit.sendRestResponseIfLimited(res);
+  return true;
 }
 
 function gatewayRateLimitMessage(params: {

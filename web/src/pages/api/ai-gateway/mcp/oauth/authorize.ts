@@ -14,8 +14,8 @@ import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gat
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { requireGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
-import { rejectIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRateLimit";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
+import { rejectIfGatewaySessionRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import { getServerAuthSession } from "@/src/server/auth";
 import { getSafeRedirectPath } from "@/src/utils/redirect";
 
@@ -64,13 +64,8 @@ export default async function handler(
     throw error;
   }
 
-  if (
-    await rejectIfGatewayMcpOAuthRateLimited(res, {
-      endpoint: "authorize",
-      userId: session.user.id,
-      orgId,
-    })
-  ) {
+  const org = session.user.organizations.find((o) => o.id === orgId);
+  if (org && (await rejectIfGatewaySessionRateLimited(res, org))) {
     return;
   }
 
