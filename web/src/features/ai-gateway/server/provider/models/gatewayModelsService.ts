@@ -50,6 +50,7 @@ export class GatewayModelsService {
   async list(params: {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
+    hopChain?: string;
   }) {
     const [connections, virtualModels] = await Promise.all([
       this.repository.getConnections({
@@ -68,6 +69,7 @@ export class GatewayModelsService {
         catalog: await this.modelCatalogService.getModelCatalog({
           organizationId: params.context.organizationId,
           connectionId: connection.id,
+          hopChain: params.hopChain,
         }),
       })),
     );
@@ -88,6 +90,7 @@ export class GatewayModelsService {
       throw new GatewayControlPlaneError(
         "Gateway model discovery is temporarily unavailable",
         503,
+        "model_discovery_unavailable",
       );
     }
 

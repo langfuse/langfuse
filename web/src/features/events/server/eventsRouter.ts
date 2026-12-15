@@ -599,14 +599,16 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const loaded = await loadTraceTranscript({
-            ...input,
-            timestamp,
-            checkSizeLimit:
-              input.context === "other" && input.checkSizeLimit
-                ? { trace: ctx.trace }
-                : undefined,
-          });
+          // Execution issues feed Topics tests only; the client gets the transcript.
+          const { executionIssues: _executionIssues, ...loaded } =
+            await loadTraceTranscript({
+              ...input,
+              timestamp,
+              checkSizeLimit:
+                input.context === "other" && input.checkSizeLimit
+                  ? { trace: ctx.trace }
+                  : undefined,
+            });
           audit.refs(
             (loaded.transcript?.threads ?? []).flatMap((thread) =>
               thread.currentTurn.messages.flatMap((message) =>

@@ -70,6 +70,7 @@ export const MobilePageTitle = ({
           !headerProps.hideTitleRow &&
           headerProps.divider !== false &&
           "border-b",
+        headerProps.className,
       )}
     >
       {/* Context line: org / project switcher plus any page-supplied

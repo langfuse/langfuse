@@ -3,7 +3,8 @@ import {
   type DataCardActions,
 } from "@/src/components/design-system/DataCard/DataCard";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
 
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";

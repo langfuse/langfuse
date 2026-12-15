@@ -41,6 +41,7 @@ import {
  */
 export const promptsFeature = {
   name: "prompts",
+  toolset: "prompts",
   description:
     "Manage Langfuse prompts - create, retrieve, and update prompt versions",
 

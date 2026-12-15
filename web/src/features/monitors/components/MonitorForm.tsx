@@ -79,6 +79,7 @@ import { MonitorAutomationsPanel } from "./MonitorAutomationsPanel";
 import { MonitorMetricDefinition } from "./MonitorMetricDefinition";
 import { MonitorSeverityBadge } from "./MonitorSeverityBadge";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import {
   operatorLabels,
@@ -104,6 +105,7 @@ const createDefaults = (
   warningThreshold: null,
   noData: { mode: MonitorNoDataModeSchema.enum.SUBSTITUTE_ZERO },
   renotify: { mode: "OFF" },
+  notifyOnRecovery: true,
   tags: prefill?.tags ?? [],
   triggerIds: initialTriggerIds,
   status: MonitorStatusSchema.enum.ACTIVE,
@@ -122,6 +124,7 @@ const monitorToDefaults = (monitor: Monitor): UpdateMonitor => ({
   warningThreshold: monitor.warningThreshold,
   noData: monitor.noData,
   renotify: monitor.renotify,
+  notifyOnRecovery: monitor.notifyOnRecovery,
   name: monitor.name,
   tags: monitor.tags,
   triggerIds: monitor.triggerIds,
@@ -679,6 +682,30 @@ export const MonitorForm = ({
                                 onChange={field.onChange}
                                 disabled={!hasAccess}
                               />
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="notifyOnRecovery"
+                          render={({ field }) => (
+                            <FormItem>
+                              <div className="space-y-2">
+                                <Label htmlFor="monitor-notify-on-recovery">
+                                  Recovery notifications
+                                </Label>
+                                <SwitchInput
+                                  id="monitor-notify-on-recovery"
+                                  description="Notify when the alert returns to OK."
+                                  name={field.name}
+                                  checked={field.value ?? true}
+                                  onBlur={field.onBlur}
+                                  onCheckedChange={field.onChange}
+                                  ref={field.ref}
+                                  disabled={!hasAccess}
+                                />
+                              </div>
                               <FormMessage />
                             </FormItem>
                           )}

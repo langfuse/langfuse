@@ -1,7 +1,7 @@
 /* eslint-disable @repo/export-rules */
 import {
+  EvalTargetObject,
   findUnreadableVariables,
-  TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
@@ -41,7 +41,7 @@ export function variableFieldsForTarget(
   targetObject: EvaluatorTargetObject,
   variableFields: Record<string, VariableFieldState>,
 ) {
-  if (targetObject !== TopicsTargetObject) return variableFields;
+  if (targetObject !== EvalTargetObject.TRACE_TRANSCRIPT) return variableFields;
   return Object.fromEntries(
     Object.entries(variableFields).map(([variable, field]) => [
       variable,

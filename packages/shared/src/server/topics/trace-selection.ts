@@ -11,9 +11,8 @@ import { CTEQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsObservationRowSelection,
-  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
-  withoutPositionInTrace,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+import { withoutPositionInTrace } from "../repositories/events-row-selection";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -135,8 +134,8 @@ export async function summarizedTopicMatchesQuery(
         SELECT trace_id
         FROM topic_facet_summaries
         WHERE project_id = {summaryProjectId: String}
-          AND unit_start_time >= {summaryFrom: DateTime64(3)}
-          AND unit_start_time < {summaryTo: DateTime64(3)}
+          AND unit_start_time >= {summaryFrom: DateTime64(3, 'UTC')}
+          AND unit_start_time < {summaryTo: DateTime64(3, 'UTC')}
           AND facet_id = {summaryFacetId: String}
           AND facet_version = {summaryFacetVersion: UInt32}
           AND unit_type = 'trace'
@@ -226,8 +225,8 @@ export async function selectTopicMapMatches(
   const mapCohortQuery = `SELECT DISTINCT trace_id
         FROM topic_assignments
         WHERE project_id = {mapProjectId: String}
-          AND unit_start_time >= {mapFrom: DateTime64(3)}
-          AND unit_start_time < {mapTo: DateTime64(3)}
+          AND unit_start_time >= {mapFrom: DateTime64(3, 'UTC')}
+          AND unit_start_time < {mapTo: DateTime64(3, 'UTC')}
           AND facet_id = {mapFacetId: String}
           AND facet_version = {mapFacetVersion: UInt32}
           AND clustering_run_id = {mapRunId: String}

@@ -183,6 +183,7 @@ pub struct ProviderTransport {
     limits: ProviderLimits,
     telemetry: Option<crate::telemetry::Telemetry>,
     cpu: CpuWork,
+    pub(super) hop_token: Arc<str>,
 }
 
 impl ProviderTransport {
@@ -214,6 +215,7 @@ impl ProviderTransport {
             limits,
             telemetry: None,
             cpu: CpuWork::new(),
+            hop_token: Arc::from("0000000000000000"),
         })
     }
 
@@ -225,6 +227,23 @@ impl ProviderTransport {
     pub(crate) fn with_cpu(mut self, cpu: CpuWork) -> Self {
         self.cpu = cpu;
         self
+    }
+
+    pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
+        self.hop_token = Arc::from(hop_token);
+        self
+    }
+
+    pub(crate) fn mcp_client(&self) -> &ClientWithMiddleware {
+        &self.destinations.custom_base_url_client
+    }
+
+    pub(crate) fn outbound_policy(&self) -> &OutboundPolicy {
+        &self.destinations.policy
+    }
+
+    pub(crate) fn execution_limits(&self) -> ExecutionLimits {
+        self.limits.execution
     }
 
     /// Start the execution deadline. The execution's cost counts toward `spend_limits`
@@ -387,6 +406,7 @@ async fn finish_forward_response(
     execution: InFlight,
     api_format: ApiFormat,
     route: Route,
+    incoming_headers: &HeaderMap,
     guardrails: Option<&Guardrails>,
     observation: &RequestObservation,
 ) -> Result<Response<Body>, ForwardError> {
@@ -399,7 +419,7 @@ async fn finish_forward_response(
         .filter(|_| has_active_response_guardrails(run.status, route, &run.execution.context))
     {
         observation.record_guardrails_evaluated();
-        return Box::pin(run.execute(response, guardrails)).await;
+        return Box::pin(run.execute(response, guardrails, incoming_headers)).await;
     }
     Ok(run.relay_passthrough(response))
 }
@@ -646,6 +666,7 @@ impl ResponseGuardrailRun {
         mut self,
         response: reqwest::Response,
         guardrails: &Guardrails,
+        incoming_headers: &HeaderMap,
     ) -> Result<Response<Body>, ForwardError> {
         let Some(format) = ResponseFormat::from_headers(response.headers()) else {
             return self.fail_closed_or_relay(
@@ -700,6 +721,7 @@ impl ResponseGuardrailRun {
                 format,
                 &self.execution.context,
                 raw_bytes.clone(),
+                incoming_headers,
             ),
         )
         .await

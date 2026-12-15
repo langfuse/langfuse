@@ -18,6 +18,9 @@ services:
     ports: !reset []
     environment:
       LANGFUSE_EE_LICENSE_KEY: ${MCP_BENCH_EE_LICENSE_KEY:-}
+      # Halo traces each run, with token usage and cost, into this project;
+      # the halo job reads them back from there (runHalo.ts).
+      LANGFUSE_AI_FEATURES_PROJECT_ID: ${MCP_BENCH_HALO_TRACES_PROJECT_ID:-}
   langfuse-ai-gateway:
     ports: !reset []
   clickhouse:

@@ -132,6 +132,7 @@ pub(super) async fn forward(
         cpu: transport.cpu().clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
+        next_hop: crate::http::next_gateway_hop_header(headers, &transport.hop_token),
         base_body,
         body_prefix,
         body_suffix,
@@ -156,6 +157,7 @@ pub(super) async fn forward(
         execution,
         api_format,
         route,
+        headers,
         guardrails,
         &observation,
     )
@@ -375,6 +377,7 @@ struct ForwardAttempts {
     cpu: crate::cpu::CpuWork,
     route: Route,
     base_headers: HeaderMap,
+    next_hop: HeaderValue,
     base_body: Bytes,
     body_prefix: Bytes,
     body_suffix: Bytes,
@@ -449,6 +452,12 @@ impl ForwardAttempts {
             header::ACCEPT_ENCODING,
             HeaderValue::from_static("identity"),
         );
+        if connection.has_custom_base_url() {
+            upstream_headers.insert(
+                HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+                self.next_hop.clone(),
+            );
+        }
 
         if let Some(mutated) = edited_body {
             upstream_headers.insert(

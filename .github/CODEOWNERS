@@ -26,7 +26,6 @@
 /packages/shared/src/server/eventsDispatch/ @LysanderKie
 
 # Database migrations
-/packages/shared/prisma/migrations/ @langfuse/maintainers
 /packages/shared/clickhouse/migrations/ @langfuse/maintainers
 
 # ---------------------------------------------------------------------------

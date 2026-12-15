@@ -11,6 +11,6 @@ export function useSessionScopeActionsData({
 }) {
   return api.sessions.byIdWithScoresFromEvents.useQuery(
     { projectId, sessionId },
-    { enabled },
+    { enabled, meta: { silentHttpCodes: [404] } },
   );
 }

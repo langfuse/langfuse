@@ -13,6 +13,7 @@ export const GATEWAY_RESERVED_EXTRA_HEADER_NAMES: ReadonlySet<string> = new Set(
     "content-length",
     "host",
     "keep-alive",
+    "langfuse-gateway-hop",
     "te", // codespell:ignore
     "trailer",
     "transfer-encoding",
