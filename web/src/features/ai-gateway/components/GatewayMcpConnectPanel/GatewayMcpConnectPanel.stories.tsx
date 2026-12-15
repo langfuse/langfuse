@@ -72,10 +72,9 @@ export const PerUserOAuthConnected = meta.story({
     userCredential: {
       mode: "oauth",
       hasCredential: true,
-      authorizeHref:
-        "/api/ai-gateway/mcp/oauth/authorize?orgId=org-1&serverId=srv-1&tab=connect",
       isDeleting: false,
       errorMessage: null,
+      onAuthorize: fn(),
       onDelete: fn(),
     },
   },

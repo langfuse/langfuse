@@ -5,7 +5,9 @@ import {
   type RateLimitResult,
 } from "@langfuse/shared";
 import { getCurrentSpan, logger } from "@langfuse/shared/src/server";
+import { TRPCError } from "@trpc/server";
 import type { NextApiResponse } from "next";
+import type { Session } from "next-auth";
 import type { z } from "zod/v4";
 
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
@@ -112,13 +114,14 @@ export async function enforceGatewayRateLimits({
 }
 
 /**
- * Enforces the organization's `ai-gateway-requests` rate limit on session-authed
- * AI Gateway HTTP routes via `RateLimitService`. Writes 429 + headers and returns
+ * Enforces the dedicated `ai-gateway-mcp-oauth` rate limit on session-authed
+ * MCP OAuth HTTP routes via `RateLimitService`, isolated from the production
+ * `ai-gateway-requests` inference quota. Writes 429 + headers and returns
  * `true` when exceeded; fails open like every other `RateLimitService` caller.
  */
-export async function rejectIfGatewaySessionRateLimited(
+export async function rejectIfGatewayMcpOAuthRateLimited(
   res: NextApiResponse,
-  org: {
+  scope: {
     id: string;
     plan: Plan;
     cloudConfig?: {
@@ -126,6 +129,36 @@ export async function rejectIfGatewaySessionRateLimited(
     } | null;
   },
 ): Promise<boolean> {
+  const rateLimit = await RateLimitService.getInstance().rateLimitRequest(
+    {
+      orgId: scope.id,
+      projectId: null,
+      plan: scope.plan,
+      rateLimitOverrides: scope.cloudConfig?.rateLimitOverrides ?? [],
+      apiKeyId: "ai-gateway-mcp-oauth",
+      publicKey: "ai-gateway-mcp-oauth",
+      isIngestionSuspended: false,
+      accessAuditLogEnabled: null,
+    },
+    "ai-gateway-mcp-oauth",
+  );
+  if (!rateLimit.isRateLimited()) return false;
+  rateLimit.sendRestResponseIfLimited(res);
+  return true;
+}
+
+/**
+ * Enforces the dedicated `ai-gateway-mcp-oauth` rate limit on tRPC MCP
+ * credential / tool-refresh mutations. Throws TOO_MANY_REQUESTS when exceeded.
+ */
+export async function throwIfGatewayMcpOAuthRateLimited(params: {
+  session: Session;
+  orgId: string;
+}): Promise<void> {
+  const org = params.session.user?.organizations?.find(
+    (o) => o.id === params.orgId,
+  );
+  if (!org) return;
   const rateLimit = await RateLimitService.getInstance().rateLimitRequest(
     {
       orgId: org.id,
@@ -137,11 +170,17 @@ export async function rejectIfGatewaySessionRateLimited(
       isIngestionSuspended: false,
       accessAuditLogEnabled: null,
     },
-    "ai-gateway-requests",
+    "ai-gateway-mcp-oauth",
   );
-  if (!rateLimit.isRateLimited()) return false;
-  rateLimit.sendRestResponseIfLimited(res);
-  return true;
+  if (!rateLimit.isRateLimited()) return;
+  const retryAfterSeconds = Math.max(
+    1,
+    Math.ceil((rateLimit.res?.msBeforeNext ?? 1000) / 1000),
+  );
+  throw new TRPCError({
+    code: "TOO_MANY_REQUESTS",
+    message: `Too many MCP authentication requests. Retry after ${retryAfterSeconds}s.`,
+  });
 }
 
 function gatewayRateLimitMessage(params: {

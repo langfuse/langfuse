@@ -1,6 +1,9 @@
+import { useRouter } from "next/router";
+import { useState } from "react";
+
 import type { GatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
-import { buildGatewayMcpOAuthAuthorizeUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpOAuthAuthorizeUrl";
+import { startGatewayMcpOAuth } from "@/src/features/ai-gateway/fns/gatewayUrls/startGatewayMcpOAuth";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
@@ -20,7 +23,10 @@ export function useGatewayMcpUserCredentialControl({
   oauthErrorMessage?: string | null;
   onAfterDelete?: () => void;
 }): GatewayMcpUserCredentialControl | undefined {
+  const router = useRouter();
   const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
+  const [isAuthorizing, setIsAuthorizing] = useState(false);
+  const [authorizeError, setAuthorizeError] = useState<string | null>(null);
   const setMutation = api.aiGateway.mcp.setUserCredential.useMutation({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-credentials"),
@@ -38,6 +44,7 @@ export function useGatewayMcpUserCredentialControl({
   }
 
   const handleDelete = async () => {
+    setAuthorizeError(null);
     try {
       await deleteMutation.mutateAsync({
         orgId: organizationId,
@@ -55,16 +62,33 @@ export function useGatewayMcpUserCredentialControl({
     const deleteError = deleteMutation.isError
       ? (deleteMutation.error?.message ?? "Could not disconnect OAuth.")
       : null;
+    const handleAuthorize = async () => {
+      setIsAuthorizing(true);
+      setAuthorizeError(null);
+      try {
+        const destination = await startGatewayMcpOAuth({
+          organizationId,
+          serverId: server.id,
+          tab: GATEWAY_MCP_DETAIL_TABS.connect,
+        });
+        await router.push(destination);
+      } catch (error) {
+        setIsAuthorizing(false);
+        setAuthorizeError(
+          error instanceof Error
+            ? error.message
+            : "Could not start OAuth sign-in.",
+        );
+        throw error;
+      }
+    };
     return {
       mode: "oauth",
       hasCredential: server.hasUserCredential,
-      authorizeHref: buildGatewayMcpOAuthAuthorizeUrl({
-        organizationId,
-        serverId: server.id,
-        tab: GATEWAY_MCP_DETAIL_TABS.connect,
-      }),
+      isAuthorizing,
       isDeleting: deleteMutation.isPending,
-      errorMessage: deleteError ?? oauthErrorMessage ?? null,
+      errorMessage: authorizeError ?? deleteError ?? oauthErrorMessage ?? null,
+      onAuthorize: handleAuthorize,
       onDelete: handleDelete,
     };
   }

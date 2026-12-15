@@ -18,6 +18,7 @@ export const RateLimitResource = z.enum([
   "in-app-agent-run",
   "feedback",
   "ai-gateway-feedback",
+  "ai-gateway-mcp-oauth",
   "ai-gateway-requests",
   // Points are request body bytes, not requests.
   "ai-gateway-request-bytes",

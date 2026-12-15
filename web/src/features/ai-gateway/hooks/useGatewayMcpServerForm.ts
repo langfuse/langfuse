@@ -78,7 +78,9 @@ export function useGatewayMcpServerForm({
     !hasOAuthClientChanged(existingServer, watched);
   const willClearUserCredentials =
     existingServer?.authType === "OAUTH_USER" &&
-    hasOAuthClientChanged(existingServer, watched);
+    (hasOAuthClientChanged(existingServer, watched) ||
+      (existingServer.oauthConfig?.scopes ?? "") !==
+        watched.oauthScopes.trim());
 
   const parsed = schema.safeParse(watched);
   return {
@@ -191,11 +193,19 @@ function buildFormSchema(existingServer?: ExistingGatewayMcpServerAuth) {
           ctx,
         );
         if (isShared) {
-          addIssues(
-            GatewayMcpOAuthTokenUrlSchema.safeParse(values.oauthTokenUrl),
-            "oauthTokenUrl",
-            ctx,
-          );
+          if (values.oauthTokenUrl.trim().length === 0) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["oauthTokenUrl"],
+              message: "Enter a Token URL for shared OAuth authentication.",
+            });
+          } else {
+            addIssues(
+              GatewayMcpOAuthTokenUrlSchema.safeParse(values.oauthTokenUrl),
+              "oauthTokenUrl",
+              ctx,
+            );
+          }
         }
         if (isShared || values.oauthRegistrationMode === "static") {
           addIssues(

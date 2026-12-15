@@ -9,6 +9,7 @@ import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatew
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
+import { GatewayMcpUserCredentialRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpUserCredentialRepository";
 import {
   GatewayResolveBaseAttributionSchema,
   gatewayResolveIngestionFields,
@@ -115,6 +116,7 @@ export class GatewayMcpResolveService {
   private readonly authenticator: GatewayApiKeyAuthenticator;
   private readonly cache: GatewayResolveCache;
   private readonly repo: GatewayMcpServerRepository;
+  private readonly credentialRepo: GatewayMcpUserCredentialRepository;
   private readonly credentialService: GatewayMcpCredentialService;
   private readonly oauthService: GatewayMcpOAuthService;
 
@@ -122,6 +124,7 @@ export class GatewayMcpResolveService {
     this.authenticator = new GatewayApiKeyAuthenticator(prisma);
     this.cache = new GatewayResolveCache();
     this.repo = new GatewayMcpServerRepository(prisma);
+    this.credentialRepo = new GatewayMcpUserCredentialRepository(prisma);
     this.credentialService = new GatewayMcpCredentialService(prisma);
     this.oauthService = new GatewayMcpOAuthService(prisma);
   }
@@ -377,11 +380,12 @@ export class GatewayMcpResolveService {
       return cached.encryptedCredential;
     }
 
-    const encryptedCredential = await this.repo.findUserEncryptedCredential({
-      organizationId: params.organizationId,
-      serverId: params.server.id,
-      userId: params.userId,
-    });
+    const encryptedCredential =
+      await this.credentialRepo.findEncryptedCredential({
+        organizationId: params.organizationId,
+        serverId: params.server.id,
+        userId: params.userId,
+      });
     await this.cache.setMcpUserCredential({
       organizationId: params.organizationId,
       serverId: params.server.id,

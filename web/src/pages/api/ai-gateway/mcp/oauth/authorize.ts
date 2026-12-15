@@ -1,49 +1,58 @@
-import {
-  ForbiddenError,
-  InvalidRequestError,
-  LangfuseNotFoundError,
-} from "@langfuse/shared";
-import { encrypt } from "@langfuse/shared/encryption";
+import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
-import { TRPCError } from "@trpc/server";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { z } from "zod/v4";
 
 import type { GatewayMcpOAuthErrorCode } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { requireGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
+import {
+  isForbiddenError,
+  isSameOriginJsonPost,
+  readFlowCookieEntries,
+  serializeFlowCookieEntries,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRouteUtils";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
-import { rejectIfGatewaySessionRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
+import { rejectIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import { getServerAuthSession } from "@/src/server/auth";
 import { getSafeRedirectPath } from "@/src/utils/redirect";
 
-const COOKIE_MAX_AGE_SECONDS = 10 * 60;
+const AuthorizeBodySchema = z.object({
+  orgId: z.string().trim().min(1),
+  serverId: z.string().trim().min(1),
+  tab: z
+    .enum([GATEWAY_MCP_DETAIL_TABS.connect, GATEWAY_MCP_DETAIL_TABS.settings])
+    .optional(),
+});
 
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
-  if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
     res.status(405).json({ error: "Method not allowed" });
     return;
   }
 
   res.setHeader("Cache-Control", "no-store");
 
-  const orgId = firstQueryParam(req.query.orgId);
-  const serverId = firstQueryParam(req.query.serverId);
-  const returnTab =
-    firstQueryParam(req.query.tab) === GATEWAY_MCP_DETAIL_TABS.settings
-      ? GATEWAY_MCP_DETAIL_TABS.settings
-      : GATEWAY_MCP_DETAIL_TABS.connect;
+  if (!isSameOriginJsonPost(req)) {
+    res.status(403).json({ error: "Cross-origin or non-JSON request blocked" });
+    return;
+  }
 
-  if (!orgId || !serverId) {
+  const parsedBody = AuthorizeBodySchema.safeParse(req.body);
+  if (!parsedBody.success) {
     res.status(400).json({ error: "Missing orgId or serverId parameter" });
     return;
   }
+
+  const { orgId, serverId } = parsedBody.data;
+  const returnTab = parsedBody.data.tab ?? GATEWAY_MCP_DETAIL_TABS.connect;
 
   const session = await getServerAuthSession({ req, res });
   if (!session?.user) {
@@ -65,7 +74,7 @@ export default async function handler(
   }
 
   const org = session.user.organizations.find((o) => o.id === orgId);
-  if (org && (await rejectIfGatewaySessionRateLimited(res, org))) {
+  if (org && (await rejectIfGatewayMcpOAuthRateLimited(res, org))) {
     return;
   }
 
@@ -77,23 +86,21 @@ export default async function handler(
         session: orgSession,
       });
 
-    const encryptedPayload = encrypt(
-      JSON.stringify({
-        nonce: browserNonce,
-        orgId,
-        serverId,
-        tab: returnTab,
-      }),
-    );
+    const existingEntries = readFlowCookieEntries(req);
     res.setHeader(
       "Set-Cookie",
-      GatewayMcpOAuthService.serializeFlowCookieHeader(
-        encodeURIComponent(encryptedPayload),
-        COOKIE_MAX_AGE_SECONDS,
-        state,
-      ),
+      serializeFlowCookieEntries([
+        ...existingEntries,
+        {
+          state,
+          nonce: browserNonce,
+          orgId,
+          serverId,
+          tab: returnTab,
+        },
+      ]),
     );
-    res.redirect(302, authorizationUrl);
+    res.status(200).json({ authorizationUrl });
   } catch (error) {
     if (isForbiddenError(error)) {
       res.status(403).json({ error: error.message });
@@ -115,27 +122,12 @@ export default async function handler(
       tab: returnTab,
     });
     const separator = serverPath.includes("?") ? "&" : "?";
-    res.redirect(
-      302,
-      getSafeRedirectPath(
+    res.status(200).json({
+      redirectUrl: getSafeRedirectPath(
         `${serverPath}${separator}oauth_status=error&oauth_error=${errorCode}`,
       ),
-    );
+    });
   }
-}
-
-function isForbiddenError(error: unknown): error is Error {
-  return (
-    error instanceof ForbiddenError ||
-    (error instanceof TRPCError && error.code === "FORBIDDEN")
-  );
-}
-
-function firstQueryParam(value: string | string[] | undefined): string | null {
-  if (typeof value === "string" && value.trim().length > 0) {
-    return value.trim();
-  }
-  return null;
 }
 
 const START_ERROR_PATTERNS: ReadonlyArray<[string, GatewayMcpOAuthErrorCode]> =

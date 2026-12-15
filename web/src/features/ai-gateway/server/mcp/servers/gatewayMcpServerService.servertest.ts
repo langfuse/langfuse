@@ -180,11 +180,26 @@ describe("GatewayMcpServerService", () => {
     await expect(
       service.create({
         organizationId: "org-1",
+        name: "oauth-m2m-missing-token-url",
+        url: "https://1.1.1.1/mcp",
+        auth: {
+          type: "OAUTH_CLIENT_CREDENTIALS",
+          clientId: "cid-1",
+          clientSecret: "sec-1",
+        },
+        session: testSession,
+      }),
+    ).rejects.toThrow(/Token URL/i);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
         name: "oauth-m2m-missing-secret",
         url: "https://1.1.1.1/mcp",
         auth: {
           type: "OAUTH_CLIENT_CREDENTIALS",
           clientId: "cid-1",
+          tokenUrl: "https://1.1.1.1/oauth/token",
         },
         session: testSession,
       }),
@@ -192,8 +207,10 @@ describe("GatewayMcpServerService", () => {
 
     for (const blockedTokenUrl of [
       "http://127.0.0.1:8080/token",
+      "http://[::1]:8080/token",
       "http://169.254.169.254/latest/meta-data",
       "http://10.0.0.1/token",
+      "http://1.1.1.1/oauth/token",
       "https://user:pass@auth.example.com/token",
     ]) {
       await expect(

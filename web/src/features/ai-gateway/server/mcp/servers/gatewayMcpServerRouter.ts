@@ -12,6 +12,7 @@ import {
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
+import { throwIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import {
   GatewayMcpAuthHeaderValueSchema,
   GatewayMcpCapabilitySchema,
@@ -19,6 +20,7 @@ import {
   GatewayMcpServerNameSchema,
   GatewayMcpServerUrlSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
@@ -125,6 +127,10 @@ export const gatewayMcpServerRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       requireGatewayMcpInvoke({ session: ctx.session, orgId: input.orgId });
+      await throwIfGatewayMcpOAuthRateLimited({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
       return new GatewayMcpCredentialService(ctx.prisma).setUserCredential({
         organizationId: input.orgId,
         serverId: input.id,
@@ -195,6 +201,16 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         organizationId: input.orgId,
         serverId: input.id,
         userId: ctx.session.user.id,
+        canManage: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: input.orgId,
+          scope: "gateway:manage",
+        }),
+        canInvoke: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: input.orgId,
+          scope: "gateway:invoke",
+        }),
       });
     }),
 
@@ -202,11 +218,21 @@ export const gatewayMcpServerRouter = createTRPCRouter({
     .input(mcpServerIdInput)
     .mutation(async ({ input, ctx }) => {
       requireGatewayMcpInvoke({ session: ctx.session, orgId: input.orgId });
+      await throwIfGatewayMcpOAuthRateLimited({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
       return new GatewayMcpToolCatalogService(ctx.prisma).listTools({
         organizationId: input.orgId,
         serverId: input.id,
         userId: ctx.session.user.id,
         forceRefresh: true,
+        canManage: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: input.orgId,
+          scope: "gateway:manage",
+        }),
+        canInvoke: true,
         authorize: (server) => {
           if (
             server.authType !== "API_KEY_USER" &&

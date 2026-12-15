@@ -114,7 +114,7 @@ export const SharedOAuthClientCredentials = meta.story({
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
       oauthRegistrationMode: "static",
-      oauthTokenUrl: "",
+      oauthTokenUrl: "https://auth.internal.example.com/oauth/token",
       oauthClientId: "m2m-client-id",
       oauthClientSecret: "m2m-secret-example",
       oauthScopes: "mcp:read",

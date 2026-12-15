@@ -1,29 +1,22 @@
-import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
-import { decrypt } from "@langfuse/shared/encryption";
+import { InvalidRequestError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
-import { TRPCError } from "@trpc/server";
 import type { NextApiRequest, NextApiResponse } from "next";
-import { z } from "zod/v4";
 
-import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
+import {
+  isForbiddenError,
+  type OAuthFlowCookieEntry,
+  parseSingleQueryParam,
+  readFlowCookieEntries,
+  serializeFlowCookieEntries,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRouteUtils";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
-import { rejectIfGatewaySessionRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
+import { rejectIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import { getServerAuthSession } from "@/src/server/auth";
 import { getSafeRedirectPath } from "@/src/utils/redirect";
-
-const OAuthCookiePayloadSchema = z.object({
-  nonce: z.string().min(1),
-  orgId: z.string().min(1),
-  serverId: z.string().min(1),
-  tab: z.enum([
-    GATEWAY_MCP_DETAIL_TABS.connect,
-    GATEWAY_MCP_DETAIL_TABS.settings,
-  ]),
-});
 
 export default async function handler(
   req: NextApiRequest,
@@ -43,26 +36,60 @@ export default async function handler(
     return;
   }
 
-  const stateParam = firstQueryParam(req.query.state);
-  const flowCookieName = GatewayMcpOAuthService.getFlowCookieName(stateParam);
-  const rawCookie = req.cookies[flowCookieName] ?? null;
-  const parsedCookie = parseFlowCookie(rawCookie);
-  const org = parsedCookie
-    ? session.user.organizations.find((o) => o.id === parsedCookie.orgId)
+  const parsedState = parseSingleQueryParam(req.query.state);
+  const parsedCode = parseSingleQueryParam(req.query.code);
+  const parsedError = parseSingleQueryParam(req.query.error);
+  const parsedIss = parseSingleQueryParam(req.query.iss);
+
+  const entries = readFlowCookieEntries(req);
+  const stateParam =
+    parsedState.ok && parsedState.value && parsedState.value.length > 0
+      ? parsedState.value
+      : null;
+  const matchedEntry = stateParam
+    ? (entries.find((entry) => entry.state === stateParam) ?? null)
+    : null;
+
+  const matchedOrg = matchedEntry
+    ? session.user.organizations.find((o) => o.id === matchedEntry.orgId)
     : undefined;
-  if (org && (await rejectIfGatewaySessionRateLimited(res, org))) {
+  const rateLimitScope = matchedOrg ?? {
+    id: `user:${session.user.id}`,
+    plan: session.user.organizations[0]?.plan ?? ("cloud:hobby" as const),
+    cloudConfig: null,
+  };
+  if (await rejectIfGatewayMcpOAuthRateLimited(res, rateLimitScope)) {
     return;
   }
 
-  res.setHeader(
-    "Set-Cookie",
-    GatewayMcpOAuthService.serializeFlowCookieHeader("", 0, stateParam),
-  );
+  if (matchedEntry) {
+    res.setHeader(
+      "Set-Cookie",
+      serializeFlowCookieEntries(
+        entries.filter((entry) => entry.state !== matchedEntry.state),
+      ),
+    );
+  }
 
-  const browserNonce = parsedCookie?.nonce ?? null;
-  const codeParam = firstQueryParam(req.query.code);
-  const errorParam = firstQueryParam(req.query.error);
-  const issParam = firstQueryParam(req.query.iss);
+  // RFC 6749 §3.1 / RFC 9207 §2.4: reject duplicate query parameters.
+  if (!parsedState.ok || !parsedCode.ok || !parsedError.ok || !parsedIss.ok) {
+    const fallbackPath = buildErrorRedirectPath({
+      entry: matchedEntry,
+      userOrganizations: session.user.organizations ?? [],
+      errorCode: !parsedIss.ok ? "issuer_mismatch" : "state_invalid",
+    });
+    res.redirect(302, getSafeRedirectPath(fallbackPath));
+    return;
+  }
+
+  const codeParam =
+    parsedCode.value && parsedCode.value.length > 0 ? parsedCode.value : null;
+  const errorParam =
+    parsedError.value && parsedError.value.length > 0
+      ? parsedError.value
+      : null;
+  // Preserve empty `iss=""` as `""` (not undefined) so RFC 9207 rejects it.
+  const issParam = parsedIss.present ? (parsedIss.value ?? "") : undefined;
 
   try {
     const { redirectPath } = await new GatewayMcpOAuthService(
@@ -72,23 +99,21 @@ export default async function handler(
       codeParam,
       errorParam,
       issParam,
-      browserNonce,
+      browserNonce: matchedEntry?.nonce ?? null,
       session: { ...session, user: session.user, orgId: "" },
     });
 
     res.redirect(302, getSafeRedirectPath(redirectPath));
   } catch (error) {
-    if (
-      error instanceof ForbiddenError ||
-      (error instanceof TRPCError && error.code === "FORBIDDEN")
-    ) {
+    if (isForbiddenError(error)) {
       res.status(403).json({ error: error.message });
       return;
     }
     if (error instanceof InvalidRequestError) {
-      const fallbackPath = buildStateInvalidRedirectPath({
-        cookie: parsedCookie,
+      const fallbackPath = buildErrorRedirectPath({
+        entry: matchedEntry,
         userOrganizations: session.user.organizations ?? [],
+        errorCode: "state_invalid",
       });
       res.redirect(302, getSafeRedirectPath(fallbackPath));
       return;
@@ -100,43 +125,24 @@ export default async function handler(
   }
 }
 
-function buildStateInvalidRedirectPath(params: {
-  cookie: z.infer<typeof OAuthCookiePayloadSchema> | null;
+function buildErrorRedirectPath(params: {
+  entry: OAuthFlowCookieEntry | null;
   userOrganizations: ReadonlyArray<{ id: string }>;
+  errorCode: string;
 }): string {
   const memberOrgIds = new Set(params.userOrganizations.map((org) => org.id));
-  if (params.cookie && memberOrgIds.has(params.cookie.orgId)) {
+  if (params.entry && memberOrgIds.has(params.entry.orgId)) {
     const serverPath = buildGatewayMcpServerPath(
-      params.cookie.orgId,
-      params.cookie.serverId,
-      { tab: params.cookie.tab },
+      params.entry.orgId,
+      params.entry.serverId,
+      { tab: params.entry.tab },
     );
     const separator = serverPath.includes("?") ? "&" : "?";
-    return `${serverPath}${separator}oauth_status=error&oauth_error=state_invalid`;
+    return `${serverPath}${separator}oauth_status=error&oauth_error=${params.errorCode}`;
   }
   const firstOrgId = params.userOrganizations[0]?.id;
   if (firstOrgId) {
     return buildGatewayPagePath(firstOrgId, GATEWAY_PAGE_SLUGS.mcp);
   }
   return "/";
-}
-
-function parseFlowCookie(
-  rawCookie: string | null,
-): z.infer<typeof OAuthCookiePayloadSchema> | null {
-  if (!rawCookie) return null;
-  try {
-    const decrypted = decrypt(rawCookie);
-    const parsed = OAuthCookiePayloadSchema.safeParse(JSON.parse(decrypted));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-
-function firstQueryParam(value: string | string[] | undefined): string | null {
-  if (typeof value === "string" && value.length > 0) {
-    return value;
-  }
-  return null;
 }

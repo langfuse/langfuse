@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { InvalidRequestError } from "@langfuse/shared";
+import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,14 +92,52 @@ import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oau
 import {
   createOAuthFetch,
   defaultStoredOAuthConfig,
+  discoverOAuthServerMetadata,
   encryptOAuthClientSecret,
   MAX_OAUTH_RESPONSE_BYTES,
+  revokeTokensBestEffort,
+  toStoredTokenPayload,
 } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const testSession = {
-  user: { id: "user-1", organizations: [] },
+  user: {
+    id: "user-1",
+    organizations: [{ id: "org-1", role: "OWNER" }],
+  },
+  policies: [
+    [
+      {
+        id: "p-owner",
+        tenantId: "organization/org-1",
+        roleId: "role/owner",
+        effect: "allow",
+        actions: ["gateway:manage", "gateway:invoke", "gateway:read"],
+        resources: ["organization/org-1"],
+      },
+    ],
+  ],
+  orgId: "org-1",
+} as unknown as OrgAuthedContext["session"];
+
+const memberSession = {
+  user: {
+    id: "user-2",
+    organizations: [{ id: "org-1", role: "MEMBER" }],
+  },
+  policies: [
+    [
+      {
+        id: "p-member",
+        tenantId: "organization/org-1",
+        roleId: "role/member",
+        effect: "allow",
+        actions: ["gateway:invoke", "gateway:read"],
+        resources: ["organization/org-1"],
+      },
+    ],
+  ],
   orgId: "org-1",
 } as unknown as OrgAuthedContext["session"];
 
@@ -144,9 +182,19 @@ function createFakeOAuthPrisma(initialServer: Record<string, unknown>) {
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn(prisma),
     ),
-    $queryRaw: vi.fn(async () => [
-      { id: String(storedServer.id), updated_at: storedServer.updatedAt },
-    ]),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+      const sql = strings.join(" ");
+      if (sql.includes("DELETE FROM gateway_mcp_user_credentials")) {
+        const deleted = storedUserCredential
+          ? [{ encrypted_credential: storedUserCredential.encryptedCredential }]
+          : [];
+        storedUserCredential = null;
+        return deleted;
+      }
+      return [
+        { id: String(storedServer.id), updated_at: storedServer.updatedAt },
+      ];
+    }),
     gatewayMcpServer: {
       findFirst: vi.fn(
         async (args?: { where?: { authType?: unknown; updatedAt?: Date } }) => {
@@ -354,8 +402,7 @@ describe("GatewayMcpOAuthService", () => {
       return new Response(null, { status: 404 });
     });
 
-    const service = new GatewayMcpOAuthService({} as PrismaClient);
-    const metadata = await service.discoverAuthorizationServer(
+    const metadata = await discoverOAuthServerMetadata(
       "https://mcp.example.com/v1/mcp",
     );
 
@@ -371,8 +418,6 @@ describe("GatewayMcpOAuthService", () => {
   });
 
   it("rejects PRM resource mismatch, cross-origin resource_metadata hint, issuer mismatch, and missing PKCE S256", async () => {
-    const service = new GatewayMcpOAuthService({} as PrismaClient);
-
     mockFetch.mockResolvedValueOnce(
       new Response(null, {
         status: 401,
@@ -383,7 +428,7 @@ describe("GatewayMcpOAuthService", () => {
       }),
     );
     await expect(
-      service.discoverAuthorizationServer("https://attacker.example/mcp"),
+      discoverOAuthServerMetadata("https://attacker.example/mcp"),
     ).rejects.toThrow(/origin does not match/i);
 
     mockFetch
@@ -395,7 +440,7 @@ describe("GatewayMcpOAuthService", () => {
         }),
       );
     await expect(
-      service.discoverAuthorizationServer("https://attacker.example/mcp"),
+      discoverOAuthServerMetadata("https://attacker.example/mcp"),
     ).rejects.toThrow(/resource origin does not match/i);
 
     mockStandardDiscovery({ issuer: "https://auth.example.com" });
@@ -419,12 +464,12 @@ describe("GatewayMcpOAuthService", () => {
         }),
       );
     await expect(
-      service.discoverAuthorizationServer("https://mcp.example.com/mcp"),
+      discoverOAuthServerMetadata("https://mcp.example.com/mcp"),
     ).rejects.toThrow(/issuer does not match/i);
 
     mockStandardDiscovery({ code_challenge_methods_supported: undefined });
     await expect(
-      service.discoverAuthorizationServer("https://mcp.example.com/mcp"),
+      discoverOAuthServerMetadata("https://mcp.example.com/mcp"),
     ).rejects.toThrow(/PKCE S256/i);
   });
 
@@ -526,6 +571,7 @@ describe("GatewayMcpOAuthService", () => {
       expiresAt: Date.now() - 10_000,
       scope: "read",
       issuer: "https://as.example.com",
+      resource: "https://mcp.example.com/mcp",
     });
     const oauthConfig = {
       ...defaultStoredOAuthConfig("automatic"),
@@ -680,6 +726,7 @@ describe("GatewayMcpOAuthService", () => {
       expiresAt: Date.now() + 3_600_000,
       scope: "read",
       issuer: "https://as.example.com",
+      resource: "https://mcp.example.com/mcp",
     });
 
     // 1) Existing DCR server stays on DCR when AS later starts advertising CIMD.
@@ -778,13 +825,15 @@ describe("GatewayMcpOAuthService", () => {
     expect(revokedBodies[0]).toContain("token=rt_existing");
   });
 
-  it("mints and caches M2M client_credentials tokens via discovery and supports manual tokenUrlOverride", async () => {
+  it("mints and caches M2M client_credentials tokens from the required tokenUrl without runtime discovery", async () => {
     const encryptedSecret = encryptOAuthClientSecret("m2m-secret-123");
     const m2mConfig = {
       ...defaultStoredOAuthConfig("static"),
       resolvedRegistrationType: "static" as const,
       clientId: "m2m-client-1",
       hasClientSecret: true,
+      tokenUrlOverride: "https://custom-idp.example.com/oauth/token",
+      tokenEndpoint: "https://custom-idp.example.com/oauth/token",
       scopes: "mcp:read",
     };
     const fake = createFakeOAuthPrisma(
@@ -797,64 +846,33 @@ describe("GatewayMcpOAuthService", () => {
     );
     const service = new GatewayMcpOAuthService(fake.prisma);
 
-    // 1) Auto-discovered M2M token endpoint (no PKCE required) + Redis cache hit on second call.
-    mockStandardDiscovery({
-      issuer: "https://auth.example.com",
-      code_challenge_methods_supported: undefined,
-      token_endpoint_auth_methods_supported: ["client_secret_basic"],
-    });
-    mockFetch.mockImplementationOnce(async (url, init) => {
-      expect(String(url)).toBe("https://auth.example.com/token");
-      const form = new URLSearchParams(String(init?.body ?? ""));
-      expect(form.get("grant_type")).toBe("client_credentials");
-      expect(form.get("scope")).toBe("mcp:read");
-      expect(form.get("resource")).toBe("https://mcp.example.com/mcp");
-      return jsonResponse({
-        access_token: "at_m2m_discovered",
-        token_type: "Bearer",
-        expires_in: 3600,
-      });
-    });
+    // Fails closed if tokenUrl is missing (no runtime PRM discovery).
+    expect(
+      await service.resolveClientCredentialsBearerHeader({
+        organizationId: "org-1",
+        server: {
+          id: "srv-1",
+          url: "https://mcp.example.com/mcp",
+          oauthConfig: {
+            ...m2mConfig,
+            tokenUrlOverride: null,
+            tokenEndpoint: null,
+          },
+          encryptedCredential: encryptedSecret,
+          updatedAt: 1000,
+        },
+        isResolvePath: true,
+      }),
+    ).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
 
-    const first = await service.resolveClientCredentialsBearerHeader({
-      organizationId: "org-1",
-      server: {
-        id: "srv-1",
-        name: "linear",
-        url: "https://mcp.example.com/mcp",
-        oauthConfig: m2mConfig,
-        encryptedCredential: encryptedSecret,
-        updatedAt: 1000,
-      },
-      isResolvePath: true,
-    });
-    expect(first).toEqual({
-      name: "Authorization",
-      value: "Bearer at_m2m_discovered",
-    });
-
-    const fetchCountAfterMint = mockFetch.mock.calls.length;
-    const savedUpdatedAt = (fake.getServer().updatedAt as Date).getTime();
-    const cached = await service.resolveClientCredentialsBearerHeader({
-      organizationId: "org-1",
-      server: {
-        id: "srv-1",
-        name: "linear",
-        url: "https://mcp.example.com/mcp",
-        oauthConfig: m2mConfig,
-        encryptedCredential: encryptedSecret,
-        updatedAt: savedUpdatedAt,
-      },
-      isResolvePath: true,
-    });
-    expect(cached).toEqual(first);
-    expect(mockFetch).toHaveBeenCalledTimes(fetchCountAfterMint);
-
-    // 2) Explicit tokenUrlOverride with short-lived token (expires_in: 30) stays fresh and hits cache.
+    // Direct token mint against configured tokenUrlOverride + Redis cache hit.
     mockFetch.mockImplementationOnce(async (url, init) => {
       expect(String(url)).toBe("https://custom-idp.example.com/oauth/token");
       const form = new URLSearchParams(String(init?.body ?? ""));
       expect(form.get("grant_type")).toBe("client_credentials");
+      expect(form.get("scope")).toBe("mcp:read");
+      expect(form.get("resource")).toBe("https://mcp.example.com/mcp");
       return jsonResponse({
         access_token: "at_m2m_override",
         token_type: "Bearer",
@@ -864,12 +882,8 @@ describe("GatewayMcpOAuthService", () => {
 
     const overrideServer = {
       id: "srv-1",
-      name: "linear",
       url: "https://mcp.example.com/mcp",
-      oauthConfig: {
-        ...m2mConfig,
-        tokenUrlOverride: "https://custom-idp.example.com/oauth/token",
-      },
+      oauthConfig: m2mConfig,
       encryptedCredential: encryptedSecret,
       updatedAt: 2000,
     };
@@ -893,8 +907,8 @@ describe("GatewayMcpOAuthService", () => {
     expect(mockFetch).toHaveBeenCalledTimes(fetchCountAfterShortMint);
   });
 
-  it("clears old AS secret on CIMD rebind, fails closed on null issuer/mismatched resource, blocks OAuth blobs in decryptHeader, and caps response size", async () => {
-    // 1) Rebinding from confidential DCR (AS-1) to CIMD (AS-2) must clear AS-1's client_secret.
+  it("enforces admin-only rebind, preserves victim state on foreign callback, handles expires_in=0, revokes both tokens, and caps response size", async () => {
+    // 1) Non-admin MEMBER is blocked from triggering org-wide OAuth rebind.
     const dcrToCimdFake = createFakeOAuthPrisma(
       makeOAuthServer({
         oauthConfig: {
@@ -913,7 +927,23 @@ describe("GatewayMcpOAuthService", () => {
       issuer: "https://as2.example.com",
       client_id_metadata_document_supported: true,
     });
-    await new GatewayMcpOAuthService(dcrToCimdFake.prisma).startAuthorization({
+    await expect(
+      new GatewayMcpOAuthService(dcrToCimdFake.prisma).startAuthorization({
+        organizationId: "org-1",
+        serverId: "srv-1",
+        session: memberSession,
+      }),
+    ).rejects.toThrow(ForbiddenError);
+    expect(dcrToCimdFake.getServer().encryptedCredential).not.toBeNull();
+
+    // Admin OWNER can rebind, clearing AS-1's client_secret and emitting auditLog.
+    mockStandardDiscovery({
+      issuer: "https://as2.example.com",
+      client_id_metadata_document_supported: true,
+    });
+    const adminStarted = await new GatewayMcpOAuthService(
+      dcrToCimdFake.prisma,
+    ).startAuthorization({
       organizationId: "org-1",
       serverId: "srv-1",
       session: testSession,
@@ -924,7 +954,73 @@ describe("GatewayMcpOAuthService", () => {
         .hasClientSecret,
     ).toBe(false);
 
-    // 2) resolveAccessToken fails closed when issuer is null or token resource origin mismatches server URL.
+    // 2) Foreign callback with mismatched userId or browserNonce must NOT consume victim's Redis state.
+    const stateKey = `ai-gateway:mcp-oauth:state:${adminStarted.state}`;
+    await expect(
+      new GatewayMcpOAuthService(dcrToCimdFake.prisma).completeCallback({
+        stateParam: adminStarted.state,
+        codeParam: "code-1",
+        errorParam: null,
+        issParam: "https://as2.example.com",
+        browserNonce: "wrong-nonce",
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+    expect(mockRedisStore.has(stateKey)).toBe(true);
+
+    await expect(
+      new GatewayMcpOAuthService(dcrToCimdFake.prisma).completeCallback({
+        stateParam: adminStarted.state,
+        codeParam: "code-1",
+        errorParam: null,
+        issParam: "https://as2.example.com",
+        browserNonce: adminStarted.browserNonce,
+        session: memberSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+    expect(mockRedisStore.has(stateKey)).toBe(true);
+
+    // 3) expires_in: 0 is treated as immediately expired, not never-expiring.
+    const zeroExpiry = toStoredTokenPayload(
+      { access_token: "at_zero", token_type: "Bearer", expires_in: 0 },
+      "https://as.example.com",
+      "https://mcp-a.example.com/mcp",
+    );
+    expect(zeroExpiry.expiresAt).not.toBeNull();
+    expect(zeroExpiry.expiresAt!).toBeLessThanOrEqual(Date.now());
+
+    // 4) RFC 7009 revocation submits both refresh_token and unexpired access_token.
+    const revokedHints: string[] = [];
+    mockFetch.mockImplementation(async (_url, init) => {
+      const form = new URLSearchParams(String(init?.body ?? ""));
+      revokedHints.push(form.get("token_type_hint") ?? "");
+      return new Response("", { status: 200 });
+    });
+    await revokeTokensBestEffort(
+      {
+        ...defaultStoredOAuthConfig("static"),
+        clientId: "cid-1",
+        revocationEndpoint: "https://as.example.com/revoke",
+        tokenEndpointAuthMethod: "none",
+      },
+      null,
+      [
+        {
+          v: 1,
+          kind: "oauth_token",
+          accessToken: "at_live",
+          refreshToken: "rt_live",
+          tokenType: "Bearer",
+          expiresAt: Date.now() + 60_000,
+          scope: "read",
+          issuer: "https://as.example.com",
+          resource: "https://mcp-a.example.com/mcp",
+        },
+      ],
+    );
+    expect(revokedHints).toEqual(["refresh_token", "access_token"]);
+
+    // 5) resolveAccessToken fails closed when issuer is null or token resource origin mismatches server URL.
     const validToken = GatewayMcpOAuthService.encryptUserTokenPayload({
       v: 1,
       kind: "oauth_token",
@@ -967,7 +1063,7 @@ describe("GatewayMcpOAuthService", () => {
       }),
     ).toEqual({ status: "missing" });
 
-    // 3) Static API key decryptHeader refuses to emit an OAuth token envelope.
+    // 6) Static API key decryptHeader refuses to emit an OAuth token envelope.
     const credService = new GatewayMcpCredentialService({} as PrismaClient);
     expect(
       credService.decryptHeader({
@@ -977,7 +1073,7 @@ describe("GatewayMcpOAuthService", () => {
       }),
     ).toBeNull();
 
-    // 4) createOAuthFetch rejects oversized upstream bodies (> MAX_OAUTH_RESPONSE_BYTES).
+    // 7) createOAuthFetch rejects oversized upstream bodies (> MAX_OAUTH_RESPONSE_BYTES).
     mockFetch.mockResolvedValueOnce(
       new Response("x".repeat(MAX_OAUTH_RESPONSE_BYTES + 1), {
         status: 200,

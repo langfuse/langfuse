@@ -692,6 +692,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
         type: "OAUTH_CLIENT_CREDENTIALS",
         clientId: "m2m-cid-1",
         clientSecret: m2mSecret,
+        tokenUrl: "https://1.1.1.1/oauth/token",
         scopes: "mcp:read",
       },
     });

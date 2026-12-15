@@ -25,6 +25,7 @@ import {
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
 } from "./gatewayMcpServerRepository";
+import { GatewayMcpUserCredentialRepository } from "./gatewayMcpUserCredentialRepository";
 
 const MCP_TOOLS_CACHE_PREFIX = "ai-gateway:mcp-tools:v4";
 const MCP_TOOLS_REFRESH_LOCK_PREFIX = `${MCP_TOOLS_CACHE_PREFIX}-refresh`;
@@ -131,6 +132,7 @@ export async function invalidateGatewayMcpToolsCache(
 
 export class GatewayMcpToolCatalogService {
   private readonly repo: GatewayMcpServerRepository;
+  private readonly credentialRepo: GatewayMcpUserCredentialRepository;
   private readonly credentialService: GatewayMcpCredentialService;
   private readonly oauthService: GatewayMcpOAuthService;
   private readonly customFetchFn?: typeof fetch;
@@ -141,6 +143,7 @@ export class GatewayMcpToolCatalogService {
     fetchFn?: typeof fetch,
   ) {
     this.repo = new GatewayMcpServerRepository(prisma);
+    this.credentialRepo = new GatewayMcpUserCredentialRepository(prisma);
     this.credentialService = new GatewayMcpCredentialService(prisma);
     this.oauthService = new GatewayMcpOAuthService(prisma);
     this.customFetchFn = fetchFn;
@@ -151,6 +154,8 @@ export class GatewayMcpToolCatalogService {
     serverId: string;
     userId?: string;
     forceRefresh?: boolean;
+    canManage?: boolean;
+    canInvoke?: boolean;
     authorize?: (server: GatewayMcpServerWithCredentialsRecord) => void;
   }): Promise<GatewayMcpToolsResult> {
     const server = await this.repo.findByIdWithCredentials({
@@ -166,6 +171,21 @@ export class GatewayMcpToolCatalogService {
     const isUserScoped =
       server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
     const cacheUserId = isUserScoped ? params.userId : undefined;
+    const canInvoke = params.canInvoke ?? true;
+    const canManage = params.canManage ?? true;
+
+    // Prevent downgraded VIEWER users from using/refreshing leftover user credentials.
+    if (
+      (server.authType === "API_KEY_USER" ||
+        server.authType === "OAUTH_USER") &&
+      !canInvoke
+    ) {
+      return {
+        tools: [],
+        syncedAt: null,
+        error: MISSING_DISCOVERY_AUTH_MESSAGE[server.authType],
+      };
+    }
 
     if (!params.forceRefresh) {
       const hasConfiguredAuth = await this.hasConfiguredDiscoveryAuth(
@@ -193,6 +213,14 @@ export class GatewayMcpToolCatalogService {
         return {
           tools: cached.tools,
           syncedAt: cached.syncedAt,
+          error: null,
+        };
+      }
+      // Only admins/owners may mint M2M tokens and fetch upstream tools on cache miss.
+      if (server.authType === "OAUTH_CLIENT_CREDENTIALS" && !canManage) {
+        return {
+          tools: [],
+          syncedAt: null,
           error: null,
         };
       }
@@ -307,7 +335,7 @@ export class GatewayMcpToolCatalogService {
       server.authType === "OAUTH_USER"
     ) {
       if (!userId) return false;
-      const encrypted = await this.repo.findUserEncryptedCredential({
+      const encrypted = await this.credentialRepo.findEncryptedCredential({
         organizationId,
         serverId: server.id,
         userId,
@@ -339,7 +367,7 @@ export class GatewayMcpToolCatalogService {
 
     const userEncryptedCredential =
       isUserScoped && userId
-        ? await this.repo.findUserEncryptedCredential({
+        ? await this.credentialRepo.findEncryptedCredential({
             organizationId,
             serverId: server.id,
             userId,

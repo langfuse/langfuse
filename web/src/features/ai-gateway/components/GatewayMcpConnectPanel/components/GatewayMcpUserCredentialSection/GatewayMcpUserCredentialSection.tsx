@@ -33,9 +33,10 @@ type GatewayMcpUserApiKeyCredentialSectionProps = {
 type GatewayMcpUserOAuthCredentialSectionProps = {
   mode: "oauth";
   hasCredential: boolean;
-  authorizeHref: string;
+  isAuthorizing?: boolean;
   isDeleting: boolean;
   errorMessage: string | null;
+  onAuthorize: () => Promise<void> | void;
   onDelete: () => Promise<void> | void;
 };
 
@@ -56,11 +57,22 @@ export function GatewayMcpUserCredentialSection(
 
 function UserOAuthCredentialSection({
   hasCredential,
-  authorizeHref,
+  isAuthorizing = false,
   isDeleting,
   errorMessage,
+  onAuthorize,
   onDelete,
 }: Omit<GatewayMcpUserOAuthCredentialSectionProps, "mode">) {
+  const isBusy = isAuthorizing || isDeleting;
+
+  const handleAuthorize = async () => {
+    try {
+      await onAuthorize();
+    } catch {
+      // Authorization error state is surfaced through `errorMessage`.
+    }
+  };
+
   const handleDisconnect = async () => {
     try {
       await onDelete();
@@ -75,13 +87,14 @@ function UserOAuthCredentialSection({
         <div className="flex flex-wrap items-center gap-2">
           <Badge color="success" size="lg" text="Connected" />
           <Button
+            type="button"
             variant="outline"
             size="sm"
             icon={ArrowUpRight}
             text="Reconnect"
-            {...(isDeleting
-              ? { type: "button" as const, disabled: true }
-              : { href: authorizeHref })}
+            loading={isAuthorizing}
+            disabled={isBusy}
+            onClick={handleAuthorize}
           />
           <Button
             type="button"
@@ -89,17 +102,20 @@ function UserOAuthCredentialSection({
             size="sm"
             text="Disconnect"
             loading={isDeleting}
-            disabled={isDeleting}
+            disabled={isBusy}
             onClick={handleDisconnect}
           />
         </div>
       ) : (
         <div className="flex items-center gap-2">
           <Button
+            type="button"
             size="sm"
             icon={ArrowUpRight}
             text="Sign in with OAuth"
-            href={authorizeHref}
+            loading={isAuthorizing}
+            disabled={isBusy}
+            onClick={handleAuthorize}
           />
         </div>
       )}

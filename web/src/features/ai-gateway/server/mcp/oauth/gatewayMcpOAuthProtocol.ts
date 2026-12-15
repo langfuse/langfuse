@@ -3,6 +3,7 @@ import {
   type AuthorizationServerMetadata,
   AuthorizationServerMismatchError,
   checkResourceAllowed,
+  discoverOAuthServerInfo,
   extractWWWAuthenticateParams,
   IssuerMismatchError,
   type OAuthDiscoveryState,
@@ -19,21 +20,25 @@ import {
 } from "@langfuse/shared/src/server";
 import { z } from "zod/v4";
 
+import { env } from "@/src/env.mjs";
 import { GATEWAY_MCP_PROTOCOL_VERSION } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import { GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import type { GatewayMcpStoredOAuthConfig } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { getProductBaseUrl } from "@/src/utils/base-url";
+
+const SAFE_TOKEN_PATTERN = /^[^\r\n\x00-\x1f\x7f]+$/;
 
 const GatewayMcpOAuthTokenPayloadSchema = z.object({
   v: z.literal(1),
   kind: z.literal("oauth_token"),
-  accessToken: z.string().min(1),
+  accessToken: z.string().min(1).regex(SAFE_TOKEN_PATTERN),
   refreshToken: z.string().min(1).nullable(),
   tokenType: z.string().min(1),
   expiresAt: z.number().int().positive().nullable(),
   refreshAt: z.number().int().positive().nullable().optional(),
   scope: z.string().nullable(),
   issuer: z.string().min(1),
-  resource: z.string().min(1).optional(),
+  resource: z.string().min(1),
 });
 
 export type GatewayMcpOAuthTokenPayload = z.infer<
@@ -101,6 +106,9 @@ const REVOCATION_CONCURRENCY = 10;
 /** @internal */
 export const MAX_OAUTH_RESPONSE_BYTES = 512 * 1024;
 const LOCALHOST_HOST_PATTERN = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
+export const PROACTIVE_REFRESH_MAX_BUFFER_MS = 60_000;
+const DEFAULT_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+const MAX_TOKEN_LIFETIME_MS = 365 * 24 * 60 * 60 * 1000;
 
 export type ValidatedOAuthDiscovery = {
   asMetadata: AuthorizationServerMetadata;
@@ -108,18 +116,27 @@ export type ValidatedOAuthDiscovery = {
   revocationEndpoint: string | null;
 };
 
+/**
+ * Returns an SSRF-hardened, redirect-manual, size-bounded fetch whose calls
+ * share a single cumulative `timeoutMs` deadline so multi-hop discovery and
+ * same-origin redirects cannot amplify wall-clock latency or overrun Redis locks.
+ */
 export function createOAuthFetch(timeoutMs: number): typeof fetch {
   const secureFetch = createSecureLlmFetch({
     logContext: "ai-gateway-mcp-oauth",
     followRedirects: false,
   });
+  const deadlineSignal = AbortSignal.timeout(timeoutMs);
   return async (input, init) => {
+    const signal = init?.signal
+      ? AbortSignal.any([deadlineSignal, init.signal])
+      : deadlineSignal;
     const response = await secureFetch(
       input instanceof URL ? input.toString() : input,
       {
         ...init,
         redirect: "manual",
-        signal: init?.signal ?? AbortSignal.timeout(timeoutMs),
+        signal,
       },
     );
     return withBoundedResponseBody(response, MAX_OAUTH_RESPONSE_BYTES);
@@ -161,6 +178,16 @@ function withBoundedResponseBody(
   });
 }
 
+export function buildProductUrl(path: string): string {
+  const base = getProductBaseUrl().toString().replace(/\/$/, "");
+  const basePath = (env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
+  return `${base}${basePath}${path}`;
+}
+
+export function getClientMetadataUrl(): string {
+  return buildProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
+}
+
 export function buildBaseClientMetadata(callbackUrl: string) {
   return {
     client_name: OAUTH_CLIENT_NAME,
@@ -186,9 +213,6 @@ export function isValidPublicCimdUrl(rawUrl: string): boolean {
   }
 }
 
-const PROACTIVE_REFRESH_MAX_BUFFER_MS = 60_000;
-const DEFAULT_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
-
 export function toStoredTokenPayload(
   tokens: OAuthTokens,
   issuer: string,
@@ -196,32 +220,84 @@ export function toStoredTokenPayload(
   fallbackRefreshToken?: string | null,
 ): GatewayMcpOAuthTokenPayload {
   const now = Date.now();
-  const refreshToken = tokens.refresh_token ?? fallbackRefreshToken ?? null;
-  const lifetimeMs = tokens.expires_in
-    ? Math.max(1_000, Math.floor(tokens.expires_in * 1000))
-    : null;
-  const expiresAt = lifetimeMs ? now + lifetimeMs : null;
+  const refreshToken =
+    tokens.refresh_token?.trim() || fallbackRefreshToken || null;
+  let expiresAt: number | null = null;
   let refreshAt: number | null = null;
-  if (lifetimeMs) {
-    refreshAt =
-      now +
-      lifetimeMs -
-      Math.min(PROACTIVE_REFRESH_MAX_BUFFER_MS, Math.floor(lifetimeMs / 2));
+
+  if (
+    typeof tokens.expires_in === "number" &&
+    Number.isFinite(tokens.expires_in)
+  ) {
+    if (tokens.expires_in <= 0) {
+      expiresAt = now;
+      refreshAt = now;
+    } else {
+      const lifetimeMs = Math.min(
+        MAX_TOKEN_LIFETIME_MS,
+        Math.max(1_000, Math.floor(tokens.expires_in * 1000)),
+      );
+      expiresAt = now + lifetimeMs;
+      refreshAt =
+        now +
+        lifetimeMs -
+        Math.min(PROACTIVE_REFRESH_MAX_BUFFER_MS, Math.floor(lifetimeMs / 2));
+    }
   } else if (refreshToken) {
     refreshAt = now + DEFAULT_REFRESH_INTERVAL_MS;
   }
-  return {
+
+  const parsed = GatewayMcpOAuthTokenPayloadSchema.safeParse({
     v: 1,
     kind: "oauth_token",
     accessToken: tokens.access_token,
     refreshToken,
-    tokenType: tokens.token_type || "Bearer",
+    tokenType: tokens.token_type?.trim() || "Bearer",
     expiresAt,
     refreshAt,
     scope: tokens.scope?.trim() || null,
     issuer,
     resource,
-  };
+  });
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      "Upstream authorization server returned an invalid OAuth token payload.",
+    );
+  }
+  return parsed.data;
+}
+
+export function matchesServerResource(
+  tokenResource: string | null | undefined,
+  serverUrl: string,
+): boolean {
+  if (!tokenResource) return false;
+  try {
+    const parsedToken = new URL(tokenResource);
+    const parsedServer = new URL(serverUrl);
+    return (
+      parsedToken.origin === parsedServer.origin &&
+      checkResourceAllowed({
+        requestedResource: resourceUrlFromServerUrl(serverUrl),
+        configuredResource: tokenResource,
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isValidUserTokenForServer(
+  token: GatewayMcpOAuthTokenPayload | null | undefined,
+  oauthConfig: GatewayMcpStoredOAuthConfig | null | undefined,
+  serverUrl: string,
+): token is GatewayMcpOAuthTokenPayload {
+  return Boolean(
+    token &&
+    oauthConfig?.issuer &&
+    token.issuer === oauthConfig.issuer &&
+    matchesServerResource(token.resource, serverUrl),
+  );
 }
 
 export async function probeMcpChallenge(
@@ -291,6 +367,35 @@ export function validateResourceUrl(serverUrl: string, resource?: string): URL {
     );
   }
   return parsed;
+}
+
+/** @internal */
+export async function discoverOAuthServerMetadata(
+  serverUrl: string,
+  options?: { requirePkce?: boolean; timeoutMs?: number },
+): Promise<ValidatedOAuthDiscovery & { issuer: string }> {
+  const fetchFn = createOAuthFetch(options?.timeoutMs ?? 10_000);
+  const serverOrigin = new URL(serverUrl).origin;
+  const challenge = await probeMcpChallenge(serverUrl, fetchFn, serverOrigin);
+  let info;
+  try {
+    info = await discoverOAuthServerInfo(serverUrl, {
+      resourceMetadataUrl: challenge.resourceMetadataUrl,
+      fetchFn,
+    });
+  } catch (error) {
+    rethrowOAuthFlowError(error);
+  }
+  const validated = await validateDiscovery(
+    {
+      authorizationServerUrl: String(info.authorizationServerUrl),
+      resourceMetadata: info.resourceMetadata,
+      authorizationServerMetadata: info.authorizationServerMetadata,
+    },
+    serverUrl,
+    options,
+  );
+  return { issuer: validated.asMetadata.issuer, ...validated };
 }
 
 export async function validateDiscovery(
@@ -392,23 +497,37 @@ export async function revokeTokensBestEffort(
   if (!revocationEndpoint || !clientId || tokens.length === 0) return;
 
   try {
-    assertSecureTokenEndpoint(revocationEndpoint);
+    await assertSafeOAuthEndpointUrl(revocationEndpoint, "revocation_endpoint");
   } catch {
     return;
   }
 
+  const now = Date.now();
+  const revocations: Array<{
+    value: string;
+    hint: "refresh_token" | "access_token";
+  }> = [];
+  for (const token of tokens) {
+    if (token.refreshToken) {
+      revocations.push({ value: token.refreshToken, hint: "refresh_token" });
+    }
+    const accessUnexpired = token.expiresAt === null || token.expiresAt > now;
+    if (accessUnexpired && token.accessToken !== token.refreshToken) {
+      revocations.push({ value: token.accessToken, hint: "access_token" });
+    }
+  }
+  if (revocations.length === 0) return;
+
   const fetchFn = createOAuthFetch(REVOCATION_TIMEOUT_MS);
   const authMethod = oauthConfig.tokenEndpointAuthMethod ?? "none";
 
-  for (let i = 0; i < tokens.length; i += REVOCATION_CONCURRENCY) {
+  for (let i = 0; i < revocations.length; i += REVOCATION_CONCURRENCY) {
     await Promise.all(
-      tokens.slice(i, i + REVOCATION_CONCURRENCY).map(async (token) => {
+      revocations.slice(i, i + REVOCATION_CONCURRENCY).map(async (item) => {
         try {
           const body = new URLSearchParams({
-            token: token.refreshToken ?? token.accessToken,
-            token_type_hint: token.refreshToken
-              ? "refresh_token"
-              : "access_token",
+            token: item.value,
+            token_type_hint: item.hint,
           });
           const headers: Record<string, string> = {
             "content-type": "application/x-www-form-urlencoded",
@@ -438,7 +557,7 @@ export async function revokeTokensBestEffort(
   }
 }
 
-async function assertSafeOAuthEndpointUrl(
+export async function assertSafeOAuthEndpointUrl(
   rawUrl: string,
   label: string,
 ): Promise<void> {
