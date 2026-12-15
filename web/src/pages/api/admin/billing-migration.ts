@@ -6,6 +6,7 @@ import { logger, traceException } from "@langfuse/shared/src/server";
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
 import { getChbApiClient } from "@/src/ee/features/billing/server/chb/chbApiClient";
 import {
+  BillingMigrationIncompleteError,
   preflightBillingMigration,
   scheduleBillingMigration,
 } from "@/src/ee/features/billing/server/migration/billingMigration";
@@ -20,7 +21,9 @@ const BillingMigrationBody = z.object({
  * Moves one Stripe-billed org to ClickHouse billing: `preflight` is the dry
  * run, `schedule` calls CHB's `/migrate` and sets the Stripe subscription to
  * end at the start. Runs in the region that owns the org; see
- * billingMigration.ts for the steps.
+ * billingMigration.ts for the steps. When a step after `/migrate` fails, the
+ * 500 names the CHB organization and the `startDate` to repeat schedule
+ * before.
  */
 export default async function handler(
   req: NextApiRequest,
@@ -80,6 +83,14 @@ export default async function handler(
   } catch (e) {
     logger.error("Failed to process billing migration request", e);
     traceException(e);
+    if (e instanceof BillingMigrationIncompleteError) {
+      res.status(500).json({
+        error: e.message,
+        chbOrganizationId: e.chbOrganizationId,
+        startDate: e.startDate,
+      });
+      return;
+    }
     res
       .status(500)
       .json({ error: e instanceof Error ? e.message : "Unknown error" });

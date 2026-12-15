@@ -54,6 +54,9 @@ const ChbAttachedPlanScheduledSchema = z.object({
 
 const ChbAttachedPlanSchema = z.object({
   id: z.string(),
+  // When the plan starts. m3ter keeps plan dates without a time, so this is
+  // midnight UTC of the start day.
+  startDate: z.string().nullish(),
   plan: z
     .object({
       code: z.string().nullish(),

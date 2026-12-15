@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   updateSubscription: vi.fn(),
   listInvoices: vi.fn(),
   migrate: vi.fn(),
+  getAttachedPlan: vi.fn(),
 }));
 
 vi.mock("@/src/ee/features/billing/utils/stripe", () => ({
@@ -32,12 +33,19 @@ vi.mock(
   "@/src/ee/features/billing/server/chb/chbApiClient",
   async (importOriginal) => ({
     ...(await importOriginal<typeof ChbApiClientModule>()),
-    getChbApiClient: () => ({ migrate: mocks.migrate }),
+    getChbApiClient: () => ({
+      migrate: mocks.migrate,
+      getAttachedPlan: mocks.getAttachedPlan,
+    }),
   }),
 );
 
-import { ChbPaymentRequiredError } from "@/src/ee/features/billing/server/chb/chbApiClient";
 import {
+  ChbApiError,
+  ChbPaymentRequiredError,
+} from "@/src/ee/features/billing/server/chb/chbApiClient";
+import {
+  BillingMigrationIncompleteError,
   preflightBillingMigration,
   scheduleBillingMigration,
 } from "@/src/ee/features/billing/server/migration/billingMigration";
@@ -128,6 +136,10 @@ describe("billing migration admin steps", () => {
     vi.clearAllMocks();
     mocks.listInvoices.mockResolvedValue({ data: [], has_more: false });
     mocks.migrate.mockResolvedValue({ organizationId: chbOrganizationId });
+    // Until its start, the migrated plan is not live in CHB.
+    mocks.getAttachedPlan.mockRejectedValue(
+      new ChbApiError("No attached plan exists for this organization", 404),
+    );
 
     orgId = randomUUID();
     customerId = `cus_test_${randomUUID()}`;
@@ -216,6 +228,52 @@ describe("billing migration admin steps", () => {
     expect(result?.scheduled).toBe(false);
     expect(result?.problems).toEqual([
       expect.stringContaining("The Stripe customer has no payment method"),
+    ]);
+    expect(mocks.updateSubscription).not.toHaveBeenCalled();
+    expect(await storedMigration()).toBeFalsy();
+  });
+
+  it("names the deadline when the migration cannot be stored after /migrate", async () => {
+    mocks.retrieveSubscription.mockResolvedValue(subscription(false));
+    const executeRaw = vi
+      .spyOn(prisma, "$executeRaw")
+      .mockRejectedValueOnce(new Error("connection lost"));
+
+    const failure = scheduleBillingMigration(orgId);
+
+    await expect(failure).rejects.toBeInstanceOf(
+      BillingMigrationIncompleteError,
+    );
+    await expect(failure).rejects.toMatchObject({
+      chbOrganizationId,
+      startDate,
+      message: expect.stringContaining(`Repeat schedule before ${startDate}`),
+    });
+    executeRaw.mockRestore();
+    expect(mocks.updateSubscription).not.toHaveBeenCalled();
+    expect(await storedMigration()).toBeFalsy();
+  });
+
+  it("refuses a repeat after ClickHouse billing started an earlier migration", async () => {
+    // An earlier /migrate attached the plan from the previous period end, the
+    // migration was never stored, and Stripe has renewed since.
+    mocks.retrieveSubscription.mockResolvedValue(subscription(false));
+    const earlierStartDay = new Date((periodEnd - 30 * 24 * 60 * 60) * 1000)
+      .toISOString()
+      .slice(0, 10);
+    mocks.getAttachedPlan.mockResolvedValue({
+      id: "plan_1",
+      startDate: `${earlierStartDay}T00:00:00.000Z`,
+      plan: { code: proPlanCode },
+    });
+
+    const result = await scheduleBillingMigration(orgId);
+
+    expect(result).toMatchObject({ scheduled: false, chbOrganizationId });
+    expect(result?.problems).toEqual([
+      expect.stringContaining(
+        `bills its plan from ${earlierStartDay}T00:00:00.000Z`,
+      ),
     ]);
     expect(mocks.updateSubscription).not.toHaveBeenCalled();
     expect(await storedMigration()).toBeFalsy();

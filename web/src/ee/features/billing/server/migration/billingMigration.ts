@@ -13,6 +13,7 @@ import { logger, traceException } from "@langfuse/shared/src/server";
 import {
   type ChbApiClient,
   ChbApiError,
+  type ChbAttachedPlan,
   getChbApiClient,
 } from "@/src/ee/features/billing/server/chb/chbApiClient";
 import { mapStripeProductIdToChbPlanCode } from "@/src/ee/features/billing/utils/chbCatalogue";
@@ -40,6 +41,12 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
  * stored, a repeat skips `/migrate` and finishes the Stripe cancellation,
  * however close the start has come. The switch to CHB billing happens at
  * `startDate`, in the CHB webhook handler.
+ *
+ * Once `/migrate` went through, CHB bills the org from `startDate` whatever
+ * happens here. A later step that fails names that deadline, because only a
+ * repeat before it keeps the org from being billed twice. After it, a repeated
+ * `/migrate` changes nothing, so schedule reads the attached plan back and
+ * refuses one that starts on another day or bills another plan.
  */
 
 // Schedule has to finish, and Stripe accept the cancellation, before the
@@ -452,6 +459,92 @@ async function attachPlanInChb(
   }
 }
 
+/**
+ * A step after `/migrate` failed. CHB bills the org from `startDate` either
+ * way, so schedule has to be repeated before then, or Stripe and CHB both bill
+ * the org.
+ */
+export class BillingMigrationIncompleteError extends Error {
+  constructor(
+    readonly chbOrganizationId: string,
+    readonly startDate: string,
+    step: string,
+    cause: unknown,
+  ) {
+    super(
+      `ClickHouse billing bills organization ${chbOrganizationId} from ${startDate}, but ${step} failed: ${cause instanceof Error ? cause.message : String(cause)}. Repeat schedule before ${startDate}.`,
+      { cause },
+    );
+    this.name = "BillingMigrationIncompleteError";
+  }
+}
+
+/** Runs a step that follows `/migrate`, naming the deadline when it fails. */
+async function afterMigrate<T>(
+  attached: { chbOrganizationId: string; startDate: string },
+  step: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw new BillingMigrationIncompleteError(
+      attached.chbOrganizationId,
+      attached.startDate,
+      step,
+      error,
+    );
+  }
+}
+
+const utcDay = (date: string) => new Date(date).toISOString().slice(0, 10);
+
+/** The plan CHB attached, or null while none is live yet. */
+async function readAttachedPlan(
+  chb: ChbApiClient,
+  chbOrganizationId: string,
+): Promise<ChbAttachedPlan | null> {
+  try {
+    return await chb.getAttachedPlan({ chOrganizationId: chbOrganizationId });
+  } catch (error) {
+    if (error instanceof ChbApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/**
+ * `/migrate` answers a repeat for a finished migration without looking at the
+ * plan or start it was sent. Another start day or plan in CHB means an earlier
+ * call attached it and the org was never scheduled here; storing this
+ * migration would keep Stripe billing until the new start and never switch the
+ * org.
+ */
+async function attachedPlanProblems(
+  chb: ChbApiClient,
+  chbOrganizationId: string,
+  migrate: MigrateParams,
+): Promise<string[]> {
+  const attached = await readAttachedPlan(chb, chbOrganizationId);
+  const mismatches: string[] = [];
+  if (
+    attached?.startDate &&
+    utcDay(attached.startDate) !== utcDay(migrate.startDate)
+  ) {
+    mismatches.push(
+      `ClickHouse organization ${chbOrganizationId} bills its plan from ${attached.startDate}, but the Stripe period ends at ${migrate.startDate}, so Stripe bills the time in between too.`,
+    );
+  }
+  if (attached?.plan?.code && attached.plan.code !== migrate.planCode) {
+    mismatches.push(
+      `ClickHouse organization ${chbOrganizationId} bills ${attached.plan.code}, but the org's plan is ${migrate.planCode}.`,
+    );
+  }
+  if (mismatches.length === 0) return [];
+  return [
+    `${mismatches.join(" ")} An earlier /migrate call attached that plan. Nothing was stored or cancelled; the org needs a manual fix.`,
+  ];
+}
+
 function newMigration(
   migrate: MigrateParams,
   chbOrganizationId: string,
@@ -516,6 +609,8 @@ async function auditSchedule(
   }
 }
 
+type NotStored = { problems: string[]; chbOrganizationId: string | null };
+
 /**
  * The org's migration, stored once `/migrate` attached the plan. A stored one
  * means `/migrate` went through before, so a repeat does not call it again.
@@ -526,20 +621,38 @@ async function ensureMigration(args: {
   migrate: MigrateParams;
   fromStripe: StripeIds;
   chb: ChbApiClient;
-}): Promise<{ migration: Migration } | { problem: string }> {
+}): Promise<{ migration: Migration } | NotStored> {
   if (args.existing) return { migration: args.existing };
 
   const attached = await attachPlanInChb(args.chb, args.migrate);
-  if ("problem" in attached) return attached;
+  if ("problem" in attached) {
+    return { problems: [attached.problem], chbOrganizationId: null };
+  }
+  const { chbOrganizationId } = attached;
+  const deadline = { chbOrganizationId, startDate: args.migrate.startDate };
+
+  const mismatches = await afterMigrate(
+    deadline,
+    "reading its attached plan back",
+    () => attachedPlanProblems(args.chb, chbOrganizationId, args.migrate),
+  );
+  if (mismatches.length > 0) {
+    return { problems: mismatches, chbOrganizationId };
+  }
 
   const migration = newMigration(
     args.migrate,
-    attached.chbOrganizationId,
+    chbOrganizationId,
     args.fromStripe,
   );
-  const stored = await storeMigration(args.parsedOrg.id, migration);
+  const stored = await afterMigrate(deadline, "storing the migration", () =>
+    storeMigration(args.parsedOrg.id, migration),
+  );
   if (!stored) {
-    return { problem: "Another migration was stored for the org meanwhile." };
+    return {
+      problems: ["Another migration was stored for the org meanwhile."],
+      chbOrganizationId,
+    };
   }
   await auditSchedule(args.parsedOrg, migration);
   return { migration };
@@ -547,10 +660,11 @@ async function ensureMigration(args: {
 
 const notScheduled = (
   check: BillingMigrationCheck,
+  chbOrganizationId: string | null = null,
 ): BillingMigrationScheduleResult => ({
   ...check,
   scheduled: false,
-  chbOrganizationId: null,
+  chbOrganizationId,
 });
 
 /**
@@ -607,16 +721,24 @@ export async function scheduleBillingMigration(
     fromStripe,
     chb,
   });
-  if ("problem" in outcome) {
-    return notScheduled(withProblems(check, [outcome.problem]));
+  if ("problems" in outcome) {
+    return notScheduled(
+      withProblems(check, outcome.problems),
+      outcome.chbOrganizationId,
+    );
   }
 
   // No idempotency key: setting the flag again is harmless, and a repeat has
   // to set it again once the cancellation was undone.
   if (!cancellationSet) {
-    await stripe.subscriptions.update(fromStripe.subscriptionId, {
-      cancel_at_period_end: true,
-    });
+    await afterMigrate(
+      outcome.migration,
+      "setting the Stripe subscription to cancel",
+      () =>
+        stripe.subscriptions.update(fromStripe.subscriptionId, {
+          cancel_at_period_end: true,
+        }),
+    );
   }
 
   const { chbOrganizationId, startDate } = outcome.migration;
