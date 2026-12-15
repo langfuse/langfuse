@@ -11,8 +11,10 @@ import { useSidebarNotificationState } from "@/src/components/nav/useSidebarNoti
 import { useSidebarVersionState } from "@/src/components/nav/useSidebarVersionState";
 import { env } from "@/src/env.mjs";
 import { GatewayFeedbackSidebarCard } from "@/src/features/ai-gateway/components/GatewayFeedbackSidebarCard/GatewayFeedbackSidebarCard";
+import { GATEWAY_FEEDBACK_DISMISS_ID } from "@/src/features/ai-gateway/constants/gatewayFeedback";
 import { gatewayPageSlugFromPath } from "@/src/features/ai-gateway/fns/gatewayUrls/gatewayPageSlugFromPath";
 import { useIsGatewayFeedbackVisible } from "@/src/features/ai-gateway/hooks/useIsGatewayFeedbackVisible";
+import { useDismissState } from "@/src/hooks/useDismissState";
 import { SidebarAccountButton } from "@/src/features/app-shell/components/SidebarAccountButton";
 import { SidebarDemoNotice } from "@/src/features/app-shell/components/SidebarDemoNotice";
 import { SidebarNavigation } from "@/src/features/app-shell/components/SidebarNavigation";
@@ -58,6 +60,10 @@ export function AppShellSidebarPanel({
       : undefined;
   const gatewayPageSlug = gatewayPageSlugFromPath(router.asPath);
   const isGatewayFeedbackVisible = useIsGatewayFeedbackVisible();
+  const { isDismissed: isGatewayFeedbackDismissed } = useDismissState({
+    id: GATEWAY_FEEDBACK_DISMISS_ID,
+    family: "callouts",
+  });
   const showGatewayFeedbackCard =
     isGatewayFeedbackVisible &&
     gatewayPageSlug !== null &&
@@ -66,7 +72,8 @@ export function AppShellSidebarPanel({
   const notificationState = useSidebarNotificationState();
   const v4UpgradeUiEnabled = useV4UpgradeUiEnabled(routerProjectId);
   const activeNotifications =
-    v4UpgradeUiEnabled || showGatewayFeedbackCard
+    v4UpgradeUiEnabled ||
+    (showGatewayFeedbackCard && !isGatewayFeedbackDismissed)
       ? []
       : getActiveSidebarNotifications(notificationState.dismissedIds);
   const isDemoProject = Boolean(
