@@ -56,6 +56,8 @@ export type FeatureEntry = {
   };
   title: string;
   line: string;
+  /** Under step 1, "Send your first trace", e.g. "Sessions group traces, so tracing comes first." */
+  firstTraceLine: string;
   /** Step 1 when traces exist without the id, e.g. "Add a session id to your traces". */
   addStepTitle: string;
   /** Under the add-id step: what the coding agent does with the prompt. */

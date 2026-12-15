@@ -143,7 +143,6 @@ export const TestNoTracesPointsToTracingSetup = meta.story({
     },
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText("No traces yet")).toBeVisible();
     await expect(
       canvas.getByRole("heading", { name: "See the full conversation" }),
     ).toBeVisible();
@@ -152,6 +151,10 @@ export const TestNoTracesPointsToTracingSetup = meta.story({
         "Set up tracing with your coding agent to group traces from the same chat automatically.",
       ),
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("heading", { name: "Send your first trace" }),
+    ).toBeVisible();
+    await expect(canvas.getByText("No traces yet")).toBeVisible();
     await expect(
       canvas.getByRole("link", { name: "Set up tracing" }),
     ).toHaveAttribute("href", "/project/demo/traces");

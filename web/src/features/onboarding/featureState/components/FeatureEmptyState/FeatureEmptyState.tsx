@@ -36,39 +36,57 @@ export function FeatureEmptyState({ state, ...props }: FeatureEmptyStateProps) {
   if (state.name === "error") {
     return <CheckFailed entry={props.entry} onRetry={props.actions.onRetry} />;
   }
-  if (state.name === "requiresFeature") {
-    return (
-      <NoTracesState
-        entry={props.entry}
-        tracingHref={props.tracingHref}
-        onAfterSetUpTracingClick={props.actions.onAfterSetUpTracingClick}
-      />
-    );
-  }
+  const hasTraces = state.name === "missingData";
+  const heading = hasTraces
+    ? { title: props.entry.title, line: props.entry.line }
+    : props.entry.noTraces;
   return (
     // narrower than the splash's own frame, so the line and the prompt read in a few even lines
     <div className="mx-auto w-full max-w-3xl">
       <SplashScreen
-        title={props.entry.title}
+        title={heading.title}
         description={
           <>
-            {props.entry.line}{" "}
+            {heading.line}{" "}
             <InlineButton text="Learn more" href={props.entry.docsHref} />
           </>
         }
         steps={[
-          {
-            title: props.entry.addStepTitle,
-            description: props.entry.addStepLine,
-            content: <PromptBlock {...props} />,
-          },
+          hasTraces
+            ? {
+                title: props.entry.addStepTitle,
+                description: props.entry.addStepLine,
+                content: <PromptBlock {...props} />,
+              }
+            : {
+                title: "Send your first trace",
+                description: props.entry.firstTraceLine,
+                badge: (
+                  <StepBadge>
+                    <Badge
+                      text="No traces yet"
+                      color="outline"
+                      leadingIcon={Circle}
+                    />
+                  </StepBadge>
+                ),
+                content: (
+                  <div>
+                    <Button
+                      text="Set up tracing"
+                      href={props.tracingHref}
+                      onAnalyticsEvent={props.actions.onAfterSetUpTracingClick}
+                    />
+                  </div>
+                ),
+              },
           {
             title: props.entry.appearStepTitle,
-            badge: (
+            badge: hasTraces ? (
               <StepBadge>
                 <StatusBadge type="waiting" />
               </StepBadge>
-            ),
+            ) : undefined,
           },
         ]}
       />
@@ -124,39 +142,6 @@ function PromptBlock({
         ]}
       />
     </div>
-  );
-}
-
-function NoTracesState({
-  entry,
-  tracingHref,
-  onAfterSetUpTracingClick,
-}: {
-  entry: FeatureEntry;
-  tracingHref: string;
-  onAfterSetUpTracingClick: () => void;
-}) {
-  return (
-    <section
-      aria-labelledby="feature-empty-state-title"
-      className="mx-auto flex w-full max-w-3xl flex-col items-center p-8 text-center"
-    >
-      <div className="mb-3">
-        <Badge text="No traces yet" color="outline" leadingIcon={Circle} />
-      </div>
-      <h2 id="feature-empty-state-title" className="mb-2 text-2xl font-bold">
-        {entry.noTraces.title}
-      </h2>
-      <p className="text-muted-foreground mb-6 max-w-xl text-base">
-        {entry.noTraces.line}{" "}
-        <InlineButton text="Learn more" href={entry.docsHref} />
-      </p>
-      <Button
-        text="Set up tracing"
-        href={tracingHref}
-        onAnalyticsEvent={onAfterSetUpTracingClick}
-      />
-    </section>
   );
 }
 
