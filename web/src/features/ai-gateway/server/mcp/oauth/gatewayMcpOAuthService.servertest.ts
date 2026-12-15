@@ -93,6 +93,7 @@ import {
   createOAuthFetch,
   defaultStoredOAuthConfig,
   encryptOAuthClientSecret,
+  MAX_OAUTH_RESPONSE_BYTES,
 } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -976,9 +977,9 @@ describe("GatewayMcpOAuthService", () => {
       }),
     ).toBeNull();
 
-    // 4) createOAuthFetch rejects oversized upstream bodies (> 512 KiB).
+    // 4) createOAuthFetch rejects oversized upstream bodies (> MAX_OAUTH_RESPONSE_BYTES).
     mockFetch.mockResolvedValueOnce(
-      new Response("x".repeat(600 * 1024), {
+      new Response("x".repeat(MAX_OAUTH_RESPONSE_BYTES + 1), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),

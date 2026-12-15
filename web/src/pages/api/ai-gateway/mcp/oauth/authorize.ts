@@ -143,6 +143,7 @@ const START_ERROR_PATTERNS: ReadonlyArray<[string, GatewayMcpOAuthErrorCode]> =
     ["pkce", "pkce_unsupported"],
     ["does not support client id metadata", "registration_unsupported"],
     ["dynamic client registration", "registration_failed"],
+    ["discovered oauth", "discovery_failed"],
     ["issuer", "issuer_mismatch"],
     ["discover", "discovery_failed"],
     ["metadata", "discovery_failed"],

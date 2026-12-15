@@ -50,20 +50,14 @@ const apiKeyCredentialColumn = createTextTableColumn<
 
 const oauthCredentialColumn = createTextTableColumn<
   GatewayMcpUserCredentialRow,
-  Date | null
+  string
 >({
-  accessorFn: (row) => row.expiresAt,
+  accessorFn: () => "OAuth connected",
   id: "credential",
   header: "Credential",
   size: 240,
   minSize: 160,
   enableResizing: false,
-  mapValue: (expiresAt) => {
-    if (!expiresAt || Number.isNaN(expiresAt.getTime())) {
-      return "OAuth connected";
-    }
-    return `OAuth · Expires ${expiresAt.toLocaleString()}`;
-  },
 });
 
 const addedColumn = createDateTableColumn<GatewayMcpUserCredentialRow>({

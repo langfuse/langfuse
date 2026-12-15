@@ -98,7 +98,7 @@ export function decryptUserOAuthToken(
 const OAUTH_CLIENT_NAME = "Langfuse AI Gateway";
 const REVOCATION_TIMEOUT_MS = 5_000;
 const REVOCATION_CONCURRENCY = 10;
-const MAX_OAUTH_RESPONSE_BYTES = 512 * 1024;
+export const MAX_OAUTH_RESPONSE_BYTES = 512 * 1024;
 const LOCALHOST_HOST_PATTERN = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 
 export type ValidatedOAuthDiscovery = {
@@ -186,6 +186,7 @@ export function isValidPublicCimdUrl(rawUrl: string): boolean {
 }
 
 const PROACTIVE_REFRESH_MAX_BUFFER_MS = 60_000;
+const DEFAULT_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 
 export function toStoredTokenPayload(
   tokens: OAuthTokens,
@@ -194,20 +195,25 @@ export function toStoredTokenPayload(
   fallbackRefreshToken?: string | null,
 ): GatewayMcpOAuthTokenPayload {
   const now = Date.now();
+  const refreshToken = tokens.refresh_token ?? fallbackRefreshToken ?? null;
   const lifetimeMs = tokens.expires_in
     ? Math.max(1_000, Math.floor(tokens.expires_in * 1000))
     : null;
   const expiresAt = lifetimeMs ? now + lifetimeMs : null;
-  const refreshAt = lifetimeMs
-    ? now +
+  let refreshAt: number | null = null;
+  if (lifetimeMs) {
+    refreshAt =
+      now +
       lifetimeMs -
-      Math.min(PROACTIVE_REFRESH_MAX_BUFFER_MS, Math.floor(lifetimeMs / 2))
-    : null;
+      Math.min(PROACTIVE_REFRESH_MAX_BUFFER_MS, Math.floor(lifetimeMs / 2));
+  } else if (refreshToken) {
+    refreshAt = now + DEFAULT_REFRESH_INTERVAL_MS;
+  }
   return {
     v: 1,
     kind: "oauth_token",
     accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token ?? fallbackRefreshToken ?? null,
+    refreshToken,
     tokenType: tokens.token_type || "Bearer",
     expiresAt,
     refreshAt,
@@ -347,7 +353,7 @@ const OAUTH_FLOW_ERROR_RULES: ReadonlyArray<{
   {
     match: (error) => error instanceof AuthorizationServerMismatchError,
     message: (_error, existingIssuer) =>
-      `MCP server authorization server does not match the issuer "${existingIssuer ?? ""}" bound to the pre-registered client. Update the client credentials in Settings to rebind.`,
+      `MCP server authorization server does not match the issuer "${existingIssuer ?? ""}" bound to the pre-registered client. Delete and recreate the server (or update the Client ID in Settings) to rebind.`,
   },
   {
     match: (error) => error instanceof RegistrationRejectedError,

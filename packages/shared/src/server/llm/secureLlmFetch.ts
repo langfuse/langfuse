@@ -23,7 +23,7 @@ const MAX_LLM_REDIRECTS = 10;
 type SecureLlmFetchParams = {
   logContext: string;
   additionalSensitiveHeaders?: string[];
-  /** When false, returns 3xx responses unfollowed so callers (e.g. MCP OAuth fetchWithinOrigin) enforce redirect policy. Defaults to true. */
+  /** When false, returns 3xx responses unfollowed so callers (such as `@modelcontextprotocol/client`'s internal `fetchWithinOrigin`) enforce their own redirect policy. Defaults to true. */
   followRedirects?: boolean;
 };
 

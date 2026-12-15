@@ -171,9 +171,11 @@ export class GatewayMcpOAuthService {
 
   async discoverAuthorizationServer(
     serverUrl: string,
-    options?: { requirePkce?: boolean },
+    options?: { requirePkce?: boolean; timeoutMs?: number },
   ) {
-    const fetchFn = createOAuthFetch(DISCOVERY_TIMEOUT_MS);
+    const fetchFn = createOAuthFetch(
+      options?.timeoutMs ?? DISCOVERY_TIMEOUT_MS,
+    );
     const challenge = await probeMcpChallenge(
       serverUrl,
       fetchFn,
@@ -672,7 +674,7 @@ export class GatewayMcpOAuthService {
           if (!tokenEndpoint || !issuer) {
             const discovered = await this.discoverAuthorizationServer(
               server.url,
-              { requirePkce: false },
+              { requirePkce: false, timeoutMs },
             );
             issuer = discovered.issuer;
             tokenEndpoint = discovered.asMetadata.token_endpoint;
