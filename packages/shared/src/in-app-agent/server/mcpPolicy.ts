@@ -17,11 +17,6 @@ import {
   type InAppAgentLangfuseMcpToolName,
 } from "../toolPolicies";
 
-export {
-  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
-  type InAppAgentLangfuseMcpToolName,
-};
-
 export type InAppAgentUserAccess = {
   projectRole?: Role;
   // Topics visibility from canViewTopics (`topics:read`).

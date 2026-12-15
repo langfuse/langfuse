@@ -4,8 +4,8 @@ import {
   createInAppAgentToolPolicy,
   getInAppAgentToolApprovalSource,
   IN_APP_AGENT_AUTO_MODE_GRANT,
-  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
 } from "./mcpPolicy";
+import { IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES } from "../toolPolicies";
 
 describe("createInAppAgentToolPolicy", () => {
   it("lists experiments with promptExperiments:read", () => {

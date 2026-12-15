@@ -12,10 +12,8 @@ vi.mock("@/src/features/topics/server/publicApi", () => ({
   listPublicTopicSummaries: mocks.listPublicTopicSummaries,
 }));
 
-import {
-  createInAppAgentToolPolicy,
-  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
-} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import { createInAppAgentToolPolicy } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import { IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES } from "@langfuse/shared/in-app-agent";
 import { topicsFeature } from "@/src/features/mcp/server/topics";
 import {
   handleListTopicSummaries,
