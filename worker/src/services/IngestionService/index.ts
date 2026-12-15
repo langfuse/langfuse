@@ -4,15 +4,9 @@ import { v4 } from "uuid";
 import {
   InvalidRequestError,
   LangfuseNotFoundError,
-  Model,
-  MAX_SKILLS_PER_OBSERVATION,
-  ObservationLevel,
   PrismaClient,
   Prompt,
   type JsonNested,
-  type SkillsAvailable,
-  type SkillsAvailableInput,
-  type SkillsResourceLoaded,
 } from "@langfuse/shared";
 import {
   ClickhouseClientType,
@@ -52,29 +46,29 @@ import {
   DatasetRunItemRecordInsertType,
   EventRecordInsertType,
   InternalTraceEventInput,
-  traceException,
   flattenJsonToPathArrays,
   getDatasetItemById,
   normalizeToolsForObservation,
   hasNoEvalConfigsCache,
   buildClickHouseLogComment,
+  recordSummaryOnSpan,
   sanitizeSdkMetricTagValue,
   type IngestionAttribution,
-  AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME,
 } from "@langfuse/shared/src/server";
+import { resolveSkillReferences as resolveSkillReferencesShared } from "./skillReferences";
 
-import { tokenCountAsync } from "../../features/tokenisation/async-usage";
 import { ClickhouseWriter, TableName } from "../ClickhouseWriter";
 import { clickhouseComputesEventBytes } from "../ClickhouseWriter/eventByteAccounting";
 import {
   convertJsonSchemaToRecord,
   convertPostgresJsonToMetadataRecord,
   convertRecordValuesToString,
-  hasAiGatewayScope,
-  isAiGatewayGenerationEvent,
   overwriteObject,
 } from "./utils";
-import { resolveAiGatewayAttribution } from "./aiGatewayAttribution";
+import {
+  isAiGatewayCalculatedCost,
+  resolveAiGatewayAttribution,
+} from "./aiGatewayAttribution";
 import { randomUUID } from "crypto";
 import { SpanKind } from "@opentelemetry/api";
 import { ClickhouseReadSkipCache } from "../../utils/clickhouseReadSkipCache";
@@ -84,9 +78,13 @@ import { applyObservationFieldOverflow } from "../../features/observation-field-
  * Parse a value to a UInt16-compatible number (0–65535).
  * Returns undefined if the value is nullish or not a valid UInt16 integer.
  */
-function parseUInt16(value: string | null | undefined): number | undefined {
+function parseUInt16(
+  value: string | number | null | undefined,
+): number | undefined {
   if (value == null) return undefined;
-  const num = parseInt(value, 10);
+  // parseInt stringifies a number first, and 1e21 and above stringify in
+  // exponent notation, so parseInt(1e21) is 1.
+  const num = typeof value === "number" ? value : parseInt(value, 10);
   if (!Number.isInteger(num) || num < 0 || num > 65535) return undefined;
   return num;
 }
@@ -249,7 +247,7 @@ export class IngestionService {
    * Creates an EventRecordInsertType from EventInput.
    * Performs all necessary enrichments:
    * - Prompt lookup (by name + version)
-   * - Model/usage enrichment (tokenization, cost calculation)
+   * - Model/usage enrichment (provided usage, cost calculation)
    * - Metadata flattening
    * - Timestamp normalization
    *
@@ -320,11 +318,6 @@ export class IngestionService {
               modelParameters,
               metadata,
             },
-            isAiGatewayGeneration: isAiGatewayGenerationEvent({
-              ingestionApiKey: eventData.ingestionApiKey,
-              hasGatewayScope: () =>
-                eventData.scopeName === AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME,
-            }),
             observationRecord: {
               id: eventData.spanId,
               project_id: eventData.projectId,
@@ -332,15 +325,13 @@ export class IngestionService {
               provided_model_name: eventData.modelName,
               provided_usage_details: eventData.providedUsageDetails ?? {},
               provided_cost_details: eventData.providedCostDetails ?? {},
-              level: eventData.level,
-              input,
-              output,
             },
           })
         : null,
-      this.resolveSkillReferences({
+      resolveSkillReferencesShared({
         projectId: eventData.projectId,
         type: eventData.type ?? "SPAN",
+        service: this.skillCacheService,
         available: eventData.skillsAvailable,
         loaded: eventData.skillsResourceLoaded,
       }),
@@ -412,7 +403,12 @@ export class IngestionService {
       provided_usage_details: eventData.providedUsageDetails ?? {},
       usage_details:
         generationUsage?.usage_details ?? eventData.usageDetails ?? {},
-      provided_cost_details: eventData.providedCostDetails ?? {},
+      provided_cost_details: isAiGatewayCalculatedCost({
+        ingestionApiKey: eventData.ingestionApiKey,
+        metadata,
+      })
+        ? {}
+        : (eventData.providedCostDetails ?? {}),
       cost_details:
         generationUsage?.cost_details ?? eventData.costDetails ?? {},
 
@@ -466,8 +462,11 @@ export class IngestionService {
       experiment_item_expected_output: eventData.experimentItemExpectedOutput,
       experiment_item_metadata_names:
         eventData.experimentItemMetadataNames ?? [],
-      experiment_item_metadata_values:
-        eventData.experimentItemMetadataValues ?? [],
+      // Evaluation reads these values from this record, so a null is the
+      // empty string ClickHouse stores for it.
+      experiment_item_metadata_values: (
+        eventData.experimentItemMetadataValues ?? []
+      ).map((value) => value ?? ""),
 
       // System timestamps
       created_at: now,
@@ -489,16 +488,26 @@ export class IngestionService {
    * Use ClickHouse's sizing DEFAULT when detected, otherwise retain the legacy
    * JSON byte estimate. The supplied record is not mutated, and its raw OTEL
    * size is not sent to ClickHouse. Legacy estimates are returned with the row
-   * for reuse by trace batching.
+   * for reuse by trace dispatch.
    *
    * @param eventRecord - The event record to write
-   * @returns The accepted post-overflow row, for trace-batch capacity estimates
+   * @returns The accepted post-overflow row, for trace dispatch capacity estimates
    */
   public async writeEventRecord(
     eventRecord: EventRecordInsertType,
   ): Promise<EventRecordInsertType> {
     const { event_bytes: _eventBytes, ...persistedRecord } =
       await applyObservationFieldOverflow(eventRecord);
+
+    // JSONEachRow can preserve a lone surrogate and the next newline as literal
+    // escape text. Overflow already encodes uploaded fields as UTF-8, so only
+    // normalize the strings that will actually reach ClickHouse.
+    if (typeof persistedRecord.input === "string") {
+      persistedRecord.input = persistedRecord.input.toWellFormed();
+    }
+    if (typeof persistedRecord.output === "string") {
+      persistedRecord.output = persistedRecord.output.toWellFormed();
+    }
 
     const recordToInsert = clickhouseComputesEventBytes()
       ? persistedRecord
@@ -662,9 +671,10 @@ export class IngestionService {
               scoreId: entityId,
               projectId,
             });
-            const rawMetadata = scoreEvent.body.metadata
-              ? convertJsonSchemaToRecord(scoreEvent.body.metadata)
-              : {};
+            const rawMetadata =
+              scoreEvent.body.metadata != null
+                ? convertJsonSchemaToRecord(scoreEvent.body.metadata)
+                : {};
             const evaluationFields =
               scoreEvent.body as ScoreEventType["body"] & {
                 evaluatorId?: string;
@@ -1074,13 +1084,6 @@ export class IngestionService {
     const generationUsage = await this.getGenerationUsage({
       projectId,
       pricingMatchAttributeValues,
-      isAiGatewayGeneration: isAiGatewayGenerationEvent({
-        ingestionApiKey: attribution.ingestionApiKey,
-        hasGatewayScope: () =>
-          timeSortedEvents.some((event) =>
-            hasAiGatewayScope(event.body?.metadata),
-          ),
-      }),
       observationRecord: mergedObservationRecord,
     });
     const finalObservationRecord = {
@@ -1222,84 +1225,6 @@ export class IngestionService {
     return parsedObservationRecord;
   }
 
-  private async resolveSkillReferences({
-    projectId,
-    type,
-    available = [],
-    loaded = [],
-  }: {
-    projectId: string;
-    type: EventRecordInsertType["type"];
-    available?: SkillsAvailableInput;
-    loaded?: SkillsResourceLoaded;
-  }): Promise<{
-    skills_available: SkillsAvailable;
-    skills_resource_loaded: SkillsResourceLoaded;
-  }> {
-    // Bound internal callers too, before building the lookup or its cache key.
-    if (
-      available.length > MAX_SKILLS_PER_OBSERVATION ||
-      loaded.length > MAX_SKILLS_PER_OBSERVATION
-    ) {
-      logger.warn("Skill references truncated: item limit exceeded", {
-        projectId,
-        availableCount: available.length,
-        loadedCount: loaded.length,
-        limit: MAX_SKILLS_PER_OBSERVATION,
-      });
-    }
-    available = available.slice(0, MAX_SKILLS_PER_OBSERVATION);
-    loaded = loaded.slice(0, MAX_SKILLS_PER_OBSERVATION);
-    const versions = available.flatMap(({ name, version }) =>
-      version == null ? [] : [{ name, version }],
-    );
-    const skills = await this.skillCacheService.getReferences({
-      projectId,
-      versions,
-    });
-
-    const availableSkills = available.map(({ name, version }) => {
-      const skill = skills.find(
-        (skill) => skill.name === name && skill.version === version,
-      );
-      return {
-        name,
-        version: skill?.version ?? version,
-        langfuseSkillId: skill?.id,
-      };
-    });
-
-    const loadedResources = loaded.map(
-      ({ skillName, filePath, skillVersion }) => {
-        const candidates = availableSkills.filter(
-          (skill) => skill.name === skillName,
-        );
-        if (candidates.length !== 1)
-          return { skillName, filePath, skillVersion };
-
-        const skill = candidates[0];
-        return {
-          skillName,
-          filePath,
-          langfuseSkillId: skill?.langfuseSkillId,
-          skillVersion: skill.version ?? skillVersion,
-        };
-      },
-    );
-
-    return {
-      skills_available:
-        type === "GENERATION"
-          ? availableSkills.map(({ name, version, langfuseSkillId }) => ({
-              skillName: name,
-              skillVersion: version,
-              langfuseSkillId,
-            }))
-          : [],
-      skills_resource_loaded: loadedResources,
-    };
-  }
-
   private mergeRecords<T extends InsertRecord>(
     records: T[],
     immutableEntityKeys: string[],
@@ -1394,7 +1319,6 @@ export class IngestionService {
   private async getGenerationUsage(params: {
     projectId: string;
     pricingMatchAttributeValues?: PricingTierMatchAttributeValues;
-    isAiGatewayGeneration?: boolean;
     observationRecord: Pick<
       ObservationRecordInsertType,
       | "project_id"
@@ -1403,9 +1327,6 @@ export class IngestionService {
       | "provided_model_name"
       | "provided_usage_details"
       | "provided_cost_details"
-      | "level"
-      | "input"
-      | "output"
     >;
   }): Promise<
     Pick<
@@ -1418,12 +1339,8 @@ export class IngestionService {
       | "usage_pricing_tier_name"
     >
   > {
-    const {
-      projectId,
-      observationRecord,
-      pricingMatchAttributeValues,
-      isAiGatewayGeneration = false,
-    } = params;
+    const { projectId, observationRecord, pricingMatchAttributeValues } =
+      params;
     const { model: internalModel, pricingTiers } =
       observationRecord.provided_model_name
         ? await findModel({
@@ -1432,11 +1349,7 @@ export class IngestionService {
           })
         : { model: null, pricingTiers: [] };
 
-    const final_usage_details = await this.getUsageUnits(
-      observationRecord,
-      internalModel,
-      isAiGatewayGeneration,
-    );
+    const final_usage_details = this.getUsageUnits(observationRecord);
 
     const final_cost_details = calculateModelUsageCosts({
       model: { model: internalModel, pricingTiers },
@@ -1464,152 +1377,18 @@ export class IngestionService {
     };
   }
 
-  private async getUsageUnits(
+  private getUsageUnits(
     observationRecord: Pick<
       ObservationRecordInsertType,
-      | "project_id"
-      | "provided_usage_details"
-      | "provided_cost_details"
-      | "level"
-      | "input"
-      | "output"
-      | "id"
+      "provided_usage_details"
     >,
-    model: Model | null | undefined,
-    isAiGatewayGeneration: boolean,
-  ): Promise<
-    Pick<
-      ObservationRecordInsertType,
-      "usage_details" | "provided_usage_details"
-    >
+  ): Pick<
+    ObservationRecordInsertType,
+    "usage_details" | "provided_usage_details"
   > {
     const providedUsageDetails = IngestionService.normalizeProvidedUsageDetails(
       observationRecord.provided_usage_details,
     );
-
-    // Provided costs are authoritative: calculateModelUsageCosts ignores computed
-    // usage once any cost point is provided, so tokenised counts could never
-    // affect costs — leave usage_details blank instead of paying for
-    // tokenisation.
-    const hasProvidedCostDetails = Object.values(
-      observationRecord.provided_cost_details ?? {},
-    ).some((value) => value != null);
-
-    // The AI gateway forwards provider-reported usage whenever the provider
-    // returns it. Without it (failed or cancelled upstream calls), the true
-    // usage is unknown: the request body holds tool schemas and encrypted
-    // reasoning, so tokenizing it fabricates usage and cost.
-    if (
-      // Manual tokenisation when no user provided usage or cost and generation has not status ERROR
-      model &&
-      Object.keys(providedUsageDetails).length === 0 &&
-      !hasProvidedCostDetails &&
-      observationRecord.level !== ObservationLevel.ERROR &&
-      !isAiGatewayGeneration
-    ) {
-      try {
-        let newInputCount: number | undefined;
-        let newOutputCount: number | undefined;
-        await instrumentAsync(
-          {
-            name: "token-count",
-          },
-          async (span) => {
-            try {
-              [newInputCount, newOutputCount] = await Promise.all([
-                tokenCountAsync({
-                  text: observationRecord.input,
-                  model,
-                }),
-                tokenCountAsync({
-                  text: observationRecord.output,
-                  model,
-                }),
-              ]);
-            } catch (error) {
-              // No synchronous fallback: payloads that make the worker thread
-              // exceed its timeout would block the event loop for minutes if
-              // re-tokenized on the main thread. Absent counts are
-              // detectable by users, unlike a 0 or a bytes-based estimate.
-              logger.warn(
-                `Async tokenization failed for observation ${observationRecord.id} in project ${observationRecord.project_id}. Skipping token counts.`,
-                {
-                  projectId: observationRecord.project_id,
-                  observationId: observationRecord.id,
-                  modelId: model.id,
-                  tokenizerId: model.tokenizerId,
-                  inputBytes:
-                    typeof observationRecord.input === "string"
-                      ? observationRecord.input.length
-                      : undefined,
-                  outputBytes:
-                    typeof observationRecord.output === "string"
-                      ? observationRecord.output.length
-                      : undefined,
-                  error,
-                },
-              );
-              span.setAttribute("langfuse.tokenization.skipped", true);
-              recordIncrement("langfuse.tokenisation.skipped", 1);
-            }
-
-            // Tracing
-            newInputCount
-              ? span.setAttribute(
-                  "langfuse.tokenization.input-count",
-                  newInputCount,
-                )
-              : undefined;
-            newOutputCount
-              ? span.setAttribute(
-                  "langfuse.tokenization.output-count",
-                  newOutputCount,
-                )
-              : undefined;
-            newInputCount || newOutputCount
-              ? span.setAttribute(
-                  "langfuse.tokenization.tokenizer",
-                  model.tokenizerId || "unknown",
-                )
-              : undefined;
-            newInputCount
-              ? recordIncrement("langfuse.tokenisedTokens", newInputCount)
-              : undefined;
-            newOutputCount
-              ? recordIncrement("langfuse.tokenisedTokens", newOutputCount)
-              : undefined;
-          },
-        );
-
-        logger.debug(
-          `Tokenized observation ${observationRecord.id} with model ${model.id}, input: ${newInputCount}, output: ${newOutputCount}`,
-        );
-
-        const newTotalCount =
-          newInputCount || newOutputCount
-            ? (newInputCount ?? 0) + (newOutputCount ?? 0)
-            : undefined;
-
-        const usage_details: Record<string, number> = {};
-
-        if (newInputCount != null) usage_details.input = newInputCount;
-        if (newOutputCount != null) usage_details.output = newOutputCount;
-        if (newTotalCount != null) usage_details.total = newTotalCount;
-
-        return { usage_details, provided_usage_details: providedUsageDetails };
-      } catch (error) {
-        traceException(error);
-        logger.error(
-          `Tokenization failed for observation ${observationRecord.id} with model ${model.id}. Continuing without token counts.`,
-          error,
-        );
-        // Continue without token counts - return empty usage_details
-        return {
-          usage_details: {},
-          provided_usage_details: providedUsageDetails,
-        };
-      }
-    }
 
     const usageDetails = { ...providedUsageDetails };
     if (Object.keys(usageDetails).length > 0 && !("total" in usageDetails)) {
@@ -1794,23 +1573,7 @@ export class IngestionService {
         });
 
         span.setAttribute("ch.queryId", queryResult.query_id);
-        const summaryHeader =
-          queryResult.response_headers["x-clickhouse-summary"];
-        if (summaryHeader) {
-          try {
-            const summary = Array.isArray(summaryHeader)
-              ? JSON.parse(summaryHeader[0])
-              : JSON.parse(summaryHeader);
-            for (const key in summary) {
-              span.setAttribute(`ch.${key}`, summary[key]);
-            }
-          } catch (error) {
-            logger.debug(
-              `Failed to parse clickhouse summary header ${summaryHeader}`,
-              error,
-            );
-          }
-        }
+        recordSummaryOnSpan(span, queryResult.response_headers);
 
         const result = await queryResult.json();
 
@@ -1854,9 +1617,10 @@ export class IngestionService {
         //   : undefined) as number, // Casting here is dirty, but our requirement is to have a start_time _after_ the merge
         name: trace.body.name,
         user_id: trace.body.userId,
-        metadata: trace.body.metadata
-          ? convertJsonSchemaToRecord(trace.body.metadata)
-          : {},
+        metadata:
+          trace.body.metadata != null
+            ? convertJsonSchemaToRecord(trace.body.metadata)
+            : {},
         release: trace.body.release,
         version: trace.body.version,
         project_id: projectId,
@@ -2006,9 +1770,10 @@ export class IngestionService {
           "completionStartTime" in obs.body && obs.body.completionStartTime
             ? toClickhouseDateTime(obs.body.completionStartTime)
             : undefined,
-        metadata: obs.body.metadata
-          ? convertJsonSchemaToRecord(obs.body.metadata)
-          : {},
+        metadata:
+          obs.body.metadata != null
+            ? convertJsonSchemaToRecord(obs.body.metadata)
+            : {},
         provided_model_name: "model" in obs.body ? obs.body.model : undefined,
         model_parameters:
           "modelParameters" in obs.body

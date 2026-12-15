@@ -15,7 +15,6 @@ import {
   DataTableControlsProvider,
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
@@ -221,8 +220,7 @@ export default function ScoresTable({
   const { isV4 } = useReadPath();
   // In v4beta, scores must exclusively use events-backed endpoints (no traces-table route).
   const useEventsBackedScores = isV4;
-  // Same derivation `WidgetForm.tsx`/`ChartScores` use (`activeVersion`/
-  // `metricsVersion`) — the chart/outlier strip must read the same version
+  // The chart/outlier strip must read the same version
   // as the table's own data, or a non-beta project's trace/observation
   // breakdown would run against the events-backed view and come back empty.
   const chartViewVersion: ViewVersion = isV4 ? "v2" : "v1";
@@ -296,9 +294,7 @@ export default function ScoresTable({
     queryParams: ["observation", "display", "timestamp", "traceId"],
     tableName: scoresFilterConfig.tableName,
     isV4,
-    extractParamsValuesFromRow: (
-      row: ScoresTableRow,
-    ): Record<string, string> =>
+    extractParamsValuesFromRow: (row: ScoresTableRow): Record<string, string> =>
       row.observationId ? { observation: row.observationId } : {},
     expandConfig: {
       basePath: `/project/${projectId}/traces`,
@@ -736,10 +732,10 @@ export default function ScoresTable({
       size: 250,
       enableHiding: true,
       defaultHidden: true,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         if (isV4 && !scoreMetrics.data) {
-          return <Skeleton className="h-4 w-1/2" />;
+          return <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
         }
         const traceTags: string[] | undefined = row.getValue("traceTags");
         return (
@@ -931,15 +927,11 @@ export default function ScoresTable({
       defaultHidden: true,
       size: 150,
       variant: "avatar",
-      emptyValue: "",
       getUser: (author) => {
-        if (!author) return undefined;
+        if (!author?.userId) return undefined;
 
-        const { userId, name, image } = author;
-        return {
-          type: "user",
-          user: { id: userId, name, image },
-        };
+        const { name, image } = author;
+        return { type: "user", user: { name, image } };
       },
     }),
     createLinkTableColumn<ScoresTableRow>({
@@ -1183,6 +1175,7 @@ export default function ScoresTable({
       projectId={projectId}
       filterConfig={scoresFilterConfig}
       filterState={queryFilter.searchBarFilterState}
+      managedEnvironmentPolicy={queryFilter.managedEnvironmentPolicyConfig}
       setFilterState={setFiltersWrapper}
       filterOptions={newFilterOptions}
       isLoading={isSidebarFilterLoading}
@@ -1207,7 +1200,8 @@ export default function ScoresTable({
           search={insetToolbar ? null : scoresSearchBar}
           toolbar={
             <DataTableToolbar
-              className={insetToolbar ? "px-4 py-2" : undefined}
+              className={insetToolbar ? "px-4 py-2" : "px-3"}
+              rowClassName={insetToolbar ? undefined : "mt-1 mb-4"}
               tableName={TableViewPresetTableName.Scores}
               leadingControls={
                 insetToolbar ? (

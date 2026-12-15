@@ -4,20 +4,20 @@ import { z } from "zod";
 import type { ProjectScope } from "../../features/rbac/projectAccessRights";
 import { hasProjectAccessByRole } from "../../features/rbac/projectAccessRights";
 import { Role } from "../../db";
-import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "../constants";
+import { IN_APP_AGENT_PRODUCT_URL_TOOL_NAME } from "../constants";
 import {
   buildInAppAgentToolApprovalEvent,
+  type InAppAgentApprovalMode,
   type InAppAgentToolApprovalSource,
 } from "../approvalEvents";
 import type { AgUiCustomEvent, AgUiEvent } from "../schema";
+import { isInAppAgentAutoModeTool } from "../autoModeTools";
 
 type InAppAgentMcpToolApproval = "auto" | "approval";
 
 export type InAppAgentUserAccess = {
   projectRole?: Role;
-  // Global Langfuse admin flag. This bypasses project membership checks.
-  isAdmin: boolean;
-  // Topics is gated per user (feature preview) on top of `topics:read`.
+  // Topics visibility from canViewTopics (`topics:read`).
   topicsAvailable?: boolean;
 };
 
@@ -30,7 +30,7 @@ type InAppAgentMcpToolPolicy = {
 
 // Exhaustive approval policy for Langfuse MCP tools. Keys use the unprefixed
 // MCP registry names and are the source of truth for the tool-name type below.
-// Exhaustiveness against web's MCP toolRegistry is enforced by type and runtime
+// Exhaustiveness against web's MCP tool registry is enforced by type and runtime
 // assertions in web's in-app-agent stream servertest, so new MCP tools must be
 // classified before the in-app agent can auto/approval-gate them.
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
@@ -58,6 +58,10 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
   },
+  batchCreateQueueItems: {
+    approval: "approval",
+    availability: { scope: "annotationQueues:CUD" },
+  },
   updateAnnotationQueueItem: {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
@@ -66,11 +70,11 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
   },
-  createAnnotationQueueAssignment: {
+  createQueueAssignment: {
     approval: "approval",
     availability: { scope: "annotationQueueAssignments:CUD" },
   },
-  deleteAnnotationQueueAssignment: {
+  deleteQueueAssignment: {
     approval: "approval",
     availability: { scope: "annotationQueueAssignments:CUD" },
   },
@@ -142,7 +146,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "evaluator:read" },
   },
-  listManagedEvaluatorTemplates: {
+  listEvaluatorTemplates: {
     approval: "auto",
     availability: { scope: "evaluator:read" },
   },
@@ -182,11 +186,11 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
-  attachEvaluatorToEvaluationRule: {
+  attachEvaluatorToRule: {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
-  detachEvaluatorFromEvaluationRule: {
+  detachEvaluatorFromRule: {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
@@ -197,6 +201,18 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
   runBatchEvaluation: {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
+  },
+  getDefaultEvaluationModel: {
+    approval: "auto",
+    availability: { scope: "evalDefaultModel:read" },
+  },
+  setDefaultEvaluationModel: {
+    approval: "approval",
+    availability: { scope: "evalDefaultModel:CUD" },
+  },
+  deleteDefaultEvaluationModel: {
+    approval: "approval",
+    availability: { scope: "evalDefaultModel:CUD" },
   },
   listExperiments: {
     approval: "auto",
@@ -222,7 +238,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "integrations:CRUD" },
   },
-  configureExternalMediaStorage: {
+  configureMediaStorage: {
     approval: "approval",
     availability: { scope: "integrations:CRUD" },
   },
@@ -239,6 +255,10 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     availability: { scope: "project:read" },
   },
   getMetricsSchema: {
+    approval: "auto",
+    availability: { scope: "project:read" },
+  },
+  renderWidget: {
     approval: "auto",
     availability: { scope: "project:read" },
   },
@@ -354,6 +374,10 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "scores:save" },
   },
+  batchCreateScores: {
+    approval: "approval",
+    availability: { scope: "scores:save" },
+  },
   listScoreConfigs: {
     approval: "auto",
     availability: { scope: "scoreConfigs:read" },
@@ -377,6 +401,18 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
   createDashboardWidget: {
     approval: "approval",
     availability: { scope: "dashboards:CUD" },
+  },
+  convertDashboardPlacement: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  saveDashboardWidget: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  getDashboardWidgetGuide: {
+    approval: "auto",
+    availability: { scope: "dashboards:read" },
   },
   listDashboardWidgets: {
     approval: "auto",
@@ -434,7 +470,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "topics:read" },
   },
-  listTopicRules: {
+  listTopicMaps: {
     approval: "auto",
     availability: { scope: "topics:read" },
   },
@@ -454,6 +490,15 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
 
 export type InAppAgentLangfuseMcpToolName =
   keyof typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES;
+
+/** Tools that ask before running; each needs an auto mode entry. */
+export type InAppAgentApprovalGatedToolName = {
+  [
+    K in InAppAgentLangfuseMcpToolName
+  ]: (typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES)[K]["approval"] extends "approval"
+    ? K
+    : never;
+}[InAppAgentLangfuseMcpToolName];
 
 /** Durable grants retain the MCP surface prefix to avoid cross-surface collisions. */
 export type InAppAgentPrefixedLangfuseMcpToolName =
@@ -497,7 +542,7 @@ export async function createInAppAgentMcpRunOverride(params: {
 }
 
 export const IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES = new Set([
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
 ]);
 
 export const IN_APP_AGENT_SANDBOX_TOOL_NAMES = new Set([
@@ -564,15 +609,42 @@ function isInAppAgentLangfuseMcpToolAvailable(params: {
 
   return hasProjectAccessByRole({
     role: params.userAccess.projectRole ?? Role.MEMBER,
-    admin: params.userAccess.isAdmin,
     scope: policy.availability.scope,
   });
+}
+
+/**
+ * Stored in `alwaysAllowedTools` to turn on auto mode: approval-gated tools
+ * marked in the auto mode map run without asking. It is not a tool name, so older
+ * code ignores it.
+ */
+export const IN_APP_AGENT_AUTO_MODE_GRANT = "halo:auto";
+
+export function getInAppAgentApprovalMode(
+  alwaysAllowedTools: readonly string[],
+): InAppAgentApprovalMode {
+  return alwaysAllowedTools.includes(IN_APP_AGENT_AUTO_MODE_GRANT)
+    ? "auto"
+    : "ask";
 }
 
 export type InAppAgentToolPolicy = {
   readonly available: ReadonlySet<InAppAgentLangfuseMcpToolName>;
   readonly autoApproved: ReadonlySet<InAppAgentLangfuseMcpToolName>;
 };
+
+export function createHaloAutomationToolPolicy(
+  scopes: readonly ProjectScope[],
+): InAppAgentToolPolicy {
+  const allowed = new Set(
+    [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
+      const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
+      const { scope } = policy.availability;
+      return policy.approval === "auto" && scopes.includes(scope);
+    }),
+  );
+  return { available: allowed, autoApproved: allowed };
+}
 
 export function createInAppAgentToolPolicy(params: {
   userAccess?: InAppAgentUserAccess;
@@ -598,8 +670,17 @@ export function createInAppAgentToolPolicy(params: {
     }
   }
 
-  for (const prefixedToolName of params.alwaysAllowedTools ?? []) {
-    const toolName = getInAppAgentRegistryToolName(prefixedToolName);
+  for (const grant of params.alwaysAllowedTools ?? []) {
+    if (grant === IN_APP_AGENT_AUTO_MODE_GRANT) {
+      for (const toolName of available) {
+        if (isInAppAgentAutoModeTool(toolName)) {
+          autoApproved.add(toolName);
+        }
+      }
+      continue;
+    }
+
+    const toolName = getInAppAgentRegistryToolName(grant);
 
     if (toolName && available.has(toolName)) {
       autoApproved.add(toolName);

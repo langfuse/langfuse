@@ -3,6 +3,7 @@ import { type z } from "zod";
 import {
   ForbiddenError,
   InternalServerError,
+  InvalidRequestError,
   LangfuseNotFoundError,
   ServiceUnavailableError,
   UnauthorizedError,
@@ -11,9 +12,11 @@ import {
   type Plan,
 } from "@langfuse/shared";
 
+import { type User } from "@langfuse/shared/src/db";
+
 import { type Policy } from "@/src/features/rbac/types";
 
-/** PrincipalOrganization carries an org's static caps and its ingestion-suspension liveness state, enforced at the seam not the PDP. */
+/** PrincipalOrganization is an org the principal is bound to */
 export type PrincipalOrganization = {
   orgId: string;
   organizationCreatedAt: string;
@@ -25,10 +28,19 @@ export type PrincipalOrganization = {
   accessAuditLogEnabled?: boolean;
 };
 
-/** Principal is an authorized admin, user, or api key, discriminated on kind. */
+/** Principal is an authorized admin, user, ephemeral credential, or api key, discriminated on kind. */
 export type Principal =
   | { kind: "admin"; userId: string | null }
-  | { kind: "user"; userId: string; organizations: PrincipalOrganization[] }
+  | {
+      kind: "user";
+      user: Pick<User, "id" | "name" | "email">;
+      organizations: PrincipalOrganization[];
+    }
+  | {
+      kind: "ephemeral";
+      userId: string;
+      organizations: PrincipalOrganization[];
+    }
   | {
       kind: "apiKey";
       apiKeyId: string;
@@ -41,22 +53,16 @@ export type Principal =
       boundResource: BoundResource;
     };
 
-/** ProjectResource identifies a project by its globally-unique id. */
-type ProjectResource = { projectId: string };
-
 /** OrgResource identifies an org node. */
 type OrgResource = { orgId: string };
-
-/** Resource is the thing being checked: a bare project or an org node. */
-export type Resource = ProjectResource | OrgResource;
 
 /** BoundResource is what a credential is bound to: its organization, narrowed to one project when the credential is project-scoped. */
 export type BoundResource = OrgResource & { projectId?: string };
 
-/** AuthorizationContext is the PIP output and PDP input for one principal. */
+/** AuthorizationContext is the PIP output and PDP input for one principal, carrying one policy set per principal it acts as. */
 export type AuthorizationContext = {
   principal: Principal;
-  policies: Policy[];
+  policies: Policy[][];
 };
 
 /** Success is a successful outcome, disjoint from ErrorResult on `success`. */
@@ -74,6 +80,14 @@ export const unauthorizedError = (
 ): ErrorResult<UnauthorizedError> => ({
   success: false,
   error: new UnauthorizedError(message),
+});
+
+/** invalidRequestError is a 400 ErrorResult carrying an optional message. */
+export const invalidRequestError = (
+  message?: string,
+): ErrorResult<InvalidRequestError> => ({
+  success: false,
+  error: new InvalidRequestError(message),
 });
 
 /** forbiddenError is a 403 ErrorResult carrying an optional message. */

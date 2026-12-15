@@ -15,15 +15,13 @@ import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEnti
 import { TRPCError } from "@trpc/server";
 import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
-  redis,
   getEnvironmentsForProject,
   invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { StringNoHTMLNonEmpty } from "@langfuse/shared";
-import { buildAdminOrgContext } from "@/src/features/organizations/server/adminOrgContext";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
+import { createDefaultScoreConfigs } from "@/src/features/projects/server/defaultScoreConfigs";
 
 export const projectsRouter = createTRPCRouter({
   create: protectedOrganizationProcedure
@@ -62,6 +60,7 @@ export const projectsRouter = createTRPCRouter({
           orgId: input.orgId,
         },
       });
+      await createDefaultScoreConfigs(project.id);
       await auditLog({
         session: ctx.session,
         resourceType: "project",
@@ -120,21 +119,11 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      const project = await ctx.prisma.project.update({
-        where: {
-          id: input.projectId,
-          orgId: ctx.session.orgId,
-        },
-        data: {
-          name: input.newName,
-        },
-      });
-      await auditLog({
-        session: ctx.session,
-        resourceType: "project",
-        resourceId: input.projectId,
-        action: "update",
-        after: project,
+      await new ProjectService(ctx.prisma).update({
+        organizationId: ctx.session.orgId,
+        projectId: input.projectId,
+        data: { name: input.newName },
+        actor: { session: ctx.session },
       });
       return true;
     }),
@@ -160,21 +149,11 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      const project = await ctx.prisma.project.update({
-        where: {
-          id: input.projectId,
-          orgId: ctx.session.orgId,
-        },
-        data: {
-          retentionDays: input.retention,
-        },
-      });
-      await auditLog({
-        session: ctx.session,
-        resourceType: "project",
-        resourceId: input.projectId,
-        action: "update",
-        after: project,
+      await new ProjectService(ctx.prisma).update({
+        organizationId: ctx.session.orgId,
+        projectId: input.projectId,
+        data: { retentionDays: input.retention },
+        actor: { session: ctx.session },
       });
       return true;
     }),
@@ -209,13 +188,11 @@ export const projectsRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "project:delete",
       });
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).delete({
+      await new ProjectService(ctx.prisma).delete({
         organizationId: ctx.session.orgId,
         projectId: input.projectId,
         actor: { session: ctx.session },
+        context: ctx.session,
         canManageGateway: hasOrganizationAccess({
           session: ctx.session,
           organizationId: ctx.session.orgId,
@@ -260,10 +237,7 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).transfer({
+      await new ProjectService(ctx.prisma).transfer({
         organizationId: ctx.session.orgId,
         targetOrganizationId: input.targetOrgId,
         projectId: input.projectId,
@@ -276,23 +250,4 @@ export const projectsRouter = createTRPCRouter({
       z.object({ projectId: z.string(), fromTimestamp: z.date().optional() }),
     )
     .query(async ({ input }) => getEnvironmentsForProject(input)),
-
-  // Admin-only fallback for useProject: returns the project and its org in the
-  // same shape as session.user.organizations[number], since admins are not
-  // members of customer projects and have no session entry.
-  byId: protectedProjectProcedure
-    .input(z.object({ projectId: z.string() }))
-    .query(async ({ ctx }) => {
-      const organization = await buildAdminOrgContext(ctx);
-      const project = organization?.projects.find(
-        (p) => p.id === ctx.session.projectId,
-      );
-      if (!organization || !project) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Project not found",
-        });
-      }
-      return { project, organization };
-    }),
 });

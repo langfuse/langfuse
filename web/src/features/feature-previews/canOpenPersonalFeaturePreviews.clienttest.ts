@@ -2,47 +2,22 @@
 
 import { expect, it } from "vitest";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { canOpenPersonalFeaturePreviews } from "./canOpenPersonalFeaturePreviews";
 
-it("opens personal previews through Internal view or a Topics grant on self-hosted deployments", () => {
-  const session = {
+it("keeps personal previews available on Cloud without internal or V4 access", () => {
+  const session = createSession({
     expires: "2099-01-01",
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: null,
-    },
     user: {
-      id: "user-1",
-      email: "member@clickhouse.com",
-      admin: false,
+      email: "member@example.com",
       v4BetaEnabled: false,
-      canCreateOrganizations: true,
-      organizations: [],
-      featureFlags: testFeatureFlags(),
+      featureFlags: testFeatureFlags({ internalFeatures: false }),
     },
-  };
-  const input = {
-    session,
-    isLangfuseCloud: false,
-  };
-
-  expect(canOpenPersonalFeaturePreviews(input)).toBe(true);
-
-  session.user.featureFlags.internalFeatures = false;
-  expect(canOpenPersonalFeaturePreviews(input)).toBe(false);
-
-  session.user.email = "member@example.com";
-  session.user.featureFlags.langfuseTopics = true;
-  expect(canOpenPersonalFeaturePreviews(input)).toBe(true);
-
-  session.user.featureFlags.langfuseTopics = false;
-  session.user.admin = true;
-  expect(canOpenPersonalFeaturePreviews(input)).toBe(false);
-
-  session.user.v4BetaEnabled = true;
-  expect(canOpenPersonalFeaturePreviews(input)).toBe(true);
-
-  session.user.v4BetaEnabled = false;
-  input.isLangfuseCloud = true;
-  expect(canOpenPersonalFeaturePreviews(input)).toBe(true);
+  });
+  expect(
+    canOpenPersonalFeaturePreviews({ session, isLangfuseCloud: false }),
+  ).toBe(false);
+  expect(
+    canOpenPersonalFeaturePreviews({ session, isLangfuseCloud: true }),
+  ).toBe(true);
 });

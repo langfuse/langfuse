@@ -1,5 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
-import type tailwindColors from "tailwindcss/colors";
+import { type ChartThreshold } from "@langfuse/shared/dashboards";
+
+export type { ChartThreshold };
 
 export interface DataPoint {
   time_dimension: string | undefined;
@@ -28,6 +30,10 @@ export interface DataPoint {
  * number. (LFE-10694, manifesto V2)
  */
 export type MissingBucketValue = "zero" | "gap";
+/** Per-series policies let metrics with different aggregation semantics share a chart. */
+export type MissingBucketPolicy =
+  | MissingBucketValue
+  | Readonly<Record<string, MissingBucketValue>>;
 
 /**
  * Whether a time-series chart shows its legend (always rendered below the
@@ -56,7 +62,7 @@ export type LegendPosition = "auto" | "below" | "none";
  * because additivity is a property of the metric's aggregation, decided upstream
  * of the chart. (LFE-10498, LFE-10549)
  */
-export type LegendSummaryMode = "sum" | "none";
+type LegendSummaryMode = "sum" | "none";
 
 /**
  * How clicking a legend entry behaves on a multi-series time chart:
@@ -66,7 +72,7 @@ export type LegendSummaryMode = "sum" | "none";
  *   the plot and greyed in the legend. Pairs with `maxVisibleSeries` to tame
  *   overloaded charts by hiding the long tail by default. (LFE-10549)
  */
-export type LegendInteraction = "highlight" | "toggle";
+type LegendInteraction = "highlight" | "toggle";
 
 export interface FormattedMetric {
   negative?: boolean;
@@ -75,8 +81,10 @@ export interface FormattedMetric {
   suffix?: string;
 }
 
+export type MetricUnit = "USD" | "milliseconds" | "tokens" | "traces";
+
 export type FormatMetricOptions = {
-  unit?: string;
+  unit?: MetricUnit;
   style: "full" | "compact";
   maxCharacters?: number;
   /**
@@ -90,28 +98,6 @@ export type MetricFormatterFunction = (
   value: number,
   options: FormatMetricOptions,
 ) => FormattedMetric;
-
-/** ChartThresholdOperator picks the violation region a chart tints around a threshold. */
-type ChartThresholdOperator = "GT" | "GTE" | "LT" | "LTE" | "EQ" | "NEQ";
-
-/** ChartThresholdColor is one of Tailwind's palette family names. */
-type ChartThresholdColor = {
-  [K in keyof typeof tailwindColors]: (typeof tailwindColors)[K] extends Record<
-    string,
-    string
-  >
-    ? K
-    : never;
-}[keyof typeof tailwindColors] &
-  string;
-
-/** ChartThreshold renders a horizontal reference line plus an operator-derived tinted violation region. */
-export interface ChartThreshold {
-  value: number;
-  operator: ChartThresholdOperator;
-  color: ChartThresholdColor;
-  label?: string;
-}
 
 export interface ChartProps {
   data: DataPoint[];
@@ -149,7 +135,7 @@ export interface ChartProps {
   showDataPointDots?: boolean;
   thresholds?: ChartThreshold[];
   /** See {@link MissingBucketValue}. Defaults to `"gap"`. */
-  missingValue?: MissingBucketValue;
+  missingValue?: MissingBucketPolicy;
   /**
    * Whether a line/area bridges `null` cells instead of breaking. Defaults to
    * `false`: drawing across a no-data bucket fabricates values that were never

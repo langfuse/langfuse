@@ -120,7 +120,7 @@ export class InAppAgentSkillSource implements SkillSource {
       const [child, ...rest] = file.path.slice(prefix.length).split("/");
       entries.set(child, {
         name: child,
-        type: rest.length ? "directory" : "file",
+        type: rest.length > 0 ? "directory" : "file",
       });
     }
     return [...entries.values()];
@@ -149,12 +149,10 @@ export class InAppAgentSkillSource implements SkillSource {
       }
     }
     this.config.signal?.throwIfAborted();
-    return Array.from(entries.values()).map(
-      (name): SkillSourceEntry => ({
-        name,
-        type: "directory",
-      }),
-    );
+    return Array.from(entries.values()).map((name): SkillSourceEntry => ({
+      name,
+      type: "directory",
+    }));
   }
 
   private async getSkill(name: string): Promise<SkillVersionResponse | null> {

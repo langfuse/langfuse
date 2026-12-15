@@ -1,5 +1,6 @@
 import { BaseError, type Plan } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
+import { interactiveRunWhere } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import {
   IN_APP_AGENT_HEARTBEAT_STALE_MS,
   IN_APP_AGENT_QUEUE_TIMEOUT_MS,
@@ -58,6 +59,7 @@ export async function assertInAppAgentRunCapacity(params: {
   const activeRunsByUser = await params.prisma.inAppAgentRun.groupBy({
     by: ["triggeredByUserId"],
     where: {
+      AND: interactiveRunWhere,
       project: { orgId: params.orgId },
       finishedAt: null,
       OR: [

@@ -139,6 +139,25 @@ describe("chbProjectEvents", () => {
     expect(detail.payload).not.toHaveProperty("regionId");
   });
 
+  // CHB parses the deleted event with a strict schema: any extra key or a
+  // missing deletedAt fails the parse and dead-letters the event.
+  it("publishes only the keys CHB's deleted schema accepts", async () => {
+    await sendChbProjectEvent({
+      type: "LANGFUSE_PROJECT_DELETED",
+      chbOrganizationId: CHB_ORG_ID,
+      projectId: PROJECT_ID,
+    });
+
+    const [detail] = publishedDetails();
+    expect(detail.payload).toEqual({
+      eventType: "LANGFUSE_PROJECT_DELETED",
+      organizationId: CHB_ORG_ID,
+      projectId: PROJECT_ID,
+      deletedAt: expect.any(String),
+    });
+    expect(new Date(detail.payload.deletedAt).getTime()).toBe(detail.timestamp);
+  });
+
   // CHB locates a deployment by provider region plus cell, not by our cell
   // name alone. HIPAA and US share us-west-2, so the cell is what still tells
   // them apart.
@@ -320,11 +339,10 @@ describe("chbProjectEvents", () => {
         { id: "project-b" },
       ]);
       mocks.send.mockImplementation((command) => {
-        const results = command.input.Entries.map(
-          (entry: { Detail: string }) =>
-            JSON.parse(entry.Detail).payload.projectId === "project-a"
-              ? { ErrorCode: "InternalException" }
-              : { EventId: "ok" },
+        const results = command.input.Entries.map((entry: { Detail: string }) =>
+          JSON.parse(entry.Detail).payload.projectId === "project-a"
+            ? { ErrorCode: "InternalException" }
+            : { EventId: "ok" },
         );
         return Promise.resolve({
           FailedEntryCount: results.filter(

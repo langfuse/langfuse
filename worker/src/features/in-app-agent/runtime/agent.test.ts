@@ -7,14 +7,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AgUiEvent,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME,
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
 } from "@langfuse/shared/in-app-agent";
 
 import { createInAppAgentToolPolicy } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
-import { patchMastraApprovalChunks, type createAgUiStream } from "./agent";
+import { patchMastraToolErrors, type createAgUiStream } from "./agent";
 import { InAppAgentSkillSource } from "./skill-source";
 import {
   createSkillTools,
@@ -126,6 +126,7 @@ const adapterEvents = vi.hoisted(() => ({
   items: [] as AgUiEvent[],
   /** Runs after the mocked adapter emits `items`, before it completes. */
   beforeComplete: undefined as (() => void) | undefined,
+  interrupt: undefined as (() => void) | undefined,
   cleanup: vi.fn().mockResolvedValue(undefined),
   inputs: [] as unknown[],
   createScoreConfigExecute: vi.fn().mockResolvedValue({
@@ -195,7 +196,6 @@ const promptMocks = vi.hoisted(() => ({
 
 const defaultInAppAgentUserAccess = {
   projectRole: "OWNER" as const,
-  isAdmin: false,
 };
 
 const defaultInAppAgentToolPolicy = createInAppAgentToolPolicy({
@@ -348,7 +348,7 @@ vi.mock("@aws-sdk/credential-providers", () => ({
 
 vi.mock("@mastra/core/agent", () => ({
   Agent: vi.fn().mockImplementation(function () {
-    return { abortRunStream: vi.fn() };
+    return { abortRunStream: vi.fn(() => adapterEvents.interrupt?.()) };
   }),
 }));
 
@@ -442,11 +442,9 @@ const createPatchedChunkProcessor = () => {
     })),
   };
 
-  // Derive the parameter type from the function instead of naming
-  // MastraAgent: web and shared can resolve @ag-ui/mastra to different pnpm
-  // peer instances, which tsc treats as non-identical types.
-  patchMastraApprovalChunks(
-    adapter as unknown as Parameters<typeof patchMastraApprovalChunks>[0],
+  // The fixture implements only the private chunk-processor hook.
+  patchMastraToolErrors(
+    adapter as unknown as Parameters<typeof patchMastraToolErrors>[0],
   );
 
   const processor = adapter.createChunkProcessor({ onError });
@@ -454,79 +452,7 @@ const createPatchedChunkProcessor = () => {
   return { forwardedChunks, onError, processor, flush };
 };
 
-describe("patchMastraApprovalChunks", () => {
-  it("converts tool-call approval chunks to suspended tool calls", () => {
-    const { forwardedChunks, onError, processor } =
-      createPatchedChunkProcessor();
-
-    processor.handleChunk({
-      type: "tool-call-approval",
-      runId: "run-1",
-      payload: {
-        toolCallId: "tool-call-1",
-        toolName: "langfuse_createScoreConfig",
-        args: {
-          name: "readiness",
-          dataType: "NUMERIC",
-          numericMinValue: 0,
-          numericMaxValue: 1,
-        },
-        resumeSchema: { type: "object" },
-      },
-    });
-
-    expect(onError).not.toHaveBeenCalled();
-    expect(forwardedChunks).toEqual([
-      {
-        type: "tool-call-suspended",
-        runId: "run-1",
-        payload: {
-          toolCallId: "tool-call-1",
-          toolName: "langfuse_createScoreConfig",
-          args: {
-            name: "readiness",
-            dataType: "NUMERIC",
-            numericMinValue: 0,
-            numericMaxValue: 1,
-          },
-          resumeSchema: { type: "object" },
-          suspendPayload: {
-            type: "approval",
-            toolCallId: "tool-call-1",
-            toolName: "langfuse_createScoreConfig",
-            args: {
-              name: "readiness",
-              dataType: "NUMERIC",
-              numericMinValue: 0,
-              numericMaxValue: 1,
-            },
-          },
-        },
-      },
-    ]);
-  });
-
-  it("reports malformed tool-call approvals", () => {
-    const { forwardedChunks, onError, processor } =
-      createPatchedChunkProcessor();
-
-    const shouldStop = processor.handleChunk({
-      type: "tool-call-approval",
-      payload: {
-        toolCallId: "tool-call-1",
-        args: { name: "readiness" },
-      },
-    });
-
-    expect(shouldStop).toBe(true);
-    expect(onError).toHaveBeenCalledWith(
-      new Error(
-        "Malformed tool-call-approval: missing toolCallId or toolName in payload",
-      ),
-    );
-    expect(forwardedChunks).toEqual([]);
-  });
-
+describe("patchMastraToolErrors", () => {
   it("converts tool-error chunks to tool-result error chunks", () => {
     const { forwardedChunks, onError, processor } =
       createPatchedChunkProcessor();
@@ -583,6 +509,7 @@ describe("createAgUiStream", () => {
     vi.clearAllMocks();
     bedrockMocks.streamParts = [];
     adapterEvents.beforeComplete = undefined;
+    adapterEvents.interrupt = undefined;
     promptMocks.getPrompt.mockResolvedValue({
       name: "in-app-agent-system-prompt",
       version: 2,
@@ -638,7 +565,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient: {
           prompt: { get: promptMocks.getPrompt },
         } as unknown as LangfuseClient,
@@ -1363,7 +1290,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -1421,8 +1348,8 @@ describe("createAgUiStream", () => {
           bash: expect.objectContaining({
             id: "bash",
           }),
-          langfuse_proposeRedirect: expect.objectContaining({
-            id: "langfuse_proposeRedirect",
+          getValidProductUrl: expect.objectContaining({
+            id: "getValidProductUrl",
           }),
         }),
       }),
@@ -1455,7 +1382,7 @@ describe("createAgUiStream", () => {
     expect(agentTools?.edit?.requireApproval).not.toBe(true);
     expect(agentTools?.bash?.requireApproval).not.toBe(true);
     expect(
-      agentTools?.[IN_APP_AGENT_REDIRECT_TOOL_NAME]?.requireApproval,
+      agentTools?.[IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]?.requireApproval,
     ).not.toBe(true);
     const docsSearchTool = agentTools?.langfuseDocs_search;
     await expect(docsSearchTool?.execute?.({}, {})).resolves.toMatchObject({
@@ -1464,54 +1391,129 @@ describe("createAgUiStream", () => {
       }),
     });
 
-    const redirectTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
-      IN_APP_AGENT_REDIRECT_TOOL_NAME
+    const productUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
+      IN_APP_AGENT_PRODUCT_URL_TOOL_NAME
     ];
 
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open trace",
         destination: "trace",
         params: { traceId: "trace-1" },
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open trace",
-      href: "/project/project-1/traces/trace-1",
+      url: "/project/project-1/traces/trace-1",
     });
 
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open widget",
         destination: "dashboardWidget",
         params: { widgetId: "widget-1" },
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open widget",
-      href: "/project/project-1/widgets/widget-1",
+      url: "/project/project-1/widgets/widget-1",
     });
+
+    await expect(
+      productUrlTool?.execute?.({
+        label: "Open the analyzed dashboard",
+        destination: "dashboard",
+        params: {
+          dashboardId: "dashboard/with?reserved#characters",
+          timeRange: {
+            from: "2026-11-01T00:00:00Z",
+            to: "2026-11-30T00:00:00Z",
+          },
+        },
+      }),
+    ).resolves.toEqual({
+      label: "Open the analyzed dashboard",
+      url: "/project/project-1/dashboards/dashboard%2Fwith%3Freserved%23characters?dateRange=1793491200000-1795996800000",
+    });
+
+    await expect(
+      productUrlTool?.execute?.({
+        label: "Open session",
+        destination: "session",
+        params: { sessionId: "session)with(parens" },
+      }),
+    ).resolves.toEqual({
+      label: "Open session",
+      url: "/project/project-1/sessions/session%29with%28parens",
+    });
+
+    await expect(
+      productUrlTool?.execute?.({
+        label: "Open topics",
+        destination: "topics",
+        params: { mapId: "live_rule-1", facetId: "issues" },
+      }),
+    ).resolves.toEqual({
+      label: "Open topics",
+      url: "/project/project-1/topics?map=live_rule-1&topicFacet=issues",
+    });
+
+    for (const params of [
+      {},
+      {
+        dashboardId: "dashboard-1",
+        timeRange: { from: "not-a-date", to: "2026-11-30T00:00:00Z" },
+      },
+      {
+        dashboardId: "dashboard-1",
+        timeRange: { from: "2026-11-01T00:00:00Z" },
+      },
+      {
+        dashboardId: "dashboard-1",
+        timeRange: { from: "2026-11-30T00:00:00Z", to: "2026-11-01T00:00:00Z" },
+      },
+      {
+        dashboardId: "dashboard-1",
+        timeRange: { from: "2026-11-01T00:00:00Z", to: "2026-11-01T00:00:00Z" },
+      },
+      { dashboardId: "dashboard-1", timeRange: { preset: "last14Days" } },
+    ]) {
+      await expect(
+        productUrlTool?.execute?.({
+          label: "Open dashboard",
+          destination: "dashboard",
+          params,
+        }),
+      ).resolves.toMatchObject({
+        error: true,
+        message: expect.stringContaining(
+          'Invalid parameter for destination "dashboard"',
+        ),
+      });
+    }
 
     // Destinations without params receive {}; required params still reject it.
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open alerts",
         destination: "alerts",
         params: {},
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open alerts",
-      href: "/project/project-1/alerts",
+      url: "/project/project-1/alerts",
     });
 
     await expect(
-      redirectTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open session",
         destination: "session",
         params: {},
       }),
-    ).resolves.toMatchObject({ error: true });
+    ).resolves.toMatchObject({
+      error: true,
+      message: expect.stringContaining(
+        'Invalid parameter for destination "session" (params.sessionId)',
+      ),
+    });
 
     expect(promptMocks.getPrompt).toHaveBeenCalledWith(
       "in-app-agent-system-prompt",
@@ -1519,11 +1521,8 @@ describe("createAgUiStream", () => {
     );
     expect(promptMocks.compile).toHaveBeenCalledWith(
       expect.objectContaining({
-        currentDate: "",
-        redirectToolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+        productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
         sandboxFilesystem: expect.stringContaining("<sandbox_filesystem>"),
-        screenContext: "",
-        userContext: "",
         sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
           (environment) => `"${environment}"`,
         ).join(", "),
@@ -1630,6 +1629,62 @@ describe("createAgUiStream", () => {
     expect(instrumentationMocks.instrumentation.flush).toHaveBeenCalled();
   });
 
+  it("aborts the active model when an adapter event fails validation", async () => {
+    const { createAgUiStream } = await import("./agent");
+    const activeRun = new AbortController();
+    adapterEvents.interrupt = () => activeRun.abort();
+    adapterEvents.items = [
+      {
+        type: EventType.RUN_FINISHED,
+        threadId: "conversation-1",
+        runId: "run-malformed-event",
+        outcome: { type: "interrupt", interrupts: [] },
+      },
+    ];
+    const failures: unknown[] = [];
+    const stream = await createAgUiStream({
+      input: {
+        threadId: "conversation-1",
+        runId: "run-malformed-event",
+        messages: [{ id: "user-1", role: "user", content: "hello" }],
+        tools: [],
+        context: [],
+        state: null,
+        forwardedProps: {},
+      },
+      signal: new AbortController().signal,
+      options: {
+        model: testBedrockModel("test-model"),
+        langfuseMcp: {
+          url: "https://example.com/api/public/mcp",
+          publicKey: "pk",
+          secretKey: "sk",
+          toolPolicy: defaultInAppAgentToolPolicy,
+        },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
+        langfuseClient: {
+          prompt: { get: promptMocks.getPrompt },
+        } as unknown as LangfuseClient,
+        useLocalPrompt: false,
+        skillSource: new InAppAgentSkillSource(),
+        onError: (error) => {
+          failures.push(error);
+        },
+      },
+    });
+
+    const result = await readStream(stream).then(
+      () => ({ status: "completed" }),
+      (error: unknown) => ({ status: "failed", error }),
+    );
+    expect(activeRun.signal.aborted).toBe(true);
+    expect(result).toMatchObject({
+      status: "failed",
+      error: expect.any(Error),
+    });
+    expect(failures).toHaveLength(1);
+  });
+
   it("waits for tracing flush before finishing an aborted agent stream", async () => {
     const { createAgUiStream } = await import("./agent");
     let resolveFlush: (() => void) | undefined;
@@ -1674,7 +1729,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient: {
           prompt: { get: promptMocks.getPrompt },
         } as unknown as LangfuseClient,
@@ -1746,7 +1801,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -1818,7 +1873,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient,
         sandbox: sandboxState.sandbox,
         sandboxWorkspaceWasReset: sandboxState.workspaceWasReset,
@@ -1919,7 +1974,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -1992,7 +2047,7 @@ describe("createAgUiStream", () => {
           toolPolicy: grantedPolicy,
           runOverride: "conversation-grant",
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient,
         useLocalPrompt: false,
         skillSource: new InAppAgentSkillSource(),
@@ -2054,7 +2109,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2348,7 +2403,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2431,7 +2486,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2596,7 +2651,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2607,7 +2662,9 @@ describe("createAgUiStream", () => {
     });
     await readStream(stream);
 
-    expect(promptMocks.compile.mock.calls[0]?.[0].screenContext).toBe("");
+    expect(promptMocks.compile.mock.calls[0]?.[0]).not.toHaveProperty(
+      "screenContext",
+    );
 
     const screenContext = await readContextTool();
 
@@ -2681,7 +2738,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2814,7 +2871,7 @@ describe("createAgUiStream", () => {
     expect(onComplete).toHaveBeenCalledOnce();
   });
 
-  it("uses V4-compatible filters for traces redirect actions", async () => {
+  it("uses V4-compatible filters for traces product URLs", async () => {
     const { createAgUiStream } = await import("./agent");
     const input = {
       threadId: "conversation-1",
@@ -2848,7 +2905,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: true,
         },
@@ -2859,11 +2916,11 @@ describe("createAgUiStream", () => {
     });
     await readStream(stream);
 
-    const redirectTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
-      IN_APP_AGENT_REDIRECT_TOOL_NAME
+    const productUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
+      IN_APP_AGENT_PRODUCT_URL_TOOL_NAME
     ];
 
-    const result = await redirectTool?.execute?.({
+    const result = await productUrlTool?.execute?.({
       label: "Open traces tagged checkout",
       destination: "traces",
       params: {
@@ -2876,11 +2933,10 @@ describe("createAgUiStream", () => {
     });
 
     expect(result).toMatchObject({
-      type: "redirectAction",
       label: "Open traces tagged checkout",
     });
-    const href = (result as { href: string }).href;
-    const filter = new URL(`https://langfuse.local${href}`).searchParams.get(
+    const url = (result as { url: string }).url;
+    const filter = new URL(`https://langfuse.local${url}`).searchParams.get(
       "filter",
     );
 
@@ -2936,7 +2992,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2961,6 +3017,66 @@ describe("createAgUiStream", () => {
         sandboxFilesystem: "",
       }),
     );
+  });
+
+  it("compiles local system prompt with getValidProductUrl navigation guidance", async () => {
+    const { createAgUiStream } = await import("./agent");
+    const input = {
+      threadId: "conversation-1",
+      runId: "run-local-prompt",
+      messages: [
+        {
+          id: "user-message-1",
+          role: "user" as const,
+          content: "where are my traces?",
+        },
+      ],
+      tools: [],
+      context: [],
+      state: null,
+      forwardedProps: {},
+    };
+
+    adapterEvents.items = [
+      {
+        type: EventType.RUN_STARTED,
+        threadId: input.threadId,
+        runId: input.runId,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        threadId: input.threadId,
+        runId: input.runId,
+      },
+    ];
+
+    const stream = await createAgUiStream({
+      input,
+      signal: new AbortController().signal,
+      options: {
+        model: testBedrockModel("test-model"),
+        langfuseMcp: {
+          url: "https://example.com/api/public/mcp",
+          publicKey: "pk",
+          secretKey: "sk",
+          toolPolicy: defaultInAppAgentToolPolicy,
+          runOverride: "run-override",
+        },
+        productUrl: {
+          projectId: "project-1",
+          isV4Enabled: true,
+        },
+        useLocalPrompt: true,
+        skillSource: new InAppAgentSkillSource(),
+      },
+    });
+
+    await readStream(stream);
+
+    const instructions = readAgentInstructions(getLastAgentConfig());
+    expect(instructions).toContain("call getValidProductUrl");
+    expect(instructions).toContain("[label](url)");
+    expect(instructions).not.toContain("{{productUrlToolName}}");
   });
 });
 
@@ -3034,8 +3150,8 @@ function createToolApprovalResumeInput(
 
 function createTestTracingConfig(): InAppAgentTracingConfig {
   // Intentionally keeps the historical fixture shape (traceId instead of
-  // runId, no user.isAdmin); instrumentation is mocked in these tests and the
-  // config is only spread through, so the runtime payload must stay as-is.
+  // runId); instrumentation is mocked in these tests and the config is only
+  // spread through, so the runtime payload must stay as-is.
   return {
     environment: "langfuse-in-app-agent",
     metadata: { langfuse_project_id: "project-1" },

@@ -3,7 +3,8 @@ import React, { useCallback, useEffect } from "react";
 
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
 import { Button } from "@/src/components/ui/button";
-import { ScrollArea } from "@/src/components/ui/scroll-area";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { ScrollArea } from "@/src/components/ui/ScrollArea";
 import { PlusIcon, PencilIcon, MinusCircle, BoxIcon } from "@langfuse/icons";
 import { type LlmSchema } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
@@ -41,6 +42,10 @@ export const StructuredOutputSchemaPopover = ({
   const { structuredOutputSchema, setStructuredOutputSchema } =
     usePlaygroundContext();
   const projectId = useProjectIdFromURL();
+  const canCreateSchemas = useHasProjectAccess({
+    projectId,
+    scope: "llmSchemas:CUD",
+  });
 
   const { data: savedSchemas = [] } = api.llmSchemas.getAll.useQuery(
     {
@@ -160,11 +165,17 @@ export const StructuredOutputSchemaPopover = ({
           variant="outline"
           size="default"
           className="w-full"
+          disabled={!canCreateSchemas}
           onClick={() => onOpenSchemaDialog({ onSave: handleSelectSchema })}
         >
           <PlusIcon size="base" color="default" __rawClassName="mr-2" />
           Create new schema
         </Button>
+        {!canCreateSchemas && (
+          <p className="text-muted-foreground mt-1 text-xs">
+            You don&apos;t have permission to create project schemas.
+          </p>
+        )}
       </div>
     </Command>
   );
@@ -277,7 +288,7 @@ export const StructuredOutputSchemaSection = ({
   };
 
   return (
-    <ScrollArea className="max-h-[min(45vh,18rem)]">
+    <ScrollArea layout="heightConstrained">
       {!structuredOutputSchema ? (
         <div className="flex h-16 flex-col items-center justify-center p-4 text-center">
           <p className="text-muted-foreground text-xs">No schema provided.</p>

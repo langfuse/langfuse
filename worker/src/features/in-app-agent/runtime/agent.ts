@@ -1,5 +1,6 @@
 import { EventType } from "@ag-ui/core";
 import { MastraAgent } from "@ag-ui/mastra";
+import { normalizeMastraEvent, toMastraRunInput } from "./mastraAdapter";
 import { IN_APP_AGENT_SYSTEM_PROMPT_TEMPLATE } from "@langfuse/shared/in-app-agent/server/systemPrompt";
 import { Agent } from "@mastra/core/agent";
 import {
@@ -22,10 +23,9 @@ import {
   type AgUiEvent,
   type InAppAgentToolApprovalRequest,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
 } from "@langfuse/shared/in-app-agent";
-import { getToolFailureMessage } from "@langfuse/shared/in-app-agent/server/toolErrors";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
 import {
@@ -45,9 +45,10 @@ import {
 import {
   createSandboxTools,
   createQuestionnaireTool,
-  createRedirectActionTool,
+  createProductUrlTool,
   getToolCallId,
   hasCallableExecute,
+  withModelHiddenMcpResultMeta,
   withOptionalSilentMcpOutput,
 } from "./tools";
 import {
@@ -263,7 +264,7 @@ type CreateAgUiStreamOptions = {
     toolPolicy: InAppAgentToolPolicy;
     runOverride?: string;
   };
-  redirectAction: {
+  productUrl: {
     projectId: string;
     isV4Enabled: boolean;
   };
@@ -274,6 +275,7 @@ type CreateAgUiStreamOptions = {
   sandbox?: InAppAgentSandbox;
   /** Adds a run instruction telling the model its earlier workspace files are gone. */
   sandboxWorkspaceWasReset?: boolean;
+  automation?: { assertActive: () => Promise<void> };
 };
 
 export async function createAgUiStream(params: {
@@ -293,16 +295,11 @@ export async function createAgUiStream(params: {
     langfuseClient: params.options.langfuseClient,
     useLocalPrompt: params.options.useLocalPrompt,
     variables: {
-      redirectToolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+      productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       sandboxFilesystem: formatSandboxContext(params.options.sandbox),
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
         (environment) => `"${environment}"`,
       ).join(", "),
-      // Older managed prompt versions still interpolate these slots.
-      // Keep them empty so they do not leak into the cached system prefix.
-      currentDate: "",
-      screenContext: "",
-      userContext: "",
     },
   });
   const instrumentation = createInAppAgentInstrumentation({
@@ -476,7 +473,7 @@ export async function createAgUiStream(params: {
         interruptAdapter?.();
         subscription?.unsubscribe();
 
-        logger.error("Failed to persist in-app agent event", {
+        logger.error("Failed to process in-app agent event", {
           error: toLoggableError(error),
           runId: params.input.runId,
           threadId: params.input.threadId,
@@ -757,161 +754,169 @@ export async function createAgUiStream(params: {
             currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
           }
 
-          subscription = currentAdapter.adapter.run(runInput.input).subscribe({
-            next(event) {
-              if (ending || closed) {
-                return;
-              }
+          const handleAdapterError = (error: unknown) => {
+            if (ending || closed) {
+              return;
+            }
 
-              if (params.signal.aborted) {
-                abortStream();
-                return;
-              }
+            if (params.signal.aborted) {
+              abortStream();
+              return;
+            }
 
-              const agUiEvents = normalizeAdapterEvent(
-                event satisfies AgUiEvent,
-                params.input,
-              );
+            if (streamedRunError !== null) {
+              closeController(async () => {
+                await recordInstrumentation("flush", (instrumentation) =>
+                  instrumentation.flush(),
+                );
+                return handleStreamedRunError();
+              });
+              return;
+            }
 
-              recordInstrumentation("recordEvents", (instrumentation) =>
-                instrumentation.recordEvents(
-                  withInAppAgentToolApprovalSidecars({
-                    events: agUiEvents,
-                    policy: params.options.langfuseMcp.toolPolicy,
-                    humanApprovedToolCallId,
-                  }),
-                ),
-              );
+            logger.error("Error in agent execution", {
+              error: toLoggableError(error),
+              runId: params.input.runId,
+              threadId: params.input.threadId,
+            });
 
-              for (const agUiEvent of agUiEvents) {
-                if (
-                  agUiEvent.type === EventType.RUN_ERROR &&
-                  streamedRunError === null
-                ) {
-                  streamedRunError = getRunErrorMessage(agUiEvent);
+            const runErrorEvent = createRunErrorEvent(params.input, error);
+            recordInstrumentation("recordEvents", (instrumentation) =>
+              instrumentation.recordEvents([runErrorEvent]),
+            );
+            enqueueEvent(runErrorEvent, () => params.options.onError?.(error));
+            closeController(() =>
+              recordInstrumentation("flush", (instrumentation) =>
+                instrumentation.flush(),
+              ),
+            );
+          };
+
+          subscription = currentAdapter.adapter
+            .run(toMastraRunInput(runInput.input))
+            .subscribe({
+              next(event) {
+                if (ending || closed) {
+                  return;
                 }
 
-                enqueueEvent(
-                  agUiEvent,
-                  agUiEvent.type === EventType.RUN_ERROR
-                    ? handleStreamedRunError
-                    : undefined,
+                if (params.signal.aborted) {
+                  abortStream();
+                  return;
+                }
+
+                let agUiEvents: AgUiEvent[];
+                try {
+                  agUiEvents = normalizeMastraEvent(event, params.input);
+                } catch (error) {
+                  failStream(error, event?.type);
+                  return;
+                }
+
+                recordInstrumentation("recordEvents", (instrumentation) =>
+                  instrumentation.recordEvents(
+                    withInAppAgentToolApprovalSidecars({
+                      events: agUiEvents,
+                      policy: params.options.langfuseMcp.toolPolicy,
+                      humanApprovedToolCallId,
+                    }),
+                  ),
                 );
 
-                if (
-                  agUiEvent.type === EventType.RUN_STARTED &&
-                  pendingSyntheticEvents.length > 0
-                ) {
-                  recordInstrumentation(
-                    "recordToolCallApproval",
-                    (instrumentation) =>
-                      instrumentation.recordToolCallApproval(
-                        runInput.toolCallApproval,
-                      ),
-                  );
-                  recordInstrumentation("recordEvents", (instrumentation) =>
-                    instrumentation.recordEvents(
-                      withInAppAgentToolApprovalSidecars({
-                        events: pendingSyntheticEvents,
-                        policy: params.options.langfuseMcp.toolPolicy,
-                        humanApprovedToolCallId,
-                      }),
-                    ),
-                  );
-                  for (const syntheticEvent of pendingSyntheticEvents) {
-                    enqueueEvent(syntheticEvent);
+                for (const agUiEvent of agUiEvents) {
+                  if (
+                    agUiEvent.type === EventType.RUN_ERROR &&
+                    streamedRunError === null
+                  ) {
+                    streamedRunError = getRunErrorMessage(agUiEvent);
                   }
-                  pendingSyntheticEvents.length = 0;
-                }
-              }
-            },
-            error(error: unknown) {
-              if (ending || closed) {
-                return;
-              }
 
-              if (params.signal.aborted) {
-                abortStream();
-                return;
-              }
-
-              if (streamedRunError !== null) {
-                closeController(async () => {
-                  await recordInstrumentation("flush", (instrumentation) =>
-                    instrumentation.flush(),
+                  enqueueEvent(
+                    agUiEvent,
+                    agUiEvent.type === EventType.RUN_ERROR
+                      ? handleStreamedRunError
+                      : undefined,
                   );
-                  return handleStreamedRunError();
-                });
-                return;
-              }
 
-              logger.error("Error in agent execution", {
-                error: toLoggableError(error),
-                runId: params.input.runId,
-                threadId: params.input.threadId,
-              });
-
-              const runErrorEvent = createRunErrorEvent(params.input, error);
-              recordInstrumentation("recordEvents", (instrumentation) =>
-                instrumentation.recordEvents([runErrorEvent]),
-              );
-              enqueueEvent(runErrorEvent, () =>
-                params.options.onError?.(error),
-              );
-              closeController(() =>
-                recordInstrumentation("flush", (instrumentation) =>
-                  instrumentation.flush(),
-                ),
-              );
-            },
-            complete() {
-              if (ending || closed) {
-                return;
-              }
-
-              if (params.signal.aborted) {
-                abortStream();
-                return;
-              }
-
-              closeController(
-                streamedRunError === null
-                  ? async () => {
-                      const truncatedByStepLimit =
-                        isTruncatedByStepLimit(stepLimitState);
-                      const truncatedByOutputLimit =
-                        isTruncatedByOutputLimit(stepLimitState);
-                      recordInstrumentation("end", (instrumentation) =>
-                        instrumentation.end(
-                          truncatedByStepLimit || truncatedByOutputLimit
-                            ? {
-                                result: {
-                                  truncatedByStepLimit,
-                                  truncatedByOutputLimit,
-                                  finishReason: stepLimitState.lastFinishReason,
-                                },
-                              }
-                            : {},
+                  if (
+                    agUiEvent.type === EventType.RUN_STARTED &&
+                    pendingSyntheticEvents.length > 0
+                  ) {
+                    recordInstrumentation(
+                      "recordToolCallApproval",
+                      (instrumentation) =>
+                        instrumentation.recordToolCallApproval(
+                          runInput.toolCallApproval,
                         ),
-                      );
-                      await recordInstrumentation("flush", (instrumentation) =>
-                        instrumentation.flush(),
-                      );
-                      return params.options.onComplete?.({
-                        reachedStepLimit: stepLimitState.wrapUp,
-                        truncatedByStepLimit,
-                        truncatedByOutputLimit,
-                      });
+                    );
+                    recordInstrumentation("recordEvents", (instrumentation) =>
+                      instrumentation.recordEvents(
+                        withInAppAgentToolApprovalSidecars({
+                          events: pendingSyntheticEvents,
+                          policy: params.options.langfuseMcp.toolPolicy,
+                          humanApprovedToolCallId,
+                        }),
+                      ),
+                    );
+                    for (const syntheticEvent of pendingSyntheticEvents) {
+                      enqueueEvent(syntheticEvent);
                     }
-                  : async () => {
-                      await recordInstrumentation("flush", (instrumentation) =>
-                        instrumentation.flush(),
-                      );
-                      return handleStreamedRunError();
-                    },
-              );
-            },
-          });
+                    pendingSyntheticEvents.length = 0;
+                  }
+                }
+              },
+              error: handleAdapterError,
+              complete() {
+                if (ending || closed) {
+                  return;
+                }
+
+                if (params.signal.aborted) {
+                  abortStream();
+                  return;
+                }
+
+                closeController(
+                  streamedRunError === null
+                    ? async () => {
+                        const truncatedByStepLimit =
+                          isTruncatedByStepLimit(stepLimitState);
+                        const truncatedByOutputLimit =
+                          isTruncatedByOutputLimit(stepLimitState);
+                        recordInstrumentation("end", (instrumentation) =>
+                          instrumentation.end(
+                            truncatedByStepLimit || truncatedByOutputLimit
+                              ? {
+                                  result: {
+                                    truncatedByStepLimit,
+                                    truncatedByOutputLimit,
+                                    finishReason:
+                                      stepLimitState.lastFinishReason,
+                                  },
+                                }
+                              : {},
+                          ),
+                        );
+                        await recordInstrumentation(
+                          "flush",
+                          (instrumentation) => instrumentation.flush(),
+                        );
+                        return params.options.onComplete?.({
+                          reachedStepLimit: stepLimitState.wrapUp,
+                          truncatedByStepLimit,
+                          truncatedByOutputLimit,
+                        });
+                      }
+                    : async () => {
+                        await recordInstrumentation(
+                          "flush",
+                          (instrumentation) => instrumentation.flush(),
+                        );
+                        return handleStreamedRunError();
+                      },
+                );
+              },
+            });
         })
         .catch((error: unknown) => {
           if (ending || closed) {
@@ -1051,8 +1056,9 @@ function withToolExecutionTiming<TTool>(params: {
   tools: Record<string, TTool>;
   onStart?: (toolCallId: string) => void;
   onEnd?: (toolCallId: string) => void;
+  assertActive?: () => Promise<void>;
 }): Record<string, TTool> {
-  if (!params.onStart && !params.onEnd) {
+  if (!params.onStart && !params.onEnd && !params.assertActive) {
     return params.tools;
   }
 
@@ -1072,6 +1078,7 @@ function withToolExecutionTiming<TTool>(params: {
         {
           ...tool,
           execute: async (inputData: unknown, context: unknown) => {
+            await params.assertActive?.();
             const toolCallId = getToolCallId(context);
             if (!toolCallId) {
               return execute(inputData, context);
@@ -1184,23 +1191,28 @@ async function createMastraAdapter(params: {
     // agent.stream(..., { toolsets }) call. Keep Mastra's per-request MCP
     // discovery, then prefix tool names for constructor-based tools so the
     // model sees the same names that later appear in AG-UI tool-call events.
-    const tools = withToolExecutionTiming({
+    const sandboxTools = params.options.sandbox
+      ? createSandboxTools(params.options.sandbox)
+      : {};
+    const discoveredTools = withToolExecutionTiming({
       tools: {
         ...withInAppAgentToolApproval(
           {
             ...withOptionalSilentMcpOutput({
-              tools: withLangfuseMcpRateLimitWait({
-                tools: prefixToolsetTools(
-                  "langfuse",
-                  filterInAppAgentAvailableLangfuseMcpTools({
-                    tools: toolsets.langfuse,
-                    policy: params.options.langfuseMcp.toolPolicy,
-                  }),
-                ),
-                signal: params.signal,
-                runId: params.input.runId,
-                threadId: params.input.threadId,
-              }),
+              tools: withModelHiddenMcpResultMeta(
+                withLangfuseMcpRateLimitWait({
+                  tools: prefixToolsetTools(
+                    "langfuse",
+                    filterInAppAgentAvailableLangfuseMcpTools({
+                      tools: toolsets.langfuse,
+                      policy: params.options.langfuseMcp.toolPolicy,
+                    }),
+                  ),
+                  signal: params.signal,
+                  runId: params.input.runId,
+                  threadId: params.input.threadId,
+                }),
+              ),
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
@@ -1209,14 +1221,12 @@ async function createMastraAdapter(params: {
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
-            [IN_APP_AGENT_REDIRECT_TOOL_NAME]: createRedirectActionTool({
-              projectId: params.options.redirectAction.projectId,
-              isV4Enabled: params.options.redirectAction.isV4Enabled,
+            [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
+              projectId: params.options.productUrl.projectId,
+              isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
-            ...(params.options.sandbox
-              ? createSandboxTools(params.options.sandbox)
-              : {}),
+            ...sandboxTools,
           },
           params.options.langfuseMcp.toolPolicy,
         ),
@@ -1228,7 +1238,7 @@ async function createMastraAdapter(params: {
           execute: async (_input, context) => {
             const snapshot = context?.requestContext?.get(RUN_CONTEXT_KEY);
             if (typeof snapshot !== "string") {
-              throw new Error("Current turn context is unavailable");
+              throw new TypeError("Current turn context is unavailable");
             }
             return JSON.parse(snapshot) as RequestSnapshot;
           },
@@ -1236,7 +1246,21 @@ async function createMastraAdapter(params: {
       },
       onStart: params.onToolExecutionStart,
       onEnd: params.onToolExecutionEnd,
+      assertActive: params.options.automation?.assertActive,
     });
+    const tools = params.options.automation
+      ? Object.fromEntries(
+          Object.entries(discoveredTools).filter(
+            ([name, tool]) =>
+              (getInAppAgentRegistryToolName(name) !== undefined ||
+                name === IN_APP_AGENT_PRODUCT_URL_TOOL_NAME ||
+                Object.hasOwn(sandboxTools, name)) &&
+              (!("requireApproval" in tool) ||
+                tool.requireApproval === undefined ||
+                tool.requireApproval === false),
+          ),
+        )
+      : discoveredTools;
     params.onToolsAvailable?.(tools);
 
     const reasoningProviderOptions = getInAppAgentReasoningProviderOptions(
@@ -1313,12 +1337,8 @@ async function createMastraAdapter(params: {
       requestContext: new RequestContext([
         [RUN_CONTEXT_KEY, JSON.stringify(params.runContext.requestContext)],
       ]),
-      // The structured RUN_FINISHED interrupt outcome targets CopilotKit
-      // >= 1.61.2 clients; ours consumes the legacy on_interrupt CUSTOM
-      // events, so keep the pre-flag behavior.
-      emitInterruptOutcome: false,
     });
-    patchMastraApprovalChunks(adapter);
+    patchMastraToolErrors(adapter);
 
     return {
       adapter,
@@ -1335,7 +1355,7 @@ async function createMastraAdapter(params: {
 
         if (!tool?.execute) {
           throw new Error(
-            `Approved in-app agent tool is not executable: ${approvalRequest.toolName}`,
+            "This action is no longer available. Your access or enabled features may have changed. The approved action was not run.",
           );
         }
 
@@ -1463,17 +1483,11 @@ type MastraApprovalStreamChunk = {
   };
 };
 
-// @ag-ui/mastra handles Mastra's suspend()-based interrupts natively
-// (tool-call-suspended), but not the requireApproval flow used by
-// withInAppAgentToolApproval: Mastra emits a tool-call-approval chunk for
-// those tools and the bridge has no case for it, so approvals would never
-// surface as on_interrupt events. Map approvals onto the suspend protocol.
-// Non-background tool-error chunks are likewise swallowed by the bridge, so
-// convert them to tool results carrying a structured failure payload. The
-// bridge still emits TOOL_CALL_RESULT without a top-level `error` field;
-// normalizeAdapterEvent stamps that field from the structured payload so
-// instrumentation and persistence see an explicit failure.
-export function patchMastraApprovalChunks(adapter: MastraAgent) {
+// Preserve explicit failure markers for Halo persistence and instrumentation.
+// The adapter otherwise serializes tool errors as a string-valued error field,
+// which may also occur in successful tool output and is not a failure marker.
+/** @internal */
+export function patchMastraToolErrors(adapter: MastraAgent) {
   const patchableAdapter = adapter as unknown as PatchableMastraAgent;
   const createChunkProcessor = patchableAdapter.createChunkProcessor;
 
@@ -1489,38 +1503,9 @@ export function patchMastraApprovalChunks(adapter: MastraAgent) {
     const processor = createChunkProcessor.call(this, callbacks, ...rest);
 
     return {
+      ...processor,
       handleChunk(chunk: unknown) {
         const mastraChunk = chunk as MastraApprovalStreamChunk;
-
-        if (mastraChunk?.type === "tool-call-approval") {
-          const {
-            toolCallId,
-            toolName,
-            args: toolArgs,
-          } = mastraChunk.payload ?? {};
-          if (!toolCallId || !toolName) {
-            callbacks.onError(
-              new Error(
-                "Malformed tool-call-approval: missing toolCallId or toolName in payload",
-              ),
-            );
-            return true;
-          }
-
-          return processor.handleChunk({
-            ...mastraChunk,
-            type: "tool-call-suspended",
-            payload: {
-              ...mastraChunk.payload,
-              suspendPayload: {
-                type: "approval",
-                toolCallId,
-                toolName,
-                args: toolArgs,
-              },
-            },
-          });
-        }
 
         if (mastraChunk?.type === "tool-error") {
           const {
@@ -1559,9 +1544,6 @@ export function patchMastraApprovalChunks(adapter: MastraAgent) {
 
         return processor.handleChunk(chunk);
       },
-      flush() {
-        processor.flush();
-      },
     };
   };
 }
@@ -1588,11 +1570,8 @@ async function getSystemPromptInstructions(params: {
   langfuseClient?: LangfuseClient;
   useLocalPrompt: boolean;
   variables: {
-    currentDate: string;
-    redirectToolName: string;
+    productUrlToolName: string;
     sandboxFilesystem: string;
-    screenContext: string;
-    userContext: string;
     sidebarHiddenEnvironments: string;
   };
 }): Promise<{ instructions: string; prompt: InAppAgentPromptMetadata }> {
@@ -1634,38 +1613,6 @@ function compileLocalPrompt(
   return promptTemplate.replace(/{{\s*(\w+)\s*}}/g, (match, variable) => {
     return variables[variable] ?? match;
   });
-}
-
-function normalizeAdapterEvent(
-  event: AgUiEvent,
-  input: AgUiRunAgentInput,
-): AgUiEvent[] {
-  if (event.type === EventType.RUN_STARTED) {
-    const publicEvent = { ...event };
-    delete publicEvent.input;
-
-    return [
-      {
-        ...publicEvent,
-        ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
-      },
-    ];
-  }
-
-  if (event.type === EventType.TOOL_CALL_RESULT) {
-    // Never overwrite an existing top-level error (e.g. JSON-encoded approval
-    // rejections). Only stamp when the bridge omitted the field entirely.
-    if (typeof event.error === "string" && event.error.trim()) {
-      return [event];
-    }
-
-    const failureMessage = getToolFailureMessage(undefined, event.content);
-    if (failureMessage) {
-      return [{ ...event, error: failureMessage }];
-    }
-  }
-
-  return [event];
 }
 
 function createRunErrorEvent(

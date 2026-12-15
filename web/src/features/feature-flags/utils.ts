@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary */
 import type { Session } from "next-auth";
+import { hasInternalAccess } from "@langfuse/shared";
 import {
   availableFlags,
   defaultOnFeaturePreviewFlags,
@@ -18,32 +19,11 @@ import { type Flags } from "./types";
 export const getFeaturePreviewOptOutFlag = (flag: UserFeatureFlag) =>
   `feature-preview:${flag}:disabled`;
 
-const hasInternalEmailDomain = (email: string | null | undefined) => {
-  const normalizedEmail = email?.toLowerCase();
-  return (
-    normalizedEmail?.endsWith("@langfuse.com") === true ||
-    normalizedEmail?.endsWith("@clickhouse.com") === true
-  );
-};
-
-/**
- * Platform admins, staff email domains and experimental deployments can use
- * internal surfaces. This eligibility does not grant admin permissions.
- */
-export const hasInternalAccess = ({
-  isAdmin,
-  isExperimentalFeaturesEnabled,
-  email,
-}: {
-  isAdmin: boolean;
-  isExperimentalFeaturesEnabled: boolean;
-  email: string | null | undefined;
-}) => isExperimentalFeaturesEnabled || isAdmin || hasInternalEmailDomain(email);
+export { hasInternalAccess };
 
 export const isInternalViewEnabled = (session: Session | null | undefined) =>
   hasInternalAccess({
     email: session?.user?.email,
-    isAdmin: session?.user?.admin === true,
     isExperimentalFeaturesEnabled:
       session?.environment?.enableExperimentalFeatures === true,
   }) && session?.user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false;
@@ -81,7 +61,9 @@ export const parseFlags = (
         (defaultFlag) => defaultFlag === flag,
       ) &&
       isFeaturePreviewFlag(flag) &&
-      isFeaturePreviewAvailable(flag, context)
+      isFeaturePreviewAvailable(flag, context) &&
+      (flag !== "unifiedTraceSessionView" ||
+        (parsedFlags.sessionViewV2 && parsedFlags.sessionViewV2Timeline))
     ) {
       parsedFlags[flag] = true;
       return;

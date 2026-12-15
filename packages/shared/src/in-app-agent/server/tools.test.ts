@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   createInAppAgentToolPolicy,
   getInAppAgentToolApprovalSource,
+  IN_APP_AGENT_AUTO_MODE_GRANT,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
 } from "./mcpPolicy";
 
@@ -18,7 +19,7 @@ describe("createInAppAgentToolPolicy", () => {
 
   it("keeps listExperiments available to members", () => {
     const asMember = createInAppAgentToolPolicy({
-      userAccess: { projectRole: "MEMBER", isAdmin: false },
+      userAccess: { projectRole: "MEMBER" },
     });
 
     expect(asMember.available.has("listExperiments")).toBe(true);
@@ -29,7 +30,7 @@ describe("createInAppAgentToolPolicy", () => {
     const grants = ["langfuse_createModel"];
 
     const asOwner = createInAppAgentToolPolicy({
-      userAccess: { projectRole: "OWNER", isAdmin: false },
+      userAccess: { projectRole: "OWNER" },
       alwaysAllowedTools: grants,
     });
 
@@ -37,18 +38,40 @@ describe("createInAppAgentToolPolicy", () => {
     expect(asOwner.autoApproved.has("createModel")).toBe(true);
 
     const asMember = createInAppAgentToolPolicy({
-      userAccess: { projectRole: "MEMBER", isAdmin: false },
+      userAccess: { projectRole: "MEMBER" },
       alwaysAllowedTools: grants,
     });
 
     expect(asMember.available.has("createModel")).toBe(false);
     expect(asMember.autoApproved.has("createModel")).toBe(false);
   });
+
+  it("auto-approves only tools the auto mode map allows", () => {
+    const grants = [IN_APP_AGENT_AUTO_MODE_GRANT];
+
+    const asOwner = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "OWNER" },
+      alwaysAllowedTools: grants,
+    });
+
+    expect(asOwner.autoApproved.has("createDashboard")).toBe(true);
+    expect(asOwner.autoApproved.has("runBatchEvaluation")).toBe(true);
+    expect(asOwner.available.has("deleteDashboard")).toBe(true);
+    expect(asOwner.autoApproved.has("deleteDashboard")).toBe(false);
+    expect(asOwner.autoApproved.has("updatePromptLabels")).toBe(false);
+
+    const asMember = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "MEMBER" },
+      alwaysAllowedTools: grants,
+    });
+
+    expect(asMember.autoApproved.has("createModel")).toBe(false);
+  });
 });
 
 describe("getInAppAgentToolApprovalSource", () => {
   const ownerPolicy = createInAppAgentToolPolicy({
-    userAccess: { projectRole: "OWNER", isAdmin: false },
+    userAccess: { projectRole: "OWNER" },
     alwaysAllowedTools: ["langfuse_createTextPrompt"],
   });
 

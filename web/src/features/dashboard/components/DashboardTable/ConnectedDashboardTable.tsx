@@ -111,8 +111,7 @@ export function ConnectedDashboardTable() {
         dashboards.data?.dashboards.map((d) => ({ id: d.id })),
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dashboards.isSuccess, dashboards.data]);
+  }, [dashboards.isSuccess, dashboards.data, setDetailPageList]);
 
   const {
     status: dashboardStatus,

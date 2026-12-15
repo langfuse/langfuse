@@ -1,8 +1,12 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
-import { prepareBigNumber } from "./prepareBigNumber";
 import { type DataPoint } from "./chart-props";
+import {
+  numberTileBandError,
+  prepareBigNumber,
+  thresholdsFromBands,
+} from "./prepareBigNumber";
 
 const point = (metric: DataPoint["metric"]): DataPoint => ({
   metric,
@@ -11,17 +15,9 @@ const point = (metric: DataPoint["metric"]): DataPoint => ({
 });
 
 describe("prepareBigNumber", () => {
-  it("uses strict warning/critical boundaries in both directions and keeps missing values neutral", () => {
-    const higher = {
-      direction: "higher-is-better" as const,
-      warning: 0.75,
-      critical: 0.6,
-    };
-    const lower = {
-      direction: "lower-is-better" as const,
-      warning: 0.75,
-      critical: 0.9,
-    };
+  it("colours a total from chart thresholds and keeps a missing measurement neutral", () => {
+    const higher = thresholdsFromBands("higher-is-better", 0.75, 0.6);
+    const lower = thresholdsFromBands("lower-is-better", 0.75, 0.9);
 
     for (const [metric, thresholds, label, color] of [
       [0.8, higher, "Healthy", "green"],
@@ -45,7 +41,9 @@ describe("prepareBigNumber", () => {
     for (const metric of [null, Number.NaN, Infinity, -Infinity]) {
       expect.soft(prepareBigNumber([point(metric)], higher)).toBeNull();
     }
-    expect.soft(prepareBigNumber([], higher)).toBeNull();
+    expect
+      .soft(prepareBigNumber([], higher))
+      .toEqual({ value: 0, status: null });
     expect
       .soft(prepareBigNumber([point(0)]))
       .toEqual({ value: 0, status: null });
@@ -53,7 +51,10 @@ describe("prepareBigNumber", () => {
       .soft(prepareBigNumber([point(0.4), point(0.4)], higher))
       .toEqual({ value: 0.8, status: { label: "Healthy", color: "green" } });
     expect
-      .soft(prepareBigNumber([point(0.8)], { ...higher, critical: 0.9 }))
-      .toEqual({ value: 0.8, status: null });
+      .soft(
+        numberTileBandError(thresholdsFromBands("higher-is-better", 0.6, 0.9)),
+      )
+      .toBe("Critical must be below warning when higher values are better.");
+    expect.soft(numberTileBandError(higher)).toBeNull();
   });
 });

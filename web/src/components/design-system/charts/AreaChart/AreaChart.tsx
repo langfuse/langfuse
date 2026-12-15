@@ -2,7 +2,7 @@
 
 import { type ComponentProps } from "react";
 
-import { SeriesChartCore } from "@/src/components/design-system/internal/charts/SeriesChartCore";
+import { SeriesChartCore } from "@/src/components/design-system/charts/internal/SeriesChartCore";
 
 export function AreaChart(
   props: ComponentProps<typeof SeriesChartCore> & {

@@ -4,13 +4,12 @@ import { Trash2 } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Input } from "@/src/components/ui/input";
-import { Label } from "@/src/components/ui/label";
-import { CollapsibleCard } from "@/src/features/evals/v2/components/CollapsibleCard/CollapsibleCard";
+import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
+import { FieldRow } from "@/src/features/evals/v2/components/Evaluators/FieldRow/FieldRow";
 import { ChoiceOptionsEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/ChoiceOptionsEditor/ChoiceOptionsEditor";
-import { NoulCriteriaEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/NoulCriteriaEditor/NoulCriteriaEditor";
-import { OpenAIQuestionInstructions } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/OpenAIQuestionInstructions/OpenAIQuestionInstructions";
+import { BooleanCriteriaEditor } from "@/src/components/BooleanCriteriaEditor/BooleanCriteriaEditor";
 import { QuestionInstructionsField } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/QuestionInstructionsField/QuestionInstructionsField";
 import {
   QUESTION_TYPE_COPY,
@@ -32,8 +31,6 @@ export type DecisionModelQuestionCardProps = {
   onChange: (question: DecisionModelQuestionDraft) => void;
   onRemove: (() => void) | null;
   errors?: DecisionModelQuestionDraftErrors;
-  /** OpenAI questions are plain text. Jev questions name state fields in backticks. */
-  plainInstructions?: boolean;
 };
 
 function writesLine(question: DecisionModelQuestionDraft) {
@@ -75,10 +72,13 @@ function CriteriaEditor({
       );
     case DecisionModelQuestionType.NOUL:
       return (
-        <NoulCriteriaEditor
-          criteria={question.criteria}
-          onChange={(criteria) => onChange({ ...question, criteria })}
-        />
+        // Lines up with the controls of the labelled rows.
+        <div className="pl-30 @max-sm/fields:pl-0">
+          <BooleanCriteriaEditor
+            criteria={question.criteria}
+            onChange={(criteria) => onChange({ ...question, criteria })}
+          />
+        </div>
       );
   }
 }
@@ -96,7 +96,6 @@ export function DecisionModelQuestionCard({
   onChange,
   onRemove,
   errors = {},
-  plainInstructions = false,
 }: DecisionModelQuestionCardProps) {
   const id = useId();
   const copy = QUESTION_TYPE_COPY[question.type];
@@ -110,12 +109,7 @@ export function DecisionModelQuestionCard({
       disabled={false}
       triggerTitle={expanded ? "Collapse question" : "Expand question"}
       header={
-        <span className="grid min-w-0 grid-cols-[auto_auto_minmax(0,1fr)_auto] items-baseline gap-x-1">
-          <copy.icon
-            size="base"
-            __rawClassName="self-center"
-            aria-label={copy.label}
-          />
+        <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-1">
           <Badge
             color={question.scoreName.trim() ? "filled" : "warning"}
             text={question.scoreName.trim() || "score name missing"}
@@ -150,58 +144,41 @@ export function DecisionModelQuestionCard({
         </span>
       }
     >
-      <div className="flex flex-col gap-5 p-4">
-        <div className="flex flex-col gap-1.5">
-          <Label className="flex items-center gap-1.5">
-            Type
-            <InfoTooltip label="About question types">
-              Choice picks one of a fixed set of labels. Score rates along
-              ordered levels you describe. Yes/no returns the probability that a
-              statement is true. Pick the one your code can act on directly.
-            </InfoTooltip>
-          </Label>
+      <div className="@container/fields flex flex-col gap-4 p-4">
+        <FieldRow
+          label="Type"
+          size="wide"
+          align="baseline"
+          info={
+            <InfoHint
+              label="About question types"
+              content="Choice picks one of a fixed set of labels. Score rates along ordered levels you describe. Yes/no returns the probability that a statement is true. Pick the one your code can act on directly."
+            />
+          }
+        >
           <QuestionTypeSelector
             value={question.type}
             onValueChange={(type) => onChange({ ...question, type })}
           />
-        </div>
+        </FieldRow>
 
-        {plainInstructions ? (
-          <OpenAIQuestionInstructions
-            value={question.instructions}
-            onChange={(instructions) =>
-              onChange({
-                ...question,
-                instructions,
-                scoreName:
-                  question.scoreName === "" ||
-                  question.scoreName === suggestScoreName(question.instructions)
-                    ? suggestScoreName(instructions)
-                    : question.scoreName,
-              })
-            }
-            placeholder={copy.example}
-            error={errors.instructions}
-          />
-        ) : (
-          <QuestionInstructionsField
-            value={question.instructions}
-            onChange={(instructions) =>
-              onChange({
-                ...question,
-                instructions,
-                scoreName:
-                  question.scoreName === "" ||
-                  question.scoreName === suggestScoreName(question.instructions)
-                    ? suggestScoreName(instructions)
-                    : question.scoreName,
-              })
-            }
-            stateKeys={stateKeys}
-            placeholder={copy.example}
-            error={errors.instructions}
-          />
-        )}
+        <QuestionInstructionsField
+          value={question.instructions}
+          onChange={(instructions) =>
+            onChange({
+              ...question,
+              instructions,
+              scoreName:
+                question.scoreName === "" ||
+                question.scoreName === suggestScoreName(question.instructions)
+                  ? suggestScoreName(instructions)
+                  : question.scoreName,
+            })
+          }
+          stateKeys={stateKeys}
+          placeholder={copy.example}
+          error={errors.instructions}
+        />
 
         <CriteriaEditor
           question={question}
@@ -209,20 +186,21 @@ export function DecisionModelQuestionCard({
           onChange={onChange}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <Label
-            htmlFor={`${id}-score-name`}
-            className="flex items-center gap-1.5"
-          >
-            Score name
-            <InfoTooltip label="About score names">
-              Each question writes its own score under this name. Keep it
-              stable: renaming starts a new score series.
-            </InfoTooltip>
-          </Label>
+        <FieldRow
+          label="Score name"
+          size="wide"
+          align="baseline"
+          info={
+            <InfoHint
+              label="About score names"
+              content="Each question writes its own score under this name. Keep it stable: renaming starts a new score series."
+            />
+          }
+        >
           <div className="flex flex-wrap items-center gap-3">
             <Input
               id={`${id}-score-name`}
+              aria-label="Score name"
               value={question.scoreName}
               onChange={(event) =>
                 onChange({ ...question, scoreName: event.target.value })
@@ -239,9 +217,11 @@ export function DecisionModelQuestionCard({
             </span>
           </div>
           {errors.scoreName ? (
-            <p className="text-destructive text-xs">{errors.scoreName}</p>
+            <p className="text-destructive w-full text-xs">
+              {errors.scoreName}
+            </p>
           ) : null}
-        </div>
+        </FieldRow>
       </div>
     </CollapsibleCard>
   );

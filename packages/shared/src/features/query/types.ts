@@ -107,6 +107,8 @@ export const viewDeclaration = z.object({
   // Segments are used to apply "constant" filters to the query. For example, if we only want one type of observations.
   segments: singleFilterList,
   timeDimension: z.string(),
+  // False when the view has no keyed `metadata` map to filter on.
+  hasMetadata: z.boolean().optional(),
   // When set, adds a subquery filter to restrict rows to those whose "root event"
   // (matching the condition) has timeDimension in the query window.
   rootEventCondition: z
@@ -127,6 +129,7 @@ export const views = z.enum([
   "scores-numeric",
   "scores-categorical",
   "scores-boolean",
+  "billable-units",
   // "sessions",
   // "users",
 ]);
@@ -138,6 +141,7 @@ export const viewsV2 = z.enum([
   "scores-numeric",
   "scores-categorical",
   "scores-boolean",
+  "billable-units",
 ]);
 
 /**
@@ -160,6 +164,7 @@ export const persistedWidgetViewToQueryView = {
   SCORES_NUMERIC: "scores-numeric",
   SCORES_BOOLEAN: "scores-boolean",
   SCORES_CATEGORICAL: "scores-categorical",
+  BILLABLE_UNITS: "billable-units",
 } as const satisfies Record<string, z.infer<typeof views>>;
 
 export const viewVersions = z.enum(["v1", "v2"]);

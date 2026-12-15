@@ -27,7 +27,7 @@ import { isEventTarget } from "@/src/features/evals/utils/typeHelpers";
 import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilities";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { IdTableCell } from "@/src/components/design-system/table/components/IdTableCell/IdTableCell";
-import { ExternalLinkIcon, Pen } from "@langfuse/icons";
+import { Pen } from "@langfuse/icons";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewEvaluatorConfigDetail } from "@/src/components/table/peek/TablePeekViewEvaluatorConfigDetail";
 import {
@@ -51,7 +51,6 @@ import { useRouter } from "next/router";
 import { DeleteEvalConfigButton } from "@/src/components/deleteButton";
 import { MaintainerTooltip } from "@/src/features/evals/components/MaintainerTooltip";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { usdFormatter } from "@/src/utils/numbers";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
@@ -261,7 +260,7 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       id: "logs",
       enableSorting: false,
       size: 150,
-      loadingCell: <Skeleton className="h-6 w-16 rounded-md" />,
+      loadingCell: <div className="bg-skeleton h-6 w-16 rounded-md" />,
       cell: ({ row }) => {
         const id = row.original.id;
         return (
@@ -276,11 +275,6 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
               );
             }}
           >
-            <ExternalLinkIcon
-              size="base"
-              color="default"
-              __rawClassName="mr-1"
-            />
             View
           </Button>
         );
@@ -293,8 +287,8 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       size: 200,
       loadingCell: (
         <div className="flex items-center gap-2">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-5 w-6 shrink-0 rounded-sm" />
+          <div className="bg-skeleton h-4 w-32 rounded-md" />
+          <div className="bg-skeleton h-5 w-6 shrink-0 rounded-sm" />
         </div>
       ),
       cell: ({ row }) => {
@@ -375,7 +369,9 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       id: "actions",
       enableSorting: false,
       size: 100,
-      loadingCell: <Skeleton className="h-5 w-5 shrink-0 rounded-full" />,
+      loadingCell: (
+        <div className="bg-skeleton h-5 w-5 shrink-0 rounded-full" />
+      ),
       cell: ({ row }) => {
         const id = row.original.id;
         return (

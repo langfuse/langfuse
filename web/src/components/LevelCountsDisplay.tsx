@@ -1,7 +1,6 @@
 import React from "react";
 import { Separator } from "@/src/components/ui/separator";
 import { numberFormatter } from "@/src/utils/numbers";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 export type LevelCount = {
   level: string;
@@ -22,7 +21,7 @@ export function LevelCountsDisplay({
   if (isLoading) {
     return (
       <div className="flex min-h-6 items-center">
-        <Skeleton className="h-4 w-1/2" />
+        <div className="bg-skeleton h-4 w-1/2 rounded-md" />
       </div>
     );
   }

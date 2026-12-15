@@ -4,14 +4,11 @@ import { ArrowUpRight } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
-import {
-  apiKeyRolesForScope,
-  systemRoleAccessRights,
-} from "@langfuse/shared/rbac";
 
 import { Button } from "@/src/components/ui/button";
 import {
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -24,24 +21,22 @@ import {
   SelectContent,
   SelectTrigger,
 } from "@/src/components/ui/select";
-import { withoutGatewayRole } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 import { ApiKeyExpirationInput } from "@/src/features/apiKey/components/ApiKeyExpirationInput/ApiKeyExpirationInput";
 import type { ApiKeyExpirationPreset } from "@/src/features/apiKey/constants/apiKeyExpirationOptions";
 import { resolveApiKeyExpiration } from "@/src/features/apiKey/fns/resolveApiKeyExpiration";
 import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKeyDetailContent";
+import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
 import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
-import { roleIcons } from "@/src/features/rbac/components/roleIcons";
 
 type ApiKeyScope = "project" | "organization";
 
-const DEFAULT_ROLE: SystemRole = "ADMIN";
-
-/** apiKeyRoleNames renames user roles to be more api-key friendly. */
-const apiKeyRoleNames: Record<string, string> = {
-  Admin: "Full access",
-};
+const DEFAULT_ROLE: SystemRole = "MEMBER";
 
 /** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
 export type ApiKeyCreateValues = {
@@ -57,35 +52,37 @@ export type ApiKeyCreateDialogContentProps =
       onSubmit: (values: ApiKeyCreateValues) => void;
       isPending?: boolean;
     }
-  | (Omit<
+  | (DistributiveOmit<
       React.ComponentProps<typeof ApiKeyDetailContent>,
-      "showMcpSection"
+      "showSetupTabs"
     > & {
       type: "detail";
     });
 
+/** DistributiveOmit omits keys from each member of a union, keeping it discriminated. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
 export function ApiKeyCreateDialogContent(
   props: ApiKeyCreateDialogContentProps,
 ) {
-  const { scope } = props;
-
   if (props.type === "detail") {
-    const { secretKey, publicKey, baseUrl } = props;
+    const { type: _type, ...detailProps } = props;
 
     return (
-      <DialogContent closeOnInteractionOutside>
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>API Keys</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <ApiKeyDetailContent
-            scope={scope}
-            secretKey={secretKey}
-            publicKey={publicKey}
-            baseUrl={baseUrl}
-            showMcpSection={true}
-          />
+          <ApiKeyDetailContent {...detailProps} showSetupTabs={true} />
         </DialogBody>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button>Done</Button>
+          </DialogClose>
+        </DialogFooter>
       </DialogContent>
     );
   }
@@ -98,7 +95,8 @@ function ApiKeyCreateForm({
   onSubmit,
   isPending,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
-  const roles = withoutGatewayRole(apiKeyRolesForScope(scope));
+  const roles = apiKeyRolesOfferedForScope(scope);
+  const resourceKinds = apiKeyResourceKinds(scope);
   const { data: session } = useSession();
   const roleSelectionEnabled =
     (scope === "project"
@@ -134,8 +132,8 @@ function ApiKeyCreateForm({
     });
   };
 
-  const selectedRoleDef = systemRoleAccessRights[role];
-  const SelectedRoleIcon = roleIcons[role];
+  const selectedRole = apiKeyRoleDisplay(role);
+  const SelectedRoleIcon = selectedRole.Icon;
 
   return (
     <DialogContent closeOnInteractionOutside>
@@ -176,42 +174,44 @@ function ApiKeyCreateForm({
               >
                 <SelectTrigger className="h-auto" disableValueLineClamp>
                   <div className="flex items-start gap-2 text-left">
-                    <SelectedRoleIcon size="base" __rawClassName="mt-0.5" />
+                    <SelectedRoleIcon size="base" __rawClassName="mt-1" />
                     <div className="flex flex-col">
-                      <span className="font-bold">
-                        {transformApiKeyRoleName(selectedRoleDef.name)}
-                      </span>
+                      <span className="font-bold">{selectedRole.name}</span>
                       <span className="text-muted-foreground text-xs">
-                        {selectedRoleDef.description}
+                        {selectedRole.description}
                       </span>
                     </div>
                   </div>
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="w-(--radix-select-trigger-width)">
                   {roles.map((r) => (
                     <RoleSelectItem
                       key={r}
                       role={r}
-                      transformName={transformApiKeyRoleName}
+                      display={apiKeyRoleDisplay}
+                      showIcon
                       onViewPermissions={openPermissions}
                     />
                   ))}
                 </SelectContent>
               </Select>
-              <button
-                type="button"
-                onClick={() => {
-                  setPermissionsRole(role);
-                  setPermissionsOpen(true);
-                }}
-                className="text-muted-foreground hover:text-foreground ml-1 w-fit text-xs"
-              >
-                View{" "}
-                <span className="inline-flex items-center gap-0.5 underline">
-                  {rolePermissionCountLabel(role)}
-                  <ArrowUpRight size="sm" />
-                </span>
-              </button>
+              <p className="text-muted-foreground ml-1 text-xs">
+                {apiKeyRoleGrowthNote}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPermissionsRole(role);
+                    setPermissionsOpen(true);
+                  }}
+                  className="hover:text-foreground"
+                >
+                  View{" "}
+                  <span className="inline-flex items-center gap-0.5 underline">
+                    {rolePermissionCountLabel(role, resourceKinds)}
+                    <ArrowUpRight size="sm" />
+                  </span>
+                </button>
+              </p>
             </div>
           )}
         </div>
@@ -221,7 +221,8 @@ function ApiKeyCreateForm({
             open={permissionsOpen}
             onOpenChange={setPermissionsOpen}
             role={permissionsRole}
-            transformName={transformApiKeyRoleName}
+            display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
+            resourceKinds={resourceKinds}
           />
         )}
       </DialogBody>
@@ -232,9 +233,4 @@ function ApiKeyCreateForm({
       </DialogFooter>
     </DialogContent>
   );
-}
-
-/** transformApiKeyRoleName maps a role name to its api key display name. */
-function transformApiKeyRoleName(name: string): string {
-  return apiKeyRoleNames[name] ?? name;
 }

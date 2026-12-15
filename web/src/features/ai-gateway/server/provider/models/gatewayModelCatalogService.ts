@@ -2,21 +2,32 @@ import type {
   GatewayConnectionStatus,
   PrismaClient,
 } from "@langfuse/shared/src/db";
-import { LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  LangfuseNotFoundError,
+  LLMAdapter,
+  TEXT_ADAPTER_DECISION_MODEL_IDS,
+} from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
+  findOrganizationModelPrices,
   logger,
   redis as defaultRedis,
+  safeMultiDel,
 } from "@langfuse/shared/src/server";
 import type { Cluster, Redis } from "ioredis";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
+import { resolveGatewayModelApiFormats } from "@/src/features/ai-gateway/fns/resolveGatewayModelApiFormats";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import {
+  type GatewayApiFormat,
   type GatewayProviderName,
+  gatewayApiFormats,
   gatewayProviders,
+  providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import { GatewayProviderRepository } from "../connection/gatewayProviderRepository";
@@ -39,7 +50,10 @@ export type ModelRefreshResult =
       connectionId: string;
       success: true;
       models: string[];
+      /** The formats of the models the provider's catalog reports them for. */
+      modelApiFormats?: Record<string, GatewayApiFormat[]>;
       modelListingDenied?: boolean;
+      catalogUnavailable?: boolean;
     }
   | ModelRefreshError;
 
@@ -50,20 +64,44 @@ export type ModelCatalogRefreshResult =
       models: GatewayModelCatalogEntry[];
       /** The credential may not list provider models, so only custom models are known. */
       modelListingDenied?: boolean;
+      /** Discovery was skipped or failed, so `models` holds only the allowlist. */
+      catalogUnavailable?: boolean;
     }
   | ModelRefreshError;
 
-const MODEL_CACHE_PREFIX = "ai-gateway:models";
-const MODEL_CACHE_REFRESH_LOCK_PREFIX = "ai-gateway:models-refresh";
+// Bump the version whenever the cached entry shape changes: during a rolling
+// deploy or rollback, pods on another release share this Redis and must not
+// read entries they cannot serve. The refresh lock is versioned with the cache
+// it guards, and invalidation also clears older versions' entries.
+const MODEL_CACHE_PREFIX = "ai-gateway:models:v3";
+const LEGACY_MODEL_CACHE_PREFIXES = [
+  "ai-gateway:models:v2",
+  "ai-gateway:models",
+];
+const MODEL_CACHE_REFRESH_LOCK_PREFIX = `${MODEL_CACHE_PREFIX}-refresh`;
+const MODEL_CACHE_FAILURE_PREFIX = `${MODEL_CACHE_PREFIX}-failure`;
 const MODEL_CACHE_TTL_SECONDS = 5 * 60;
 /**
  * A cached catalog this close to expiry is still served but refreshed in the background.
  * The refresh lock lives exactly as long, so each connection gets at most one refresh per window.
  */
 const MODEL_CACHE_REFRESH_WINDOW_SECONDS = 30;
+/** Short cooldown so failing upstreams cannot be stampeded by repeated uncached /models calls. */
+const MODEL_CACHE_FAILURE_TTL_SECONDS = 30;
+const MODEL_DISCOVERY_ERRORS = new Set<ModelDiscoveryError>([
+  "unauthorized",
+  "rate_limited",
+  "provider_error",
+  "timeout",
+]);
+/** Per-process single-flight map so concurrent uncached catalog reads share one provider call. */
+const inFlightDiscoveries = new Map<
+  string,
+  Promise<ModelCatalogRefreshResult>
+>();
 /**
  * Codex sends its auto-review requests as `codex-auto-review`, which OpenAI serves but does not list in `/v1/models`.
- * Listing it here keeps it allowed by default on every OpenAI connection while admins can still disable it.
+ * Listing it here keeps it allowed by default on official OpenAI connections while admins can still disable it.
  */
 const CUSTOM_MODELS: Partial<Record<GatewayProviderName, string[]>> = {
   OPENAI: ["codex-auto-review"],
@@ -82,10 +120,12 @@ export class GatewayModelCatalogService {
   async refreshAllModels(
     organizationId: string,
     forceRefresh = false,
+    options?: { apiFormat?: GatewayApiFormat },
   ): Promise<ModelRefreshResult[]> {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return Promise.all(
       connections.map((connection) =>
@@ -95,16 +135,21 @@ export class GatewayModelCatalogService {
           forceRefresh,
           explicitRetry: false,
           readOnly: false,
+          apiFormat: options?.apiFormat,
         }),
       ),
     );
   }
 
   /** Discovers models without changing connection status and with bounded provider calls, so read-only roles may call it. */
-  async listAllModels(organizationId: string): Promise<ModelRefreshResult[]> {
+  async listAllModels(
+    organizationId: string,
+    options?: { apiFormat?: GatewayApiFormat },
+  ): Promise<ModelRefreshResult[]> {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return Promise.all(
       connections.map((connection) =>
@@ -114,15 +159,20 @@ export class GatewayModelCatalogService {
           forceRefresh: false,
           explicitRetry: false,
           readOnly: true,
+          apiFormat: options?.apiFormat,
         }),
       ),
     );
   }
 
-  async listModelConnections(organizationId: string) {
+  async listModelConnections(
+    organizationId: string,
+    options?: { apiFormat?: GatewayApiFormat },
+  ) {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return connections.map(({ id, name, provider, allowedModels }) => ({
       id,
@@ -174,6 +224,7 @@ export class GatewayModelCatalogService {
   async getModelCatalog(params: {
     organizationId: string;
     connectionId: string;
+    hopChain?: string;
   }): Promise<ModelCatalogRefreshResult> {
     return this.refreshConnectionModelCatalog({
       ...params,
@@ -183,10 +234,30 @@ export class GatewayModelCatalogService {
     });
   }
 
+  getModelPrices(params: {
+    organizationId: string;
+    models: readonly string[];
+  }) {
+    return findOrganizationModelPrices({
+      ...params,
+      prismaClient: this.prisma,
+    });
+  }
+
   async clearModelCache(organizationId: string, connectionId: string) {
+    const prefix = `${organizationId}:${connectionId}:`;
+    for (const key of inFlightDiscoveries.keys()) {
+      if (key.startsWith(prefix)) inFlightDiscoveries.delete(key);
+    }
     if (!this.redis) return;
     try {
-      await this.redis.del(this.modelCacheKey(organizationId, connectionId));
+      await safeMultiDel(this.redis, [
+        this.modelCacheKey(organizationId, connectionId),
+        this.modelFailureCacheKey(organizationId, connectionId),
+        ...LEGACY_MODEL_CACHE_PREFIXES.map(
+          (prefix) => `${prefix}:${organizationId}:${connectionId}`,
+        ),
+      ]);
     } catch {
       // Redis is optional. Credential updates still succeed when it is unavailable.
     }
@@ -195,6 +266,7 @@ export class GatewayModelCatalogService {
   private async listAllConnections(
     organizationId: string,
     status?: GatewayConnectionStatus,
+    apiFormat?: GatewayApiFormat,
   ) {
     const connections = [];
     let cursor: string | undefined;
@@ -208,21 +280,39 @@ export class GatewayModelCatalogService {
       connections.push(...page.data);
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
-    return connections;
+    if (!apiFormat) return connections;
+    return connections.filter((connection) =>
+      providerSupportsApiFormat(
+        connection.provider as GatewayProviderName,
+        apiFormat,
+      ),
+    );
   }
 
   private async refreshConnectionModels(
-    params: CatalogRefreshParams,
+    params: CatalogRefreshParams & { apiFormat?: GatewayApiFormat },
   ): Promise<ModelRefreshResult> {
     const result = await this.refreshConnectionModelCatalog(params);
-    return result.success
-      ? {
-          connectionId: result.connectionId,
-          success: true,
-          models: result.models.map(({ id }) => id),
-          modelListingDenied: result.modelListingDenied,
-        }
-      : result;
+    if (!result.success) return result;
+    const models = params.apiFormat
+      ? result.models.filter((model) =>
+          modelSupportsApiFormat(model, params.apiFormat!),
+        )
+      : result.models;
+    const reported = models.flatMap((model) => {
+      const apiFormats = model.apiFormats ?? inferApiFormats(model);
+      return apiFormats ? [[model.id, apiFormats] as const] : [];
+    });
+    return {
+      connectionId: result.connectionId,
+      success: true,
+      models: models.map(({ id }) => id),
+      ...(reported.length > 0 && {
+        modelApiFormats: Object.fromEntries(reported),
+      }),
+      modelListingDenied: result.modelListingDenied,
+      catalogUnavailable: result.catalogUnavailable,
+    };
   }
 
   private async refreshConnectionModelCatalog(
@@ -248,11 +338,43 @@ export class GatewayModelCatalogService {
       }
     }
 
+    if (!params.forceRefresh && !params.readOnly) {
+      const cachedFailure = await this.getCachedDiscoveryFailure(
+        params.organizationId,
+        params.connectionId,
+      );
+      if (cachedFailure) {
+        return {
+          connectionId: params.connectionId,
+          success: false,
+          error: cachedFailure,
+        };
+      }
+
+      const flightKey = `${params.organizationId}:${params.connectionId}:${params.hopChain ?? ""}`;
+      const existing = inFlightDiscoveries.get(flightKey);
+      if (existing) return existing;
+
+      const discovery = this.loadAndDiscoverModels(params).finally(() => {
+        if (inFlightDiscoveries.get(flightKey) === discovery) {
+          inFlightDiscoveries.delete(flightKey);
+        }
+      });
+      inFlightDiscoveries.set(flightKey, discovery);
+      return discovery;
+    }
+
+    return this.loadAndDiscoverModels(params);
+  }
+
+  private async loadAndDiscoverModels(
+    params: CatalogRefreshParams,
+  ): Promise<ModelCatalogRefreshResult> {
     const connection = await this.repository.getConnectionWithCredential({
       organizationId: params.organizationId,
       id: params.connectionId,
     });
-    if (!connection) throw new LangfuseNotFoundError("Provider credential");
+    if (!connection) throw new LangfuseNotFoundError("Provider connection");
     return params.readOnly
       ? this.discoverModelsReadOnly(connection, params)
       : this.discoverModels(connection, params);
@@ -260,26 +382,27 @@ export class GatewayModelCatalogService {
 
   /**
    * Read-only roles reach the provider at most once per refresh window, even when discovery fails,
-   * because a failure keeps the connection ENABLED and is not cached. Otherwise they see the allowlist.
+   * because a failure keeps the connection ENABLED and is not cached. Otherwise they see custom models.
    */
   private async discoverModelsReadOnly(
     connection: ConnectionWithCredential,
     params: CatalogRefreshParams,
   ): Promise<ModelCatalogRefreshResult> {
-    const allowedModels = {
+    const fallbackModels = {
       connectionId: connection.id,
       success: true as const,
-      models: (connection.allowedModels ?? []).map((id) =>
+      models: connection.customModels.map(({ id }) =>
         toCatalogEntry(connection.provider as GatewayProviderName, id),
       ),
+      catalogUnavailable: true,
     };
     if (!(await this.claimRefresh(params.organizationId, connection.id))) {
-      return allowedModels;
+      return fallbackModels;
     }
     const result = await this.discoverModels(connection, params);
     if (result.success) return result;
     logDiscoveryFailure(params, result.error);
-    return allowedModels;
+    return fallbackModels;
   }
 
   private async refreshInBackground(params: CatalogRefreshParams) {
@@ -314,10 +437,13 @@ export class GatewayModelCatalogService {
       config: connection.config,
       baseURL: connection.baseURL,
       extraHeaders,
+      organizationId: params.organizationId,
+      externalId: connection.externalId,
       fetcher: getGatewayFetch({
         baseURL: connection.baseURL,
         extraHeaders,
         logContext: "AI Gateway model discovery",
+        hopChain: params.hopChain,
       }),
     });
     if (!models.success) {
@@ -343,6 +469,20 @@ export class GatewayModelCatalogService {
           );
         }
       }
+      if (!params.readOnly && !params.hopChain) {
+        const unchanged = await this.repository.isConnectionUnchanged({
+          organizationId: params.organizationId,
+          id: connection.id,
+          updatedAt: connection.updatedAt,
+        });
+        if (unchanged) {
+          await this.cacheDiscoveryFailure(
+            params.organizationId,
+            connection.id,
+            models.error,
+          );
+        }
+      }
       return {
         connectionId: connection.id,
         success: false,
@@ -351,6 +491,7 @@ export class GatewayModelCatalogService {
     }
     const catalog = addCustomModels(
       provider,
+      connection.baseURL,
       models.models,
       connection.customModels.map(({ id }) => id),
     );
@@ -391,6 +532,44 @@ export class GatewayModelCatalogService {
 
   private modelCacheKey(organizationId: string, connectionId: string) {
     return `${MODEL_CACHE_PREFIX}:${organizationId}:${connectionId}`;
+  }
+
+  private modelFailureCacheKey(organizationId: string, connectionId: string) {
+    return `${MODEL_CACHE_FAILURE_PREFIX}:${organizationId}:${connectionId}`;
+  }
+
+  private async getCachedDiscoveryFailure(
+    organizationId: string,
+    connectionId: string,
+  ): Promise<ModelDiscoveryError | null> {
+    if (!this.redis) return null;
+    try {
+      const cached = await this.redis.get(
+        this.modelFailureCacheKey(organizationId, connectionId),
+      );
+      return cached && MODEL_DISCOVERY_ERRORS.has(cached as ModelDiscoveryError)
+        ? (cached as ModelDiscoveryError)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async cacheDiscoveryFailure(
+    organizationId: string,
+    connectionId: string,
+    error: ModelDiscoveryError,
+  ) {
+    if (!this.redis) return;
+    try {
+      await this.redis.setex(
+        this.modelFailureCacheKey(organizationId, connectionId),
+        MODEL_CACHE_FAILURE_TTL_SECONDS,
+        error,
+      );
+    } catch {
+      // Redis is optional. Discovery still returns the failure when it is unavailable.
+    }
   }
 
   private async getCachedModels(organizationId: string, connectionId: string) {
@@ -456,18 +635,38 @@ export class GatewayModelCatalogService {
 
 function addCustomModels(
   provider: GatewayProviderName,
+  baseURL: string | null,
   models: GatewayModelCatalogEntry[],
   connectionCustomModels: readonly string[],
 ): GatewayModelCatalogEntry[] {
   const discoveredIds = new Set(models.map(({ id }) => id));
+  const providerCustomModels =
+    provider === "OPENAI" && !isOfficialOpenAiBaseUrl(baseURL)
+      ? []
+      : (CUSTOM_MODELS[provider] ?? []);
   const customIds = new Set([
-    ...(CUSTOM_MODELS[provider] ?? []),
+    ...providerCustomModels,
     ...connectionCustomModels,
   ]);
   const customModels = [...customIds]
     .filter((id) => !discoveredIds.has(id))
     .map((id) => toCatalogEntry(provider, id));
   return models.concat(customModels);
+}
+
+function isOfficialOpenAiBaseUrl(baseURL: string | null) {
+  if (!baseURL?.trim()) return true;
+  try {
+    const { protocol, hostname } = new URL(baseURL);
+    const normalizedHost = hostname.toLowerCase();
+    return (
+      protocol === "https:" &&
+      (normalizedHost === "api.openai.com" ||
+        normalizedHost.endsWith(".api.openai.com"))
+    );
+  } catch {
+    return false;
+  }
 }
 
 function logDiscoveryFailure(params: CatalogRefreshParams, error: unknown) {
@@ -495,6 +694,34 @@ type CachedCatalog = {
   models: GatewayModelCatalogEntry[];
   modelListingDenied?: boolean;
 };
+
+const OPENAI_DECISION_MODEL_IDS = new Set(
+  TEXT_ADAPTER_DECISION_MODEL_IDS[LLMAdapter.OpenAI] ?? [],
+);
+
+// Only the connection models table and decision-model picker use this;
+// the gateway's model listing is unchanged.
+function inferApiFormats({
+  provider,
+  id,
+}: GatewayModelCatalogEntry): GatewayApiFormat[] | undefined {
+  if (provider === "OPENAI") {
+    if (isOpenAiEmbeddingModel(id)) return ["openai.embeddings"];
+    if (OPENAI_DECISION_MODEL_IDS.has(id)) return ["openai.decisions"];
+  }
+  return undefined;
+}
+
+function modelSupportsApiFormat(
+  model: GatewayModelCatalogEntry,
+  apiFormat: GatewayApiFormat,
+): boolean {
+  return resolveGatewayModelApiFormats(
+    model.provider,
+    model.id,
+    model.apiFormats ?? inferApiFormats(model),
+  ).includes(apiFormat);
+}
 
 // Entries written before the listing flag existed are bare model arrays.
 function toCachedCatalog(value: unknown): CachedCatalog | null {
@@ -532,7 +759,12 @@ function isGatewayModelCatalog(
         "displayName" in model &&
         typeof model.displayName === "string" &&
         "createdAt" in model &&
-        typeof model.createdAt === "string",
+        typeof model.createdAt === "string" &&
+        (!("apiFormats" in model) ||
+          (Array.isArray(model.apiFormats) &&
+            model.apiFormats.every((format: unknown) =>
+              gatewayApiFormats.includes(format as GatewayApiFormat),
+            ))),
     )
   );
 }
@@ -543,6 +775,7 @@ type CatalogRefreshParams = {
   forceRefresh: boolean;
   explicitRetry: boolean;
   readOnly: boolean;
+  hopChain?: string;
 };
 
 type ConnectionWithCredential = NonNullable<

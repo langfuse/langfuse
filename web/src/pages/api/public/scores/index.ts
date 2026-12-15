@@ -31,7 +31,6 @@ export default withMiddlewares({
     action: "scores:save",
     bodySchema: PostScoresBodyV1,
     responseSchema: PostScoresResponseV1,
-    allowedAccessLevels: ["project", "scores"],
     rateLimitResource: "ingestion",
     fn: async ({ body, auth, req, res }) => {
       if (auth.scope.isIngestionSuspended) {
@@ -169,7 +168,9 @@ export default withMiddlewares({
       return {
         // As these are traces scores, we expect all scores to have a traceId set
         // For type consistency, we validate the scores against the v1 schema which requires a traceId
-        data: filterAndValidateLegacyV1GetScoreList(items),
+        data: filterAndValidateLegacyV1GetScoreList(items, (error) =>
+          logger.warn("Invalid score omitted from response", { error }),
+        ),
         meta: {
           page: query.page,
           limit: query.limit,

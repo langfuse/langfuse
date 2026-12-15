@@ -1,9 +1,10 @@
-import type {
-  TopicAssignment,
-  TopicEmbeddingConfig,
-  TopicFacetRef,
-  TopicRun,
-  TopicSummary,
+import {
+  primaryTopicLabel,
+  type TopicAssignment,
+  type TopicEmbeddingConfig,
+  type TopicFacetRef,
+  type TopicRun,
+  type TopicSummary,
 } from "@langfuse/shared/topics";
 import { classifyTopic } from "./classifier";
 
@@ -14,8 +15,10 @@ export function topicAssignmentRows(input: {
   embeddingConfig: TopicEmbeddingConfig;
   summaries: TopicSummary[];
   run: TopicRun;
+  /** The matched rule online; the run's rule for a fit. */
+  ruleId: string | null;
   origin: TopicAssignment["origin"];
-  assignedAt: string;
+  createdAt: string;
   coordinates?: Map<string, [number, number]>;
 }): TopicAssignment[] {
   const { projectId, facet, embeddingConfig, run } = input;
@@ -29,15 +32,32 @@ export function topicAssignmentRows(input: {
     run.config.embeddingModel !== embeddingConfig.embeddingModel
   )
     throw new Error("Target map is incompatible with this facet version.");
-  const prototypes = run.topics.map((topic) => ({
+  // Parents only group topics; traces go to leaves.
+  const leaves = run.topics.filter((topic) => topic.type !== "parent");
+  const prototype = (topic: (typeof leaves)[number]) => ({
     id: topic.topicVersionId,
     centroid: topic.centroid,
     radius: topic.radius,
-  }));
+  });
+  const prototypes = leaves.map(prototype);
+  // A per-label map only places a summary among topics of its own label.
+  const byLabel = new Map<string, typeof prototypes>();
+  if (run.config.clusteringMode === "per_label")
+    for (const topic of leaves) {
+      const label = primaryTopicLabel(topic.labels) ?? "";
+      byLabel.set(label, [...(byLabel.get(label) ?? []), prototype(topic)]);
+    }
   return input.summaries.map((summary) => {
     if (summary.traceId === null)
       throw new Error("Topics processing requires a trace summary.");
-    const assigned = classifyTopic(summary.embedding, prototypes);
+    const candidates =
+      run.config.clusteringMode === "per_label"
+        ? (byLabel.get(primaryTopicLabel(summary.labels) ?? "") ?? [])
+        : prototypes;
+    const assigned =
+      candidates.length > 0
+        ? classifyTopic(summary.embedding, candidates)
+        : { topicId: null, distance: null, runnerUpDistance: null };
     const topic = run.topics.find(
       (candidate) => candidate.topicVersionId === assigned.topicId,
     );
@@ -51,14 +71,15 @@ export function topicAssignmentRows(input: {
       environment: summary.environment,
       traceName: summary.traceName,
       unitStartTime: summary.unitStartTime,
-      summaryProcessedAt: summary.processedAt,
+      summaryProcessedAt: summary.createdAt,
       runId: run.id,
+      ruleId: input.ruleId,
       topicId: topic?.topicId ?? null,
       topicVersionId: topic?.topicVersionId ?? null,
       distance: assigned.distance,
       runnerUpDistance: assigned.runnerUpDistance,
       origin: input.origin,
-      assignedAt: input.assignedAt,
+      createdAt: input.createdAt,
     };
   });
 }

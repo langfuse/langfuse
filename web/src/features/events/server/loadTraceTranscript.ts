@@ -1,10 +1,12 @@
 import {
-  assembleTranscript,
+  assembleTranscriptContext,
   getObservationByIdFromEventsTable,
   getObservationsForTraceFromEventsTable,
   MAX_OBSERVATIONS_PER_TRACE,
   orderObservations,
   normalizeIO,
+  serializeTraceTranscriptInputs,
+  type ExecutionIssue,
   type Transcript,
 } from "@langfuse/shared/src/server";
 import { sessionTraceFilterSchema, type FilterState } from "@langfuse/shared";
@@ -39,6 +41,38 @@ type SessionTranscript = Omit<Transcript, "threads"> & {
   >;
 };
 
+type TraceSizeLimitContext =
+  | {
+      sessionId?: string | null;
+      timestamp?: Date;
+      environment?: string | null;
+      name?: string | null;
+    }
+  | null
+  | undefined;
+
+/** Measure the stored V1 transcript envelope against the shared character limit. */
+function isTraceTranscriptTooLarge(params: {
+  transcript: Transcript | null;
+  executionIssues: ExecutionIssue[];
+  trace: TraceSizeLimitContext;
+  fallbackTimestamp: Date;
+}): boolean {
+  if (!params.transcript) return false;
+  return serializeTraceTranscriptInputs({
+    transcript: params.transcript,
+    executionIssues: params.executionIssues,
+    traceContext: {
+      sessionId: params.trace?.sessionId ?? null,
+      traceTimestamp: (
+        params.trace?.timestamp ?? params.fallbackTimestamp
+      ).toISOString(),
+      environment: params.trace?.environment ?? "default",
+      traceName: params.trace?.name ?? null,
+    },
+  }).tooLarge;
+}
+
 /** Load observations in trace tree order and assemble their transcript. */
 export async function loadTraceTranscript(
   trace: {
@@ -48,19 +82,23 @@ export async function loadTraceTranscript(
     timestamp: Date;
     /** Use root observation I/O when no generation/tool transcript exists. */
     fallbackToRootIO?: boolean;
+    /** Measure the worker-stored V1 envelope against TRACE_TRANSCRIPT_MAX_CHARACTERS. */
+    checkSizeLimit?: { trace: TraceSizeLimitContext };
   } & (
     | { context: "session"; filter?: FilterState }
     | { context: "other"; filter?: never }
   ),
-): Promise<{ transcript: SessionTranscript | null; cutoff: boolean }> {
-  const { context, filter, ...source } = trace;
+): Promise<{
+  transcript: SessionTranscript | null;
+  cutoff: boolean;
+  tooLarge?: boolean;
+}> {
+  const { context, filter, checkSizeLimit, ...source } = trace;
   const filters =
     context === "session" ? sessionTraceFilterSchema.parse(filter ?? []) : [];
   if (context === "session" && filters.length > 0) {
-    const observationFilters = filters.filter((filter) =>
-      ["name", "type", "level", "metadata", "isRootObservation"].includes(
-        filter.column,
-      ),
+    const observationFilters = filters.filter(
+      (filter) => filter.column !== "traceName",
     );
     const content = await getObservationsForTraceFromEventsTable({
       ...source,
@@ -145,7 +183,8 @@ export async function loadTraceTranscript(
     }
     return TRANSCRIPT_OBSERVATION_TYPES.has(o.type) ? [] : [o];
   });
-  let transcript = assembleTranscript(orderObservations(observations));
+  const assembled = assembleTranscriptContext(orderObservations(observations));
+  let transcript = assembled?.transcript ?? null;
   if (!transcript && trace.fallbackToRootIO) {
     const root = structure.observations.find(
       (observation) =>
@@ -197,6 +236,14 @@ export async function loadTraceTranscript(
     cutoff:
       structure.totalCount > MAX_OBSERVATIONS_PER_TRACE ||
       content.totalCount > MAX_TRANSCRIPT_OBSERVATIONS,
+    tooLarge: checkSizeLimit
+      ? isTraceTranscriptTooLarge({
+          transcript,
+          executionIssues: assembled?.executionIssues ?? [],
+          trace: checkSizeLimit.trace,
+          fallbackTimestamp: trace.timestamp,
+        })
+      : undefined,
   };
 }
 

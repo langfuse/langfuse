@@ -1,8 +1,9 @@
 import { env } from "@/src/env.mjs";
 import { getMediaStorageServiceClient } from "@/src/features/media/server/getMediaStorageClient";
 import type { APIDatasetItemMediaReference } from "@/src/features/public-api/types/datasets";
-import { logger } from "@langfuse/shared/src/server";
+import { getMediaDownloadUrl, logger } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 
 type DatasetItemVersionKey = {
   id: string;
@@ -17,6 +18,35 @@ export function datasetItemMediaReferenceKey(item: DatasetItemVersionKey) {
   return `${item.id}:${item.validFrom.getTime()}`;
 }
 
+type DatasetItemMediaReference = Omit<APIDatasetItemMediaReference, "media"> & {
+  media: Omit<APIDatasetItemMediaReference["media"], "url"> & {
+    url: string | null;
+  };
+};
+
+const hasDownloadUrl = (
+  reference: DatasetItemMediaReference,
+): reference is APIDatasetItemMediaReference => reference.media.url !== null;
+
+/**
+ * Resolves the media references of dataset item versions for the public API.
+ * References without a download URL are dropped, so every returned reference
+ * has one. See resolveDatasetItemMediaReferencesForDisplay for the map shape.
+ */
+export async function resolveDatasetItemMediaReferences(props: {
+  projectId: string;
+  items: DatasetItemVersionKey[];
+}): Promise<Map<string, APIDatasetItemMediaReference[]>> {
+  const referencesByItem =
+    await resolveDatasetItemMediaReferencesForDisplay(props);
+  return new Map(
+    [...referencesByItem].map(([key, references]) => [
+      key,
+      references.filter(hasDownloadUrl),
+    ]),
+  );
+}
+
 /**
  * Resolves the media references of dataset item versions to signed download
  * URLs from dataset_item_media, returning a map keyed by
@@ -24,14 +54,15 @@ export function datasetItemMediaReferenceKey(item: DatasetItemVersionKey) {
  * present in the map (empty array if it has no references), so callers look up
  * by key rather than relying on positional alignment with the input. One media
  * lookup and one signed URL is generated per distinct mediaId per call.
- * References whose media cannot be resolved are dropped, so every returned
- * reference has a resolved media.
+ * References whose media cannot be resolved are dropped. Media the storage
+ * provider cannot serve safely keeps its reference with a `null` URL, so the UI
+ * can show it as unavailable.
  */
-export async function resolveDatasetItemMediaReferences(props: {
+export async function resolveDatasetItemMediaReferencesForDisplay(props: {
   projectId: string;
   items: DatasetItemVersionKey[];
-}): Promise<Map<string, APIDatasetItemMediaReference[]>> {
-  const referencesByItem = new Map<string, APIDatasetItemMediaReference[]>();
+}): Promise<Map<string, DatasetItemMediaReference[]>> {
+  const referencesByItem = new Map<string, DatasetItemMediaReference[]>();
   for (const item of props.items) {
     referencesByItem.set(datasetItemMediaReferenceKey(item), []);
   }
@@ -75,10 +106,15 @@ export async function resolveDatasetItemMediaReferences(props: {
   const mediaById = new Map(
     await Promise.all(
       mediaRecords.map(async (media) => {
-        const url = await getMediaStorageServiceClient(
-          media.bucketName,
-        ).getSignedUrl(media.bucketPath, ttlSeconds, false);
-
+        const url = await getMediaDownloadUrl({
+          storageService: getMediaStorageServiceClient(media.bucketName),
+          bucketPath: media.bucketPath,
+          contentType: media.contentType,
+          ttlSeconds,
+        }).catch((err: unknown) => {
+          if (err instanceof LangfuseNotFoundError) return null;
+          throw err;
+        });
         return [
           media.id,
           {

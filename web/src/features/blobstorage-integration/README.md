@@ -6,20 +6,22 @@ computed at read time by `deriveSyncStatus.ts`.
 
 ## DB fields (the state vector)
 
-| Field                           | Type           | Written by                                                                           |
-| ------------------------------- | -------------- | ------------------------------------------------------------------------------------ |
-| `enabled`                       | boolean        | Web (save), Worker (catch — disables on a final-attempt customer-fault)              |
-| `lastError`                     | string \| null | Worker (catch / success)                                                             |
-| `lastSyncAt`                    | Date \| null   | Worker (success)                                                                     |
-| `nextSyncAt`                    | Date \| null   | Worker (success / empty-window), Web (save)                                          |
-| `runStartedAt`                  | Date \| null   | Worker (start / end), Web (save clears it)                                           |
-| `lastFailureNotificationSentAt` | Date \| null   | Worker (cooldown claim before the "failed" email), Web (save with enabled clears it) |
+| Field                           | Type           | Written by                                                                                                                        |
+| ------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`                       | boolean        | Web (save), Worker (catch — disables on a final-attempt customer-fault; scheduler — disables when the plan lacks the entitlement) |
+| `lastError`                     | string \| null | Worker (catch / success; scheduler on plan disable)                                                                               |
+| `lastSyncAt`                    | Date \| null   | Worker (success)                                                                                                                  |
+| `nextSyncAt`                    | Date \| null   | Worker (success / empty-window), Web (save)                                                                                       |
+| `runStartedAt`                  | Date \| null   | Worker (start / end), Web (save clears it)                                                                                        |
+| `lastFailureNotificationSentAt` | Date \| null   | Worker (cooldown claim before the "failed" email), Web (save with enabled clears it)                                              |
 
 ## Derived states (precedence top-to-bottom)
 
 ```
-disabled    ← enabled = false (set by user save, or by the worker after a
-              final-attempt customer-config/credential failure)
+disabled    ← enabled = false (set by user save, by the worker after a
+              final-attempt customer-config/credential failure, or by the
+              scheduler when the organization's plan lacks
+              scheduled-blob-exports)
 error       ← lastError != null
 running     ← runStartedAt != null AND age < 2h
 queued      ← nextSyncAt <= now
@@ -73,25 +75,26 @@ up_to_date  ← fallthrough
 
 ## Transition detail
 
-| From            | Trigger                                                           | Writes                                                                                                              | To                                                                                            |
-| --------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| **any**         | User saves with `enabled=false`                                   | `runStartedAt=null`                                                                                                 | **disabled**                                                                                  |
-| **any**         | User saves with `enabled=true`                                    | `runStartedAt=null`; `nextSyncAt=now` if errored or mode changed                                                    | **idle**, **queued**, **up_to_date**, or stays **error** (`lastError` is not cleared by save) |
-| **disabled**    | User saves `enabled=true`                                         | (as above)                                                                                                          | **idle**, **queued**, **up_to_date**, or stays **error**                                      |
-| **idle**        | Scheduler finds `lastSyncAt=null`                                 | Enqueues BullMQ job (no DB write)                                                                                   | stays **idle**                                                                                |
-| **queued**      | Scheduler finds `nextSyncAt<=now`                                 | Enqueues BullMQ job (no DB write)                                                                                   | stays **queued**                                                                              |
-| **idle/queued** | Worker starts job                                                 | `runStartedAt=now`                                                                                                  | **running**                                                                                   |
-| **running**     | Worker: integration disabled                                      | `runStartedAt=null`                                                                                                 | **disabled**                                                                                  |
-| **running**     | Worker: empty time window                                         | `runStartedAt=null`, `nextSyncAt=now+frequency`, `lastError=null`                                                   | **up_to_date** (or **idle** if never synced)                                                  |
-| **running**     | Worker: export succeeds, caught up                                | `lastSyncAt=max`, `nextSyncAt=max+freq`, `lastError=null`, `runStartedAt=null`                                      | **up_to_date**                                                                                |
-| **running**     | Worker: export succeeds, not caught up                            | `lastSyncAt=max`, `nextSyncAt=now`, `lastError=null`, `runStartedAt=null` + re-enqueues job                         | **queued** (immediately)                                                                      |
-| **running**     | Worker: export fails (retries left)                               | `lastError=msg`, `lastErrorAt=now`, `runStartedAt=null` (no email — a later retry may succeed)                      | **error**                                                                                     |
-| **running**     | Worker: export fails, retries exhausted                           | `lastError=msg`, `lastErrorAt=now`, `runStartedAt=null` (+ cooldown-gated "failed" email)                           | **error**                                                                                     |
-| **running**     | Worker: retries exhausted on a customer-config/credential failure | `lastError=msg`, `lastErrorAt=now`, `runStartedAt=null`, `enabled=false` (+ one-time "disabled" email, no cooldown) | **disabled**                                                                                  |
-| **error**       | User saves (enabled, same mode)                                   | `runStartedAt=null`, `nextSyncAt=now`                                                                               | stays **error** (`lastError` preserved; scheduler re-enqueues via `nextSyncAt`)               |
-| **error**       | User clicks Run Now                                               | Enqueues manual job (no DB write)                                                                                   | stays **error** until worker clears `lastError` (success or empty-window)                     |
-| **running**     | Stale `runStartedAt` > 2h                                         | (no write — derived only)                                                                                           | falls through to **queued**, **idle**, or **up_to_date**                                      |
-| **up_to_date**  | Clock passes `nextSyncAt`                                         | (no write — derived only)                                                                                           | **queued**                                                                                    |
+| From            | Trigger                                                                       | Writes                                                                                                              | To                                                                                            |
+| --------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| **any**         | User saves with `enabled=false`                                               | `runStartedAt=null`                                                                                                 | **disabled**                                                                                  |
+| **any**         | User saves with `enabled=true`                                                | `runStartedAt=null`; `nextSyncAt=now` if errored or mode changed                                                    | **idle**, **queued**, **up_to_date**, or stays **error** (`lastError` is not cleared by save) |
+| **disabled**    | User saves `enabled=true`                                                     | (as above)                                                                                                          | **idle**, **queued**, **up_to_date**, or stays **error**                                      |
+| **any enabled** | Scheduler: organization plan lacks `scheduled-blob-exports` (Cloud downgrade) | `enabled=false`, `lastError=plan message`, `lastErrorAt=now` (+ one-time "disabled" notification; not enqueued)     | **disabled**                                                                                  |
+| **idle**        | Scheduler finds `lastSyncAt=null`                                             | Enqueues BullMQ job (no DB write)                                                                                   | stays **idle**                                                                                |
+| **queued**      | Scheduler finds `nextSyncAt<=now`                                             | Enqueues BullMQ job (no DB write)                                                                                   | stays **queued**                                                                              |
+| **idle/queued** | Worker starts job                                                             | `runStartedAt=now`                                                                                                  | **running**                                                                                   |
+| **running**     | Worker: integration disabled                                                  | `runStartedAt=null`                                                                                                 | **disabled**                                                                                  |
+| **running**     | Worker: empty time window                                                     | `runStartedAt=null`, `nextSyncAt=now+frequency`, `lastError=null`                                                   | **up_to_date** (or **idle** if never synced)                                                  |
+| **running**     | Worker: export succeeds, caught up                                            | `lastSyncAt=max`, `nextSyncAt=max+freq`, `lastError=null`, `runStartedAt=null`                                      | **up_to_date**                                                                                |
+| **running**     | Worker: export succeeds, not caught up                                        | `lastSyncAt=max`, `nextSyncAt=now`, `lastError=null`, `runStartedAt=null` + re-enqueues job                         | **queued** (immediately)                                                                      |
+| **running**     | Worker: export fails (retries left)                                           | `lastError=msg`, `lastErrorAt=now`, `runStartedAt=null` (no email — a later retry may succeed)                      | **error**                                                                                     |
+| **running**     | Worker: export fails, retries exhausted                                       | `lastError=msg`, `lastErrorAt=now`, `runStartedAt=null` (+ cooldown-gated "failed" email)                           | **error**                                                                                     |
+| **running**     | Worker: retries exhausted on a customer-config/credential failure             | `lastError=msg`, `lastErrorAt=now`, `runStartedAt=null`, `enabled=false` (+ one-time "disabled" email, no cooldown) | **disabled**                                                                                  |
+| **error**       | User saves (enabled, same mode)                                               | `runStartedAt=null`, `nextSyncAt=now`                                                                               | stays **error** (`lastError` preserved; scheduler re-enqueues via `nextSyncAt`)               |
+| **error**       | User clicks Run Now                                                           | Enqueues manual job (no DB write)                                                                                   | stays **error** until worker clears `lastError` (success or empty-window)                     |
+| **running**     | Stale `runStartedAt` > 2h                                                     | (no write — derived only)                                                                                           | falls through to **queued**, **idle**, or **up_to_date**                                      |
+| **up_to_date**  | Clock passes `nextSyncAt`                                                     | (no write — derived only)                                                                                           | **queued**                                                                                    |
 
 ## Safety valve
 
@@ -136,7 +139,7 @@ feature components below.
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `BlobStorageIntegrationContainer.tsx` | State layer: export-source policy context assembly, the four mutations, entity-action buttons (Validate / Run Now / Reset), loading gate, identity key |
 | `BlobStorageIntegrationForm.tsx`      | Disposable draft layer: `useForm` + schema, fields, Save; no tRPC                                                                                      |
-| `formValues.ts`                       | Pure `buildBlobStorageFormValues()` + shared `BlobStorageFormControl` type                                                                             |
+| `formValues.ts`                       | Pure `buildBlobStorageFormValues()` and the presentational field change types                                                                          |
 | `StorageProviderFields.tsx`           | Provider select + provider-dependent connection fields                                                                                                 |
 | `ExportScheduleFields.tsx`            | Frequency, file type, export mode, custom start date                                                                                                   |
 | `ExportSourceField.tsx`               | Source selector + blocked-save alert (LFE-10296)                                                                                                       |
@@ -166,3 +169,7 @@ local Zustand store and no feature `useEffect`.
 the field-group component watching that field. The form layer reads no
 field values and holds no async state; mutation pending-state lives in
 the container.
+
+## Plan entitlement
+
+Configuring, running, and validating an export requires the `scheduled-blob-exports` entitlement (Cloud Team and Enterprise; every self-hosted plan). Reading (`get`, REST `GET`) and deleting do not, so an organization that lost the entitlement can see why its export stopped and remove the stored credentials. The scheduler checks the entitlement on every tick and disables integrations whose organization no longer has it, because a plan can change without any event (manual `cloudConfig.plan` override, billing webhooks). An unreadable plan (a `cloudConfig` that fails to parse, an unrecognized ClickHouse Billing plan code, or a Stripe product id missing from the product map) keeps exporting. Before disabling, the scheduler re-reads the plan, and a run that finishes after the disable keeps the disable reason.

@@ -1,5 +1,5 @@
 import {
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
 import {
@@ -33,7 +33,6 @@ const KNOWN_IN_APP_AGENT_PROGRESS_TOOLS = [
     (toolName) => `langfuse_${toolName}`,
   ),
   ...IN_APP_AGENT_SANDBOX_TOOL_NAMES,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   "langfuseDocs_search",
   "langfuseDocs_fetch",
   "skill",
@@ -55,6 +54,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_deleteDashboard: "Deleting dashboard",
   langfuse_deleteDatasetItem: "Deleting dataset item",
   langfuse_deleteDatasetRun: "Deleting dataset run",
+  langfuse_deleteDefaultEvaluationModel: "Deleting default evaluation model",
   langfuse_deleteEvaluationRule: "Deleting evaluation rule",
   langfuse_deleteEvaluator: "Deleting evaluator",
   langfuse_deleteModel: "Deleting model",
@@ -67,6 +67,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_getDataset: "Inspecting dataset",
   langfuse_getDatasetItem: "Inspecting dataset item",
   langfuse_getDatasetRun: "Inspecting dataset run",
+  langfuse_getDefaultEvaluationModel: "Inspecting default evaluation model",
   langfuse_getEvaluationRule: "Inspecting evaluation rule",
   langfuse_getEvaluator: "Inspecting evaluator",
   langfuse_getMedia: "Inspecting media",
@@ -87,8 +88,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_listDatasets: "Browsing datasets",
   langfuse_listEvaluationRules: "Browsing evaluation rules",
   langfuse_listEvaluators: "Browsing evaluators",
-  langfuse_listManagedEvaluatorTemplates:
-    "Browsing managed evaluator templates",
+  langfuse_listEvaluatorTemplates: "Browsing evaluator templates",
   langfuse_listExperimentItems: "Browsing experiment items",
   langfuse_listExperiments: "Browsing experiments",
   langfuse_listModels: "Browsing models",
@@ -98,7 +98,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_listScores: "Browsing scores",
   langfuse_listTopicAssignments: "Browsing topic assignments",
   langfuse_listTopicFacets: "Browsing topic facets",
-  langfuse_listTopicRules: "Browsing topic rules",
+  langfuse_listTopicMaps: "Browsing topic maps",
   langfuse_listTopicSummaries: "Browsing topic summaries",
   langfuse_listTopics: "Browsing topics",
   langfuse_updateAnnotationQueueItem: "Updating annotation queue item",
@@ -109,10 +109,8 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_upsertDatasetItem: "Saving dataset item",
   langfuse_createEvaluator: "Creating evaluator",
   langfuse_updateEvaluator: "Updating evaluator",
-  langfuse_attachEvaluatorToEvaluationRule:
-    "Attach Evaluator To Evaluation Rule",
-  langfuse_detachEvaluatorFromEvaluationRule:
-    "Detach Evaluator From Evaluation Rule",
+  langfuse_attachEvaluatorToRule: "Attach Evaluator To Rule",
+  langfuse_detachEvaluatorFromRule: "Detach Evaluator From Rule",
 };
 
 describe("getInAppAgentToolProgressLabel", () => {
@@ -195,8 +193,17 @@ describe("getInAppAgentToolProgressLabel", () => {
     ).toBe("Looking up observation filters");
   });
 
+  it("keeps the previous headline while a page link is built", () => {
+    expect(
+      getInAppAgentActivityProgressLabel([
+        "langfuse_createDashboard",
+        IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+      ]),
+    ).toBe(getInAppAgentActivityProgressLabel(["langfuse_createDashboard"]));
+  });
+
   it("keeps a readable headline for every known tool", () => {
-    const awkward = /Looking at up\b|Propose Redirect/;
+    const awkward = /Looking at up\b/;
     const labels = KNOWN_IN_APP_AGENT_PROGRESS_TOOLS.flatMap((toolName) => [
       `${toolName} → ${getInAppAgentActivityProgressLabel([toolName])}`,
       `${toolName}×2 → ${getInAppAgentActivityProgressLabel([toolName, toolName])}`,

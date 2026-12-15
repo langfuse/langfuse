@@ -1,24 +1,26 @@
 import { CalendarDays } from "@langfuse/icons";
-import { SidebarMenuButton } from "@/src/components/ui/sidebar";
-import Link from "next/link";
+import { SidebarNavItem } from "@/src/components/nav/SidebarNavItem";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
 
-export const BookACallButton = () => {
+export const BookACallButton = ({ isCollapsed }: { isCollapsed: boolean }) => {
   const capture = usePostHogClientCapture();
+  const uiCustomization = useUiCustomization();
 
   return (
-    <SidebarMenuButton asChild>
-      <Link
-        href="https://cal.com/team/langfuse/welcome-to-langfuse"
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={() => {
-          capture("sidebar:book_a_call_clicked");
-        }}
-      >
-        <CalendarDays size="base" />
-        Book a call
-      </Link>
-    </SidebarMenuButton>
+    <SidebarNavItem
+      isCollapsed={isCollapsed}
+      href={
+        uiCustomization?.bookACallHref ??
+        "https://cal.com/team/langfuse/welcome-to-langfuse"
+      }
+      isActive={false}
+      opensInNewTab
+      leading={<CalendarDays size="base" />}
+      label="Book a call"
+      onClick={() => {
+        capture("sidebar:book_a_call_clicked");
+      }}
+    />
   );
 };

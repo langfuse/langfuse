@@ -15,8 +15,8 @@ import type {
 
 import { createExternalMediaStorageService } from "@/src/ee/features/external-media-storage/server/service";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { InvalidRequestError } from "@langfuse/shared";
-import { logger } from "@langfuse/shared/src/server";
+import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
+import { getMediaDownloadUrl, logger } from "@langfuse/shared/src/server";
 
 export const mediaRouter = createTRPCRouter({
   resolveExternalMedia: protectedProjectProcedure
@@ -83,11 +83,12 @@ export const mediaRouter = createTRPCRouter({
       const ttlSeconds = env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS;
       const urlExpiry = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
-      const url = await mediaStorageClient.getSignedUrl(
-        media.bucketPath,
+      const url = await getMediaDownloadUrl({
+        storageService: mediaStorageClient,
+        bucketPath: media.bucketPath,
+        contentType: media.contentType,
         ttlSeconds,
-        false,
-      );
+      });
 
       return {
         mediaId,
@@ -176,24 +177,25 @@ export const mediaRouter = createTRPCRouter({
           `;
       }
 
-      if (!media.length) {
+      if (media.length === 0) {
         return [];
       }
 
-      const mediaStorageClient = getMediaStorageServiceClient(
-        media[0].bucket_name,
-      );
       const ttlSeconds = env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS;
       const urlExpiry = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
       // Use Promise.all as better to fail all media requests than one of them only
       return await Promise.all(
         media.map<Promise<MediaReturnType>>(async (m) => {
-          const url = await mediaStorageClient.getSignedUrl(
-            m.bucket_path,
+          const url = await getMediaDownloadUrl({
+            storageService: getMediaStorageServiceClient(m.bucket_name),
+            bucketPath: m.bucket_path,
+            contentType: m.content_type,
             ttlSeconds,
-            false,
-          );
+          }).catch((err: unknown) => {
+            if (err instanceof LangfuseNotFoundError) return null;
+            throw err;
+          });
           return {
             mediaId: m.id,
             contentType: m.content_type as MediaContentType,

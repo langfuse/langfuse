@@ -163,6 +163,7 @@ export type MonitorRenotify = z.infer<typeof MonitorRenotifySchema>;
 /** MonitorNoDataModeSchema enumerates how a null metric value resolves to a severity. */
 export const MonitorNoDataModeSchema = z.enum([
   "SUBSTITUTE_ZERO",
+  "SUBSTITUTE_OK",
   "LAST_SEVERITY",
   "SHOW_NO_DATA",
   "NOTIFY_NO_DATA",
@@ -172,6 +173,7 @@ export type MonitorNoDataMode = z.infer<typeof MonitorNoDataModeSchema>;
 /** MonitorNoDataSchema describes how a null metric value resolves to a severity. */
 export const MonitorNoDataSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal(MonitorNoDataModeSchema.enum.SUBSTITUTE_ZERO) }),
+  z.object({ mode: z.literal(MonitorNoDataModeSchema.enum.SUBSTITUTE_OK) }),
   z.object({ mode: z.literal(MonitorNoDataModeSchema.enum.LAST_SEVERITY) }),
   z.object({ mode: z.literal(MonitorNoDataModeSchema.enum.SHOW_NO_DATA) }),
   z.object({
@@ -270,6 +272,7 @@ export const MonitorSchema = z.object({
     mode: MonitorNoDataModeSchema.enum.SUBSTITUTE_ZERO,
   }),
   renotify: MonitorRenotifySchema.default({ mode: "OFF" }),
+  notifyOnRecovery: z.boolean().default(true),
 
   // MonitorAlert Config
   name: z

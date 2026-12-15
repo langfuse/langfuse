@@ -192,7 +192,7 @@ function deepParseJsonRecursive(
       // Handle nested objects
       for (const key in json) {
         // Ensure we only iterate over the object's own properties
-        if (Object.prototype.hasOwnProperty.call(json, key)) {
+        if (Object.hasOwn(json, key)) {
           // Filter out dangerous keys to prevent prototype pollution
           if (DANGEROUS_KEYS.has(key)) {
             delete (json as Record<string, unknown>)[key];
@@ -402,7 +402,7 @@ export function deepParseJsonIterative(
           const obj = input as Record<string, unknown>;
           for (let i = keys!.length - 1; i >= 0; i--) {
             const key = keys![i];
-            if (Object.prototype.hasOwnProperty.call(obj, key)) {
+            if (Object.hasOwn(obj, key)) {
               const childEntry = {
                 input: obj[key],
                 parent: entry,

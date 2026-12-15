@@ -11,10 +11,11 @@ export const [
   attachEvaluatorToEvaluationRuleTool,
   handleAttachEvaluatorToEvaluationRule,
 ] = defineTool({
-  name: "attachEvaluatorToEvaluationRule",
+  name: "attachEvaluatorToRule",
   description: [
-    "Attach a project evaluator to an observation evaluation rule using their stable IDs.",
+    "Attach a project evaluator to an evaluation rule using their stable IDs.",
     "For LLM-as-a-judge and decision-model evaluators, omit variableMapping to inherit the evaluator version's mapping or provide an override. Code evaluators must omit variableMapping.",
+    "On trace rules, every mapped variable must read `threads`; override the mapping when the evaluator's default reads observation columns.",
   ].join(" "),
   action: "evaluationRule:CUD",
   baseSchema: AttachEvaluatorToEvaluationRuleBaseSchema,
@@ -40,16 +41,16 @@ export const [
         });
       },
     }),
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
 });
 
 export const [
   detachEvaluatorFromEvaluationRuleTool,
   handleDetachEvaluatorFromEvaluationRule,
 ] = defineTool({
-  name: "detachEvaluatorFromEvaluationRule",
+  name: "detachEvaluatorFromRule",
   description:
-    "Detach a project evaluator from an observation evaluation rule using their stable IDs.",
+    "Detach a project evaluator from an evaluation rule using their stable IDs.",
   action: "evaluationRule:CUD",
   baseSchema: DetachEvaluatorFromEvaluationRuleInputSchema,
   inputSchema: DetachEvaluatorFromEvaluationRuleInputSchema,
@@ -70,5 +71,5 @@ export const [
         return EvaluationRuleEvaluatorMutationResponseSchema.parse(input);
       },
     }),
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
 });
