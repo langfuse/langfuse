@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { useState, useMemo } from "react";
 import {
   Card,
@@ -15,6 +14,23 @@ import { SamplingDetailsHoverCard } from "../SamplingDetailsHoverCard";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
 type DistributionTab = "score1" | "score2" | "all" | "matched";
+
+function resolveDualScoreChartProps(
+  activeTab: DistributionTab,
+  mode: "single" | "two",
+  score2: { name: string; source: string } | undefined,
+): { score2Name?: string; score2Source?: string } {
+  if (activeTab === "score1" || activeTab === "score2") {
+    return {};
+  }
+  if (mode !== "two" || !score2) {
+    return {};
+  }
+  return {
+    score2Name: `${score2.name} (${score2.source})`,
+    score2Source: score2.source,
+  };
+}
 
 /**
  * Calculate score2 items that have no matching score1 items
@@ -247,6 +263,11 @@ export function DistributionCategoricalCard() {
     (chartData.distribution1 && chartData.distribution1.length > 0) ||
     (chartData.stackedDistribution && chartData.stackedDistribution.length > 0);
   const showTabs = mode === "two";
+  const dualScoreChartProps = resolveDualScoreChartProps(
+    activeTab,
+    mode,
+    score2,
+  );
 
   // Build full tab labels for title attribute (hover tooltip)
   const score1FullLabel =
@@ -309,20 +330,8 @@ export function DistributionCategoricalCard() {
             }
             stackedDistribution={chartData.stackedDistribution}
             score2Categories={chartData.score2Categories}
-            score2Name={
-              activeTab === "score1" || activeTab === "score2"
-                ? undefined
-                : mode === "two" && score2
-                  ? `${score2.name} (${score2.source})`
-                  : undefined
-            }
-            score2Source={
-              activeTab === "score1" || activeTab === "score2"
-                ? undefined
-                : mode === "two" && score2
-                  ? score2.source
-                  : undefined
-            }
+            score2Name={dualScoreChartProps.score2Name}
+            score2Source={dualScoreChartProps.score2Source}
             colors={chartColors}
           />
         ) : (

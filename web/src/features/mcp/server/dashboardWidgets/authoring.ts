@@ -207,6 +207,7 @@ const [guideTool, guideHandler] = defineTool({
 
 export const dashboardWidgetAuthoringFeature = {
   name: "dashboardWidgetAuthoring",
+  toolset: "dashboards",
   description: "Dashboard chart and Markdown authoring",
   isEnabled: async (context) =>
     !context.inAppAgent ||
