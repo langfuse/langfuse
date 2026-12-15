@@ -387,7 +387,7 @@ export const MissingDescription = meta.story({
   args: {
     data: {
       status: "success",
-      data: [{ ...apiKeys[0]!, apiKey: { ...apiKeys[0]!.apiKey, note: null } }],
+      data: [{ ...apiKeys[0]!, apiKey: { ...apiKeys[0]!.apiKey, note: "" } }],
     },
     ...actions,
   },

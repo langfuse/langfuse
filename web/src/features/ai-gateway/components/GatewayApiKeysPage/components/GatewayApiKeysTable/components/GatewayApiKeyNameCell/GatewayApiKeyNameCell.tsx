@@ -3,8 +3,8 @@ import { clsx } from "clsx";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 
 type GatewayApiKeyNameCellProps = {
-  /** Null for a key without a name, which then shows its masked key alone. */
-  name: string | null;
+  /** A key without a name (null or empty) shows its masked key alone. */
+  name: string | null | undefined;
   displaySecretKey: string;
   isExpired: boolean;
 };
@@ -19,9 +19,9 @@ export function GatewayApiKeyNameCell({
       <span className="flex max-w-full min-w-0 items-center gap-1.5">
         <span
           className={clsx("truncate", !name && "font-mono")}
-          title={name ?? displaySecretKey}
+          title={name || displaySecretKey}
         >
-          {name ?? displaySecretKey}
+          {name || displaySecretKey}
         </span>
         {isExpired ? <Badge color="error" size="md" text="Expired" /> : null}
       </span>

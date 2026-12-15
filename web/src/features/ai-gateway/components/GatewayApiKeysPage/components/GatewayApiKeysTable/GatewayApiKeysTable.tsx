@@ -133,7 +133,7 @@ export function GatewayApiKeysTable({
       loadingCell: <SkeletonText length={16} />,
       renderCell: (note, { row }) => (
         <GatewayApiKeyNameCell
-          name={note ?? null}
+          name={note}
           displaySecretKey={row.original.apiKey.displaySecretKey}
           isExpired={isApiKeyExpired(row.original.apiKey.expiresAt)}
         />
@@ -147,7 +147,6 @@ export function GatewayApiKeysTable({
       nullValue: "Service account",
       size: 160,
       hideBelowMd: true,
-      enableHiding: true,
       enableResizing: false,
     }),
     createDateTableColumn<GatewayApiKey>({
@@ -168,7 +167,6 @@ export function GatewayApiKeysTable({
       header: "Budget",
       size: 200,
       hideBelowMd: true,
-      enableHiding: true,
       enableResizing: false,
       loadingCell: budgetSkeleton,
       renderCell: (spendLimit, { row }) => {
@@ -195,7 +193,6 @@ export function GatewayApiKeysTable({
       header: "Last used",
       size: 120,
       hideBelowMd: true,
-      enableHiding: true,
       enableResizing: false,
       loadingCell: lastUsedSkeleton,
       renderCell: (lastUsedAt) => {
@@ -226,7 +223,6 @@ export function GatewayApiKeysTable({
       size: 160,
       sensitive: true,
       hideBelowMd: true,
-      enableHiding: true,
       enableResizing: false,
       loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       renderCell: (patterns) => (

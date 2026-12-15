@@ -631,12 +631,7 @@ function getPinnedColumnIds<TData>(
   return columns.flatMap((column) => {
     const isPinned =
       side === "left" ? column.isPinnedLeft : column.isPinnedRight;
-    const id =
-      column.id ??
-      ("accessorKey" in column && typeof column.accessorKey === "string"
-        ? column.accessorKey
-        : undefined);
-    return isPinned && id ? [id] : [];
+    return isPinned && column.id ? [column.id] : [];
   });
 }
 
