@@ -2209,6 +2209,88 @@ describe("Topics execution", () => {
     }
   });
 
+  it("for an experimental project, compares a label merged on an earlier refit by its leaves before merging", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
+    topicFacetLabels.enabled = true;
+    state.judge.mockImplementation(async (_system: string, input: string) => ({
+      output: {
+        pairs: [...input.matchAll(/^(P\d+):/gm)].map(([, id]) => ({
+          id,
+          difference: "",
+          mergedName: `Merged ${id}`,
+          mergedDescription: "One topic.",
+          score: 5,
+        })),
+      },
+    }));
+    // The fit splits the second group into the given number of topics.
+    const split = (parts: number) => async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5
+          ? 0
+          : 1 +
+            Math.min(
+              parts - 1,
+              Math.floor(((vector[3] + 0.03) / 0.06) * parts),
+            ),
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    });
+    const negative = (run: TopicRun) => ({
+      topics: run.topics.filter((topic) => topic.labels[0] === "Negative"),
+      before: (
+        run.config.merge as { topicsBeforeByLabel: Record<string, number> }
+      ).topicsBeforeByLabel.Negative,
+      baseRunId: (run.config.claimBase as Record<string, { runId: string }>)
+        .Negative.runId,
+    });
+    try {
+      // Negative: 150 summaries. Positive: 50 summaries in 1 topic.
+      seedSummaries(200, undefined, [labeled]);
+      for (const summary of state.summaries.values())
+        summary.labels = [
+          Number(summary.traceId!.replace("trace", "")) < 150
+            ? "Negative"
+            : "Positive",
+        ];
+      state.numeric.mockImplementation(split(5));
+      state.executions.set("first", execution("first", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "first",
+      });
+      const first = negative(structuredClone([...state.runs.values()].at(-1)!));
+      expect(first.topics.some((topic) => topic.metadata.merge)).toBe(true);
+      // The fresh fit has about twice the merged label's topics, which would read as granularity lag.
+      expect(first.before).toBeGreaterThanOrEqual(2 * first.topics.length - 1);
+
+      await refitContinuing("carried", [labeled]);
+      await refitContinuing("carried-again", [labeled]);
+      const carried = negative(state.runs.get("carried-again")!);
+      expect(carried.topics).toEqual(first.topics);
+      expect(carried.before).toBe(first.before);
+      expect(carried.baseRunId).toBe(first.baseRunId);
+
+      // A fresh fit well above the count before merging still rebases.
+      state.numeric.mockImplementation(split(16));
+      await refitContinuing("lagging", [labeled]);
+      expect(negative(state.runs.get("lagging")!).baseRunId).toBe("lagging");
+    } finally {
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
+      topicFacetLabels.enabled = false;
+    }
+  });
+
   it("with the global claim flag off, carries topics for an experimental project and fits fresh for others", async () => {
     env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
     sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [
