@@ -77,6 +77,36 @@ async function callMcp(authorization: Record<string, string>): Promise<number> {
   return res._getStatusCode();
 }
 
+/** listMcpToolNames invokes tools/list on the real MCP route with a secret key. */
+async function listMcpToolNames(key: KeyPair): Promise<string[]> {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+    method: "POST",
+    body: {
+      jsonrpc: "2.0",
+      method: "tools/list",
+      params: {
+        _meta: {
+          [PROTOCOL_VERSION_META_KEY]: modernProtocolVersion,
+          [CLIENT_CAPABILITIES_META_KEY]: {},
+        },
+      },
+      id: 1,
+    },
+    headers: {
+      ...baseHeaders,
+      "mcp-protocol-version": modernProtocolVersion,
+      "mcp-method": "tools/list",
+      authorization: `Bearer ${key.secretKey}`,
+    },
+  });
+  await mcpHandler(req, res);
+  expect(res._getStatusCode()).toBe(200);
+  const body = JSON.parse(res._getData()) as {
+    result: { tools: { name: string }[] };
+  };
+  return body.result.tools.map((tool) => tool.name);
+}
+
 /** callMcpTool invokes tools/call on the real MCP route with a secret key. */
 async function callMcpTool(
   key: KeyPair,
@@ -267,6 +297,13 @@ describe("MCP route auth", () => {
       );
     await expect(toolNames(orgKey)).resolves.toContain("listProjects");
     await expect(toolNames(projectKey)).resolves.not.toContain("listProjects");
+  });
+
+  it("lists only the tools a viewer key can call", async () => {
+    const viewerKey = await createKey({ orgId, projectId, role: "VIEWER" });
+    const names = await listMcpToolNames(viewerKey);
+    expect(names).toContain("listPrompts");
+    expect(names).not.toContain("createTextPrompt");
   });
 
   it("leaves deleted projects out", async () => {
