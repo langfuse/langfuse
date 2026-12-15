@@ -135,6 +135,7 @@ pub(super) async fn forward(
         destinations: transport.destinations.clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
+        next_hop: crate::http::next_gateway_hop(headers),
         body_prefix,
         body_suffix,
         streaming,
@@ -348,6 +349,7 @@ struct ForwardAttempts {
     destinations: DestinationClients,
     route: Route,
     base_headers: HeaderMap,
+    next_hop: HeaderValue,
     body_prefix: Bytes,
     body_suffix: Bytes,
     streaming: bool,
@@ -395,7 +397,7 @@ impl ForwardAttempts {
         if connection.has_custom_base_url() {
             upstream_headers.insert(
                 HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
-                HeaderValue::from_static("1"),
+                self.next_hop.clone(),
             );
         }
         apply_connection_auth(

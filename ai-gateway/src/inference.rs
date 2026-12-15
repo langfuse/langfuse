@@ -372,15 +372,20 @@ impl InferenceService {
         &self,
         gateway_key: &str,
         api_format: ApiFormat,
+        incoming_hop: u8,
         correlation: &RequestCorrelation,
     ) -> Result<Body, ResolutionError> {
         let mut reservation = self.try_reserve_memory("model_catalog")?;
         let _active = crate::observability::Active::new("model_catalog");
         let body = self
             .control_plane
-            .models(gateway_key, api_format, correlation.id(), &mut |capacity| {
-                reservation.try_reserve_body(capacity, "model_catalog")
-            })
+            .models_with_hop(
+                gateway_key,
+                api_format,
+                incoming_hop,
+                correlation.id(),
+                &mut |capacity| reservation.try_reserve_body(capacity, "model_catalog"),
+            )
             .await?;
         // Parsing holds the typed catalog and the provider-shaped output beside the body.
         reservation.try_reserve_body(body.len().saturating_mul(3), "model_catalog")?;

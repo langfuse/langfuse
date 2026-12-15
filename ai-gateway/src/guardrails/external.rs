@@ -609,6 +609,12 @@ impl ExternalGuardrailClient {
             header_value.set_sensitive(true);
             request = request.header(header_name, header_value);
         }
+        if matches!(destination, DestinationKind::Custom) {
+            request = request.header(
+                HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+                HeaderValue::from(u16::from(crate::http::MAX_GATEWAY_HOPS.saturating_add(1))),
+            );
+        }
         let request = request
             .header(AUTHORIZATION, authorization)
             .header(CONTENT_TYPE, "application/json")

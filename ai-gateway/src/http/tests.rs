@@ -3803,8 +3803,15 @@ async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_400
 }
 
 #[tokio::test]
-async fn rejects_requests_carrying_the_gateway_hop_header_before_resolution() {
+async fn rejects_requests_exceeding_gateway_hop_limit_while_allowing_single_hop_chain() {
     let web = FakeServer::start(|request| async move {
+        if request.uri().path() == "/api/internal/ai-gateway/v1/models" {
+            assert_eq!(request.headers().get(GATEWAY_HOP_HEADER).unwrap(), "1");
+            return Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"data":[]}"#))
+                .unwrap();
+        }
         panic!("looped request must not reach Web: {}", request.uri())
     })
     .await;
@@ -3814,24 +3821,44 @@ async fn rejects_requests_carrying_the_gateway_hop_header_before_resolution() {
     .await;
     let gateway = Gateway::start(Some(inference(&web, &provider))).await;
 
-    for (method, path) in [
-        (axum::http::Method::GET, "openai/v1/models"),
-        (axum::http::Method::POST, "openai/v1/chat/completions"),
-        (axum::http::Method::POST, "mcp/test-server"),
+    // A single gateway-to-gateway hop (hop=1) is allowed and forwarded to Web.
+    let single_hop = reqwest::Client::new()
+        .get(format!("{}/openai/v1/models", gateway.url))
+        .header("authorization", "Bearer gateway-key")
+        .header(GATEWAY_HOP_HEADER, "1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(single_hop.status(), StatusCode::OK);
+    assert_eq!(web.calls(), 1);
+
+    // Hop > 1 or malformed values are rejected immediately before hitting Web or providers.
+    for (method, path, hop_value) in [
+        (axum::http::Method::GET, "openai/v1/models", "2"),
+        (axum::http::Method::POST, "openai/v1/chat/completions", "2"),
+        (axum::http::Method::POST, "mcp/test-server", "2"),
+        (axum::http::Method::GET, "openai/v1/models", "invalid"),
     ] {
         let response = reqwest::Client::new()
             .request(method, format!("{}/{path}", gateway.url))
             .header("authorization", "Bearer gateway-key")
-            .header(GATEWAY_HOP_HEADER, "1")
+            .header(GATEWAY_HOP_HEADER, hop_value)
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "path={path}");
+        assert_eq!(
+            response.status(),
+            StatusCode::BAD_REQUEST,
+            "path={path} hop={hop_value}"
+        );
         let body: serde_json::Value =
             serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
-        assert_eq!(body["error"]["code"], "loop_detected", "path={path}");
+        assert_eq!(
+            body["error"]["code"], "loop_detected",
+            "path={path} hop={hop_value}"
+        );
     }
-    assert_eq!(web.calls(), 0);
+    assert_eq!(web.calls(), 1);
     assert_eq!(provider.calls(), 0);
 }
 

@@ -23,6 +23,7 @@ export function getGatewayFetch(params: {
   baseURL: string | null;
   extraHeaders: Record<string, string>;
   logContext: string;
+  hop?: number;
 }): typeof fetch {
   if (!params.baseURL) return allowlistedFetch;
   // A cross-origin redirect strips only `authorization`-style headers by
@@ -36,13 +37,14 @@ export function getGatewayFetch(params: {
       ...Object.keys(params.extraHeaders),
     ],
   });
+  const hopValue = String(params.hop ?? 1);
   return (input, init) => {
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
-    // Marks outbound custom-endpoint traffic so the AI Gateway rejects any
-    // connection that points back at itself, directly or via a proxy.
-    headers.set(GATEWAY_HOP_HEADER, "1");
+    // Marks outbound custom-endpoint traffic with a hop count so the AI Gateway
+    // rejects recursive loops while still allowing a single gateway-to-gateway hop.
+    headers.set(GATEWAY_HOP_HEADER, hopValue);
     return secureFetch(input, { ...init, headers });
   };
 }

@@ -574,7 +574,7 @@ fn build_upstream_headers(incoming: &HeaderMap, parsed: &ParsedMcpRequest) -> He
     let mut headers = HeaderMap::new();
     headers.insert(
         HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
-        HeaderValue::from_static("1"),
+        crate::http::next_gateway_hop(incoming),
     );
     headers.insert(
         header::CONTENT_TYPE,

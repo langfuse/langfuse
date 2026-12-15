@@ -50,6 +50,7 @@ export class GatewayModelsService {
   async list(params: {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
+    hop?: number;
   }) {
     const [connections, virtualModels] = await Promise.all([
       this.repository.getConnections({
@@ -68,6 +69,7 @@ export class GatewayModelsService {
         catalog: await this.modelCatalogService.getModelCatalog({
           organizationId: params.context.organizationId,
           connectionId: connection.id,
+          hop: params.hop,
         }),
       })),
     );

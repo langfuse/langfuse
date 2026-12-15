@@ -13,6 +13,7 @@ import { handleGatewayResolveApiError } from "@/src/features/ai-gateway/server/r
 import { GatewayModelsService } from "./gatewayModelsService";
 
 export async function gatewayModelsApiHandler({
+  req,
   res,
   fastHashedSecretKey,
   apiFormat,
@@ -30,6 +31,7 @@ export async function gatewayModelsApiHandler({
     const result = await new GatewayModelsService(prisma).list({
       context,
       apiFormat,
+      hop: parseNextGatewayHop(req.headers["langfuse-gateway-hop"]),
     });
     return res.status(200).json(GatewayModelsResponseSchema.parse(result));
   } catch (error) {
@@ -39,4 +41,10 @@ export async function gatewayModelsApiHandler({
       logMessage: "Unexpected error listing gateway models",
     });
   }
+}
+
+function parseNextGatewayHop(header: string | string[] | undefined) {
+  if (typeof header !== "string") return 1;
+  const parsed = Number.parseInt(header.trim(), 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed + 1 : 1;
 }

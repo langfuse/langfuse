@@ -249,7 +249,24 @@ async fn custom_base_url_forwarding_sets_gateway_hop_header() {
         )
         .await
         .unwrap();
-    assert_eq!(*hop_seen.lock().unwrap(), vec![Some("1".to_owned()), None]);
+    let mut chained_headers = HeaderMap::new();
+    chained_headers.insert(
+        axum::http::HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+        HeaderValue::from_static("1"),
+    );
+    custom_relay
+        .forward(
+            custom_relay.admit(None),
+            resolved_custom_base_url_context("https://llm-proxy.example/v1").await,
+            &chained_headers,
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        *hop_seen.lock().unwrap(),
+        vec![Some("1".to_owned()), None, Some("2".to_owned())]
+    );
 }
 
 #[test]

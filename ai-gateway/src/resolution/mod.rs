@@ -258,6 +258,18 @@ impl ControlPlaneClient {
         request_id: &str,
         reserve: &mut (dyn FnMut(usize) -> Result<(), ResolutionError> + Send),
     ) -> Result<Vec<u8>, ResolutionError> {
+        self.models_with_hop(gateway_key, api_format, 0, request_id, reserve)
+            .await
+    }
+
+    pub(crate) async fn models_with_hop(
+        &self,
+        gateway_key: &str,
+        api_format: ApiFormat,
+        incoming_hop: u8,
+        request_id: &str,
+        reserve: &mut (dyn FnMut(usize) -> Result<(), ResolutionError> + Send),
+    ) -> Result<Vec<u8>, ResolutionError> {
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| ResolutionError::Unavailable)?;
@@ -265,13 +277,16 @@ impl ControlPlaneClient {
         endpoint
             .query_pairs_mut()
             .append_pair("api_format", api_format.as_str());
-        let request = self.authenticated_request(
+        let mut request = self.authenticated_request(
             Method::GET,
             endpoint,
             gateway_key,
             timestamp.as_secs(),
             request_id,
         )?;
+        if incoming_hop > 0 {
+            request = request.header(crate::http::GATEWAY_HOP_HEADER, incoming_hop.to_string());
+        }
         self.execute(request, self.config.models_limits, reserve)
             .await
     }
