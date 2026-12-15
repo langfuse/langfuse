@@ -79,6 +79,22 @@ describe("mergeDuplicateLeaves", () => {
     expect(result.stats.absorbed).toBe(1);
   });
 
+  it("counts a carried merged leaf once per leaf it absorbed, for the claim rule", async () => {
+    const head = leaf("H", 0, ["A"], {
+      from: ["o1", "o2"],
+      names: [],
+      score: 5,
+    });
+    const result = await run(
+      [head, leaf("A1", 5, ["A"]), leaf("B1", 0, ["B"])],
+      true,
+    );
+    expect(result.stats).toMatchObject({
+      topicsBefore: 5,
+      topicsBeforeByLabel: { A: 4, B: 1 },
+    });
+  });
+
   it("never merges a category down to a single leaf", async () => {
     const result = await run(
       [leaf("A1", 0, ["A"]), leaf("A2", 0.01, ["A"])],

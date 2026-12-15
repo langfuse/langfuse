@@ -172,15 +172,23 @@ export async function mergeDuplicateLeaves(input: {
   // Leaves and members per category, before merging: the floor and the share cap count every leaf.
   const categoryLeaves = new Map<string, number>();
   const categoryMembers = new Map<string, number>();
+  // The claim rule compares a fresh fit with the map as unmerged: a leaf merged on an earlier refit is carried
+  // as one topic, so it counts once per leaf it absorbed too, or the carried map reads as granularity lag.
+  const unmerged = (topic: TopicDefinition) =>
+    1 +
+    ((topic.metadata.merge as { from?: string[] } | undefined)?.from?.length ??
+      0);
+  let topicsBefore = 0;
   const categoryTopics: Record<string, number> = {};
   for (const topic of input.topics) {
+    topicsBefore += unmerged(topic);
     if (topic.type === "parent") continue;
     const key = categoryOf(topic).key;
     categoryLeaves.set(key, (categoryLeaves.get(key) ?? 0) + 1);
     categoryMembers.set(key, (categoryMembers.get(key) ?? 0) + size(topic));
     const label = primaryTopicLabel(topic.labels);
     if (input.perLabel && label)
-      categoryTopics[label] = (categoryTopics[label] ?? 0) + 1;
+      categoryTopics[label] = (categoryTopics[label] ?? 0) + unmerged(topic);
   }
   // A leaf whose naming failed has no name or description to judge; it waits for the next refit.
   // A leaf merged on an earlier refit stays as it is (see the header).
@@ -443,7 +451,7 @@ export async function mergeDuplicateLeaves(input: {
     verdicts: remembered,
     stats: {
       // The claim rule compares the fresh fit with this count, not the merged map; per label on per-label maps.
-      topicsBefore: input.topics.length,
+      topicsBefore,
       ...(input.perLabel && { topicsBeforeByLabel: categoryTopics }),
       candidates: pairs.length,
       reused,
