@@ -63,61 +63,149 @@ export function ConnectedApiKeySettingsTable({
   const deleteApiKey =
     scope === "project" ? deleteProjectApiKey : deleteOrganizationApiKey;
 
+  const setProjectApiKeyDisabled = api.projectApiKeys.setDisabled.useMutation({
+    onSuccess: () => utils.projectApiKeys.invalidate(),
+  });
+  const setOrganizationApiKeyDisabled =
+    api.organizationApiKeys.setDisabled.useMutation({
+      onSuccess: () => utils.organizationApiKeys.invalidate(),
+    });
+
+  const setApiKeyDisabled =
+    scope === "project"
+      ? setProjectApiKeyDisabled
+      : setOrganizationApiKeyDisabled;
+
   const permissionsPopup = usePermissionsPopup(scope);
 
   return (
     <>
       <ConnectedApiKeyNameDialogController entityId={entityId} scope={scope}>
         {({ openDialog: openEditNameDialog }) => (
-          <ConfirmationDialogController<{ id: string }>
-            title="Delete API key"
-            text="Are you sure you want to delete this API key? This action cannot be undone."
-            confirmLabel="Permanently delete"
+          <ConfirmationDialogController<ApiKeySettingsTableRow>
+            title="Disable API key"
+            text="Are you sure you want to disable this API key? All requests authenticating with this key will immediately fail until it is re-enabled."
+            confirmLabel="Disable API key"
             variant="destructive"
-            loading={deleteApiKey.isPending}
-            error={deleteApiKey.error?.message}
-            onAfterDismiss={deleteApiKey.reset}
+            loading={setApiKeyDisabled.isPending}
+            error={setApiKeyDisabled.error?.message}
+            onAfterDismiss={setApiKeyDisabled.reset}
             onConfirm={async (apiKey) => {
               try {
                 if (scope === "project") {
-                  await deleteProjectApiKey.mutateAsync({
+                  await setProjectApiKeyDisabled.mutateAsync({
                     projectId: entityId,
                     id: apiKey.id,
+                    disabled: true,
                   });
                 } else {
-                  await deleteOrganizationApiKey.mutateAsync({
+                  await setOrganizationApiKeyDisabled.mutateAsync({
                     orgId: entityId,
                     id: apiKey.id,
+                    disabled: true,
                   });
                 }
-                capture(`${scope}_settings:api_key_delete`);
+                capture(`${scope}_settings:api_key_disable`);
               } catch (error) {
                 reportNonTrpcError(error, "api-keys");
                 throw error;
               }
             }}
           >
-            {({ openDialog: openDeleteDialog }) => (
-              <ApiKeySettingsTable
-                search={{ value: searchQuery, onChange: setSearchQuery }}
-                gatewayKeyFilter={
-                  showGatewayKeyFilter
-                    ? {
-                        includeGatewayKeys,
-                        onIncludeGatewayKeysChange: setIncludeGatewayKeys,
-                      }
-                    : undefined
-                }
-                data={tableData}
-                editNameAction={{
-                  hasAccess: hasWriteAccess,
-                  onClick: openEditNameDialog,
+            {({ openDialog: openDisableDialog }) => (
+              <ConfirmationDialogController<ApiKeySettingsTableRow>
+                title="Enable API key"
+                text="Are you sure you want to re-enable this API key? Requests authenticating with this key will be accepted again."
+                confirmLabel="Enable API key"
+                variant="default"
+                loading={setApiKeyDisabled.isPending}
+                error={setApiKeyDisabled.error?.message}
+                onAfterDismiss={setApiKeyDisabled.reset}
+                onConfirm={async (apiKey) => {
+                  try {
+                    if (scope === "project") {
+                      await setProjectApiKeyDisabled.mutateAsync({
+                        projectId: entityId,
+                        id: apiKey.id,
+                        disabled: false,
+                      });
+                    } else {
+                      await setOrganizationApiKeyDisabled.mutateAsync({
+                        orgId: entityId,
+                        id: apiKey.id,
+                        disabled: false,
+                      });
+                    }
+                    capture(`${scope}_settings:api_key_enable`);
+                  } catch (error) {
+                    reportNonTrpcError(error, "api-keys");
+                    throw error;
+                  }
                 }}
-                permissionsAction={permissionsPopup.action}
-                hasWriteAccess={hasWriteAccess}
-                onDelete={openDeleteDialog}
-                noResultsMessage={noResultsMessage}
-              />
+              >
+                {({ openDialog: openEnableDialog }) => (
+                  <ConfirmationDialogController<{ id: string }>
+                    title="Delete API key"
+                    text="Are you sure you want to delete this API key? This action cannot be undone."
+                    confirmLabel="Permanently delete"
+                    variant="destructive"
+                    loading={deleteApiKey.isPending}
+                    error={deleteApiKey.error?.message}
+                    onAfterDismiss={deleteApiKey.reset}
+                    onConfirm={async (apiKey) => {
+                      try {
+                        if (scope === "project") {
+                          await deleteProjectApiKey.mutateAsync({
+                            projectId: entityId,
+                            id: apiKey.id,
+                          });
+                        } else {
+                          await deleteOrganizationApiKey.mutateAsync({
+                            orgId: entityId,
+                            id: apiKey.id,
+                          });
+                        }
+                        capture(`${scope}_settings:api_key_delete`);
+                      } catch (error) {
+                        reportNonTrpcError(error, "api-keys");
+                        throw error;
+                      }
+                    }}
+                  >
+                    {({ openDialog: openDeleteDialog }) => (
+                      <ApiKeySettingsTable
+                        search={{
+                          value: searchQuery,
+                          onChange: setSearchQuery,
+                        }}
+                        gatewayKeyFilter={
+                          showGatewayKeyFilter
+                            ? {
+                                includeGatewayKeys,
+                                onIncludeGatewayKeysChange:
+                                  setIncludeGatewayKeys,
+                              }
+                            : undefined
+                        }
+                        data={tableData}
+                        editNameAction={{
+                          hasAccess: hasWriteAccess,
+                          onClick: openEditNameDialog,
+                        }}
+                        permissionsAction={permissionsPopup.action}
+                        hasWriteAccess={hasWriteAccess}
+                        onToggleDisabled={(apiKey) =>
+                          apiKey.disabledAt != null
+                            ? openEnableDialog(apiKey)
+                            : openDisableDialog(apiKey)
+                        }
+                        onDelete={openDeleteDialog}
+                        noResultsMessage={noResultsMessage}
+                      />
+                    )}
+                  </ConfirmationDialogController>
+                )}
+              </ConfirmationDialogController>
             )}
           </ConfirmationDialogController>
         )}

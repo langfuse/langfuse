@@ -30,6 +30,7 @@ const apiKey = (over: Partial<ApiKey> = {}): ApiKey =>
     displaySecretKey: "sk-...abc",
     lastUsedAt: null,
     expiresAt: null,
+    disabledAt: null,
     isInAppAgentKey: false,
     projectId: "prj_1",
     orgId: "org_1",
@@ -226,6 +227,36 @@ describe("an expired key is rejected like an unknown key", () => {
       parseAuthorizationHeader(basicHeader("pk-lf-1", "sk")),
     );
     expect(result.success).toBe(true);
+  });
+});
+
+describe("a disabled key is rejected like an unknown key", () => {
+  const disabled = () => apiKey({ disabledAt: new Date(Date.now() - 1_000) });
+
+  it("401s a disabled secret over Basic", async () => {
+    const store = stubStore({
+      findByFastHash: vi.fn(async () => lookup(disabled())),
+    });
+    const result = await verifier(store).verify(
+      parseAuthorizationHeader(basicHeader("pk-lf-1", "sk")),
+    );
+    expect(result).toMatchObject({
+      success: false,
+      error: { message: invalidCredentials },
+    });
+  });
+
+  it("401s a disabled public key over Bearer", async () => {
+    const store = stubStore({
+      findByPublicKey: vi.fn(async () => lookup(disabled())),
+    });
+    const result = await verifier(store).verify(
+      parseAuthorizationHeader("Bearer pk-lf-1"),
+    );
+    expect(result).toMatchObject({
+      success: false,
+      error: { message: invalidCredentials },
+    });
   });
 });
 

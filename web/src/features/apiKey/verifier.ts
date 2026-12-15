@@ -48,11 +48,11 @@ export class Verifier {
     secretKey: string,
   ): Promise<VerifyApiKeyResult> {
     const byPrivateKey = await this.verifyPrivateKey(secretKey);
-    if (byPrivateKey) return rejectExpired(byPrivateKey);
+    if (byPrivateKey) return rejectInactive(byPrivateKey);
 
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
     const bySlowHash = await this.backfillSlowHash(publicKey, secretKey);
-    if (bySlowHash) return rejectExpired(bySlowHash);
+    if (bySlowHash) return rejectInactive(bySlowHash);
 
     return unauthorizedError(invalidCredentials);
   }
@@ -64,10 +64,10 @@ export class Verifier {
 
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
     const byPublicKey = await this.verifyPublicKey(token);
-    if (byPublicKey) return rejectExpired(byPublicKey);
+    if (byPublicKey) return rejectInactive(byPublicKey);
 
     const byPrivateKey = await this.verifyPrivateKey(token);
-    if (byPrivateKey) return rejectExpired(byPrivateKey);
+    if (byPrivateKey) return rejectInactive(byPrivateKey);
 
     return unauthorizedError(invalidCredentials);
   }
@@ -141,12 +141,13 @@ function privateKey(apiKey: ApiKey): VerifyApiKeyResult {
   return { success: true, authorization: "privateKey", apiKey };
 }
 
-/** rejectExpired maps a verified key past its expiry to the unknown-key 401. */
-function rejectExpired(result: VerifyApiKeyResult): VerifyApiKeyResult {
+/** rejectInactive maps a verified key that is expired or disabled to the unknown-key 401. */
+function rejectInactive(result: VerifyApiKeyResult): VerifyApiKeyResult {
   if (
     result.success &&
     result.authorization !== "admin" &&
-    isApiKeyExpired(result.apiKey.expiresAt)
+    (isApiKeyExpired(result.apiKey.expiresAt) ||
+      result.apiKey.disabledAt != null)
   ) {
     return unauthorizedError(invalidCredentials);
   }

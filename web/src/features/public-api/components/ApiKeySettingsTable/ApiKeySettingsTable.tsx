@@ -1,11 +1,18 @@
 import { useCallback, useMemo } from "react";
-import { Pencil, SquareArrowOutUpRight, Trash } from "@langfuse/icons";
+import {
+  Ban,
+  CheckCircle,
+  Pencil,
+  SquareArrowOutUpRight,
+  Trash,
+} from "@langfuse/icons";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
 
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type TableProps } from "@/src/components/design-system/table/Table";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
@@ -37,6 +44,7 @@ export function ApiKeySettingsTable({
   editNameAction,
   permissionsAction,
   hasWriteAccess,
+  onToggleDisabled,
   onDelete,
   search,
   gatewayKeyFilter,
@@ -97,6 +105,26 @@ export function ApiKeySettingsTable({
         header: "Secret Key",
         enableResizing: false,
       }),
+      createBadgeTableColumn<ApiKeySettingsTableRow>({
+        id: "status",
+        range: "semantic",
+        accessorFn: (apiKey) => {
+          if (apiKey.disabledAt != null) return "Disabled";
+          if (isApiKeyExpired(apiKey.expiresAt)) return "Expired";
+          return "Active";
+        },
+        header: "Status",
+        enableResizing: false,
+        getBadge: (status) => {
+          if (status === "Disabled") {
+            return { variant: "destructive", value: "Disabled" };
+          }
+          if (status === "Expired") {
+            return { variant: "warning", value: "Expired" };
+          }
+          return { variant: "success", value: "Active" };
+        },
+      }),
       createDateTableColumn<ApiKeySettingsTableRow>({
         accessorKey: "expiresAt",
         header: "Expiration",
@@ -119,20 +147,33 @@ export function ApiKeySettingsTable({
   const actions = useCallback<
     NonNullable<TableProps<ApiKeySettingsTableRow>["actions"]>
   >(
-    (apiKey) => [
-      {
-        id: "delete",
-        type: "item",
-        title: "Delete API key",
-        icon: Trash,
-        variant: "destructive",
-        disabled: hasWriteAccess
-          ? undefined
-          : { reason: "You do not have permission to delete this API key" },
-        onClick: () => onDelete(apiKey),
-      },
-    ],
-    [hasWriteAccess, onDelete],
+    (apiKey) => {
+      const isDisabled = apiKey.disabledAt != null;
+      return [
+        {
+          id: "toggle-disabled",
+          type: "item",
+          title: isDisabled ? "Enable API key" : "Disable API key",
+          icon: isDisabled ? CheckCircle : Ban,
+          disabled: hasWriteAccess
+            ? undefined
+            : { reason: "You do not have permission to update this API key" },
+          onClick: () => onToggleDisabled(apiKey),
+        },
+        {
+          id: "delete",
+          type: "item",
+          title: "Delete API key",
+          icon: Trash,
+          variant: "destructive",
+          disabled: hasWriteAccess
+            ? undefined
+            : { reason: "You do not have permission to delete this API key" },
+          onClick: () => onDelete(apiKey),
+        },
+      ];
+    },
+    [hasWriteAccess, onToggleDisabled, onDelete],
   );
 
   return (
@@ -250,6 +291,7 @@ type ApiKeySettingsTableProps = Pick<
   /** permissionsAction adds a permissions column whose cells open the key's permissions. */
   permissionsAction?: PermissionsAction;
   hasWriteAccess: boolean;
+  onToggleDisabled: (apiKey: ApiKeySettingsTableRow) => void;
   onDelete: (apiKey: ApiKeySettingsTableRow) => void;
   search: { value: string; onChange: (value: string) => void };
   gatewayKeyFilter?: GatewayKeyFilter;
