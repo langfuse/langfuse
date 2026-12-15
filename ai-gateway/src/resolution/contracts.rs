@@ -323,6 +323,7 @@ const RESERVED_EXTRA_HEADERS: &[&str] = &[
     "content-length",
     "host",
     "keep-alive",
+    "langfuse-gateway-hop",
     "proxy-authorization",
     "proxy-connection",
     "te", // codespell:ignore

@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::{
     correlation::RequestCorrelation,
-    http::{InferenceHttpError, InferenceRouteState, extract_gateway_key},
+    http::{InferenceHttpError, InferenceRouteState, extract_gateway_key, validate_gateway_hops},
     observability::ErrorOrigin,
 };
 
@@ -76,6 +76,7 @@ fn prepare_mcp_request(
     let Some(inference) = state.ready_inference() else {
         return Err(InferenceHttpError::Unavailable);
     };
+    validate_gateway_hops(headers, inference.hop_token())?;
     let gateway_key = extract_gateway_key(headers, true)?;
     Ok((inference, gateway_key.to_owned()))
 }
