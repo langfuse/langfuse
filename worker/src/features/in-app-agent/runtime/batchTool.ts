@@ -49,8 +49,27 @@ type ExecutableTool = {
 
 class BatchStepError extends Error {}
 class BatchTimeoutError extends Error {}
+class BatchNotStartedError extends BatchTimeoutError {}
 /** The run was cancelled; rethrown so the run unwinds instead of continuing. */
 class BatchCancelledError extends Error {}
+
+/** One MCP call made inside a batch, reported for tracing. */
+export type InAppAgentBatchTracedCall = {
+  batchToolCallId: string;
+  stepId: string;
+  /** 1-based page number, set for paginated steps. */
+  page?: number;
+  /** Prefixed (`langfuse_*`) tool name, as direct calls are traced. */
+  toolName: string;
+  /** Args as sent, with refs and cursors resolved. */
+  args: unknown;
+  startTime: Date;
+  endTime: Date;
+  output?: unknown;
+  error?: string;
+};
+
+type OnBatchToolCall = (call: InAppAgentBatchTracedCall) => void;
 
 type BatchStepValue = {
   value: unknown;
@@ -64,6 +83,7 @@ export function createBatchTool(params: {
   tools: Record<string, unknown>;
   policy: InAppAgentToolPolicy;
   sandbox: InAppAgentSandbox;
+  onToolCall?: OnBatchToolCall;
 }) {
   return createTool({
     id: IN_APP_AGENT_BATCH_TOOL_NAME,
@@ -96,6 +116,7 @@ export function createBatchTool(params: {
         context,
         tools: params.tools,
         sandbox: params.sandbox,
+        onToolCall: params.onToolCall,
       }),
   });
 }
@@ -139,6 +160,7 @@ async function runBatch(params: {
   context: unknown;
   tools: Record<string, unknown>;
   sandbox: InAppAgentSandbox;
+  onToolCall?: OnBatchToolCall;
 }): Promise<InAppAgentBatchResult> {
   const startedAt = Date.now();
   const problems = params.input.steps.map((step) =>
@@ -163,9 +185,12 @@ async function runBatch(params: {
   }
 
   const deadline = startedAt + IN_APP_AGENT_BATCH_TIMEOUT_MS;
-  const batchId = toFileSegment(
-    getToolCallId(params.context) ?? `batch-${startedAt}`,
-  );
+  const toolCallId = getToolCallId(params.context);
+  const batchId = toFileSegment(toolCallId ?? `batch-${startedAt}`);
+  const onToolCall =
+    toolCallId && params.onToolCall
+      ? reportSafely(toolCallId, params.onToolCall)
+      : undefined;
   const values = new Map<string, unknown>();
   const steps: InAppAgentBatchStepResult[] = [];
   const pendingFiles: { stepId: string; value: unknown }[] = [];
@@ -191,6 +216,7 @@ async function runBatch(params: {
         tools: params.tools,
         context: params.context,
         deadline,
+        onToolCall,
       });
       values.set(step.id, outcome.value);
 
@@ -246,6 +272,21 @@ async function runBatch(params: {
   };
 }
 
+/** Tracing must never break the batch, so reporting errors are logged and dropped. */
+function reportSafely(batchToolCallId: string, onToolCall: OnBatchToolCall) {
+  return (call: Omit<InAppAgentBatchTracedCall, "batchToolCallId">) => {
+    try {
+      onToolCall({ batchToolCallId, ...call });
+    } catch (error) {
+      logger.warn("In-app agent batch could not trace a tool call", {
+        error,
+        batchToolCallId,
+        stepId: call.stepId,
+      });
+    }
+  };
+}
+
 function getBatchStatus(
   okCount: number,
   stepCount: number,
@@ -263,6 +304,9 @@ async function runStep(params: {
   tools: Record<string, unknown>;
   context: unknown;
   deadline: number;
+  onToolCall?: (
+    call: Omit<InAppAgentBatchTracedCall, "batchToolCallId">,
+  ) => void;
 }): Promise<BatchStepValue> {
   const bareToolName = toBareToolName(params.step.tool);
   const registryToolName = getInAppAgentRegistryToolName(
@@ -283,13 +327,38 @@ async function runStep(params: {
     throw new BatchStepError("Step args must be an object.");
   }
 
-  const call = (callArgs: Record<string, unknown>) =>
-    callTool({
-      tool: tool as ExecutableTool,
-      args: callArgs,
-      context: params.context,
-      deadline: params.deadline,
-    });
+  const call = async (callArgs: Record<string, unknown>, page?: number) => {
+    const startTime = new Date();
+    const trace = (result: { output?: unknown; error?: string }) =>
+      params.onToolCall?.({
+        stepId: params.step.id,
+        ...(page !== undefined ? { page } : {}),
+        toolName: `langfuse_${bareToolName}`,
+        args: callArgs,
+        startTime,
+        endTime: new Date(),
+        ...result,
+      });
+
+    try {
+      const { raw, value } = await callTool({
+        tool: tool as ExecutableTool,
+        args: callArgs,
+        context: params.context,
+        deadline: params.deadline,
+      });
+      trace({ output: raw });
+      return value;
+    } catch (error) {
+      // A call that never started (time limit already hit) is not traced.
+      if (!(error instanceof BatchNotStartedError)) {
+        trace({
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      throw error;
+    }
+  };
 
   if (!params.step.paginate) {
     return { value: await call(args) };
@@ -301,7 +370,7 @@ async function runStep(params: {
   let lastPage: Record<string, unknown> = {};
 
   while (pages < params.step.paginate.maxPages) {
-    const page = await call(cursor ? { ...args, cursor } : args);
+    const page = await call(cursor ? { ...args, cursor } : args, pages + 1);
 
     if (!isRecord(page) || !Array.isArray(page.data)) {
       throw new BatchStepError(
@@ -341,11 +410,13 @@ async function callTool(params: {
   args: Record<string, unknown>;
   context: unknown;
   deadline: number;
-}): Promise<unknown> {
+}): Promise<{ raw: unknown; value: unknown }> {
   const remainingMs = params.deadline - Date.now();
 
   if (remainingMs <= 0) {
-    throw new BatchTimeoutError("Not started: the batch time limit was hit.");
+    throw new BatchNotStartedError(
+      "Not started: the batch time limit was hit.",
+    );
   }
 
   const parentSignal = getAbortSignal(params.context);
@@ -376,11 +447,11 @@ async function callTool(params: {
   });
 
   try {
-    const result = await Promise.race([
+    const raw = await Promise.race([
       params.tool.execute(params.args, context),
       aborted,
     ]);
-    return parseToolResult(result);
+    return { raw, value: parseToolResult(raw) };
   } finally {
     if (onAbort) {
       signal.removeEventListener("abort", onAbort);

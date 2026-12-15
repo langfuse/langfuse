@@ -43,7 +43,7 @@ import {
   parseMcpRateLimitError,
   withMcpRateLimitWait,
 } from "./mcpRateLimitWait";
-import { createBatchTool } from "./batchTool";
+import { createBatchTool, type InAppAgentBatchTracedCall } from "./batchTool";
 import {
   createSandboxTools,
   createQuestionnaireTool,
@@ -380,6 +380,13 @@ export async function createAgUiStream(params: {
         );
       }
     : undefined;
+  const onBatchToolCall = instrumentation
+    ? (call: InAppAgentBatchTracedCall) => {
+        recordInstrumentation("recordBatchToolCall", (instrumentation) =>
+          instrumentation.recordBatchToolCall(call),
+        );
+      }
+    : undefined;
 
   let subscription: { unsubscribe: () => void } | undefined;
   let ending = false;
@@ -656,6 +663,7 @@ export async function createAgUiStream(params: {
         onModelStreamPart,
         onToolExecutionStart,
         onToolExecutionEnd,
+        onBatchToolCall,
         stepLimitState,
       })
         .then(async (initialAdapter) => {
@@ -738,6 +746,7 @@ export async function createAgUiStream(params: {
               onModelStreamPart,
               onToolExecutionStart,
               onToolExecutionEnd,
+              onBatchToolCall,
               stepLimitState,
             });
 
@@ -1117,6 +1126,7 @@ async function createMastraAdapter(params: {
   onModelStreamPart?: (part: unknown) => void;
   onToolExecutionStart?: (toolCallId: string) => void;
   onToolExecutionEnd?: (toolCallId: string) => void;
+  onBatchToolCall?: (call: InAppAgentBatchTracedCall) => void;
   stepLimitState: StepLimitState;
 }) {
   const languageModel = await createInAppAgentLanguageModel({
@@ -1229,6 +1239,7 @@ async function createMastraAdapter(params: {
             ),
             policy: params.options.langfuseMcp.toolPolicy,
             sandbox: params.options.sandbox,
+            onToolCall: params.onBatchToolCall,
           }),
         }
       : {};

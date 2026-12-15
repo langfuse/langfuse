@@ -20,6 +20,7 @@ import {
 import { ResumeForwardedPropsSchema, type AgUiRunAgentInput } from "./types";
 import { compactTextMessageChunks } from "@langfuse/shared/in-app-agent/server/eventCompaction";
 import type { InAppAgentUserAccess } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import type { InAppAgentBatchTracedCall } from "./batchTool";
 import {
   assertUnreachable,
   SkillsAvailableInputSchema,
@@ -335,6 +336,50 @@ export class InAppAgentInstrumentation {
       times.endTime = new Date();
     }
     this.toolExecutionTimes.set(toolCallId, times);
+  }
+
+  /**
+   * Records one MCP call made inside a batch as a child of the batch tool
+   * observation, which shares the batch's tool call id.
+   */
+  recordBatchToolCall(call: InAppAgentBatchTracedCall) {
+    if (this.ended) {
+      return;
+    }
+
+    const id = [
+      call.batchToolCallId,
+      call.stepId,
+      ...(call.page !== undefined ? [`p${call.page}`] : []),
+    ].join("-");
+    const output =
+      call.output === undefined ? undefined : normalizeToolOutput(call.output);
+
+    this.enqueueObservation("TOOL", {
+      id,
+      traceId: this.traceId,
+      parentObservationId: call.batchToolCallId,
+      name: call.toolName,
+      startTime: call.startTime,
+      endTime: call.endTime,
+      completionStartTime: call.startTime,
+      input: call.args,
+      output:
+        output === undefined
+          ? undefined
+          : {
+              role: "tool",
+              name: call.toolName,
+              tool_call_id: id,
+              content: output,
+            },
+      ...(call.error ? { level: "ERROR", statusMessage: call.error } : {}),
+      metadata: {
+        batchToolCallId: call.batchToolCallId,
+        batchStepId: call.stepId,
+        ...(call.page !== undefined ? { batchPage: call.page } : {}),
+      },
+    });
   }
 
   recordModelCallStart(options: unknown) {
