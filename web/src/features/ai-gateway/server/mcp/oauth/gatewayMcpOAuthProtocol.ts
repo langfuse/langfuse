@@ -1,4 +1,5 @@
 import {
+  assertSecureTokenEndpoint,
   type AuthorizationServerMetadata,
   AuthorizationServerMismatchError,
   checkResourceAllowed,
@@ -97,6 +98,7 @@ export function decryptUserOAuthToken(
 const OAUTH_CLIENT_NAME = "Langfuse AI Gateway";
 const REVOCATION_TIMEOUT_MS = 5_000;
 const REVOCATION_CONCURRENCY = 10;
+const MAX_OAUTH_RESPONSE_BYTES = 512 * 1024;
 const LOCALHOST_HOST_PATTERN = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 
 export type ValidatedOAuthDiscovery = {
@@ -108,12 +110,54 @@ export type ValidatedOAuthDiscovery = {
 export function createOAuthFetch(timeoutMs: number): typeof fetch {
   const secureFetch = createSecureLlmFetch({
     logContext: "ai-gateway-mcp-oauth",
+    followRedirects: false,
   });
-  return (input, init) =>
-    secureFetch(input instanceof URL ? input.toString() : input, {
-      ...init,
-      signal: init?.signal ?? AbortSignal.timeout(timeoutMs),
-    });
+  return async (input, init) => {
+    const response = await secureFetch(
+      input instanceof URL ? input.toString() : input,
+      {
+        ...init,
+        redirect: "manual",
+        signal: init?.signal ?? AbortSignal.timeout(timeoutMs),
+      },
+    );
+    return withBoundedResponseBody(response, MAX_OAUTH_RESPONSE_BYTES);
+  };
+}
+
+function withBoundedResponseBody(
+  response: Response,
+  maxBytes: number,
+): Response {
+  const contentLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    response.body?.cancel().catch(() => {});
+    throw new InvalidRequestError(
+      "Upstream OAuth response exceeded maximum allowed size.",
+    );
+  }
+  if (!response.body) return response;
+
+  let received = 0;
+  const limiter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      if (received > maxBytes) {
+        controller.error(
+          new InvalidRequestError(
+            "Upstream OAuth response exceeded maximum allowed size.",
+          ),
+        );
+        return;
+      }
+      controller.enqueue(chunk);
+    },
+  });
+  return new Response(response.body.pipeThrough(limiter), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 
 export function buildBaseClientMetadata(callbackUrl: string) {
@@ -340,6 +384,12 @@ export async function revokeTokensBestEffort(
   const { revocationEndpoint, clientId } = oauthConfig;
   if (!revocationEndpoint || !clientId || tokens.length === 0) return;
 
+  try {
+    assertSecureTokenEndpoint(revocationEndpoint);
+  } catch {
+    return;
+  }
+
   const fetchFn = createOAuthFetch(REVOCATION_TIMEOUT_MS);
   const authMethod = oauthConfig.tokenEndpointAuthMethod ?? "none";
 
@@ -396,6 +446,13 @@ async function assertSafeOAuthEndpointUrl(
   if (parsed.username || parsed.password || parsed.hash) {
     throw new InvalidRequestError(
       `Discovered OAuth ${label} must not contain credentials or a fragment.`,
+    );
+  }
+  try {
+    assertSecureTokenEndpoint(rawUrl);
+  } catch {
+    throw new InvalidRequestError(
+      `Discovered OAuth ${label} must use HTTPS (or localhost).`,
     );
   }
   await validateLlmConnectionBaseURL(rawUrl).catch(() => {

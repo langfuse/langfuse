@@ -167,5 +167,27 @@ describe("GatewayMcpServerService", () => {
         session: testSession,
       }),
     ).rejects.toThrow(InvalidRequestError);
+
+    for (const blockedTokenUrl of [
+      "http://127.0.0.1:8080/token",
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.0.0.1/token",
+      "https://user:pass@auth.example.com/token",
+    ]) {
+      await expect(
+        service.create({
+          organizationId: "org-1",
+          name: "oauth-m2m-ssrf-token-url",
+          url: "https://1.1.1.1/mcp",
+          auth: {
+            type: "OAUTH_CLIENT_CREDENTIALS",
+            clientId: "cid-1",
+            clientSecret: "sec-1",
+            tokenUrl: blockedTokenUrl,
+          },
+          session: testSession,
+        }),
+      ).rejects.toThrow(InvalidRequestError);
+    }
   });
 });

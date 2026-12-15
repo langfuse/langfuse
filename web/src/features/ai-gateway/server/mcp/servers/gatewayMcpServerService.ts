@@ -604,9 +604,14 @@ export class GatewayMcpServerService {
           "A new OAuth client secret is required when changing the token URL",
         );
       }
-      if (params.isUrlOriginChanged) {
+      if (params.isUrlOriginChanged || (params.isUrlChanged && !nextTokenUrl)) {
         throw new InvalidRequestError(
-          "A new OAuth client secret is required when changing the server URL origin",
+          "A new OAuth client secret is required when changing the server URL",
+        );
+      }
+      if (sameType && prev?.clientId !== nextClientId) {
+        throw new InvalidRequestError(
+          "A new OAuth client secret is required when changing the client ID",
         );
       }
       if (!sameType || !params.existing?.encryptedCredential) {

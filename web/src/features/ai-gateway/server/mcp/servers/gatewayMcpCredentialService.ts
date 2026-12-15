@@ -173,6 +173,14 @@ export class GatewayMcpCredentialService {
     }
     const trimmedSecret = rawSecret.trim();
     if (!trimmedSecret) return null;
+    if (trimmedSecret.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmedSecret) as { kind?: unknown };
+        if (parsed && parsed.kind === "oauth_token") return null;
+      } catch {
+        // Plain API key that happens to begin with `{`.
+      }
+    }
     return {
       name: params.headerName,
       value: formatHeaderValue(params.headerPrefix, trimmedSecret),

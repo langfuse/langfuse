@@ -84,10 +84,10 @@ export function useGatewayMcpServerForm({
   const canKeepExistingOAuthClientSecret =
     Boolean(existingServer?.oauthConfig?.hasClientSecret) &&
     existingServer?.authType === watched.authType &&
+    !requiresOAuthClientSecret &&
     !isUrlOriginChanged &&
     !hasOAuthTokenUrlChanged(existingServer, watched) &&
-    (watched.authType === "OAUTH_CLIENT_CREDENTIALS" ||
-      !hasOAuthClientChanged(existingServer, watched));
+    !hasOAuthClientChanged(existingServer, watched);
   const willClearUserCredentials =
     (existingServer?.authType === "API_KEY_USER" &&
       (watched.authType !== "API_KEY_USER" || isUrlOriginChanged)) ||
@@ -336,9 +336,16 @@ function doesRequireOAuthClientSecret(
     ) {
       return true;
     }
+    const isUrlChanged = values.url.trim() !== existingServer.url;
+    const hasTokenUrl = values.oauthTokenUrl.trim().length > 0;
+    const isClientIdChanged =
+      (existingServer.oauthConfig?.clientId ?? "") !==
+      values.oauthClientId.trim();
     return (
       !existingServer.oauthConfig?.hasClientSecret ||
       isUrlOriginChanged ||
+      (isUrlChanged && !hasTokenUrl) ||
+      isClientIdChanged ||
       hasOAuthTokenUrlChanged(existingServer, values)
     );
   }

@@ -4,6 +4,7 @@ import {
   auth as mcpAuth,
   ClientCredentialsProvider,
   discoverOAuthServerInfo,
+  exchangeAuthorization,
   fetchToken,
   type OAuthClientInformationMixed,
   type OAuthDiscoveryState,
@@ -316,46 +317,61 @@ export class GatewayMcpOAuthService {
     }
 
     const activeClientId = savedClient?.client_id ?? existing.clientId!;
-    const activeSecret =
-      savedClient && "client_secret" in savedClient
-        ? (savedClient.client_secret ?? null)
-        : existingSecret;
-    const isRebind =
-      existing.registrationMode === "automatic" &&
-      ((Boolean(existing.issuer) &&
-        existing.issuer !== validated.asMetadata.issuer) ||
-        (Boolean(existing.clientId) && existing.clientId !== activeClientId));
-
     let resolvedRegistrationType: "static" | "cimd" | "dcr" = "dcr";
     if (existing.registrationMode === "static") {
       resolvedRegistrationType = "static";
     } else if (activeClientId === cimdUrl) {
       resolvedRegistrationType = "cimd";
     }
+    let activeSecret: string | null = existingSecret;
+    if (resolvedRegistrationType === "cimd") {
+      activeSecret = null;
+    } else if (savedClient) {
+      activeSecret =
+        "client_secret" in savedClient
+          ? (savedClient.client_secret ?? null)
+          : null;
+    }
+    const isRebind =
+      existing.registrationMode === "automatic" &&
+      ((Boolean(existing.issuer) &&
+        existing.issuer !== validated.asMetadata.issuer) ||
+        (Boolean(existing.clientId) && existing.clientId !== activeClientId));
 
-    const { removedUserCredentials } =
-      await this.repo.saveOAuthClientRegistration({
+    const nextOAuthConfig: GatewayMcpStoredOAuthConfig = {
+      ...existing,
+      clientId: activeClientId,
+      hasClientSecret: Boolean(activeSecret),
+      tokenEndpointAuthMethod: selectClientAuthMethod(
+        buildClientInfo(activeClientId, activeSecret),
+        validated.asMetadata.token_endpoint_auth_methods_supported ?? [],
+      ),
+      resolvedRegistrationType,
+      issuer: validated.asMetadata.issuer,
+      authorizationEndpoint: validated.asMetadata.authorization_endpoint,
+      tokenEndpoint: validated.asMetadata.token_endpoint,
+      revocationEndpoint: validated.revocationEndpoint,
+      resource: validated.resource,
+      authorizationResponseIssParameterSupported:
+        validated.asMetadata.authorization_response_iss_parameter_supported ===
+        true,
+    };
+
+    const shouldWriteSecret =
+      Boolean(savedClient) || resolvedRegistrationType === "cimd" || isRebind;
+    const configUnchanged =
+      !shouldWriteSecret &&
+      !isRebind &&
+      JSON.stringify(nextOAuthConfig) === JSON.stringify(server.oauthConfig);
+
+    if (!configUnchanged) {
+      const saved = await this.repo.saveOAuthClientRegistration({
         organizationId: params.organizationId,
         serverId: server.id,
-        oauthConfig: {
-          ...existing,
-          clientId: activeClientId,
-          hasClientSecret: Boolean(activeSecret),
-          tokenEndpointAuthMethod: selectClientAuthMethod(
-            buildClientInfo(activeClientId, activeSecret),
-            validated.asMetadata.token_endpoint_auth_methods_supported ?? [],
-          ),
-          resolvedRegistrationType,
-          issuer: validated.asMetadata.issuer,
-          authorizationEndpoint: validated.asMetadata.authorization_endpoint,
-          tokenEndpoint: validated.asMetadata.token_endpoint,
-          revocationEndpoint: validated.revocationEndpoint,
-          resource: validated.resource,
-          authorizationResponseIssParameterSupported:
-            validated.asMetadata
-              .authorization_response_iss_parameter_supported === true,
-        },
-        ...(savedClient
+        expectedAuthType: "OAUTH_USER",
+        expectedUpdatedAt: server.updatedAt,
+        oauthConfig: nextOAuthConfig,
+        ...(shouldWriteSecret
           ? {
               encryptedClientSecret: activeSecret
                 ? encryptOAuthClientSecret(activeSecret)
@@ -364,15 +380,23 @@ export class GatewayMcpOAuthService {
           : {}),
         clearUserCredentials: isRebind,
       });
+      if (!saved.updated) {
+        throw new InvalidRequestError(
+          "MCP server settings changed while starting OAuth. Try connecting again.",
+        );
+      }
 
-    await invalidateGatewayMcpServerCache(params.organizationId, [server.name]);
+      await invalidateGatewayMcpServerCache(params.organizationId, [
+        server.name,
+      ]);
 
-    if (isRebind) {
-      this.scheduleRemovedOAuthRevocation({
-        oauthConfig: existing,
-        encryptedCredential: server.encryptedCredential,
-        userEncryptedCredentials: removedUserCredentials,
-      });
+      if (isRebind) {
+        this.scheduleRemovedOAuthRevocation({
+          oauthConfig: existing,
+          encryptedCredential: server.encryptedCredential,
+          userEncryptedCredentials: saved.removedUserCredentials,
+        });
+      }
     }
 
     await defaultRedis.set(
@@ -498,32 +522,18 @@ export class GatewayMcpOAuthService {
       return redirect({ oauth_status: "error", oauth_error: "server_changed" });
     }
 
-    let exchanged: OAuthTokens | undefined;
+    let exchanged: OAuthTokens;
     try {
-      await mcpAuth(
-        {
-          redirectUrl: pending.redirectUri,
-          clientMetadata: buildBaseClientMetadata(pending.redirectUri),
-          discoveryState: () => pending.discoveryState,
-          clientInformation: () => ({
-            ...buildClientInfo(pending.clientId, ctx.clientSecret),
-            issuer: expectedIssuer,
-          }),
-          codeVerifier: () => pending.codeVerifier,
-          saveCodeVerifier: () => {},
-          tokens: () => undefined,
-          saveTokens: (tokens) => {
-            exchanged = tokens;
-          },
-          redirectToAuthorization: () => {},
-        },
-        {
-          serverUrl: ctx.server.url,
-          authorizationCode: params.codeParam,
-          iss: params.issParam ?? undefined,
-          fetchFn: createOAuthFetch(TOKEN_TIMEOUT_MS),
-        },
-      );
+      exchanged = await exchangeAuthorization(expectedIssuer, {
+        metadata: pending.discoveryState.authorizationServerMetadata,
+        clientInformation: buildClientInfo(pending.clientId, ctx.clientSecret),
+        authorizationCode: params.codeParam,
+        iss: params.issParam ?? undefined,
+        codeVerifier: pending.codeVerifier,
+        redirectUri: pending.redirectUri,
+        resource: new URL(resource),
+        fetchFn: createOAuthFetch(TOKEN_TIMEOUT_MS),
+      });
     } catch (error) {
       logger.warn("MCP OAuth token exchange failed", {
         organizationId: pending.organizationId,
@@ -535,28 +545,32 @@ export class GatewayMcpOAuthService {
         oauth_error: "token_exchange_failed",
       });
     }
-    if (!exchanged) {
-      return redirect({
-        oauth_status: "error",
-        oauth_error: "token_exchange_failed",
-      });
-    }
 
     const tokenPayload = toStoredTokenPayload(
       exchanged,
       expectedIssuer,
       resource,
     );
-    const saved = await this.repo.upsertUserCredential({
+    const saved = await this.repo.upsertUserCredentialIfServerMatches({
       organizationId: pending.organizationId,
       serverId: ctx.server.id,
       userId: pending.userId,
+      expectedAuthType: "OAUTH_USER",
+      expectedUpdatedAt: ctx.server.updatedAt,
       encryptedCredential: encryptUserOAuthToken(tokenPayload),
-      displaySecretKey: null,
       expiresAt: tokenPayload.expiresAt
         ? new Date(tokenPayload.expiresAt)
         : null,
     });
+    if (!saved) {
+      revokeTokensBestEffort(ctx.oauthConfig, ctx.clientSecret, [
+        tokenPayload,
+      ]).catch(() => {});
+      return redirect({
+        oauth_status: "error",
+        oauth_error: "server_changed",
+      });
+    }
     await invalidateUserOAuthCaches(
       pending.organizationId,
       ctx.server.id,
@@ -649,6 +663,7 @@ export class GatewayMcpOAuthService {
             ? [cfg.tokenEndpointAuthMethod]
             : ["client_secret_basic", "client_secret_post"];
 
+          let activeCacheKey = cacheKey;
           if (!tokenEndpoint || !issuer) {
             const discovered = await this.discoverAuthorizationServer(
               server.url,
@@ -660,9 +675,11 @@ export class GatewayMcpOAuthService {
             authMethods =
               discovered.asMetadata.token_endpoint_auth_methods_supported ??
               authMethods;
-            await this.repo.saveOAuthClientRegistration({
+            const saved = await this.repo.saveOAuthClientRegistration({
               organizationId,
               serverId: server.id,
+              expectedAuthType: "OAUTH_CLIENT_CREDENTIALS",
+              expectedUpdatedAt: new Date(server.updatedAt),
               oauthConfig: {
                 ...cfg,
                 issuer,
@@ -675,6 +692,10 @@ export class GatewayMcpOAuthService {
                 ),
               },
             });
+            if (!saved.updated) {
+              return null;
+            }
+            activeCacheKey = `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${server.id}:${saved.updatedAt.getTime()}`;
             await invalidateGatewayMcpServerCache(organizationId, [
               server.name,
             ]);
@@ -698,7 +719,12 @@ export class GatewayMcpOAuthService {
               ? Math.max(5, Math.min(3600, Math.floor(tokens.expires_in)))
               : 300;
             await defaultRedis
-              .set(cacheKey, encryptUserOAuthToken(payload), "EX", ttlSeconds)
+              .set(
+                activeCacheKey,
+                encryptUserOAuthToken(payload),
+                "EX",
+                ttlSeconds,
+              )
               .catch(() => {});
           }
           return payload.accessToken;
@@ -731,7 +757,12 @@ export class GatewayMcpOAuthService {
   ): Promise<ResolvedOAuthAccessToken> {
     const current = decryptUserOAuthToken(params.userEncryptedCredential);
     const cfg = params.server.oauthConfig;
-    if (!current || (cfg?.issuer && current.issuer !== cfg.issuer)) {
+    if (
+      !current ||
+      !cfg?.issuer ||
+      current.issuer !== cfg.issuer ||
+      !matchesServerResourceOrigin(current.resource, params.server.url)
+    ) {
       return { status: "missing" };
     }
     if (!canRefreshToken(current, cfg)) return toTokenResult(current);
@@ -747,7 +778,18 @@ export class GatewayMcpOAuthService {
           serverId: params.server.id,
           userId: params.userId,
         });
-        return toTokenResult(reloaded?.token ?? current);
+        if (
+          !reloaded?.token ||
+          !reloaded.oauthConfig.issuer ||
+          reloaded.token.issuer !== reloaded.oauthConfig.issuer ||
+          !matchesServerResourceOrigin(
+            reloaded.token.resource,
+            reloaded.server.url,
+          )
+        ) {
+          return { status: "missing" };
+        }
+        return toTokenResult(reloaded.token);
       },
     );
   }
@@ -999,6 +1041,18 @@ function buildProductUrl(path: string): string {
 
 function getClientMetadataUrl(): string {
   return buildProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
+}
+
+function matchesServerResourceOrigin(
+  tokenResource: string | undefined,
+  serverUrl: string,
+): boolean {
+  if (!tokenResource) return true;
+  try {
+    return new URL(tokenResource).origin === new URL(serverUrl).origin;
+  } catch {
+    return false;
+  }
 }
 
 function isUnexpired(token: GatewayMcpOAuthTokenPayload): boolean {

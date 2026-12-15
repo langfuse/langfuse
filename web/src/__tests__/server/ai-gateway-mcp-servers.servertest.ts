@@ -683,9 +683,25 @@ describe("AI Gateway MCP servers tRPC router", () => {
     expect(autoOAuthServer.authType).toBe("OAUTH_USER");
     expect(autoOAuthServer.oauthConfig?.registrationMode).toBe("automatic");
 
+    const m2mSecret = "super-secret-m2m-client-secret";
+    const m2mServer = await ownerCaller.aiGateway.mcp.create({
+      orgId,
+      name: "m2m-oauth",
+      url: "https://1.1.1.1/tenant-a/mcp",
+      auth: {
+        type: "OAUTH_CLIENT_CREDENTIALS",
+        clientId: "m2m-cid-1",
+        clientSecret: m2mSecret,
+        scopes: "mcp:read",
+      },
+    });
+    expect(m2mServer.authType).toBe("OAUTH_CLIENT_CREDENTIALS");
+    expect(JSON.stringify(m2mServer)).not.toContain(m2mSecret);
+
     // VIEWER read-path secret redaction negative test: neither list nor getById exposes secrets.
     const viewerList = await viewerCaller.aiGateway.mcp.list({ orgId });
     expect(JSON.stringify(viewerList)).not.toContain(clientSecret);
+    expect(JSON.stringify(viewerList)).not.toContain(m2mSecret);
     expect(JSON.stringify(viewerList)).not.toContain("encryptedCredential");
 
     const viewerDetail = await viewerCaller.aiGateway.mcp.getById({
@@ -694,6 +710,38 @@ describe("AI Gateway MCP servers tRPC router", () => {
     });
     expect(JSON.stringify(viewerDetail)).not.toContain(clientSecret);
     expect(JSON.stringify(viewerDetail)).not.toContain("encryptedCredential");
+
+    const viewerM2mDetail = await viewerCaller.aiGateway.mcp.getById({
+      orgId,
+      id: m2mServer.id,
+    });
+    expect(JSON.stringify(viewerM2mDetail)).not.toContain(m2mSecret);
+    expect(JSON.stringify(viewerM2mDetail)).not.toContain(
+      "encryptedCredential",
+    );
+
+    // Changing only URL path or clientId on M2M without a new secret is rejected to prevent exfiltration.
+    await expectTrpcError(
+      ownerCaller.aiGateway.mcp.update({
+        orgId,
+        id: m2mServer.id,
+        url: "https://1.1.1.1/tenant-b/mcp",
+      }),
+      400,
+      /new OAuth client secret is required/i,
+    );
+    await expectTrpcError(
+      ownerCaller.aiGateway.mcp.update({
+        orgId,
+        id: m2mServer.id,
+        auth: {
+          type: "OAUTH_CLIENT_CREDENTIALS",
+          clientId: "m2m-cid-2",
+        },
+      }),
+      400,
+      /new OAuth client secret is required/i,
+    );
 
     // Non-auth Settings update must not rewrite encryptedCredential.
     const rawBefore = await prisma.gatewayMcpServer.findUniqueOrThrow({

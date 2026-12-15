@@ -383,35 +383,116 @@ export class GatewayMcpServerRepository {
     return result.count > 0;
   }
 
+  async upsertUserCredentialIfServerMatches(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+    expectedAuthType: GatewayMcpAuthType;
+    expectedUpdatedAt: Date;
+    encryptedCredential: string;
+    expiresAt: Date | null;
+  }): Promise<{ id: string; serverUpdatedAt: Date } | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const server = await tx.gatewayMcpServer.findFirst({
+        where: {
+          id: params.serverId,
+          organizationId: params.organizationId,
+          authType: params.expectedAuthType,
+          updatedAt: params.expectedUpdatedAt,
+        },
+        select: { id: true, updatedAt: true },
+      });
+      if (!server) return null;
+
+      const row = await tx.gatewayMcpUserCredential.upsert({
+        where: {
+          organizationId_serverId_userId: {
+            organizationId: params.organizationId,
+            serverId: params.serverId,
+            userId: params.userId,
+          },
+        },
+        create: {
+          organizationId: params.organizationId,
+          serverId: params.serverId,
+          userId: params.userId,
+          encryptedCredential: params.encryptedCredential,
+          displaySecretKey: null,
+          expiresAt: params.expiresAt,
+        },
+        update: {
+          encryptedCredential: params.encryptedCredential,
+          displaySecretKey: null,
+          expiresAt: params.expiresAt,
+        },
+        select: { id: true },
+      });
+      return { id: row.id, serverUpdatedAt: server.updatedAt };
+    });
+  }
+
   async saveOAuthClientRegistration(params: {
     organizationId: string;
     serverId: string;
+    expectedAuthType: GatewayMcpAuthType;
+    expectedUpdatedAt: Date;
     oauthConfig: GatewayMcpStoredOAuthConfig;
     encryptedClientSecret?: string | null;
     clearUserCredentials?: boolean;
-  }): Promise<{ removedUserCredentials: string[] }> {
-    const removedUserCredentials = params.clearUserCredentials
-      ? await this.listUserEncryptedCredentials({
+  }): Promise<{
+    updated: boolean;
+    updatedAt: Date;
+    removedUserCredentials: string[];
+  }> {
+    return this.prisma.$transaction(async (tx) => {
+      const nextUpdatedAt = new Date();
+      const updated = await tx.gatewayMcpServer.updateMany({
+        where: {
+          id: params.serverId,
           organizationId: params.organizationId,
-          serverId: params.serverId,
-        })
-      : [];
+          authType: params.expectedAuthType,
+          updatedAt: params.expectedUpdatedAt,
+        },
+        data: {
+          oauthConfig: params.oauthConfig,
+          updatedAt: nextUpdatedAt,
+          ...(params.encryptedClientSecret !== undefined
+            ? { encryptedCredential: params.encryptedClientSecret }
+            : {}),
+        },
+      });
+      if (updated.count === 0) {
+        return {
+          updated: false,
+          updatedAt: params.expectedUpdatedAt,
+          removedUserCredentials: [],
+        };
+      }
 
-    await this.prisma.gatewayMcpServer.update({
-      where: { id: params.serverId, organizationId: params.organizationId },
-      data: {
-        oauthConfig: params.oauthConfig,
-        ...(params.encryptedClientSecret !== undefined
-          ? { encryptedCredential: params.encryptedClientSecret }
-          : {}),
-        ...(params.clearUserCredentials
-          ? { userCredentials: { deleteMany: {} } }
-          : {}),
-      },
-      select: { id: true },
+      let removedUserCredentials: string[] = [];
+      if (params.clearUserCredentials) {
+        const rows = await tx.gatewayMcpUserCredential.findMany({
+          where: {
+            organizationId: params.organizationId,
+            serverId: params.serverId,
+          },
+          select: { encryptedCredential: true },
+        });
+        removedUserCredentials = rows.map((r) => r.encryptedCredential);
+        await tx.gatewayMcpUserCredential.deleteMany({
+          where: {
+            organizationId: params.organizationId,
+            serverId: params.serverId,
+          },
+        });
+      }
+
+      return {
+        updated: true,
+        updatedAt: nextUpdatedAt,
+        removedUserCredentials,
+      };
     });
-
-    return { removedUserCredentials };
   }
 
   async listUserCredentials(params: {

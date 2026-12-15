@@ -90,9 +90,11 @@ vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
 import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
+  createOAuthFetch,
   defaultStoredOAuthConfig,
   encryptOAuthClientSecret,
 } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
+import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const testSession = {
@@ -142,13 +144,51 @@ function createFakeOAuthPrisma(initialServer: Record<string, unknown>) {
       fn(prisma),
     ),
     gatewayMcpServer: {
-      findFirst: vi.fn(async () => storedServer),
+      findFirst: vi.fn(
+        async (args?: { where?: { authType?: unknown; updatedAt?: Date } }) => {
+          if (
+            args?.where?.authType !== undefined &&
+            storedServer.authType !== args.where.authType
+          ) {
+            return null;
+          }
+          if (
+            args?.where?.updatedAt instanceof Date &&
+            storedServer.updatedAt instanceof Date &&
+            storedServer.updatedAt.getTime() !== args.where.updatedAt.getTime()
+          ) {
+            return null;
+          }
+          return storedServer;
+        },
+      ),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         if ("userCredentials" in data) storedUserCredential = null;
         const { userCredentials: _uc, ...rest } = data;
         storedServer = { ...storedServer, ...rest, updatedAt: new Date() };
         return storedServer;
       }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { authType?: unknown; updatedAt?: Date };
+          data: Record<string, unknown>;
+        }) => {
+          if (
+            (where.authType !== undefined &&
+              storedServer.authType !== where.authType) ||
+            (where.updatedAt instanceof Date &&
+              storedServer.updatedAt instanceof Date &&
+              storedServer.updatedAt.getTime() !== where.updatedAt.getTime())
+          ) {
+            return { count: 0 };
+          }
+          storedServer = { ...storedServer, ...data };
+          return { count: 1 };
+        },
+      ),
     },
     gatewayMcpUserCredential: {
       findUnique: vi.fn(async () =>
@@ -221,6 +261,7 @@ function createFakeOAuthPrisma(initialServer: Record<string, unknown>) {
 
   return {
     prisma,
+    getServer: () => storedServer,
     setServer: (patch: Record<string, unknown>) => {
       storedServer = { ...storedServer, ...patch };
     },
@@ -747,6 +788,7 @@ describe("GatewayMcpOAuthService", () => {
         authType: "OAUTH_CLIENT_CREDENTIALS",
         oauthConfig: m2mConfig,
         encryptedCredential: encryptedSecret,
+        updatedAt: new Date(1000),
       }),
     );
     const service = new GatewayMcpOAuthService(fake.prisma);
@@ -788,6 +830,7 @@ describe("GatewayMcpOAuthService", () => {
     });
 
     const fetchCountAfterMint = mockFetch.mock.calls.length;
+    const savedUpdatedAt = (fake.getServer().updatedAt as Date).getTime();
     const cached = await service.resolveClientCredentialsBearerHeader({
       organizationId: "org-1",
       server: {
@@ -796,7 +839,7 @@ describe("GatewayMcpOAuthService", () => {
         url: "https://mcp.example.com/mcp",
         oauthConfig: m2mConfig,
         encryptedCredential: encryptedSecret,
-        updatedAt: 1000,
+        updatedAt: savedUpdatedAt,
       },
       isResolvePath: true,
     });
@@ -844,5 +887,102 @@ describe("GatewayMcpOAuthService", () => {
       }),
     ).toEqual(overridden);
     expect(mockFetch).toHaveBeenCalledTimes(fetchCountAfterShortMint);
+  });
+
+  it("clears old AS secret on CIMD rebind, fails closed on null issuer/mismatched resource, blocks OAuth blobs in decryptHeader, and caps response size", async () => {
+    // 1) Rebinding from confidential DCR (AS-1) to CIMD (AS-2) must clear AS-1's client_secret.
+    const dcrToCimdFake = createFakeOAuthPrisma(
+      makeOAuthServer({
+        oauthConfig: {
+          ...defaultStoredOAuthConfig("automatic"),
+          resolvedRegistrationType: "dcr",
+          clientId: "dcr-as1",
+          hasClientSecret: true,
+          issuer: "https://as1.example.com",
+          tokenEndpoint: "https://as1.example.com/token",
+          tokenEndpointAuthMethod: "client_secret_basic",
+        },
+        encryptedCredential: encryptOAuthClientSecret("as1-secret"),
+      }),
+    );
+    mockStandardDiscovery({
+      issuer: "https://as2.example.com",
+      client_id_metadata_document_supported: true,
+    });
+    await new GatewayMcpOAuthService(dcrToCimdFake.prisma).startAuthorization({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      session: testSession,
+    });
+    expect(dcrToCimdFake.getServer().encryptedCredential).toBeNull();
+    expect(
+      (dcrToCimdFake.getServer().oauthConfig as { hasClientSecret: boolean })
+        .hasClientSecret,
+    ).toBe(false);
+
+    // 2) resolveAccessToken fails closed when issuer is null or token resource origin mismatches server URL.
+    const validToken = GatewayMcpOAuthService.encryptUserTokenPayload({
+      v: 1,
+      kind: "oauth_token",
+      accessToken: "at_mcp_a",
+      refreshToken: "rt_mcp_a",
+      tokenType: "Bearer",
+      expiresAt: Date.now() + 3_600_000,
+      scope: "read",
+      issuer: "https://as.example.com",
+      resource: "https://mcp-a.example.com/mcp",
+    });
+    const service = new GatewayMcpOAuthService(dcrToCimdFake.prisma);
+    expect(
+      await service.resolveAccessToken({
+        organizationId: "org-1",
+        server: {
+          id: "srv-1",
+          url: "https://mcp-a.example.com/mcp",
+          oauthConfig: defaultStoredOAuthConfig("automatic"),
+        },
+        userId: "user-1",
+        userEncryptedCredential: validToken,
+        isResolvePath: true,
+      }),
+    ).toEqual({ status: "missing" });
+    expect(
+      await service.resolveAccessToken({
+        organizationId: "org-1",
+        server: {
+          id: "srv-1",
+          url: "https://mcp-b.example.com/mcp",
+          oauthConfig: {
+            ...defaultStoredOAuthConfig("automatic"),
+            issuer: "https://as.example.com",
+          },
+        },
+        userId: "user-1",
+        userEncryptedCredential: validToken,
+        isResolvePath: true,
+      }),
+    ).toEqual({ status: "missing" });
+
+    // 3) Static API key decryptHeader refuses to emit an OAuth token envelope.
+    const credService = new GatewayMcpCredentialService({} as PrismaClient);
+    expect(
+      credService.decryptHeader({
+        encryptedCredential: validToken,
+        headerName: "Authorization",
+        headerPrefix: "Bearer",
+      }),
+    ).toBeNull();
+
+    // 4) createOAuthFetch rejects oversized upstream bodies (> 512 KiB).
+    mockFetch.mockResolvedValueOnce(
+      new Response("x".repeat(600 * 1024), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const boundedRes = await createOAuthFetch(5_000)(
+      "https://auth.example.com/.well-known/oauth-authorization-server",
+    );
+    await expect(boundedRes.text()).rejects.toThrow(/maximum allowed size/i);
   });
 });
