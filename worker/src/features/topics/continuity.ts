@@ -520,7 +520,11 @@ function continuePreviousTopic(
       topicId,
       centroid: successor.centroid,
       radius: successor.radius,
-      metadata: { continuity: { status: "continued", rule: "claim" } },
+      metadata: {
+        continuity: { status: "continued", rule: "claim" },
+        // A merged leaf stays marked, so the merge judge never merges it again.
+        ...(metadata.merge !== undefined && { merge: metadata.merge }),
+      },
     };
   // A topic whose naming failed is named again, which needs a new version of the same topic.
   const { namingFailure, ...rest } = metadata;

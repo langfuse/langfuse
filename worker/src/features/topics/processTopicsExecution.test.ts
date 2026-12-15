@@ -1339,6 +1339,13 @@ describe("Topics execution", () => {
       await updateSelection("first");
       const first = structuredClone([...state.runs.values()].at(-1)!);
       const drifted = first.topics.find((topic) => topic.centroid[1] > 0.5)!;
+      // The drifting topic is a leaf merged on an earlier refit.
+      const merge = { from: ["absorbed"], names: [], score: 5 };
+      state.runs
+        .get(first.id)!
+        .topics.find(
+          (topic) => topic.topicId === drifted.topicId,
+        )!.metadata.merge = merge;
 
       // The second group moves outside its frozen radius but stays at least 0.9 similar.
       for (const summary of state.summaries.values())
@@ -1354,6 +1361,7 @@ describe("Topics execution", () => {
         (topic) => topic.topicId === drifted.topicId,
       )!;
       expect(successor.topicVersionId).not.toBe(drifted.topicVersionId);
+      expect(successor.metadata.merge).toEqual(merge);
       expect(state.name.mock.calls[2][0]).toMatchObject({
         previousTopic: { name: drifted.name },
       });
