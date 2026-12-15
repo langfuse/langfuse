@@ -244,3 +244,14 @@ export const Error = meta.story({
     },
   },
 });
+
+export const StickyActions = meta.story({
+  args: {
+    data: { status: "success", data: sortableRows },
+  },
+  render: (args) => (
+    <div className="flex h-64 w-[480px]">
+      <TableStory {...args} />
+    </div>
+  ),
+});
