@@ -1840,12 +1840,20 @@ async fn resolved_virtual_model_config_context(
     api_format: ApiFormat,
     steps: Value,
 ) -> ResolvedRequestContext {
+    resolved_virtual_model_config_context_with_limits(api_format, steps, None).await
+}
+
+async fn resolved_virtual_model_config_context_with_limits(
+    api_format: ApiFormat,
+    steps: Value,
+    request_limits: Option<Value>,
+) -> ResolvedRequestContext {
     let expires_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs()
         + 300;
-    let body = json!({
+    let mut body = json!({
         "version": 2,
         "attribution": {
             "organization_id": "org-1",
@@ -1863,6 +1871,9 @@ async fn resolved_virtual_model_config_context(
         "virtual_model": { "id": "vm-1", "slug": "coding" },
         "steps": steps
     });
+    if let Some(limits) = request_limits {
+        body["request_limits"] = limits;
+    }
     let web = FakeServer::start(move |_| {
         let body = body.clone();
         async move {
@@ -2348,53 +2359,12 @@ async fn virtual_model_config_streaming_timeout_cannot_exceed_configured_gateway
 }
 
 async fn resolved_policy_limited_context(steps: Value) -> ResolvedRequestContext {
-    let expires_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        + 300;
-    let body = json!({
-        "version": 2,
-        "attribution": {
-            "organization_id": "org-1",
-            "project_id": "project-1",
-            "key_id": "key-1",
-            "key_metadata": {},
-            "provider_connection_id": "conn-1"
-        },
-        "ingestion_mode": "usage",
-        "ingestion": {
-            "access_token": ingestion_token("org-1", "project-1"),
-            "token_type": "Bearer",
-            "expires_at": expires_at
-        },
-        "request_limits": {
-            "allow_fast_mode": false,
-            "max_reasoning_level": "low"
-        },
-        "virtual_model": { "id": "vm-1", "slug": "coding" },
-        "steps": steps
-    });
-    let web = FakeServer::start(move |_| {
-        let body = body.clone();
-        async move {
-            Response::builder()
-                .header("content-type", "application/json")
-                .body(Body::from(body.to_string()))
-                .unwrap()
-        }
-    })
-    .await;
-    web.control_plane()
-        .resolve(
-            "gateway-secret",
-            ApiFormat::OpenAiResponses,
-            "route:coding",
-            0,
-            "test-request-id",
-        )
-        .await
-        .unwrap()
+    resolved_virtual_model_config_context_with_limits(
+        ApiFormat::OpenAiResponses,
+        steps,
+        Some(json!({ "allow_fast_mode": false, "max_reasoning_level": "low" })),
+    )
+    .await
 }
 
 #[tokio::test]

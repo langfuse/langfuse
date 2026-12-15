@@ -1,10 +1,8 @@
-import { type ChangeEvent, useState } from "react";
+import { type ChangeEvent } from "react";
 import { clsx } from "clsx";
 import {
   Braces,
   Check,
-  ChevronDown,
-  ChevronRight,
   ChevronUp,
   Hash,
   Lock,
@@ -18,6 +16,7 @@ import {
   type IconComponent,
 } from "@langfuse/icons";
 
+import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import {
@@ -28,6 +27,7 @@ import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
@@ -50,6 +50,11 @@ type SectionKey = "body" | "retries" | "headers";
 const RULE_OP_OPTIONS: { value: VirtualModelRuleOp; label: string }[] = [
   { value: "set", label: "Set" },
   { value: "remove", label: "Remove" },
+];
+
+const BOOLEAN_OPTIONS: { value: "true" | "false"; label: string }[] = [
+  { value: "true", label: "true" },
+  { value: "false", label: "false" },
 ];
 
 const BODY_VALUE_TYPES: Record<
@@ -97,28 +102,12 @@ export function VirtualModelConfigEditor({
   onChange,
   onCollapse,
 }: VirtualModelConfigEditorProps) {
-  const [openSection, setOpenSection] = useState<SectionKey | null>(
-    defaultOpenSection,
-  );
-
   const hasAnyError = Boolean(
     errors.body || errors.timeoutMs || errors.retries || errors.headers,
   );
 
   const handleReset = () => {
     onChange(emptyVirtualModelConfigDraft());
-  };
-
-  const handleToggleBody = () => {
-    setOpenSection((current) => (current === "body" ? null : "body"));
-  };
-
-  const handleToggleRetries = () => {
-    setOpenSection((current) => (current === "retries" ? null : "retries"));
-  };
-
-  const handleToggleHeaders = () => {
-    setOpenSection((current) => (current === "headers" ? null : "headers"));
   };
 
   const handleBodyRulesChange = (nextRules: VirtualModelBodyRuleDraft[]) => {
@@ -163,79 +152,62 @@ export function VirtualModelConfigEditor({
         />
       </div>
 
-      <SectionHeader
-        title="Request body"
-        open={openSection === "body"}
-        onClick={handleToggleBody}
-      />
-      {openSection === "body" ? (
-        <BodyRulesSection
-          rules={draft.bodyRules}
-          error={errors.body}
-          onChange={handleBodyRulesChange}
-        />
-      ) : null}
-
-      <div className="bg-border h-px" />
-      <SectionHeader
-        title="Retries & timeouts"
-        hint={`Request timeout cannot exceed the gateway's configured limit (default 600 s). Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} same-target retries on transient errors (408, 429, 5xx, timeouts) with exponential backoff honoring Retry-After up to 5 s.`}
-        open={openSection === "retries"}
-        onClick={handleToggleRetries}
-      />
-      {openSection === "retries" ? (
-        <RetriesSection draft={draft} errors={errors} onChange={onChange} />
-      ) : null}
-
-      <div className="bg-border h-px" />
-      <SectionHeader
-        title="Headers"
-        hint="Lock a header to encrypt its value at rest. Auth, credential, framing, and Langfuse control headers are blocked."
-        open={openSection === "headers"}
-        onClick={handleToggleHeaders}
-      />
-      {openSection === "headers" ? (
-        <HeaderRulesSection
-          rules={draft.headerRules}
-          error={errors.headers}
-          onChange={handleHeaderRulesChange}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function SectionHeader({
-  title,
-  hint,
-  open,
-  onClick,
-}: {
-  title: string;
-  hint?: string;
-  open: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <div className="hover:bg-accent flex w-full items-center gap-1.5 pr-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onClick}
-        className="text-foreground flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent py-2 pr-1 pl-3 text-left"
-      >
-        <span
-          className={
-            open
-              ? "flex rotate-90 transition-transform"
-              : "flex transition-transform"
-          }
+      <div className="px-3">
+        <Accordion
+          type="single"
+          collapsible
+          defaultValue={defaultOpenSection ?? undefined}
         >
-          <ChevronRight size="sm" color="muted" />
-        </span>
-        <span className="text-sm font-bold">{title}</span>
-      </button>
-      {hint ? <InfoHint label={`${title} info`} content={hint} /> : null}
+          <Accordion.Item value="body">
+            <Accordion.Trigger size="sm">Request body</Accordion.Trigger>
+            <Accordion.Content>
+              <BodyRulesSection
+                rules={draft.bodyRules}
+                error={errors.body}
+                onChange={handleBodyRulesChange}
+              />
+            </Accordion.Content>
+          </Accordion.Item>
+
+          <Accordion.Item value="retries">
+            <Accordion.Trigger size="sm">
+              <span className="inline-flex items-center gap-1.5">
+                <span>Retries &amp; timeouts</span>
+                <InfoHint
+                  label="Retries & timeouts info"
+                  content={`Request timeout cannot exceed the gateway's configured limit (default 600 s). Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} same-target retries on transient errors (408, 429, 5xx, timeouts) with exponential backoff honoring Retry-After up to 5 s.`}
+                />
+              </span>
+            </Accordion.Trigger>
+            <Accordion.Content>
+              <RetriesSection
+                draft={draft}
+                errors={errors}
+                onChange={onChange}
+              />
+            </Accordion.Content>
+          </Accordion.Item>
+
+          <Accordion.Item value="headers">
+            <Accordion.Trigger size="sm">
+              <span className="inline-flex items-center gap-1.5">
+                <span>Headers</span>
+                <InfoHint
+                  label="Headers info"
+                  content="Lock a header to encrypt its value at rest. Auth, credential, framing, and Langfuse control headers are blocked."
+                />
+              </span>
+            </Accordion.Trigger>
+            <Accordion.Content>
+              <HeaderRulesSection
+                rules={draft.headerRules}
+                error={errors.headers}
+                onChange={handleHeaderRulesChange}
+              />
+            </Accordion.Content>
+          </Accordion.Item>
+        </Accordion>
+      </div>
     </div>
   );
 }
@@ -279,7 +251,7 @@ function BodyRulesSection({
   };
 
   return (
-    <div className="flex flex-col gap-2 pt-0.5 pr-3 pb-3 pl-8">
+    <div className="flex flex-col gap-2 pt-1 pb-3">
       {rules.map((rule) => (
         <BodyRuleRow
           key={rule.id}
@@ -326,14 +298,16 @@ function BodyRuleRow({
     onPatch(rule.id, { value: event.target.value });
   };
 
-  const handleBooleanSelect = (nextValue: "true" | "false") => {
+  const handleBooleanChange = (nextValue: "true" | "false") => {
     onPatch(rule.id, { value: nextValue });
   };
 
   const handleValueTypeChange = (nextType: VirtualModelBodyValueType) => {
     if (nextType === "boolean") {
-      const nextBool = rule.value === "false" ? "false" : "true";
-      onPatch(rule.id, { valueType: nextType, value: nextBool });
+      onPatch(rule.id, {
+        valueType: nextType,
+        value: rule.value === "false" ? "false" : "true",
+      });
       return;
     }
     onPatch(rule.id, { valueType: nextType });
@@ -342,50 +316,6 @@ function BodyRuleRow({
   const handleRemove = () => {
     onDelete(rule.id);
   };
-
-  const booleanValue: "true" | "false" =
-    rule.value === "false" ? "false" : "true";
-  const booleanMenuItems: DropdownMenuItemDefinition[] = [
-    {
-      type: "item",
-      id: "true",
-      title: "true",
-      badge:
-        booleanValue === "true" ? (
-          <Check size="sm" aria-label="Selected" />
-        ) : undefined,
-      onClick: () => handleBooleanSelect("true"),
-    },
-    {
-      type: "item",
-      id: "false",
-      title: "false",
-      badge:
-        booleanValue === "false" ? (
-          <Check size="sm" aria-label="Selected" />
-        ) : undefined,
-      onClick: () => handleBooleanSelect("false"),
-    },
-  ];
-
-  const activeTypeMeta = BODY_VALUE_TYPES[rule.valueType];
-  const ActiveTypeIcon = activeTypeMeta.icon;
-  const typeMenuItems: DropdownMenuItemDefinition[] = BODY_VALUE_TYPE_ORDER.map(
-    (typeKey) => {
-      const meta = BODY_VALUE_TYPES[typeKey];
-      return {
-        type: "item",
-        id: typeKey,
-        title: meta.label,
-        icon: meta.icon,
-        badge:
-          rule.valueType === typeKey ? (
-            <Check size="sm" aria-label="Selected" />
-          ) : undefined,
-        onClick: () => handleValueTypeChange(typeKey),
-      };
-    },
-  );
 
   return (
     <div className="flex items-center gap-2">
@@ -405,18 +335,16 @@ function BodyRuleRow({
           aria-label="Parameter name"
           placeholder="max_tokens"
           value={rule.key}
+          noCapture
           onChange={handleKeyChange}
         />
       </div>
       {rule.op === "set" ? (
         <BodyRuleValueInput
           rule={rule}
-          booleanValue={booleanValue}
-          booleanMenuItems={booleanMenuItems}
-          activeTypeMeta={activeTypeMeta}
-          ActiveTypeIcon={ActiveTypeIcon}
-          typeMenuItems={typeMenuItems}
           onValueChange={handleValueChange}
+          onBooleanChange={handleBooleanChange}
+          onValueTypeChange={handleValueTypeChange}
         />
       ) : null}
       <IconButton
@@ -433,68 +361,74 @@ function BodyRuleRow({
 
 function BodyRuleValueInput({
   rule,
-  booleanValue,
-  booleanMenuItems,
-  activeTypeMeta,
-  ActiveTypeIcon,
-  typeMenuItems,
   onValueChange,
+  onBooleanChange,
+  onValueTypeChange,
 }: {
   rule: VirtualModelBodyRuleDraft;
-  booleanValue: "true" | "false";
-  booleanMenuItems: DropdownMenuItemDefinition[];
-  activeTypeMeta: { label: string; icon: IconComponent; placeholder: string };
-  ActiveTypeIcon: IconComponent;
-  typeMenuItems: DropdownMenuItemDefinition[];
   onValueChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  onBooleanChange: (nextValue: "true" | "false") => void;
+  onValueTypeChange: (nextType: VirtualModelBodyValueType) => void;
 }) {
+  const activeTypeMeta = BODY_VALUE_TYPES[rule.valueType];
+  const booleanValue: "true" | "false" =
+    rule.value === "false" ? "false" : "true";
+
+  const typeMenuItems: DropdownMenuItemDefinition[] = BODY_VALUE_TYPE_ORDER.map(
+    (typeKey) => {
+      const meta = BODY_VALUE_TYPES[typeKey];
+      return {
+        type: "item",
+        id: typeKey,
+        title: meta.label,
+        icon: meta.icon,
+        badge:
+          rule.valueType === typeKey ? (
+            <Check size="sm" aria-label="Selected" />
+          ) : undefined,
+        onClick: () => onValueTypeChange(typeKey),
+      };
+    },
+  );
+
   return (
-    <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-stretch overflow-hidden rounded-md border focus-within:ring-3">
-      {rule.valueType === "boolean" ? (
-        <DropdownMenu
-          ariaLabel="Boolean parameter value"
-          items={booleanMenuItems}
-          placement="bottom-start"
-        >
-          {({ getTriggerProps }) => (
-            <button
-              type="button"
-              {...getTriggerProps()}
-              aria-label={`Boolean parameter value: ${booleanValue}`}
-              className="text-foreground hover:bg-accent/50 flex h-full min-w-0 flex-1 cursor-pointer items-center justify-between gap-1 border-0 bg-transparent px-2.5 font-mono text-sm leading-none outline-hidden transition-colors"
-            >
-              <span>{booleanValue}</span>
-              <ChevronDown size="sm" color="muted" aria-hidden />
-            </button>
-          )}
-        </DropdownMenu>
-      ) : (
-        <input
-          type="text"
-          inputMode={rule.valueType === "number" ? "decimal" : undefined}
-          aria-label={`${activeTypeMeta.label} parameter value`}
-          placeholder={activeTypeMeta.placeholder}
-          value={rule.value}
-          onChange={onValueChange}
-          data-1p-ignore
-          className="ph-no-capture placeholder:text-muted-foreground text-foreground h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 text-sm outline-hidden"
-        />
-      )}
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <div className="min-w-0 flex-1">
+        {rule.valueType === "boolean" ? (
+          <SelectInput<"true" | "false">
+            aria-label="Boolean parameter value"
+            value={booleanValue}
+            options={BOOLEAN_OPTIONS}
+            placeholder="true"
+            emptyMessage="No values"
+            noCapture
+            onValueChange={onBooleanChange}
+          />
+        ) : (
+          <Input
+            aria-label={`${activeTypeMeta.label} parameter value`}
+            inputMode={rule.valueType === "number" ? "decimal" : undefined}
+            placeholder={activeTypeMeta.placeholder}
+            value={rule.value}
+            noCapture
+            onChange={onValueChange}
+          />
+        )}
+      </div>
       <DropdownMenu
         ariaLabel="Value type"
         items={typeMenuItems}
         placement="bottom-end"
       >
         {({ getTriggerProps }) => (
-          <button
-            type="button"
+          <IconButton
             {...getTriggerProps()}
-            aria-label={`Value type: ${activeTypeMeta.label}`}
-            className="border-input bg-muted/50 text-foreground-secondary hover:bg-accent hover:text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 border-l px-2 outline-hidden transition-colors"
-          >
-            <ActiveTypeIcon size="sm" aria-hidden />
-            <ChevronDown size="sm" color="muted" aria-hidden />
-          </button>
+            type="button"
+            icon={activeTypeMeta.icon}
+            label={`Value type: ${activeTypeMeta.label}`}
+            variant="outline"
+            size="md"
+          />
         )}
       </DropdownMenu>
     </div>
@@ -531,52 +465,50 @@ function RetriesSection({
   const maxTimeoutSeconds = GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS / 1000;
 
   return (
-    <div className="flex flex-col gap-3 pt-0.5 pr-3 pb-3 pl-8">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <span className="text-muted-foreground text-xs">
-            Request timeout (s)
-          </span>
-          <Input
-            aria-label="Request timeout in seconds"
-            inputMode="numeric"
-            placeholder={`Default (max ${maxTimeoutSeconds} s)`}
-            value={draft.timeoutSecondsText}
-            error={Boolean(errors.timeoutMs)}
-            onChange={handleTimeoutChange}
-          />
-          {errors.timeoutMs ? <FormError message={errors.timeoutMs} /> : null}
-        </div>
+    <div className="grid grid-cols-1 gap-3 pt-1 pb-3 sm:grid-cols-2">
+      <div className="flex flex-col gap-1">
+        <span className="text-muted-foreground text-xs">
+          Request timeout (s)
+        </span>
+        <Input
+          aria-label="Request timeout in seconds"
+          inputMode="numeric"
+          placeholder={`Default (max ${maxTimeoutSeconds} s)`}
+          value={draft.timeoutSecondsText}
+          error={Boolean(errors.timeoutMs)}
+          onChange={handleTimeoutChange}
+        />
+        {errors.timeoutMs ? <FormError message={errors.timeoutMs} /> : null}
+      </div>
 
-        <div className="flex flex-col gap-1">
-          <span className="text-muted-foreground text-xs">
-            Same-target retries
+      <div className="flex flex-col gap-1">
+        <span className="text-muted-foreground text-xs">
+          Same-target retries
+        </span>
+        <div className="flex h-8 items-center gap-1">
+          <IconButton
+            type="button"
+            icon={Minus}
+            label="Fewer retries"
+            variant="outline"
+            size="sm"
+            disabled={draft.retries <= 0}
+            onClick={handleDecrementRetries}
+          />
+          <span className="w-7 text-center font-mono text-sm">
+            {draft.retries}
           </span>
-          <div className="flex h-8 items-center gap-1">
-            <IconButton
-              type="button"
-              icon={Minus}
-              label="Fewer retries"
-              variant="outline"
-              size="sm"
-              disabled={draft.retries <= 0}
-              onClick={handleDecrementRetries}
-            />
-            <span className="w-7 text-center font-mono text-sm">
-              {draft.retries}
-            </span>
-            <IconButton
-              type="button"
-              icon={Plus}
-              label="More retries"
-              variant="outline"
-              size="sm"
-              disabled={draft.retries >= GATEWAY_VIRTUAL_MODEL_MAX_RETRIES}
-              onClick={handleIncrementRetries}
-            />
-          </div>
-          {errors.retries ? <FormError message={errors.retries} /> : null}
+          <IconButton
+            type="button"
+            icon={Plus}
+            label="More retries"
+            variant="outline"
+            size="sm"
+            disabled={draft.retries >= GATEWAY_VIRTUAL_MODEL_MAX_RETRIES}
+            onClick={handleIncrementRetries}
+          />
         </div>
+        {errors.retries ? <FormError message={errors.retries} /> : null}
       </div>
     </div>
   );
@@ -622,7 +554,7 @@ function HeaderRulesSection({
   };
 
   return (
-    <div className="flex flex-col gap-2 pt-0.5 pr-3 pb-3 pl-8">
+    <div className="flex flex-col gap-2 pt-1 pb-3">
       {rules.map((rule) => (
         <HeaderRuleRow
           key={rule.id}
@@ -712,33 +644,16 @@ function HeaderRuleRow({
           aria-label="Header name"
           placeholder={HEADER_NAME_PLACEHOLDERS[rule.op]}
           value={rule.name}
+          noCapture
           onChange={handleNameChange}
         />
       </div>
       {rule.op === "set" ? (
-        <>
-          <div className="min-w-0 flex-1">
-            <Input
-              aria-label="Header value"
-              type={rule.secret ? "password" : "text"}
-              placeholder={headerValuePlaceholder(rule)}
-              value={rule.value}
-              onChange={handleValueChange}
-            />
-          </div>
-          <IconButton
-            type="button"
-            icon={rule.secret ? Lock : LockOpen}
-            label={
-              rule.secret
-                ? "Secret: stored encrypted. Click to make plain"
-                : "Mark as secret"
-            }
-            variant={rule.secret ? "subtle" : "ghost"}
-            size="sm"
-            onClick={handleToggleSecret}
-          />
-        </>
+        <HeaderRuleValueInput
+          rule={rule}
+          onValueChange={handleValueChange}
+          onToggleSecret={handleToggleSecret}
+        />
       ) : null}
       <IconButton
         type="button"
@@ -749,5 +664,50 @@ function HeaderRuleRow({
         onClick={handleRemove}
       />
     </div>
+  );
+}
+
+function HeaderRuleValueInput({
+  rule,
+  onValueChange,
+  onToggleSecret,
+}: {
+  rule: VirtualModelHeaderRuleDraft;
+  onValueChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  onToggleSecret: () => void;
+}) {
+  return (
+    <>
+      <div className="min-w-0 flex-1">
+        {rule.secret ? (
+          <PasswordInput
+            aria-label="Header value"
+            placeholder={headerValuePlaceholder(rule)}
+            value={rule.value}
+            onChange={onValueChange}
+          />
+        ) : (
+          <Input
+            aria-label="Header value"
+            placeholder={headerValuePlaceholder(rule)}
+            value={rule.value}
+            noCapture
+            onChange={onValueChange}
+          />
+        )}
+      </div>
+      <IconButton
+        type="button"
+        icon={rule.secret ? Lock : LockOpen}
+        label={
+          rule.secret
+            ? "Secret: stored encrypted. Click to make plain"
+            : "Mark as secret"
+        }
+        variant={rule.secret ? "subtle" : "ghost"}
+        size="sm"
+        onClick={onToggleSecret}
+      />
+    </>
   );
 }

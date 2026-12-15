@@ -2,7 +2,6 @@ import {
   GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS,
   GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS,
   GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
-  GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
   type GatewayVirtualModelConfig,
@@ -98,10 +97,7 @@ function parseBodyRules(
       if (!errors.body) errors.body = "Parameter name is required";
       continue;
     }
-    if (
-      GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS.has(key) ||
-      !GATEWAY_VIRTUAL_MODEL_PARAM_KEY_PATTERN.test(key)
-    ) {
+    if (GATEWAY_VIRTUAL_MODEL_FORBIDDEN_PARAM_KEYS.has(key)) {
       if (!errors.body) {
         errors.body =
           "Use a top-level parameter name (for example, max_tokens or thinking)";

@@ -429,19 +429,16 @@ function VirtualModelTargetRow({
             </label>
           ) : null}
 
-          <button
-            type="button"
-            aria-label={isOverridesOpen ? "Hide overrides" : "Show overrides"}
-            aria-expanded={isOverridesOpen}
-            onClick={handleToggleClick}
-            className={clsx(
-              "border-input focus-visible:ring-ring relative flex h-full shrink-0 cursor-pointer items-center justify-center border-l px-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset",
-              isOverridesOpen
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
-          >
-            <SlidersHorizontal size="base" aria-hidden />
+          <div className="border-input relative flex shrink-0 items-center border-l">
+            <IconButton
+              type="button"
+              icon={SlidersHorizontal}
+              label={isOverridesOpen ? "Hide overrides" : "Show overrides"}
+              aria-expanded={isOverridesOpen}
+              variant={isOverridesOpen ? "subtle" : "ghost"}
+              size="md"
+              onClick={handleToggleClick}
+            />
             {showDot ? (
               <span
                 aria-hidden
@@ -451,7 +448,7 @@ function VirtualModelTargetRow({
                 )}
               />
             ) : null}
-          </button>
+          </div>
         </div>
 
         {isWeightedSplit ? (
