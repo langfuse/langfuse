@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useSession } from "next-auth/react";
 
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { formatLocalIsoDate } from "@/src/utils/dates";
 import { type BillingProvider, type Plan, planLabels } from "@langfuse/shared";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
@@ -49,10 +50,14 @@ export type UseBillingInformationResult = {
 
 export const useBillingInformation = (): UseBillingInformationResult => {
   const organization = useQueryOrganization();
+  const hasBillingAccess = useHasOrganizationAccess({
+    organizationId: organization?.id,
+    scope: "langfuseCloudBilling:CRUD",
+  });
   const { data: subscriptionInfo, isLoading: isLoadingSubscriptionInfo } =
     api.cloudBilling.getSubscriptionInfo.useQuery(
       { orgId: organization?.id ?? "" },
-      { enabled: Boolean(organization?.id) },
+      { enabled: Boolean(organization?.id) && hasBillingAccess },
     );
 
   const planLabel = useMemo(() => {
