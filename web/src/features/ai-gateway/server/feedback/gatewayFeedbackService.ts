@@ -15,14 +15,6 @@ import type { AuthedSession } from "@/src/server/api/trpc";
 const DEFAULT_GATEWAY_FEEDBACK_TARGET = "ai-gateway";
 
 export class GatewayFeedbackService {
-  /** Routes to a gateway-specific Slack webhook when set, otherwise falls back to shared product feedback intake. */
-  private resolveWebhookUrl() {
-    return (
-      env.LANGFUSE_AI_GATEWAY_FEEDBACK_SLACK_WEBHOOK ??
-      env.LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK
-    );
-  }
-
   async submit(params: {
     organizationId: string;
     session: AuthedSession;
@@ -79,7 +71,6 @@ export class GatewayFeedbackService {
         rateLimitOverrides: organization?.cloudConfig?.rateLimitOverrides ?? [],
       },
       rateLimitResource: "ai-gateway-feedback",
-      webhookUrl: this.resolveWebhookUrl(),
       userEmail: params.session.user.email ?? undefined,
     });
   }

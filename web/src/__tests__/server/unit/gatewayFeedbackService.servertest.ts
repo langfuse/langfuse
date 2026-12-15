@@ -56,7 +56,6 @@ const session = {
 } as unknown as AuthedSession;
 
 describe("GatewayFeedbackService", () => {
-  const originalGatewayWebhook = env.LANGFUSE_AI_GATEWAY_FEEDBACK_SLACK_WEBHOOK;
   const originalSharedWebhook = env.LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK;
   const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
 
@@ -65,26 +64,19 @@ describe("GatewayFeedbackService", () => {
     mockRateLimitRequest.mockResolvedValue(undefined);
     mockRecordIncrement.mockReset();
     (env as Record<string, unknown>).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
-    (
-      env as Record<string, unknown>
-    ).LANGFUSE_AI_GATEWAY_FEEDBACK_SLACK_WEBHOOK =
-      "https://hooks.slack.com/services/gateway";
     (env as Record<string, unknown>).LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK =
       "https://hooks.slack.com/services/shared";
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    (
-      env as Record<string, unknown>
-    ).LANGFUSE_AI_GATEWAY_FEEDBACK_SLACK_WEBHOOK = originalGatewayWebhook;
     (env as Record<string, unknown>).LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK =
       originalSharedWebhook;
     (env as Record<string, unknown>).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION =
       originalCloudRegion;
   });
 
-  it("delivers gateway feedback to the dedicated webhook tagged as ai-gateway", async () => {
+  it("delivers gateway feedback via the shared feedback intake webhook tagged as ai-gateway", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response("ok", { status: 200 }));
@@ -110,7 +102,7 @@ describe("GatewayFeedbackService", () => {
       "ai-gateway-feedback",
     );
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://hooks.slack.com/services/gateway",
+      "https://hooks.slack.com/services/shared",
       expect.objectContaining({ method: "POST" }),
     );
 
@@ -140,27 +132,6 @@ describe("GatewayFeedbackService", () => {
       "🏢 Org: org-1",
       "👤 User: alice@example.com",
     ]);
-  });
-
-  it("falls back to LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK when gateway webhook is unset", async () => {
-    (
-      env as Record<string, unknown>
-    ).LANGFUSE_AI_GATEWAY_FEEDBACK_SLACK_WEBHOOK = undefined;
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response("ok", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    await new GatewayFeedbackService().submit({
-      organizationId: "org-1",
-      session,
-      topics: ["setup_confusing"],
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://hooks.slack.com/services/shared",
-      expect.objectContaining({ method: "POST" }),
-    );
   });
 
   it("blocks self-hosted and HIPAA deployments without posting to Slack", async () => {

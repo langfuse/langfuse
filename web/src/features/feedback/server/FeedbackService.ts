@@ -200,12 +200,8 @@ const buildFeedbackSlackMessage = ({
 
 // The HIPAA region must never deliver feedback to Slack, even if a webhook
 // were configured there by mistake.
-const getConfiguredFeedbackWebhookUrl = (
-  webhookUrlOverride?: string,
-): string | undefined =>
-  isHipaaCloudRegion()
-    ? undefined
-    : (webhookUrlOverride ?? env.LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK);
+const getConfiguredFeedbackWebhookUrl = (): string | undefined =>
+  isHipaaCloudRegion() ? undefined : env.LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK;
 
 const validateFeedbackWebhookUrl = (webhookUrl: string): string => {
   let parsed: URL;
@@ -231,14 +227,12 @@ export const submitFeedback = async ({
   source,
   scope,
   rateLimitResource = "feedback",
-  webhookUrl: webhookUrlOverride,
   userEmail,
 }: {
   input: FeedbackSubmissionInput;
   source: FeedbackSource;
   scope: RateLimitScope;
   rateLimitResource?: z.infer<typeof RateLimitResource>;
-  webhookUrl?: string;
   userEmail?: string;
 }): Promise<PostFeedbackResponseType> => {
   if (!isProductFeedbackAvailable()) {
@@ -262,8 +256,7 @@ export const submitFeedback = async ({
     );
   }
 
-  const configuredWebhookUrl =
-    getConfiguredFeedbackWebhookUrl(webhookUrlOverride);
+  const configuredWebhookUrl = getConfiguredFeedbackWebhookUrl();
   if (!configuredWebhookUrl) {
     recordIncrement("langfuse.feedback.submission", 1, {
       source,
