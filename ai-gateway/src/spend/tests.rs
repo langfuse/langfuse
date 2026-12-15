@@ -315,48 +315,77 @@ fn uncharged_reason_distinguishes_unpriced_cancelled_provider_failed_and_zero_co
     facts.inference.usage_details = None;
     facts.inference.provider_status = Some("failed".into());
     assert_eq!(
-        uncharged_reason(&facts, None, &priced),
+        uncharged_reason(&facts, None, &priced, Provider::OpenAi),
         Some("provider_failed")
     );
 
     facts.outcome = RelayOutcome::Cancelled;
-    assert_eq!(uncharged_reason(&facts, None, &priced), Some("cancelled"));
-    assert_eq!(uncharged_reason(&facts, None, &unpriced), Some("cancelled"));
+    assert_eq!(
+        uncharged_reason(&facts, None, &priced, Provider::OpenAi),
+        Some("cancelled")
+    );
+    assert_eq!(
+        uncharged_reason(&facts, None, &unpriced, Provider::OpenRouter),
+        Some("cancelled")
+    );
 
     facts.outcome = RelayOutcome::Eof;
     assert_eq!(
-        uncharged_reason(&facts, Some(&unpriced_usage), &priced),
+        uncharged_reason(&facts, Some(&unpriced_usage), &priced, Provider::OpenAi),
         Some("zero_cost")
     );
 
-    // Cancelled stream on an unpriced model with estimated tokens reports `unpriced_cancelled`;
-    // priced models, completed streams, and non-estimated usage keep `zero_cost`.
+    // Cancelled stream on an unpriced provider-billed-cost model with estimated tokens
+    // reports `unpriced_cancelled`; other providers, priced models, completed streams,
+    // and non-estimated usage keep `zero_cost`.
     facts.inference.provider_status = None;
     facts.outcome = RelayOutcome::Cancelled;
     facts.usage_estimated = true;
     assert_eq!(
-        uncharged_reason(&facts, Some(&unpriced_usage), &unpriced),
+        uncharged_reason(
+            &facts,
+            Some(&unpriced_usage),
+            &unpriced,
+            Provider::OpenRouter
+        ),
         Some("unpriced_cancelled")
     );
     assert_eq!(
-        uncharged_reason(&facts, Some(&unpriced_usage), &priced),
+        uncharged_reason(&facts, Some(&unpriced_usage), &unpriced, Provider::OpenAi),
+        Some("zero_cost")
+    );
+    assert_eq!(
+        uncharged_reason(&facts, Some(&unpriced_usage), &priced, Provider::OpenRouter),
         Some("zero_cost")
     );
 
     facts.usage_estimated = false;
     assert_eq!(
-        uncharged_reason(&facts, Some(&unpriced_usage), &unpriced),
+        uncharged_reason(
+            &facts,
+            Some(&unpriced_usage),
+            &unpriced,
+            Provider::OpenRouter
+        ),
         Some("zero_cost")
     );
 
     facts.outcome = RelayOutcome::Eof;
     facts.usage_estimated = true;
     assert_eq!(
-        uncharged_reason(&facts, Some(&unpriced_usage), &unpriced),
+        uncharged_reason(
+            &facts,
+            Some(&unpriced_usage),
+            &unpriced,
+            Provider::OpenRouter
+        ),
         Some("zero_cost")
     );
 
     facts.inference.provider_status = Some("completed".into());
     facts.usage_estimated = false;
-    assert_eq!(uncharged_reason(&facts, None, &priced), Some("no_usage"));
+    assert_eq!(
+        uncharged_reason(&facts, None, &priced, Provider::OpenAi),
+        Some("no_usage")
+    );
 }
