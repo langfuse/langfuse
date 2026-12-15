@@ -161,7 +161,9 @@ function TopicFacetPageContent({
     );
   // The server repeats the check, for a facet created since the list loaded.
   const nameError =
-    nameTaken || saveFacet.error?.message === FACET_NAME_TAKEN
+    nameTaken ||
+    (saveFacet.error?.message === FACET_NAME_TAKEN &&
+      saveFacet.variables?.name === draft.name.trim())
       ? FACET_NAME_TAKEN
       : null;
   const draftError = facetDraftError(draft) ?? (nameTaken ? nameError : null);
@@ -231,6 +233,7 @@ function TopicFacetPageContent({
     isNew,
     builtIn,
     change,
+    regroups: initialDraft.mode !== draft.mode,
     draftError,
     labelError: labelTableError(draft),
     canSave: canWrite,
@@ -400,6 +403,8 @@ function footerState(input: {
   isNew: boolean;
   builtIn: boolean;
   change: "none" | "config" | "version";
+  /** The clustering mode changed, which applies at the next fit, not on read. */
+  regroups: boolean;
   draftError: string | null;
   labelError: string | null;
   canSave: boolean;
@@ -420,7 +425,9 @@ function footerState(input: {
     };
   if (input.change === "config")
     return {
-      footerNote: "Only how labels show changed: maps update right away.",
+      footerNote: input.regroups
+        ? "Topic grouping changed: maps regroup on their next refresh."
+        : "Only how labels show changed: maps update right away.",
       primaryText: "Save",
       primaryDisabled: !input.canSaveConfig || input.labelError !== null,
     };
