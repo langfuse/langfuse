@@ -457,93 +457,77 @@ export class GatewayMcpServerService {
       ? nextAuthType !== existing.authType
       : true;
 
-    switch (nextAuthType) {
-      case "NONE": {
-        if (params.authHeaderValue !== undefined) {
-          throw new InvalidRequestError(
-            "Public MCP servers cannot store an API key",
-          );
-        }
-        return {
-          authType: "NONE",
-          authHeaderName: null,
-          authHeaderPrefix: null,
-          encryptedCredential: null,
-          clearUserCredentials: existing?.authType === "API_KEY_USER",
-          authChanged:
-            isAuthTypeChanged ||
-            existing?.authHeaderName !== null ||
-            existing?.authHeaderPrefix !== null ||
-            Boolean(existing?.hasSharedCredential),
-        };
-      }
-      case "API_KEY_SHARED": {
-        const nextHeaderName = validateAuthHeaderName(
-          params.authHeaderName !== undefined
-            ? params.authHeaderName
-            : existing?.authHeaderName,
+    if (nextAuthType === "NONE") {
+      if (params.authHeaderValue !== undefined) {
+        throw new InvalidRequestError(
+          "Public MCP servers cannot store an API key",
         );
-        const nextHeaderPrefix = validateAuthHeaderPrefix(
-          params.authHeaderPrefix !== undefined
-            ? params.authHeaderPrefix
-            : existing?.authHeaderPrefix,
-        );
-        const encryptedCredential = this.resolveSharedCredentialWrite({
-          existing,
-          authHeaderValue: params.authHeaderValue,
-          isUrlOriginChanged: params.isUrlOriginChanged,
-        });
-
-        return {
-          authType: "API_KEY_SHARED",
-          authHeaderName: nextHeaderName,
-          authHeaderPrefix: nextHeaderPrefix,
-          encryptedCredential,
-          clearUserCredentials: existing?.authType === "API_KEY_USER",
-          authChanged:
-            isAuthTypeChanged ||
-            nextHeaderName !== existing?.authHeaderName ||
-            nextHeaderPrefix !== existing?.authHeaderPrefix ||
-            encryptedCredential !== undefined,
-        };
       }
-      case "API_KEY_USER": {
-        if (params.authHeaderValue !== undefined) {
-          throw new InvalidRequestError(
-            "Per-user MCP servers do not store a shared API key",
-          );
-        }
-        const nextHeaderName = validateAuthHeaderName(
-          params.authHeaderName !== undefined
-            ? params.authHeaderName
-            : existing?.authHeaderName,
-        );
-        const nextHeaderPrefix = validateAuthHeaderPrefix(
-          params.authHeaderPrefix !== undefined
-            ? params.authHeaderPrefix
-            : existing?.authHeaderPrefix,
-        );
-        const clearUserCredentials =
-          existing?.authType === "API_KEY_USER" && params.isUrlOriginChanged;
-
-        return {
-          authType: "API_KEY_USER",
-          authHeaderName: nextHeaderName,
-          authHeaderPrefix: nextHeaderPrefix,
-          encryptedCredential: null,
-          clearUserCredentials,
-          authChanged:
-            isAuthTypeChanged ||
-            nextHeaderName !== existing?.authHeaderName ||
-            nextHeaderPrefix !== existing?.authHeaderPrefix ||
-            clearUserCredentials,
-        };
-      }
-      default: {
-        const exhaustive: never = nextAuthType;
-        throw new InvalidRequestError(`Unsupported auth type: ${exhaustive}`);
-      }
+      return {
+        authType: "NONE",
+        authHeaderName: null,
+        authHeaderPrefix: null,
+        encryptedCredential: null,
+        clearUserCredentials: existing?.authType === "API_KEY_USER",
+        authChanged:
+          isAuthTypeChanged ||
+          existing?.authHeaderName !== null ||
+          existing?.authHeaderPrefix !== null ||
+          Boolean(existing?.hasSharedCredential),
+      };
     }
+
+    const nextHeaderName = validateAuthHeaderName(
+      params.authHeaderName !== undefined
+        ? params.authHeaderName
+        : existing?.authHeaderName,
+    );
+    const nextHeaderPrefix = validateAuthHeaderPrefix(
+      params.authHeaderPrefix !== undefined
+        ? params.authHeaderPrefix
+        : existing?.authHeaderPrefix,
+    );
+    const headersChanged =
+      isAuthTypeChanged ||
+      nextHeaderName !== existing?.authHeaderName ||
+      nextHeaderPrefix !== existing?.authHeaderPrefix;
+
+    if (nextAuthType === "API_KEY_SHARED") {
+      const encryptedCredential = this.resolveSharedCredentialWrite({
+        existing,
+        authHeaderValue: params.authHeaderValue,
+        isUrlOriginChanged: params.isUrlOriginChanged,
+      });
+      return {
+        authType: "API_KEY_SHARED",
+        authHeaderName: nextHeaderName,
+        authHeaderPrefix: nextHeaderPrefix,
+        encryptedCredential,
+        clearUserCredentials: existing?.authType === "API_KEY_USER",
+        authChanged: headersChanged || encryptedCredential !== undefined,
+      };
+    }
+
+    if (nextAuthType === "API_KEY_USER") {
+      if (params.authHeaderValue !== undefined) {
+        throw new InvalidRequestError(
+          "Per-user MCP servers do not store a shared API key",
+        );
+      }
+      const clearUserCredentials =
+        existing?.authType === "API_KEY_USER" && params.isUrlOriginChanged;
+      return {
+        authType: "API_KEY_USER",
+        authHeaderName: nextHeaderName,
+        authHeaderPrefix: nextHeaderPrefix,
+        encryptedCredential: null,
+        clearUserCredentials,
+        authChanged: headersChanged || clearUserCredentials,
+      };
+    }
+
+    const exhaustive: never = nextAuthType;
+    throw new InvalidRequestError(`Unsupported auth type: ${exhaustive}`);
   }
 
   private resolveSharedCredentialWrite(params: {
