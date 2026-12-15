@@ -1,8 +1,15 @@
+import type { IconComponent } from "@langfuse/icons";
 import { fn } from "storybook/test";
 
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import preview from "@/.storybook/preview";
-import { GatewayMcpServerFormDialog } from "./GatewayMcpServerFormDialog";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { GATEWAY_MCP_SERVER_TEMPLATES } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
+import { toGatewayMcpServerTemplateFormValues } from "@/src/features/ai-gateway/fns/toGatewayMcpServerTemplateFormValues";
+import {
+  GatewayMcpServerFormDialog,
+  type GatewayMcpServerFormDialogProps,
+} from "./GatewayMcpServerFormDialog";
 
 const BASE_OAUTH_FORM_FIELDS = {
   oauthRegistrationMode: "automatic" as const,
@@ -11,15 +18,48 @@ const BASE_OAUTH_FORM_FIELDS = {
   oauthScopes: "",
 };
 
+const GITHUB_TEMPLATE = GATEWAY_MCP_SERVER_TEMPLATES[0]!;
+
+function StoryMcpServerFormDialog({
+  title = "Add MCP server",
+  description = "Connect a remote Streamable HTTP MCP server through the AI Gateway.",
+  icon,
+  onBack,
+  ...props
+}: GatewayMcpServerFormDialogProps & {
+  title?: string;
+  description?: string;
+  icon?: IconComponent;
+  onBack?: () => void;
+}) {
+  return (
+    <Dialog
+      title={title}
+      description={description}
+      icon={icon}
+      size="lg"
+      noCapture
+      back={
+        onBack
+          ? { onClick: onBack, label: "Back to MCP server templates" }
+          : undefined
+      }
+    >
+      <GatewayMcpServerFormDialog {...props} />
+    </Dialog>
+  );
+}
+
 const meta = preview.meta({
   decorators: [withOpenOverlay],
-  component: GatewayMcpServerFormDialog,
+  component: StoryMcpServerFormDialog,
   args: {
     gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
     oauthCallbackUrl:
       "https://cloud.langfuse.com/api/ai-gateway/mcp/oauth/callback",
     isSubmitting: false,
     errorMessage: null,
+    onCancel: fn(),
     onSubmit: fn(),
   },
 });
@@ -36,6 +76,18 @@ export const Empty = meta.story({
       ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
+  },
+});
+
+export const PrefilledFromTemplate = meta.story({
+  args: {
+    title: GITHUB_TEMPLATE.name,
+    description: GITHUB_TEMPLATE.description,
+    icon: GITHUB_TEMPLATE.icon,
+    setupNote: GITHUB_TEMPLATE.setupNote,
+    docsUrl: GITHUB_TEMPLATE.docsUrl,
+    onBack: fn(),
+    initialValues: toGatewayMcpServerTemplateFormValues(GITHUB_TEMPLATE),
   },
 });
 

@@ -5,15 +5,13 @@ import { SiOpenai } from "@langfuse/icons/si";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { TemplatePreview } from "@/src/components/TemplatePreview/TemplatePreview";
+import { GatewayTemplateCard } from "@/src/features/ai-gateway/components/GatewayTemplateCard/GatewayTemplateCard";
 import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   type GatewayGuardrailTemplate,
   type GatewayGuardrailTemplatePreview,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
-import { cn } from "@/src/utils/tailwind";
-
-import styles from "./GatewayGuardrailTemplateGallery.module.css";
 
 const REQUEST_GUARDRAIL_URL = buildGatewayFeatureRequestUrl("guardrail");
 
@@ -140,13 +138,13 @@ function TemplateCard({ template, onSelect }: TemplateCardProps) {
   const handleSelect = () => onSelect(template);
 
   return (
-    <button
-      type="button"
-      onClick={handleSelect}
-      className="focus-visible:ring-ring h-full w-full cursor-pointer rounded-lg bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-    >
-      <TemplateCardContent template={template} />
-    </button>
+    <GatewayTemplateCard
+      name={template.name}
+      description={template.description}
+      previewHue={template.preview.kind === "logo" ? "neutral" : "violet"}
+      preview={<TemplatePreviewContent preview={template.preview} />}
+      onSelect={handleSelect}
+    />
   );
 }
 
@@ -156,35 +154,12 @@ function TemplateCardContent({
   template: GatewayGuardrailTemplate;
 }) {
   return (
-    <div
-      className={cn(
-        styles.card,
-        "group/card bg-popover relative flex h-full flex-col overflow-hidden rounded-lg border text-left transition-shadow",
-      )}
-    >
-      <div className="px-3 pt-3">
-        <TemplatePreview
-          hue={template.preview.kind === "logo" ? "neutral" : "violet"}
-          hoverLabel="Configure"
-        >
-          <TemplatePreviewContent preview={template.preview} />
-        </TemplatePreview>
-      </div>
-      <div className="flex flex-1 flex-col gap-1 px-3 pt-3 pb-3.5">
-        <span
-          className="text-foreground text-sm font-bold"
-          title={template.name}
-        >
-          {template.name}
-        </span>
-        <p
-          className="text-muted-foreground text-xs leading-relaxed"
-          title={template.description}
-        >
-          {template.description}
-        </p>
-      </div>
-    </div>
+    <GatewayTemplateCard
+      name={template.name}
+      description={template.description}
+      previewHue={template.preview.kind === "logo" ? "neutral" : "violet"}
+      preview={<TemplatePreviewContent preview={template.preview} />}
+    />
   );
 }
 

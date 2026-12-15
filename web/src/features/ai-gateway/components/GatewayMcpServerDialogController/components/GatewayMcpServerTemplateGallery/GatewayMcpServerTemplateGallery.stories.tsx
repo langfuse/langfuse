@@ -1,0 +1,69 @@
+import { useState } from "react";
+import { fn } from "storybook/test";
+
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
+import preview from "@/.storybook/preview";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import type { GatewayMcpServerTemplate } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
+import {
+  GatewayMcpServerTemplateGallery,
+  type GatewayMcpServerTemplateGalleryTab,
+} from "./GatewayMcpServerTemplateGallery";
+
+function StoryMcpServerTemplateGallery({
+  initialTab = "all",
+  initialSearch = "",
+  onSelectTemplate,
+  onSelectCustom,
+}: {
+  initialTab?: GatewayMcpServerTemplateGalleryTab;
+  initialSearch?: string;
+  onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
+  onSelectCustom: () => void;
+}) {
+  const [activeTab, setActiveTab] =
+    useState<GatewayMcpServerTemplateGalleryTab>(initialTab);
+  const [search, setSearch] = useState(initialSearch);
+
+  return (
+    <Dialog title="Add MCP server" size="lg" closeOnInteractionOutside>
+      <GatewayMcpServerTemplateGallery
+        activeTab={activeTab}
+        onActiveTabChange={setActiveTab}
+        search={search}
+        onSearchChange={setSearch}
+        onSelectTemplate={onSelectTemplate}
+        onSelectCustom={onSelectCustom}
+      />
+    </Dialog>
+  );
+}
+
+const meta = preview.meta({
+  decorators: [withOpenOverlay],
+  component: StoryMcpServerTemplateGallery,
+  args: {
+    onSelectTemplate: fn(),
+    onSelectCustom: fn(),
+  },
+});
+
+export const Default = meta.story({});
+
+export const CloudAndDatabases = meta.story({
+  args: {
+    initialTab: "cloud",
+  },
+});
+
+export const FilteredBySearch = meta.story({
+  args: {
+    initialSearch: "postgres",
+  },
+});
+
+export const NoMatches = meta.story({
+  args: {
+    initialSearch: "nonexistent-server",
+  },
+});
