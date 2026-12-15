@@ -63,7 +63,9 @@ export default async function handler(
     return;
   }
 
-  res.setHeader("Set-Cookie", serializeFlowCookie(null));
+  if (matchedCookie) {
+    res.setHeader("Set-Cookie", serializeFlowCookie(null));
+  }
 
   // RFC 6749 §3.1 / RFC 9207 §2.4: reject duplicate query parameters.
   if (!parsedState.ok || !parsedCode.ok || !parsedError.ok || !parsedIss.ok) {

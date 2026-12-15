@@ -583,23 +583,28 @@ export class GatewayMcpOAuthService {
       lockKey,
       () => this.performTokenRefresh(params),
       async () => {
-        await new Promise((r) => setTimeout(r, 400));
-        const reloaded = await this.loadUserTokenContext({
-          organizationId: params.organizationId,
-          serverId: params.server.id,
-          userId: params.userId,
-        });
-        if (
-          !reloaded ||
-          !isValidUserTokenForServer(
-            reloaded.token,
-            reloaded.oauthConfig,
-            reloaded.server.url,
-          )
-        ) {
-          return { status: "missing" };
+        for (let attempt = 0; attempt < 4; attempt++) {
+          await new Promise((r) => setTimeout(r, 400));
+          const reloaded = await this.loadUserTokenContext({
+            organizationId: params.organizationId,
+            serverId: params.server.id,
+            userId: params.userId,
+          });
+          if (
+            !reloaded ||
+            !isValidUserTokenForServer(
+              reloaded.token,
+              reloaded.oauthConfig,
+              reloaded.server.url,
+            )
+          ) {
+            return { status: "missing" };
+          }
+          if (isTokenFresh(reloaded.token) || attempt === 3) {
+            return toTokenResult(reloaded.token);
+          }
         }
-        return toTokenResult(reloaded.token);
+        return { status: "missing" };
       },
     );
   }
@@ -768,20 +773,25 @@ export class GatewayMcpOAuthService {
   }
 }
 
+const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
+
 async function withRefreshLock<T>(
   lockKey: string,
   run: () => Promise<T>,
   onContended: () => Promise<T>,
 ): Promise<T> {
   if (!defaultRedis) return run();
+  const lockToken = randomBytes(16).toString("hex");
   const acquired = await defaultRedis
-    .set(lockKey, "1", "EX", OAUTH_REFRESH_LOCK_TTL_SECONDS, "NX")
+    .set(lockKey, lockToken, "EX", OAUTH_REFRESH_LOCK_TTL_SECONDS, "NX")
     .catch(() => "OK");
   if (acquired !== "OK") return onContended();
   try {
     return await run();
   } finally {
-    await defaultRedis.del(lockKey).catch(() => {});
+    await defaultRedis
+      .eval(RELEASE_LOCK_LUA, 1, lockKey, lockToken)
+      .catch(() => {});
   }
 }
 
