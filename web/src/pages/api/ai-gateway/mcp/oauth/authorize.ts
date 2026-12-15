@@ -143,21 +143,21 @@ function firstQueryParam(value: string | string[] | undefined): string | null {
   return null;
 }
 
+const START_ERROR_PATTERNS: ReadonlyArray<[string, GatewayMcpOAuthErrorCode]> =
+  [
+    ["pkce", "pkce_unsupported"],
+    ["does not support client id metadata", "registration_unsupported"],
+    ["dynamic client registration", "registration_failed"],
+    ["issuer", "issuer_mismatch"],
+    ["discover", "discovery_failed"],
+    ["metadata", "discovery_failed"],
+  ];
+
 function classifyStartError(error: unknown): GatewayMcpOAuthErrorCode {
-  if (!(error instanceof InvalidRequestError)) {
-    return "oauth_failed";
-  }
+  if (!(error instanceof InvalidRequestError)) return "oauth_failed";
   const msg = error.message.toLowerCase();
-  if (msg.includes("pkce")) return "pkce_unsupported";
-  if (msg.includes("does not support client id metadata")) {
-    return "registration_unsupported";
-  }
-  if (msg.includes("dynamic client registration")) {
-    return "registration_failed";
-  }
-  if (msg.includes("issuer")) return "issuer_mismatch";
-  if (msg.includes("discover") || msg.includes("metadata")) {
-    return "discovery_failed";
-  }
-  return "oauth_failed";
+  return (
+    START_ERROR_PATTERNS.find(([needle]) => msg.includes(needle))?.[1] ??
+    "oauth_failed"
+  );
 }

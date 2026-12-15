@@ -207,36 +207,44 @@ export async function validateDiscovery(
   return { asMetadata, resource, revocationEndpoint };
 }
 
+const OAUTH_FLOW_ERROR_RULES: ReadonlyArray<{
+  match: (error: unknown) => boolean;
+  message: (error: unknown, existingIssuer?: string | null) => string;
+}> = [
+  {
+    match: (error) => error instanceof IssuerMismatchError,
+    message: () =>
+      "Authorization server metadata issuer does not match expected issuer.",
+  },
+  {
+    match: (error) => error instanceof AuthorizationServerMismatchError,
+    message: (_error, existingIssuer) =>
+      `MCP server authorization server does not match the issuer "${existingIssuer ?? ""}" bound to the pre-registered client. Update the client credentials in Settings to rebind.`,
+  },
+  {
+    match: (error) => error instanceof RegistrationRejectedError,
+    message: (error) =>
+      `OAuth Dynamic Client Registration failed (HTTP ${(error as RegistrationRejectedError).status}).`,
+  },
+  {
+    match: (error) =>
+      error instanceof Error &&
+      error.message.includes("does not support dynamic client registration"),
+    message: () =>
+      "This MCP server's authorization server does not support Client ID Metadata Documents or Dynamic Client Registration. Switch to Pre-registered client in Settings and enter a Client ID.",
+  },
+];
+
 export function rethrowOAuthFlowError(
   error: unknown,
   existingIssuer?: string | null,
 ): never {
   if (error instanceof InvalidRequestError) throw error;
-  if (error instanceof IssuerMismatchError) {
-    throw new InvalidRequestError(
-      "Authorization server metadata issuer does not match expected issuer.",
-    );
-  }
-  if (error instanceof AuthorizationServerMismatchError) {
-    throw new InvalidRequestError(
-      `MCP server authorization server does not match the issuer "${existingIssuer ?? ""}" bound to the pre-registered client. Update the client credentials in Settings to rebind.`,
-    );
-  }
-  if (error instanceof RegistrationRejectedError) {
-    throw new InvalidRequestError(
-      `OAuth Dynamic Client Registration failed (HTTP ${error.status}).`,
-    );
-  }
-  if (
-    error instanceof Error &&
-    error.message.includes("does not support dynamic client registration")
-  ) {
-    throw new InvalidRequestError(
-      "This MCP server's authorization server does not support Client ID Metadata Documents or Dynamic Client Registration. Switch to Pre-registered client in Settings and enter a Client ID.",
-    );
-  }
+  const matched = OAUTH_FLOW_ERROR_RULES.find((rule) => rule.match(error));
   throw new InvalidRequestError(
-    "Could not discover OAuth Authorization Server Metadata (RFC 8414 / OIDC).",
+    matched
+      ? matched.message(error, existingIssuer)
+      : "Could not discover OAuth Authorization Server Metadata (RFC 8414 / OIDC).",
   );
 }
 
