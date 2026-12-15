@@ -1,5 +1,6 @@
 import { cn } from "@/src/utils/tailwind";
-import { ChevronDown, Sparkles } from "@langfuse/icons";
+import { ChevronDown } from "@langfuse/icons";
+import { HaloMark } from "@langfuse/icons/brand";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
@@ -74,12 +75,12 @@ export function TopicFacetForm({
           <p className="text-muted-foreground text-sm">
             Describe what you want to learn from your traces. Halo drafts the
             instructions, suggests whether labels make sense, and can test the
-            draft on a trace.
+            facet on relevant traces.
           </p>
           <div className="flex items-center gap-2">
             <Button
               text="Draft with Halo"
-              icon={Sparkles}
+              icon={HaloMark}
               variant="outline"
               size="sm"
               disabled
