@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
@@ -38,7 +38,6 @@ export function AgentFanOutPanel({
   sample,
   hrefOf,
   highlight,
-  switches,
 }: {
   projectId: string;
   range: AbsoluteTimeRange;
@@ -55,8 +54,6 @@ export function AgentFanOutPanel({
   } | null;
   hrefOf: (agent: string) => string;
   highlight: string | null;
-  /** The view switches, at the right of the header. */
-  switches: ReactNode;
 }) {
   const router = useRouter();
   const { timeRange } = useDashboardDateRange({
@@ -121,22 +118,19 @@ export function AgentFanOutPanel({
     <AgentViewFrame
       status={subtitle}
       switches={
-        <>
-          <AgentViewSwitch label="Measure">
-            <Tabs
-              value={measure}
-              onValueChange={(value) =>
-                setMeasure(value === "runs" ? "runs" : "traces")
-              }
-            >
-              <Tabs.List variant="inset" size="sm" aria-label="Measure">
-                <Tabs.Trigger value="traces" label="Traces" />
-                <Tabs.Trigger value="runs" label="Runs" />
-              </Tabs.List>
-            </Tabs>
-          </AgentViewSwitch>
-          {switches}
-        </>
+        <AgentViewSwitch label="Measure">
+          <Tabs
+            value={measure}
+            onValueChange={(value) =>
+              setMeasure(value === "runs" ? "runs" : "traces")
+            }
+          >
+            <Tabs.List variant="inset" size="sm" aria-label="Measure">
+              <Tabs.Trigger value="traces" label="Traces" />
+              <Tabs.Trigger value="runs" label="Runs" />
+            </Tabs.List>
+          </Tabs>
+        </AgentViewSwitch>
       }
     >
       <div className="pt-4.5 pr-9.5 pb-5.5 pl-10">

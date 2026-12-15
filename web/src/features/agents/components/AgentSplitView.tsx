@@ -23,7 +23,7 @@ import { isCappedFacetValue } from "../lib/discovery";
 import { changeText, previousRange } from "../lib/periodChange";
 import { AgentMark } from "../marks/AgentMark";
 import { identityOfAgent } from "../marks/agentMarks";
-import { AgentMap } from "./AgentMap";
+import { AgentCalls } from "./AgentCalls";
 import { AgentDetail } from "./AgentDetail";
 import { AgentMetricTile } from "./AgentMetricTile";
 import { AgentMarkTile } from "./AgentMarkTile";
@@ -236,11 +236,8 @@ export function AgentSplitView({
   // Agent runs in the list stay behind a switch while the list number is reviewed.
   const router = useRouter();
   const measure = router.query.count === "runs" ? "runs" : "traces";
-  const idleStyle =
-    typeof router.query.loose === "string" ? router.query.loose : "";
   // `marks=off` shows the page without marks while they are reviewed.
   const marks = router.query.marks !== "off";
-  const viz = typeof router.query.viz === "string" ? router.query.viz : "";
   const data = typeof router.query.data === "string" ? router.query.data : "";
   // `tiles=...` previews other looks of the agent's name and numbers.
   const tiles =
@@ -252,9 +249,7 @@ export function AgentSplitView({
     (listed ? "&list=on" : "") +
     (tiles ? "&tiles=" + encodeURIComponent(tiles) : "") +
     (data ? "&data=" + encodeURIComponent(data) : "") +
-    (viz ? "&viz=" + encodeURIComponent(viz) : "") +
     (measure === "runs" ? "&count=runs" : "") +
-    (idleStyle ? "&loose=" + encodeURIComponent(idleStyle) : "") +
     (marks ? "" : "&marks=off");
   const counts = useAgentListCounts(
     projectId,
@@ -560,21 +555,13 @@ export function AgentSplitView({
                 </div>
               )}
               {(loadingNames || agents.length > 0) && (
-                <AgentMap
+                <AgentCalls
                   projectId={projectId}
                   range={range}
-                  agents={sorted.map((agent) => ({
-                    name: agent.name,
-                    count: countOf(agent.name),
-                    traces: listCounts?.get(agent.name) ?? null,
-                  }))}
                   hrefOf={(agent) =>
                     keepSwitches(agentHref(projectId, agent, range))
                   }
-                  loading={loadingAgents}
-                  listedOnly={search !== ""}
                   highlight={pointed}
-                  measure={measure}
                 />
               )}
               {!loadingAgents && agents.length > 0 && (
