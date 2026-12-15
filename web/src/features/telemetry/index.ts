@@ -51,6 +51,34 @@ export function isSelfHostedTelemetryEnabled() {
   return !(env.TELEMETRY_ENABLED === "false" && plan === null);
 }
 
+// How often each web process checks whether the job is due. The job itself
+// runs at most once per JOB_INTERVAL_MINUTES across all replicas.
+const CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+const FIRST_CHECK_DELAY_MS = 60 * 1000; // 1 minute
+
+let schedulerStarted = false;
+
+/**
+ * Checks for a due telemetry job on a timer, so telemetry does not depend on
+ * which routes a deployment's traffic or probes happen to hit.
+ */
+export function startTelemetryScheduler() {
+  if (
+    schedulerStarted ||
+    process.env.NODE_ENV !== "production" ||
+    !isSelfHostedTelemetryEnabled()
+  )
+    return;
+  schedulerStarted = true;
+
+  const check = () => {
+    telemetry().catch(() => undefined);
+  };
+  setTimeout(check, FIRST_CHECK_DELAY_MS).unref();
+  setInterval(check, CHECK_INTERVAL_MS).unref();
+}
+
+/** @internal */
 export async function telemetry() {
   try {
     // Only run in prod

@@ -12,6 +12,7 @@ import { env } from "@/src/env.mjs";
 import { SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG } from "@/src/features/posthog-analytics/ServerPosthog";
 import {
   isSelfHostedTelemetryEnabled,
+  startTelemetryScheduler,
   telemetry,
   TELEMETRY_CRON_JOB_NAME,
 } from "@/src/features/telemetry";
@@ -187,5 +188,23 @@ describe("self-hosted telemetry deployment modes", () => {
         event: "telemetry",
       }),
     );
+  });
+
+  it("checks for a due job after startup, without any request", async () => {
+    setEnv({});
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
+    try {
+      startTelemetryScheduler();
+      expect(captureMock).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(60_000);
+      await vi.waitFor(() =>
+        expect(captureMock).toHaveBeenCalledWith(
+          expect.objectContaining({ event: "telemetry" }),
+        ),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
