@@ -9,8 +9,8 @@ import {
 import { useState } from "react";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 
 export type PaginationBarState = {
   pageIndex: number;
@@ -100,7 +100,7 @@ export function PaginationBar(props: PaginationBarProps) {
       : totalCount !== null && state.pageIndex < pageCount - 1;
 
   return (
-    <div className="bg-background @container/pagination sticky bottom-0 z-10 flex w-full min-w-0 justify-end border-t py-2 pr-2 font-bold">
+    <div className="bg-surface @container/pagination sticky bottom-0 z-10 flex w-full min-w-0 justify-end border-t py-2 pr-2 font-bold">
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 @min-[520px]/pagination:gap-x-6 @min-[720px]/pagination:gap-x-8">
         {!isCursorPagination && (
           <div className="flex shrink-0 items-center gap-2">

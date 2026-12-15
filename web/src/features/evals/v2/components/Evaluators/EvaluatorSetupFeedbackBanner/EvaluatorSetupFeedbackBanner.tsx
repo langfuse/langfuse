@@ -3,7 +3,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { DismissController } from "@/src/components/DismissController";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
-const FEEDBACK_URL = "https://github.com/orgs/langfuse/discussions";
+const FEEDBACK_URL = "https://github.com/orgs/langfuse/discussions/21450";
 
 export function EvaluatorSetupFeedbackBanner() {
   const capture = usePostHogClientCapture();

@@ -11,6 +11,10 @@ import {
   type GatewayCustomModel,
   parseGatewayCustomModels,
 } from "@/src/features/ai-gateway/fns/parseGatewayCustomModels";
+import {
+  type GatewayAzureAuthMethod,
+  getGatewayAzureAuthMethodFromDisplaySecret,
+} from "@/src/features/ai-gateway/server/provider/azure";
 import type { GatewayBedrockAuthMethod } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   type GatewayProviderConfig,
@@ -45,6 +49,12 @@ function toSafeConnection<T extends SafeConnectionRow>(connection: T) {
       ? "iam_role"
       : "api_key";
   }
+  let azureAuthMethod: GatewayAzureAuthMethod | undefined;
+  if (connection.provider === "AZURE") {
+    azureAuthMethod = getGatewayAzureAuthMethodFromDisplaySecret(
+      connection.displaySecret,
+    );
+  }
   return {
     ...connection,
     allowedModels: parseGatewayAllowedModels(connection.allowedModels),
@@ -52,6 +62,7 @@ function toSafeConnection<T extends SafeConnectionRow>(connection: T) {
     config:
       GatewayProviderConfigSchema.safeParse(connection.config).data ?? null,
     ...(bedrockAuthMethod ? { bedrockAuthMethod } : {}),
+    ...(azureAuthMethod ? { azureAuthMethod } : {}),
   };
 }
 
@@ -169,21 +180,24 @@ export class GatewayProviderRepository {
     );
   }
 
-  async createConnection(params: {
-    organizationId: string;
-    name: string;
-    provider: GatewayProvider;
-    encryptedCredential: string;
-    displaySecret: string;
-    externalId?: string | null;
-    config: GatewayProviderConfig | null;
-    baseURL: string | null;
-    extraHeaders: string | null;
-    extraHeaderKeys: string[];
-    createdById: string | null;
-    status: GatewayConnectionStatus;
-  }) {
-    const connection = await this.prisma.gatewayAiConnection.create({
+  async createConnection(
+    params: {
+      organizationId: string;
+      name: string;
+      provider: GatewayProvider;
+      encryptedCredential: string;
+      displaySecret: string;
+      externalId?: string | null;
+      config: GatewayProviderConfig | null;
+      baseURL: string | null;
+      extraHeaders: string | null;
+      extraHeaderKeys: string[];
+      createdById: string | null;
+      status: GatewayConnectionStatus;
+    },
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const connection = await client.gatewayAiConnection.create({
       data: { ...params, config: params.config ?? Prisma.DbNull },
       select: safeConnectionSelect,
     });
@@ -220,11 +234,10 @@ export class GatewayProviderRepository {
     return toSafeConnection(connection);
   }
 
-  async updateAllowedModels(params: {
+  async updateCustomModels(params: {
     organizationId: string;
     id: string;
-    allowedModels: string[] | null;
-    customModels?: GatewayCustomModel[];
+    customModels: GatewayCustomModel[];
     expectedUpdatedAt: Date;
   }) {
     const result = await this.prisma.gatewayAiConnection.updateMany({
@@ -234,8 +247,6 @@ export class GatewayProviderRepository {
         updatedAt: params.expectedUpdatedAt,
       },
       data: {
-        allowedModels:
-          params.allowedModels === null ? Prisma.DbNull : params.allowedModels,
         customModels: params.customModels,
       },
     });

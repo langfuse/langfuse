@@ -62,6 +62,7 @@ const EnvSchema = z.object({
     .default("development"),
   NEXTAUTH_URL: z.url().optional(),
   // Internal trace evals beta control; not a supported self-hosting configuration.
+  // Not read: trace evals run on every project.
   LANGFUSE_TRACE_EVALS_ENABLED_PROJECT_IDS: z
     .string()
     .default("")
@@ -72,6 +73,16 @@ const EnvSchema = z.object({
         .filter(Boolean),
     ),
   LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  // Projects that get experimental Topics features (clustering, facet labels) before they ship to everyone.
+  LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS: z
     .string()
     .default("")
     .transform((value) =>
@@ -139,6 +150,10 @@ const EnvSchema = z.object({
       "ENCRYPTION_KEY must be 256 bits, 64 string characters in hex format, generate via: openssl rand -hex 32",
     )
     .optional(),
+  // Per-route and per-query Postgres time counters (langfuse.db.*).
+  LANGFUSE_POSTGRES_QUERY_METRICS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
   LANGFUSE_CACHE_MODEL_MATCH_ENABLED: z.enum(["true", "false"]).default("true"),
   LANGFUSE_CACHE_MODEL_MATCH_TTL_SECONDS: z.coerce.number().default(86400), // 24 hours
   LANGFUSE_LOCAL_CACHE_MODEL_MATCH_ENABLED: z
@@ -277,6 +292,21 @@ const EnvSchema = z.object({
     .number()
     .positive()
     .default(1),
+  // The worker schedules nightly Topics refits from it; web shows the daily time.
+  // 04:00 UTC is early morning in Europe and late evening in the Americas.
+  LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(23)
+    .default(4),
+  // Max UTF-16 length of the stored events-dispatch V1 trace transcript JSON envelope.
+  // Shared by worker (events-dispatch, Topics cost estimate) and web (trace eval test).
+  LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(1_000_000),
   LANGFUSE_CODE_EVAL_EXECUTION_QUEUE_SHARD_COUNT: z.coerce
     .number()
     .positive()
@@ -424,6 +454,17 @@ const EnvSchema = z.object({
     .default("false"),
   LANGFUSE_S3_EVENT_UPLOAD_SSE: z.enum(["AES256", "aws:kms"]).optional(),
   LANGFUSE_S3_EVENT_UPLOAD_SSE_KMS_KEY_ID: z.string().optional(),
+  // EE: encrypt event-bucket objects in Langfuse before upload, with a data key
+  // wrapped by ENCRYPTION_KEY, and decrypt them on download. Requires
+  // ENCRYPTION_KEY and an enterprise license. While it is off, encrypted
+  // objects cannot be read, so turn it off only once they have expired.
+  LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
+  // Fail reads of unencrypted event-bucket objects once none should be left.
+  LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_REJECT_PLAINTEXT: z
+    .enum(["true", "false"])
+    .default("false"),
   LANGFUSE_S3_EVENT_KEY_MAX_SEGMENT_BYTES:
     langfuseS3EventKeyMaxSegmentBytesSchema,
   LANGFUSE_OTEL_MEDIA_UPLOAD_CONCURRENCY: z.coerce
@@ -500,6 +541,19 @@ const EnvSchema = z.object({
   LANGFUSE_MIGRATION_V4_WRITE_MODE: z
     .enum(["legacy", "dual", "events_only"])
     .default("events_only"),
+  // Langfuse Cloud only. Comma-separated project ids that keep v3 behaviour.
+  // Keep in sync with web/src/env.mjs and worker/src/env.ts.
+  LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value
+        ? value
+            .split(",")
+            .map((projectId) => projectId.trim())
+            .filter(Boolean)
+        : [],
+    ),
 
   LANGFUSE_S3_LIST_MAX_KEYS: z.coerce.number().positive().default(200),
   // Checksum algorithm for S3 DeleteObjects requests; unset keeps the SDK

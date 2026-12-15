@@ -1,62 +1,33 @@
 import { useId, useMemo, useRef, type ChangeEvent, type UIEvent } from "react";
 import { FlaskConical } from "@langfuse/icons";
 
-import {
-  findGuardrailMatches,
-  segmentsFromMatchSpans,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/fns/findGuardrailMatches";
-import type { GatewayGuardrailPreset } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import { segmentsFromMatchSpans } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/fns/segmentsFromMatchSpans";
 
 export type GatewayGuardrailTestInputProps = {
   value: string;
   onChange: (value: string) => void;
-  presets: readonly GatewayGuardrailPreset[];
-  secretPrefixes?: readonly string[];
-  containsWords?: readonly string[];
-  /** Server-computed match spans from the Rust WASM engine (used by Custom regex). */
-  customMatches?: readonly { start: number; end: number }[];
+  /** Server-computed UTF-16 match spans from the gateway Rust WASM engine. */
+  matches?: readonly { start: number; end: number }[];
   /** True when the server preview stopped early to stay within the scan budget. */
-  customMatchesTruncated?: boolean;
-  usesGatewayPreview?: boolean;
+  truncated?: boolean;
 };
 
 const TEXT_LAYER_CLASS =
   "font-sans text-sm leading-6 break-words whitespace-pre-wrap p-3";
 
-/**
- * Scratchpad that highlights spans matched by the selected built-in presets,
- * custom secret prefixes, contains words, or server-evaluated custom regex.
- */
+/** Scratchpad that highlights spans matched by the gateway regex engine. */
 export function GatewayGuardrailTestInput({
   value,
   onChange,
-  presets,
-  secretPrefixes,
-  containsWords,
-  customMatches,
-  customMatchesTruncated = false,
-  usesGatewayPreview = false,
+  matches,
+  truncated = false,
 }: GatewayGuardrailTestInputProps) {
   const inputId = useId();
   const backdropRef = useRef<HTMLDivElement>(null);
 
   const segments = useMemo(
-    () =>
-      usesGatewayPreview
-        ? segmentsFromMatchSpans(value, customMatches ?? [])
-        : findGuardrailMatches(value, {
-            presets,
-            secretPrefixes,
-            containsWords,
-          }),
-    [
-      value,
-      presets,
-      secretPrefixes,
-      containsWords,
-      customMatches,
-      usesGatewayPreview,
-    ],
+    () => segmentsFromMatchSpans(value, matches ?? []),
+    [value, matches],
   );
 
   const matchCount = useMemo(
@@ -64,11 +35,7 @@ export function GatewayGuardrailTestInput({
     [segments],
   );
 
-  const matchCountLabel = formatMatchCount(
-    value,
-    matchCount,
-    usesGatewayPreview && customMatchesTruncated,
-  );
+  const matchCountLabel = formatMatchCount(value, matchCount, truncated);
 
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     onChange(event.target.value);
@@ -97,15 +64,14 @@ export function GatewayGuardrailTestInput({
         ) : null}
       </div>
       <p className="text-muted-foreground text-xs leading-relaxed">
-        {usesGatewayPreview
-          ? "Paste sample text to test your regex with the gateway engine. Sample text is not saved."
-          : "Paste sample text to see what this guardrail catches. Matches highlight as you type. Nothing is sent or saved."}
+        Paste sample text to test with the gateway engine. Sample text is not
+        saved.
       </p>
-      <div className="bg-background border-input focus-within:ring-ring relative flex min-h-36 flex-1 overflow-hidden rounded-md border focus-within:ring-2 focus-within:ring-offset-2 md:min-h-60">
+      <div className="bg-background border-input focus-within:border-foreground/40 focus-within:ring-foreground/10 relative flex min-h-36 flex-1 overflow-hidden rounded-md border focus-within:ring-3 md:min-h-60">
         <div
           ref={backdropRef}
           aria-hidden
-          className={`pointer-events-none absolute inset-0 overflow-hidden text-transparent select-none ${TEXT_LAYER_CLASS}`}
+          className={`ph-no-capture pointer-events-none absolute inset-0 overflow-hidden text-transparent select-none ${TEXT_LAYER_CLASS}`}
         >
           {segments.map((segment, index) =>
             segment.matched ? (

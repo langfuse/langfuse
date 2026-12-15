@@ -448,21 +448,17 @@ function FooterButton({
   entry,
   icon: Icon,
   label,
-  description,
   onPreview,
   onChosen,
 }: {
   entry: FooterEntry;
   icon: IconComponent;
   label: string;
-  /** A second line saying what the entry does; a disabled entry shows its reason there. */
-  description?: string;
   /** Shows what the entry would do in the preview pane. */
   onPreview?: () => void;
   onChosen: () => void;
 }) {
   // Touch screens show no tooltip, so a disabled entry's reason is on screen.
-  const secondLine = entry.disabledReason ?? description;
   const button = (
     <button
       type="button"
@@ -483,8 +479,10 @@ function FooterButton({
         <span className="truncate" title={label}>
           {label}
         </span>
-        {secondLine && (
-          <span className="text-muted-foreground text-xs">{secondLine}</span>
+        {entry.disabledReason && (
+          <span className="text-muted-foreground text-xs">
+            {entry.disabledReason}
+          </span>
         )}
       </span>
     </button>
@@ -517,12 +515,10 @@ function LiveBadge({ paused }: { paused: boolean }) {
 
 function Section({
   label,
-  caption,
   divider = false,
   children,
 }: {
   label?: string;
-  caption?: string;
   divider?: boolean;
   children: ReactNode;
 }) {
@@ -538,9 +534,6 @@ function Section({
           <span className="text-muted-foreground text-xs font-bold">
             {label}
           </span>
-          {caption && (
-            <span className="text-muted-foreground text-xs">{caption}</span>
-          )}
         </div>
       )}
       {children}

@@ -6,6 +6,7 @@ const eventsTableAvailable = vi.hoisted(
 );
 
 import {
+  AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "@langfuse/shared";
@@ -90,6 +91,51 @@ maybe("getGatewaySpendSinceFromEvents", () => {
         { id: "alice", spendUsd: 3.5 },
         { id: "bob", spendUsd: 50 },
       ]);
+    });
+  });
+
+  it("sums exact shared group budget spend from stamped metadata keys per limit window", async () => {
+    const projectId = randomUUID();
+    const engLimitId = `eng-${randomUUID()}`;
+    const platformLimitId = `plat-${randomUUID()}`;
+    const groupEvent = (limitIds: string[], startTime: string, cost: number) =>
+      createEvent({
+        project_id: projectId,
+        service_name: AI_GATEWAY_SERVICE_NAME,
+        ingestion_api_key: "key-1",
+        start_time: new Date(startTime),
+        cost_details: { total: cost },
+        metadata_names: limitIds.map(
+          (id) => `${AI_GATEWAY_BUDGET_METADATA_PREFIX}${id}`,
+        ),
+        metadata_values: limitIds.map(() => "charged"),
+      });
+
+    await createEventsCh([
+      // Before engLimit's window: ignored for engLimit.
+      groupEvent([engLimitId], "2026-11-16T23:00:00Z", 100),
+      // Charged to both groups: counts toward both exact totals.
+      groupEvent([engLimitId, platformLimitId], "2026-11-17T01:00:00Z", 4),
+      groupEvent([engLimitId], "2026-11-17T02:00:00Z", 6),
+      groupEvent([platformLimitId], "2026-11-17T03:00:00Z", 9),
+    ]);
+
+    await waitForExpect(async () => {
+      const spend = await getGatewaySpendSinceFromEvents({
+        projectId,
+        scope: "GROUP",
+        subjects: [
+          { id: engLimitId, since: new Date("2026-11-17T00:00:00Z") },
+          { id: platformLimitId, since: new Date("2026-11-17T00:00:00Z") },
+          { id: "unused-group-limit", since: new Date("2026-11-01T00:00:00Z") },
+        ],
+      });
+      expect(spend.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual(
+        [
+          { id: engLimitId, spendUsd: 10 },
+          { id: platformLimitId, spendUsd: 13 },
+        ].toSorted((a, b) => a.id.localeCompare(b.id)),
+      );
     });
   });
 });

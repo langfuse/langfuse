@@ -12,12 +12,13 @@ const ALL_TAG = "all";
 const allLabels = {
   apiKeys: (count: number) => `All ${count} keys`,
   users: (count: number) => `All ${count} users`,
+  groups: (count: number) => `All ${count} groups`,
 } as const satisfies Record<GatewaySpendTab, (count: number) => string>;
 
 /**
  * What the spend chart filters by: the selected table rows, or under
- * select-all every key or user matching the table's search and status, as
- * the server lists them, shown as one tag. Under select-all the chart waits
+ * select-all every subject matching the table's search and status, as the
+ * server lists them, shown as one tag. Under select-all the chart waits
  * for that list rather than showing everyone's spend meanwhile.
  */
 export function useGatewaySpendSelection(
@@ -30,12 +31,15 @@ export function useGatewaySpendSelection(
       orgId: organizationId,
       scope: GATEWAY_SPEND_TABS[tab].scope,
       searchQuery: table.matching.searchQuery,
+      userIds: table.matching.userIds,
+      groupIds: table.matching.groupIds,
       status: table.matching.status,
     },
     { enabled: table.selectAll },
   );
 
   const { refetch } = matching;
+
   const selection = useMemo((): GatewaySpendSelection => {
     if (!table.selectAll) {
       if (table.selectedRows.length === 0) return { status: "none" };
@@ -102,4 +106,7 @@ export type GatewaySpendSelection =
   | { status: "none" }
   | { status: "loading" }
   | { status: "error"; onRetry: () => void }
-  | { status: "selected"; subjects: { value: string; label: string }[] };
+  | {
+      status: "selected";
+      subjects: { value: string; label: string }[];
+    };

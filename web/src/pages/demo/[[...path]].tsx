@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { type GetServerSideProps, type GetServerSidePropsResult } from "next";
 
 import { env } from "@/src/env.mjs";
@@ -9,6 +8,50 @@ import { prisma } from "@langfuse/shared/src/db";
 const DemoRedirectPage = () => null;
 
 export default DemoRedirectPage;
+
+const redirect = (destination: string): GetServerSidePropsResult<never> => ({
+  redirect: { destination, permanent: false },
+});
+
+function getDemoRedirectPaths({
+  resolvedUrl,
+  projectId,
+}: {
+  resolvedUrl: string;
+  projectId: string;
+}) {
+  const encodedProjectId = encodeURIComponent(projectId);
+
+  try {
+    const url = new URL(resolvedUrl, "https://langfuse.invalid");
+
+    if (url.pathname.startsWith("/demo/")) {
+      const demoSuffix = url.pathname.slice("/demo".length);
+      const pathSuffix = `${url.search}${url.hash}`;
+
+      return {
+        demoTargetPath: `${url.pathname}${pathSuffix}`,
+        demoProjectPath: `/project/${encodedProjectId}${demoSuffix}${pathSuffix}`,
+      };
+    }
+
+    if (url.pathname === "/demo") {
+      const pathSuffix = `${url.search}${url.hash}`;
+
+      return {
+        demoTargetPath: `/demo${pathSuffix}`,
+        demoProjectPath: `/project/${encodedProjectId}/traces${pathSuffix}`,
+      };
+    }
+  } catch {
+    // Fall through to the stable default below.
+  }
+
+  return {
+    demoTargetPath: "/demo",
+    demoProjectPath: `/project/${encodedProjectId}/traces`,
+  };
+}
 
 export const getServerSideProps: GetServerSideProps = async (ctx) => {
   const demoProject =
@@ -55,47 +98,3 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
     `${authPath}?targetPath=${encodeURIComponent(demoTargetPath)}`,
   );
 };
-
-const redirect = (destination: string): GetServerSidePropsResult<never> => ({
-  redirect: { destination, permanent: false },
-});
-
-function getDemoRedirectPaths({
-  resolvedUrl,
-  projectId,
-}: {
-  resolvedUrl: string;
-  projectId: string;
-}) {
-  const encodedProjectId = encodeURIComponent(projectId);
-
-  try {
-    const url = new URL(resolvedUrl, "https://langfuse.invalid");
-
-    if (url.pathname.startsWith("/demo/")) {
-      const demoSuffix = url.pathname.slice("/demo".length);
-      const pathSuffix = `${url.search}${url.hash}`;
-
-      return {
-        demoTargetPath: `${url.pathname}${pathSuffix}`,
-        demoProjectPath: `/project/${encodedProjectId}${demoSuffix}${pathSuffix}`,
-      };
-    }
-
-    if (url.pathname === "/demo") {
-      const pathSuffix = `${url.search}${url.hash}`;
-
-      return {
-        demoTargetPath: `/demo${pathSuffix}`,
-        demoProjectPath: `/project/${encodedProjectId}/traces${pathSuffix}`,
-      };
-    }
-  } catch {
-    // Fall through to the stable default below.
-  }
-
-  return {
-    demoTargetPath: "/demo",
-    demoProjectPath: `/project/${encodedProjectId}/traces`,
-  };
-}

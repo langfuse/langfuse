@@ -1,3 +1,4 @@
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { clickhouseClient, logger } from "@langfuse/shared/src/server";
 
 let computesEventBytes = false;

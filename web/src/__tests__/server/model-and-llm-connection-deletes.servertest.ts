@@ -1,3 +1,4 @@
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import type { Session } from "next-auth";
 import { randomUUID } from "crypto";
 import { prisma } from "@langfuse/shared/src/db";
@@ -10,6 +11,7 @@ const buildSession = (orgId: string, projectId: string): Session =>
   createSession({
     user: {
       featureFlags: {
+        ...testFeatureFlags(),
         templateFlag: true,
         v4BetaToggleVisible: false,
         experimentsV4Enabled: false,

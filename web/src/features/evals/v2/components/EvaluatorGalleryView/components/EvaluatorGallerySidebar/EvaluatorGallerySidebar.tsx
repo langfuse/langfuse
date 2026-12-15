@@ -1,5 +1,5 @@
 import { Button } from "@/src/components/ui/button";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import {
   Select,
   SelectContent,

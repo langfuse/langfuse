@@ -52,10 +52,12 @@ export async function buildAiSdkModel(params: {
    * - Omitted: URL-based routing uses @ai-sdk/openai for default/api.openai.com
    *   URLs and @ai-sdk/openai-compatible for other hosts. The compatible
    *   adapter supports gateways and preserves saved evaluators' raw options.
-   * Topics uses native on every OpenAI base URL because the compatible
-   * adapter sends max_tokens for output limits, causing HTTP 400 on models
-   * that require max_completion_tokens. The per-call override fixes Topics
-   * without changing saved evaluators' routing or raw provider options.
+   * Topics uses native for first-party OpenAI hosts and OpenAI model IDs on any
+   * base URL, because the compatible adapter sends max_tokens for output limits,
+   * causing HTTP 400 on models that require max_completion_tokens. Other models
+   * use the compatible adapter, which also parses content-chunk responses.
+   * The per-call override fixes Topics without changing saved evaluators'
+   * routing or raw provider options.
    * Responses API selection remains controlled by useResponsesApi.
    */
   openAIChatProvider?: "native";

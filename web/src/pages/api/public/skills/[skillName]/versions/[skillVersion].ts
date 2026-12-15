@@ -33,7 +33,6 @@ export default withMiddlewares({
           apiKeyId: auth.scope.apiKeyId!,
           orgId: auth.scope.orgId,
           projectId: auth.scope.projectId,
-          accessLevel: auth.scope.accessLevel,
           ctx,
         },
       }),
@@ -53,7 +52,6 @@ export default withMiddlewares({
           apiKeyId: auth.scope.apiKeyId!,
           orgId: auth.scope.orgId,
           projectId: auth.scope.projectId,
-          accessLevel: auth.scope.accessLevel,
           ctx,
         },
       });

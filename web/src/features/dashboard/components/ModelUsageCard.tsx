@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props */
+import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import {
   extractTimeSeriesData,
@@ -13,7 +13,7 @@ import {
 } from "@/src/utils/date-range-utils";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import { useModelSelection } from "@/src/features/dashboard/hooks/useModelSelection";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
@@ -23,7 +23,8 @@ import { useMemo } from "react";
 
 export const ModelUsageCard = ({
   actions,
-  className,
+  actionsForSelection,
+  fillHeight = false,
   projectId,
   globalFilterState,
   agg,
@@ -37,7 +38,9 @@ export const ModelUsageCard = ({
   sync,
 }: {
   actions?: DataCardActions;
-  className?: string;
+  actionsForSelection?: PresetSelectionActions;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   agg: DashboardDateRangeAggregationOption;
@@ -72,8 +75,7 @@ export const ModelUsageCard = ({
   const hasModelSelection = selectedModels.length > 0 && allModels.length > 0;
   const isModelUsageEnabled = !isLoading && hasModelSelection;
 
-  const modelUsageQuery: QueryType = {
-    view: "observations",
+  const modelUsageQuery = dashboardQuery(metricsVersion, "observations", {
     dimensions: [{ field: "providedModelName" }],
     metrics: [
       { measure: "totalCost", aggregation: "sum" },
@@ -101,7 +103,7 @@ export const ModelUsageCard = ({
     fromTimestamp: fromTimestamp.toISOString(),
     toTimestamp: toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const queryResult = useScheduledDashboardExecuteQuery(
     {
@@ -358,10 +360,15 @@ export const ModelUsageCard = ({
   );
 
   return (
-    <div className={className}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
-        actions={actions}
+        actions={
+          actionsForSelection?.({
+            models: selectedModels,
+            activeTab: tabs.value,
+          }) ?? actions
+        }
         title="Model Usage"
         tabs={tabs}
         content={

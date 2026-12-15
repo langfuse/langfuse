@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-length-as-boolean */
+import { clsx } from "clsx";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 import { type IconComponent } from "@langfuse/icons";
 
@@ -6,7 +7,6 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { cn } from "@/src/utils/tailwind";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -133,7 +133,7 @@ export function createBadgeListTableColumn<
             <CustomTooltip
               content={
                 <div
-                  className={cn(
+                  className={clsx(
                     "flex flex-wrap gap-1",
                     options.sensitive && "ph-no-capture",
                   )}

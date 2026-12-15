@@ -194,6 +194,8 @@ describe("buildTraceExport", () => {
     expect(mockGetTraceByIdFromEventsTable).toHaveBeenCalledWith({
       traceId,
       projectId,
+      excludeInputOutput: true,
+      excludeMetadata: true,
       renderingProps: {
         truncated: true,
         shouldJsonParse: false,
@@ -216,7 +218,7 @@ describe("buildTraceExport", () => {
       projectId,
       timestamp: traceTimestamp,
       selectIOAndMetadata: true,
-      selectToolData: true,
+      toolData: "full",
     });
     expect(mockGetObservationsForTraceFromEventsTable).toHaveBeenCalledTimes(1);
     expect(mockGetScoresAndCorrectionsForTraces).toHaveBeenCalledWith({
@@ -330,7 +332,7 @@ describe("buildTraceExport", () => {
       projectId,
       timestamp: traceTimestamp,
       selectIOAndMetadata: false,
-      selectToolData: false,
+      toolData: "none",
     });
     expect(result.observations).toHaveLength(350);
     expect(result.observations[0]).not.toHaveProperty("input");

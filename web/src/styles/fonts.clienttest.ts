@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 
@@ -226,6 +227,49 @@ it("finds the faces fonts.ts loads", () => {
     "IBMPlexMono-Regular.woff2",
     "IBMPlexSans-Variable.woff2",
   ]);
+});
+
+it("declares the bold mono face at or below the lightest bold weight", () => {
+  const fontsSource = readFileSync(
+    join(import.meta.dirname, "fonts.ts"),
+    "utf8",
+  );
+  const theme = readFileSync(join(import.meta.dirname, "globals.css"), "utf8");
+  const faceWeight = Number(
+    /IBMPlexMono-Bold\.woff2",\s*weight: "(\d+)"/.exec(fontsSource)?.[1],
+  );
+  const boldWeights = [
+    ...theme.matchAll(/--(?:font-weight-bold|bold-weight-\w+): (\d+);/g),
+  ].map((match) => Number(match[1]));
+  expect(boldWeights.length).toBeGreaterThan(0);
+  expect(faceWeight).toBeGreaterThan(400);
+  expect(faceWeight).toBeLessThanOrEqual(Math.min(...boldWeights));
+});
+
+it("gives every text size the bold weight for its size", () => {
+  const theme = readFileSync(join(import.meta.dirname, "globals.css"), "utf8");
+  const tailwindTheme = readFileSync(
+    createRequire(import.meta.url).resolve("tailwindcss/theme.css"),
+    "utf8",
+  );
+  const sizes = new Map<string, number>();
+  for (const source of [tailwindTheme, theme]) {
+    for (const [, name, rem] of source.matchAll(
+      /--text-(\w+): ([\d.]+)rem;/g,
+    )) {
+      sizes.set(name, Number(rem) * 16);
+    }
+  }
+  const boldWeights = Object.fromEntries(
+    [...theme.matchAll(/--bold-weight-(\w+): (\d+);/g)].map(
+      ([, name, weight]) => [name, Number(weight)],
+    ),
+  );
+  expect(boldWeights).toEqual(
+    Object.fromEntries(
+      [...sizes].map(([name, px]) => [name, px <= 14 ? 500 : 480]),
+    ),
+  );
 });
 
 describe.each(faces)("%s", (fileName, codepoints) => {

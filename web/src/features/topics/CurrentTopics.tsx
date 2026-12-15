@@ -17,6 +17,7 @@ import {
 import type { useTopicTraceFilters } from "./useTopicTraceFilters";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import useSessionStorage from "@/src/components/useSessionStorage";
+import { useAppRootDefaultEligible } from "@/src/features/events/hooks/useAppRootDefault";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { MobileTopicsView } from "./MobileTopicsView";
 import { type TopicsActions } from "./prepare-topics-actions";
@@ -26,7 +27,9 @@ import {
   mapWithoutUnassigned,
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
-import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { type TopicGroupControls } from "./topic-groups";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import {
   FacetTraceSource,
   useFacetTopicTraces,
@@ -42,6 +45,7 @@ export function CurrentTopics({
   tracePanelRef,
   traceFilters,
   showUnassigned,
+  groupControls,
   mapActions,
 }: CurrentTopicsProps) {
   const selectedFacet = result.data?.facets.find(
@@ -60,7 +64,7 @@ export function CurrentTopics({
   const mapKind = scope.analysisId ? "analysis" : "rule";
   const mapKey = `${mapKind}:${scope.analysisId ?? scope.ruleId ?? "default"}`;
   // A map switch keeps the previous map's results until its own arrive.
-  useTopicsViewCapture(
+  useViewCapture(
     topicCount > 0 && !result.isPlaceholderData ? mapKey : null,
     () =>
       capture("topics:map_viewed", {
@@ -97,6 +101,7 @@ export function CurrentTopics({
           tracePanelRef={tracePanelRef}
           traceFilters={traceFilters}
           showUnassigned={showUnassigned}
+          groupControls={groupControls}
           mapActions={mapActions}
         />
       )}
@@ -113,6 +118,7 @@ function CurrentFacet({
   tracePanelRef,
   traceFilters,
   showUnassigned,
+  groupControls,
   mapActions,
 }: CurrentFacetProps) {
   const isHandheld = useIsHandheld();
@@ -131,9 +137,20 @@ function CurrentFacet({
   );
 
   const { ruleId, analysisId } = scope;
+  const { isV4 } = useReadPath();
+  const defaultToRootObservations = useAppRootDefaultEligible({
+    enabled: isV4 && !analysisId,
+    projectId,
+  });
   const traceSource = useMemo(
-    () => ({ projectId, facetId: facet.facetId, ruleId, analysisId }),
-    [projectId, facet.facetId, ruleId, analysisId],
+    () => ({
+      projectId,
+      facetId: facet.facetId,
+      ruleId,
+      analysisId,
+      defaultToRootObservations,
+    }),
+    [projectId, facet.facetId, ruleId, analysisId, defaultToRootObservations],
   );
   const mapData = useMemo(
     () =>
@@ -181,6 +198,7 @@ function CurrentFacet({
           mapResult={mapResult}
           traceFilters={traceFilters}
           showUnassigned={showUnassigned}
+          groupControls={groupControls}
           peekView={peekView}
           tracePanelRef={tracePanelRef}
           useTraces={useFacetTopicTraces}
@@ -195,6 +213,7 @@ function CurrentFacet({
         peekView={peekView}
         useTraces={useFacetTopicTraces}
         showUnassigned={showUnassigned}
+        groupControls={groupControls}
       />
     );
   }
@@ -325,6 +344,8 @@ type CurrentTopicsProps = {
   tracePanelRef?: (element: HTMLElement | null) => void;
   traceFilters: ReturnType<typeof useTopicTraceFilters>;
   showUnassigned: boolean;
+  /** The user's view of the selected facet's groups. */
+  groupControls?: TopicGroupControls;
   /** Offered on phones under an empty topic list. */
   mapActions: TopicsActions;
 };
@@ -338,6 +359,7 @@ type CurrentFacetProps = {
   tracePanelRef?: (element: HTMLElement | null) => void;
   traceFilters: ReturnType<typeof useTopicTraceFilters>;
   showUnassigned: boolean;
+  groupControls?: TopicGroupControls;
   /** Offered on phones under an empty topic list. */
   mapActions: TopicsActions;
 };

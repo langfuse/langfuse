@@ -1,7 +1,9 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable no-nested-ternary */
 import { useMemo, useState } from "react";
 import type * as React from "react";
 import { type FilterState, type QueryType } from "@langfuse/shared";
+import { type TypedQuery } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 import { useElementSize } from "@/src/hooks/useElementSize";
@@ -216,8 +218,8 @@ export function EventsOutlierStrip({
     searchIgnored,
   );
 
-  const query: QueryType = useMemo(
-    () => ({
+  const query = useMemo(
+    (): TypedQuery<"observations", "v2"> => ({
       view: "observations",
       dimensions: [],
       // Every registered aggregate in one scan (registry-derived), so metric

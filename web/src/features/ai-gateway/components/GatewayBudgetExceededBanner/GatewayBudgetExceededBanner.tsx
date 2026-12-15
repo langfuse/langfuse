@@ -62,6 +62,11 @@ function describeExceededBanner({
         canManageGateway,
         resetsAt: formatGatewaySpendBudgetResetsAt(exceeded.interval),
       });
+    case "GROUP":
+      return describeGroupBudget(
+        exceeded.groupName,
+        formatGatewaySpendBudgetResetsAt(exceeded.interval),
+      );
     case "USER":
       return describeUserBudget(
         formatGatewaySpendBudgetResetsAt(exceeded.interval),
@@ -119,6 +124,24 @@ function describeOrganizationBudget({
   return {
     title: "Organization budget reached",
     body,
+    actions: [ABOUT_BUDGETS_ACTION],
+  };
+}
+
+function describeGroupBudget(groupName: string, resetsAt: string | undefined) {
+  const ending = resetsAt
+    ? ` are rejected until the group budget resets on ${resetsAt}. Contact an organization admin to reset or increase it sooner.`
+    : " are rejected until an organization admin resets or increases the group budget.";
+
+  return {
+    title: "Group budget reached",
+    body: (
+      <>
+        Requests from members of &quot;
+        <span className="ph-no-capture">{groupName}</span>
+        &quot;{ending}
+      </>
+    ),
     actions: [ABOUT_BUDGETS_ACTION],
   };
 }

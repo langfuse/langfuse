@@ -1,7 +1,9 @@
 import {
   getDeletedProjects,
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   recordIncrement,
 } from "@langfuse/shared/src/server";
@@ -300,10 +302,6 @@ export class BatchProjectCleaner extends PeriodicExclusiveRunner {
     const results = await queryClickhouse<ProjectCount>({
       query,
       params: { projectIds },
-      tags: {
-        surface: "worker",
-        route: `batch-project-cleaner/${this.tableName}/count`,
-      },
     });
 
     const counts = new Map<string, number>();

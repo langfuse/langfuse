@@ -1,7 +1,7 @@
 import { useId, useRef } from "react";
 import { TriangleAlert } from "@langfuse/icons";
 
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Textarea } from "@/src/components/ui/textarea";
 import { FieldRow } from "@/src/features/evals/v2/components/Evaluators/FieldRow/FieldRow";
 import { extractReferencedStateKeys } from "@/src/features/evals/v2/types/decisionModel";
@@ -59,12 +59,10 @@ export function QuestionInstructionsField({
       size="wide"
       align="baseline"
       info={
-        <InfoTooltip label="About questions">
-          Ask for one snap judgment a knowledgeable person makes in a second.
-          Name the state field the question is about in backticks, for example
-          “Does `question` request a refund?”. The model reads the state as a
-          JSON object, so the question does not repeat the data.
-        </InfoTooltip>
+        <InfoHint
+          label="About questions"
+          content="Ask for one snap judgment a knowledgeable person makes in a second. Name the state field the question is about in backticks, for example “Does `question` request a refund?”. The model reads the state as a JSON object, so the question does not repeat the data."
+        />
       }
     >
       <div className="flex flex-col gap-1.5">

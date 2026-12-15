@@ -111,8 +111,19 @@ import { BatchExportTableButton } from "@/src/components/BatchExportTableButton"
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { InfoIcon, LightbulbIcon } from "@langfuse/icons";
+import {
+  getMetadataColumnId,
+  getMetadataColumnKeys,
+  getMetadataColumnValue,
+  getShownMetadataKeys,
+  withHiddenMetadataColumns,
+  withoutHiddenMetadataColumns,
+} from "@/src/features/events/lib/metadataColumns";
 import { ProvidedModelNameCell } from "@/src/features/models/components/ProvidedModelNameCell";
-import { type RowSelectionState } from "@tanstack/react-table";
+import {
+  type RowSelectionState,
+  type VisibilityState,
+} from "@tanstack/react-table";
 import { TablePeekViewObservationDetail } from "@/src/components/table/peek/TablePeekViewObservationDetail";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import {
@@ -187,7 +198,6 @@ import {
   chartSearchFieldReason,
   CHART_SEARCH_QUERY_REASON,
 } from "@/src/features/chart-view/lib/chartFilterCompatibility";
-import type { CompareOp } from "@/src/features/search-bar/lib/ast";
 import { getEventsTableStatePolicy } from "@/src/features/events/lib/eventsTableStatePolicy";
 import {
   useFacetOptionsWithObservedMetadata,
@@ -282,7 +292,6 @@ export type EventsTableProps = {
   externalFilterState?: FilterState;
   externalDateRange?: TableDateRange;
   limitRows?: number;
-  sessionId?: string;
   /**
    * When true, render the time-range picker and auto-refresh button in the
    * page header (next to the title) via the header controls slot, instead of
@@ -299,6 +308,8 @@ export type EventsTableProps = {
   isolateTableState?: boolean;
   /** showAllEnvironments skips the default exclusion of internal environments */
   showAllEnvironments?: boolean;
+  /** Inline error heading shown when the table query fails */
+  errorMessage?: string;
 };
 
 // Build the start-time filters for an absolute date range (lower bound
@@ -340,11 +351,11 @@ export default function ObservationsEventsTable({
   externalFilterState,
   externalDateRange,
   limitRows,
-  sessionId,
   showControlsInPageHeader = false,
   enableAppRootDefault = false,
   isolateTableState = false,
   showAllEnvironments = false,
+  errorMessage = "Couldn't load observations",
 }: EventsTableProps) {
   const peekContext = usePeekTableState();
   const hasBatchExportAccess = useHasProjectAccess({
@@ -352,8 +363,7 @@ export default function ObservationsEventsTable({
     scope: "batchExports:create",
   });
   const canViewTopics = useCanViewTopics(projectId);
-  // Topic filters resolve on the project-scoped endpoints only, not in a session's events.
-  const showTopicFilter = canViewTopics && !sessionId;
+  const showTopicFilter = canViewTopics;
   const eventsFilterConfig = useMemo(() => {
     // Omitting `topics` without access also drops a topic filter arriving by URL or saved view.
     const config = getObservationEventsFilterConfig(
@@ -379,7 +389,7 @@ export default function ObservationsEventsTable({
     hideControls: !showToolbar,
     isolateTableState,
     hasParentScope: Boolean(
-      peekContext || userId || sessionId || promptName || promptVersion,
+      peekContext || userId || promptName || promptVersion,
     ),
   });
   const searchQuery = tableStatePolicy.useIsolatedSearch
@@ -669,7 +679,7 @@ export default function ObservationsEventsTable({
       stateLocation: "urlAndSessionStorage",
       sessionFilterContextId: buildSidebarFilterSessionContextId(
         projectId,
-        userId ? "user" : sessionId ? "session" : undefined,
+        userId ? "user" : undefined,
       ),
     };
   }, [
@@ -677,7 +687,6 @@ export default function ObservationsEventsTable({
     peekContext,
     projectId,
     userId,
-    sessionId,
     appRootDefault.defaultExplicitFilterState,
     onExplicitFilterStateChange,
     showAllEnvironments,
@@ -688,7 +697,7 @@ export default function ObservationsEventsTable({
     filterStateOptions,
   );
 
-  // Embed scoping (user/session detail tabs, prompt linked generations): these
+  // Embed scoping (user detail tabs, prompt linked generations): these
   // conditions bound the row query, so they refine the facet counts too.
   const embedScopeFilterState: FilterState = useMemo(
     () => [
@@ -699,16 +708,6 @@ export default function ObservationsEventsTable({
               type: "string" as const,
               operator: "=" as const,
               value: userId,
-            },
-          ]
-        : []),
-      ...(sessionId
-        ? [
-            {
-              column: "Session ID",
-              type: "string" as const,
-              operator: "=" as const,
-              value: sessionId,
             },
           ]
         : []),
@@ -748,7 +747,7 @@ export default function ObservationsEventsTable({
           ]
         : []),
     ],
-    [userId, sessionId, promptName, promptVersion, skill],
+    [userId, promptName, promptVersion, skill],
   );
 
   const facetRefiningFilter = useMemo(
@@ -834,7 +833,6 @@ export default function ObservationsEventsTable({
       [
         ...(eventsFilterConfig.omittedFilterColumns ?? []),
         ...(userId ? ["userId"] : []),
-        ...(sessionId ? ["sessionId"] : []),
         ...(promptName ? ["promptName"] : []),
         ...(promptVersion ? ["promptVersion"] : []),
       ],
@@ -847,7 +845,6 @@ export default function ObservationsEventsTable({
   }, [
     eventsFilterConfig.omittedFilterColumns,
     userId,
-    sessionId,
     promptName,
     promptVersion,
     tableStatePolicy.useHostSearchScopes,
@@ -902,6 +899,7 @@ export default function ObservationsEventsTable({
     store: searchBarStore,
     commit: searchBarCommit,
     applyFilters: searchBarApplyFilters,
+    hiddenFilters: searchBarHiddenFilters,
     resetDraft: resetSearchBarDraft,
   } = useEventsSearchBar({
     projectId,
@@ -985,11 +983,11 @@ export default function ObservationsEventsTable({
     ? externalFilterState.concat(dateRangeFilter)
     : combinedFilterState;
 
-  // Offer the chart on the full (v4) surface — not embedded, not user/session
+  // Offer the chart on the full (v4) surface — not embedded or user
   // scoped. Unlike the old gate, an unsupported filter no longer HIDES the
   // chart: the chart forwards what it can and the sidebar + search bar mark the
   // rest as "not applied" (see chartFilterExclusions below).
-  const chartEnabled = showToolbar && !userId && !sessionId && !skill;
+  const chartEnabled = showToolbar && !userId && !skill;
 
   // Hide the strip where it would silently diverge from the table: prompt-version scope (not forwardable, no "not applied" affordance) or external date/filter pins.
   const outlierStripEnabled =
@@ -1027,7 +1025,8 @@ export default function ObservationsEventsTable({
     isFetching,
     isIoPending,
     error: observationsError,
-    isSilencedError,
+    errorHttpStatus,
+    refetch: refetchObservations,
     usedAppRootFallback,
   } = useEventsTableData({
     projectId,
@@ -1377,7 +1376,7 @@ export default function ObservationsEventsTable({
   const isMobile = useIsMobile();
   const enableSorting = showToolbar;
 
-  const columns: LangfuseColumnDef<EventsTableRow>[] = [
+  const baseColumns: LangfuseColumnDef<EventsTableRow>[] = [
     ...(showToolbar && !isMobile ? [selectActionColumn] : []),
     createDateTableColumn<EventsTableRow>({
       accessorKey: "startTime",
@@ -1819,11 +1818,63 @@ export default function ObservationsEventsTable({
       : []),
   ];
 
-  const [columnVisibility, setColumnVisibilityState] =
+  // Metadata columns are left out so their hidden default is never stored:
+  // stored visibility lists only the metadata columns that are shown, and the
+  // table hides every other one.
+  const [storedColumnVisibility, setStoredColumnVisibility] =
     useColumnVisibility<EventsTableRow>(
       `eventsColumnVisibility-${projectId}`,
-      columns,
+      baseColumns,
     );
+
+  // One hidden-by-default column per metadata key observed on this project's
+  // loaded rows (the key map the search bar suggests from) or shown by the
+  // stored visibility.
+  const metadataKeyColumns = getMetadataColumnKeys([
+    ...Object.keys(observedMetadataPaths ?? {}),
+    ...getShownMetadataKeys(storedColumnVisibility),
+  ]).map((key) =>
+    createTextTableColumn<EventsTableRow>({
+      id: getMetadataColumnId(key),
+      accessorFn: (row) => getMetadataColumnValue(row.metadata, key),
+      header: key,
+      size: 150,
+      enableHiding: true,
+      defaultHidden: true,
+      // Keys and values are customer data.
+      sensitive: true,
+      mapValue: (value, { row }) =>
+        isIoPending(row.original.id)
+          ? { type: "loading" }
+          : (value ?? undefined),
+    }),
+  );
+  const metadataColumnIndex =
+    baseColumns.findIndex((column) => column.id === "metadata") + 1;
+  const columns: LangfuseColumnDef<EventsTableRow>[] =
+    metadataKeyColumns.length > 0
+      ? [
+          ...baseColumns.slice(0, metadataColumnIndex),
+          {
+            accessorKey: "metadataKeys",
+            id: "metadataKeys",
+            header: "Metadata keys",
+            // Keeps "Select All Columns" from showing every key; the group's
+            // own Select All still does.
+            enableHiding: false,
+            defaultHidden: true,
+            cell: () => null,
+            columns: metadataKeyColumns,
+          },
+          ...baseColumns.slice(metadataColumnIndex),
+        ]
+      : baseColumns;
+  const columnVisibility = withHiddenMetadataColumns(
+    storedColumnVisibility,
+    metadataKeyColumns.map((column) => column.accessorKey),
+  );
+  const setColumnVisibilityState = (next: VisibilityState) =>
+    setStoredColumnVisibility(withoutHiddenMetadataColumns(next));
 
   const [columnOrder, setColumnOrder] = useColumnOrder<EventsTableRow>(
     `eventsColumnOrder-${projectId}`,
@@ -1895,13 +1946,14 @@ export default function ObservationsEventsTable({
     viewControllers.handleUserStateChange(columnOrder, next);
     setColumnOrder(next);
   };
-  const handleColumnVisibilityChange: typeof setColumnVisibilityState = (
+  const handleColumnVisibilityChange: typeof setStoredColumnVisibility = (
     update,
   ) => {
-    const next =
-      typeof update === "function" ? update(columnVisibility) : update;
-    viewControllers.handleUserStateChange(columnVisibility, next);
-    setColumnVisibilityState(next);
+    const next = withoutHiddenMetadataColumns(
+      typeof update === "function" ? update(columnVisibility) : update,
+    );
+    viewControllers.handleUserStateChange(storedColumnVisibility, next);
+    setStoredColumnVisibility(next);
   };
 
   const peekConfig: DataTablePeekViewProps | undefined = useMemo(() => {
@@ -1984,12 +2036,8 @@ export default function ObservationsEventsTable({
               userId: observation.userId ?? undefined,
               sessionId: observation.sessionId ?? undefined,
               completionStartTime: observation.completionStartTime ?? undefined,
-              toolDefinitions: observation.toolDefinitions
-                ? Object.keys(observation.toolDefinitions).length
-                : undefined,
-              toolCalls: observation.toolCalls
-                ? observation.toolCalls.length
-                : undefined,
+              toolDefinitions: observation.toolDefinitionsCount ?? undefined,
+              toolCalls: observation.toolCallsCount ?? undefined,
             };
           })
         : [];
@@ -2085,12 +2133,17 @@ export default function ObservationsEventsTable({
                       isV4={true}
                       store={searchBarStore}
                       commit={searchBarCommit}
+                      hiddenFilters={searchBarHiddenFilters}
                       observed={observedOptions}
                       erroredColumns={erroredColumns}
                       fieldReason={
                         chartActive
-                          ? (name: string, op?: CompareOp) =>
-                              chartSearchFieldReason(name, searchRegistry, op)
+                          ? (name, filter) =>
+                              chartSearchFieldReason(
+                                name,
+                                searchRegistry,
+                                filter,
+                              )
                           : undefined
                       }
                       freeTextReason={
@@ -2104,7 +2157,7 @@ export default function ObservationsEventsTable({
                       aiScoreNames={aiScoreNames}
                       // Flush inside the sheet: the section container owns the
                       // padding, so the bar lines up with time range / presets.
-                      className="p-0"
+                      spacing="flush"
                     />
                   </div>
                 ) : (
@@ -2112,10 +2165,7 @@ export default function ObservationsEventsTable({
                   <MobileFullTextSearch
                     currentQuery={searchQuery ?? undefined}
                     updateQuery={handleSearchQueryChange}
-                    tableAllowsFullTextSearch
-                    metadataSearchFields={["ID", "Name", "Trace Name", "Model"]}
                     tableName={eventsFilterConfig.tableName}
-                    isV4
                   />
                 ))
               }
@@ -2167,7 +2217,7 @@ export default function ObservationsEventsTable({
                       orderBy: orderByState ?? null,
                       filters: queryFilter.explicitFilterState ?? [],
                       columnOrder,
-                      columnVisibility,
+                      columnVisibility: storedColumnVisibility,
                       searchQuery: searchQuery ?? "",
                     }}
                   />
@@ -2229,12 +2279,13 @@ export default function ObservationsEventsTable({
                     isV4={true}
                     store={searchBarStore}
                     commit={searchBarCommit}
+                    hiddenFilters={searchBarHiddenFilters}
                     observed={observedOptions}
                     erroredColumns={erroredColumns}
                     fieldReason={
                       chartActive
-                        ? (name: string, op?: CompareOp) =>
-                            chartSearchFieldReason(name, searchRegistry, op)
+                        ? (name, filter) =>
+                            chartSearchFieldReason(name, searchRegistry, filter)
                         : undefined
                     }
                     freeTextReason={
@@ -2435,7 +2486,7 @@ export default function ObservationsEventsTable({
                           orderBy: orderByState ?? null,
                           filters: queryFilter.explicitFilterState ?? [],
                           columnOrder,
-                          columnVisibility,
+                          columnVisibility: storedColumnVisibility,
                           searchQuery: searchQuery ?? "",
                         }}
                       />
@@ -2498,35 +2549,36 @@ export default function ObservationsEventsTable({
                 columns={columns}
                 peekView={peekConfig}
                 isFetching={isFetching}
-                data={
-                  observations.status === "loading" || isViewLoading
-                    ? { isLoading: true, isError: false }
-                    : observations.status === "error"
-                      ? isSilencedError
-                        ? {
-                            isLoading: false,
-                            isError: false,
-                            data: [],
-                          }
-                        : {
-                            isLoading: false,
-                            isError: true,
-                            error: "",
-                          }
-                      : {
-                          isLoading: false,
-                          isError: false,
-                          data: visibleRows,
-                        }
-                }
-                noResultsMessage={
-                  isSilencedError ? (
-                    <span className="text-muted-foreground">
-                      {observationsError?.message ||
-                        RESOURCE_LIMIT_ERROR_MESSAGE}
-                    </span>
-                  ) : undefined
-                }
+                errorMessage={errorMessage}
+                errorDescription={(() => {
+                  if (errorHttpStatus === 422) {
+                    return (
+                      observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE
+                    );
+                  }
+                  if (
+                    errorHttpStatus &&
+                    errorHttpStatus >= 400 &&
+                    errorHttpStatus < 500
+                  ) {
+                    return observationsError?.message || undefined;
+                  }
+                  return undefined;
+                })()}
+                onRetry={refetchObservations}
+                data={(() => {
+                  if (observations.status === "loading" || isViewLoading) {
+                    return { isLoading: true, isError: false };
+                  }
+                  if (observations.status === "error") {
+                    return { isLoading: false, isError: true };
+                  }
+                  return {
+                    isLoading: false,
+                    isError: false,
+                    data: visibleRows,
+                  };
+                })()}
                 pagination={
                   limitRows
                     ? undefined

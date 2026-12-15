@@ -72,19 +72,6 @@ describe("parseFlags", () => {
     ).toEqual([]);
   });
 
-  it("requires personal trace evals opt-in and ignores organization defaults", () => {
-    const context = {
-      v4BetaEnabled: true,
-    };
-    expect(
-      parseFlagsWithOrganizationDefaults([], ["traceTranscriptEvals"], context)
-        .traceTranscriptEvals,
-    ).toBe(false);
-    expect(
-      parseFlags(["traceTranscriptEvals"], context).traceTranscriptEvals,
-    ).toBe(true);
-  });
-
   it("enables both session previews by default for every user", () => {
     const flags = parseFlags([], {
       v4BetaEnabled: true,

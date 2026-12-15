@@ -9,6 +9,8 @@ import { env } from "@/src/env.mjs";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
+import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { Button } from "@/src/components/ui/button";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
@@ -349,7 +351,6 @@ export function V4MigrationAgentUpgradeSection({
   const [generatedKeys, setGeneratedKeys] = useState<{
     projectId: string;
     secretKey: string;
-    publicKey: string;
   } | null>(null);
   const generatedKeysForProject =
     generatedKeys?.projectId === projectId ? generatedKeys : null;
@@ -379,12 +380,8 @@ export function V4MigrationAgentUpgradeSection({
         projectId,
         name: "v4-migration-key",
       })
-      .then(({ secretKey, publicKey }) => {
-        setGeneratedKeys({
-          projectId,
-          secretKey,
-          publicKey,
-        });
+      .then(({ secretKey }) => {
+        setGeneratedKeys({ projectId, secretKey });
         capture(`project_settings:api_key_create`);
       })
       .catch((error) => {
@@ -413,7 +410,7 @@ export function V4MigrationAgentUpgradeSection({
   const envBlock = generatedKeysForProject
     ? [
         `LANGFUSE_BASE_URL=${typeof window === "undefined" ? "" : window.location.origin}`,
-        `LANGFUSE_PUBLIC_KEY=${generatedKeysForProject.publicKey}`,
+        `LANGFUSE_PUBLIC_KEY=${generatedKeysForProject.projectId}`,
         `LANGFUSE_SECRET_KEY=${generatedKeysForProject.secretKey}`,
       ].join("\n")
     : null;
@@ -429,7 +426,7 @@ export function V4MigrationAgentUpgradeSection({
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <RainbowButton className="w-full" onClick={handleCopyPrompt}>
+        <RainbowButton fullWidth onClick={handleCopyPrompt}>
           <Copy size="base" __rawClassName="mr-1.5" />
           <span className="min-w-0 truncate" title="Copy prompt">
             Copy prompt
@@ -503,6 +500,13 @@ export function V4MigrationDetailsContent({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const { openWithMode: openSupportDrawerWithMode } = useSupportDrawer();
+  const hasUiCustomization = useHasEntitlement("self-host-ui-customization");
+  const uiCustomization = useUiCustomization();
+  const customBookACallHref = uiCustomization?.bookACallHref;
+  const bookACallHref =
+    hasUiCustomization && (!uiCustomization || customBookACallHref === "NONE")
+      ? undefined
+      : (customBookACallHref ?? "https://cal.com/team/langfuse/v4-upgrade");
 
   const routeProjectId = router.query.projectId;
   const projectId =
@@ -701,16 +705,22 @@ export function V4MigrationDetailsContent({
           >
             Email an engineer
           </button>
-          <span>·</span>
-          <a
-            href="https://cal.com/team/langfuse/v4-upgrade"
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => capture("v4_migration:contact_book_call_clicked")}
-            className="underline"
-          >
-            Book a call
-          </a>
+          {bookACallHref && (
+            <>
+              <span>·</span>
+              <a
+                href={bookACallHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  capture("v4_migration:contact_book_call_clicked")
+                }
+                className="underline"
+              >
+                Book a call
+              </a>
+            </>
+          )}
           {env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && (
             <>
               <span>·</span>

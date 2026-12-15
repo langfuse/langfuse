@@ -5113,6 +5113,57 @@ describe("query builder measure-aggregation validation", () => {
     expect(result.query).toBeDefined();
   });
 
+  describe("events_traces aggregation overrides", () => {
+    const isEventsTableV2Enabled =
+      env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" ? it : it.skip;
+
+    isEventsTableV2Enabled(
+      "should return overridden and plain aggregations of one measure in one query",
+      async () => {
+        const projectId = randomUUID();
+        const now = Date.now() * 1000;
+        // Two traces of user-a, one of user-b: three distinct (trace, user)
+        // pairs, two distinct users.
+        await createEventsCh(
+          (["user-a", "user-a", "user-b"] as const).map((userId) =>
+            createEvent({
+              project_id: projectId,
+              trace_id: randomUUID(),
+              user_id: userId,
+              parent_span_id: "",
+              start_time: now,
+              end_time: now + 100_000,
+            }),
+          ),
+        );
+
+        const result = await executeQuery(
+          projectId,
+          {
+            view: "traces",
+            dimensions: [],
+            metrics: [
+              { measure: "uniqueUserIds", aggregation: "count" },
+              { measure: "uniqueUserIds", aggregation: "sum" },
+            ],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: new Date(Date.now() - 86400000).toISOString(),
+            toTimestamp: new Date(Date.now() + 86400000).toISOString(),
+            orderBy: null,
+          },
+          "v2",
+        );
+
+        expect(result).toHaveLength(1);
+        // `count` runs as `uniq` over each trace's user: distinct users.
+        expect(Number(result[0].count_uniqueUserIds)).toBe(2);
+        // `sum` adds each trace's distinct-user count.
+        expect(Number(result[0].sum_uniqueUserIds)).toBe(3);
+      },
+    );
+  });
+
   describe("events_traces traceName filter", () => {
     const isEventsTableV2Enabled =
       env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" ? it : it.skip;

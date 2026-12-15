@@ -1,9 +1,10 @@
-/* eslint-disable boundaries/dependencies */
+import { clsx } from "clsx";
 import { type RowData } from "@tanstack/react-table";
 
+// eslint-disable-next-line boundaries/dependencies -- Respect the app table's compact row setting.
 import { useCompactRows } from "@/src/components/table/data-table-row-height-switch";
+// eslint-disable-next-line boundaries/dependencies -- Existing tag cell renderer.
 import { default as TagList } from "@/src/features/tag/components/TagList";
-import { cn } from "@/src/utils/tailwind";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -24,7 +25,7 @@ function TagsCell({
   const compact = useCompactRows(!shouldWrap);
   const wrap = followRowHeight ? !compact : shouldWrap;
   return (
-    <div className={cn("flex gap-x-2 gap-y-1", wrap && "flex-wrap")}>
+    <div className={clsx("flex gap-x-2 gap-y-1", wrap && "flex-wrap")}>
       <TagList selectedTags={tags} isLoading={false} viewOnly />
     </div>
   );

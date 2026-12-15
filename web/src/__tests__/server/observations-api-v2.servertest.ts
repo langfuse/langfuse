@@ -2,9 +2,9 @@ import {
   createEvent as createEventBase,
   createEventsCh,
   createOrgProjectAndApiKey,
-  EventsQueryBuilder,
   queryClickhouse,
 } from "@langfuse/shared/src/server";
+import { EventsQueryBuilder } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   makeAPICall,
   makeZodVerifiedAPICall,

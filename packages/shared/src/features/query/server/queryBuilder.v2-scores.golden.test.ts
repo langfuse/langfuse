@@ -60,12 +60,12 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
 
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import { executeQuery } from "./queryExecutor";
 
 const PROJECT = "golden-project";
@@ -278,6 +278,18 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       key: "region",
       operator: "contains",
       value: "eu",
+    },
+  ],
+  // `mapContains(map, k)` and `toFloat64OrNull(map[k]) > v`: a non-numeric
+  // value matches nothing
+  [
+    "numberObject metadata >",
+    {
+      column: "metadata",
+      type: "numberObject",
+      key: "latency_ms",
+      operator: ">",
+      value: 200,
     },
   ],
   ...(

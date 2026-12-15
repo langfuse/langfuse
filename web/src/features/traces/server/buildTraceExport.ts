@@ -70,7 +70,7 @@ const getObservationRecordsForTrace = async (params: {
     projectId,
     timestamp,
     selectIOAndMetadata: !omitLargeFields,
-    selectToolData: !omitLargeFields,
+    toolData: omitLargeFields ? "none" : "full",
   });
 };
 
@@ -113,6 +113,8 @@ export async function getAuthorizedTrace(params: {
   const clickhouseTrace = await getTraceByIdFromEventsTable({
     traceId,
     projectId,
+    excludeInputOutput: true,
+    excludeMetadata: true,
     renderingProps: {
       truncated: true,
       shouldJsonParse: false,

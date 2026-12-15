@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
   generateTopicText: vi.fn(),
   generateTopicEmbeddings: vi.fn(),
 }));
-vi.mock("@langfuse/shared/src/server/topics/text", () => ({
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   generateTopicText: mocks.generateTopicText,
 }));
 vi.mock(
@@ -21,6 +22,7 @@ vi.mock(
 );
 
 import {
+  deleteTopicRule,
   listTopicRules,
   saveTopicRule,
   saveTopicsSetup,
@@ -371,9 +373,24 @@ describe("setTopicsAutomaticProcessing", () => {
 
   it("refuses before the setup was saved", async () => {
     const { projectId } = await topicsProject();
+    await prisma.topicConfig.delete({ where: { projectId } });
 
     await expect(
       setTopicsAutomaticProcessing(projectId, { enabled: true }),
     ).rejects.toThrow("Save the Topics setup");
+  });
+
+  it("turns on after the project's last map was deleted", async () => {
+    const { projectId, setup } = await topicsProject();
+    const saved = await saveTopicsSetup(projectId, setup);
+    await deleteTopicRule(projectId, saved!.id);
+    modelsWork();
+
+    await setTopicsAutomaticProcessing(projectId, { enabled: true });
+
+    expect(await storedConfig(projectId)).toMatchObject({
+      enabled: true,
+      ...clearedBlock,
+    });
   });
 });

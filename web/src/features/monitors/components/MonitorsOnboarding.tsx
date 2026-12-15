@@ -2,7 +2,7 @@ import { Github, Plus, Slack, Webhook } from "@langfuse/icons";
 import { SiPagerduty } from "@langfuse/icons/si";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 
-import { ActionButton } from "@/src/components/ActionButton";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { Button } from "@/src/components/ui/button";
 import { SplashScreen } from "@/src/components/ui/SplashScreen";
 import { NewMonitorAutomationDialogController } from "@/src/features/monitors/automations/NewMonitorAutomationDialogController";
@@ -67,7 +67,8 @@ export function MonitorsOnboarding({
             description:
               "Create alerts for sudden cost spikes, quality drops, latency changes, or other important changes.",
             content: (
-              <ActionButton
+              <LockedActionButton
+                lock="alerts"
                 hasAccess={hasCUDAccess}
                 icon={<Plus size="base" aria-hidden="true" />}
                 href={`/project/${projectId}/alerts/new`}
@@ -75,7 +76,7 @@ export function MonitorsOnboarding({
                 size="lg"
               >
                 Create Alert
-              </ActionButton>
+              </LockedActionButton>
             ),
           },
         ]}

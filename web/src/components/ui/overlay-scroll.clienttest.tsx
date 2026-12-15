@@ -7,7 +7,7 @@
  * for wheel and touch while keyboard navigation still works.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   Popover,
   PopoverContent,

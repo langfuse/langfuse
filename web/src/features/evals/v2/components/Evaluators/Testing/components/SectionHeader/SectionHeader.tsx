@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { cn } from "@/src/utils/tailwind";
 
 export function SectionHeader({
@@ -27,7 +27,7 @@ export function SectionHeader({
         </h3>
         {meta}
         {tooltip ? (
-          <InfoTooltip label={`About ${title}`}>{tooltip}</InfoTooltip>
+          <InfoHint label={`About ${title}`} content={tooltip} />
         ) : null}
       </div>
       {description || trailing ? (

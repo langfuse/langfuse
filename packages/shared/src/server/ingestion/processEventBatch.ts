@@ -390,7 +390,6 @@ export const processEventBatch = async (
                   validKey: true;
                   scope: {
                     projectId: string;
-                    accessLevel: "project" | "scores";
                   };
                 },
               },

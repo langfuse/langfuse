@@ -7,7 +7,7 @@
 
 use crate::curve::find_ab_params;
 use crate::fuzzy::{FuzzyGraph, fuzzy_simplicial_set};
-use crate::knn::exact_knn;
+use crate::knn::{cosine_knn, exact_knn};
 use crate::metric::Metric;
 use crate::rng::SeededRng;
 use crate::sgd::{default_n_epochs, optimize_embedding, schedule_edges};
@@ -130,7 +130,10 @@ impl Holomap {
         n_features: usize,
     ) -> Result<NeighborGraph, HolomapError> {
         self.validate(data, n_features)?;
-        let knn = exact_knn(data, n_features, self.n_neighbors, self.metric);
+        let knn = match self.metric {
+            Metric::Cosine => cosine_knn(data, n_features, self.n_neighbors),
+            Metric::Euclidean => exact_knn(data, n_features, self.n_neighbors, self.metric),
+        };
         let calib = smooth_knn(&knn.dists, self.n_neighbors);
         Ok(NeighborGraph {
             graph: fuzzy_simplicial_set(&knn, &calib),

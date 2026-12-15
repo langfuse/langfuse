@@ -185,30 +185,8 @@ describe("KeyValueFilterBuilder", () => {
     expect(screen.getByDisplayValue("draft-key")).toBeInTheDocument();
   });
 
-  it("offers numeric metadata comparisons but no numeric equals", () => {
-    const options = stringRowOperatorOptions(
-      { key: "attempt", operator: "=", value: "2" },
-      true,
-    );
-
-    expect(options.map((option) => option.value)).toEqual([
-      "=",
-      "contains",
-      "does not contain",
-      "is set",
-      "is not set",
-      "number:>",
-      "number:<",
-      "number:>=",
-      "number:<=",
-    ]);
-  });
-
-  it("offers numeric equals only on a row that already carries one", () => {
-    const options = stringRowOperatorOptions(
-      { key: "attempt", operator: "=", value: "2", valueType: "number" },
-      true,
-    );
+  it("offers numeric equals beside text equals on a numeric metadata facet", () => {
+    const options = stringRowOperatorOptions(true);
 
     expect(options.map((option) => option.value)).toContain("number:=");
   });

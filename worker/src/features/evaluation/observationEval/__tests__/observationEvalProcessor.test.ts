@@ -18,6 +18,10 @@ import {
   createMockProcessorDeps,
 } from "./fixtures";
 import { UnrecoverableError } from "../../../../errors/UnrecoverableError";
+import {
+  EvalFailureReason,
+  UnrecoverableEvalFailureError,
+} from "../../evalFailureErrors";
 // Mock prisma
 vi.mock("@langfuse/shared/src/db", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/db");
@@ -1288,6 +1292,46 @@ describe("processEval", () => {
         }),
       );
     });
+  });
+
+  it("fails an observation job whose mapping reads threads instead of running it", async () => {
+    const config = createMockJobConfiguration({
+      id: "config-123",
+      projectId,
+      variableMapping: [
+        { templateVariable: "conversation", selectedColumnId: "threads" },
+        { templateVariable: "output", selectedColumnId: "output" },
+      ],
+    });
+    (prisma.jobExecution.findFirst as Mock).mockResolvedValue(
+      createMockJobExecution({
+        id: jobExecutionId,
+        projectId,
+        status: JobExecutionStatus.PENDING,
+        jobConfigurationId: "config-123",
+      }),
+    );
+    mockMigratedAssignment(config);
+    const deps = createMockProcessorDeps({
+      downloadObservationFromS3: vi
+        .fn()
+        .mockResolvedValue(
+          JSON.stringify(createTestObservation({ project_id: projectId })),
+        ),
+    });
+
+    const result = processEval({
+      event: baseEvent,
+      executionType: EvalTemplateType.LLM_AS_JUDGE,
+      deps,
+    });
+
+    await expect(result).rejects.toThrow(UnrecoverableEvalFailureError);
+    await expect(result).rejects.toMatchObject({
+      reason: EvalFailureReason.InvalidObservationData,
+      message: expect.stringContaining('map "conversation" to observation'),
+    });
+    expect(runLLMAsJudgeEvaluation).not.toHaveBeenCalled();
   });
 
   describe("default dependencies", () => {

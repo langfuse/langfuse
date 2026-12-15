@@ -4,8 +4,11 @@ import { type ParsedOrganization } from "@langfuse/shared";
 import {
   redis,
   hashSecretKey,
-  getDisplaySecretKey,
+  redactApiKey,
   createShaHash,
+  createAuthzContextCacheKey,
+  AUTHZ_CONTEXT_CACHE_PATTERN,
+  safeMultiDel,
 } from "@langfuse/shared/src/server";
 import { processThresholds } from "../ee/usageThresholds/thresholdProcessing";
 import { bulkUpdateOrganizations } from "../ee/usageThresholds/bulkUpdates";
@@ -61,7 +64,7 @@ describe("Usage Threshold Cache Invalidation", () => {
         id: testApiKeyId,
         publicKey: testApiKeyPublic,
         hashedSecretKey: await hashSecretKey(testApiKeySecret),
-        displaySecretKey: getDisplaySecretKey(testApiKeySecret),
+        displaySecretKey: redactApiKey(testApiKeySecret),
         projectId: testProjectId,
         note: "Test key for cache invalidation",
       },
@@ -69,10 +72,7 @@ describe("Usage Threshold Cache Invalidation", () => {
 
     // Clear Redis cache
     if (redis) {
-      const keys = await redis.keys("api-key:*");
-      if (keys.length > 0) {
-        await redis.del(keys);
-      }
+      await safeMultiDel(redis, await redis.keys(AUTHZ_CONTEXT_CACHE_PATTERN));
     }
   });
 
@@ -90,10 +90,7 @@ describe("Usage Threshold Cache Invalidation", () => {
 
     // Clear Redis cache
     if (redis) {
-      const keys = await redis.keys("api-key:*");
-      if (keys.length > 0) {
-        await redis.del(keys);
-      }
+      await safeMultiDel(redis, await redis.keys(AUTHZ_CONTEXT_CACHE_PATTERN));
     }
   });
 
@@ -117,7 +114,7 @@ describe("Usage Threshold Cache Invalidation", () => {
       publicKey: testApiKeyPublic,
       hashedSecretKey: await hashSecretKey(testApiKeySecret),
       fastHashedSecretKey: fastHashedKey,
-      displaySecretKey: getDisplaySecretKey(testApiKeySecret),
+      displaySecretKey: redactApiKey(testApiKeySecret),
       note: "Test key",
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
@@ -131,14 +128,16 @@ describe("Usage Threshold Cache Invalidation", () => {
     };
 
     await redis.set(
-      `api-key:${fastHashedKey}`,
+      createAuthzContextCacheKey("basic", fastHashedKey),
       JSON.stringify(cachedApiKey),
       "EX",
       3600,
     );
 
     // Verify key is in cache
-    const cachedBefore = await redis.get(`api-key:${fastHashedKey}`);
+    const cachedBefore = await redis.get(
+      createAuthzContextCacheKey("basic", fastHashedKey),
+    );
     expect(cachedBefore).not.toBeNull();
 
     // Step 2: Trigger threshold processing that blocks the org (250k threshold)
@@ -163,7 +162,9 @@ describe("Usage Threshold Cache Invalidation", () => {
     await bulkUpdateOrganizations([result.updateData]);
 
     // Step 3: Verify cache was invalidated
-    const cachedAfter = await redis.get(`api-key:${fastHashedKey}`);
+    const cachedAfter = await redis.get(
+      createAuthzContextCacheKey("basic", fastHashedKey),
+    );
     expect(cachedAfter).toBeNull();
 
     // Step 4: Verify org state was updated
@@ -201,7 +202,7 @@ describe("Usage Threshold Cache Invalidation", () => {
       publicKey: testApiKeyPublic,
       hashedSecretKey: await hashSecretKey(testApiKeySecret),
       fastHashedSecretKey: fastHashedKey,
-      displaySecretKey: getDisplaySecretKey(testApiKeySecret),
+      displaySecretKey: redactApiKey(testApiKeySecret),
       note: "Test key",
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
@@ -215,14 +216,16 @@ describe("Usage Threshold Cache Invalidation", () => {
     };
 
     await redis.set(
-      `api-key:${fastHashedKey}`,
+      createAuthzContextCacheKey("basic", fastHashedKey),
       JSON.stringify(cachedApiKey),
       "EX",
       3600,
     );
 
     // Verify key is in cache
-    const cachedBefore = await redis.get(`api-key:${fastHashedKey}`);
+    const cachedBefore = await redis.get(
+      createAuthzContextCacheKey("basic", fastHashedKey),
+    );
     expect(cachedBefore).not.toBeNull();
 
     // Step 3: Simulate org moving to paid plan (usage still high but now allowed)
@@ -268,7 +271,9 @@ describe("Usage Threshold Cache Invalidation", () => {
     await bulkUpdateOrganizations([result.updateData]);
 
     // Step 4: Verify cache was invalidated
-    const cachedAfter = await redis.get(`api-key:${fastHashedKey}`);
+    const cachedAfter = await redis.get(
+      createAuthzContextCacheKey("basic", fastHashedKey),
+    );
     expect(cachedAfter).toBeNull();
 
     // Step 5: Verify org state was updated to unblocked
@@ -297,7 +302,7 @@ describe("Usage Threshold Cache Invalidation", () => {
       publicKey: testApiKeyPublic,
       hashedSecretKey: await hashSecretKey(testApiKeySecret),
       fastHashedSecretKey: fastHashedKey,
-      displaySecretKey: getDisplaySecretKey(testApiKeySecret),
+      displaySecretKey: redactApiKey(testApiKeySecret),
       note: "Test key",
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
@@ -311,14 +316,16 @@ describe("Usage Threshold Cache Invalidation", () => {
     };
 
     await redis.set(
-      `api-key:${fastHashedKey}`,
+      createAuthzContextCacheKey("basic", fastHashedKey),
       JSON.stringify(cachedApiKey),
       "EX",
       3600,
     );
 
     // Verify key is in cache
-    const cachedBefore = await redis.get(`api-key:${fastHashedKey}`);
+    const cachedBefore = await redis.get(
+      createAuthzContextCacheKey("basic", fastHashedKey),
+    );
     expect(cachedBefore).not.toBeNull();
 
     // Step 2: Trigger threshold processing with usage that doesn't cross thresholds
@@ -343,7 +350,9 @@ describe("Usage Threshold Cache Invalidation", () => {
     await bulkUpdateOrganizations([result.updateData]);
 
     // Step 3: Verify cache was NOT invalidated (state didn't change)
-    const cachedAfter = await redis.get(`api-key:${fastHashedKey}`);
+    const cachedAfter = await redis.get(
+      createAuthzContextCacheKey("basic", fastHashedKey),
+    );
     expect(cachedAfter).not.toBeNull();
     expect(cachedAfter).toBe(cachedBefore);
   });
@@ -364,7 +373,7 @@ describe("Usage Threshold Cache Invalidation", () => {
         id: testApiKeyId2,
         publicKey: testApiKeyPublic2,
         hashedSecretKey: await hashSecretKey(testApiKeySecret2),
-        displaySecretKey: getDisplaySecretKey(testApiKeySecret2),
+        displaySecretKey: redactApiKey(testApiKeySecret2),
         projectId: testProjectId,
         note: "Test key 2",
       },
@@ -389,7 +398,7 @@ describe("Usage Threshold Cache Invalidation", () => {
       publicKey: testApiKeyPublic,
       hashedSecretKey: await hashSecretKey(testApiKeySecret),
       fastHashedSecretKey: fastHashedKey1,
-      displaySecretKey: getDisplaySecretKey(testApiKeySecret),
+      displaySecretKey: redactApiKey(testApiKeySecret),
       note: "Test key 1",
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
@@ -407,7 +416,7 @@ describe("Usage Threshold Cache Invalidation", () => {
       publicKey: testApiKeyPublic2,
       hashedSecretKey: await hashSecretKey(testApiKeySecret2),
       fastHashedSecretKey: fastHashedKey2,
-      displaySecretKey: getDisplaySecretKey(testApiKeySecret2),
+      displaySecretKey: redactApiKey(testApiKeySecret2),
       note: "Test key 2",
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
@@ -421,22 +430,26 @@ describe("Usage Threshold Cache Invalidation", () => {
     };
 
     await redis.set(
-      `api-key:${fastHashedKey1}`,
+      createAuthzContextCacheKey("basic", fastHashedKey1),
       JSON.stringify(cachedApiKey1),
       "EX",
       3600,
     );
 
     await redis.set(
-      `api-key:${fastHashedKey2}`,
+      createAuthzContextCacheKey("basic", fastHashedKey2),
       JSON.stringify(cachedApiKey2),
       "EX",
       3600,
     );
 
     // Verify both keys are in cache
-    expect(await redis.get(`api-key:${fastHashedKey1}`)).not.toBeNull();
-    expect(await redis.get(`api-key:${fastHashedKey2}`)).not.toBeNull();
+    expect(
+      await redis.get(createAuthzContextCacheKey("basic", fastHashedKey1)),
+    ).not.toBeNull();
+    expect(
+      await redis.get(createAuthzContextCacheKey("basic", fastHashedKey2)),
+    ).not.toBeNull();
 
     // Trigger blocking
     const org: ParsedOrganization = {
@@ -460,8 +473,12 @@ describe("Usage Threshold Cache Invalidation", () => {
     await bulkUpdateOrganizations([result.updateData]);
 
     // Verify both keys were invalidated
-    expect(await redis.get(`api-key:${fastHashedKey1}`)).toBeNull();
-    expect(await redis.get(`api-key:${fastHashedKey2}`)).toBeNull();
+    expect(
+      await redis.get(createAuthzContextCacheKey("basic", fastHashedKey1)),
+    ).toBeNull();
+    expect(
+      await redis.get(createAuthzContextCacheKey("basic", fastHashedKey2)),
+    ).toBeNull();
 
     // Clean up second key
     await prisma.apiKey.delete({

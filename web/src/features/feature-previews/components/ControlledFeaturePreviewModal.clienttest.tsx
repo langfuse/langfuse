@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import type { Session } from "next-auth";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { useSession } from "next-auth/react";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 
@@ -42,7 +42,7 @@ describe("ControlledFeaturePreviewModal", () => {
   it("keeps session previews unavailable on the legacy read path despite stored opt-ins", () => {
     mocks.isV4 = false;
     vi.mocked(useSession).mockReturnValue({
-      data: {
+      data: createSession({
         user: {
           featureFlags: testFeatureFlags({
             sessionViewV2: true,
@@ -50,16 +50,18 @@ describe("ControlledFeaturePreviewModal", () => {
           }),
         },
         environment: { enableExperimentalFeatures: false },
-      } as Session,
+      }),
       status: "authenticated",
       update: vi.fn(),
     });
     render(<ControlledFeaturePreviewModal open onOpenChange={vi.fn()} />);
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Redesigned Session View Unavailable",
-      }),
-    );
+    const sessionPreviewButton = screen.getByRole("button", {
+      name: /^Redesigned Session View/,
+    });
+    expect(
+      within(sessionPreviewButton).getByText("Unavailable"),
+    ).toBeInTheDocument();
+    fireEvent.click(sessionPreviewButton);
     for (const name of [
       "Toggle Redesigned Session View",
       "Toggle Session Timeline",

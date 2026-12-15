@@ -2,8 +2,8 @@
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
   EvalTargetObject,
-  TopicsTargetObject,
   type FilterState,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import { useRef, useState } from "react";
 import { useStore } from "zustand";
@@ -23,9 +23,9 @@ import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetup
 import type {
   RuleDraft,
   RuleEvaluatorOption,
-  RuleTargetObject,
 } from "@/src/features/evals/v2/types/rules";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
@@ -59,17 +59,17 @@ export function CreateRuleDialogContent({
   initialEvaluator: RuleEvaluatorOption | undefined;
   initialDraft: RuleDraft | undefined;
   initialFilter: FilterState | undefined;
-  initialTargetObject?: RuleTargetObject;
+  initialTargetObject?: EvalTargetObject;
   targetObject?:
-    | Extract<EvalTargetObject, "event" | "experiment">
-    | typeof TopicsTargetObject;
+    | ObservationEvalTargetObject
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   lockScope?: boolean;
   evaluatorSearch: string;
   successNotification: "toast" | "none";
   onCreated?: () => void;
   onEvaluatorSearchChange: (search: string) => void;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
   const { organization } = useProject(projectId);
@@ -77,17 +77,20 @@ export function CreateRuleDialogContent({
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const observationTargetObject =
-    targetObject === TopicsTargetObject ? undefined : targetObject;
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? undefined
+      : targetObject;
   const [ruleSetupStore] = useState(() => {
     const ruleTargetObject =
       traceEvalsAvailable &&
-      (initialTargetObject === TopicsTargetObject ||
-        targetObject === TopicsTargetObject)
-        ? TopicsTargetObject
+      (initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT ||
+        targetObject === EvalTargetObject.TRACE_TRANSCRIPT)
+        ? EvalTargetObject.TRACE_TRANSCRIPT
         : (observationTargetObject ?? EvalTargetObject.EVENT);
-    const defaultFilterFor = (target: RuleTargetObject): FilterState =>
+    const defaultFilterFor = (target: EvalTargetObject): FilterState =>
       resolveInitialRuleFilters(
-        target === TopicsTargetObject && ruleTargetObject !== TopicsTargetObject
+        target === EvalTargetObject.TRACE_TRANSCRIPT &&
+          ruleTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT
           ? undefined
           : initialFilter,
         target,
@@ -118,10 +121,17 @@ export function CreateRuleDialogContent({
       },
     );
   });
-  const isTraceTranscript = useStore(
+  const currentTargetObject = useStore(
     ruleSetupStore,
-    (state) => state.targetObject === TopicsTargetObject,
+    (state) => state.targetObject,
   );
+  const isTraceTranscript =
+    currentTargetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "create_rule",
+    targetObject: currentTargetObject,
+  });
   const hasRequestedName = useRef(false);
   const suggestName = api.evalsV2.rules.suggestName.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule_name.generate"),
@@ -136,8 +146,8 @@ export function CreateRuleDialogContent({
       filter: state.filter,
       sampling: state.sampling,
       targetObject:
-        state.targetObject === TopicsTargetObject
-          ? TopicsTargetObject
+        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+          ? EvalTargetObject.TRACE_TRANSCRIPT
           : EvalTargetObject.EVENT,
     });
     const name = suggested?.trim() || null;
@@ -155,11 +165,11 @@ export function CreateRuleDialogContent({
   const create = async () => {
     const draft = ruleSetupStore.getState();
     const rule =
-      draft.targetObject === TopicsTargetObject
+      draft.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
         ? await createTraceTranscriptRule.mutateAsync({
             projectId,
             name: draft.name.trim(),
-            targetObject: TopicsTargetObject,
+            targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
             filter: draft.filter,
             sampling: draft.sampling,
             enabled: true,
@@ -184,6 +194,10 @@ export function CreateRuleDialogContent({
       ...getFilterAnalyticsProperties(draft.filter),
       samplingPercent: Math.round(draft.sampling * 100),
       isEnabled: true,
+      targetObject: draft.targetObject,
+      evaluatorTypes: [
+        ...new Set(draft.assignments.map(({ evaluatorType }) => evaluatorType)),
+      ],
     });
     onCreated?.();
     if (successNotification === "toast") {
@@ -231,7 +245,7 @@ export function CreateRuleDialogContent({
             <DialogDescription>
               {isTraceTranscript
                 ? "Select which traces should trigger this evaluator."
-                : "Select which incoming observations should trigger evaluators."}
+                : "Select which incoming tracing data should trigger evaluators."}
             </DialogDescription>
           </DialogHeader>
           <DialogBody>

@@ -22,13 +22,18 @@ export function useGatewayBudgetsTableState(
 ) {
   const store = getGatewayBudgetsTableStore(organizationId, tab);
   const state = useStore(store);
-  const { searchQuery, status, pagination, selectionStore } = state;
+  const { searchQuery, status, userIds, groupIds, pagination, selectionStore } =
+    state;
   const trimmedSearch = searchQuery.trim() || undefined;
+  const activeUserIds = userIds.length > 0 ? userIds : undefined;
+  const activeGroupIds = groupIds.length > 0 ? groupIds : undefined;
 
   const budgets = api.aiGateway.listBudgets.useQuery({
     orgId: organizationId,
     scope: GATEWAY_SPEND_TABS[tab].scope,
     searchQuery: trimmedSearch,
+    userIds: activeUserIds,
+    groupIds: activeGroupIds,
     status,
     page: pagination.pageIndex,
     limit: pagination.pageSize,
@@ -57,6 +62,8 @@ export function useGatewayBudgetsTableState(
     matching: {
       type: "matching" as const,
       searchQuery: trimmedSearch,
+      userIds: activeUserIds,
+      groupIds: activeGroupIds,
       status,
     },
     clearSelection,
@@ -70,6 +77,16 @@ export function useGatewayBudgetsTableState(
       value: status,
       onChange: (value: GatewayBudgetStatus) =>
         update({ status: value, pagination: firstPage(pagination) }),
+    },
+    userIds: {
+      value: userIds,
+      onChange: (value: string[]) =>
+        update({ userIds: value, pagination: firstPage(pagination) }),
+    },
+    groupIds: {
+      value: groupIds,
+      onChange: (value: string[]) =>
+        update({ groupIds: value, pagination: firstPage(pagination) }),
     },
     pagination: {
       state: pagination,

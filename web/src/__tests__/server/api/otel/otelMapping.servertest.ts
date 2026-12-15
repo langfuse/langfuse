@@ -1860,6 +1860,11 @@ describe("OTel Resource Span Mapping", () => {
       // Then
       // Expect a span and a trace to be created
       expect(langfuseEvents).toHaveLength(2);
+
+      const [event] = createTestOtelProcessor().processToEvent([
+        resourceSpan as any,
+      ]);
+      expect(event.parentSpanId).toBeNull();
     });
 
     it.each([

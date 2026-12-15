@@ -29,7 +29,7 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
 });
 
 // The OTEL FINAL check reads Redis; pin it so the SQL is deterministic.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));

@@ -1,19 +1,16 @@
 import { useState } from "react";
 
 import preview from "@/.storybook/preview";
-import type { GatewayGuardrailPreset } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { GatewayGuardrailTestInput } from "./GatewayGuardrailTestInput";
 
 function InteractiveTestInput({
   initialValue,
-  presets,
-  secretPrefixes,
-  containsWords,
+  matches,
+  truncated,
 }: {
   initialValue: string;
-  presets: readonly GatewayGuardrailPreset[];
-  secretPrefixes?: readonly string[];
-  containsWords?: readonly string[];
+  matches?: readonly { start: number; end: number }[];
+  truncated?: boolean;
 }) {
   const [value, setValue] = useState(initialValue);
   return (
@@ -21,9 +18,8 @@ function InteractiveTestInput({
       <GatewayGuardrailTestInput
         value={value}
         onChange={setValue}
-        presets={presets}
-        secretPrefixes={secretPrefixes}
-        containsWords={containsWords}
+        matches={matches}
+        truncated={truncated}
       />
     </div>
   );
@@ -37,7 +33,11 @@ export const PiiMatches = meta.story({
   args: {
     initialValue:
       "My SSN is 123-45-6789, reach me at dana@example.com from 192.168.1.42.",
-    presets: ["us_ssn", "credit_card", "email", "ip_address"],
+    matches: [
+      { start: 10, end: 21 },
+      { start: 35, end: 51 },
+      { start: 57, end: 69 },
+    ],
   },
 });
 
@@ -45,15 +45,19 @@ export const SecretAndCustomPrefixMatch = meta.story({
   args: {
     initialValue:
       "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE ACME_KEY=acme_sk_1234567890abcdef",
-    presets: ["aws_access_key_id"],
-    secretPrefixes: ["acme_sk_"],
+    matches: [
+      { start: 18, end: 38 },
+      { start: 48, end: 72 },
+    ],
   },
 });
 
 export const KeywordBlocklistMatch = meta.story({
   args: {
     initialValue: "This report is CONFIDENTIAL and Internal Only.",
-    presets: [],
-    containsWords: ["confidential", "internal only"],
+    matches: [
+      { start: 15, end: 27 },
+      { start: 32, end: 45 },
+    ],
   },
 });

@@ -17,6 +17,7 @@ import {
   lexTokens,
   parseGlob,
   parse,
+  serializeOperand,
   serializeValue,
   splitOutsideQuotes,
   termAt,
@@ -282,7 +283,7 @@ function fieldOptions(
       id: "field:metadata.",
       kind: "field",
       label: "metadata.",
-      detail: "metadata key path, e.g. metadata.region:eu",
+      detail: "metadata key path, e.g. metadata.region:=eu",
       fieldId: "metadata.",
     });
   }
@@ -756,7 +757,7 @@ function matchOperatorOptions(
   // textSearch fields only: under negation, `-name:=v` is representable and
   // DISTINCT from the bare `-name:v`. The bare form lowers to `does not contain`
   // (substring); the exact form lowers to a `stringOptions none of` (exact
-  // inequality — the facet "uncheck one value" shape). For option/metadata
+  // inequality — the facet "uncheck one value" shape). For option
   // fields the bare negated value already IS exact none-of, so exact is
   // redundant there and stays suppressed.
   allowNegatedExact = false,
@@ -801,6 +802,35 @@ function matchOperatorOptions(
       insert: `*${v}`,
     },
     exact,
+  ];
+}
+
+/**
+ * Match refinements for a typed metadata value, cheapest first: equality
+ * (`=v`, what the bare value already means), starts with, contains, ends
+ * with. Under negation only contains is representable (metadata has no
+ * "does not equal").
+ */
+function metadataMatchOperatorOptions(
+  typed: string,
+  quoted: boolean,
+  negated: boolean,
+): CompletionOption[] {
+  const v = serializeValue(typed);
+  const pattern = (id: string, text: string, detail: string) => ({
+    id,
+    kind: "pattern" as const,
+    label: text,
+    detail,
+    insert: text,
+  });
+  const contains = pattern("vop:contains", `*${v}*`, "contains");
+  if (negated) return [contains];
+  return [
+    pattern("vop:exact", `=${serializeOperand(typed, quoted)}`, "equals"),
+    pattern("vop:starts", `${v}*`, "starts with"),
+    contains,
+    pattern("vop:ends", `*${v}`, "ends with"),
   ];
 }
 
@@ -964,6 +994,8 @@ type ValueStageInput = {
   grouped: boolean;
   ref: FieldRef;
   typed: string;
+  /** The typed value opens with a quote: on metadata it stays text. */
+  quoted: boolean;
   valuePrefix: string;
   observed: ObservedOptions | undefined;
   /** Columns whose lazy fetch terminally errored — settle those to empty (not
@@ -987,6 +1019,7 @@ function valueStageSections(input: ValueStageInput): {
   const {
     ref,
     typed,
+    quoted,
     valuePrefix,
     observed,
     erroredColumns,
@@ -1089,9 +1122,13 @@ function valueStageSections(input: ValueStageInput): {
         label: o.value,
         detail: o.count !== undefined ? String(o.count) : undefined,
         value: o.value,
+        insert: serializeOperand(o.value, quoted),
       }));
       const values = valueOptions(all, typed);
-      const ops = typed.length > 0 ? matchOperatorOptions(typed, negated) : [];
+      const ops =
+        typed.length > 0
+          ? metadataMatchOperatorOptions(typed, quoted, negated)
+          : [];
       return {
         sections: [
           ...section(SECTION_VALUES, values),
@@ -1366,7 +1403,13 @@ function groupedValueSegment(
   valuePart: string,
   relValuePos: number,
   valueStart: number,
-): { from: number; to: number; typed: string; completeGroup: boolean } | null {
+): {
+  from: number;
+  to: number;
+  typed: string;
+  quoted: boolean;
+  completeGroup: boolean;
+} | null {
   if (!valuePart.startsWith("(") || relValuePos <= 0) return null;
   const close = indexOfOutsideQuotes(valuePart, ")");
   const groupEnd = close === -1 ? valuePart.length : close;
@@ -1393,10 +1436,12 @@ function groupedValueSegment(
   while (fromInner < toInner && /\s/.test(inner[fromInner]!)) fromInner++;
   while (toInner > fromInner && /\s/.test(inner[toInner - 1]!)) toInner--;
 
+  const segment = inner.slice(fromInner, toInner);
   return {
     from: valueStart + 1 + fromInner,
     to: valueStart + 1 + toInner,
-    typed: stripValueQuotes(inner.slice(fromInner, toInner)),
+    typed: stripValueQuotes(segment),
+    quoted: segment.startsWith('"'),
     completeGroup: close !== -1,
   };
 }
@@ -2158,9 +2203,9 @@ function planUnscopedInputCompletions(
   // Drop quotes so the typed text matches observed values (both the grouped
   // and non-grouped value segments go through the same helper). For a glob
   // value the typed text is the bare core inside the `*`s.
-  const typedRaw = stripValueQuotes(
-    glob !== null ? glob.core : activeValueText.slice(valuePrefix.length),
-  );
+  const typedSegment =
+    glob !== null ? glob.core : activeValueText.slice(valuePrefix.length);
+  const typedRaw = stripValueQuotes(typedSegment);
   // An empty OR whitespace-only value is "no value typed yet": normalize it to
   // "" so the value stage stays a plain, unarmed list — no active value, no
   // autoHighlight, no match-op refinements. Without this, a lone space typed
@@ -2176,6 +2221,7 @@ function planUnscopedInputCompletions(
     grouped: grouped !== null,
     ref,
     typed,
+    quoted: grouped?.quoted ?? typedSegment.startsWith('"'),
     valuePrefix,
     observed: ctx.observed,
     erroredColumns: ctx.erroredColumns,

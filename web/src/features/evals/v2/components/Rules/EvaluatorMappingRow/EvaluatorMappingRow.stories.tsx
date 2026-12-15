@@ -19,6 +19,13 @@ const defaultVariableMapping = [
     jsonSelector: null,
   },
 ];
+const threadsVariableMapping = [
+  {
+    templateVariable: "input",
+    selectedColumnId: "threads",
+    jsonSelector: "$[0].messages",
+  },
+];
 const codeEvaluatorId = "exact-match";
 
 function withRuleSetupStore(draft: RuleDraft) {
@@ -58,6 +65,35 @@ export const FullyMapped = meta.story({
     defaultVariableMapping,
     sampleObject: null,
     costEstimate: null,
+  },
+});
+
+export const TargetMismatch = meta.story({
+  decorators: [
+    withRuleSetupStore({
+      name: "Rule",
+      filter: [],
+      sampling: 1,
+      assignments: [
+        {
+          evaluatorId,
+          evaluatorName: "Conciseness",
+          evaluatorType: "LLM_AS_JUDGE",
+          defaultVariableMapping: threadsVariableMapping,
+          variableMapping: null,
+        },
+      ],
+    }),
+  ],
+  args: {
+    evaluatorId,
+    evaluatorName: "Conciseness",
+    evaluatorType: "LLM_AS_JUDGE",
+    defaultVariableMapping: threadsVariableMapping,
+    sampleObject: null,
+    costEstimate: null,
+    targetWarning:
+      "This mapping reads trace threads, which observations do not provide. Map {{input}} to observation fields.",
   },
 });
 

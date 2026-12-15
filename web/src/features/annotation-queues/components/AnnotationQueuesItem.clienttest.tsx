@@ -62,11 +62,6 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
 vi.mock("@/src/components/layouts/Page", () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/src/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: ReactNode }) => children,
-  TooltipTrigger: ({ children }: { children: ReactNode }) => children,
-  TooltipContent: () => null,
-}));
 vi.mock("@/src/features/scores/lib/keyboardShortcuts", () => ({
   hasModifier: () => false,
   isCompleteShortcut: () => false,

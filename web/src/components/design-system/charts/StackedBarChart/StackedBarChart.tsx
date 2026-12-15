@@ -3,7 +3,7 @@
 import {
   BarChartCore,
   type MultiSeriesBarChartCoreProps,
-} from "@/src/components/design-system/internal/charts/BarChartCore";
+} from "@/src/components/design-system/charts/internal/BarChartCore";
 
 export function StackedBarChart(
   props: Omit<MultiSeriesBarChartCoreProps, "layout">,

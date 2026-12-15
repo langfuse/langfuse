@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowUpRight } from "@langfuse/icons";
+import { ArrowUpRight, TriangleAlert } from "@langfuse/icons";
 
 import { GatewayProviderMark } from "@/src/features/ai-gateway/components/GatewayProviderMark";
 import type { GatewayModelCount } from "@/src/features/ai-gateway/components/GatewayModelsPage/types/gatewayModelCount";
@@ -16,6 +16,10 @@ export type GatewayProviderCardProps = {
   name: string;
   provider: GatewayProvider;
   modelCount: GatewayModelCount | "loading" | undefined;
+  /** Enabled models without a matching organization or Langfuse price. */
+  unpricedModelCount?: number;
+  /** Filtered Models tab URL showing models without a price for this connection. */
+  unpricedModelsHref?: string;
   modelsHref: string;
   /** Managers only; a rejected credential replaces the model count. */
   status?: GatewayConnection["status"];
@@ -31,12 +35,19 @@ export function GatewayProviderCard({
   name,
   provider,
   modelCount,
+  unpricedModelCount,
+  unpricedModelsHref,
   modelsHref,
   status,
   credential,
   credentialLabel = "API key",
   actions,
 }: GatewayProviderCardProps) {
+  const showUnpricedWarning =
+    status !== "ERROR" &&
+    unpricedModelCount !== undefined &&
+    unpricedModelCount > 0;
+
   return (
     <article
       aria-label={name}
@@ -72,13 +83,68 @@ export function GatewayProviderCard({
           {describeGatewayModelCount(modelCount, status)}
         </dd>
       </dl>
-      <Link
-        href={modelsHref}
-        className="hover:bg-accent/50 hover:text-foreground focus-visible:ring-ring mt-auto flex min-h-11 items-center justify-between gap-2 rounded-b-lg border-t px-4 py-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
-      >
-        View models
-        <ArrowUpRight size="sm" aria-hidden />
-      </Link>
+      <GatewayProviderCardFooter
+        modelsHref={modelsHref}
+        unpricedModelCount={
+          showUnpricedWarning ? unpricedModelCount : undefined
+        }
+        unpricedModelsHref={
+          showUnpricedWarning ? unpricedModelsHref : undefined
+        }
+      />
     </article>
+  );
+}
+
+function GatewayProviderCardFooter({
+  modelsHref,
+  unpricedModelCount,
+  unpricedModelsHref,
+}: {
+  modelsHref: string;
+  unpricedModelCount: number | undefined;
+  unpricedModelsHref: string | undefined;
+}) {
+  if (unpricedModelCount !== undefined && unpricedModelsHref !== undefined) {
+    return (
+      <div className="hover:bg-accent/50 relative mt-auto flex min-h-11 items-center justify-between gap-2 rounded-b-lg border-t px-4 py-1.5 text-sm transition-colors">
+        <Link
+          href={modelsHref}
+          className="hover:text-foreground focus-visible:ring-ring after:absolute after:inset-0 after:rounded-b-lg focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+        >
+          View models
+        </Link>
+        <span className="flex items-center gap-2">
+          <Link
+            href={unpricedModelsHref}
+            className="group text-dark-yellow focus-visible:ring-ring relative z-1 inline-flex items-center gap-1 rounded-sm text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+          >
+            <TriangleAlert size="sm" color="inherit" aria-hidden />
+            <span className="underline-offset-2 group-hover:underline">
+              {unpricedModelCount} without price
+            </span>
+          </Link>
+          <ArrowUpRight size="sm" aria-hidden />
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <Link
+      href={modelsHref}
+      className="hover:bg-accent/50 hover:text-foreground focus-visible:ring-ring mt-auto flex min-h-11 items-center justify-between gap-2 rounded-b-lg border-t px-4 py-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+    >
+      <span>View models</span>
+      <span className="flex items-center gap-2">
+        {unpricedModelCount !== undefined ? (
+          <span className="text-dark-yellow inline-flex items-center gap-1 text-xs">
+            <TriangleAlert size="sm" color="inherit" aria-hidden />
+            {unpricedModelCount} without price
+          </span>
+        ) : null}
+        <ArrowUpRight size="sm" aria-hidden />
+      </span>
+    </Link>
   );
 }

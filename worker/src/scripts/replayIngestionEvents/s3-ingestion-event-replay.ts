@@ -50,7 +50,6 @@ interface JsonOutputItem {
     validKey: true;
     scope: {
       projectId: string;
-      accessLevel: "all";
     };
   };
   data: {
@@ -69,7 +68,6 @@ interface OTelJsonOutputItem {
     validKey: true;
     scope: {
       projectId: string;
-      accessLevel: "project";
     };
   };
   data: {
@@ -351,7 +349,6 @@ async function convertCsvToJsonl(
             validKey: true,
             scope: {
               projectId: parsed.projectId,
-              accessLevel: "project",
             },
           },
           data: {
@@ -375,7 +372,6 @@ async function convertCsvToJsonl(
             validKey: true,
             scope: {
               projectId,
-              accessLevel: "all",
             },
           },
           data: {

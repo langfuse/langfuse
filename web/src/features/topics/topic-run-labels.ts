@@ -2,36 +2,20 @@ import { type Status } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { type RouterOutputs } from "@/src/utils/api";
 import { costFormatter } from "@/src/utils/numbers";
 import {
-  type TopicExecutionSummary,
+  type TopicExecution,
   type TopicExecutionStatus,
-  type TopicOperation,
 } from "@langfuse/shared/topics";
 
 export type TopicRunCost =
   RouterOutputs["topics"]["executionCostBreakdown"][string];
 
-export type TopicRunWithCost = TopicExecutionSummary & {
+export type TopicRunWithCost = TopicExecution & {
   costBreakdown?: TopicRunCost | null;
 };
 
-type RunCostInput = {
-  operation: TopicOperation;
-  analysis?: { summarize?: unknown };
-};
-
-const operationLabels: Record<TopicOperation, string> = {
-  process: "Analyze traces",
-  update: "Regenerate topics",
-};
-
 /** A run's name in History: snapshots carry their own name. */
-export function runLabel(input: {
-  operation: TopicOperation;
-  analysis?: { label: string };
-}) {
-  return input.operation === "update" && input.analysis
-    ? `Snapshot · ${input.analysis.label}`
-    : operationLabels[input.operation];
+export function runLabel(input: { analysis: { label: string } }) {
+  return `Snapshot · ${input.analysis.label}`;
 }
 
 export const executionLabels: Record<TopicExecutionStatus, string> = {
@@ -59,8 +43,8 @@ export const estimatedTopicCostLabel = "Estimated cost:";
 export const estimatedTopicCostDescription =
   "Missing prices or failed calls can make this estimate too low. Duplicate records can make it too high. Summary and embedding calls split their cost across results. Each result belongs to its snapshot or is shared equally by the live maps that requested it. Later reuse is free. Naming costs belong to the run that created the topic version. Please confirm with your model provider.";
 
-export function createsSummaries(input: RunCostInput) {
-  return input.operation === "process" || Boolean(input.analysis?.summarize);
+export function createsSummaries(input: { analysis: { summarize?: unknown } }) {
+  return Boolean(input.analysis.summarize);
 }
 
 export function formatTopicCost(cost: number | null | undefined) {

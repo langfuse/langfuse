@@ -495,26 +495,62 @@ describe("astToFilterState", () => {
     ).toEqual([
       "metadata filters match text — > comparisons are not supported",
     ]);
-    // A numeric `=` has no bar form (`metadata.k:v` is a text match).
-    const numericFilters: FilterState = [
+  });
+
+  // Equality on metadata compares as a number when the value is an unquoted
+  // decimal literal that a double holds exactly; anything else, quoted values
+  // included, compares as exact text.
+  it.each([
+    ["metadata.attempt:=2", 2],
+    ["metadata.attempt:2", 2],
+    ["metadata.attempt:(2)", 2],
+    ["metadata.attempt:=-1.5", -1.5],
+    ["metadata.attempt:=0", 0],
+    ["metadata.attempt:=123456789012345", 123456789012345],
+    ["metadata.attempt:=0.000000000000001", "0.000000000000001"],
+    [`metadata.attempt:=0.${"0".repeat(400)}1`, `0.${"0".repeat(400)}1`],
+    ['metadata.attempt:="2"', "2"],
+    ['metadata.attempt:"2"', "2"],
+    ["metadata.attempt:=007", "007"],
+    ["metadata.attempt:=1e3", "1e3"],
+    ["metadata.attempt:=0x10", "0x10"],
+    ["metadata.attempt:=.5", ".5"],
+    ["metadata.attempt:=2.", "2."],
+    ["metadata.attempt:=+2", "+2"],
+    ["metadata.attempt:=1234567890123456", "1234567890123456"],
+    ["metadata.attempt:=0.123456789012345", 0.123456789012345],
+  ])("lowers %s to equality on %j", (query, value) => {
+    const r = lower(query);
+    expect(r.errors).toEqual([]);
+    expect(r.filters).toEqual([
       {
-        type: "numberObject",
-        column: "metadata",
-        key: "attempt",
-        operator: ">",
-        value: 2,
-      },
-      {
-        type: "numberObject",
+        type: typeof value === "number" ? "numberObject" : "stringObject",
         column: "metadata",
         key: "attempt",
         operator: "=",
-        value: 3,
+        value,
       },
-    ];
-    const { text, skippedFilters } = filterStateToQueryText(numericFilters);
-    expect(text).toBe("metadata.attempt:>2");
-    expect(skippedFilters).toEqual([numericFilters[1]]);
+    ]);
+  });
+
+  it("keeps metadata equality as text where the view has no numeric metadata", () => {
+    const textOnly = createFieldRegistry({
+      ...EVENTS_FIELD_REGISTRY,
+      numericMetadata: false,
+    });
+    expect(
+      astToFilterState(parse("metadata.attempt:=2").ast, undefined, textOnly)
+        .filters,
+    ).toEqual([
+      {
+        type: "stringObject",
+        column: "metadata",
+        key: "attempt",
+        operator: "=",
+        value: "2",
+      },
+    ]);
+    expect(lower("-metadata.attempt:=2").errors.length).toBeGreaterThan(0);
   });
 
   it("lowers score paths to numeric or categorical columns", () => {
@@ -1039,6 +1075,11 @@ describe("astToFilterState", () => {
     expect(errsFor('metadata."my key":(a OR b)')).toContain(
       'metadata."my key"',
     );
+    expect(errsFor('metadata."my key":2 OR metadata."my key":3')).toContain(
+      'metadata."my key" supports a single value',
+    );
+    // exact OR only folds to any-of for metadata; other fields keep the generic error
+    expect(errsFor("name:=a OR name:=b")).toContain("OR is not supported");
     // negated metadata exact → suggestion quotes the key
     expect(errsFor('-metadata."my key":=foo')).toContain('-metadata."my key"');
     // numeric score any-of → "expects a single numeric value"
@@ -1216,6 +1257,49 @@ describe("filterStateToQueryText", () => {
     expect(skippedFilters).toEqual([positionFilter]);
   });
 
+  // Text equality on a value the bar would read as a number is written quoted,
+  // so applying the bar text again keeps it text (`007` already reads as
+  // text). Numeric equality is written unquoted, a leading `-` included.
+  const metadataEquals = (value: string | number): FilterState[number] =>
+    typeof value === "number"
+      ? {
+          type: "numberObject",
+          column: "metadata",
+          key: "attempt",
+          operator: "=",
+          value,
+        }
+      : {
+          type: "stringObject",
+          column: "metadata",
+          key: "attempt",
+          operator: "=",
+          value,
+        };
+  it.each([
+    ["2", 'metadata.attempt:="2"'],
+    ["007", "metadata.attempt:=007"],
+    [-1.5, "metadata.attempt:=-1.5"],
+  ])("round-trips metadata equality on %j as %s", (value, text) => {
+    const filter = metadataEquals(value);
+    const derived = filterStateToQueryText([filter]);
+    expect(derived.text).toBe(text);
+    expect(astToFilterState(parse(derived.text).ast).filters).toEqual([filter]);
+  });
+
+  it("skips numeric equality on a non-literal number", () => {
+    const huge: FilterState[number] = {
+      type: "numberObject",
+      column: "metadata",
+      key: "attempt",
+      operator: "=",
+      value: 1e21,
+    };
+    const r = filterStateToQueryText([huge]);
+    expect(r.text).toBe("");
+    expect(r.skippedFilters).toEqual([huge]);
+  });
+
   it("skips a single-value array all-of instead of flipping it to any-of", () => {
     // `all of [a]` has no distinct grammar form (it equals any-of, and `(a)`
     // reparses as any-of). Preserve it via skippedFilters rather than silently
@@ -1337,26 +1421,11 @@ describe("filterStateToQueryText", () => {
     ).toBe('scores."Boolean Flag":1');
   });
 
-  it("serializes metadata equality as the bare form, not :=value", () => {
-    // `metadata.region:eu` lowers to a stringObject `=` filter; serializing it
-    // back must produce the bare `metadata.region:eu` the user typed — the
-    // explicit `metadata.region:=eu` would visibly rewrite the pill. Mirrors the
-    // plain `string` exact carve-out.
-    const eq: FilterState[number] = {
-      type: "stringObject",
-      column: "metadata",
-      key: "region",
-      operator: "=",
-      value: "eu",
-    };
-    expect(filterStateToQueryText([eq]).text).toBe("metadata.region:eu");
-  });
-
   it("serializes a textSearch contains as the bare form, not *value*", () => {
     // `input:refund` lowers to a string `contains` filter; serializing it back
     // must stay bare (`input:refund`), the documented contains-default — the
     // `input:*refund*` glob form would visibly rewrite the user's text on every
-    // commit echo. Symmetric inverse of the metadata-equality carve-out.
+    // commit echo.
     const contains: FilterState[number] = {
       type: "string",
       column: "input",

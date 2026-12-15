@@ -168,8 +168,6 @@ function RunRow({ run, onOpen }: { run: Run; onOpen: (id: string) => void }) {
           {name}
         </span>
         <span className="text-muted-foreground text-xs">
-          {run.input.operation === "process" &&
-            `${formatCount(traceCount(run))} traces · `}
           {estimatedTopicCostLabel}{" "}
           <span className="whitespace-nowrap">
             {formatTopicRunCost(run.costBreakdown)}

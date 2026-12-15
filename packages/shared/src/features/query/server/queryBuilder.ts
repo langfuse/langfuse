@@ -1,5 +1,5 @@
 import { type z } from "zod";
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import {
   type QueryType,
   type ViewDeclarationType,
@@ -9,23 +9,28 @@ import {
   SCORES_LISTABLE_COUNT_VIEW,
 } from "../types";
 
-import { billableUnitsView, getViewDeclaration } from "../dataModel";
+import { getViewDeclaration } from "../dataModel";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { env } from "../../../env";
-import { buildBillableUnits } from "./billableUnitsQuery";
+import type { Condition } from "../../../server/repositories/events-predicate";
+import { billableUnitsAstView } from "./billableUnitsQuery";
 import { scoresAstView } from "./scoresQuery";
 import { eventsObservationsAstView } from "./eventsObservationsQuery";
 import { eventsTracesAstView } from "./eventsTracesQuery";
 import { buildSqlText } from "./sqlTextQuery";
-import { astViewsByDeclaration, type BuildContext } from "./astViewQuery";
+import {
+  assertTakesExtraEventsConditions,
+  astViewsByDeclaration,
+  type BuildContext,
+} from "./astViewQuery";
 
 /**
  * The builder of each declaration that compiles through the query AST,
- * except the billable-units view, which `QueryBuilder.build` builds on its
- * own; `QueryBuilder.build` assembles every other one as SQL text.
+ * keyed by declaration; a declaration missing here is built as SQL text.
  * @internal
  */
 export const AST_VIEWS = astViewsByDeclaration([
+  billableUnitsAstView,
   eventsObservationsAstView,
   eventsTracesAstView,
   scoresAstView,
@@ -53,9 +58,11 @@ export class QueryBuilder {
   private astContext(
     projectId: string,
     enableSingleLevelOptimization: boolean,
+    extraEventsConditions: readonly Condition[],
   ): BuildContext {
     return {
       projectId,
+      extraEventsConditions,
       version: this.version,
       chartConfig: this.chartConfig,
       enableSingleLevelOptimization,
@@ -72,16 +79,22 @@ export class QueryBuilder {
 
   /**
    * The ClickHouse SQL and parameters of `query` for `projectId`. The
-   * billable-units view ({@link buildBillableUnits}) and the declarations in
-   * {@link AST_VIEWS} compile through the query AST; every other view and
-   * version is assembled as SQL text ({@link buildSqlText}).
+   * declarations in {@link AST_VIEWS} compile through the query AST; every
+   * other v1 view is assembled as SQL text ({@link buildSqlText}).
    *
-   * Errors: `InvalidRequestError` for a query the schema or the view rejects.
+   * `extraEventsConditions` are row conditions over the events rows `e`, ANDed
+   * into the source's WHERE; only an AST view whose spec sets
+   * `takesEventsConditions` takes them.
+   *
+   * Errors: `InvalidRequestError` for a query the schema or the view rejects;
+   * `QueryCompileError` for a v2 declaration missing from {@link AST_VIEWS},
+   * or for `extraEventsConditions` on a view that does not take them.
    */
   public async build(
     query: QueryType,
     projectId: string,
     enableSingleLevelOptimization = false,
+    extraEventsConditions: readonly Condition[] = [],
   ): Promise<{ query: string; parameters: Record<string, unknown> }> {
     const parseResult = queryModel.safeParse(query);
     if (!parseResult.success) {
@@ -90,22 +103,27 @@ export class QueryBuilder {
       );
     }
     const view = this.getViewDeclaration(query.view);
-    if (view === billableUnitsView) {
-      return buildBillableUnits(
-        query,
-        projectId,
-        this.version,
-        this.chartConfig,
-      );
-    }
     const astView = AST_VIEWS.get(view);
     if (astView) {
       return astView(
         query,
         view,
-        this.astContext(projectId, enableSingleLevelOptimization),
+        this.astContext(
+          projectId,
+          enableSingleLevelOptimization,
+          extraEventsConditions,
+        ),
       );
     }
+    // SQL-text views read the v1 tables (`observations FINAL`, ...), with no
+    // events rows `e` to hold the conditions: throw instead of dropping them.
+    assertTakesExtraEventsConditions(
+      false,
+      view,
+      this.version,
+      extraEventsConditions,
+    );
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     return buildSqlText(
       query,
       view,

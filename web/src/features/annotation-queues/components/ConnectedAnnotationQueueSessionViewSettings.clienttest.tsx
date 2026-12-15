@@ -26,10 +26,10 @@ vi.mock("./ConnectedAnnotationQueueSessionViewDialogController", () => ({
   ConnectedAnnotationQueueSessionViewDialogController: ({
     children,
   }: {
-    children: (controls: { openDialog: () => void }) => ReactNode;
+    children: (controls: { openDialogFrom: () => void }) => ReactNode;
   }) => {
     mocks.dialog();
-    return children({ openDialog: vi.fn() });
+    return children({ openDialogFrom: vi.fn() });
   },
 }));
 

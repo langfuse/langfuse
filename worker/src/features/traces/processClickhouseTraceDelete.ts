@@ -1,4 +1,5 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   deleteEventsByTraceIds,
   deleteObservationsByTraceIds,
@@ -6,6 +7,7 @@ import {
   deleteTraces,
   getS3MediaStorageClient,
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   removeIngestionEventsFromS3AndDeleteClickhouseRefsForTraces,
   traceException,
@@ -51,8 +53,8 @@ const deleteTopicResultsForTraces = async (
         query: `DELETE FROM ${table}
           WHERE project_id = {projectId: String}
             AND trace_id IN ({traceIds: Array(String)})
-            AND unit_start_time >= {minTimestamp: DateTime64(3)}
-            AND unit_start_time <= {maxTimestamp: DateTime64(3)}`,
+            AND unit_start_time >= {minTimestamp: DateTime64(3, 'UTC')}
+            AND unit_start_time <= {maxTimestamp: DateTime64(3, 'UTC')}`,
         params: {
           ...params,
           minTimestamp: bounds.min_timestamp,

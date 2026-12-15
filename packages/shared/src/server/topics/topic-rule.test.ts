@@ -165,27 +165,19 @@ describe("deleteTopicRule", () => {
     mocks.clearRefresh.mockResolvedValue(undefined);
   });
 
-  it("deletes the oldest rule, its explicit and legacy runs under the project lock, and clears caches", async () => {
-    mocks.findFirst
-      .mockResolvedValueOnce(savedRow)
-      .mockResolvedValueOnce({ id: "rule-a" });
+  it("deletes the rule and its runs under the project lock, and clears caches", async () => {
+    mocks.findFirst.mockResolvedValueOnce(savedRow);
 
     const deleted = await deleteTopicRule(projectId, "rule-a");
 
     expect(mocks.lock.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.findFirst.mock.invocationCallOrder[0],
     );
-    expect(mocks.findFirst.mock.invocationCallOrder[1]).toBeLessThan(
-      mocks.deleteRule.mock.invocationCallOrder[0],
-    );
     expect(mocks.deleteRule).toHaveBeenCalledWith({
       where: { id: "rule-a" },
     });
     expect(mocks.deleteRuns).toHaveBeenCalledWith({
-      where: {
-        projectId,
-        OR: [{ ruleId: "rule-a" }, { ruleId: null, batchActionId: null }],
-      },
+      where: { projectId, ruleId: "rule-a" },
     });
     expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith(projectId);
     expect(mocks.clearSetup).toHaveBeenCalledExactlyOnceWith(

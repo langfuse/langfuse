@@ -64,12 +64,97 @@ const DUAL_TRACE_CATEGORIES = ["pass", "borderline"] as const;
 const CROSS_TYPE_SCORE = "grade";
 const CROSS_TYPE_TRACE_CATEGORIES = ["A", "B", "C"] as const;
 
+// Filter vocabulary for the events query-AST replay: keys and values the
+// score, boolean, category, and metadata filters match on. Each is rotated by
+// a stateless per-trace index (not rng), so every value appears at the default
+// trace count. `quality` and `sentiment` exist at both levels; `safe` is a
+// BOOLEAN score (its string must be True/False, or score_booleans can never
+// match it); `correct` is observation-level only.
+const OBSERVATION_QUALITY_VALUES = [0.25, 0.5, 0.9] as const;
+const OBSERVATION_RELEVANCE_VALUES = [0, 0.9, 1] as const;
+const OBSERVATION_SENTIMENTS = ["positive", "negative", "neutral"] as const;
+const TRACE_QUALITY_VALUES = [0, 0.25, 0.5, 0.9, 1] as const;
+const TRACE_SENTIMENTS = ["positive", "negative", "neutral"] as const;
+// `tier` metadata: traces without the key cover the "is not set" side.
+const TRACE_TIERS = ["gold", "silver", undefined] as const;
+
+// Rotation indexes for the three-value vocabulary. `d0` and `d1` are the two
+// low base-3 digits of the trace index; `d0`, `d1`, `(d0 + d1) % 3` and
+// `(d0 + 2 * d1) % 3` are pairwise independent, so any nine consecutive traces
+// hold every value combination of any two of them. A filter on one key then
+// never implies the value of another, and an observation-level filter that
+// reads the trace-level score (or the reverse) returns different rows.
+const ternaryRotations = (t: number) => {
+  const d0 = t % 3;
+  const d1 = Math.floor(t / 3) % 3;
+  return {
+    observationQuality: d0,
+    observationSentiment: d1,
+    traceSentiment: (d0 + d1) % 3,
+    observationRelevance: (d0 + 2 * d1) % 3,
+  };
+};
+
+// Child shapes rotate per trace. The primary observation is always a GENERATION
+// (it carries the scores). A GENERATION shape names the primary; a SPAN or
+// EVENT shape becomes a child of the primary, and the primary is then named
+// `answer-generation`.
+const OBSERVATION_SHAPES = [
+  { type: "GENERATION", name: "answer-generation" },
+  { type: "GENERATION", name: "golden" },
+  { type: "SPAN", name: "answer-golden" },
+  { type: "EVENT", name: "x-ray-answer" },
+] as const;
+
+// Content rotates with the observation shape: "golden" in input and output,
+// "naïve" (non-ASCII) in input, and a plain variant for the rest.
+const CONTENT_VARIANTS = [
+  {
+    question: "What is Langfuse used for?",
+    answer: "Langfuse is an LLM engineering platform.",
+  },
+  {
+    question: "golden question: what is Langfuse used for?",
+    answer: "golden answer: Langfuse is an LLM engineering platform.",
+  },
+  {
+    question: "naïve question: what is Langfuse used for?",
+    answer: "Langfuse is an LLM engineering platform.",
+  },
+  {
+    question: "What is Langfuse used for?",
+    answer: "Langfuse is an LLM engineering platform.",
+  },
+] as const;
+
 const TRACE_NAMES = [
   "qa-eval-run",
   "summarize-doc",
   "rag-answer",
   "classify-intent",
+  "naïve-summarize",
 ] as const;
+
+// The factory fills generation-only fields (model, prompt, usage, cost) and a
+// default metadata block. SPAN, EVENT and RETRIEVER rows must not carry them,
+// or the model, prompt and cost filters match them.
+const NON_GENERATION_DEFAULTS = {
+  metadata: {},
+  provided_model_name: null,
+  internal_model_id: null,
+  model_parameters: null,
+  total_cost: null,
+  prompt_id: null,
+  prompt_name: null,
+  prompt_version: null,
+  provided_usage_details: {},
+  provided_cost_details: {},
+  usage_details: {},
+  cost_details: {},
+  tool_definitions: {},
+  tool_calls: [],
+  tool_call_names: [],
+};
 
 // Models a production edge: an outdated SDK that only posts scores (e.g. a CI
 // eval job) while tracing runs through a current SDK. Detection must flag it,
@@ -105,6 +190,314 @@ const SDK_ATTRIBUTION_PROFILES = [
   },
 ] as const;
 
+// Per-trace score counts (see the dry-run counts): 11 observation-level and 9
+// trace-level scores, plus one observation-level score on the v4 root span.
+const SCORES_PER_TRACE = 20;
+
+// Environment rotates on floor(t / 4) so it is independent of the observation
+// shape (t % 4); `staging` sits outside the environment filter pool.
+const environmentForTrace = (t: number, base: string): string => {
+  if (t % 5 === 4) return "staging";
+  if (Math.floor(t / 4) % 2 === 1) return "production";
+  return base;
+};
+
+// Per-trace values the builders below share. They draw from the scenario's
+// single Rng in the order the loop did before the split, so a seed keeps its data.
+type TraceSlot = {
+  projectId: string;
+  rng: Rng;
+  t: number;
+  traceId: string;
+  obsId: string;
+  timestamp: number;
+  environment: string;
+};
+
+type ScoreFields = {
+  value: number;
+  data_type: ScoreRecordInsertType["data_type"];
+  string_value?: string;
+};
+
+type ObservationShape = (typeof OBSERVATION_SHAPES)[number];
+
+const createNonGenerationObservation = (
+  fields: Parameters<typeof createObservation>[0],
+): ObservationRecordInsertType =>
+  createObservation({ ...NON_GENERATION_DEFAULTS, ...fields });
+
+const scoreRow = (
+  slot: TraceSlot,
+  row: { id: string; name: string; observationId?: string } & ScoreFields,
+): ScoreRecordInsertType => {
+  const { id, name, observationId, ...fields } = row;
+  return createTraceScore({
+    id,
+    project_id: slot.projectId,
+    trace_id: slot.traceId,
+    ...(observationId === undefined ? {} : { observation_id: observationId }),
+    environment: slot.environment,
+    name,
+    source: "EVAL",
+    comment: null,
+    metadata: {},
+    timestamp: slot.timestamp,
+    ...fields,
+  });
+};
+
+const observationScore = (
+  slot: TraceSlot,
+  name: string,
+  fields: ScoreFields,
+): ScoreRecordInsertType =>
+  scoreRow(slot, {
+    id: `${slot.obsId}-score-${name}`,
+    name,
+    observationId: slot.obsId,
+    ...fields,
+  });
+
+const traceScore = (
+  slot: TraceSlot,
+  name: string,
+  fields: ScoreFields,
+): ScoreRecordInsertType =>
+  scoreRow(slot, { id: `${slot.traceId}-score-${name}`, name, ...fields });
+
+// Observation-level scores (-> `scores.<name>` in the grammar), plus the
+// cross-type and dual-level pairs whose trace side is also written here.
+const buildObservationScores = (slot: TraceSlot): ScoreRecordInsertType[] => {
+  const { rng, t } = slot;
+  const rows: ScoreRecordInsertType[] = [];
+  for (const name of OBSERVATION_NUMERIC_SCORES) {
+    rows.push(
+      observationScore(slot, name, {
+        value: Math.round(rng.next() * 100) / 100,
+        data_type: "NUMERIC",
+      }),
+    );
+  }
+  rows.push(
+    observationScore(slot, OBSERVATION_CATEGORICAL_SCORE, {
+      value: 0,
+      string_value: rng.pick(OBSERVATION_CATEGORIES),
+      data_type: "CATEGORICAL",
+    }),
+  );
+  // Cross-type collision: NUMERIC "grade" on the observation, CATEGORICAL on the trace.
+  rows.push(
+    observationScore(slot, CROSS_TYPE_SCORE, {
+      value: Math.round(rng.next() * 100) / 100,
+      data_type: "NUMERIC",
+    }),
+  );
+  rows.push(
+    traceScore(slot, CROSS_TYPE_SCORE, {
+      value: 0,
+      string_value: rng.pick(CROSS_TYPE_TRACE_CATEGORIES),
+      data_type: "CATEGORICAL",
+    }),
+  );
+  // Dual-level pair, observation side: confidence < 0.5; verdict never "pass".
+  rows.push(
+    observationScore(slot, DUAL_NUMERIC_SCORE, {
+      value: Math.round(rng.next() * 49) / 100,
+      data_type: "NUMERIC",
+    }),
+  );
+  rows.push(
+    observationScore(slot, DUAL_CATEGORICAL_SCORE, {
+      value: 0,
+      string_value: rng.pick(DUAL_OBSERVATION_CATEGORIES),
+      data_type: "CATEGORICAL",
+    }),
+  );
+  // Filter vocabulary, observation side (-> `scores_avg`, `score_categories`,
+  // `score_booleans`).
+  const rotation = ternaryRotations(t);
+  rows.push(
+    observationScore(slot, "quality", {
+      value: OBSERVATION_QUALITY_VALUES[rotation.observationQuality]!,
+      data_type: "NUMERIC",
+    }),
+  );
+  rows.push(
+    observationScore(slot, "relevance", {
+      value: OBSERVATION_RELEVANCE_VALUES[rotation.observationRelevance]!,
+      data_type: "NUMERIC",
+    }),
+  );
+  rows.push(
+    observationScore(slot, "sentiment", {
+      value: 0,
+      string_value: OBSERVATION_SENTIMENTS[rotation.observationSentiment]!,
+      data_type: "CATEGORICAL",
+    }),
+  );
+  rows.push(
+    observationScore(slot, "safe", {
+      value: t % 5 < 2 ? 1 : 0,
+      string_value: t % 5 < 2 ? "True" : "False",
+      data_type: "BOOLEAN",
+    }),
+  );
+  rows.push(
+    observationScore(slot, "correct", {
+      value: Math.floor(t / 3) % 2 === 0 ? 1 : 0,
+      string_value: Math.floor(t / 3) % 2 === 0 ? "True" : "False",
+      data_type: "BOOLEAN",
+    }),
+  );
+  return rows;
+};
+
+// Trace-level scores (-> `traceScores.<name>` in the grammar). These are the
+// eval-style scores attached to the whole trace (observation_id stays null).
+const buildTraceScores = (slot: TraceSlot): ScoreRecordInsertType[] => {
+  const { rng, t } = slot;
+  const rows: ScoreRecordInsertType[] = [];
+  for (const name of [TRACE_NUMERIC_SCORE, TRACE_NUMERIC_CONTROL_SCORE]) {
+    rows.push(
+      traceScore(slot, name, {
+        value: Math.round(rng.next() * 100) / 100,
+        data_type: "NUMERIC",
+      }),
+    );
+  }
+  rows.push(
+    traceScore(slot, TRACE_CATEGORICAL_SCORE, {
+      value: 0,
+      string_value: rng.pick(TRACE_CATEGORIES),
+      data_type: "CATEGORICAL",
+    }),
+  );
+  // Dual-level pair, trace side: confidence >= 0.5; verdict can be "pass".
+  rows.push(
+    traceScore(slot, DUAL_NUMERIC_SCORE, {
+      value: (50 + Math.round(rng.next() * 50)) / 100,
+      data_type: "NUMERIC",
+    }),
+  );
+  rows.push(
+    traceScore(slot, DUAL_CATEGORICAL_SCORE, {
+      value: 0,
+      string_value: rng.pick(DUAL_TRACE_CATEGORIES),
+      data_type: "CATEGORICAL",
+    }),
+  );
+  // Filter vocabulary, trace side (-> `trace_scores_avg`,
+  // `trace_score_categories`, `trace_score_booleans`).
+  rows.push(
+    traceScore(slot, "quality", {
+      value: TRACE_QUALITY_VALUES[t % TRACE_QUALITY_VALUES.length]!,
+      data_type: "NUMERIC",
+    }),
+  );
+  rows.push(
+    traceScore(slot, "sentiment", {
+      value: 0,
+      string_value: TRACE_SENTIMENTS[ternaryRotations(t).traceSentiment]!,
+      data_type: "CATEGORICAL",
+    }),
+  );
+  // `floor(t / 4)` is independent of the observation-level `safe` (t % 5) and
+  // of the shape, content and SDK rotations (t % 4), so 24 traces hold every
+  // pair of trace `safe` with each of them.
+  const traceSafe = Math.floor(t / 4) % 3 === 0;
+  rows.push(
+    traceScore(slot, "safe", {
+      value: traceSafe ? 1 : 0,
+      string_value: traceSafe ? "True" : "False",
+      data_type: "BOOLEAN",
+    }),
+  );
+  return rows;
+};
+
+// Observation-level score on the v4 ROOT span (`t-<traceId>`): the root's inline
+// chips then MIX trace-level and observation-level scores, the shape where
+// per-chip level tags must appear. v4-only: no v3 observation has this id.
+const buildRootScore = (
+  slot: TraceSlot,
+  rootSpanId: string,
+): ScoreRecordInsertType =>
+  scoreRow(slot, {
+    id: `${slot.traceId}-root-score-${DUAL_NUMERIC_SCORE}`,
+    name: DUAL_NUMERIC_SCORE,
+    observationId: rootSpanId,
+    value: Math.round(slot.rng.next() * 49) / 100,
+    data_type: "NUMERIC",
+  });
+
+// The shape child under the generation (SPAN or EVENT).
+const buildShapeChild = (
+  slot: TraceSlot,
+  shape: ObservationShape,
+): ObservationRecordInsertType =>
+  createNonGenerationObservation({
+    id: `${slot.traceId}-c0`,
+    trace_id: slot.traceId,
+    project_id: slot.projectId,
+    environment: slot.environment,
+    type: shape.type,
+    parent_observation_id: slot.obsId,
+    name: shape.name,
+    start_time: slot.timestamp,
+    end_time: slot.timestamp + 100,
+    completion_start_time: null,
+    level: "DEFAULT",
+    status_message: null,
+    input: "",
+    output: "",
+    created_at: Date.now(),
+    updated_at: Date.now(),
+    event_ts: Date.now(),
+  });
+
+// Score-less children (see bareCount): rows whose joined score arrays are empty.
+// Those arrays are `[]`, never NULL, so a `scores_avg is null` filter matches no
+// row on any seed.
+const buildBareChildren = (slot: TraceSlot): ObservationRecordInsertType[] => {
+  const bareChildren: Array<{
+    suffix: string;
+    type: "EVENT" | "RETRIEVER";
+    name: string;
+  }> = [];
+  if (slot.t % 4 === 3) {
+    bareChildren.push({ suffix: "o1", type: "EVENT", name: "x-ray-bare" });
+  }
+  if (slot.t % 6 === 5) {
+    bareChildren.push({
+      suffix: "o2",
+      type: "RETRIEVER",
+      name: "retrieve-docs",
+    });
+  }
+  return bareChildren.map((child) =>
+    createNonGenerationObservation({
+      id: `${slot.traceId}-${child.suffix}`,
+      trace_id: slot.traceId,
+      project_id: slot.projectId,
+      environment: slot.environment,
+      type: child.type,
+      parent_observation_id: null,
+      name: child.name,
+      start_time: slot.timestamp,
+      end_time: slot.timestamp,
+      completion_start_time: null,
+      level: "DEFAULT",
+      status_message: null,
+      input: "",
+      output: "",
+      created_at: Date.now(),
+      updated_at: Date.now(),
+      event_ts: Date.now(),
+    }),
+  );
+};
+
 const run = async (
   ctx: ScenarioContext,
   params: Record<string, string | number | boolean>,
@@ -112,6 +505,14 @@ const run = async (
   const startedAt = Date.now();
   const traceCount = Math.max(1, Number(params.traces ?? 24));
   const withV4 = params.v4 === true;
+  // Score-less child observations: an EVENT for every fourth trace (t % 4 === 3)
+  // and a RETRIEVER for every sixth (t % 6 === 5). RETRIEVER sits outside the
+  // filter type pool, so `type none of <pool>` has rows to match.
+  const bareCount = Math.floor(traceCount / 4) + Math.floor(traceCount / 6);
+  const shapeChildCount = Array.from(
+    { length: traceCount },
+    (_, t) => OBSERVATION_SHAPES[t % OBSERVATION_SHAPES.length]!,
+  ).filter((shape) => shape.type !== "GENERATION").length;
 
   // Anchor on utcDayStartMs() (today's UTC midnight), NOT Date.now(): these
   // timestamps land in ClickHouse ORDER BY keys, and the seeder contract
@@ -139,13 +540,12 @@ const run = async (
       sessionIds: [],
       counts: {
         traces: traceCount,
-        observations: traceCount,
-        // 6 observation-level + 6 trace-level scores per trace (incl. the
-        // dual-level `confidence`/`verdict` pair present at both levels and
-        // the cross-type `grade` collision), plus one obs-level score on the
-        // v4 root span (mixed-level root)
-        scores: traceCount * (withV4 ? 13 : 12),
-        events: withV4 ? traceCount * 2 : 0,
+        observations: traceCount + shapeChildCount + bareCount,
+        // SCORES_PER_TRACE per trace (incl. the dual-level `confidence`/`verdict`
+        // pair present at both levels and the cross-type `grade` collision),
+        // plus one obs-level score on the v4 root span (mixed-level root)
+        scores: traceCount * (withV4 ? SCORES_PER_TRACE + 1 : SCORES_PER_TRACE),
+        events: withV4 ? traceCount * 2 + shapeChildCount + bareCount : 0,
       },
       verified: {},
       links: [
@@ -175,11 +575,27 @@ const run = async (
     const traceId = `${ctx.idPrefix}-t${t}`;
     const timestamp =
       startMs + Math.floor(t * stepMs) + jitter(ctx.seed, t, 1000);
+    const environment = environmentForTrace(t, ctx.environment);
+    // Blocks of seven: the default 24 traces pair every `tier` value, including
+    // unset, with every value of the score, shape and environment rotations.
+    // "silver" needs 8 traces and the unset side 15.
+    const tier = TRACE_TIERS[Math.floor(t / 7) % TRACE_TIERS.length];
+    const shape = OBSERVATION_SHAPES[t % OBSERVATION_SHAPES.length]!;
+    const content = CONTENT_VARIANTS[t % CONTENT_VARIANTS.length]!;
+    const slot: TraceSlot = {
+      projectId: ctx.projectId,
+      rng,
+      t,
+      traceId,
+      obsId: `${traceId}-o0`,
+      timestamp,
+      environment,
+    };
 
     const trace = createTrace({
       id: traceId,
       project_id: ctx.projectId,
-      environment: ctx.environment,
+      environment,
       session_id: null,
       timestamp,
       name: rng.pick(TRACE_NAMES),
@@ -187,206 +603,52 @@ const run = async (
       tags: ["seed", "scored-traces"],
       public: false,
       bookmarked: false,
-      metadata: { scenario: "scored-traces" },
-      input: JSON.stringify({ question: "What is Langfuse used for?" }),
-      output: "Langfuse is an LLM engineering platform.",
+      metadata: {
+        scenario: "scored-traces",
+        ...(tier ? { tier } : {}),
+      },
+      input: JSON.stringify({ question: content.question }),
+      output: content.answer,
       created_at: Date.now(),
       updated_at: Date.now(),
       event_ts: Date.now(),
     });
     traces.push(trace);
 
-    const obsId = `${traceId}-o0`;
     const observation = createObservation({
-      id: obsId,
+      id: slot.obsId,
       trace_id: traceId,
       project_id: ctx.projectId,
-      environment: ctx.environment,
+      environment,
       type: "GENERATION",
       parent_observation_id: null,
-      name: "answer-generation",
+      name: shape.type === "GENERATION" ? shape.name : "answer-generation",
       start_time: timestamp,
       end_time: timestamp + rng.int(300, 3000),
       completion_start_time: timestamp + rng.int(90, 250),
       level: "DEFAULT",
       status_message: null,
-      input: JSON.stringify({ prompt: "Answer the question." }),
-      output: "Langfuse is an LLM engineering platform.",
+      input: JSON.stringify({ prompt: content.question }),
+      output: content.answer,
       created_at: Date.now(),
       updated_at: Date.now(),
       event_ts: Date.now(),
     });
     observations.push(observation);
 
-    // Observation-level scores (-> `scores.<name>` in the grammar).
-    for (const name of OBSERVATION_NUMERIC_SCORES) {
-      scores.push(
-        createTraceScore({
-          id: `${obsId}-score-${name}`,
-          project_id: ctx.projectId,
-          trace_id: traceId,
-          observation_id: obsId,
-          environment: ctx.environment,
-          name,
-          value: Math.round(rng.next() * 100) / 100,
-          data_type: "NUMERIC",
-          source: "EVAL",
-          comment: null,
-          metadata: {},
-          timestamp,
-        }),
-      );
+    if (shape.type !== "GENERATION") {
+      const child = buildShapeChild(slot, shape);
+      observations.push(child);
+      if (withV4) {
+        events.push({
+          ...observationToEvent(child, trace),
+          ...ingestionAttribution,
+        });
+      }
     }
-    scores.push(
-      createTraceScore({
-        id: `${obsId}-score-${OBSERVATION_CATEGORICAL_SCORE}`,
-        project_id: ctx.projectId,
-        trace_id: traceId,
-        observation_id: obsId,
-        environment: ctx.environment,
-        name: OBSERVATION_CATEGORICAL_SCORE,
-        value: 0,
-        string_value: rng.pick(OBSERVATION_CATEGORIES),
-        data_type: "CATEGORICAL",
-        source: "EVAL",
-        comment: null,
-        metadata: {},
-        timestamp,
-      }),
-    );
 
-    // Cross-type collision, observation side: NUMERIC "grade".
-    scores.push(
-      createTraceScore({
-        id: `${obsId}-score-${CROSS_TYPE_SCORE}`,
-        project_id: ctx.projectId,
-        trace_id: traceId,
-        observation_id: obsId,
-        environment: ctx.environment,
-        name: CROSS_TYPE_SCORE,
-        value: Math.round(rng.next() * 100) / 100,
-        data_type: "NUMERIC",
-        source: "EVAL",
-        comment: null,
-        metadata: {},
-        timestamp,
-      }),
-      // Cross-type collision, trace side: CATEGORICAL "grade".
-      createTraceScore({
-        id: `${traceId}-score-${CROSS_TYPE_SCORE}`,
-        project_id: ctx.projectId,
-        trace_id: traceId,
-        environment: ctx.environment,
-        name: CROSS_TYPE_SCORE,
-        value: 0,
-        string_value: rng.pick(CROSS_TYPE_TRACE_CATEGORIES),
-        data_type: "CATEGORICAL",
-        source: "EVAL",
-        comment: null,
-        metadata: {},
-        timestamp,
-      }),
-    );
-
-    // Dual-level pair, observation side: confidence < 0.5; verdict never "pass".
-    scores.push(
-      createTraceScore({
-        id: `${obsId}-score-${DUAL_NUMERIC_SCORE}`,
-        project_id: ctx.projectId,
-        trace_id: traceId,
-        observation_id: obsId,
-        environment: ctx.environment,
-        name: DUAL_NUMERIC_SCORE,
-        value: Math.round(rng.next() * 49) / 100,
-        data_type: "NUMERIC",
-        source: "EVAL",
-        comment: null,
-        metadata: {},
-        timestamp,
-      }),
-      createTraceScore({
-        id: `${obsId}-score-${DUAL_CATEGORICAL_SCORE}`,
-        project_id: ctx.projectId,
-        trace_id: traceId,
-        observation_id: obsId,
-        environment: ctx.environment,
-        name: DUAL_CATEGORICAL_SCORE,
-        value: 0,
-        string_value: rng.pick(DUAL_OBSERVATION_CATEGORIES),
-        data_type: "CATEGORICAL",
-        source: "EVAL",
-        comment: null,
-        metadata: {},
-        timestamp,
-      }),
-    );
-
-    // Trace-level scores (-> `traceScores.<name>` in the grammar). These are the
-    // eval-style scores attached to the whole trace (observation_id stays null).
-    for (const name of [TRACE_NUMERIC_SCORE, TRACE_NUMERIC_CONTROL_SCORE]) {
-      scores.push(
-        createTraceScore({
-          id: `${traceId}-score-${name}`,
-          project_id: ctx.projectId,
-          trace_id: traceId,
-          environment: ctx.environment,
-          name,
-          value: Math.round(rng.next() * 100) / 100,
-          data_type: "NUMERIC",
-          source: "EVAL",
-          comment: null,
-          metadata: {},
-          timestamp,
-        }),
-      );
-    }
-    scores.push(
-      createTraceScore({
-        id: `${traceId}-score-${TRACE_CATEGORICAL_SCORE}`,
-        project_id: ctx.projectId,
-        trace_id: traceId,
-        environment: ctx.environment,
-        name: TRACE_CATEGORICAL_SCORE,
-        value: 0,
-        string_value: rng.pick(TRACE_CATEGORIES),
-        data_type: "CATEGORICAL",
-        source: "EVAL",
-        comment: null,
-        metadata: {},
-        timestamp,
-      }),
-    );
-
-    // Dual-level pair, trace side: confidence >= 0.5; verdict can be "pass".
-    scores.push(
-      createTraceScore({
-        id: `${traceId}-score-${DUAL_NUMERIC_SCORE}`,
-        project_id: ctx.projectId,
-        trace_id: traceId,
-        environment: ctx.environment,
-        name: DUAL_NUMERIC_SCORE,
-        value: (50 + Math.round(rng.next() * 50)) / 100,
-        data_type: "NUMERIC",
-        source: "EVAL",
-        comment: null,
-        metadata: {},
-        timestamp,
-      }),
-      createTraceScore({
-        id: `${traceId}-score-${DUAL_CATEGORICAL_SCORE}`,
-        project_id: ctx.projectId,
-        trace_id: traceId,
-        environment: ctx.environment,
-        name: DUAL_CATEGORICAL_SCORE,
-        value: 0,
-        string_value: rng.pick(DUAL_TRACE_CATEGORIES),
-        data_type: "CATEGORICAL",
-        source: "EVAL",
-        comment: null,
-        metadata: {},
-        timestamp,
-      }),
-    );
+    scores.push(...buildObservationScores(slot));
+    scores.push(...buildTraceScores(slot));
 
     if (withV4) {
       const traceEvent = {
@@ -398,28 +660,7 @@ const run = async (
         ...observationToEvent(observation, trace),
         ...ingestionAttribution,
       });
-
-      // Observation-level score attached to the v4 ROOT span (`t-<traceId>`):
-      // the root's inline chips then MIX trace-level and observation-level
-      // scores — the shape where per-chip level tags must appear (a
-      // single-level node shows none). v4-only: in the v3 rendering no
-      // observation has this id, so the score would simply not display there.
-      scores.push(
-        createTraceScore({
-          id: `${traceId}-root-score-${DUAL_NUMERIC_SCORE}`,
-          project_id: ctx.projectId,
-          trace_id: traceId,
-          observation_id: traceEvent.span_id,
-          environment: ctx.environment,
-          name: DUAL_NUMERIC_SCORE,
-          value: Math.round(rng.next() * 49) / 100,
-          data_type: "NUMERIC",
-          source: "EVAL",
-          comment: null,
-          metadata: {},
-          timestamp,
-        }),
-      );
+      scores.push(buildRootScore(slot, traceEvent.span_id));
     }
 
     // python-current traces post their scores through the scores-only legacy
@@ -436,6 +677,16 @@ const run = async (
         : ingestionAttribution;
     for (const score of scores.slice(scoreStartIndex)) {
       Object.assign(score, scoreAttribution);
+    }
+
+    for (const bare of buildBareChildren(slot)) {
+      observations.push(bare);
+      if (withV4) {
+        events.push({
+          ...observationToEvent(bare, trace),
+          ...ingestionAttribution,
+        });
+      }
     }
   }
 
@@ -526,7 +777,7 @@ const run = async (
 export const scoredTracesScenario: ScenarioDefinition = {
   name: "scored-traces",
   description:
-    'Standalone traces with mixed current/legacy Python and JavaScript SDK attribution, each carrying numeric + categorical scores whose names contain SPACES (e.g. "Rouge Score") at observation and trace level, plus DUAL-LEVEL names ("confidence", "verdict") that exist at BOTH levels on the same trace — observation confidence < 0.5 <= trace confidence, verdict "pass" trace-only — for the level-agnostic scores filter + ScoreTag edge case (LFE-10596).',
+    'Standalone traces with mixed current/legacy Python and JavaScript SDK attribution, each carrying numeric + categorical scores whose names contain SPACES (e.g. "Rouge Score") at observation and trace level, plus DUAL-LEVEL names ("confidence", "verdict") that exist at BOTH levels on the same trace — observation confidence < 0.5 <= trace confidence, verdict "pass" trace-only — for the level-agnostic scores filter + ScoreTag edge case (LFE-10596). Also rotates filter vocabulary: quality/relevance numerics, sentiment categories, safe/correct booleans, tier metadata, production and default environments, EVENT/SPAN types, and a score-less child for the null filter.',
   supportsV4: true,
   flags: [
     {

@@ -1,5 +1,12 @@
+import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { ObservabilityEntityDetailHeader } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
 import { ConnectedSessionDetailHeader } from "./components/ConnectedSessionDetailHeader/ConnectedSessionDetailHeader";
+import { SessionNotFoundErrorPage } from "./components/SessionNotFoundErrorPage/SessionNotFoundErrorPage";
+import {
+  useEventsSessionDetailData,
+  useLegacySessionDetailData,
+} from "./hooks/useSessionDetailData";
 import { getSessionHeaderMetrics } from "@/src/features/sessions/fns/getSessionHeaderMetrics";
 import { SessionHeaderMetricsControl } from "@/src/features/sessions/SessionHeaderMetricsControl/SessionHeaderMetricsControl";
 import { SessionMetadataJsonPathControl } from "@/src/features/sessions/SessionMetadataJsonPathControl";
@@ -39,8 +46,8 @@ import { Button } from "@/src/components/ui/button";
 import { getCommentDrawerInitialStateFromUrl } from "@/src/features/comments/CommentDrawerController";
 import { useSession } from "next-auth/react";
 import { Download, MoreVertical, Webhook } from "@langfuse/icons";
-import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 import Page from "@/src/components/layouts/Page";
 import {
   type ColumnDefinition,
@@ -67,7 +74,6 @@ import {
   buildSidebarFilterQueryStorageKey,
   readPersistedSidebarFilterQuery,
 } from "@/src/features/filters/lib/persistedSidebarFilterQuery";
-import { PopoverFilterBuilder } from "@/src/features/filters/components/filter-builder";
 
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
@@ -98,6 +104,10 @@ import { SessionDuplicateViewDialog } from "@/src/features/sessions/SessionDupli
 import { SessionDeleteViewDialog } from "@/src/features/sessions/SessionDeleteViewDialog/SessionDeleteViewDialog";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ConnectedSessionCustomizationDialog } from "@/src/features/sessions/SessionCustomizationDialog/ConnectedSessionCustomizationDialog";
+import {
+  type OpenPublicShareDialog,
+  PublicShareDialogController,
+} from "@/src/features/sharing/components/PublicShareDialogController";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -195,23 +205,29 @@ const SessionControlsBar = ({
 export const SessionPage: React.FC<{
   sessionId: string;
   projectId: string;
-}> = ({ sessionId, projectId }) => {
+}> = (props) => (
+  <PublicShareDialogController kind="session">
+    {({ openShareDialog }) => (
+      <LoadedSessionPage {...props} openShareDialog={openShareDialog} />
+    )}
+  </PublicShareDialogController>
+);
+
+const LoadedSessionPage: React.FC<{
+  sessionId: string;
+  projectId: string;
+  openShareDialog: OpenPublicShareDialog;
+}> = ({ sessionId, projectId, openShareDialog }) => {
   const router = useRouter();
   const { setDetailPageList, detailPagelists } = useDetailPageLists();
   const userSession = useSession();
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
   const parentRef = useRef<HTMLDivElement>(null);
-  const session = api.sessions.byIdWithScores.useQuery(
-    {
-      sessionId,
-      projectId: projectId,
-    },
-    {
-      enabled: Boolean(projectId) && Boolean(sessionId),
-      retry: shouldRetryResourceQuery,
-    },
-  );
+  const session = useLegacySessionDetailData({
+    sessionId,
+    projectId,
+  });
   const webCalloutAction = useWebCalloutAction(
     {
       projectId,
@@ -225,6 +241,7 @@ export const SessionPage: React.FC<{
     projectId,
     sessionId,
     isPublic: session.data?.public ?? false,
+    openShareDialog,
   });
 
   const [showCorrections, setShowCorrections] = useLocalStorage(
@@ -339,17 +356,17 @@ export const SessionPage: React.FC<{
   });
   const virtualItems = virtualizer.getVirtualItems();
 
-  if (session.error?.data?.code === "UNAUTHORIZED")
+  if (session.isUnauthorized)
     return <ErrorPage message="You do not have access to this session." />;
 
-  if (session.error?.data?.code === "NOT_FOUND")
+  if (session.isNotFound)
     return (
-      <ErrorPage
-        title="Session not found"
-        message="The session is either still being processed or has been deleted."
-        additionalButton={{
-          label: "Retry",
-          onClick: () => window.location.reload(),
+      <SessionNotFoundErrorPage
+        projectId={projectId}
+        isRetrying={session.isFetching}
+        onRetry={() => {
+          session.refetch();
+          sessionComments.refetch();
         }}
       />
     );
@@ -570,16 +587,10 @@ export const SessionEventsWorkspace: React.FC<
   });
   const { filters: traceFilters, unmatchedTraces } =
     viewSelection.configuration;
-  const session = api.sessions.byIdWithScoresFromEvents.useQuery(
-    {
-      sessionId,
-      projectId: projectId,
-    },
-    {
-      enabled: !!projectId && !!sessionId,
-      retry: shouldRetryResourceQuery,
-    },
-  );
+  const session = useEventsSessionDetailData({
+    sessionId,
+    projectId,
+  });
 
   const traceListFilters =
     isModernSessionEnabled && isSessionTimelineEnabled
@@ -601,17 +612,17 @@ export const SessionEventsWorkspace: React.FC<
   );
 
   function renderWorkspace() {
-    if (session.error?.data?.code === "UNAUTHORIZED")
+    if (session.isUnauthorized)
       return <ErrorPage message="You do not have access to this session." />;
 
-    if (session.error?.data?.code === "NOT_FOUND")
+    if (session.isNotFound)
       return (
-        <ErrorPage
-          title="Session not found"
-          message="The session is either still being processed or has been deleted."
-          additionalButton={{
-            label: "Retry",
-            onClick: () => window.location.reload(),
+        <SessionNotFoundErrorPage
+          projectId={projectId}
+          isRetrying={session.isFetching}
+          onRetry={() => {
+            session.refetch();
+            tracesQuery.refetch();
           }}
         />
       );
@@ -625,6 +636,7 @@ export const SessionEventsWorkspace: React.FC<
             label: "Retry",
             onClick: () => {
               session.refetch();
+              tracesQuery.refetch();
             },
           }}
         />
@@ -757,9 +769,32 @@ function SessionEventsLoadingPage({
   );
 }
 
-const LoadedSessionEventsPage: React.FC<{
+const LoadedSessionEventsPage: React.FC<
+  Pick<
+    React.ComponentProps<typeof SessionEventsPageContent>,
+    | "sessionId"
+    | "projectId"
+    | "session"
+    | "traces"
+    | "isTracesSuccess"
+    | "viewSelection"
+    | "embedded"
+    | "navigation"
+    | "treeContent"
+    | "pageLayout"
+  >
+> = (props) => (
+  <PublicShareDialogController kind="session">
+    {({ openShareDialog }) => (
+      <SessionEventsPageContent {...props} openShareDialog={openShareDialog} />
+    )}
+  </PublicShareDialogController>
+);
+
+const SessionEventsPageContent: React.FC<{
   sessionId: string;
   projectId: string;
+  openShareDialog: OpenPublicShareDialog;
   session: EventSession;
   traces: EventSessionTrace[] | undefined;
   isTracesSuccess: boolean;
@@ -779,6 +814,7 @@ const LoadedSessionEventsPage: React.FC<{
   navigation,
   treeContent,
   pageLayout,
+  openShareDialog,
 }) => {
   const parentReviewPanel = useTraceReviewPanelOptional();
   const router = useRouter();
@@ -997,6 +1033,7 @@ const LoadedSessionEventsPage: React.FC<{
     projectId,
     sessionId,
     isPublic: session.public,
+    openShareDialog,
     ...(isModernSessionEnabled && !isSessionTimelineEnabled
       ? {
           showCorrections,
@@ -1128,7 +1165,9 @@ const LoadedSessionEventsPage: React.FC<{
   });
   const typedFilterOptions = filterOptions as EventFilterOptions;
 
-  const filterColumns = React.useMemo<ColumnDefinition[]>(() => {
+  const filterColumns = React.useMemo<
+    React.ComponentProps<typeof FilterInput>["columns"][number][]
+  >(() => {
     const scoreCategoryOptions = isMultiValueOptionRecord(
       typedFilterOptions.score_categories,
     )
@@ -1187,7 +1226,11 @@ const LoadedSessionEventsPage: React.FC<{
           };
 
           const options = optionMap[column.id];
-          return options ? { ...column, options } : column;
+          return {
+            ...column,
+            options: options ?? column.options,
+            allowCustomValues: true,
+          };
         }
 
         if (
@@ -1246,17 +1289,10 @@ const LoadedSessionEventsPage: React.FC<{
       });
   }, [typedFilterOptions, sessionEventsFilterConfig.columnDefinitions]);
 
-  const filterColumnsWithCustomSelect = React.useMemo(
-    () =>
-      filterColumns
-        .filter(
-          (column) =>
-            column.type === "stringOptions" || column.type === "arrayOptions",
-        )
-        .map((column) => column.id),
-    [filterColumns],
+  const onFilterAnalyticsEvent = useFilterBuilderAnalytics(
+    "session-detail",
+    false,
   );
-
   const { viewControllersRef, onExplicitFilterStateChange } =
     useTableViewFilterChange();
   const hasUserFilterEditRef = useRef(false);
@@ -2085,19 +2121,20 @@ const LoadedSessionEventsPage: React.FC<{
                 trace (it does not filter the list of traces) — labelled to say
                 so (LFE-10520). */}
                           {!isModernSessionEnabled ? (
-                            <PopoverFilterBuilder
+                            <FilterInput
                               key={viewControllers.filterEditorResetKey}
-                              columns={filterColumns}
-                              filterState={visibleFilterState}
+                              columns={filterColumns.filter(
+                                (
+                                  column,
+                                ): column is React.ComponentProps<
+                                  typeof FilterInput
+                                >["columns"][number] => column.type !== "null",
+                              )}
+                              value={visibleFilterState}
                               onChange={queryFilter.setFilterState}
-                              columnsWithCustomSelect={
-                                filterColumnsWithCustomSelect
-                              }
+                              onAnalyticsEvent={onFilterAnalyticsEvent}
+
                               label="Filter observations"
-                              // Analytics (LFE-10781): session-detail observation refinement is a
-                              // v3/legacy surface (the v4 events table filters via the grammar bar).
-                              tableName="session-detail"
-                              isV4={false}
                             />
                           ) : null}
                         </SessionControlsBar>
@@ -2283,7 +2320,6 @@ const LoadedSessionEventsPage: React.FC<{
                             projectId,
                             filterState: visibleFilterState,
                             filterColumns,
-                            filterColumnsWithCustomSelect,
                             onChange: queryFilter.setFilterState,
                             viewControllers,
                             currentViewState: {

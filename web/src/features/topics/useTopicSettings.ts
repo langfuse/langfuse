@@ -58,7 +58,6 @@ export function useTopicSettings({
   const automaticProcessing = useAutomaticProcessing({
     projectId,
     rule,
-    hasRules: Boolean(rules?.length),
     stored: settings.data,
   });
 

@@ -1,7 +1,11 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
-import { useEffect, useState } from "react";
-import { ChevronLeft } from "@langfuse/icons";
+import {
+  partitionTopicTraceFilters,
+  pickedTopicId,
+} from "./topic-trace-filters";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, Sparkles } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -32,6 +36,8 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
+import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
 import { resolveTopicFacetId } from "./topic-facet-selection";
 import { Spinner } from "@/src/components/layouts/Spinner";
@@ -40,6 +46,7 @@ import {
   TopicsResultsViewSelect,
   useTopicsResultsView,
 } from "./TopicsResultsViewSelect";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
@@ -88,11 +95,23 @@ import {
   type UsePreviewTopics,
 } from "./TopicsMapPicker";
 import { TopicMapStrip, topicRuleStatus } from "./TopicMapStrip";
+import { TopicGroupsMenu } from "./TopicGroupsMenu";
+import {
+  prepareTopicDisplay,
+  UNASSIGNED_TOPIC_ID,
+} from "./prepare-topic-display";
+import {
+  prepareTopicGroups,
+  type TopicGroupControls,
+  useTopicGroupView,
+} from "./topic-groups";
 import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
+import { TopicsNoMapsState } from "./TopicsNoMapsState";
 import { TopicAnalysisState } from "./TopicAnalysisState";
 import { TopicSliceDialogController } from "./TopicSliceDialogController";
 import { type TopicsPageState } from "./topicsAnalytics";
-import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 
 const COST_POLL_INTERVAL_MS = 30_000;
 const COST_STALE_TIME_MS = 5 * 60_000;
@@ -305,6 +324,7 @@ function TopicsWorkspaceContent({
   const openFeedback = useOpenTopicsFeedback();
   const [resultsView, setResultsView] = useTopicsResultsView();
   const isHandheld = useIsHandheld();
+  const facetUpdates = useTopicFacetUpdates(projectId);
   const [showUnassigned, setShowUnassigned] = useSessionStorage(
     `topics-show-unassigned:${projectId}`,
     true,
@@ -495,10 +515,11 @@ function TopicsWorkspaceContent({
       shallow: true,
     });
   };
-  const setupBlockedReason = startBlockedReason(
-    running,
-    modelSettings.automaticProcessing.state.status === "on",
-  );
+  // Only live maps analyze new traces, so with none the switch alone summarizes nothing.
+  const analyzingTraces =
+    modelSettings.automaticProcessing.state.status === "on" &&
+    Boolean(maps.data?.rules.length);
+  const setupBlockedReason = startBlockedReason(running, analyzingTraces);
   const awaitingSetupMap =
     selectedRule !== undefined &&
     !selectedRule.lastRefitAt &&
@@ -511,7 +532,7 @@ function TopicsWorkspaceContent({
       Boolean(setup?.active) ||
       Boolean(selectedRule?.refresh?.running) ||
       awaitingSetupMap,
-    pollForSummaries: modelSettings.automaticProcessing.state.status === "on",
+    pollForSummaries: analyzingTraces,
     refreshAfter: Math.max(refreshAfter, refitAfter),
     ruleId: selectedRule?.id,
     enabled: !analysisId,
@@ -542,6 +563,60 @@ function TopicsWorkspaceContent({
   );
   const { selectedFacetId } = traceFilters;
   const capture = useTopicsCapture();
+  const groupFacet = shownResults.data?.facets.find(
+    (facet) => facet.facetId === selectedFacetId,
+  );
+  const facetGroups = useMemo(() => {
+    // During a rolling deploy an older server sends no groups.
+    if (!groupFacet?.groups?.length)
+      return { groups: [], unassigned: undefined };
+    const { topics } = prepareTopicDisplay(groupFacet, "treemap");
+    return {
+      groups: prepareTopicGroups(groupFacet, topics),
+      unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
+    };
+  }, [groupFacet]);
+  const groupView = useTopicGroupView({
+    projectId,
+    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    groups: facetGroups.groups,
+  });
+  const groupKind = (groupId: string) =>
+    facetGroups.groups.find((group) => group.id === groupId)?.kind ?? "other";
+  const groupControls: TopicGroupControls = {
+    ...groupView,
+    openGroup: (groupId) => {
+      if (groupId)
+        capture("topics:group_opened", {
+          view: resultsView,
+          groupKind: groupKind(groupId),
+        });
+      groupView.openGroup(groupId);
+      // A topic picked in the scatter's search bar must not outlive a group switch.
+      const { activeFacetFilters, otherFacetFilters, traceFieldFilters } =
+        partitionTopicTraceFilters(
+          traceFilters.filters,
+          groupFacet,
+          shownResults.data?.facets,
+        );
+      if (
+        groupFacet &&
+        pickedTopicId(activeFacetFilters, groupFacet, traceFilters.searchQuery)
+      )
+        traceFilters.setFilters([...otherFacetFilters, ...traceFieldFilters]);
+    },
+    setGroupShown: (groupId, shown) => {
+      capture("topics:group_visibility_changed", {
+        shown,
+        groupKind: groupKind(groupId),
+      });
+      groupView.setGroupShown(groupId, shown);
+    },
+    setLayout: (layout) => {
+      capture("topics:group_layout_changed", { layout });
+      groupView.setLayout(layout);
+    },
+  };
   const openExecution = (id: string) => {
     router.push(
       {
@@ -581,10 +656,7 @@ function TopicsWorkspaceContent({
     !results.error &&
     !hasStoredSummaries;
   // Without a tracked setup run, automatic processing still shows progress.
-  const waitingForTraces =
-    showLanding &&
-    !showSetupProgress &&
-    modelSettings.automaticProcessing.state.status === "on";
+  const waitingForTraces = showLanding && !showSetupProgress && analyzingTraces;
   // A setup keeps the header while other maps exist, so they stay reachable.
   const setupInline =
     showSetupProgress &&
@@ -607,6 +679,14 @@ function TopicsWorkspaceContent({
     selectedRule.enabled !== false &&
     !selectedRule.lastRefitAt &&
     !shownFacets.some((facet) => facet.map);
+  // Facets and summaries outlive their maps. Once no map is left to show, not
+  // even a run without a rule, the results area offers a new map instead.
+  const showNoMaps =
+    !showOnboarding &&
+    maps.data !== undefined &&
+    mapCount === 0 &&
+    hasStoredSummaries &&
+    !shownFacets.some((facet) => facet.map);
   const landingShown = showLanding && !showSetupProgress && !waitingForTraces;
   const pageResolved =
     maps.data !== undefined &&
@@ -620,9 +700,10 @@ function TopicsWorkspaceContent({
         waitingForTraces,
         landing: showLanding,
         building: showBuilding,
+        noMaps: showNoMaps,
       })
     : null;
-  useTopicsViewCapture(pageState === null ? null : "page", () => {
+  useViewCapture(pageState === null ? null : "page", () => {
     if (pageState)
       capture("topics:page_viewed", { pageState, canWrite, mapCount });
   });
@@ -652,6 +733,19 @@ function TopicsWorkspaceContent({
             Unassigned
           </label>
         );
+        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
+        const viewOptions =
+          facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
+            <TopicGroupsMenu
+              groups={facetGroups.groups}
+              total={groupFacet.counts.total}
+              controls={groupControls}
+              unassigned={facetGroups.unassigned}
+              showLayout={resultsView === "treemap"}
+            />
+          ) : (
+            unassignedSwitch
+          );
         const viewControls = (
           <>
             {headerFacetId && (
@@ -662,6 +756,21 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                 />
+                {facetUpdates.backfillStatus && (
+                  <TopicFacetBackfillProgress
+                    {...facetUpdates.backfillStatus}
+                    now={Date.now()}
+                  />
+                )}
+                {canWrite && facetUpdates.offerLabel && (
+                  <Button
+                    text={facetUpdates.offerLabel}
+                    icon={Sparkles}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openSliceDialog({ kind: "facet-update" })}
+                  />
+                )}
               </span>
             )}
             {/* Handheld results pick their visualization from their own Visualize tab. */}
@@ -813,13 +922,14 @@ function TopicsWorkspaceContent({
                   {mapStatus}
                 </span>
               ) : undefined,
-              actionButtonsLeft: showOnboarding ? null : (
-                <div className="flex items-center gap-3">
-                  {mapPicker}
-                  {!hasStrip && viewControls}
-                  {!hasStrip && unassignedSwitch}
-                </div>
-              ),
+              actionButtonsLeft:
+                showOnboarding || showNoMaps ? null : (
+                  <div className="flex items-center gap-3">
+                    {mapPicker}
+                    {!hasStrip && viewControls}
+                    {!hasStrip && viewOptions}
+                  </div>
+                ),
               actionButtonsRight: <TopicsHeaderActions actions={actions} />,
               actionButtonsMenu: ({ closeMenu }) => (
                 <TopicsActionsMenu actions={actions} closeMenu={closeMenu} />
@@ -833,7 +943,7 @@ function TopicsWorkspaceContent({
                   now={now}
                   mapShown={mapShown}
                   controls={viewControls}
-                  options={unassignedSwitch}
+                  options={viewOptions}
                 />
               )}
               <div
@@ -842,24 +952,26 @@ function TopicsWorkspaceContent({
                   showOnboarding && "p-2",
                 )}
               >
-                {!showOnboarding && (mapPicker || headerFacetId) && (
-                  <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
-                    {mapPicker}
-                    {headerFacetId && (
-                      <TopicsMobileControls
-                        facets={shownFacets}
-                        selectedFacet={headerFacetId}
-                        onSelectFacet={traceFilters.selectFacet}
-                      />
-                    )}
-                  </div>
-                )}
+                {!showOnboarding &&
+                  !showNoMaps &&
+                  (mapPicker || headerFacetId) && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
+                      {mapPicker}
+                      {headerFacetId && (
+                        <TopicsMobileControls
+                          facets={shownFacets}
+                          selectedFacet={headerFacetId}
+                          onSelectFacet={traceFilters.selectFacet}
+                        />
+                      )}
+                    </div>
+                  )}
                 {selectedAnalysis && (
                   <TopicMapStrip.Analysis
                     analysis={selectedAnalysis}
                     onViewRun={() => openExecution(selectedAnalysis.id)}
                     controls={viewControls}
-                    options={unassignedSwitch}
+                    options={viewOptions}
                   />
                 )}
                 <TopicSetupNotice
@@ -983,7 +1095,9 @@ function TopicsWorkspaceContent({
                       onViewRun={() => openExecution(analysisId)}
                     />
                   ) : null}
+                  {showNoMaps ? <TopicsNoMapsState actions={actions} /> : null}
                   {!showOnboarding &&
+                    !showNoMaps &&
                     !showBuilding &&
                     !setupInline &&
                     !analysisState && (
@@ -996,7 +1110,16 @@ function TopicsWorkspaceContent({
                           view={resultsView}
                           traceFilters={traceFilters}
                           tracePanelRef={setTracePanel}
-                          showUnassigned={showUnassigned}
+                          // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
+                          showUnassigned={
+                            (facetGroups.groups.length > 0 && !isHandheld) ||
+                            showUnassigned
+                          }
+                          groupControls={
+                            facetGroups.groups.length > 0
+                              ? groupControls
+                              : undefined
+                          }
                           mapActions={actions}
                         />
                       </div>
@@ -1176,6 +1299,7 @@ function topicsPageState(shown: {
   waitingForTraces: boolean;
   landing: boolean;
   building: boolean;
+  noMaps: boolean;
 }): TopicsPageState {
   if (shown.snapshot) return "snapshot";
   if (shown.setup === "failed") return "setup_failed";
@@ -1183,6 +1307,7 @@ function topicsPageState(shown: {
   if (shown.waitingForTraces) return "waiting_for_traces";
   if (shown.landing) return "landing";
   if (shown.building) return "building";
+  if (shown.noMaps) return "no_maps";
   return "results";
 }
 

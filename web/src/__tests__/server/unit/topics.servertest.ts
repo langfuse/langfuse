@@ -1,3 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  context,
+  ROOT_CONTEXT,
+  type Context,
+  type ContextManager,
+} from "@opentelemetry/api";
+import { normalizeClickHouseQueryTags } from "@langfuse/shared/src/server";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { env } from "@/src/env.mjs";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
@@ -7,20 +15,21 @@ import type * as topicsServer from "@langfuse/shared/topics/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   topicEmbeddingConfigSchema,
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
   DEFAULT_TOPIC_FACETS,
   TOPICS_ANALYSIS_SAMPLING_SEED,
   TOPICS_SLICE_MAX_TRACES,
   type TopicExecution,
   type TopicExecutionInput,
-  type TopicManualRunInput,
 } from "@langfuse/shared/topics";
 
+const outputConfig = DEFAULT_TOPIC_FACET_OUTPUT_CONFIG;
 const mocks = vi.hoisted(() => ({
   getCurrentTopicMapRows: vi.fn(),
   getTopicResultCounts: vi.fn(),
   listCurrentTopicSummaries: vi.fn(),
   createTopicExecution: vi.fn(),
-  readTopicExecutionSummary: vi.fn(),
+  readTopicExecution: vi.fn(),
   getTopicExecutionCosts: vi.fn(),
   getTopicRuleMapCosts: vi.fn(),
   getTopicExecutionNamingCosts: vi.fn(),
@@ -99,7 +108,10 @@ vi.mock("@/src/features/posthog-analytics/server/backendActivity", () => ({
 
 import { topicsRouter } from "@/src/features/topics/server/topicsRouter";
 import {} from "@/src/features/topics/server/slices";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import {
+  createInnerTRPCContext,
+  createTRPCRouter,
+} from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const projectId = "project-a";
@@ -110,14 +122,23 @@ const timeRange = {
   from: new Date("2026-09-16T00:00:00Z"),
   to: new Date("2026-09-23T00:00:00Z"),
 };
-const input: TopicManualRunInput = {
+// A snapshot that summarizes traces before it groups them.
+const input: TopicExecutionInput = {
   projectId,
   requestId: "request-a",
-  operation: "process",
+  operation: "update",
   facets: selectedFacets,
   embeddingConfig: topicEmbeddingConfigSchema.parse({
     embeddingModel: "eu.cohere.embed-v4:0",
   }),
+  exploratory: false,
+  timeRange,
+  analysis: {
+    label: "Support",
+    filter: [],
+    seed: "seed",
+    summarize: { limit: 10, selection: "random" },
+  },
 };
 
 function caller(role: Role = "ADMIN") {
@@ -144,6 +165,7 @@ function execution(): TopicExecution & {
       embeddingConfig: topicEmbeddingConfigSchema.parse({}),
       exploratory: false,
       timeRange,
+      analysis: { label: "Weekly review", filter: [], seed: "seed" },
     },
     status: "completed",
     phase: "completed",
@@ -187,6 +209,7 @@ const run = {
       radius: 0.2,
       centroid: [0.1, 0.9],
       representativeSummaries: [],
+      labels: [],
     },
   ],
 };
@@ -230,7 +253,7 @@ beforeEach(() => {
     version: facetVersion,
     projectId,
   });
-  mocks.readTopicExecutionSummary.mockResolvedValue(execution());
+  mocks.readTopicExecution.mockResolvedValue(execution());
   mocks.getTopicExecutionCosts.mockResolvedValue({});
   mocks.getLatestFacetSummaries.mockResolvedValue([summary]);
   mocks.hasStoredTopicSummaries.mockResolvedValue(false);
@@ -299,7 +322,7 @@ describe("Topics access without topics:read", () => {
     await expect(
       outside().retry({ projectId, executionId: "execution-a" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(mocks.readTopicExecutionSummary).not.toHaveBeenCalled();
+    expect(mocks.readTopicExecution).not.toHaveBeenCalled();
     expect(mocks.getTopicExecutionQueueState).not.toHaveBeenCalled();
     expect(mocks.enqueueTopicExecution).not.toHaveBeenCalled();
   });
@@ -529,6 +552,7 @@ describe("Topics published scatter map", () => {
       {
         traceId: "trace-a",
         summary: "Latest refund summary",
+        labels: [],
         unitStartTime: summary.unitStartTime,
         topicId: "topic-a",
         outcome: "assigned",
@@ -538,6 +562,7 @@ describe("Topics published scatter map", () => {
       {
         traceId: "trace-b",
         summary: summary.summary,
+        labels: [],
         unitStartTime: summary.unitStartTime,
         topicId: null,
         outcome: "outlier",
@@ -645,29 +670,13 @@ describe("Topics published scatter map", () => {
 
 describe("Topics local execution access and publication", () => {
   it("does not retry terminal partial facets", async () => {
-    mocks.readTopicExecutionSummary.mockResolvedValue({
+    mocks.readTopicExecution.mockResolvedValue({
       ...execution(),
       status: "completed_with_errors",
     });
     await expect(
       caller().retry({ projectId, executionId: "execution-a" }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(mocks.enqueueTopicExecution).not.toHaveBeenCalled();
-  });
-
-  it("refuses to resume a failed manual process run", async () => {
-    mocks.readTopicExecutionSummary.mockResolvedValue({
-      ...execution(),
-      status: "failed",
-      input,
-    });
-    await expect(
-      caller().retry({ projectId, executionId: "execution-a" }),
-    ).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      message:
-        "Manual runs can no longer be resumed. Start a snapshot instead.",
-    });
     expect(mocks.enqueueTopicExecution).not.toHaveBeenCalled();
   });
 
@@ -714,7 +723,7 @@ describe("Topics local execution access and publication", () => {
       projectId,
       ["priced", "snapshot", "zero", "historical"],
     );
-    mocks.readTopicExecutionSummary.mockResolvedValue(snapshot);
+    mocks.readTopicExecution.mockResolvedValue(snapshot);
     const request = { projectId, executionId: snapshot.id };
     expect(await api.execution(request)).toMatchObject({
       estimatedCost: 0.037,
@@ -783,7 +792,7 @@ describe("Topics local execution access and publication", () => {
   it("reconciles interrupted history and resumes published facets after their queue owner is gone", async () => {
     const interrupted = execution();
     interrupted.status = "running";
-    mocks.readTopicExecutionSummary.mockResolvedValue(interrupted);
+    mocks.readTopicExecution.mockResolvedValue(interrupted);
     mocks.listTopicExecutions.mockResolvedValue([interrupted]);
     mocks.getTopicExecutionQueueState.mockResolvedValue("failed");
     const request = { projectId, executionId: interrupted.id };
@@ -812,7 +821,7 @@ describe("Topics local execution access and publication", () => {
       seed: "topics-analysis",
       summarize: { limit: 500, selection: "random" },
     };
-    mocks.readTopicExecutionSummary.mockResolvedValue(failed);
+    mocks.readTopicExecution.mockResolvedValue(failed);
     mocks.getTopicExecutionQueueState.mockResolvedValue("missing");
     mocks.readTopicSnapshotSummarizing.mockResolvedValue({
       traceIds: null,
@@ -836,7 +845,7 @@ describe("Topics local execution access and publication", () => {
     interrupted.status = "failed";
     interrupted.error = "Previous worker stopped";
     interrupted.facets[0]!.outcome = "pending";
-    mocks.readTopicExecutionSummary.mockResolvedValue(interrupted);
+    mocks.readTopicExecution.mockResolvedValue(interrupted);
     mocks.getTopicExecutionQueueState.mockResolvedValue("waiting");
     expect(
       await caller().execution({ projectId, executionId: interrupted.id }),
@@ -852,7 +861,7 @@ describe("Topics local execution access and publication", () => {
       const owned = execution();
       owned.status = status;
       owned.facets[0]!.outcome = "pending";
-      mocks.readTopicExecutionSummary.mockResolvedValue(owned);
+      mocks.readTopicExecution.mockResolvedValue(owned);
       mocks.getTopicExecutionQueueState.mockResolvedValue("active");
       await expect(
         caller().retry({ projectId, executionId: owned.id }),
@@ -887,6 +896,7 @@ describe("Topics current results", () => {
       insufficientInput: 1,
       emptyInput: 0,
       inputTooLarge: 0,
+      labelCounts: [],
       topics: [
         {
           topicId: "topic-a",
@@ -905,7 +915,12 @@ describe("Topics current results", () => {
 
   it("skips counting while the project has no stored summaries", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
     ]);
     mocks.hasStoredTopicSummaries.mockResolvedValue(false);
     expect(await caller("VIEWER").currentResults({ projectId })).toEqual({
@@ -917,11 +932,17 @@ describe("Topics current results", () => {
 
   it("lists only the facets enabled on the project's rule", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
       {
         id: "other-facet",
         name: "Sentiment",
         versions: [{ version: facetVersion }],
+        outputConfig,
       },
     ]);
     mocks.listTopicRules.mockResolvedValue([{ facetIds: [facetId] }] as Awaited<
@@ -932,30 +953,14 @@ describe("Topics current results", () => {
     expect(result.facets.map((facet) => facet.facetId)).toEqual([facetId]);
   });
 
-  it("shows only the setup rule the setup snapshot before its first refit, never another rule's map", async () => {
-    mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
-    ]);
-    // Oldest first: setup created rule-setup; rule-new came later.
-    mocks.listTopicRules.mockResolvedValue([
-      { id: "rule-setup", facetIds: [facetId] },
-      { id: "rule-new", facetIds: [facetId] },
-    ] as Awaited<ReturnType<typeof topicsServer.listTopicRules>>);
-    mocks.getTopicRuleMap.mockResolvedValue(null);
-    const mapOf = async (ruleId: string) =>
-      (await caller("VIEWER").currentResults({ projectId, ruleId })).facets[0]
-        ?.map?.runId ?? null;
-
-    mocks.getPublishedTopicRun.mockResolvedValue({ ...run, ruleId: null });
-    expect(await mapOf("rule-setup")).toBe(run.id);
-    expect(await mapOf("rule-new")).toBeNull();
-    mocks.getPublishedTopicRun.mockResolvedValue({ ...run, ruleId: "rule-b" });
-    expect(await mapOf("rule-setup")).toBeNull();
-  });
-
   it("counts over the published map's window and names its topics", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
     ]);
     mocks.getPublishedTopicRun.mockResolvedValue({
       ...run,
@@ -977,9 +982,58 @@ describe("Topics current results", () => {
     expect(JSON.stringify(result)).not.toMatch(/embedding|centroid/);
   });
 
+  it("groups leaf topics under the map's parent topics, which stay off the map", async () => {
+    mocks.listTopicFacets.mockResolvedValue([
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
+    ]);
+    mocks.getPublishedTopicRun.mockResolvedValue({
+      ...run,
+      topics: [
+        {
+          ...run.topics[0],
+          topicVersionId: "topic-a-v1",
+          parentTopicId: "parent-billing",
+        },
+        {
+          ...run.topics[0],
+          topicId: "parent-billing",
+          topicVersionId: "parent-billing-v1",
+          name: "Billing",
+          type: "parent" as const,
+        },
+      ],
+    });
+    const {
+      facets: [result],
+    } = await caller("VIEWER").currentResults({ projectId });
+    expect(result.groups).toEqual([
+      {
+        id: "parent-billing",
+        name: "Billing",
+        description: run.topics[0].description,
+        kind: "parent",
+        collapsedByDefault: false,
+      },
+    ]);
+    expect(result.topics).toMatchObject([
+      { id: "topic-a", groupId: "parent-billing" },
+    ]);
+    expect(result.map?.topics.map((topic) => topic.id)).toEqual(["topic-a"]);
+  });
+
   it("gives the stripe the oldest covering rule's map, from Postgres only", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
     ]);
     mocks.listTopicRules.mockResolvedValue([
       { id: "rule-other", name: "Other", facetIds: ["other-facet"] },
@@ -1007,7 +1061,12 @@ describe("Topics current results", () => {
 
   it("falls back to the next covering rule when the oldest has no map yet", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
     ]);
     mocks.listTopicRules.mockResolvedValue([
       { id: "rule-a", name: "New rule", facetIds: [facetId] },
@@ -1376,7 +1435,7 @@ describe("Topics analyses", () => {
 
   it("serves an analysis from its own run and window, listing only its members", async () => {
     const base = execution();
-    mocks.readTopicExecutionSummary.mockResolvedValue({
+    mocks.readTopicExecution.mockResolvedValue({
       ...base,
       input: {
         ...base.input,
@@ -1384,7 +1443,12 @@ describe("Topics analyses", () => {
       },
     });
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
     ]);
     mocks.getTopicRun.mockResolvedValue(run);
     mocks.getTopicResultCounts.mockResolvedValue([
@@ -1399,6 +1463,7 @@ describe("Topics analyses", () => {
         insufficientInput: 0,
         emptyInput: 0,
         inputTooLarge: 0,
+        labelCounts: [],
         topics: [{ topicId: "topic-a", count: 3 }],
       },
     ]);
@@ -1457,8 +1522,18 @@ describe("Topics analyses", () => {
       config: { timeRange },
     };
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
-      { id: siblingFacetId, name: "Sentiment", versions: [{ version: 2 }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
+      {
+        id: siblingFacetId,
+        name: "Sentiment",
+        versions: [{ version: 2 }],
+        outputConfig,
+      },
     ]);
     mocks.listTopicRules.mockResolvedValue([
       {
@@ -1565,8 +1640,18 @@ describe("Topics analyses", () => {
       config: { timeRange },
     };
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
-      { id: siblingFacetId, name: "Sentiment", versions: [{ version: 1 }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        outputConfig,
+      },
+      {
+        id: siblingFacetId,
+        name: "Sentiment",
+        versions: [{ version: 1 }],
+        outputConfig,
+      },
     ]);
     mocks.listTopicRules.mockResolvedValue([
       {
@@ -1690,5 +1775,69 @@ describe("Topics creation while off", () => {
       facetIds: [facetId],
     });
     expect(mocks.saveTopicRule).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Topics tRPC ClickHouse attribution", () => {
+  it("propagates trpc surface and route tags into active OTel context", async () => {
+    const storage = new AsyncLocalStorage<Context>();
+    const contextManager: ContextManager = {
+      active: () => storage.getStore() ?? ROOT_CONTEXT,
+      with: (ctx, fn, thisArg, ...args) =>
+        storage.run(ctx, () => fn.apply(thisArg, args)),
+      bind: (_ctx, target) => target,
+      enable() {
+        return this;
+      },
+      disable() {
+        storage.disable();
+        return this;
+      },
+    };
+    context.disable();
+    context.setGlobalContextManager(contextManager.enable());
+
+    let defaultTags:
+      | ReturnType<typeof normalizeClickHouseQueryTags>
+      | undefined;
+    let routeTaggedTags:
+      | ReturnType<typeof normalizeClickHouseQueryTags>
+      | undefined;
+
+    mocks.listTopicFacets.mockImplementationOnce(async () => {
+      defaultTags = normalizeClickHouseQueryTags();
+      routeTaggedTags = normalizeClickHouseQueryTags({
+        route: "topics-counts",
+        projectId,
+      });
+      return [];
+    });
+
+    const session = createSession({
+      user: { id: "user-a", featureFlags: testFeatureFlags() },
+      organizations: [
+        { id: "org-a", role: "ADMIN", projects: [{ id: projectId }] },
+      ],
+    });
+    const rootCaller = createTRPCRouter({ topics: topicsRouter }).createCaller(
+      createInnerTRPCContext({ session, headers: {} }),
+    );
+
+    try {
+      await rootCaller.topics.currentResults({ projectId });
+    } finally {
+      context.disable();
+    }
+
+    expect(defaultTags).toMatchObject({
+      surface: "trpc",
+      route: "topics.currentResults",
+      projectId,
+    });
+    expect(routeTaggedTags).toMatchObject({
+      surface: "trpc",
+      route: "topics-counts",
+      projectId,
+    });
   });
 });

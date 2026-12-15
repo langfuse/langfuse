@@ -12,9 +12,8 @@ import {
   InAppAgentRunQueue,
   logger,
   QueueJobs,
-  redis,
 } from "@langfuse/shared/src/server";
-import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -28,10 +27,12 @@ import {
 import { getInAppAgentPrefixedToolName } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { createInAppAgentMessageId, createInAppAgentRunId } from "../ids";
 import {
+  deserializeConversationEvents,
   ensureOwnedConversation,
   getConversationEvents,
   getOwnedConversationOrThrow,
   maybeInferAndPersistConversationTitle,
+  queryConversationEvents,
   serializeConversation,
   type PersistedConversationEvent,
 } from "@langfuse/shared/in-app-agent/server/persistence";
@@ -72,41 +73,36 @@ export async function getBackgroundConversationSnapshot(params: {
     projectId: params.projectId,
     conversationId: params.conversationId,
     deleteApiKey: async (apiKeyId) => {
-      await deleteInAppAgentMcpApiKeyFromDb({
-        prisma: params.prisma,
+      await deleteApiKeys(params.prisma, {
         id: apiKeyId,
         projectId: params.projectId,
-        redis,
+        isInAppAgentKey: true,
       });
     },
   });
 
   // The worker commits terminal status and its final events atomically. Keep
   // both reads on one version so the cursor cannot describe an older prefix.
-  const [events, runs] = await params.prisma.$transaction(
-    (tx) =>
-      Promise.all([
-        getConversationEvents({
-          prisma: tx,
+  const [eventRows, runs] = await params.prisma.$transaction(
+    [
+      queryConversationEvents(params),
+      params.prisma.inAppAgentRun.findMany({
+        where: {
           projectId: params.projectId,
           conversationId: params.conversationId,
-        }),
-        tx.inAppAgentRun.findMany({
-          where: {
-            projectId: params.projectId,
-            conversationId: params.conversationId,
-          },
-          orderBy: { createdAt: "asc" },
-          select: {
-            id: true,
-            status: true,
-            errorCode: true,
-            cancelRequestedAt: true,
-          },
-        }),
-      ]),
+        },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          status: true,
+          errorCode: true,
+          cancelRequestedAt: true,
+        },
+      }),
+    ],
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
+  const events = deserializeConversationEvents(eventRows);
   const { messages, displayState } = getConversationSnapshotFromEvents(events);
 
   const latestRun = runs.at(-1) ?? null;

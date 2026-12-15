@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import * as React from "react";
 import {
   type ScoreSourceType,
@@ -6,11 +5,7 @@ import {
 } from "@langfuse/shared";
 import { MessageCircleMore } from "@langfuse/icons";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { api } from "@/src/utils/api";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import type { BaselineDiff } from "@/src/features/datasets/lib/calculateBaselineDiff";
@@ -22,6 +17,14 @@ const resolveScoreValue = (aggregate: AggregatedScoreData): string => {
   }
   return aggregate.values.map((value: string) => value).join(", ");
 };
+
+function formatMetadataPreview(metadata: unknown) {
+  try {
+    return JSON.stringify(metadata);
+  } catch {
+    return "Invalid JSON";
+  }
+}
 
 const ScoreDetailRow = ({
   label,
@@ -159,32 +162,34 @@ export const ScoreRow = ({
                 <ScoreDetailRow
                   label="Metadata"
                   value={
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="line-clamp-1 cursor-help">
-                          {(() => {
-                            try {
-                              return metadata &&
-                                Object.keys(metadata).length > 0
-                                ? JSON.stringify(metadata)
-                                : "Loading...";
-                            } catch {
-                              return "Invalid JSON";
-                            }
-                          })()}
+                    <CustomTooltip
+                      width="spacious"
+                      overflow="scroll"
+                      content={
+                        <div className="ph-no-capture w-96 max-w-full text-xs wrap-break-word">
+                          {metadata && Object.keys(metadata).length > 0 ? (
+                            <JSONView
+                              codeClassName="border-none p-0 overflow-y-auto max-h-[40vh]"
+                              json={metadata}
+                            />
+                          ) : (
+                            <div className="bg-skeleton h-12 w-full rounded-md" />
+                          )}
+                        </div>
+                      }
+                    >
+                      {({ getTriggerProps }) => (
+                        <span
+                          {...getTriggerProps()}
+                          className="ph-no-capture line-clamp-1 cursor-help"
+                          tabIndex={0}
+                        >
+                          {metadata && Object.keys(metadata).length > 0
+                            ? formatMetadataPreview(metadata)
+                            : "Loading..."}
                         </span>
-                      </TooltipTrigger>
-                      <TooltipContent className="w-[400px] text-xs wrap-break-word">
-                        {metadata && Object.keys(metadata).length > 0 ? (
-                          <JSONView
-                            codeClassName="border-none p-0 overflow-y-auto max-h-[40vh]"
-                            json={metadata}
-                          />
-                        ) : (
-                          <div className="bg-skeleton h-12 w-full rounded-md" />
-                        )}
-                      </TooltipContent>
-                    </Tooltip>
+                      )}
+                    </CustomTooltip>
                   }
                 />
               )}

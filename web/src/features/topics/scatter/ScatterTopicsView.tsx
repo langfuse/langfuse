@@ -36,6 +36,7 @@ import {
   partitionTopicTraceFilters,
   pickedTopicFilters,
   pickedTopicId,
+  topicsFilters,
   topicTraceQuery,
   topicTracingFilters,
 } from "../topic-trace-filters";
@@ -44,7 +45,15 @@ import { type useTopicTraceFilters } from "../useTopicTraceFilters";
 import { useTopicResultsTraceSuggestions } from "../useTopicTraceFilter";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useTopicsCapture } from "../useTopicsCapture";
+import { compareTopicMatches, type TopicMatch } from "./prepare-topic-map";
 import { ScatterMap } from "./ScatterMap";
+import { TopicGroupScatter } from "./TopicGroupScatter";
+import { topicValue } from "../topic-value-display";
+import {
+  prepareTopicGroups,
+  topicGroup,
+  type TopicGroupControls,
+} from "../topic-groups";
 
 /** The scatter above one-line topic rows, with the selected topic's traces beside them. */
 export function ScatterTopicsView({
@@ -59,6 +68,7 @@ export function ScatterTopicsView({
   tracePanelRef,
   useTraces,
   onOpenTrace,
+  groupControls,
 }: ScatterTopicsViewProps) {
   // A dot click opens its trace in the peek; the map keeps that dot's card open while the peek shows it.
   const router = useRouter();
@@ -66,9 +76,39 @@ export function ScatterTopicsView({
   const peekTraceId =
     typeof router.query.peek === "string" ? router.query.peek : null;
   // The rows are the map's legend, so they take the scatter's colors.
-  const topics = withScatterColors(
-    prepareTopicDisplay(facet, "treemap").topics,
+  // Stable groups keep the grouped map's model, so re-renders don't rebuild the scene.
+  const grouped = groupControls !== undefined;
+  const { flatTopics, total, groups } = useMemo(() => {
+    const display = prepareTopicDisplay(facet, "treemap");
+    return {
+      flatTopics: display.topics,
+      total: display.total,
+      groups: grouped ? prepareTopicGroups(facet, display.topics) : [],
+    };
+  }, [facet, grouped]);
+  const unassignedTopic = flatTopics.find(
+    (topic) => topic.id === UNASSIGNED_TOPIC_ID,
   );
+  // Grouped, the rows list the visible groups' topics in their group's color.
+  const visibleGroups = groups.filter((group) =>
+    groupControls?.openGroupId
+      ? group.id === groupControls.openGroupId
+      : groupControls?.shownGroupIds.has(group.id),
+  );
+  const topics =
+    groups.length > 0
+      ? [
+          ...visibleGroups
+            .flatMap((group) => group.topics)
+            .toSorted((a, b) => b.count - a.count),
+          ...(unassignedTopic &&
+          !groupControls?.openGroupId &&
+          groupControls?.showUnassigned
+            ? [unassignedTopic]
+            : []),
+        ]
+      : withScatterColors(flatTopics);
+  const groupedTopics = groups.flatMap((group) => group.topics);
   // A stable list keeps the highlight set, and so a pinned card, across selection re-renders.
   const searchTopics = useMemo(() => orderedFacetTopics(facet), [facet]);
   const facetsInMap = useMemo(
@@ -99,9 +139,24 @@ export function ScatterTopicsView({
     searchFacet,
     traceFilters.searchQuery,
   );
-  const selected = topics.find((topic) => topic.id === selectedTopicId);
+  // Collapsed, Unassigned has no row but can still be picked from the rail.
+  const selected = [
+    ...topics,
+    ...groupedTopics,
+    ...(unassignedTopic ? [unassignedTopic] : []),
+  ].find((topic) => topic.id === selectedTopicId);
+  const selectedGroup = topicGroup(groups, selected?.id);
+  // With a group open and nothing picked or typed, the list holds that group's traces.
+  const listedGroup =
+    selected ||
+    activeFacetFilters.length > 0 ||
+    traceFilters.searchQuery?.trim()
+      ? undefined
+      : visibleGroups.find((group) => group.id === groupControls?.openGroupId);
+  const listedGroupTopicIds = listedGroup?.topics.map((topic) => topic.id);
   const isSearching =
     !selected &&
+    !listedGroup &&
     (traceFilters.filters.length > 0 ||
       Boolean(traceFilters.searchQuery?.trim()));
   const traces = useTraces(listQuery());
@@ -117,9 +172,16 @@ export function ScatterTopicsView({
           allFacets: facetsInMap,
         },
       );
-    if (selected)
+    if (selected || listedGroupTopicIds)
       return {
-        ...topicQuery(selected.id),
+        ...(selected
+          ? topicQuery(selected.id)
+          : {
+              topicIds: {
+                operator: "any of" as const,
+                values: listedGroupTopicIds ?? [],
+              },
+            }),
         ...(hasTraceFieldFilters && { filter: traceFieldFilters }),
         ...(otherFacetTopics.length > 0 && { otherFacetTopics }),
       };
@@ -152,19 +214,25 @@ export function ScatterTopicsView({
       ...traceFieldFilters,
     ]);
   }
+  function openMapTrace(traceId: string | null) {
+    if (!traceId) return clearPickedTopic();
+    if (document.fullscreenElement)
+      document.exitFullscreen().catch(() => undefined);
+    onOpenTrace(traceId);
+  }
   // Map resets (Fit, Escape, an empty click) drop a picked topic but keep a typed search.
   function clearPickedTopic() {
     if (selected) selectTopic(null, "map");
   }
   function listTitle() {
     if (isSearching) return "Matching traces";
-    return selected ? selected.name : "All traces";
+    return selected?.name ?? listedGroup?.name ?? "All traces";
   }
   function listCount() {
     // A search or server-side filter's total is unknown; the list only holds the loaded pages.
     if (isSearching || hasTraceFieldFilters || hasOtherFacetFilters)
       return null;
-    return selected ? selected.count : facet.counts.total;
+    return selected?.count ?? listedGroup?.count ?? facet.counts.total;
   }
   // Bars scale to the biggest real topic; Unassigned would flatten the rest.
   const maxCount = Math.max(
@@ -226,6 +294,39 @@ export function ScatterTopicsView({
     traceFieldFilters,
     otherFacetTopics,
   );
+  // A failed match is unknown, not zero, so rows and labels keep their plain counts.
+  const topicMatches = useMemo(
+    () =>
+      serverMatches && !serverMatchesError && mapData?.status === "ready"
+        ? countTopicMatches(mapData.points, serverMatches)
+        : null,
+    [serverMatches, serverMatchesError, mapData],
+  );
+  const labelMatchCounts = useMemo(
+    () =>
+      topicMatches &&
+      new Map(
+        [...topicMatches].map(([topicId, count]) => [topicId, count.matched]),
+      ),
+    [topicMatches],
+  );
+  const listMatch = (() => {
+    if (!topicMatches) return null;
+    if (selected)
+      return topicMatches.get(selected.id) ?? { matched: 0, mapped: 0 };
+    // A search or active-facet filter narrows the list beyond what the map counts.
+    if (hasActiveFacetFilter) return null;
+    const listed = listedGroupTopicIds && new Set(listedGroupTopicIds);
+    let matched = 0;
+    let mapped = 0;
+    for (const [topicId, count] of topicMatches) {
+      if (!showUnassigned && topicId === UNASSIGNED_TOPIC_ID) continue;
+      if (listed && !listed.has(topicId)) continue;
+      matched += count.matched;
+      mapped += count.mapped;
+    }
+    return { matched, mapped };
+  })();
   // Active-facet filters and server-side filters (cross-facet + trace fields) both have to match.
   const highlightedTraceIds = useMemo(() => {
     if (!serverMatches || mapData?.status !== "ready") return topicHighlightIds;
@@ -234,16 +335,27 @@ export function ScatterTopicsView({
       [...topicHighlightIds].filter((id) => serverMatches.has(id)),
     );
   }, [topicHighlightIds, serverMatches, mapData?.status]);
+  const listedGroupKey =
+    listedGroupTopicIds && JSON.stringify(listedGroupTopicIds);
   const resolvedTracingFilters = useMemo(
     () =>
       topicTracingFilters(
-        traceFilters.filters,
+        listedGroupKey
+          ? [
+              ...topicsFilters(
+                facet.name,
+                JSON.parse(listedGroupKey) as string[],
+              ),
+              ...traceFilters.filters,
+            ]
+          : traceFilters.filters,
         traceFilters.searchQuery,
         facet,
         facetsInMap,
         { assignedOnly: !showUnassigned },
       ),
     [
+      listedGroupKey,
       traceFilters.filters,
       traceFilters.searchQuery,
       facet,
@@ -265,16 +377,24 @@ export function ScatterTopicsView({
       aria-label="Topics"
       className="scroll-fade-y flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-2"
     >
-      {topics.map((topic) => (
-        <li key={topic.id}>
-          <TopicRow
-            topic={topic}
-            maxCount={maxCount}
-            selected={topic.id === selected?.id}
-            onSelect={() => selectTopic(topic.id, "row")}
-          />
-        </li>
-      ))}
+      {(topicMatches ? byMatchRatio(topics, topicMatches) : topics).map(
+        (topic) => (
+          <li key={topic.id}>
+            <TopicRow
+              topic={topic}
+              maxCount={maxCount}
+              value={topicValue(topic.count, total)}
+              match={
+                topicMatches
+                  ? (topicMatches.get(topic.id) ?? { matched: 0, mapped: 0 })
+                  : undefined
+              }
+              selected={topic.id === selected?.id}
+              onSelect={() => selectTopic(topic.id, "row")}
+            />
+          </li>
+        ),
+      )}
     </ul>
   );
   return (
@@ -298,32 +418,53 @@ export function ScatterTopicsView({
                   </div>
                 )}
                 <div className="flex min-h-0 flex-1 flex-col">
-                  <ScatterMap
-                    key={facet.map.runId}
-                    query={mapResult}
-                    topics={mapTopics}
-                    selectedTopic={null}
-                    pickedTopic={
-                      selectedTopicId === UNASSIGNED_TOPIC_ID
-                        ? null
-                        : selectedTopicId
-                    }
-                    matchingTraceIds={highlightedTraceIds}
-                    onSelectTopic={(topicId) =>
-                      topicId === null
-                        ? clearPickedTopic()
-                        : selectTopic(topicId, "map")
-                    }
-                    onSelectTrace={(traceId) => {
-                      if (!traceId) return clearPickedTopic();
-                      if (document.fullscreenElement)
-                        document.exitFullscreen().catch(() => undefined);
-                      onOpenTrace(traceId);
-                    }}
-                    selectedTraceId={mapSelectedTraceId}
-                    pinSelection
-                    fillContainer
-                  />
+                  {groupControls && groups.length > 0 ? (
+                    <TopicGroupScatter
+                      mapKey={facet.map.runId}
+                      total={total}
+                      groups={groups}
+                      unassigned={unassignedTopic}
+                      controls={groupControls}
+                      query={mapResult}
+                      pickedTopic={
+                        selectedTopicId === UNASSIGNED_TOPIC_ID
+                          ? null
+                          : selectedTopicId
+                      }
+                      matchingTraceIds={highlightedTraceIds}
+                      matchCounts={labelMatchCounts ?? undefined}
+                      onSelectTopic={(topicId) =>
+                        topicId === null
+                          ? clearPickedTopic()
+                          : selectTopic(topicId, "map")
+                      }
+                      onSelectTrace={openMapTrace}
+                      selectedTraceId={mapSelectedTraceId}
+                      pinSelection
+                    />
+                  ) : (
+                    <ScatterMap
+                      key={facet.map.runId}
+                      query={mapResult}
+                      topics={mapTopics}
+                      selectedTopic={null}
+                      pickedTopic={
+                        selectedTopicId === UNASSIGNED_TOPIC_ID
+                          ? null
+                          : selectedTopicId
+                      }
+                      matchingTraceIds={highlightedTraceIds}
+                      matchCounts={labelMatchCounts ?? undefined}
+                      onSelectTopic={(topicId) =>
+                        topicId === null
+                          ? clearPickedTopic()
+                          : selectTopic(topicId, "map")
+                      }
+                      onSelectTrace={openMapTrace}
+                      selectedTraceId={mapSelectedTraceId}
+                      pinSelection
+                    />
+                  )}
                 </div>
               </>
             }
@@ -335,7 +476,9 @@ export function ScatterTopicsView({
       }
       traces={
         <TopicTraceList
-          key={isSearching ? "search" : (selected?.id ?? "all")}
+          key={
+            isSearching ? "search" : (selected?.id ?? listedGroup?.id ?? "all")
+          }
           projectId={projectId}
           title={listTitle()}
           description={
@@ -343,9 +486,20 @@ export function ScatterTopicsView({
               ? undefined
               : selected.description
           }
-          swatchColor={isSearching ? undefined : selected?.color}
+          swatchColor={
+            isSearching ? undefined : (selected?.color ?? listedGroup?.color)
+          }
+          titleBadge={
+            !isSearching && selectedGroup
+              ? { text: selectedGroup.name, color: selectedGroup.badgeColor }
+              : undefined
+          }
           traces={traces}
           totalCount={listCount()}
+          shareOf={
+            !isSearching && (selected || listedGroup) ? total : undefined
+          }
+          matchCount={listMatch ?? undefined}
           tracingTopic={
             resolvedTracingFilters
               ? { facet, filters: resolvedTracingFilters }
@@ -353,13 +507,19 @@ export function ScatterTopicsView({
           }
           peekView={peekView}
           tracePanelRef={tracePanelRef}
-          divider="none"
           emptyMessage={
             isSearching || hasTraceFieldFilters || hasOtherFacetFilters
               ? "No matches."
               : undefined
           }
-          topicColors={new Map(topics.map((topic) => [topic.id, topic.color]))}
+          topicColors={
+            new Map(
+              [...topics, ...groupedTopics].map((topic) => [
+                topic.id,
+                topic.color,
+              ]),
+            )
+          }
           search={{
             projectId,
             facetName: facet.name,
@@ -392,6 +552,8 @@ type ScatterTopicsViewProps = {
   tracePanelRef?: (element: HTMLElement | null) => void;
   useTraces: UseTopicTraces;
   onOpenTrace: (traceId: string) => void;
+  /** The user's view of the facet's groups; without groups the map stays flat. */
+  groupControls?: TopicGroupControls;
 };
 
 const MAP_AND_ROWS_PANEL_IDS = ["map", "rows"];
@@ -434,22 +596,36 @@ function MapAndRowsSplit({ map, rows }: { map: ReactNode; rows: ReactNode }) {
 function TopicRow({
   topic,
   maxCount,
+  value,
+  match,
   selected,
   onSelect,
 }: {
   topic: TopicDisplay;
   maxCount: number;
+  value: { primary: string; secondary: string };
+  /** While filters are on, the share of the topic's map dots that match; the bar shows that share. */
+  match?: TopicMatch;
   selected: boolean;
   onSelect: () => void;
 }) {
+  const share = match
+    ? match.matched / Math.max(1, match.mapped)
+    : Math.min(1, topic.count / maxCount);
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
+      title={
+        match
+          ? `${match.matched.toLocaleString()} of ${match.mapped.toLocaleString()} traces on the map match (${Math.round(share * 100)}%)`
+          : value.secondary
+      }
       className={cn(
         "hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-4 rounded-md px-3 py-1.5 text-left focus-visible:ring-2 focus-visible:outline-hidden",
         selected && "bg-muted",
+        match?.matched === 0 && !selected && "opacity-50",
       )}
     >
       <span
@@ -466,16 +642,56 @@ function TopicRow({
         <span
           className="block h-full rounded-full"
           style={{
-            width: `${Math.min(1, topic.count / maxCount) * 100}%`,
+            width: `${share * 100}%`,
             backgroundColor: topic.color,
           }}
         />
       </span>
-      <span className="text-muted-foreground w-8 shrink-0 text-right font-mono text-xs">
-        {topic.count.toLocaleString()}
-      </span>
+      {match ? (
+        <span className="text-muted-foreground w-20 shrink-0 text-right font-mono text-xs">
+          <span className="text-foreground">
+            {match.matched.toLocaleString()}
+          </span>
+          /{match.mapped.toLocaleString()}
+        </span>
+      ) : (
+        <span className="text-muted-foreground w-10 shrink-0 text-right font-mono text-xs">
+          {value.primary}
+        </span>
+      )}
     </button>
   );
+}
+
+/** Per topic, the map's dots and how many of them meet the server-side filters. */
+function countTopicMatches(
+  points: { traceId: string; topicId: string | null }[],
+  matches: ReadonlySet<string>,
+) {
+  const counts = new Map<string, TopicMatch>();
+  for (const point of points) {
+    const topicId = point.topicId ?? UNASSIGNED_TOPIC_ID;
+    const count = counts.get(topicId) ?? { matched: 0, mapped: 0 };
+    count.mapped += 1;
+    if (matches.has(point.traceId)) count.matched += 1;
+    counts.set(topicId, count);
+  }
+  return counts;
+}
+
+/**
+ * Highest matching share first, then most matches; topics with too few map
+ * dots follow by matches, and Unassigned stays last.
+ */
+function byMatchRatio(
+  topics: TopicDisplay[],
+  matches: ReadonlyMap<string, TopicMatch>,
+) {
+  return topics.toSorted((a, b) => {
+    if (a.id === UNASSIGNED_TOPIC_ID) return 1;
+    if (b.id === UNASSIGNED_TOPIC_ID) return -1;
+    return compareTopicMatches(matches.get(a.id), matches.get(b.id));
+  });
 }
 
 /** Topics in the scatter colors, by rank; Unassigned stays grey. */

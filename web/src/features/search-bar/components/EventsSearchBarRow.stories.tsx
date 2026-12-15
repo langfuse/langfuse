@@ -1,6 +1,7 @@
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { useState } from "react";
 import { useStore } from "zustand";
-import { type Session } from "next-auth";
 import { SessionProvider } from "next-auth/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createTRPCClient, TRPCClientError } from "@trpc/client";
@@ -19,43 +20,34 @@ import { createSearchBarStore } from "../store/searchBarStore";
 import { EventsSearchBarRow } from "./EventsSearchBarRow";
 
 const projects = ["project-a", "project-b"];
-const session: Session = {
+const session = createSession({
   expires: "2999-01-01T00:00:00.000Z",
-  policies: [],
-  environment: {
-    enableExperimentalFeatures: false,
-    selfHostedInstancePlan: null,
-  },
   user: {
     id: "storybook-user",
     canCreateOrganizations: false,
     featureFlags: {
+      ...testFeatureFlags(),
       templateFlag: false,
       v4BetaToggleVisible: false,
       experimentsV4Enabled: false,
     },
-    organizations: [
-      {
-        id: "storybook-organization",
-        name: "Example organization",
-        cloudConfig: undefined,
-        plan: "cloud:hobby",
-        metadata: {},
-        aiFeaturesEnabled: true,
-        aiTelemetryEnabled: false,
-        projects: projects.map((id) => ({
-          id,
-          name: id,
-          deletedAt: null,
-          retentionDays: null,
-          hasTraces: true,
-          metadata: {},
-          createdAt: "2026-01-01T00:00:00.000Z",
-        })),
-      },
-    ],
   },
-};
+  organizations: [
+    {
+      id: "storybook-organization",
+      name: "Example organization",
+      role: "NONE",
+      aiFeaturesEnabled: true,
+      projects: projects.map((id) => ({
+        id,
+        name: id,
+        retentionDays: null,
+        hasTraces: true,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      })),
+    },
+  ],
+});
 const storyApi = createTRPCReact<AppRouter>();
 const applied = fn();
 const requested =
@@ -140,6 +132,7 @@ function DeferredAiExample({
                 tableName="observations"
                 store={store}
                 commit={() => store.getState().draft}
+                hiddenFilters={[]}
                 observed={{}}
                 onApplyFilters={(filters) => {
                   applied(filters);

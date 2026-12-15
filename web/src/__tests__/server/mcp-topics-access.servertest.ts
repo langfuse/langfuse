@@ -13,7 +13,7 @@ import {
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
-import { topicsProject } from "@/src/__tests__/fixtures/topics";
+import { topicsProject, topicsSnapshot } from "@/src/__tests__/fixtures/topics";
 import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
 import { topicsFeature } from "@/src/features/mcp/server/topics";
 import { authenticator } from "@/src/features/apiKey/authenticator";
@@ -43,7 +43,6 @@ async function contextFor(key: {
     projectId: key.projectId,
     orgId: key.orgId,
     apiKeyId: apiKey.id,
-    accessLevel: "project",
     publicKey: key.publicKey,
     plan: "oss",
     rateLimitOverrides: [],
@@ -78,12 +77,14 @@ async function callText(
 describe("Topics MCP tools access", () => {
   let owner: Awaited<ReturnType<typeof topicsProject>>;
   let other: Awaited<ReturnType<typeof topicsProject>>;
+  let snapshot: Awaited<ReturnType<typeof topicsSnapshot>>;
   let ownerClient: Client;
   let otherClient: Client;
 
   beforeAll(async () => {
     owner = await topicsProject();
     other = await topicsProject();
+    snapshot = await topicsSnapshot(owner);
     ownerClient = await connect(await contextFor(owner));
     otherClient = await connect(await contextFor(other));
   });
@@ -128,7 +129,7 @@ describe("Topics MCP tools access", () => {
       },
     ];
     const reads: [string, Record<string, unknown>, string][] = [
-      ["listTopicRules", {}, owner.ruleId],
+      ["listTopicMaps", {}, `live_${owner.ruleId}`],
       ["listTopicFacets", {}, owner.facetId],
       ["listTopics", {}, owner.topicId],
       ["listTopicSummaries", { filter: byTopic }, owner.traceId],
@@ -140,8 +141,25 @@ describe("Topics MCP tools access", () => {
       [...TOPICS_TOOLS].sort(),
     );
 
+    const { mapId } = snapshot;
+    const snapshotReads: [string, Record<string, unknown>, string][] = [
+      ["listTopicMaps", { kind: "snapshot" }, mapId],
+      ["listTopics", { mapId }, snapshot.topicId],
+      ["listTopicSummaries", { mapId }, snapshot.traceId],
+      ["listTopicAssignments", { mapId }, snapshot.traceId],
+      ["listTopicMaps", { name: "Private snapshot" }, mapId],
+      ["listTopics", { mapName: "Private snapshot" }, snapshot.topicId],
+      ["listTopicSummaries", { mapName: "Private snapshot" }, snapshot.traceId],
+      [
+        "listTopicAssignments",
+        { mapName: "Private snapshot" },
+        snapshot.traceId,
+      ],
+      ["listTopics", { mapId: mapId.toUpperCase() }, snapshot.topicId],
+    ];
+
     // Positive control: the owner's key reads each id through the same tool.
-    for (const [tool, args, id] of reads) {
+    for (const [tool, args, id] of [...reads, ...snapshotReads]) {
       const result = await callText(ownerClient, tool, args);
       expect(result.isError, `${tool}: ${result.text}`).toBe(false);
       expect(result.text).toContain(id);
@@ -149,6 +167,7 @@ describe("Topics MCP tools access", () => {
 
     for (const [tool, args, id] of [
       ...reads,
+      ...snapshotReads,
       ["listTopicSummaries", { filter: byTrace }, owner.traceId],
       ["listTopicAssignments", { filter: byTrace }, owner.traceId],
     ] as const) {
