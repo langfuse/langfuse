@@ -3,6 +3,7 @@ import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { chartFillColors } from "@/src/components/design-system/charts/constants";
+import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
 import { costFormatter } from "@/src/utils/numbers";
 import { type useAgentDashboard } from "../hooks/useAgentDashboard";
 import { useAgentLastRun } from "../hooks/useAgentLastRun";
@@ -10,6 +11,7 @@ import { AgentAvatar } from "./AgentAvatar";
 import { AgentMarkTile } from "./AgentMarkTile";
 import { AgentPanel } from "./AgentPanel";
 import { AgentPhotoUpload } from "./AgentPhotoUpload";
+import { AgentTopicsSetup } from "./AgentTopicsSetup";
 
 const share = new Intl.NumberFormat("en-US", {
   style: "percent",
@@ -21,20 +23,20 @@ const shareText = (value: number) =>
 const colorOf = (index: number) =>
   chartFillColors[index % chartFillColors.length];
 
-const BLOCK = "bg-muted-foreground/15 rounded-sm";
-const BLOCK_STRONG = "bg-muted-foreground/30 rounded-sm";
+const BLOCK = "bg-muted-foreground/15 rounded-xs";
+const BLOCK_STRONG = "bg-muted-foreground/30 rounded-xs";
 
 /** A topic map in miniature: blocks sized like its areas. */
 function TopicsGlyph() {
   return (
-    <span aria-hidden className="flex h-10 shrink-0 gap-1">
+    <span aria-hidden className="flex h-10 shrink-0 gap-0.5">
       <span className={BLOCK_STRONG + " w-7"} />
-      <span className="flex w-10 flex-col gap-1">
-        <span className="flex flex-1 gap-1">
+      <span className="flex w-10 flex-col gap-0.5">
+        <span className="flex flex-1 gap-0.5">
           <span className={BLOCK + " flex-1"} />
           <span className={BLOCK_STRONG + " w-3.5"} />
         </span>
-        <span className="flex flex-1 gap-1">
+        <span className="flex flex-1 gap-0.5">
           <span className={BLOCK_STRONG + " w-3.5"} />
           <span className={BLOCK + " flex-1"} />
         </span>
@@ -42,6 +44,9 @@ function TopicsGlyph() {
     </span>
   );
 }
+
+const TOPICS_BOX =
+  "hover:bg-muted/50 focus-visible:ring-foreground/40 flex items-center gap-3 rounded-md border border-dashed p-4 focus-visible:ring-2 focus-visible:outline-hidden";
 
 export type AgentCardPick = { model: string | null; tool: string | null };
 const ROW_BUTTON =
@@ -75,6 +80,7 @@ export function AgentSummaryCard({
   const shown = hovered ?? picked.model;
   const dimmed = (model: string) => shown !== null && shown !== model;
   const lastRun = useAgentLastRun(projectId, name, range);
+  const canViewTopics = useCanViewTopics(projectId);
   const priced = cost.total !== null && cost.total > 0;
   const mostCalls = Math.max(1, ...tools.data.map((tool) => tool.metric));
   const toolsNote =
@@ -225,18 +231,38 @@ export function AgentSummaryCard({
       </section>
       <section className="flex flex-col gap-3 border-t p-4">
         <h3 className="text-sm font-bold">Topics</h3>
-        <Link
-          href={"/project/" + projectId + "/topics"}
-          className="hover:bg-muted/50 focus-visible:ring-foreground/40 flex items-center gap-3 rounded-md border border-dashed p-4 focus-visible:ring-2 focus-visible:outline-hidden"
-        >
-          <TopicsGlyph />
-          <span className="flex min-w-0 flex-col text-sm">
-            <span className="font-bold">Set up topics</span>
-            <span className="text-muted-foreground">
-              Cluster traces into patterns
+        {canViewTopics ? (
+          <AgentTopicsSetup projectId={projectId}>
+            {(openSetup) => (
+              <button
+                type="button"
+                onClick={openSetup}
+                className={TOPICS_BOX + " w-full cursor-pointer text-left"}
+              >
+                <TopicsGlyph />
+                <span className="flex min-w-0 flex-col text-sm">
+                  <span className="font-bold">Set up topics</span>
+                  <span className="text-muted-foreground">
+                    Cluster traces into patterns
+                  </span>
+                </span>
+              </button>
+            )}
+          </AgentTopicsSetup>
+        ) : (
+          <Link
+            href={"/project/" + projectId + "/topics"}
+            className={TOPICS_BOX}
+          >
+            <TopicsGlyph />
+            <span className="flex min-w-0 flex-col text-sm">
+              <span className="font-bold">Set up topics</span>
+              <span className="text-muted-foreground">
+                Cluster traces into patterns
+              </span>
             </span>
-          </span>
-        </Link>
+          </Link>
+        )}
       </section>
     </AgentPanel>
   );

@@ -74,9 +74,9 @@ const LINE_HEIGHTS = {
 type LineHeight = keyof typeof LINE_HEIGHTS;
 
 export const trendHeightOf = (value: unknown): LineHeight =>
-  value === "md" || value === "sm" || value === "xs" || value === "off"
+  value === "lg" || value === "md" || value === "sm" || value === "off"
     ? value
-    : "lg";
+    : "xs";
 
 type GalleryItem = { name: string; count: string; href: string };
 type GalleryScope = {
@@ -439,7 +439,7 @@ function FaintTrend({
 function WashTrend({ values }: TrendValues) {
   const { points, line } = smoothed(values);
   return (
-    <span className="-mx-4 -mb-4 block h-12">
+    <span className="-mx-4 -mb-5 block h-12">
       <svg
         viewBox="0 0 100 32"
         preserveAspectRatio="none"
@@ -632,13 +632,13 @@ function Metrics({ item, scope, cost }: ItemProps & { cost: string | null }) {
 }
 
 const SOFT_CARD: Record<SoftTrendLook, string> = {
-  line: "flex-col gap-3",
-  light: "flex-col gap-3",
-  lighter: "flex-col gap-3",
-  faint: "flex-col gap-3",
-  wash: "flex-col gap-3 overflow-hidden",
-  bars: "flex-col gap-3",
-  heat: "flex-col gap-3",
+  line: "flex-col gap-4",
+  light: "flex-col gap-4",
+  lighter: "flex-col gap-4",
+  faint: "flex-col gap-4",
+  wash: "flex-col gap-4 overflow-hidden",
+  bars: "flex-col gap-4",
+  heat: "flex-col gap-4",
   inline: "items-center gap-3",
 };
 
@@ -653,7 +653,7 @@ function SoftItem({ item, scope, look }: ItemProps & { look: SoftTrendLook }) {
         className={
           (scope.card === "eval"
             ? EVAL_LINK + "flex border p-3 "
-            : LINK + "bg-background flex border p-4 ") + SOFT_CARD[look]
+            : LINK + "bg-background flex border px-4 py-5 ") + SOFT_CARD[look]
         }
       >
         <span

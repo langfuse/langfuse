@@ -1,5 +1,5 @@
 import { type ChangeEvent, type ReactNode, useRef } from "react";
-import { ImageUp } from "@langfuse/icons";
+import { Upload } from "@langfuse/icons";
 import useLocalStorage from "@/src/components/useLocalStorage";
 
 /** Edge of the kept picture: the 56px avatar at 2x. */
@@ -73,7 +73,7 @@ export function AgentPhotoUpload({
           aria-hidden
           className="bg-foreground/60 text-background absolute inset-0 hidden items-center justify-center group-hover/photo:flex group-focus-visible/photo:flex"
         >
-          <ImageUp size="lg" color="inherit" />
+          <Upload size="lg" color="inherit" />
         </span>
       </button>
       <input

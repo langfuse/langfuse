@@ -228,7 +228,7 @@ export function AgentSplitView({
       ? "&sort=" + encodeURIComponent(router.query.sort)
       : "") +
     (wrapped ? "" : "&avatar=marks") +
-    (trendHeight === "lg" ? "" : "&trend=" + trendHeight) +
+    (trendHeight === "xs" ? "" : "&trend=" + trendHeight) +
     (router.query.card === "eval" ? "&card=eval" : "") +
     (sectioned ? "&groups=demo" : "") +
     (listed ? "&list=on" : "") +

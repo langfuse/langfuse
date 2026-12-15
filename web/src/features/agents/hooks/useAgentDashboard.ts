@@ -186,11 +186,6 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       busy: summary.isPending,
     },
     {
-      label: "Error rate",
-      value: rated ? percent.format(errorCount / runCount) : "—",
-      busy: runs.isPending,
-    },
-    {
       label: "Latency p95",
       value: timed ? latencyFormatter(Number(p95)) : "—",
       busy: latency.isPending,
@@ -199,6 +194,11 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       label: "Cost",
       value: priced ? costFormatter(spend) : "—",
       busy: cost.isPending,
+    },
+    {
+      label: "Error rate",
+      value: rated ? percent.format(errorCount / runCount) : "—",
+      busy: runs.isPending,
     },
   ];
   const buckets = runBuckets(runRows);

@@ -15,6 +15,13 @@ const percent = new Intl.NumberFormat("en-US", {
 });
 const LATENCY_SERIES = ["p50", "p75", "p90", "p95", "p99"];
 
+/** Fewer runs than the period before read red, more read green. */
+function changeTone(change: string) {
+  if (change.startsWith("−")) return "text-dark-red";
+  if (change.startsWith("+")) return "text-dark-green";
+  return "";
+}
+
 /** The agent's four numbers; the picked one is charted over the period under them. */
 export function AgentStatChart({
   context,
@@ -83,10 +90,8 @@ export function AgentStatChart({
           ...stat,
           corner: stat.label === "Runs" && change !== null && (
             <>
-              <span className={change.startsWith("−") ? "text-dark-red" : ""}>
-                {change}
-              </span>{" "}
-              vs. prev period
+              <span className={changeTone(change)}>{change}</span> vs. prev
+              period
             </>
           ),
         }))}
