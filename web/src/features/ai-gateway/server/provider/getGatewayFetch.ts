@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import {
   assertLlmProviderHostAllowed,
@@ -16,8 +16,9 @@ const FALLBACK_HOP_TOKEN = "0000000000000000";
 function getDeploymentHopToken() {
   const serviceKey = env.LANGFUSE_AI_GATEWAY_SERVICE_KEY;
   if (!serviceKey) return FALLBACK_HOP_TOKEN;
-  return createHmac("sha256", serviceKey)
-    .update(HOP_TOKEN_DOMAIN)
+  return createHash("sha256")
+    .update(`${HOP_TOKEN_DOMAIN}\n`)
+    .update(serviceKey)
     .digest("hex")
     .slice(0, 16);
 }
