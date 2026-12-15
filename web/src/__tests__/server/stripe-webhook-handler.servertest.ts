@@ -137,12 +137,14 @@ describe("stripeWebhookHandler for an org moving to ClickHouse billing", () => {
     await prisma.organization.delete({ where: { id: orgId } }).catch(() => {});
   });
 
-  it("leaves the org to the switch, whichever side of it the old subscription's events land", async () => {
-    const subscription = buildSubscription({ orgId });
+  // Takes a startDate on a whole second, as a Stripe period end, and so a
+  // migration's start, always is.
+  const scheduleMigration = async (
+    subscription: Stripe.Subscription,
+    startDate: Date,
+  ) => {
     const customerId = subscription.customer as string;
     const productId = subscription.items.data[0].price.product as string;
-    // A Stripe period end, and so a migration's start, falls on a whole second.
-    const startDate = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
     const migration = CloudConfigMigrationSchema.parse({
       status: "scheduled",
       chbOrganizationId: v4(),
@@ -167,20 +169,14 @@ describe("stripeWebhookHandler for an org moving to ClickHouse billing", () => {
         },
       },
     });
-    const readOrg = () =>
-      prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
-    const ended: Stripe.Subscription = {
-      ...subscription,
-      status: "canceled",
-      ended_at: Math.floor(startDate.getTime() / 1000),
-    };
+    return { migration, scheduled };
+  };
 
-    // The subscription ends at the start, before CHB's event switches the org.
-    await handleSubscriptionChanged(ended, "deleted");
-    expect(await readOrg()).toEqual(scheduled);
-
-    // CHB's event switched the org first; the subscription's events follow.
-    const switched = await prisma.organization.update({
+  // What CHB's event at the start writes.
+  const switchOrg = (
+    migration: ReturnType<typeof CloudConfigMigrationSchema.parse>,
+  ) =>
+    prisma.organization.update({
       where: { id: orgId },
       data: {
         cloudConfig: {
@@ -192,16 +188,65 @@ describe("stripeWebhookHandler for an org moving to ClickHouse billing", () => {
           migration: {
             ...migration,
             status: "switched",
-            switchedAt: startDate.toISOString(),
+            switchedAt: migration.startDate,
           },
         },
       },
     });
-    await handleSubscriptionChanged(subscription, "updated");
+
+  const readOrg = () =>
+    prisma.organization.findUniqueOrThrow({ where: { id: orgId } });
+
+  it("leaves the org to the switch, whichever side of it the old subscription's events land", async () => {
+    const subscription = buildSubscription({ orgId });
+    const startDate = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
+    const { migration, scheduled } = await scheduleMigration(
+      subscription,
+      startDate,
+    );
+    const startSeconds = Math.floor(startDate.getTime() / 1000);
+    const cancelling: Stripe.Subscription = {
+      ...subscription,
+      cancel_at_period_end: true,
+      cancel_at: startSeconds,
+    };
+    const ended: Stripe.Subscription = {
+      ...cancelling,
+      status: "canceled",
+      ended_at: startSeconds,
+    };
+
+    // The subscription ends at the start, before CHB's event switches the org.
+    await handleSubscriptionChanged(ended, "deleted");
+    expect(await readOrg()).toEqual(scheduled);
+
+    // CHB's event switched the org first; the subscription's events follow.
+    const switched = await switchOrg(migration);
+    await handleSubscriptionChanged(cancelling, "updated");
     await handleSubscriptionChanged(ended, "deleted");
     expect(await readOrg()).toEqual(switched);
 
     expect(mocks.traceException).not.toHaveBeenCalled();
+  });
+
+  it("raises an error when the old subscription stops ending at the migration's start", async () => {
+    const subscription = buildSubscription({ orgId });
+    const startDate = new Date(Math.floor(Date.now() / 1000) * 1000 + 60_000);
+    const { migration } = await scheduleMigration(subscription, startDate);
+    // E.g. renewed in the Stripe customer portal: no cancellation left.
+    const live: Stripe.Subscription = {
+      ...subscription,
+      cancel_at_period_end: false,
+      cancel_at: null,
+    };
+
+    await handleSubscriptionChanged(live, "updated");
+    expect(mocks.traceException).toHaveBeenCalledTimes(1);
+
+    const switched = await switchOrg(migration);
+    await handleSubscriptionChanged(live, "updated");
+    expect(mocks.traceException).toHaveBeenCalledTimes(2);
+    expect(await readOrg()).toEqual(switched);
   });
 });
 
