@@ -12,15 +12,12 @@ import {
 export function useGatewayMcpUserCredentialControl({
   organizationId,
   server,
-  oauthStatusNotice,
+  oauthErrorMessage,
   onAfterDelete,
 }: {
   organizationId: string;
   server: GatewayMcpServerRow | null;
-  oauthStatusNotice?: {
-    type: "success" | "error";
-    message: string;
-  } | null;
+  oauthErrorMessage?: string | null;
   onAfterDelete?: () => void;
 }): GatewayMcpUserCredentialControl | undefined {
   const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
@@ -61,24 +58,13 @@ export function useGatewayMcpUserCredentialControl({
     return {
       mode: "oauth",
       hasCredential: server.hasUserCredential,
-      expiresAt: server.userCredentialExpiresAt,
       authorizeHref: buildGatewayMcpOAuthAuthorizeUrl({
         organizationId,
         serverId: server.id,
         tab: GATEWAY_MCP_DETAIL_TABS.connect,
       }),
       isDeleting: deleteMutation.isPending,
-      errorMessage:
-        deleteError ??
-        (oauthStatusNotice?.type === "error"
-          ? oauthStatusNotice.message
-          : null),
-      successMessage:
-        !deleteError &&
-        server.hasUserCredential &&
-        oauthStatusNotice?.type === "success"
-          ? oauthStatusNotice.message
-          : null,
+      errorMessage: deleteError ?? oauthErrorMessage ?? null,
       onDelete: handleDelete,
     };
   }

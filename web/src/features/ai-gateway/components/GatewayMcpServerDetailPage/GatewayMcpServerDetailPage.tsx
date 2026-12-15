@@ -148,10 +148,14 @@ export function GatewayMcpServerDetailPage() {
     },
   );
 
-  const oauthStatusNotice = parseOAuthCallbackNotice(
-    router.query.oauth_status,
-    router.query.oauth_error,
-  );
+  const oauthErrorMessage =
+    router.query.oauth_status === "error"
+      ? getGatewayMcpOAuthErrorMessage(
+          typeof router.query.oauth_error === "string"
+            ? router.query.oauth_error
+            : undefined,
+        )
+      : null;
 
   const clearOAuthQueryParams = (tab: GatewayMcpDetailTab) => {
     if (
@@ -174,8 +178,8 @@ export function GatewayMcpServerDetailPage() {
   const userCredentialControl = useGatewayMcpUserCredentialControl({
     organizationId: organizationId ?? "",
     server: serverQuery.data?.server ?? null,
-    oauthStatusNotice:
-      activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? oauthStatusNotice : null,
+    oauthErrorMessage:
+      activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? oauthErrorMessage : null,
     onAfterDelete: () => clearOAuthQueryParams(GATEWAY_MCP_DETAIL_TABS.connect),
   });
 
@@ -575,23 +579,6 @@ function ServerDetailSkeleton() {
       <div className="bg-skeleton h-64 rounded-lg" />
     </div>
   );
-}
-
-function parseOAuthCallbackNotice(
-  statusParam: string | string[] | undefined,
-  errorParam: string | string[] | undefined,
-): { type: "success" | "error"; message: string } | null {
-  if (statusParam === "connected") {
-    return { type: "success", message: "Connected via OAuth." };
-  }
-  if (statusParam === "error") {
-    const errorCode = typeof errorParam === "string" ? errorParam : undefined;
-    return {
-      type: "error",
-      message: getGatewayMcpOAuthErrorMessage(errorCode),
-    };
-  }
-  return null;
 }
 
 function toDetailTab(tab: string | string[] | undefined): GatewayMcpDetailTab {

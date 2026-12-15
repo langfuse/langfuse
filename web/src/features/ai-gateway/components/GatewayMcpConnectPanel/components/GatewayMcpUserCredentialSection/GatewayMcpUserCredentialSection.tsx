@@ -33,11 +33,9 @@ type GatewayMcpUserApiKeyCredentialSectionProps = {
 type GatewayMcpUserOAuthCredentialSectionProps = {
   mode: "oauth";
   hasCredential: boolean;
-  expiresAt: Date | null;
   authorizeHref: string;
   isDeleting: boolean;
   errorMessage: string | null;
-  successMessage?: string | null;
   onDelete: () => Promise<void> | void;
 };
 
@@ -58,11 +56,9 @@ export function GatewayMcpUserCredentialSection(
 
 function UserOAuthCredentialSection({
   hasCredential,
-  expiresAt,
   authorizeHref,
   isDeleting,
   errorMessage,
-  successMessage,
   onDelete,
 }: Omit<GatewayMcpUserOAuthCredentialSectionProps, "mode">) {
   const handleDisconnect = async () => {
@@ -72,19 +68,12 @@ function UserOAuthCredentialSection({
       // Mutation error state is surfaced through `errorMessage`.
     }
   };
-  const expiryText =
-    expiresAt && !Number.isNaN(expiresAt.getTime())
-      ? `Token expires ${expiresAt.toLocaleString()}`
-      : null;
 
   return (
     <div className="flex max-w-lg flex-col gap-2 pt-1">
       {hasCredential ? (
         <div className="flex flex-wrap items-center gap-2">
           <Badge color="success" size="sm" text="Connected" />
-          {expiryText ? (
-            <span className="text-muted-foreground text-xs">{expiryText}</span>
-          ) : null}
           <Button
             variant="outline"
             size="sm"
@@ -115,7 +104,6 @@ function UserOAuthCredentialSection({
         </div>
       )}
 
-      {successMessage ? <Banner variant="info">{successMessage}</Banner> : null}
       {errorMessage ? <Banner variant="error">{errorMessage}</Banner> : null}
     </div>
   );

@@ -72,12 +72,10 @@ export const PerUserOAuthConnected = meta.story({
     userCredential: {
       mode: "oauth",
       hasCredential: true,
-      expiresAt: new Date("2026-12-15T18:00:00Z"),
       authorizeHref:
         "/api/ai-gateway/mcp/oauth/authorize?orgId=org-1&serverId=srv-1&tab=connect",
       isDeleting: false,
       errorMessage: null,
-      successMessage: "Connected via OAuth.",
       onDelete: fn(),
     },
   },
