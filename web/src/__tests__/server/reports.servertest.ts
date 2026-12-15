@@ -427,6 +427,12 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
     createdBy: UserId(user.id),
     isInAppAgentKey: true,
   });
+  const authenticated = await authenticator.authenticate({
+    headers: {
+      authorization: `Basic ${Buffer.from(`${key.publicKey}:${key.secretKey}`).toString("base64")}`,
+    },
+  });
+  if (!authenticated.success) throw authenticated.error;
   const context: AuthorizedServerContext = {
     projectId,
     orgId,
@@ -439,20 +445,7 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
       permissions: "tool-allowlist",
       allowedToolNames: ["patchReportDraft"],
     },
-    auth: {
-      principal: {
-        kind: "apiKey",
-        scope: "PROJECT",
-        apiKeyId: key.id,
-        userId: user.id,
-        isInAppAgentKey: true,
-        publicKey: key.publicKey,
-        presentation: "privateKey",
-        organizations: [],
-        boundResource: { orgId, projectId },
-      },
-      policies: [],
-    },
+    auth: authenticated.context,
   };
   await expect(getEnabledTool("getReport", context)).resolves.toBeUndefined();
   await prisma.user.update({
