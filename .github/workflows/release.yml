@@ -71,4 +71,4 @@ jobs:
         with:
           message: "❌ Release failed on ${{ github.ref_name }}"
           severity: PROD
-          webhook-url: ${{ secrets.SLACK_CI_RELEASE_FAILURE_WORKFLOW_WEBHOOK_URL || secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
+          webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}

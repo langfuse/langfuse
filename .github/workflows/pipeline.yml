@@ -2013,7 +2013,7 @@ jobs:
         with:
           message: "❌ CI failed on ${{ github.ref_name }}"
           severity: ${{ startsWith(github.ref, 'refs/tags/') && 'PROD' || 'CI' }}
-          webhook-url: ${{ secrets.SLACK_CI_RELEASE_FAILURE_WORKFLOW_WEBHOOK_URL || secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
+          webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
           ignore-job: all-ci-passed
 
   build-docker-image-release:
@@ -2479,4 +2479,4 @@ jobs:
         with:
           message: "❌ Docker release failed on ${{ github.ref_name }}"
           severity: PROD
-          webhook-url: ${{ secrets.SLACK_CI_RELEASE_FAILURE_WORKFLOW_WEBHOOK_URL || secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
+          webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
