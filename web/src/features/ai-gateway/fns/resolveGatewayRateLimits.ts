@@ -73,7 +73,12 @@ function toModelKeySegment(
         ? `vm:${target.virtualModelId}`
         : `model:${target.connectionId}:${target.providerModel.toLowerCase()}`;
     case "per_connection":
-      return `conn:${target.connectionId}`;
+      // Virtual models route across weighted and fallback connections after
+      // admission, so count them per virtual model rather than mischarging the
+      // primary step's first target.
+      return target.virtualModelId !== null
+        ? `vm:${target.virtualModelId}`
+        : `conn:${target.connectionId}`;
     case "shared":
       return "all";
     default:

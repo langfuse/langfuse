@@ -27,7 +27,7 @@ use window::Window;
 use crate::{
     capture::{InferenceFacts, RelayOutcome},
     providers::usage::{UsageDetails, provider_usage, reports_billed_cost},
-    redis_store::GatewayRedis,
+    redis_store::{GatewayRedis, Unavailable},
     resolution::{
         ControlPlaneClient, ModelPricing, Provider, ResolutionError, ResolvedRequestContext,
         SpendLimit, SpendLimitExceeded,
@@ -194,7 +194,7 @@ async fn current_usage<'a>(
     limits: &'a [SpendLimit],
     organization_id: &str,
     now: DateTime<Utc>,
-) -> Result<Vec<LimitUsage<'a>>, store::Unavailable> {
+) -> Result<Vec<LimitUsage<'a>>, Unavailable> {
     let windows: Vec<Window> = limits
         .iter()
         .map(|limit| Window::current(organization_id, limit, now))

@@ -1013,7 +1013,7 @@ fn log_rejection(
             "gateway request rate limited"
         );
     } else if let Some(limit) = gateway_rate_limit {
-        tracing::warn!(
+        tracing::debug!(
             phase,
             reason,
             error.origin = origin.as_str(),

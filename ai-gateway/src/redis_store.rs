@@ -1,6 +1,6 @@
-//! Shared connection and circuit breaker for the gateway's dedicated Redis
-//! (`LANGFUSE_AI_GATEWAY_REDIS_URL`), used by spend counters (`gateway-spend:`)
-//! and rate limit counters (`gateway-rl:`).
+//! Shared connection and per-caller circuit breaker for the gateway's dedicated
+//! Redis (`LANGFUSE_AI_GATEWAY_REDIS_URL`), used by spend counters
+//! (`gateway-spend:`) and rate limit counters (`gateway-rl:`).
 use std::{
     future::Future,
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
@@ -69,17 +69,23 @@ async fn run_cmd<T: redis::FromRedisValue>(
 }
 
 /// Fails calls fast while Redis keeps failing, so requests do not wait on the
-/// full timeout while Redis is down. After the cooldown calls go through again;
-/// the first failure reopens it, the first success closes it.
-struct Breaker {
+/// full timeout while Redis is down. Each subsystem owns its own breaker so
+/// failures specific to one (such as blocked Lua scripting) cannot trip another.
+pub(crate) struct Breaker {
     origin: Instant,
     consecutive_failures: AtomicU32,
     /// Milliseconds after `origin`.
     open_until: AtomicU64,
 }
 
+impl Default for Breaker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Breaker {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             origin: Instant::now(),
             consecutive_failures: AtomicU32::new(0),
@@ -119,7 +125,6 @@ enum Failure {
 pub(crate) struct GatewayRedis {
     config: SpendCountersConfig,
     connection: OnceCell<Connection>,
-    breaker: Breaker,
 }
 
 impl GatewayRedis {
@@ -127,7 +132,6 @@ impl GatewayRedis {
         Self {
             config,
             connection: OnceCell::new(),
-            breaker: Breaker::new(),
         }
     }
 
@@ -163,13 +167,14 @@ impl GatewayRedis {
 
     async fn run<T, F>(
         &self,
+        breaker: &Breaker,
         operation: &'static str,
         call: impl FnOnce(Connection) -> F,
     ) -> Result<T, Unavailable>
     where
         F: Future<Output = redis::RedisResult<T>>,
     {
-        if self.breaker.is_open() {
+        if breaker.is_open() {
             return Err(Unavailable);
         }
         let result = async {
@@ -187,7 +192,7 @@ impl GatewayRedis {
                 .map_err(Failure::Redis)
         }
         .await;
-        self.breaker.record(result.is_ok());
+        breaker.record(result.is_ok());
         result.map_err(|failure| {
             match failure {
                 Failure::TimedOut => {
@@ -203,25 +208,63 @@ impl GatewayRedis {
 
     pub(crate) async fn query_pipeline<T: redis::FromRedisValue>(
         &self,
+        breaker: &Breaker,
         operation: &'static str,
         pipeline: &redis::Pipeline,
     ) -> Result<T, Unavailable> {
-        self.run(operation, move |mut connection| async move {
+        self.run(breaker, operation, move |mut connection| async move {
             connection.query_pipeline(pipeline).await
         })
         .await
     }
 
-    pub(crate) async fn query_cmd<T: redis::FromRedisValue>(
+    /// Executes a Lua script via `EVALSHA` (loading its SHA1 once into
+    /// `sha_cache`) and falls back to `EVAL` on `NOSCRIPT` (for example after
+    /// a Redis restart or on a newly contacted Cluster shard) without tripping
+    /// `breaker`.
+    pub(crate) async fn eval_lua<T: redis::FromRedisValue>(
         &self,
+        breaker: &Breaker,
         operation: &'static str,
-        cmd: &redis::Cmd,
+        script: &str,
+        sha_cache: &OnceCell<String>,
+        keys: &[String],
+        args: &[u64],
     ) -> Result<T, Unavailable> {
-        self.run(operation, move |mut connection| async move {
-            connection.query_cmd(cmd).await
+        self.run(breaker, operation, move |mut connection| async move {
+            let sha = if let Some(sha) = sha_cache.get() {
+                sha.clone()
+            } else {
+                let mut load = redis::cmd("SCRIPT");
+                load.arg("LOAD").arg(script);
+                let loaded: String = connection.query_cmd(&load).await?;
+                let _ = sha_cache.set(loaded.clone());
+                loaded
+            };
+            let evalsha = build_script_cmd("EVALSHA", &sha, keys, args);
+            match connection.query_cmd(&evalsha).await {
+                Ok(value) => Ok(value),
+                Err(error) if error.code() == Some("NOSCRIPT") => {
+                    let eval = build_script_cmd("EVAL", script, keys, args);
+                    connection.query_cmd(&eval).await
+                }
+                Err(error) => Err(error),
+            }
         })
         .await
     }
+}
+
+fn build_script_cmd(verb: &str, script_or_sha: &str, keys: &[String], args: &[u64]) -> redis::Cmd {
+    let mut cmd = redis::cmd(verb);
+    cmd.arg(script_or_sha).arg(keys.len());
+    for key in keys {
+        cmd.arg(key);
+    }
+    for arg in args {
+        cmd.arg(*arg);
+    }
+    cmd
 }
 
 #[cfg(test)]

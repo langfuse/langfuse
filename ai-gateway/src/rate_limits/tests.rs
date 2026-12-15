@@ -64,26 +64,46 @@ async fn lua_token_bucket_enforces_all_rules_atomically_with_ttl_when_redis_conf
         cluster: false,
     };
     let redis = Arc::new(GatewayRedis::new(config));
+    let breaker = Breaker::new();
+    let sha_cache = OnceCell::new();
     let org_id = format!("test-rl-{}", uuid::Uuid::now_v7());
 
     // Two rules: fast (60 RPM -> 1s refill) and slow (2 RPM -> 30s refill).
     let fast = limit("fast", "Fast rule", 60);
     let slow = limit("slow", "Slow rule", 2);
     let both = [&fast, &slow];
+    let (keys, args) = build_eval_args(&org_id, &both);
 
-    // First 2 requests pass both rules.
+    // First 2 requests pass both rules (first loads SHA, second uses cached EVALSHA).
     for _ in 0..2 {
-        let cmd = build_eval_command(&org_id, &both);
-        let (admitted, denied_index, retry_ms): (i64, i64, i64) =
-            redis.query_cmd("test.eval", &cmd).await.unwrap();
+        let (admitted, denied_index, retry_ms): (i64, i64, i64) = redis
+            .eval_lua(
+                &breaker,
+                "test.eval",
+                TOKEN_BUCKET_LUA,
+                &sha_cache,
+                &keys,
+                &args,
+            )
+            .await
+            .unwrap();
         assert_eq!((admitted, denied_index, retry_ms), (1, 0, 0));
     }
+    assert!(sha_cache.get().is_some());
 
     // Third request is denied by the slow rule, does NOT deduct from fast rule,
     // and returns ~30s retry_after.
-    let cmd = build_eval_command(&org_id, &both);
-    let (admitted, denied_index, retry_ms): (i64, i64, i64) =
-        redis.query_cmd("test.eval", &cmd).await.unwrap();
+    let (admitted, denied_index, retry_ms): (i64, i64, i64) = redis
+        .eval_lua(
+            &breaker,
+            "test.eval",
+            TOKEN_BUCKET_LUA,
+            &sha_cache,
+            &keys,
+            &args,
+        )
+        .await
+        .unwrap();
     assert_eq!(admitted, 0);
     assert_eq!(denied_index, 2);
     let retry_secs = ms_to_retry_after_secs(retry_ms);
@@ -97,13 +117,18 @@ async fn lua_token_bucket_enforces_all_rules_atomically_with_ttl_when_redis_conf
     let slow_key = counter_key(&org_id, &slow.key);
     let mut ttl_pipe = redis::pipe();
     ttl_pipe.cmd("TTL").arg(&fast_key).cmd("TTL").arg(&slow_key);
-    let (fast_ttl, slow_ttl): (i64, i64) =
-        redis.query_pipeline("test.ttl", &ttl_pipe).await.unwrap();
+    let (fast_ttl, slow_ttl): (i64, i64) = redis
+        .query_pipeline(&breaker, "test.ttl", &ttl_pipe)
+        .await
+        .unwrap();
     assert!(fast_ttl > 0 && fast_ttl <= i64::try_from(COUNTER_TTL_SECONDS).unwrap());
     assert!(slow_ttl > 0 && slow_ttl <= i64::try_from(COUNTER_TTL_SECONDS).unwrap());
 
     // Clean up test keys.
     let mut del_pipe = redis::pipe();
     del_pipe.cmd("DEL").arg(&fast_key).arg(&slow_key).ignore();
-    let _: () = redis.query_pipeline("test.del", &del_pipe).await.unwrap();
+    let _: () = redis
+        .query_pipeline(&breaker, "test.del", &del_pipe)
+        .await
+        .unwrap();
 }

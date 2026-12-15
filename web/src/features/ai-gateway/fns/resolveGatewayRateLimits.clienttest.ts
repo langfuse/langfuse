@@ -105,7 +105,7 @@ describe("resolveGatewayRateLimits", () => {
     });
     expect(virtual.map((limit) => limit.key)).toEqual([
       "p_model:key:key_1:vm:vm_1",
-      "p_conn:key:key_1:conn:conn_openai",
+      "p_conn:key:key_1:vm:vm_1",
       "p_shared:key:key_1:all",
     ]);
   });

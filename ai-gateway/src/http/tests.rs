@@ -4099,5 +4099,8 @@ async fn gateway_rate_limits_return_429_over_http_with_redis() {
             "rl-slow:key:key-1:all",
         ))
         .ignore();
-    let _: () = redis.query_pipeline("test.del", &del_pipe).await.unwrap();
+    let _: () = redis
+        .query_pipeline(&crate::redis_store::Breaker::new(), "test.del", &del_pipe)
+        .await
+        .unwrap();
 }

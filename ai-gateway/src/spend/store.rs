@@ -2,8 +2,7 @@
 //! a check reads all of them in one `MGET`, in cluster mode too.
 use std::sync::Arc;
 
-use crate::redis_store::GatewayRedis;
-pub(crate) use crate::redis_store::Unavailable;
+use crate::redis_store::{Breaker, GatewayRedis, Unavailable};
 
 /// When a counter, and the alert flags next to it, expire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,11 +36,15 @@ impl Counter {
 
 pub(crate) struct RedisCounters {
     redis: Arc<GatewayRedis>,
+    breaker: Breaker,
 }
 
 impl RedisCounters {
     pub(crate) fn new(redis: Arc<GatewayRedis>) -> Self {
-        Self { redis }
+        Self {
+            redis,
+            breaker: Breaker::new(),
+        }
     }
 
     /// Each key's number, or `None` while it is unset. Idle-expiring counters read
@@ -62,7 +65,10 @@ impl RedisCounters {
                 pipeline.cmd("EXPIRE").arg(key).arg(seconds).ignore();
             }
         }
-        let (values,) = self.redis.query_pipeline("spend.read", &pipeline).await?;
+        let (values,) = self
+            .redis
+            .query_pipeline(&self.breaker, "spend.read", &pipeline)
+            .await?;
         Ok(values)
     }
 
@@ -93,7 +99,9 @@ impl RedisCounters {
                 }
             }
         }
-        self.redis.query_pipeline("spend.add", &pipeline).await
+        self.redis
+            .query_pipeline(&self.breaker, "spend.add", &pipeline)
+            .await
     }
 
     /// Sets each key unless it is set, expiring like its counter, in one round trip.
@@ -113,7 +121,10 @@ impl RedisCounters {
         if pipeline.cmd_iter().next().is_none() {
             return Ok(Vec::new());
         }
-        let set: Vec<Option<String>> = self.redis.query_pipeline("spend.claim", &pipeline).await?;
+        let set: Vec<Option<String>> = self
+            .redis
+            .query_pipeline(&self.breaker, "spend.claim", &pipeline)
+            .await?;
         Ok(set.into_iter().map(|set| set.is_some()).collect())
     }
 
@@ -137,7 +148,7 @@ impl RedisCounters {
             .arg(key);
         let (value,): (f64,) = self
             .redis
-            .query_pipeline("spend.restore", &pipeline)
+            .query_pipeline(&self.breaker, "spend.restore", &pipeline)
             .await?;
         Ok(value)
     }
@@ -154,6 +165,8 @@ impl RedisCounters {
         if pipeline.cmd_iter().next().is_none() {
             return Ok(());
         }
-        self.redis.query_pipeline("spend.release", &pipeline).await
+        self.redis
+            .query_pipeline(&self.breaker, "spend.release", &pipeline)
+            .await
     }
 }

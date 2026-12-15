@@ -6,9 +6,10 @@
 use std::{collections::HashMap, sync::Arc};
 
 use serde::Deserialize;
+use tokio::sync::OnceCell;
 
 use crate::{
-    redis_store::GatewayRedis,
+    redis_store::{Breaker, GatewayRedis},
     resolution::{GatewayRateLimitExceeded, ResolutionError, ResolvedRequestContext},
 };
 
@@ -94,11 +95,17 @@ impl GatewayRateLimit {
 #[derive(Clone, Default)]
 pub(crate) struct RateLimits {
     redis: Option<Arc<GatewayRedis>>,
+    breaker: Arc<Breaker>,
+    script_sha: Arc<OnceCell<String>>,
 }
 
 impl RateLimits {
     pub(crate) fn new(redis: Option<Arc<GatewayRedis>>) -> Self {
-        Self { redis }
+        Self {
+            redis,
+            breaker: Arc::new(Breaker::new()),
+            script_sha: Arc::new(OnceCell::new()),
+        }
     }
 
     /// Checks and consumes one request from every matching rate limit counter.
@@ -125,8 +132,17 @@ impl RateLimits {
         };
 
         let limits = deduplicate_limits(raw_limits);
-        let cmd = build_eval_command(organization_id, &limits);
-        let outcome: Result<(i64, i64, i64), _> = redis.query_cmd("rate_limit.check", &cmd).await;
+        let (keys, args) = build_eval_args(organization_id, &limits);
+        let outcome: Result<(i64, i64, i64), _> = redis
+            .eval_lua(
+                &self.breaker,
+                "rate_limit.check",
+                TOKEN_BUCKET_LUA,
+                &self.script_sha,
+                &keys,
+                &args,
+            )
+            .await;
 
         let Ok((admitted, denied_index, retry_ms)) = outcome else {
             crate::observability::rate_limit_unavailable(organization_id);
@@ -184,17 +200,17 @@ fn deduplicate_limits(limits: &[GatewayRateLimit]) -> Vec<&GatewayRateLimit> {
     result
 }
 
-fn build_eval_command(organization_id: &str, limits: &[&GatewayRateLimit]) -> redis::Cmd {
-    let mut cmd = redis::cmd("EVAL");
-    cmd.arg(TOKEN_BUCKET_LUA).arg(limits.len());
+fn build_eval_args(organization_id: &str, limits: &[&GatewayRateLimit]) -> (Vec<String>, Vec<u64>) {
+    let keys = limits
+        .iter()
+        .map(|limit| counter_key(organization_id, &limit.key))
+        .collect();
+    let mut args = Vec::with_capacity(limits.len() + 1);
+    args.push(COUNTER_TTL_SECONDS);
     for limit in limits {
-        cmd.arg(counter_key(organization_id, &limit.key));
+        args.push(u64::from(limit.requests_per_minute));
     }
-    cmd.arg(COUNTER_TTL_SECONDS);
-    for limit in limits {
-        cmd.arg(limit.requests_per_minute);
-    }
-    cmd
+    (keys, args)
 }
 
 fn ms_to_retry_after_secs(ms: i64) -> u64 {
