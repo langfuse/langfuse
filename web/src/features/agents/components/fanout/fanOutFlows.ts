@@ -121,18 +121,6 @@ export function countsFromCalls(
   };
 }
 
-/** Only the chosen entry agent and the calls that follow from it. */
-export function startFanOutAt(
-  counts: FanOutCounts,
-  startAt: string,
-): FanOutCounts {
-  const reached = reachableFrom(startAt, counts.calls);
-  return {
-    entries: counts.entries.filter((entry) => entry.name === startAt),
-    calls: counts.calls.filter((call) => reached.has(call.from)),
-  };
-}
-
 /**
  * One node per agent in the column of its longest call path from an entry agent, paths past the last
  * column ending there. A node is worth the larger of what reaches it and what it sends on. Calls back

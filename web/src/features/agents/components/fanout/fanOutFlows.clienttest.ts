@@ -1,9 +1,4 @@
-import {
-  countFanOutTraces,
-  countsFromCalls,
-  fanOutFlows,
-  startFanOutAt,
-} from "./fanOutFlows";
+import { countFanOutTraces, countsFromCalls, fanOutFlows } from "./fanOutFlows";
 
 const call = (from: string, to: string, count: number) => ({
   from,
@@ -201,7 +196,7 @@ describe("countFanOutTraces", () => {
 });
 
 describe("counts without traces", () => {
-  it("takes agents nobody calls as entries and can start at one of them", () => {
+  it("takes agents nobody calls as entries", () => {
     const counts = countsFromCalls(
       ["A", "B", "C", "Idle"],
       [call("A", "C", 4), call("B", "C", 2)],
@@ -211,9 +206,5 @@ describe("counts without traces", () => {
       { name: "B", count: 2 },
       { name: "Idle", count: 1 },
     ]);
-    expect(startFanOutAt(counts, "B")).toEqual({
-      entries: [{ name: "B", count: 2 }],
-      calls: [call("B", "C", 2)],
-    });
   });
 });
