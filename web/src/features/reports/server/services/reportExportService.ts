@@ -20,6 +20,7 @@ import {
   MAX_REPORT_NESTING,
   type ReportBlock,
   ReportLayoutSchema,
+  ReportRowEnvelopeSchema,
   StoredReportBlockSchema,
 } from "../../schema";
 import { queryReportChart, queryReportTable } from "./reportBlockService";
@@ -62,18 +63,9 @@ function collectLiveBlocks(
   tasks: LiveBlockTask[],
 ): void {
   if (depth > MAX_REPORT_NESTING) return;
-  if (
-    typeof value === "object" &&
-    value !== null &&
-    "schema" in value &&
-    value.schema === "row@1" &&
-    "props" in value &&
-    typeof value.props === "object" &&
-    value.props !== null &&
-    "children" in value.props &&
-    Array.isArray(value.props.children)
-  ) {
-    for (const child of value.props.children) {
+  const row = ReportRowEnvelopeSchema.safeParse(value);
+  if (row.success) {
+    for (const child of row.data.props.children) {
       collectLiveBlocks(child, depth + 1, documentIndex, tasks);
     }
     return;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
 import { env } from "@/src/env.mjs";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
@@ -8,13 +9,15 @@ import { copyTextToClipboard } from "@/src/utils/clipboard";
 
 type ReportExportStatus = "idle" | "downloading" | "copying" | "copied";
 
-function hasErrorMessage(value: unknown): value is { message: string } {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "message" in value &&
-    typeof value.message === "string"
-  );
+const ErrorResponseSchema = z.object({ message: z.string() });
+
+class ReportExportHttpError extends Error {
+  constructor(
+    message: string,
+    readonly httpStatus: number,
+  ) {
+    super(message);
+  }
 }
 
 function parseContentDispositionFilename(
@@ -70,8 +73,10 @@ function buildReportExportUrl({
 }
 
 async function readErrorMessage(response: Response, fallback: string) {
-  const body: unknown = await response.json().catch(() => null);
-  return hasErrorMessage(body) ? body.message : fallback;
+  const parsed = ErrorResponseSchema.safeParse(
+    await response.json().catch(() => null),
+  );
+  return parsed.success ? parsed.data.message : fallback;
 }
 
 export function useReportExport({
@@ -187,9 +192,7 @@ export function useReportExport({
           response,
           "Failed to copy report as Markdown.",
         );
-        throw Object.assign(new Error(message), {
-          httpStatus: response.status,
-        });
+        throw new ReportExportHttpError(message, response.status);
       }
       return response.text();
     };
@@ -232,12 +235,7 @@ export function useReportExport({
     } catch (error) {
       setStatus("idle");
       const httpStatus =
-        typeof error === "object" &&
-        error !== null &&
-        "httpStatus" in error &&
-        typeof error.httpStatus === "number"
-          ? error.httpStatus
-          : undefined;
+        error instanceof ReportExportHttpError ? error.httpStatus : undefined;
       showErrorToast(
         "Failed to copy Markdown",
         error instanceof Error

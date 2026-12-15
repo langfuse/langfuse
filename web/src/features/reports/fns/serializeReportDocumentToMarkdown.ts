@@ -12,6 +12,7 @@ import {
   MAX_REPORT_NESTING,
   type InboxPropertyDisplaySchema,
   type ReportBlock,
+  ReportRowEnvelopeSchema,
   type ReportTextNode,
   StoredReportBlockSchema,
 } from "../schema";
@@ -529,18 +530,9 @@ function serializeUnknownBlock({
   assets: SerializedReportAsset[];
 }): string[] {
   if (depth > MAX_REPORT_NESTING) return ["_Unsupported block._"];
-  if (
-    typeof value === "object" &&
-    value !== null &&
-    "schema" in value &&
-    value.schema === "row@1" &&
-    "props" in value &&
-    typeof value.props === "object" &&
-    value.props !== null &&
-    "children" in value.props &&
-    Array.isArray(value.props.children)
-  ) {
-    return value.props.children.flatMap((child) =>
+  const row = ReportRowEnvelopeSchema.safeParse(value);
+  if (row.success) {
+    return row.data.props.children.flatMap((child) =>
       serializeUnknownBlock({
         value: child,
         depth: depth + 1,
