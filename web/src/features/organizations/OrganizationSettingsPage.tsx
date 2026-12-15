@@ -35,10 +35,6 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
-import {
-  describeMissingInstanceId,
-  useSelfHostedInstanceId,
-} from "@/src/features/telemetry/useSelfHostedInstanceId";
 
 type OrganizationSettingsPage = {
   title: string;
@@ -368,54 +364,49 @@ type DebugMetadataOrganization = Parameters<
   typeof getOrganizationSettingsPages
 >[0]["organization"];
 
+const INSTANCE_ID_FALLBACKS = {
+  "telemetry-disabled": "Telemetry is disabled",
+  "not-assigned": "Assigned after the first telemetry run",
+};
+
 function OrganizationDebugMetadata({
   organization,
 }: {
   organization: DebugMetadataOrganization;
 }) {
-  const json = {
-    name: organization.name,
-    id: organization.id,
-    ...organization.metadata,
-    ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
-      cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-    }),
-    ...(organization.cloudConfig?.clickhouse?.organizationId && {
-      clickhouseOrganizationId:
-        organization.cloudConfig.clickhouse.organizationId,
-    }),
-  };
-  if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) {
-    return <DebugMetadataCard json={json} />;
-  }
-  return <SelfHostedDebugMetadataCard json={json} />;
-}
+  const isSelfHosted = !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+  const instanceIdQuery = api.telemetry.instanceId.useQuery(undefined, {
+    enabled: isSelfHosted,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    throwOnError: false,
+  });
+  // Omitted while loading or on error; a readable reason replaces the id when telemetry cannot provide one.
+  const instanceIdResult = instanceIdQuery.data;
+  const instanceId =
+    instanceIdResult?.status === "available"
+      ? instanceIdResult.instanceId
+      : instanceIdResult && INSTANCE_ID_FALLBACKS[instanceIdResult.status];
 
-/** Appends the instance id; when telemetry cannot provide one, a readable reason takes its place. */
-function SelfHostedDebugMetadataCard({
-  json,
-}: {
-  json: Record<string, unknown>;
-}) {
-  const instanceId = useSelfHostedInstanceId();
-  if (instanceId.status === "loading") return <DebugMetadataCard json={json} />;
-  return (
-    <DebugMetadataCard
-      json={{
-        ...json,
-        instanceId:
-          instanceId.status === "available"
-            ? instanceId.instanceId
-            : describeMissingInstanceId(instanceId),
-      }}
-    />
-  );
-}
-
-function DebugMetadataCard({ json }: { json: Record<string, unknown> }) {
   return (
     <Card className="mb-4 p-3">
-      <JSONView title="Metadata" json={json} borderless />
+      <JSONView
+        title="Metadata"
+        json={{
+          name: organization.name,
+          id: organization.id,
+          ...organization.metadata,
+          ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
+            cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+          }),
+          ...(organization.cloudConfig?.clickhouse?.organizationId && {
+            clickhouseOrganizationId:
+              organization.cloudConfig.clickhouse.organizationId,
+          }),
+          ...(instanceId && { instanceId }),
+        }}
+        borderless
+      />
     </Card>
   );
 }
