@@ -302,6 +302,14 @@ describe("MCP route auth", () => {
     ]);
   });
 
+  it("lists only the tools a viewer key can call", async () => {
+    const viewerKey = await createKey({ orgId, projectId, role: "VIEWER" });
+    const listed = await callMcpMethod(viewerKey, "tools/list", {});
+    const names = listed.body.result?.tools?.map((tool) => tool.name);
+    expect(names).toContain("listPrompts");
+    expect(names).not.toContain("createTextPrompt");
+  });
+
   it("leaves deleted projects out", async () => {
     const deleted = await prisma.project.create({
       data: { name: `deleted-${randomUUID()}`, orgId },

@@ -20,12 +20,20 @@ export function useInvalidateGatewayMcpServers(organizationId: string) {
         await Promise.all([
           utils.aiGateway.mcp.getById.cancel(input),
           utils.aiGateway.mcp.listTools.cancel(input),
+          utils.aiGateway.mcp.listUserCredentials.cancel(input),
         ]);
         queryClient.removeQueries({
           queryKey: getQueryKey(api.aiGateway.mcp.getById, input, "query"),
         });
         queryClient.removeQueries({
           queryKey: getQueryKey(api.aiGateway.mcp.listTools, input, "query"),
+        });
+        queryClient.removeQueries({
+          queryKey: getQueryKey(
+            api.aiGateway.mcp.listUserCredentials,
+            input,
+            "query",
+          ),
         });
       }
 
@@ -42,6 +50,10 @@ export function useInvalidateGatewayMcpServers(organizationId: string) {
                 id: options.updatedServerId,
               }),
               utils.aiGateway.mcp.listTools.invalidate({
+                orgId: organizationId,
+                id: options.updatedServerId,
+              }),
+              utils.aiGateway.mcp.listUserCredentials.invalidate({
                 orgId: organizationId,
                 id: options.updatedServerId,
               }),

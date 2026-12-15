@@ -9,7 +9,13 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { GatewayMcpConnectPanel } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import { GatewayMcpServerSettingsForm } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerSettingsForm/GatewayMcpServerSettingsForm";
 import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerToolsTab/ConnectedGatewayMcpServerToolsTab";
+import { ConnectedGatewayMcpUserCredentialsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpUserCredentialsTab/ConnectedGatewayMcpUserCredentialsTab";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
+import { formatDeleteGatewayMcpServerText } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import {
+  GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
+  GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
+} from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
   GATEWAY_MCP_DETAIL_TABS,
   type GatewayMcpDetailTab,
@@ -19,9 +25,13 @@ import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewa
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
+import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
-import type { GatewayMcpCapability } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import type {
+  GatewayMcpAuthType,
+  GatewayMcpCapability,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import {
   api,
@@ -47,29 +57,6 @@ export function GatewayMcpServerDetailPage() {
 
   const shouldRedirectAway = organizationId !== undefined && !access.showMcp;
   const canConnect = access.showApiKeys;
-  const shouldRedirectOffConnectTab =
-    !shouldRedirectAway &&
-    organizationId !== undefined &&
-    serverId !== undefined &&
-    requestedTab === GATEWAY_MCP_DETAIL_TABS.connect &&
-    !canConnect;
-  const activeTab = shouldRedirectOffConnectTab
-    ? GATEWAY_MCP_DETAIL_TABS.tools
-    : requestedTab;
-
-  useEffect(() => {
-    if (shouldRedirectAway && organizationId) {
-      router.replace(buildGatewayPagePath(organizationId));
-    } else if (shouldRedirectOffConnectTab && organizationId && serverId) {
-      router.replace(buildGatewayMcpServerPath(organizationId, serverId));
-    }
-  }, [
-    shouldRedirectAway,
-    shouldRedirectOffConnectTab,
-    organizationId,
-    serverId,
-    router,
-  ]);
 
   const updateMutation = api.aiGateway.mcp.update.useMutation({
     onError: (error) =>
@@ -101,17 +88,61 @@ export function GatewayMcpServerDetailPage() {
     },
   );
 
+  const canManageCredentials =
+    access.canManageGateway &&
+    serverQuery.data?.server.authType === "API_KEY_USER";
+  const shouldRedirectOffConnectTab =
+    !shouldRedirectAway &&
+    organizationId !== undefined &&
+    serverId !== undefined &&
+    requestedTab === GATEWAY_MCP_DETAIL_TABS.connect &&
+    !canConnect;
+  const shouldRedirectOffCredentialsTab =
+    !shouldRedirectAway &&
+    organizationId !== undefined &&
+    serverId !== undefined &&
+    requestedTab === GATEWAY_MCP_DETAIL_TABS.credentials &&
+    (!access.canManageGateway ||
+      (serverQuery.data !== undefined && !canManageCredentials));
+  const shouldRedirectToTools =
+    shouldRedirectOffConnectTab || shouldRedirectOffCredentialsTab;
+  const activeTab = shouldRedirectToTools
+    ? GATEWAY_MCP_DETAIL_TABS.tools
+    : requestedTab;
+
+  useEffect(() => {
+    if (shouldRedirectAway && organizationId) {
+      router.replace(buildGatewayPagePath(organizationId));
+    } else if (shouldRedirectToTools && organizationId && serverId) {
+      router.replace(buildGatewayMcpServerPath(organizationId, serverId));
+    }
+  }, [
+    shouldRedirectAway,
+    shouldRedirectToTools,
+    organizationId,
+    serverId,
+    router,
+  ]);
+
   const toolsQuery = api.aiGateway.mcp.listTools.useQuery(
     {
       orgId: organizationId ?? "",
       id: serverId ?? "",
     },
     {
-      enabled: isServerQueryEnabled && Boolean(serverQuery.data),
+      enabled:
+        isServerQueryEnabled &&
+        Boolean(serverQuery.data) &&
+        activeTab === GATEWAY_MCP_DETAIL_TABS.tools,
       retry: false,
       meta: { silentHttpCodes: [404] },
     },
   );
+
+  const userCredentialControl = useGatewayMcpUserCredentialControl({
+    organizationId: organizationId ?? "",
+    server: serverQuery.data?.server ?? null,
+  });
 
   if (
     !organizationId ||
@@ -181,31 +212,54 @@ export function GatewayMcpServerDetailPage() {
   }
 
   const { server, gatewayBaseUrl } = serverQuery.data;
-  const toolsCount =
-    toolsQuery.data &&
-    (toolsQuery.data.tools.length > 0 || toolsQuery.data.error === null)
-      ? toolsQuery.data.tools.length
-      : undefined;
   const tabsProps = buildDetailTabs(
     organizationId,
     server.id,
     activeTab,
-    toolsCount,
     canConnect,
+    canManageCredentials,
   );
+  const canRefreshTools =
+    access.canManageGateway ||
+    (server.authType === "API_KEY_USER" &&
+      canConnect &&
+      server.hasUserCredential);
 
   const handleSaveSettings = async (values: GatewayMcpServerFormValues) => {
     setSavedNotice(false);
     const trimmedName = values.name.trim();
     const trimmedUrl = values.url.trim();
+    const trimmedHeaderName = values.authHeaderName.trim();
+    const trimmedHeaderPrefix = values.authHeaderPrefix.trim() || null;
+    const trimmedHeaderValue = values.authHeaderValue.trim();
+
     const patch: {
       name?: string;
       url?: string;
+      authType?: GatewayMcpAuthType;
+      authHeaderName?: string | null;
+      authHeaderPrefix?: string | null;
+      authHeaderValue?: string;
       disabledCapabilities?: GatewayMcpCapability[];
     } = {};
 
     if (trimmedName !== server.name) patch.name = trimmedName;
     if (trimmedUrl !== server.url) patch.url = trimmedUrl;
+    if (values.authType !== server.authType) patch.authType = values.authType;
+
+    if (values.authType !== "NONE") {
+      if (trimmedHeaderName !== (server.authHeaderName ?? "")) {
+        patch.authHeaderName = trimmedHeaderName;
+      }
+      if (trimmedHeaderPrefix !== (server.authHeaderPrefix ?? null)) {
+        patch.authHeaderPrefix = trimmedHeaderPrefix;
+      }
+    }
+
+    if (values.authType === "API_KEY_SHARED" && trimmedHeaderValue.length > 0) {
+      patch.authHeaderValue = trimmedHeaderValue;
+    }
+
     if (
       !haveSameCapabilities(
         values.disabledCapabilities,
@@ -276,7 +330,7 @@ export function GatewayMcpServerDetailPage() {
           isToolsCapabilityDisabled={server.disabledCapabilities.includes(
             "TOOLS",
           )}
-          canManage={access.canManageGateway}
+          canManage={canRefreshTools}
         />
       ) : null}
 
@@ -293,15 +347,24 @@ export function GatewayMcpServerDetailPage() {
                 organizationId,
                 GATEWAY_PAGE_SLUGS.apiKeys,
               )}
+              userCredential={userCredentialControl}
             />
           </div>
         </div>
       ) : null}
 
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.credentials &&
+      canManageCredentials ? (
+        <ConnectedGatewayMcpUserCredentialsTab
+          organizationId={organizationId}
+          serverId={server.id}
+        />
+      ) : null}
+
       {activeTab === GATEWAY_MCP_DETAIL_TABS.settings ? (
         <ConfirmationDialogController
           title={`Delete ${server.name}`}
-          text={`Delete the "${server.name}" MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`}
+          text={formatDeleteGatewayMcpServerText(server.name)}
           confirmLabel="Delete server"
           variant="destructive"
           noCapture
@@ -321,7 +384,20 @@ export function GatewayMcpServerDetailPage() {
               initialValues={{
                 name: server.name,
                 url: server.url,
+                authType: server.authType,
+                authHeaderName:
+                  server.authHeaderName ?? GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
+                authHeaderPrefix:
+                  server.authType === "NONE"
+                    ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
+                    : (server.authHeaderPrefix ?? ""),
+                authHeaderValue: "",
                 disabledCapabilities: server.disabledCapabilities,
+              }}
+              existingServer={{
+                url: server.url,
+                authType: server.authType,
+                hasSharedCredential: server.hasSharedCredential,
               }}
               readOnly={!access.canManageGateway}
               isSubmitting={updateMutation.isPending}
@@ -354,6 +430,9 @@ function toDetailTab(tab: string | string[] | undefined): GatewayMcpDetailTab {
   if (tab === GATEWAY_MCP_DETAIL_TABS.connect) {
     return GATEWAY_MCP_DETAIL_TABS.connect;
   }
+  if (tab === GATEWAY_MCP_DETAIL_TABS.credentials) {
+    return GATEWAY_MCP_DETAIL_TABS.credentials;
+  }
   if (tab === GATEWAY_MCP_DETAIL_TABS.settings) {
     return GATEWAY_MCP_DETAIL_TABS.settings;
   }
@@ -373,8 +452,8 @@ function buildDetailTabs(
   organizationId: string,
   serverId: string,
   activeTab: GatewayMcpDetailTab,
-  toolsCount: number | undefined,
   canConnect: boolean,
+  canManageCredentials: boolean,
 ): PageTabsProps {
   const href = buildGatewayMcpServerPath(organizationId, serverId);
   return {
@@ -383,7 +462,6 @@ function buildDetailTabs(
       {
         value: GATEWAY_MCP_DETAIL_TABS.tools,
         label: "Tools",
-        count: toolsCount,
         href,
       },
       ...(canConnect
@@ -393,6 +471,18 @@ function buildDetailTabs(
               label: "Connect",
               href,
               querySelector: () => ({ tab: GATEWAY_MCP_DETAIL_TABS.connect }),
+            },
+          ]
+        : []),
+      ...(canManageCredentials
+        ? [
+            {
+              value: GATEWAY_MCP_DETAIL_TABS.credentials,
+              label: "User credentials",
+              href,
+              querySelector: () => ({
+                tab: GATEWAY_MCP_DETAIL_TABS.credentials,
+              }),
             },
           ]
         : []),

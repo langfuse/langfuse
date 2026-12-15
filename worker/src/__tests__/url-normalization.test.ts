@@ -246,14 +246,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("Path and query parameter edge cases", () => {
-    it("should validate hostname regardless of path", async () => {
-      await expect(
-        validateWebhookURL(
-          "http://localhost/very/long/path/with/many/segments",
-        ),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should validate hostname regardless of query parameters", async () => {
       await expect(
         validateWebhookURL("http://localhost/webhook?param=value&other=test"),

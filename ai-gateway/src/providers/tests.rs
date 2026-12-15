@@ -205,6 +205,76 @@ async fn private_destinations_need_an_operator_exemption() {
     assert_eq!(upstream.calls(), 2);
 }
 
+#[tokio::test]
+async fn custom_base_url_forwarding_sets_gateway_hop_header() {
+    let hop_seen = Arc::new(std::sync::Mutex::new(Vec::<Option<String>>::new()));
+    let recorded = hop_seen.clone();
+    let hop_server = FakeServer::start(move |request| {
+        let recorded = recorded.clone();
+        async move {
+            let value = request
+                .headers()
+                .get(crate::http::GATEWAY_HOP_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            recorded.lock().unwrap().push(value);
+            Response::new(Body::empty())
+        }
+    })
+    .await;
+    let hop_port = hop_server.url.rsplit(':').next().unwrap().to_owned();
+    let custom_relay = provider_with_policy(
+        format!("http://localhost:{hop_port}"),
+        OutboundPolicy {
+            whitelisted_hosts: vec!["localhost".to_owned()],
+            ..OutboundPolicy::default()
+        },
+    )
+    .with_hop_token("fedcba9876543210");
+    custom_relay
+        .forward(
+            custom_relay.admit(None),
+            resolved_custom_base_url_context("https://llm-proxy.example/v1").await,
+            &HeaderMap::new(),
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    let official_relay = provider_with_policy(hop_server.url.clone(), OutboundPolicy::default())
+        .with_hop_token("fedcba9876543210");
+    official_relay
+        .forward(
+            official_relay.admit(None),
+            resolved_request_context("provider-secret").await,
+            &HeaderMap::new(),
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    let mut chained_headers = HeaderMap::new();
+    chained_headers.insert(
+        axum::http::HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+        HeaderValue::from_static("0123456789abcdef"),
+    );
+    custom_relay
+        .forward(
+            custom_relay.admit(None),
+            resolved_custom_base_url_context("https://llm-proxy.example/v1").await,
+            &chained_headers,
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        *hop_seen.lock().unwrap(),
+        vec![
+            Some("fedcba9876543210".to_owned()),
+            None,
+            Some("0123456789abcdef,fedcba9876543210".to_owned())
+        ]
+    );
+}
+
 #[test]
 fn model_rewrite_accepts_a_shorter_provider_model() {
     let original = Bytes::from_static(br#"{"model":"connection:model","input":"large"}"#);

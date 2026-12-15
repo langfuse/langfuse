@@ -1,3 +1,5 @@
+import { fn } from "storybook/test";
+
 import preview from "@/.storybook/preview";
 import { GatewayMcpConnectPanel } from "./GatewayMcpConnectPanel";
 
@@ -11,3 +13,51 @@ const meta = preview.meta({
 });
 
 export const Default = meta.story({});
+
+export const PerUserCredentialNeeded = meta.story({
+  args: {
+    serverName: "linear",
+    endpointUrl: "https://gateway.cloud.langfuse.com/mcp/linear",
+    userCredential: {
+      hasCredential: false,
+      displaySecretKey: null,
+      isSaving: false,
+      isDeleting: false,
+      errorMessage: null,
+      onSave: fn(),
+      onDelete: fn(),
+    },
+  },
+});
+
+export const PerUserCredentialConfigured = meta.story({
+  args: {
+    serverName: "linear",
+    endpointUrl: "https://gateway.cloud.langfuse.com/mcp/linear",
+    userCredential: {
+      hasCredential: true,
+      displaySecretKey: "··sdas",
+      isSaving: false,
+      isDeleting: false,
+      errorMessage: null,
+      onSave: fn(),
+      onDelete: fn(),
+    },
+  },
+});
+
+export const PerUserCredentialError = meta.story({
+  args: {
+    serverName: "linear",
+    endpointUrl: "https://gateway.cloud.langfuse.com/mcp/linear",
+    userCredential: {
+      hasCredential: false,
+      displaySecretKey: null,
+      isSaving: false,
+      isDeleting: false,
+      errorMessage: "Could not save API key. Try again.",
+      onSave: fn(),
+      onDelete: fn(),
+    },
+  },
+});

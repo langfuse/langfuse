@@ -663,6 +663,9 @@ function TopicsWorkspaceContent({
   const customFacets = api.topics.customFacetsEnabled.useQuery({ projectId });
   const customFacetsOn = customFacets.data === true;
   const canCreateFacet = canWrite && customFacetsOn;
+  const hasCurrentMap = analysisId
+    ? analysisResults.data?.execution.status === "completed"
+    : !results.isPlaceholderData;
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
@@ -1181,7 +1184,13 @@ function TopicsWorkspaceContent({
                           result={shownResults}
                           selectedFacetId={selectedFacetId}
                           view={resultsView}
-                          traceFilters={traceFilters}
+                          traceFilters={{
+                            ...traceFilters,
+                            checkTopicValues:
+                              hasCurrentMap &&
+                              !shownResults.isLoading &&
+                              !shownResults.error,
+                          }}
                           tracePanelRef={setTracePanel}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
                           showUnassigned={
