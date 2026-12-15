@@ -386,34 +386,6 @@ describe("AI Gateway MCP servers tRPC router", () => {
         id: userServer.id,
       });
       expect(afterOriginChange.server.hasUserCredential).toBe(false);
-
-      // Concurrent URL origin change during upstream verification aborts save instead of binding the old key to the new origin.
-      fetchSpy.mockImplementationOnce(async () => {
-        await ownerCaller.aiGateway.mcp.update({
-          orgId,
-          id: userServer.id,
-          url: "https://9.9.9.9/mcp",
-        });
-        return new Response(
-          JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [] } }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      });
-      await expectTrpcError(
-        memberCaller.aiGateway.mcp.setUserCredential({
-          orgId,
-          id: userServer.id,
-          apiKey: memberSecret,
-        }),
-        409,
-        /changed while verifying your API key/i,
-      );
-      const afterConcurrentOriginChange =
-        await memberCaller.aiGateway.mcp.getById({
-          orgId,
-          id: userServer.id,
-        });
-      expect(afterConcurrentOriginChange.server.hasUserCredential).toBe(false);
     } finally {
       fetchSpy.mockRestore();
     }

@@ -226,8 +226,6 @@ export class GatewayMcpServerRepository {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      // Update the parent server row first to acquire its row lock in the same
-      // order as upsertUserCredential (FOR SHARE), preventing TOCTOU races and deadlocks.
       const row = await tx.gatewayMcpServer.update({
         where: {
           id: params.id,
@@ -306,59 +304,27 @@ export class GatewayMcpServerRepository {
     userId: string;
     encryptedCredential: string;
     displaySecretKey: string;
-    expectedServer: {
-      urlOrigin: string;
-      authHeaderName: string;
-      authHeaderPrefix: string | null;
-    };
-  }): Promise<{ id: string } | null> {
-    return this.prisma.$transaction(async (tx) => {
-      const [currentServer] = await tx.$queryRaw<
-        Array<{
-          url: string;
-          auth_type: GatewayMcpAuthType;
-          auth_header_name: string | null;
-          auth_header_prefix: string | null;
-        }>
-      >`
-        SELECT "url", "auth_type", "auth_header_name", "auth_header_prefix"
-        FROM "gateway_mcp_servers"
-        WHERE "id" = ${params.serverId} AND "organization_id" = ${params.organizationId}
-        FOR SHARE
-      `;
-      if (
-        !currentServer ||
-        currentServer.auth_type !== "API_KEY_USER" ||
-        new URL(currentServer.url).origin !== params.expectedServer.urlOrigin ||
-        currentServer.auth_header_name !==
-          params.expectedServer.authHeaderName ||
-        currentServer.auth_header_prefix !==
-          params.expectedServer.authHeaderPrefix
-      ) {
-        return null;
-      }
-
-      return tx.gatewayMcpUserCredential.upsert({
-        where: {
-          organizationId_serverId_userId: {
-            organizationId: params.organizationId,
-            serverId: params.serverId,
-            userId: params.userId,
-          },
-        },
-        create: {
+  }): Promise<{ id: string }> {
+    return this.prisma.gatewayMcpUserCredential.upsert({
+      where: {
+        organizationId_serverId_userId: {
           organizationId: params.organizationId,
           serverId: params.serverId,
           userId: params.userId,
-          encryptedCredential: params.encryptedCredential,
-          displaySecretKey: params.displaySecretKey,
         },
-        update: {
-          encryptedCredential: params.encryptedCredential,
-          displaySecretKey: params.displaySecretKey,
-        },
-        select: { id: true },
-      });
+      },
+      create: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+        userId: params.userId,
+        encryptedCredential: params.encryptedCredential,
+        displaySecretKey: params.displaySecretKey,
+      },
+      update: {
+        encryptedCredential: params.encryptedCredential,
+        displaySecretKey: params.displaySecretKey,
+      },
+      select: { id: true },
     });
   }
 
