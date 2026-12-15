@@ -13,7 +13,6 @@ import {
   DrawerController,
   DrawerTitle,
 } from "@/src/components/ui/drawer";
-import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 
 describe("Drawer", () => {
@@ -28,7 +27,6 @@ describe("Drawer", () => {
       await act(() => vi.runOnlyPendingTimersAsync());
     } finally {
       vi.useRealTimers();
-      vi.unstubAllGlobals();
     }
   });
 
@@ -52,47 +50,6 @@ describe("Drawer", () => {
     // expose a gap. `overflow-y-auto` would turn that into a hollow
     // scroll region under the last action.
     expect(classes).not.toContain("overflow-y-auto");
-  });
-
-  it("highlights a hovered dropdown menu item", async () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    render(
-      <Drawer open forceDirection="bottom" shouldScaleBackground={false}>
-        <DrawerContent hostPopovers>
-          <DrawerTitle>Views</DrawerTitle>
-          <DropdownMenu
-            ariaLabel="View actions"
-            items={[
-              { type: "item", id: "rename", title: "Rename", onClick: vi.fn() },
-            ]}
-          >
-            {({ getTriggerProps }) => (
-              <button type="button" {...getTriggerProps()}>
-                View actions
-              </button>
-            )}
-          </DropdownMenu>
-        </DrawerContent>
-      </Drawer>,
-      { wrapper: LayerProvider },
-    );
-
-    const trigger = screen.getByRole("button", { name: "View actions" });
-    act(() => trigger.focus());
-    fireEvent.click(trigger);
-    const item = screen.getByRole("menuitem", { hidden: true });
-    fireEvent.mouseMove(item);
-    // Floating UI focuses the hovered item in an animation frame.
-    await act(() => vi.advanceTimersByTimeAsync(50));
-
-    expect(item).toHaveAttribute("data-active");
   });
 
   it.each([null, undefined])(

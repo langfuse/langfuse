@@ -37,8 +37,8 @@ type DrawerContentProps = React.ComponentPropsWithoutRef<
   portalLayer?: LayerName;
   /**
    * Renders the content's popovers inside the drawer, so its focus trap leaves
-   * focus on them. Dialogs opened from the drawer render outside it and need
-   * their own popover layer.
+   * focus on them and Escape closes an open menu before the drawer. Dialogs
+   * opened from the drawer render outside it and need their own popover layer.
    */
   hostPopovers?: boolean;
 };
@@ -167,6 +167,7 @@ const DrawerContent = React.forwardRef<
       position,
       portalLayer,
       hostPopovers = false,
+      onEscapeKeyDown,
       ...props
     },
     ref,
@@ -187,6 +188,19 @@ const DrawerContent = React.forwardRef<
           data-allow-text-selection={!blockTextSelection}
           data-direction={direction}
           {...props}
+          onEscapeKeyDown={(event) => {
+            onEscapeKeyDown?.(event);
+            // The drawer sees Escape before a hosted menu does. Let the menu
+            // close without closing the drawer.
+            if (
+              popoverContainer?.contains(
+                popoverContainer.ownerDocument.activeElement,
+              ) ||
+              popoverContainer?.querySelector('[role="menu"]')
+            ) {
+              event.preventDefault();
+            }
+          }}
         >
           <DrawerDescription className="sr-only">
             {props.title ?? ""}
