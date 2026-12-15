@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { useRouter } from "next/router";
 import { ArrowUpRight } from "@langfuse/icons";
 import {
   type AbsoluteTimeRange,
@@ -9,18 +8,20 @@ import {
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import {
+  compactNumberFormatter,
+  costFormatter,
+  latencyFormatter,
+} from "@/src/utils/numbers";
 import {
   AGENT_MODEL_FILTER,
   AGENT_TOOL_FILTER,
   AGENT_RUN_RECIPES,
   type AgentRecipe,
-  activityValues,
   agentQuery,
 } from "../lib/agentQueries";
 import { changeText, previousRange } from "../lib/periodChange";
-import { type AgentStat, AgentSummaryStyles } from "./AgentSummaryStyles";
-import { useAgentLastRun } from "../hooks/useAgentLastRun";
+import { type AgentStat, AgentStatStrip } from "./AgentStatStrip";
 
 const OK = "Ok";
 const ERROR = "Error";
@@ -127,26 +128,6 @@ function runSeries(rows: Record<string, unknown>[]) {
   ]);
 }
 
-/** One value per bucket of the period: the field summed over the rows kept. */
-function trend(
-  rows: Record<string, unknown>[],
-  range: AbsoluteTimeRange,
-  field: string,
-) {
-  const totals = new Map<string, number>();
-  for (const row of rows) {
-    const time = String(row.time_dimension);
-    totals.set(time, (totals.get(time) ?? 0) + Number(row[field] ?? 0));
-  }
-  return activityValues(
-    Array.from(totals, ([time_dimension, count_count]) => ({
-      time_dimension,
-      count_count,
-    })),
-    range,
-  );
-}
-
 /** Calls per tool over the period, most called first. */
 function toolSeries(rows: Record<string, unknown>[]) {
   const calls = new Map<string, number>();
@@ -204,11 +185,6 @@ export function AgentDashboard({
     searchType,
     unsupported,
   };
-  const router = useRouter();
-  // `tiles=strip|header|bare|card|all` previews other looks while they are reviewed.
-  const summaryStyle =
-    typeof router.query.tiles === "string" ? router.query.tiles : "today";
-  const lastRun = useAgentLastRun(projectId, name, range);
   const previous = useMemo(() => previousRange(range), [range]);
   const summary = useAgentRunSummary(context);
   const previousSummary = useAgentRunSummary({
@@ -220,6 +196,7 @@ export function AgentDashboard({
   const traces = useAgentWidget(context, "traces");
   const cost = useAgentWidget(context, "costByModel");
   const tools = useAgentWidget(context, "tools");
+  const latency = useAgentWidget(context, "latency");
   const runRows = runs.data ?? [];
   // The category exists only when that cost entry was recorded, including zero.
   const costRows = (cost.data ?? []).filter((row) => row.costType === "total");
@@ -266,17 +243,10 @@ export function AgentDashboard({
           description: "No matching generations have a recorded total cost.",
         }
       : undefined);
-  // The change of every number is read only for the looks that show it.
-  const compared = summaryStyle === "spark" || summaryStyle === "all";
-  const before = { ...context, range: previous, unsupported: !compared };
-  const previousRuns = useAgentWidget(before, "runsByLevel", "previous-runs");
-  const previousCost = useAgentWidget(before, "costByModel", "previous-cost");
-  const previousRunRows = previousRuns.data ?? [];
-  const previousRunCount = sum(previousRunRows, "count_count");
-  const previousSpend = sum(
-    (previousCost.data ?? []).filter((row) => row.costType === "total"),
-    "sum_costByType",
-  );
+  const durations = latency.data?.[0];
+  const p95 = durations?.p95_latency;
+  const median = durations?.p50_latency;
+  const timed = p95 !== null && p95 !== undefined;
   const rated = runs.isSuccess && runCount > 0;
   const stats: AgentStat[] = [
     {
@@ -284,8 +254,6 @@ export function AgentDashboard({
       value: summary.data ? compactNumberFormatter(summary.data.total) : "—",
       note: change === null ? null : change + " vs previous period",
       busy: summary.isPending,
-      change,
-      trend: trend(runRows, range, "count_count"),
     },
     {
       label: "Error rate",
@@ -297,17 +265,15 @@ export function AgentDashboard({
           " runs"
         : null,
       busy: runs.isPending,
-      change:
-        rated && previousRuns.isSuccess && previousRunCount > 0
-          ? changeText(
-              errorCount / runCount,
-              sum(previousRunRows.filter(isError), "count_count") /
-                previousRunCount,
-              "percent",
-            )
+    },
+    {
+      label: "Latency p95",
+      value: timed ? latencyFormatter(Number(p95)) : "—",
+      note:
+        timed && median !== null && median !== undefined
+          ? "median " + latencyFormatter(Number(median))
           : null,
-      riseIsGood: false,
-      trend: trend(runRows.filter(isError), range, "count_count"),
+      busy: latency.isPending,
     },
     {
       label: "Cost",
@@ -317,23 +283,11 @@ export function AgentDashboard({
           ? costFormatter(spend / summary.data.total) + " per run"
           : null,
       busy: cost.isPending,
-      change:
-        priced && previousCost.isSuccess
-          ? changeText(spend, previousSpend, "percent")
-          : null,
-      riseIsGood: false,
-      trend: trend(costRows, range, "sum_costByType"),
     },
   ];
   return (
-    <div className="ph-no-capture flex flex-col gap-3 p-3">
-      <AgentSummaryStyles
-        look={summaryStyle}
-        name={name}
-        marks={router.query.marks !== "off"}
-        lastRun={lastRun}
-        stats={stats}
-      />
+    <div className="ph-no-capture flex flex-col gap-3 px-4 py-3">
+      <AgentStatStrip stats={stats} />
       <div className="@container">
         <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @3xl:grid-cols-3">
           <div className="h-72">

@@ -27,7 +27,6 @@ import { AgentCalls } from "./AgentCalls";
 import { AgentDetail } from "./AgentDetail";
 import { AgentMetricTile } from "./AgentMetricTile";
 import { AgentMarkTile } from "./AgentMarkTile";
-import { summaryOwnsHeading } from "./AgentSummaryStyles";
 import { AgentsEmptyState } from "./AgentsEmptyState";
 import { AgentNameConfirmationCard } from "./AgentNameConfirmationCard";
 
@@ -111,38 +110,17 @@ function AgentHeading({
   name,
   range,
   marks,
-  allHref,
-  listed,
 }: {
   projectId: string;
   name: string;
   range: AbsoluteTimeRange;
   marks: boolean;
-  allHref: string;
-  /** The agent list is on screen at wide widths, so the way back hides there. */
-  listed: boolean;
 }) {
   const lastRun = useAgentLastRun(projectId, name, range);
   return (
-    <div className="flex shrink-0 items-center gap-3 px-3 pt-3">
+    <div className="flex shrink-0 items-center gap-3 px-4 pt-3">
       {marks && <AgentMarkTile name={name} size="xl" />}
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        <Link
-          href={allHref}
-          prefetch={false}
-          className={
-            "text-muted-foreground hover:text-foreground text-sm" +
-            (listed ? " lg:hidden" : "")
-          }
-        >
-          All agents
-        </Link>
-        <span
-          aria-hidden
-          className={"text-muted-foreground" + (listed ? " lg:hidden" : "")}
-        >
-          /
-        </span>
         <h2 className="truncate text-xl font-bold" title={name}>
           {name}
         </h2>
@@ -239,15 +217,11 @@ export function AgentSplitView({
   // `marks=off` shows the page without marks while they are reviewed.
   const marks = router.query.marks !== "off";
   const data = typeof router.query.data === "string" ? router.query.data : "";
-  // `tiles=...` previews other looks of the agent's name and numbers.
-  const tiles =
-    typeof router.query.tiles === "string" ? router.query.tiles : "";
   // `list=on` brings the agent list on the left back while its removal is reviewed.
   const listed = router.query.list === "on";
   const keepSwitches = (href: string) =>
     href +
     (listed ? "&list=on" : "") +
-    (tiles ? "&tiles=" + encodeURIComponent(tiles) : "") +
     (data ? "&data=" + encodeURIComponent(data) : "") +
     (measure === "runs" ? "&count=runs" : "") +
     (marks ? "" : "&marks=off");
@@ -329,7 +303,7 @@ export function AgentSplitView({
     );
   if (empty && name === undefined)
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
         <AgentsEmptyState
           emptyPeriod={observed.data?.totalCount === 0}
           changePeriod={changePeriod}
@@ -392,7 +366,7 @@ export function AgentSplitView({
       {discovery.failed > 0 && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-sm"
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm"
         >
           <p>
             {discovery.names.length > 0
@@ -468,7 +442,7 @@ export function AgentSplitView({
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {name === undefined ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
               <h2 className="text-base font-bold">All agents</h2>
               <div className={listed ? "lg:hidden" : undefined}>
                 {searchInput}
@@ -599,16 +573,12 @@ export function AgentSplitView({
             </div>
           ) : (
             <>
-              {!summaryOwnsHeading(tiles) && (
-                <AgentHeading
-                  projectId={projectId}
-                  name={name}
-                  range={range}
-                  marks={marks}
-                  allHref={allHref}
-                  listed={listed}
-                />
-              )}
+              <AgentHeading
+                projectId={projectId}
+                name={name}
+                range={range}
+                marks={marks}
+              />
               <AgentDetail
                 key={name}
                 projectId={projectId}

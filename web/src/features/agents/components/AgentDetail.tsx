@@ -116,7 +116,7 @@ export function AgentDetail({
           }}
         />
       </div>
-      <div className="flex shrink-0 flex-col gap-3 px-3 pb-3">
+      <div className="flex shrink-0 flex-col gap-3 px-4 pb-3">
         <div className="flex items-center gap-3">
           <Tabs
             value={rows}

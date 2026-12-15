@@ -10,13 +10,19 @@ export type AgentRecipe =
   | "traces"
   | "cost"
   | "costByModel"
-  | "modelCalls"
+  | "latency"
   | "tools";
 /** Recipes that count recorded agent starts, not every named observation. */
 export const AGENT_RUN_RECIPES: ReadonlySet<AgentRecipe> = new Set([
   "runs",
   "runsByLevel",
   "traces",
+  "latency",
+]);
+/** Recipes that return one total over the period, not a series. */
+const AGENT_TOTAL_RECIPES: ReadonlySet<AgentRecipe> = new Set([
+  "latency",
+  "tools",
 ]);
 const AGENT_COST_RECIPES: ReadonlySet<AgentRecipe> = new Set([
   "cost",
@@ -77,21 +83,22 @@ export function agentQuery(
         ] as const;
       if (kind === "traces")
         return [{ measure: "traceId", aggregation: "uniq" }] as const;
+      if (kind === "latency")
+        return [
+          { measure: "latency", aggregation: "p95" },
+          { measure: "latency", aggregation: "p50" },
+        ] as const;
       return [{ measure: "count", aggregation: "count" }] as const;
     })().map((metric) => ({ ...metric })),
     filters: toChartFilters([
       ...filters,
       ...(AGENT_RUN_RECIPES.has(kind) ? AGENT_TRACE_ID_FILTER : []),
-      ...(AGENT_COST_RECIPES.has(kind) || kind === "modelCalls"
-        ? AGENT_MODEL_FILTER
-        : []),
+      ...(AGENT_COST_RECIPES.has(kind) ? AGENT_MODEL_FILTER : []),
       ...(kind === "tools" ? AGENT_TOOL_FILTER : []),
     ]),
-    // Tools are one total per tool over the period, not a series.
-    timeDimension:
-      kind === "tools"
-        ? null
-        : { granularity: agentActivityInterval(range).granularity },
+    timeDimension: AGENT_TOTAL_RECIPES.has(kind)
+      ? null
+      : { granularity: agentActivityInterval(range).granularity },
     fromTimestamp: range.from.toISOString(),
     toTimestamp: range.to.toISOString(),
     orderBy: null,
