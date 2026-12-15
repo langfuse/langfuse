@@ -271,6 +271,7 @@ function EntityDetailHeaderChrome({
     actions = [],
   } = headerProps;
   const [isMenuOpen, setMenuOpen] = useState(false);
+  const [activeMenuItemId, setActiveMenuItemId] = useState<string | null>(null);
   const [headerRef, headerSize] = useElementSize<HTMLDivElement>();
   // Controls can resize as data loads without changing the available header width.
   const [clusterRef, clusterSize] = useElementSize<HTMLDivElement>();
@@ -557,6 +558,8 @@ function EntityDetailHeaderChrome({
               items={overflowItems}
               open={isMenuOpen}
               onOpenChange={setMenuOpen}
+              activeItemId={activeMenuItemId}
+              onActiveItemChange={setActiveMenuItemId}
               placement="bottom-end"
               maxHeight="24rem"
             >

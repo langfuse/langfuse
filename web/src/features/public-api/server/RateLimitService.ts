@@ -5,14 +5,15 @@ import { RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
 import { env } from "@/src/env.mjs";
 import {
   type RateLimitResult,
+  type RateLimitScope,
   type RateLimitResource,
   type RateLimitConfig,
   type Plan,
 } from "@langfuse/shared";
 import {
   ClickHouseResourceError,
+  isAiGatewayIngestionApiKey,
   recordIncrement,
-  type ApiAccessScopeWithOptionalApiKeyId,
   logger,
   createNewRedisInstance,
   redisQueueRetryOptions,
@@ -83,7 +84,7 @@ export class RateLimitService {
 
   /** `points` is what this request costs, e.g. its byte size for byte-based resources. */
   async rateLimitRequest(
-    scope: ApiAccessScopeWithOptionalApiKeyId,
+    scope: RateLimitScope,
     resource: z.infer<typeof RateLimitResource>,
     points = 1,
   ) {
@@ -93,6 +94,12 @@ export class RateLimitService {
     }
 
     if (env.LANGFUSE_RATE_LIMITS_ENABLED === "false") {
+      return new RateLimitHelper(undefined);
+    }
+
+    // AI gateway OTLP exports authenticate with a signed gateway JWT (`gateway:<jti>`)
+    // and are exempt from ingestion rate limits; inference has its own limits on /resolve.
+    if (isAiGatewayIngestionApiKey(scope.publicKey)) {
       return new RateLimitHelper(undefined);
     }
 
@@ -107,7 +114,7 @@ export class RateLimitService {
   }
 
   async checkRateLimit(
-    scope: ApiAccessScopeWithOptionalApiKeyId,
+    scope: RateLimitScope,
     resource: z.infer<typeof RateLimitResource>,
     points = 1,
   ) {
@@ -284,7 +291,7 @@ export const createHttpHeaderFromRateLimit = (res: RateLimitResult) => {
 };
 
 const getRateLimitConfig = (
-  scope: ApiAccessScopeWithOptionalApiKeyId,
+  scope: RateLimitScope,
   resource: z.infer<typeof RateLimitResource>,
 ) => {
   const planBasedConfig = getPlanBasedRateLimitConfig(scope.plan, resource);

@@ -1123,12 +1123,14 @@ jobs:
         # The server tests are I/O-bound (Postgres/ClickHouse/HTTP roundtrips),
         # but still need one runner vCPU per worker to avoid oversubscribing the
         # local databases when several DB-heavy files run concurrently. Worker
-        # isolation is configured per project in vitest.config.mts. The
-        # CPU-bound client (jsdom) tests measured slower when merged into this
-        # invocation, so they run in their own parallel job below.
+        # isolation is configured per project in vitest.server.config.mts,
+        # loaded directly so vitest does not also resolve the client and
+        # Storybook projects. The CPU-bound client (jsdom) tests measured
+        # slower when merged into this invocation, so they run in their own
+        # parallel job below.
         env:
           NODE_COMPILE_CACHE: /tmp/node-compile-cache
-        run: npx dotenv -e ../.env.test -e ../.env -- vitest run --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
+        run: npx dotenv -e ../.env.test -e ../.env -- vitest run -c vitest.server.config.mts --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
       - name: Langfuse server log
         # The server writes to a file rather than the job log, so surface it
         # when something failed — a test that fails for a server-side reason is
@@ -2400,6 +2402,58 @@ jobs:
         env:
           STEPS_META_GHCR_OUTPUTS_TAGS: ${{ steps.meta-ghcr.outputs.tags }}
           STEPS_META_DOCKERHUB_OUTPUTS_TAGS: ${{ steps.meta-dockerhub.outputs.tags }}
+
+  snyk-container-release:
+    needs: publish-docker-image-release
+    # A failed matrix leg can still leave other images published. Each scan verifies its image against the release commit.
+    if: "!cancelled() && (needs.publish-docker-image-release.result == 'success' || needs.publish-docker-image-release.result == 'failure') && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')"
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: snyk
+    continue-on-error: true
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: web
+            image: langfuse/langfuse
+          - service: worker
+            image: langfuse/langfuse-worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve published release image
+        id: image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          # The release manifest uses the SemVer tag without the leading v.
+          tag="${GITHUB_REF_NAME#v}"
+          docker pull --platform=linux/amd64 "$IMAGE:$tag"
+          reference="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$tag")"
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$tag")"
+          if [[ "$revision" != "$(git rev-parse HEAD)" || ! "${reference##*@}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Published image does not match the release commit or is missing its digest"
+            exit 1
+          fi
+          echo "reference=$IMAGE@${reference##*@}" >> "$GITHUB_OUTPUT"
+      - name: Scan published image
+        timeout-minutes: 8
+        uses: ./.github/actions/snyk-container-scan
+        with:
+          dockerfile: ${{ matrix.service }}/Dockerfile
+          image-reference: ${{ steps.image.outputs.reference }}
+          snyk-token: ${{ secrets.SNYK_TOKEN }}
+      - name: Upload release result to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81 # v4.37.3
+        with:
+          sarif_file: snyk.sarif
+          category: snyk-container-${{ matrix.service }}
 
   notify-docker-image-release:
     needs:

@@ -21,6 +21,7 @@ import {
   EvalTemplateType,
   JobConfigState,
   normalizeEvaluationRuleTarget,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import Decimal from "decimal.js";
 import {
@@ -609,9 +610,7 @@ export const handleBatchActionJob = async (
           ...rule,
           ruleId: rule.id,
           ...normalizeEvaluationRuleTarget({
-            targetObject: rule.targetObject as
-              | typeof EvalTargetObject.EVENT
-              | typeof EvalTargetObject.EXPERIMENT,
+            targetObject: rule.targetObject as ObservationEvalTargetObject,
             filter: [],
           }),
           sampling: new Decimal(sampling),

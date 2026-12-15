@@ -9,9 +9,10 @@ use crate::{
     resolution::ApiFormat,
 };
 
-const USER_ID_ATTRIBUTE: &str = "user.id";
+pub(super) const USER_ID_ATTRIBUTE: &str = "user.id";
 const GATEWAY_COST_SOURCE_METADATA_KEY: &str = "langfuse.gateway.cost.source";
 const GATEWAY_COST_SOURCE_CALCULATED: &str = "calculated";
+const GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY: &str = "langfuse.gateway.spend.uncharged_reason";
 
 pub(super) fn span(facts: InferenceFacts, context: &GenerationContext) -> Value {
     let full = facts.metadata.get("ingestion_mode").and_then(Value::as_str) == Some("full");
@@ -214,7 +215,7 @@ fn omit_content(
     true
 }
 
-fn reserved_metadata(key: &str) -> bool {
+pub(super) fn reserved_metadata(key: &str) -> bool {
     [
         "langfuse.gateway",
         "scope",
@@ -249,6 +250,8 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         ("provider_connection_id", "connection.id"),
         ("connection_name", "connection.name"),
         ("provider", "connection.provider"),
+        ("virtual_model", "virtual_model"),
+        ("routing_attempt", "routing.attempt"),
     ] {
         if let Some(value) = facts.metadata.get(source).filter(|value| !value.is_null()) {
             metadata.insert(format!("langfuse.gateway.{target}"), value.clone());
@@ -256,6 +259,13 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
     }
     metadata.extend(guardrail_metadata(facts));
     metadata.extend(group_spend_limit_metadata(facts));
+    if let Some(reason) = facts.spend_uncharged_reason {
+        metadata.insert(
+            GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY.into(),
+            json!(reason),
+        );
+    }
+    metadata.extend(group_membership_metadata(facts));
     for (key, value) in [
         ("model.requested", &facts.inference.requested_model),
         ("model.upstream", &facts.upstream_model),
@@ -330,6 +340,32 @@ fn group_spend_limit_metadata(facts: &InferenceFacts) -> Map<String, Value> {
     };
     for id in limit_ids.iter().filter_map(Value::as_str) {
         metadata.insert(format!("langfuse.gateway.budgets.{id}"), json!("charged"));
+    }
+    metadata
+}
+
+/// Per-group metadata keys (`langfuse.gateway.groups.<id> = "<name>"`), so
+/// `ClickHouse` filters by group via `idx_metadata_names` on `events_core`
+/// without reading `metadata_values` or drifting when membership changes.
+fn group_membership_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+    let mut metadata = Map::new();
+    let Some(groups) = facts
+        .metadata
+        .get("key_owner_groups")
+        .and_then(Value::as_array)
+    else {
+        return metadata;
+    };
+    for group in groups {
+        if let (Some(id), Some(name)) = (
+            group
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty()),
+            group.get("name").and_then(Value::as_str),
+        ) {
+            metadata.insert(format!("langfuse.gateway.groups.{id}"), json!(name));
+        }
     }
     metadata
 }
@@ -519,7 +555,7 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
     }
 }
 
-fn attribute(key: &str, value: impl Into<String>) -> Value {
+pub(super) fn attribute(key: &str, value: impl Into<String>) -> Value {
     json!({"key": key, "value": {"stringValue": value.into()}})
 }
 
@@ -595,6 +631,7 @@ mod tests {
             client_disconnected: false,
             usage_estimated: false,
             charged_cost_details: None,
+            spend_uncharged_reason: None,
             rejection: None,
             inference: crate::capture::ProviderFacts::default(),
         };
@@ -781,6 +818,11 @@ mod tests {
         facts.metadata["provider_connection_id"] = json!("connection");
         facts.metadata["key_owner_user_id"] = json!("user");
         facts.metadata["group_spend_limit_ids"] = json!(["group-limit-1"]);
+        facts.metadata["key_owner_groups"] = json!([
+            {"id": "grp-eng", "name": "Engineering"},
+            {"id": "grp-ml", "name": "ML Platform"},
+            {"id": "", "name": "Ignored"}
+        ]);
         facts.metadata["key_metadata"] = json!({
             "team": "search", "enabled": true, "cost_center": 42,
             "langfuse.gateway.response.status_code": 500,
@@ -809,6 +851,9 @@ mod tests {
             metadata["langfuse.gateway.budgets.group-limit-1"],
             "charged"
         );
+        assert_eq!(metadata["langfuse.gateway.groups.grp-eng"], "Engineering");
+        assert_eq!(metadata["langfuse.gateway.groups.grp-ml"], "ML Platform");
+        assert!(metadata.get("langfuse.gateway.groups.").is_none());
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.enabled"], true);
         assert_eq!(
             metadata["langfuse.gateway.api_key.metadata.cost_center"],
@@ -1187,6 +1232,28 @@ mod tests {
         assert_eq!(
             cost_and_source("openrouter", json!({"input_tokens": 20, "cost": 0.25})),
             (Some(json!({"total": 0.25})), None)
+        );
+    }
+
+    #[test]
+    fn spend_uncharged_reason_is_recorded_and_cannot_be_forged_by_callers() {
+        let mut context = context();
+        context.metadata.insert(
+            GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY.into(),
+            json!("unpriced_cancelled"),
+        );
+        assert!(
+            metadata(&attributes(&span(facts(), &context)))
+                .get(GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY)
+                .is_none()
+        );
+
+        let mut uncharged = facts();
+        uncharged.spend_uncharged_reason = Some("unpriced_cancelled");
+        assert_eq!(
+            metadata(&attributes(&span(uncharged, &context)))
+                .get(GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY),
+            Some(&json!("unpriced_cancelled"))
         );
     }
 

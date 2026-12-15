@@ -16,7 +16,7 @@ import {
   EVALUATOR_GALLERY_SAFETY_CALLOUT,
   EVALUATOR_GALLERY_SAFETY_SECTION_KEY,
 } from "@/src/features/evals/v2/constants/evaluatorGallery";
-import { getGalleryTemplateId } from "@/src/features/evals/v2/fns/templateGallery/galleryTemplatePresentation";
+import { getGalleryTemplateId } from "@/src/features/evals/v2/fns/templateGallery/getGalleryTemplateId";
 
 type EvaluatorGallerySectionProps = {
   section: GallerySection;

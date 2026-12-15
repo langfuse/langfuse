@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import {
   DataCard,
   type DataCardActions,
@@ -9,12 +8,11 @@ import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { cn } from "@/src/utils/tailwind";
 import DocPopup from "@/src/components/layouts/doc-popup";
 
 export const ModelCostTableCard = ({
   actions,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   fromTimestamp,
@@ -24,7 +22,8 @@ export const ModelCostTableCard = ({
   schedulerId,
 }: {
   actions?: DataCardActions;
-  className: string;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   fromTimestamp: Date;
@@ -107,7 +106,7 @@ export const ModelCostTableCard = ({
     : [];
 
   return (
-    <div className={cn(className, "h-full")}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <DocPopup
         description="Calculated multiplying the number of tokens with cost per token for each model."
         href="https://langfuse.com/docs/model-usage-and-cost"

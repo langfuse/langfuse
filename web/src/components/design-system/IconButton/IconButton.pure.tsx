@@ -11,6 +11,8 @@ const buttonVariants = cva(
           "text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         ghost:
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
+        secondary:
+          "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         outline:
           "border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         outlineDestructive:
@@ -50,6 +52,7 @@ type IconButtonProps = NativeButtonProps & {
   variant?:
     | "ghost"
     | "plain"
+    | "secondary"
     | "outline"
     | "outlineDestructive"
     | "subtle"
@@ -60,6 +63,7 @@ type IconButtonProps = NativeButtonProps & {
 const iconColors = {
   plain: "inherit",
   ghost: "default",
+  secondary: "inherit",
   outline: "default",
   outlineDestructive: "destructive",
   subtle: "default",

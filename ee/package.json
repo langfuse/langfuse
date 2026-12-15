@@ -19,7 +19,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "dotenv -e ../../.env -- tsc --noEmit --skipLibCheck --incremental --tsBuildInfoFile .tsbuildinfo",
+    "typecheck": "dotenv -e ../../.env -- tsc --noEmit --skipLibCheck --incremental false",
     "dev": "tsc --watch",
     "lint": "oxlint --max-warnings 0",
     "lint:fix": "oxlint --fix ."

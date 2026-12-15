@@ -1,4 +1,4 @@
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import { useId, useState } from "react";
 
 import { Radio } from "@/src/components/design-system/Radio/Radio";
@@ -37,7 +37,7 @@ export function RuleFilterStep({
     return { from: new Date(to.getTime() - SEVEN_DAYS_MS), to };
   });
   const scopeGroupName = useId();
-  const isTraceTranscript = targetObject === TopicsTargetObject;
+  const isTraceTranscript = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   const showDelayedTrafficWarning = useHasRecentDelayedTraceTraffic({
     projectId,
     enabled: isTraceTranscript,
@@ -78,10 +78,12 @@ export function RuleFilterStep({
           <label className="flex items-center gap-2 text-sm">
             <Radio
               name={scopeGroupName}
-              value={TopicsTargetObject}
+              value={EvalTargetObject.TRACE_TRANSCRIPT}
               checked={isTraceTranscript}
               disabled={scopeLocked}
-              onChange={() => actions.setTargetObject(TopicsTargetObject)}
+              onChange={() =>
+                actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT)
+              }
             />
             Trace
           </label>

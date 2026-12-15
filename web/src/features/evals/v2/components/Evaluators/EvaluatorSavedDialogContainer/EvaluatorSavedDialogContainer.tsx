@@ -3,7 +3,6 @@
 import {
   EvalTemplateType,
   EvalTargetObject,
-  TopicsTargetObject,
   type FilterState,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
@@ -47,7 +46,9 @@ type EvaluatorSavedDialogEvaluator = {
   hasCompletedTestCall?: boolean;
   testRunCostUsd?: number | null;
   /** Defaults to observations. */
-  targetObject?: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+  targetObject?:
+    | typeof EvalTargetObject.EVENT
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
 };
 
 export function EvaluatorSavedDialogContainer({
@@ -67,9 +68,10 @@ export function EvaluatorSavedDialogContainer({
 }) {
   const capture = useEvalCapture();
   const utils = api.useUtils();
-  const isTraceTranscript = evaluator.targetObject === TopicsTargetObject;
+  const isTraceTranscript =
+    evaluator.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   const ruleTargetObjects = isTraceTranscript
-    ? [TopicsTargetObject]
+    ? [EvalTargetObject.TRACE_TRANSCRIPT]
     : [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT];
   const activation = useActivationEstimate({ projectId });
   const requestActivation = activation.requestActivation;
@@ -150,7 +152,9 @@ export function EvaluatorSavedDialogContainer({
     () =>
       classifySampleFiltersForRule(
         evaluator.sampleFilter,
-        isTraceTranscript ? TopicsTargetObject : EvalTargetObject.EVENT,
+        isTraceTranscript
+          ? EvalTargetObject.TRACE_TRANSCRIPT
+          : EvalTargetObject.EVENT,
       ),
     [evaluator.sampleFilter, isTraceTranscript],
   );
@@ -231,7 +235,9 @@ export function EvaluatorSavedDialogContainer({
       evaluatorId: evaluator.id,
       filter: supportedRuleFilters,
       sampling,
-      ...(isTraceTranscript ? { targetObject: TopicsTargetObject } : {}),
+      ...(isTraceTranscript
+        ? { targetObject: EvalTargetObject.TRACE_TRANSCRIPT }
+        : {}),
     });
     if (result.action === "created") {
       capture("evaluation_rules:create", {
@@ -751,7 +757,7 @@ export function EvaluatorSavedDialogContainer({
         initialEvaluator={{ ...evaluator, initialVariableMapping: null }}
         {...(isTraceTranscript
           ? {
-              targetObject: TopicsTargetObject,
+              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               lockScope: true,
               initialFilter: supportedRuleFilters,
             }

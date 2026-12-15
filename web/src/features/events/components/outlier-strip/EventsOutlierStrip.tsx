@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable no-nested-ternary */
 import { useMemo, useState } from "react";
 import type * as React from "react";

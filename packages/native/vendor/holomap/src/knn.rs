@@ -8,6 +8,8 @@
 //! umap-learn's behaviour on the same lists.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::metric::{Metric, cosine, euclidean};
 
@@ -89,6 +91,117 @@ pub fn exact_knn(data: &[f32], n_features: usize, k: usize, metric: Metric) -> K
     Knn { k, indices, dists }
 }
 
+/// Cosine kNN in `f32` for the reductions' neighbour graph: rows are normalised once,
+/// then `1 − dot` is computed in cache tiles. Same `(distance, index)` order and self-slot
+/// rule as [`exact_knn`]; lists differ from it only where `f32` rounding reorders near-ties.
+pub fn cosine_knn(data: &[f32], n_features: usize, k: usize) -> Knn {
+    let n = data.len() / n_features;
+    let mut unit = data.to_vec();
+    for row in unit.chunks_exact_mut(n_features) {
+        let norm = row.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if norm > 0.0 {
+            row.iter_mut().for_each(|x| *x /= norm);
+        }
+    }
+    // f32 rounding leaves identical rows a small residue that would become rho, so rows that
+    // `exact_knn` puts at 0 (bitwise duplicates, and any pair with an all-zero row) get exactly 0.
+    let twin = identical_rows(data, n_features);
+    let zero: Vec<bool> = data
+        .chunks_exact(n_features)
+        .map(|row| row.iter().all(|&x| x == 0.0))
+        .collect();
+    let sel = k.min(n);
+    let order =
+        |x: &(f32, u32), y: &(f32, u32)| -> Ordering { x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)) };
+    let insert = |row: &mut Vec<(f32, u32)>, cand: (f32, u32)| {
+        if row.len() == sel && order(&cand, &row[sel - 1]) != Ordering::Less {
+            return;
+        }
+        let pos = row
+            .binary_search_by(|e| order(e, &cand))
+            .unwrap_or_else(|p| p);
+        row.insert(pos, cand);
+        if row.len() > sel {
+            row.pop();
+        }
+    };
+    let mut rows: Vec<Vec<(f32, u32)>> = (0..n)
+        .map(|i| {
+            let mut row = Vec::with_capacity(sel + 1);
+            if sel > 0 {
+                row.push((0.0, i as u32));
+            }
+            row
+        })
+        .collect();
+    const TILE: usize = 64;
+    for ib in (0..n).step_by(TILE) {
+        for jb in (ib..n).step_by(TILE) {
+            for i in ib..(ib + TILE).min(n) {
+                let a = &unit[i * n_features..(i + 1) * n_features];
+                for j in jb.max(i + 1)..(jb + TILE).min(n) {
+                    let b = &unit[j * n_features..(j + 1) * n_features];
+                    let d = if twin[i] == twin[j] || zero[i] || zero[j] {
+                        0.0
+                    } else {
+                        (1.0 - dot(a, b)).max(0.0)
+                    };
+                    insert(&mut rows[i], (d, j as u32));
+                    insert(&mut rows[j], (d, i as u32));
+                }
+            }
+        }
+    }
+    let mut indices = Vec::with_capacity(n * sel);
+    let mut dists = Vec::with_capacity(n * sel);
+    for row in rows {
+        for (d, j) in row {
+            indices.push(j);
+            dists.push(d);
+        }
+    }
+    Knn { k, indices, dists }
+}
+
+/// For every row, the index of the first row with the same bits.
+fn identical_rows(data: &[f32], n_features: usize) -> Vec<u32> {
+    let rows: Vec<&[f32]> = data.chunks_exact(n_features).collect();
+    let same = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
+    let mut seen: HashMap<u64, Vec<u32>> = HashMap::new();
+    rows.iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let mut hasher = DefaultHasher::new();
+            row.iter().for_each(|x| x.to_bits().hash(&mut hasher));
+            let candidates = seen.entry(hasher.finish()).or_default();
+            match candidates.iter().find(|&&j| same(rows[j as usize], row)) {
+                Some(&j) => j,
+                None => {
+                    candidates.push(i as u32);
+                    i as u32
+                }
+            }
+        })
+        .collect()
+}
+
+// Eight independent lanes let the compiler vectorise the sum; the summation order is fixed.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let (ca, ra) = a.as_chunks::<8>();
+    let (cb, rb) = b.as_chunks::<8>();
+    let mut acc = [0.0f32; 8];
+    for (x, y) in ca.iter().zip(cb) {
+        for ((lane, x), y) in acc.iter_mut().zip(x).zip(y) {
+            *lane += x * y;
+        }
+    }
+    let mut sum = acc.iter().sum::<f32>();
+    for (x, y) in ra.iter().zip(rb) {
+        sum += x * y;
+    }
+    sum
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +250,53 @@ mod tests {
         let knn = exact_knn(&data, 2, 3, Metric::Cosine);
         assert_eq!(&knn.indices[0..3], &[0, 1, 2]);
         assert!(knn.dists[1] < knn.dists[2]);
+    }
+
+    #[test]
+    fn cosine_knn_matches_exact_knn_at_embedding_width() {
+        // 300 pseudo-random 1024-d rows with three duplicate pairs and two all-zero rows
+        let dims = 1024;
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut data: Vec<f32> = (0..300 * dims)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 40) as f32 / (1u64 << 24) as f32 - 0.5
+            })
+            .collect();
+        for (from, to) in [(0, 2), (10, 200), (37, 299)] {
+            let row = data[from * dims..(from + 1) * dims].to_vec();
+            data[to * dims..(to + 1) * dims].copy_from_slice(&row);
+        }
+        for zero in [50, 51] {
+            data[zero * dims..(zero + 1) * dims].fill(0.0);
+        }
+        let exact = exact_knn(&data, dims, 15, Metric::Cosine);
+        let fast = cosine_knn(&data, dims, 15);
+        for i in 0..300 {
+            let (fi, ei) = (
+                &fast.indices[i * 15..][..15],
+                &exact.indices[i * 15..][..15],
+            );
+            let (fd, ed) = (&fast.dists[i * 15..][..15], &exact.dists[i * 15..][..15]);
+            // Duplicates and zero rows are exactly 0; the f64 path can leave them 1e-16 apart,
+            // which reorders that zero-distance prefix but nothing after it.
+            let ties = fd.iter().take_while(|&&d| d == 0.0).count();
+            assert!(ed[..ties].iter().all(|&d| d < 1e-12), "row {i}");
+            let (mut a, mut b) = (fi[..ties].to_vec(), ei[..ties].to_vec());
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "row {i}");
+            assert_eq!(fi[ties..], ei[ties..], "row {i}");
+            for (a, b) in fd.iter().zip(ed) {
+                assert!((a - b).abs() < 1e-5, "row {i}");
+            }
+        }
+        assert!(
+            [(0, 2), (10, 200), (37, 299)]
+                .iter()
+                .all(|&(a, b)| { fast.indices[a * 15..][..15].contains(&(b as u32)) })
+        );
     }
 }

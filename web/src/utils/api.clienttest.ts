@@ -547,6 +547,31 @@ describe("fetchWithParseErrorStatus", () => {
     expect(thrown).toBeInstanceOf(TrpcNonJsonResponseError);
     expect(thrown).toMatchObject({ responseStatus: 504, cause: safari });
   });
+
+  it("wraps Firefox truncated-body TypeError with the HTTP status", async () => {
+    const firefox = new TypeError(
+      "Content-Length header of network response exceeds response Body.",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        responseWithJson("", 200, "application/json", async () => {
+          throw firefox;
+        }),
+      ),
+    );
+
+    const response = await fetchWithParseErrorStatus("http://localhost/x");
+    const thrown = await response.json().then(
+      () => {
+        throw new Error("expected json() to reject");
+      },
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toBeInstanceOf(TrpcNonJsonResponseError);
+    expect(thrown).toMatchObject({ responseStatus: 200, cause: firefox });
+  });
 });
 
 describe("getTrpcErrorCode / getTrpcErrorPath", () => {
@@ -1123,7 +1148,7 @@ describe("reportTrpcErrorWithoutToast", () => {
     expect(options.fingerprint[0]).toBe("trpc-client-error");
   });
 
-  it("does not capture Safari, Chrome, or HTML gateway parse failures", async () => {
+  it("does not capture Safari, Chrome, HTML gateway, or Firefox truncated-body parse failures", async () => {
     const safari = TRPCClientError.from(
       new DOMException(
         "The string did not match the expected pattern.",
@@ -1140,13 +1165,23 @@ describe("reportTrpcErrorWithoutToast", () => {
     rememberTrpcToastOperation(chrome, "prompts.allVersions");
     const html = TRPCClientError.from(new TrpcNonJsonResponseError(504));
     rememberTrpcToastOperation(html, "prompts.allVersions");
+    const firefox = TRPCClientError.from(
+      new TrpcNonJsonResponseError(
+        200,
+        new TypeError(
+          "Content-Length header of network response exceeds response Body.",
+        ),
+      ),
+    );
+    rememberTrpcToastOperation(firefox, "events.all");
 
     reportTrpcErrorWithoutToast(safari, "prompts");
     reportTrpcErrorWithoutToast(chrome, "prompts");
     reportTrpcErrorWithoutToast(html, "prompts");
+    reportTrpcErrorWithoutToast(firefox, "traces");
 
     expect(captureExceptionMock).not.toHaveBeenCalled();
-    expect(addBreadcrumbMock).toHaveBeenCalledTimes(3);
+    expect(addBreadcrumbMock).toHaveBeenCalledTimes(4);
     expect(addBreadcrumbMock.mock.calls[1]![0].data).toMatchObject({
       status: 502,
       path: "prompts.allVersions",
@@ -1154,6 +1189,10 @@ describe("reportTrpcErrorWithoutToast", () => {
     expect(addBreadcrumbMock.mock.calls[2]![0].data).toMatchObject({
       status: 504,
       path: "prompts.allVersions",
+    });
+    expect(addBreadcrumbMock.mock.calls[3]![0].data).toMatchObject({
+      status: 200,
+      path: "events.all",
     });
   });
 

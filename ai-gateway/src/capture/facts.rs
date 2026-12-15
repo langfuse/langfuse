@@ -79,13 +79,15 @@ pub(crate) struct InferenceFacts {
     /// What a spend-limited key was charged, priced from the model's tiers. The
     /// generation carries it so Langfuse stores the amount the limit counted.
     pub charged_cost_details: Option<crate::spend::UsageCostType>,
+    /// Why a spend-limited request added no cost to its budget counters, if any.
+    pub spend_uncharged_reason: Option<&'static str>,
     pub rejection: Option<GatewayRejection>,
     #[serde(flatten)]
     pub inference: ProviderFacts,
 }
 
 /// Provider adapters fill this common envelope without translating native payloads.
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub(crate) struct ProviderFacts {
     pub model: Option<String>,
     pub requested_model: Option<String>,

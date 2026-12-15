@@ -1,3 +1,4 @@
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import { useId, useMemo, useState } from "react";
 import { PencilLine, PlusIcon, Trash, Users } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
@@ -91,18 +92,6 @@ export function GroupsSettings({ orgId }: { orgId: string }) {
     </>
   );
 
-  if (!hasEntitlement) {
-    return (
-      <div>
-        {header}
-        <Banner title="Not available">
-          Groups are not available on your plan. Please upgrade to access this
-          feature.
-        </Banner>
-      </div>
-    );
-  }
-
   if (!hasAccess) {
     return (
       <div>
@@ -110,6 +99,20 @@ export function GroupsSettings({ orgId }: { orgId: string }) {
         <Banner title="Access denied">
           You do not have permission to view the groups of this organization.
         </Banner>
+      </div>
+    );
+  }
+
+  if (!hasEntitlement) {
+    return (
+      <div>
+        {header}
+        <PlanLockedPage lock="groups">
+          <Banner title="Not available">
+            Groups are not available on your plan. Please upgrade to access this
+            feature.
+          </Banner>
+        </PlanLockedPage>
       </div>
     );
   }

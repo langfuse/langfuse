@@ -34,6 +34,25 @@ const CALLER_CONTEXT_HEADERS: [(&str, &str); 9] = [
     ("langfuse-metadata", "private:value"),
 ];
 
+fn rewrite_body(
+    body: Bytes,
+    model_range: Range<usize>,
+    provider_model: &str,
+) -> Result<Bytes, ProviderError> {
+    let (prefix, suffix) = forward::split_upstream_body(
+        Route::OpenAiResponses,
+        body,
+        model_range,
+        false,
+        &StreamOptions::default(),
+        Vec::new(),
+    )?;
+    let model = serde_json::to_vec(provider_model).map_err(|_| ProviderError::Configuration)?;
+    Ok(Bytes::from(
+        [prefix.as_ref(), model.as_slice(), suffix.as_ref()].concat(),
+    ))
+}
+
 #[test]
 fn model_rewrite_changes_only_the_top_level_model_bytes() {
     let original = Bytes::from_static(
@@ -44,7 +63,7 @@ fn model_rewrite_changes_only_the_top_level_model_bytes() {
     );
     let model_range = model_range(&original).unwrap();
     assert_eq!(
-        rewrite_body(original, model_range, "provider-model", None, Vec::new()).unwrap(),
+        rewrite_body(original, model_range, "provider-model").unwrap(),
         expected
     );
 }
@@ -53,7 +72,7 @@ fn model_rewrite_changes_only_the_top_level_model_bytes() {
 fn model_rewrite_fails_closed_for_an_invalid_model_range() {
     let missing = Bytes::from_static(br#"{"input":{"model":"nested-model"}}"#);
     assert!(matches!(
-        rewrite_body(missing, 100..110, "provider-model", None, Vec::new()),
+        rewrite_body(missing, 100..110, "provider-model"),
         Err(ProviderError::Configuration)
     ));
 }
@@ -105,7 +124,7 @@ fn tcp_keepalive_retries_cover_timeout_within_kernel_bounds() {
 
 fn provider_with_policy(origin: String, policy: OutboundPolicy) -> ProviderTransport {
     let mut provider = ProviderTransport::with_limits(ProviderLimits::default(), policy).unwrap();
-    provider.origin_override = Some(origin);
+    provider.destinations.origin_override = Some(origin);
     provider
 }
 
@@ -186,12 +205,82 @@ async fn private_destinations_need_an_operator_exemption() {
     assert_eq!(upstream.calls(), 2);
 }
 
+#[tokio::test]
+async fn custom_base_url_forwarding_sets_gateway_hop_header() {
+    let hop_seen = Arc::new(std::sync::Mutex::new(Vec::<Option<String>>::new()));
+    let recorded = hop_seen.clone();
+    let hop_server = FakeServer::start(move |request| {
+        let recorded = recorded.clone();
+        async move {
+            let value = request
+                .headers()
+                .get(crate::http::GATEWAY_HOP_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            recorded.lock().unwrap().push(value);
+            Response::new(Body::empty())
+        }
+    })
+    .await;
+    let hop_port = hop_server.url.rsplit(':').next().unwrap().to_owned();
+    let custom_relay = provider_with_policy(
+        format!("http://localhost:{hop_port}"),
+        OutboundPolicy {
+            whitelisted_hosts: vec!["localhost".to_owned()],
+            ..OutboundPolicy::default()
+        },
+    )
+    .with_hop_token("fedcba9876543210");
+    custom_relay
+        .forward(
+            custom_relay.admit(None),
+            resolved_custom_base_url_context("https://llm-proxy.example/v1").await,
+            &HeaderMap::new(),
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    let official_relay = provider_with_policy(hop_server.url.clone(), OutboundPolicy::default())
+        .with_hop_token("fedcba9876543210");
+    official_relay
+        .forward(
+            official_relay.admit(None),
+            resolved_request_context("provider-secret").await,
+            &HeaderMap::new(),
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    let mut chained_headers = HeaderMap::new();
+    chained_headers.insert(
+        axum::http::HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+        HeaderValue::from_static("0123456789abcdef"),
+    );
+    custom_relay
+        .forward(
+            custom_relay.admit(None),
+            resolved_custom_base_url_context("https://llm-proxy.example/v1").await,
+            &chained_headers,
+            Bytes::from_static(br#"{"model":"requested"}"#),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        *hop_seen.lock().unwrap(),
+        vec![
+            Some("fedcba9876543210".to_owned()),
+            None,
+            Some("0123456789abcdef,fedcba9876543210".to_owned())
+        ]
+    );
+}
+
 #[test]
 fn model_rewrite_accepts_a_shorter_provider_model() {
     let original = Bytes::from_static(br#"{"model":"connection:model","input":"large"}"#);
     let model_range = model_range(&original).unwrap();
     assert_eq!(
-        rewrite_body(original, model_range, "m", None, Vec::new()).unwrap(),
+        rewrite_body(original, model_range, "m").unwrap(),
         r#"{"model":"m","input":"large"}"#
     );
 }

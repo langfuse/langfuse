@@ -3,6 +3,7 @@ import {
   orderByFacetIds,
   resolveBuiltInTopicFacetUpdate,
   sortTopicFacets,
+  topicFacetLabels,
 } from "./index";
 
 describe("sortTopicFacets", () => {
@@ -74,6 +75,43 @@ describe("resolveBuiltInTopicFacetUpdate", () => {
       latestVersion: 3,
       changes: ["Second change", "Third change"],
     });
+  });
+
+  it("offers built-in versions with labels only while facet labels are enabled", () => {
+    const sentiment = { id: "sentiment", name: "Sentiment", version: 1 };
+    expect(resolveBuiltInTopicFacetUpdate(sentiment)).toBeNull();
+    topicFacetLabels.enabled = true;
+    try {
+      expect(resolveBuiltInTopicFacetUpdate(sentiment)).toMatchObject({
+        latestVersion: 2,
+      });
+    } finally {
+      topicFacetLabels.enabled = false;
+    }
+  });
+
+  it("does not offer an unreleased newer version or its changes", () => {
+    const withUnreleased = [
+      {
+        ...catalog[0],
+        versions: [
+          ...catalog[0].versions,
+          { ...version(4, ["Fourth change"]), released: false },
+        ],
+      },
+    ];
+    expect(
+      resolveBuiltInTopicFacetUpdate(
+        { id: "issues", name: "Issues", version: 3 },
+        withUnreleased,
+      ),
+    ).toBeNull();
+    expect(
+      resolveBuiltInTopicFacetUpdate(
+        { id: "issues", name: "Issues", version: 2 },
+        withUnreleased,
+      ),
+    ).toMatchObject({ latestVersion: 3, changes: ["Third change"] });
   });
 
   it("reports no update for the newest version", () => {

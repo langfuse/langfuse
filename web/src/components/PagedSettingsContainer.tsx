@@ -3,6 +3,7 @@ import { ArrowUpRight } from "@langfuse/icons";
 import Link from "next/link";
 import { type ReactNode } from "react";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import {
   Select,
   SelectContent,
@@ -17,6 +18,7 @@ import { useRouter } from "next/router";
 type SettingsPage = {
   title: string;
   slug: string;
+  isInternalFeature?: boolean;
   section?: string;
   show?: boolean | (() => boolean);
   /** Lists the page but blocks opening it; shown as the entry's tooltip */
@@ -197,6 +199,7 @@ function NavEntry({
     >
       {page.title}
       {page.indicator && <NavIndicator />}
+      {page.isInternalFeature && <FeatureReleaseStatus status="internal" />}
     </Link>
   );
 }

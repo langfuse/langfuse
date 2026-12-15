@@ -1,5 +1,4 @@
 /* eslint-disable @repo/component-file-structure */
-/* eslint-disable @repo/no-style-props */
 import {
   useMemo,
   useState,
@@ -35,7 +34,6 @@ import {
 } from "@/src/features/widgets/utils";
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
-import { cn } from "@/src/utils/tailwind";
 import { getWidgetChartQueryState } from "../fns/getWidgetChartQueryState";
 import { toWidgetChartDataPoint } from "../fns/toWidgetChartDataPoint";
 import { getWidgetRowLimit } from "../fns/widgetChartProps";
@@ -72,18 +70,9 @@ export type WidgetContentProps = WidgetQuerySource & {
   dimensions: WidgetDimensionConfig[];
   view: string;
   /**
-   * External loading state - when true, shows loading overlay even if query is complete.
-   * Useful when parent component needs to load data before the widget can be meaningful.
-   */
-  isExternalLoading?: boolean;
-  /**
    * Unique ID for query scheduling.
    */
   schedulerId: string;
-  /**
-   * Layout hint for loading state display. Affects spacing and text size.
-   */
-  layoutHint?: "default" | "compact" | "tight";
   /**
    * Pivot table sort state (only used for PIVOT_TABLE chart type)
    */
@@ -92,10 +81,6 @@ export type WidgetContentProps = WidgetQuerySource & {
    * Callback when pivot table sort changes
    */
   onSortChange?: (sort: OrderByState | null) => void;
-  /**
-   * Additional class names for the container
-   */
-  className?: string;
   /**
    * Optional presentation-only labels for entity_dimension values.
    */
@@ -189,7 +174,6 @@ export function useWidgetChart({
     | "metrics"
     | "dimensions"
     | "view"
-    | "isExternalLoading"
     | "schedulerId"
     | "sortState"
     | "onSortChange"
@@ -200,7 +184,7 @@ export function useWidgetChart({
     | "legendPosition"
     | "zeroBaseline"
     | "usdPrecision"
-  >) {
+  > & { isExternalLoading?: boolean }) {
   // Transport-only: `version` is a prop here, so an unresolved session can
   // never change WHAT is queried — only whether it streams (SSE) or not.
   const { isV4 } = useReadPath();
@@ -433,14 +417,11 @@ export function useWidgetChart({
 }
 
 export function WidgetContent({
-  isExternalLoading,
-  layoutHint,
-  className,
   emptyState,
   ...queryProps
 }: WidgetContentProps) {
   const { chartProps, chartLoadingState, loadingProgress, onRetry } =
-    useWidgetChart({ ...queryProps, isExternalLoading });
+    useWidgetChart(queryProps);
   const { isLoading, ...chart } = chartProps;
   const showEmpty =
     (isTimeSeriesChart(chart.chartType) ||
@@ -453,7 +434,7 @@ export function WidgetContent({
 
   const prepared = usePreparedWidgetChart({
     ...chart,
-    active: !isExternalLoading && !showEmpty,
+    active: !showEmpty,
   });
   const { confirmation } = prepared;
   const content: Visualization =
@@ -461,20 +442,8 @@ export function WidgetContent({
       ? { type: "loading", progress: loadingProgress }
       : prepared.visualization;
 
-  if (isExternalLoading) {
-    return (
-      <VisualizationFrame
-        content={{
-          type: "loading",
-          progress: { type: "spinner" },
-          layout: layoutHint ?? "default",
-        }}
-      />
-    );
-  }
-
   return (
-    <div className={cn("relative min-h-0 flex-1", className)}>
+    <div className="relative min-h-0 flex-1">
       {confirmation && <VisualizationFrame content={confirmation} />}
       {!confirmation &&
         showEmpty &&
@@ -498,14 +467,14 @@ export function WidgetContent({
                     showHintImmediately: chartLoadingState.showHintImmediately,
                     hintText: chartLoadingState.hintText,
                     progress: loadingProgress,
-                    layout: layoutHint ?? "default",
+                    layout: "tight",
                   }
                 : {
                     type: "error",
                     message:
                       chartLoadingState.hintText ?? "Unable to load chart data",
                     onRetry,
-                    layout: layoutHint ?? "default",
+                    layout: "tight",
                   }
             }
           />

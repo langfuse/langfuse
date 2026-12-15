@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
-import {
-  EvalTargetObject,
-  EvalTemplateType,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import {
@@ -58,7 +54,7 @@ const createTraceRule = (projectId: string, evaluatorId: string) =>
     {
       projectId,
       name: "trace rule",
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       filter: [],
       sampling: 1,
       enabled: false,
@@ -632,7 +628,10 @@ describe("stable evaluation rules public API", () => {
         where: { id: created.body.id },
         select: { targetObject: true, delay: true },
       }),
-    ).resolves.toEqual({ targetObject: TopicsTargetObject, delay: 0 });
+    ).resolves.toEqual({
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+      delay: 0,
+    });
 
     const inheritedObservationMapping = await makeAPICall(
       "POST",
@@ -894,6 +893,62 @@ describe("stable evaluation rules public API", () => {
     await expect(
       prisma.evaluationRule.findUnique({ where: { id: traceRule.id } }),
     ).resolves.toBeNull();
+  });
+
+  it("hides trace rules and evaluators from other projects", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const { auth: otherProjectAuth, projectId: otherProjectId } =
+      await createOrgProjectAndApiKey();
+    const evaluator = await createCodeEvaluator("cross-project trace", auth);
+    const traceRule = await createTraceRule(projectId, evaluator.body.id);
+
+    for (const [method, body] of [
+      ["GET", undefined],
+      ["PATCH", { name: "cross-project rename", enabled: true }],
+      ["PATCH", { filter: [] }],
+      ["DELETE", undefined],
+    ] as const) {
+      const response = await makeAPICall(
+        method,
+        `/api/public/v2/evaluation-rules/${traceRule.id}`,
+        body,
+        otherProjectAuth,
+      );
+      expect(response.status).toBe(404);
+      expect(PublicApiError.parse(response.body)).toMatchObject({
+        code: "resource_not_found",
+        message: "Evaluation rule not found",
+      });
+    }
+    await expect(
+      prisma.evaluationRule.findUniqueOrThrow({
+        where: { id: traceRule.id },
+        select: { projectId: true, name: true, status: true },
+      }),
+    ).resolves.toEqual({ projectId, name: "trace rule", status: "INACTIVE" });
+
+    const crossProjectEvaluator = await makeAPICall(
+      "POST",
+      "/api/public/v2/evaluation-rules",
+      {
+        name: "cross-project evaluator rule",
+        target: "trace",
+        enabled: false,
+        filter: [],
+        evaluatorAssignments: [
+          { evaluatorId: evaluator.body.id, variableMapping: null },
+        ],
+      },
+      otherProjectAuth,
+    );
+    expect(crossProjectEvaluator.status).toBe(404);
+    expect(PublicApiError.parse(crossProjectEvaluator.body)).toMatchObject({
+      code: "resource_not_found",
+      message: "Evaluator not found",
+    });
+    await expect(
+      prisma.evaluationRule.count({ where: { projectId: otherProjectId } }),
+    ).resolves.toBe(0);
   });
 
   it("patches an evaluation rule", async () => {

@@ -1,3 +1,4 @@
+import { ConnectedHaloAutomations } from "@/src/features/in-app-agent/components/HaloAutomations/ConnectedHaloAutomations";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import Header from "@/src/components/layouts/header";
 import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
@@ -18,10 +19,12 @@ import { PostHogLogo } from "@/src/components/PostHogLogo";
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import { Card } from "@/src/components/ui/card";
 import { TransferProjectDialogController } from "@/src/features/projects/components/TransferProjectDialogController";
-import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
 import { useRouter } from "next/router";
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { ActionButton } from "@/src/components/ActionButton";
+import { isCloudPlan } from "@langfuse/shared";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { Webhook } from "@langfuse/icons";
 import { BatchExportsSettingsPage } from "@/src/features/batch-exports/components/BatchExportsSettingsPage";
 import { BatchActionsSettingsPage } from "@/src/features/batch-actions/components/BatchActionsSettingsPage";
@@ -48,22 +51,27 @@ import { useExternalMediaStorage } from "@/src/ee/features/external-media-storag
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { useSession } from "next-auth/react";
 
 type ProjectSettingsPageEntry = {
   title: string;
   slug: string;
+  isInternalFeature?: boolean;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
 } & ({ content: React.ReactNode } | { href: string });
 
 export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
+  const { data: session } = useSession();
   const router = useRouter();
   const { project, organization } = useQueryProject();
   const showBillingSettings = useHasEntitlement("cloud-billing");
-  const showRetentionSettings = useHasEntitlement("data-retention");
-  const showProtectedLabelsSettings = useHasEntitlement(
-    "prompt-protected-labels",
-  );
+  // On Cloud, plan-gated settings are shown locked rather than hidden.
+  const isCloud = isCloudPlan(usePlan()) === true;
+  const showRetentionSettings = useHasEntitlement("data-retention") || isCloud;
+  const showProtectedLabelsSettings =
+    useHasEntitlement("prompt-protected-labels") || isCloud;
   const showProjectNotificationChannels = useHasProjectAccess({
     projectId: project?.id,
     scope: "automations:CUD",
@@ -78,6 +86,15 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "projectGroups:read",
   });
   const showGroups = canReadGroups;
+  const hasInternalFeatures = useInternalFeaturesEnabled();
+  const canReadAutomations = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "haloAutomations:read",
+  });
+  const showHaloAutomations =
+    hasInternalFeatures &&
+    session?.environment?.inAppAgentEnabled === true &&
+    canReadAutomations;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -93,6 +110,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showScoreConfigSettings,
     showV4Migration,
     showGroups,
+    showHaloAutomations,
   });
 }
 
@@ -107,6 +125,7 @@ const getProjectSettingsPages = ({
   showScoreConfigSettings,
   showV4Migration,
   showGroups,
+  showHaloAutomations,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -118,6 +137,7 @@ const getProjectSettingsPages = ({
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
   showGroups: boolean;
+  showHaloAutomations: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -310,6 +330,15 @@ const getProjectSettingsPages = ({
     slug: "audit-logs",
     cmdKKeywords: ["trail"],
     content: <AuditLogsSettingsPage projectId={project.id} />,
+  },
+  {
+    title: "Halo automations",
+    slug: "halo-automations",
+    isInternalFeature: true,
+    content: (
+      <ConnectedHaloAutomations key={project.id} projectId={project.id} />
+    ),
+    show: showHaloAutomations,
   },
   {
     title: "Notifications",
@@ -533,19 +562,17 @@ const Integrations = (props: { projectId: string }) => {
             purposes.
           </p>
           <div className="flex items-center gap-2">
-            <ActionButton
+            <LockedActionButton
+              lock="blob-exports"
               variant="secondary"
               hasAccess={hasAccess}
               // An existing integration stays reachable after a downgrade so
               // its status is visible and it can be deleted.
-              hasEntitlement={
-                blobStorage.hasEntitlement ||
-                Boolean(blobStorage.query.data?.config)
-              }
+              isAlwaysOpen={Boolean(blobStorage.query.data?.config)}
               href={`/project/${props.projectId}/settings/integrations/blobstorage`}
             >
               Configure
-            </ActionButton>
+            </LockedActionButton>
             <Button asChild variant="ghost">
               <Link
                 href="https://langfuse.com/docs/query-traces#blob-storage"

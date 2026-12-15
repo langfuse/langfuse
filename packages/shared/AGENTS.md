@@ -15,6 +15,13 @@
 
 ## High-Signal Entry Points
 
+- Halo automation execution: `src/in-app-agent/server/automationExecution.ts`
+  owns project locking, capacity, lease fencing and reconciliation.
+  `automationOccurrences.ts` owns the five-minute start window for scheduled
+  runs and manual reservations; expired reservations are skipped. Web checks
+  `automationReadiness.ts` before accepting manual runs: the worker refreshes a
+  Redis heartbeat, and missing or unavailable Redis is not ready. Readiness is
+  advisory; reservations still expire if dispatch stops.
 - Main exports: `src/index.ts`
 - Dashboard widget formats live in `src/features/dashboards/`. Saved `DashboardWidget.definition` owns versioned charts and Markdown; dashboards use ordinary widget placements. A null definition uses the classic query fields. All saved kinds share the whole-widget `schemaVersion: 1` contract. The `multiQuery` kind contains one visualization with queries and browser formulas; `markdown` contains Markdown. Breaking changes advance the global schema version, not a kind-specific version. Unshipped version-tagged/tabbed rich definitions are unsupported; classic Home preset cards retain explicit conversion into separate widgets. Structural reads preserve invalid queries for repair; saves validate their semantics. `src/server/services/DashboardService/widget-definition-storage.ts` owns revision-checked widget saves, atomic Home-card replacement and classic-field projections. Its `projectedWidget` export computes fallback fields without deployment checks; author saves and conversion use `validatedWidgetProjection` to enforce the deployed query engine. New authoring must create saved widgets, not inline dashboard content. `chart-conversion.ts` replaces one placement atomically; `curated-dashboard.ts` resolves managed layouts and chart/Markdown widgets directly from the code catalog. Cloning snapshots those widgets into project-owned rows; existing classic catalog registration remains for dashboard metadata and Home foreign keys.
 - DB clients and types: `src/db.ts`
@@ -72,7 +79,7 @@
   - Batch export read (`buildEventsBlobExportStreamQuery` in `src/server/queries/clickhouse-sql/events-stream-query.ts`): a query-AST query instead.
     - Events filters: `lowerEventsPredicate` / `lowerEventsSearch`.
     - Score filters (level-agnostic): `lowerEventsScoreCondition` in `src/server/repositories/events-score-predicate.ts`, over the joined score aggregates `__lf_s` (observation scores) and `__lf_ts` (trace scores). Every relation of the export query carries the `__lf_` prefix and is listed in `EVENTS_BATCH_EXPORT_RELATION_NAMES` (`events-batch-export-format.ts`), whose names no score column takes; the events relation `e` is renamed to `__lf_e` at compile time.
-    - ClickHouse-formatted file: `buildEventsBatchExportFormattedQuery` (`src/server/queries/clickhouse-sql/events-batch-export-format.ts`) wraps that read so ClickHouse writes the CSV/JSON/JSONL file itself, column for column like the worker's JS transforms minus `comments`. The worker uses it for all projects except those in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS` (`*` turns it off).
+    - ClickHouse-formatted file: `buildEventsBatchExportFormattedQuery` (`src/server/queries/clickhouse-sql/events-batch-export-format.ts`) takes the same input plus the score names and file format, and compiles that read with an outer select in one query-AST compile (`quotedOutputAliases`, since score names are column names), so ClickHouse writes the CSV/JSON/JSONL file itself, column for column like the worker's JS transforms minus `comments`. The worker uses it for all projects except those in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS` (`*` turns it off).
   - Filter grouping, the lowerability check, `startTime` bounds, the `positionInTrace` strip and the legacy `scores` column resolution live in `events-row-selection.ts` (repositories), shared by the export and the legacy planner, which re-exports what other modules import from it.
   - Score aggregates: the `__lf_scores_agg` / `__lf_trace_scores_agg` CTE bodies (joined as `__lf_s` / `__lf_ts`), their row types and the `score_booleans` / `score_categories` entry encodings live in `src/server/repositories/events-score-aggregates.ts`. A query that joins only one aggregate passes that alias to `lowerEventsScoreCondition`, which rejects a condition reading the other.
   - Observations public API row filter (`compilePublicApiObservationsFilter` in `src/server/queries/clickhouse-sql/events-public-api-observation-filter.ts`):
@@ -85,6 +92,7 @@
     - `events-predicate.golden.test.ts` checks the condition wiring (type, operator, binds, routing, errors) against `FilterList` per field × type × operator, and the search against `eventSearchCondition`.
     - Both filter sides share the column SQL; the row-selection goldens (`events.golden.test.ts`) pin it with one planner filter per column kind (bare, quoted, expression, usage/cost-map expression, array, empty-equals-null, ingestion columns). A field of a new kind needs a case there.
 - Query-builder predicate (client-safe half): `src/query-ast/*`, exported from the main barrel — the `Predicate` tree (`and | or | not | condition`) with its zod schema, `PredicateWithSearch` (the tree plus at most one free-text search), the `FilterState` + `searchQuery`/`searchType` codec (`fromFilterState` / `toFilterState`), `analyzePredicate` contradiction diagnostics, and the semantic source registry (`eventsPredicateSource`, kept in parity with `eventsTableCols` and the events search columns by `sources.test.ts`). No server imports here.
+  - `AgentScope` / `agentScopeSchema` carry an optional exact `name` and an optional `requireRun` flag. `agentScopeConditions` (`events-agent-scope.ts`, server barrel) turns a scope into row conditions over `e` at the server edge: the name as its three-key metadata OR (never inherited from a parent), `requireRun: true` as the run-marker prefilter plus the verified-run condition (one distinct non-empty name, producer allowlist on `scope_name`). Events row selection, filter options and v2 observation dashboards take them as generic `extraEventsConditions` and apply them before pagination or aggregation.
 - Postgres schema: `prisma/schema.prisma`
 - Prisma migrations: `prisma/migrations/*`
 - Canonical ClickHouse migration templates (rendered for clustered and unclustered installs): `clickhouse/migrations/canonical/*`. `events_full.event_bytes` defaults to `byteSize` of customer payload, identifiers and descriptions (migration 0056), excluding internal bookkeeping and copied experiment metadata. Keep this estimate stable across small schema additions; include new large customer payload fields via a new migration. Core and billing projections preserve the untruncated payload estimate. Inserts may omit it; reads require it.
@@ -131,7 +139,7 @@
   receive the storage object. The writer takes `TraceTranscriptData` with transcript,
   `executionIssues` (empty without a transcript) and required `traceContext`; session ID and trace name are nullable. The reader
   requires and returns both. Context timestamps
-  stay ISO strings. The writer skips envelopes over 1,000,000 UTF-16
+  stay ISO strings. The writer skips envelopes over `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` (default 1,000,000) UTF-16
   units; the reader validates the stored version and restores message dates, and
   throws `UnsupportedTraceTranscriptVersionError` for a newer version, which
   callers treat as retryable. Same-revision PUTs may overwrite.

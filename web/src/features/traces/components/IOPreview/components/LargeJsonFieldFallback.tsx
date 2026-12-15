@@ -30,7 +30,6 @@ export function LargeJsonFieldFallback({
   charCount,
   rowCount,
   downloadFileBase,
-  hideTitle = false,
   downloadOnly = false,
 }: {
   title: string;
@@ -47,9 +46,6 @@ export function LargeJsonFieldFallback({
   rowCount?: number;
   /** File name without extension. */
   downloadFileBase: string;
-  /** Omit the field-name heading — used when the surrounding section already
-   *  renders the title (JSON Beta section footer). */
-  hideTitle?: boolean;
   /** Render just the download escape hatch (size note + button), no "too large"
    *  message or preview. Used when the field IS being rendered lazily above and
    *  the download is only a secondary escape hatch. */
@@ -103,9 +99,6 @@ export function LargeJsonFieldFallback({
     <div className="io-message-content ph-no-capture">
       <div className="my-2 flex flex-col gap-2 rounded-sm border border-dashed p-3">
         <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-          {!hideTitle && (
-            <span className="text-foreground font-bold">{title}</span>
-          )}
           <span>{sizeSummary} — too large to render in JSON view</span>
         </div>
         <p className="text-muted-foreground text-xs">

@@ -17,6 +17,11 @@ import { VisualizationFrame } from "@/src/components/design-system/charts/Visual
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import {
+  usePresetLockedOn,
+  usePresetsFooterLock,
+} from "@/src/features/plan-locks/hooks";
+import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
@@ -98,6 +103,8 @@ export function MultiQueryEditor({
   );
   const pageTimeRange = useDashboardDateRange().timeRange;
   const lookbackLimit = useEntitlementLimit("data-access-days");
+  const presetLockedOn = usePresetLockedOn();
+  const presetsFooterLock = usePresetsFooterLock();
   // Until a range is picked, the page's preset shows only when the editor was handed that window.
   // A preset's two ends are read from the clock separately, so its length can be off by a few milliseconds.
   const openedOn = (() => {
@@ -290,6 +297,10 @@ export function MultiQueryEditor({
               ) : null}
             </div>
             <TimeRangePicker
+              presetLockedOn={presetLockedOn}
+              presetsFooter={
+                presetsFooterLock && <PresetLockFooter {...presetsFooterLock} />
+              }
               timeRange={previewTimeRange ?? openedOn}
               onTimeRangeChange={(timeRange) => {
                 setPreviewTimeRange(timeRange);

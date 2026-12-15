@@ -77,6 +77,8 @@ type AuditableResource =
   | "gatewaySpendLimit"
   | "gatewayGuardrail"
   | "gatewayModelAccessPolicy"
+  | "gatewayVirtualModel"
+  | "gatewayMcpServer"
   | "topicConfig"
   | "group"
   | "supportAccess"

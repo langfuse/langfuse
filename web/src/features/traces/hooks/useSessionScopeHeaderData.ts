@@ -17,10 +17,13 @@ export function useSessionScopeHeaderData({
   const traceFilters = filters.filter(
     (filter) => filter.column === "traceName" || unmatchedTraces === "hide",
   );
-  const session = api.sessions.byIdWithScoresFromEvents.useQuery({
-    projectId,
-    sessionId,
-  });
+  const session = api.sessions.byIdWithScoresFromEvents.useQuery(
+    {
+      projectId,
+      sessionId,
+    },
+    { meta: { silentHttpCodes: [404] } },
+  );
   const traces = api.sessions.tracesFromEvents.useQuery({
     projectId,
     sessionId,

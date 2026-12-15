@@ -275,6 +275,7 @@ type CreateAgUiStreamOptions = {
   sandbox?: InAppAgentSandbox;
   /** Adds a run instruction telling the model its earlier workspace files are gone. */
   sandboxWorkspaceWasReset?: boolean;
+  automation?: { assertActive: () => Promise<void> };
 };
 
 export async function createAgUiStream(params: {
@@ -1055,8 +1056,9 @@ function withToolExecutionTiming<TTool>(params: {
   tools: Record<string, TTool>;
   onStart?: (toolCallId: string) => void;
   onEnd?: (toolCallId: string) => void;
+  assertActive?: () => Promise<void>;
 }): Record<string, TTool> {
-  if (!params.onStart && !params.onEnd) {
+  if (!params.onStart && !params.onEnd && !params.assertActive) {
     return params.tools;
   }
 
@@ -1076,6 +1078,7 @@ function withToolExecutionTiming<TTool>(params: {
         {
           ...tool,
           execute: async (inputData: unknown, context: unknown) => {
+            await params.assertActive?.();
             const toolCallId = getToolCallId(context);
             if (!toolCallId) {
               return execute(inputData, context);
@@ -1188,7 +1191,10 @@ async function createMastraAdapter(params: {
     // agent.stream(..., { toolsets }) call. Keep Mastra's per-request MCP
     // discovery, then prefix tool names for constructor-based tools so the
     // model sees the same names that later appear in AG-UI tool-call events.
-    const tools = withToolExecutionTiming({
+    const sandboxTools = params.options.sandbox
+      ? createSandboxTools(params.options.sandbox)
+      : {};
+    const discoveredTools = withToolExecutionTiming({
       tools: {
         ...withInAppAgentToolApproval(
           {
@@ -1220,9 +1226,7 @@ async function createMastraAdapter(params: {
               isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
-            ...(params.options.sandbox
-              ? createSandboxTools(params.options.sandbox)
-              : {}),
+            ...sandboxTools,
           },
           params.options.langfuseMcp.toolPolicy,
         ),
@@ -1242,7 +1246,21 @@ async function createMastraAdapter(params: {
       },
       onStart: params.onToolExecutionStart,
       onEnd: params.onToolExecutionEnd,
+      assertActive: params.options.automation?.assertActive,
     });
+    const tools = params.options.automation
+      ? Object.fromEntries(
+          Object.entries(discoveredTools).filter(
+            ([name, tool]) =>
+              (getInAppAgentRegistryToolName(name) !== undefined ||
+                name === IN_APP_AGENT_PRODUCT_URL_TOOL_NAME ||
+                Object.hasOwn(sandboxTools, name)) &&
+              (!("requireApproval" in tool) ||
+                tool.requireApproval === undefined ||
+                tool.requireApproval === false),
+          ),
+        )
+      : discoveredTools;
     params.onToolsAvailable?.(tools);
 
     const reasoningProviderOptions = getInAppAgentReasoningProviderOptions(

@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { prisma, Prisma } from "../../db";
+import { facetLabelsEnabled } from "./facet-labels";
+import { liveOpenRunWhere } from "./open-runs";
+import { prisma } from "../../db";
 import { LangfuseConflictError } from "../../errors/ConflictError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import {
   BUILT_IN_TOPIC_FACETS,
-  latestBuiltInTopicFacetVersion,
+  latestReleasedBuiltInTopicFacetVersion,
   resolveBuiltInTopicFacetUpdate,
   type TopicEmbeddingConfig,
   type TopicFacetBackfill,
@@ -13,7 +15,7 @@ import {
 } from "../../topics";
 import { redis } from "../redis/redis";
 import { getEnabledTopicsModels } from "./model-config";
-import { listTopicRules } from "./postgres";
+import { listTopicRules, serializeFacetOutputDefinition } from "./postgres";
 import { enqueueTopicFacetBackfill } from "./queue";
 import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
 
@@ -164,11 +166,11 @@ export async function listTopicFacetUpdates(
   return rows.flatMap((row) => {
     const version = row.versions[0];
     if (!version) return [];
-    const update = resolveBuiltInTopicFacetUpdate({
-      id: row.id,
-      name: row.name,
-      version: version.version,
-    });
+    const update = resolveBuiltInTopicFacetUpdate(
+      { id: row.id, name: row.name, version: version.version },
+      undefined,
+      facetLabelsEnabled(projectId),
+    );
     return update ? [update] : [];
   });
 }
@@ -198,14 +200,17 @@ export async function createBuiltInTopicFacetVersions(
         orderBy: { version: "desc" },
       });
       if (
-        !resolveBuiltInTopicFacetUpdate({
-          id: facetId,
-          name: facet.name,
-          version: last?.version ?? 0,
-        })
+        !resolveBuiltInTopicFacetUpdate(
+          { id: facetId, name: facet.name, version: last?.version ?? 0 },
+          undefined,
+          facetLabelsEnabled(projectId),
+        )
       )
         throw new InvalidRequestError(`${facet.name} is already up to date.`);
-      const latest = latestBuiltInTopicFacetVersion(entry);
+      const latest = latestReleasedBuiltInTopicFacetVersion(
+        entry,
+        facetLabelsEnabled(projectId),
+      );
       // Numbered like the catalog, so a version compares across projects.
       const version = latest.version;
       await tx.evaluatorVersion.create({
@@ -213,9 +218,9 @@ export async function createBuiltInTopicFacetVersions(
           evaluatorId: facetId,
           version,
           prompt: latest.prompt,
-          outputDefinition: latest.outputDefinition as
-            | Prisma.InputJsonValue
-            | undefined,
+          outputDefinition: serializeFacetOutputDefinition(
+            latest.outputDefinition,
+          ),
         },
       });
       await tx.evaluator.update({
@@ -283,7 +288,7 @@ export async function applyTopicFacetUpdates({
     where: {
       projectId,
       ruleId: { in: rules.map(({ id }) => id) },
-      status: { in: ["pending", "running"] },
+      ...liveOpenRunWhere(new Date()),
     },
   });
   if (openRuns > 0)

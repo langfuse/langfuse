@@ -152,6 +152,7 @@ describe("applyObservationFieldOverflow", () => {
     expect(mocks.recordDistribution).toHaveBeenCalledWith(
       "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
       expect.any(Number),
+      { implementation: "ts" },
     );
   });
 
@@ -332,6 +333,7 @@ describe("applyObservationFieldOverflow", () => {
     expect(mocks.recordDistribution).toHaveBeenCalledWith(
       "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
       expect.any(Number),
+      { implementation: "ts" },
     );
     expect(mocks.logger.warn).toHaveBeenCalledWith(
       "Observation field overflow processing failed; persisting original record",

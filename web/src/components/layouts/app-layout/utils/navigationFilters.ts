@@ -158,17 +158,20 @@ const filters = {
   },
 
   /**
-   * Filter routes based on organization-level RBAC scope
+   * Filter routes based on organization-level RBAC scope; on project pages,
+   * the scope is checked in the project's organization
    */
   organizationRbac: (
     route: Route,
     ctx: NavigationFilterContext,
+    organization: Organization,
   ): Route | null => {
-    if (!route.organizationRbacScope || !ctx.routerOrganizationId) return route;
+    const organizationId = ctx.routerOrganizationId ?? organization?.id;
+    if (!route.organizationRbacScope || !organizationId) return route;
 
     const hasScope = hasOrganizationAccess({
       session: ctx.session,
-      organizationId: ctx.routerOrganizationId,
+      organizationId,
       scope: route.organizationRbacScope,
     });
 
@@ -226,7 +229,7 @@ function applyFiltersToRoute(
     filters.featureFlags,
     filters.entitlements,
     filters.projectRbac,
-    filters.organizationRbac,
+    (r: Route) => filters.organizationRbac(r, ctx, organization),
     (r: Route) => filters.customShow(r, ctx, organization),
   ];
 

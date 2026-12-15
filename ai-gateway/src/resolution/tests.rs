@@ -124,7 +124,7 @@ async fn signs_the_exact_key_and_sends_api_format_and_model() {
         assert_eq!(request.headers()[AUTHORIZATION], "Bearer gw_test_alice");
         assert_eq!(request.headers()[CONTENT_TYPE], "application/json");
         assert_eq!(request.headers()["langfuse-gateway-request-id"], REQUEST_ID);
-        assert_eq!(request.headers()["langfuse-gateway-resolve-version"], "1");
+        assert_eq!(request.headers()["langfuse-gateway-resolve-version"], "2");
         assert_eq!(request.headers()["langfuse-gateway-authorization"],
             "HMAC timestamp=1800000000,signature=e104b6baa50d9b766b036e27876683aa1f4bff7f31bb6af66dce6b636a53b2bd");
         assert_eq!(to_bytes(request.into_body(), 1024).await.unwrap(),
@@ -2185,4 +2185,98 @@ fn plain_http_web_configuration_only_relaxes_the_https_requirement() {
         ControlPlaneConfig::with_plain_http("http://web.example", " "),
         Err(ResolutionError::Configuration)
     ));
+}
+
+#[test]
+fn decodes_v2_steps_only_direct_and_virtual_model_responses() {
+    let base_connection = serde_json::json!({
+        "id": "connection-1",
+        "name": "Primary OpenAI",
+        "provider": "openai",
+        "provider_model": "gpt-4.1",
+        "api_format": "openai.responses",
+        "base_url": "https://api.openai.com/v1",
+        "extra_headers": {},
+        "auth": { "type": "Bearer", "token": "private-provider-token" }
+    });
+    let attribution = serde_json::json!({
+        "organization_id": "org-1",
+        "project_id": "project-1",
+        "key_id": "key-1",
+        "user_id": "user-1",
+        "key_metadata": {},
+        "provider_connection_id": "connection-1"
+    });
+    let ingestion = serde_json::json!({
+        "access_token": ingestion_token("org-1", "project-1"),
+        "token_type": "Bearer",
+        "expires_at": NOW + 300
+    });
+
+    // Direct v2 response: 1 step, 1 target, no top-level connection/pricing, no virtual_model.
+    let direct_v2 = serde_json::to_vec(&serde_json::json!({
+        "version": 2,
+        "attribution": attribution,
+        "ingestion_mode": "usage",
+        "ingestion": ingestion,
+        "steps": [{
+            "strategy": "weighted",
+            "targets": [{
+                "connection": base_connection,
+                "pricing": null,
+                "weight": 100
+            }]
+        }]
+    }))
+    .unwrap();
+    let direct = contracts::decode(&direct_v2, ApiFormat::OpenAiResponses, NOW).unwrap();
+    assert!(direct.routing_plan().is_none());
+    assert_eq!(direct.connection().id(), "connection-1");
+    assert_eq!(direct.connection().provider_model(), "gpt-4.1");
+
+    // Virtual model v2 response: multi-step with virtual_model, no top-level connection/pricing.
+    let mut fallback_connection = base_connection.clone();
+    fallback_connection["id"] = serde_json::json!("connection-2");
+    fallback_connection["provider_model"] = serde_json::json!("gpt-5");
+    let virtual_v2 = serde_json::to_vec(&serde_json::json!({
+        "version": 2,
+        "attribution": attribution,
+        "ingestion_mode": "usage",
+        "ingestion": ingestion,
+        "virtual_model": { "id": "vm-1", "slug": "coding" },
+        "steps": [
+            {
+                "strategy": "weighted",
+                "targets": [{
+                    "connection": base_connection,
+                    "pricing": null,
+                    "weight": 100
+                }]
+            },
+            {
+                "strategy": "weighted",
+                "targets": [{
+                    "connection": fallback_connection,
+                    "pricing": null,
+                    "weight": 100
+                }]
+            }
+        ]
+    }))
+    .unwrap();
+    let virtual_ctx = contracts::decode(&virtual_v2, ApiFormat::OpenAiResponses, NOW).unwrap();
+    let plan = virtual_ctx
+        .routing_plan()
+        .expect("v2 virtual model carries routing_plan");
+    assert_eq!(plan.virtual_model.slug, "coding");
+    assert_eq!(plan.step_count(), 2);
+    assert_eq!(virtual_ctx.connection().id(), "connection-1");
+    assert_eq!(
+        virtual_ctx
+            .routing_target(1, 0)
+            .unwrap()
+            .connection
+            .provider_model(),
+        "gpt-5"
+    );
 }

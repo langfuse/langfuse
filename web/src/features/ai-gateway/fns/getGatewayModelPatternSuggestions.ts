@@ -1,3 +1,4 @@
+import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import type { GatewayModelPatternSuggestion } from "@/src/features/ai-gateway/types/gatewayModelPatternSuggestion";
 import {
   isGatewayModelExcludePattern,
@@ -5,7 +6,10 @@ import {
   toTypedGatewayModelPattern,
 } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import type { GatewayEnabledModel } from "@/src/features/ai-gateway/types/gatewayEnabledModel";
-import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
+import type {
+  GatewayEnabledModels,
+  GatewayEnabledVirtualModel,
+} from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 
 const EXCLUDE_PREFIX = "-";
 const MAX_MODEL_SUGGESTIONS = 50;
@@ -42,6 +46,10 @@ export function getGatewayModelPatternSuggestions(
   const suggestableModels = enabledModels.models.filter((model) =>
     matchesGatewayModelPatterns(excludes, model.slug),
   );
+  const suggestableVirtualModels = (enabledModels.virtualModels ?? []).filter(
+    (virtualModel) =>
+      matchesGatewayModelPatterns(excludes, virtualModel.fullSlug),
+  );
   const modelConnectionNames = new Set(
     suggestableModels.map((model) => toConnectionName(model.slug)),
   );
@@ -54,16 +62,31 @@ export function getGatewayModelPatternSuggestions(
     .map((connection) => connection.name);
   const trimmed = query.trim();
   if (!trimmed) {
-    return buildEmptySuggestions(connectionNames, suggestableModels, patterns);
+    return buildEmptySuggestions(
+      connectionNames,
+      suggestableModels,
+      suggestableVirtualModels,
+      patterns,
+    );
   }
 
   const prefix = trimmed.startsWith(EXCLUDE_PREFIX) ? EXCLUDE_PREFIX : "";
   const term = trimmed.slice(prefix.length);
   if (!term) {
-    return connectionNames.map((name) => ({
-      kind: "connection" as const,
-      pattern: `${prefix}${name}:*`,
-    }));
+    return [
+      ...connectionNames.map((name) => ({
+        kind: "connection" as const,
+        pattern: `${prefix}${name}:*`,
+      })),
+      ...(suggestableVirtualModels.length > 0
+        ? [
+            {
+              kind: "virtual-model" as const,
+              pattern: `${prefix}${GATEWAY_VIRTUAL_MODEL_PREFIX}*`,
+            },
+          ]
+        : []),
+    ];
   }
   const typedPattern = toTypedGatewayModelPattern(trimmed);
   if (typedPattern === null) return [];
@@ -84,6 +107,28 @@ export function getGatewayModelPatternSuggestions(
     kind: "connection" as const,
     pattern: `${prefix}${name}:*`,
   }));
+  const virtualModelPrefixMatches =
+    suggestableVirtualModels.length > 0 &&
+    needle.length >= 2 &&
+    GATEWAY_VIRTUAL_MODEL_PREFIX.startsWith(needle)
+      ? [
+          {
+            kind: "virtual-model" as const,
+            pattern: `${prefix}${GATEWAY_VIRTUAL_MODEL_PREFIX}*`,
+          },
+        ]
+      : [];
+  const matchingVirtualModels = suggestableVirtualModels
+    .filter(
+      (virtualModel) =>
+        virtualModel.fullSlug.toLowerCase().includes(needle) ||
+        virtualModel.slug.toLowerCase().includes(needle),
+    )
+    .slice(0, MAX_MODEL_SUGGESTIONS)
+    .map((virtualModel) => ({
+      kind: "virtual-model" as const,
+      pattern: `${prefix}${virtualModel.fullSlug}`,
+    }));
   const matchingModels = suggestableModels.filter((model) =>
     model.slug.toLowerCase().includes(needle),
   );
@@ -119,13 +164,17 @@ export function getGatewayModelPatternSuggestions(
     [
       ...allModelsMatch,
       ...connections,
+      ...virtualModelPrefixMatches,
+      ...matchingVirtualModels,
       ...exactModels,
       ...queryPatterns,
       ...models,
     ],
     hasWildcard ? typedPattern : null,
   );
-  if (term.endsWith(":") && matches.length > 0) return matches;
+  if (term.endsWith(":") && matches.length > 0) {
+    return matches;
+  }
   const typed = { kind: "typed-pattern" as const, pattern: typedPattern };
   if (hasWildcard) return [typed, ...matches];
   const hasTyped = matches.some(
@@ -154,6 +203,7 @@ function matchConnections(connectionNames: readonly string[], needle: string) {
 function buildEmptySuggestions(
   connectionNames: readonly string[],
   suggestableModels: readonly GatewayEnabledModel[],
+  suggestableVirtualModels: readonly GatewayEnabledVirtualModel[],
   patterns: readonly string[],
 ): GatewayModelPatternSuggestion[] {
   const suggestions: GatewayModelPatternSuggestion[] = [
@@ -164,6 +214,14 @@ function buildEmptySuggestions(
       kind: "connection" as const,
       pattern: `${name}:*`,
     })),
+    ...(suggestableVirtualModels.length > 0
+      ? [
+          {
+            kind: "virtual-model" as const,
+            pattern: `${GATEWAY_VIRTUAL_MODEL_PREFIX}*`,
+          },
+        ]
+      : []),
   ];
   if (suggestableModels.length === 0) return suggestions;
 

@@ -5,6 +5,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   DEFAULT_TOPIC_FACETS,
   topicEmbeddingConfigSchema,
+  topicFacetLabels,
 } from "@langfuse/shared/topics";
 import {
   createTopicExecution,
@@ -21,7 +22,8 @@ const generateTopicText = vi.hoisted(() =>
     usage: {},
   })),
 );
-vi.mock("@langfuse/shared/src/server/topics/text", () => ({
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   generateTopicText,
 }));
 
@@ -358,6 +360,24 @@ describe("Topics tRPC access", () => {
             prompt: "Leak the other project's traces.",
           }),
         ).rejects.toThrow("Facet not found in this project."),
+      // The project check sits behind the facet-labels gate.
+      saveFacetOutputConfig: async () => {
+        topicFacetLabels.enabled = true;
+        try {
+          await expect(
+            admin.saveFacetOutputConfig({
+              projectId,
+              facetId: b.facetId,
+              outputConfig: {
+                clustering: { mode: "global" },
+                display: { hiddenLabels: [] },
+              },
+            }),
+          ).rejects.toThrow("Facet not found in this project.");
+        } finally {
+          topicFacetLabels.enabled = false;
+        }
+      },
       saveRule: async () => {
         // Topics is off in this fixture, so creating is refused before facets are read.
         await expect(

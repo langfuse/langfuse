@@ -117,7 +117,7 @@ function findImplicitConnection<Connection extends GatewayRouteConnection>(
   return firstNeedsPriceConnection ?? firstProviderConnection;
 }
 
-function parseGatewayModelSlug(model: string) {
+export function parseGatewayModelSlug(model: string) {
   const separatorIndex = model.indexOf(":");
   if (separatorIndex <= 0) {
     return null;

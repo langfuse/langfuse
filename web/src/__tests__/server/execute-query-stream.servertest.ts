@@ -4,6 +4,8 @@ import { createMocks, type Body } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
   createOrgProjectAndApiKey,
+  createEvent,
+  createEventsCh,
   createTrace,
   createTracesCh,
   type TraceRecordInsertType,
@@ -233,6 +235,60 @@ describe("execute-query-stream handler", () => {
   });
 
   // --- Integration tests (real ClickHouse) ---
+
+  it("streams only observations matching the agent scope", async () => {
+    mockGetServerAuthSession.mockResolvedValue(makeSession());
+    const event = (metadata_names: string[], metadata_values: string[]) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: v4(),
+        type: "GENERATION",
+        start_time: new Date("2024-06-15T12:00:00Z"),
+        metadata_names,
+        metadata_values,
+      });
+    await createEventsCh([
+      event(["attributes.agent.name"], ["Researcher"]),
+      event(
+        ["lc_agent_name", "attributes.gen_ai.agent.name"],
+        ["Researcher", "Researcher"],
+      ),
+      event([], []),
+    ]);
+    const body = {
+      ...makeBody({ view: "observations" }),
+      version: "v2",
+      agentScope: { name: "Researcher" },
+    };
+
+    const { req, res } = createPostMocks(body);
+    await handler(req, res);
+
+    const events = parseSSEEvents(res._getData());
+    const rows = events
+      .filter((event) => event.event === "row")
+      .map((event) => JSON.parse(event.data));
+    expect(res._getStatusCode()).toBe(200);
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].count_count)).toBe(2);
+    expect(events.at(-1)?.event).toBe("done");
+  });
+
+  it("returns 400 before streaming for unsupported or invalid agent scopes", async () => {
+    mockGetServerAuthSession.mockResolvedValue(makeSession());
+    const observationBody = makeBody({ view: "observations" });
+    for (const body of [
+      { ...observationBody, agentScope: { name: "Researcher" } },
+      { ...makeBody(), version: "v2", agentScope: { name: "Researcher" } },
+      { ...observationBody, version: "v2", agentScope: { name: "" } },
+    ]) {
+      const { req, res } = createPostMocks(body);
+      await handler(req, res);
+
+      expect(res._getStatusCode()).toBe(400);
+      expect(res.getHeader("Content-Type")).not.toBe("text/event-stream");
+    }
+  });
 
   it("should stream real trace count from ClickHouse and end with done", async () => {
     mockGetServerAuthSession.mockResolvedValue(makeSession());

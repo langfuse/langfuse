@@ -829,18 +829,24 @@ describe("mapProjectToCoreDataRow", () => {
 });
 
 describe("label and tag counts", () => {
-  it("exports skill labels and tags as counts", () => {
+  it("exports skill labels, tags and files as counts", () => {
     expect(
       mapSkillToCoreDataRow({
         id: "skill-1",
         labels: [SKILL_PRODUCTION_LABEL, "latest"],
         tags: ["support", "billing"],
+        files: [
+          { blob: { contentLength: 1200 } },
+          { blob: { contentLength: 34 } },
+        ],
       }),
     ).toStrictEqual({
       id: "skill-1",
       labelCount: 2,
       hasProductionLabel: true,
       tagCount: 2,
+      fileCount: 2,
+      totalFileSizeBytes: 1234,
     });
   });
 

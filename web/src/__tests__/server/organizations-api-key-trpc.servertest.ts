@@ -147,6 +147,24 @@ describe("organization API keys trpc", () => {
       expect(newKey?.displaySecretKey).toBeDefined();
     });
 
+    it("returns each key's stored role", async () => {
+      const viewerKey = await createApiKey(prisma, {
+        tenant: OrganizationId(organizationId),
+        scope: OrganizationId(organizationId),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+        name: "Viewer key",
+      });
+
+      const apiKeys = await ownerCaller.organizationApiKeys.byOrganizationId({
+        orgId: organizationId,
+      });
+
+      expect(apiKeys.find((key) => key.id === viewerKey.id)?.role).toBe(
+        "VIEWER",
+      );
+    });
+
     it("filters in-app agent API keys", async () => {
       const inAppAgentKey = await createApiKey(prisma, {
         tenant: OrganizationId(organizationId),
@@ -394,6 +412,7 @@ describe("organization API keys trpc", () => {
           apiKeyName: "Original gateway key",
           userName: null,
           userEmail: null,
+          userGroups: [],
           keyMetadata: {},
           keyAllowedModels: null,
           modelAccessPolicies: null,
@@ -569,6 +588,7 @@ describe("organization API keys trpc", () => {
           apiKeyName: "Cached gateway key",
           userName: null,
           userEmail: null,
+          userGroups: [],
           keyMetadata: {},
           keyAllowedModels: null,
           modelAccessPolicies: null,
@@ -721,6 +741,7 @@ describe("organization API keys trpc", () => {
     });
 
     it.each([
+      "OWNER",
       "ADMIN",
       "VIEWER",
       "APPLICATION",
@@ -813,12 +834,12 @@ describe("organization API keys trpc", () => {
             "LEGACY_PROJECT_API_KEY",
             "LEGACY_ORGANIZATION_API_KEY",
             "",
-            "OWNER",
             "AI_GATEWAY",
             "invalid",
           ];
           if (enabled === "false")
             rejectedRoles.push(
+              "OWNER",
               "ADMIN",
               "VIEWER",
               "APPLICATION",

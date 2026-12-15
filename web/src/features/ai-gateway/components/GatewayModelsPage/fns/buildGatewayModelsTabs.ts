@@ -30,6 +30,14 @@ export function buildGatewayModelsTabs(
               href,
               querySelector: () => ({ tab: GATEWAY_MODELS_TABS.policies }),
             },
+            {
+              value: GATEWAY_MODELS_TABS.virtualModels,
+              label: "Virtual models",
+              href,
+              querySelector: () => ({
+                tab: GATEWAY_MODELS_TABS.virtualModels,
+              }),
+            },
           ]
         : []),
     ],

@@ -1,3 +1,4 @@
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import Header from "@/src/components/layouts/header";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { AccessLoggingSwitch } from "@/src/ee/features/access-audit-log/components/AccessLoggingSwitch";
@@ -15,19 +16,21 @@ export function OrgAuditLogsSettingsPage(props: { orgId: string }) {
   const showAccessLogging = useShowAccessLoggingSetting();
 
   const body = (() => {
-    if (!hasEntitlement) {
-      return (
-        <p className="text-muted-foreground text-sm">
-          Audit logs are an Enterprise feature. Upgrade your plan to track all
-          changes made to your organization.
-        </p>
-      );
-    }
     if (!hasAccess) {
       return (
         <Banner title="Access denied">
           Contact your organization administrator to request access.
         </Banner>
+      );
+    }
+    if (!hasEntitlement) {
+      return (
+        <PlanLockedPage lock="audit-logs">
+          <p className="text-muted-foreground text-sm">
+            Audit logs are an Enterprise feature. Upgrade your plan to track all
+            changes made to your organization.
+          </p>
+        </PlanLockedPage>
       );
     }
     return <ConnectedAuditLogsTable.Organization orgId={props.orgId} />;

@@ -766,6 +766,7 @@ describe("AI Gateway model discovery", () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const prisma = {
       gatewayAiConnection: { findMany },
+      gatewayVirtualModel: { findMany: vi.fn().mockResolvedValue([]) },
     } as unknown as PrismaClient;
     const listedProviders = async (
       apiFormat: "openai.responses" | "anthropic.messages",
@@ -1297,5 +1298,275 @@ describe("AI Gateway model credential check", () => {
     });
 
     expect(result).toEqual({ success: false, error: "provider_error" });
+  });
+
+  it("rejects provider connections whose baseURL matches the gateway's own public origin", async () => {
+    const validateCredential = vi.fn();
+    const prisma = {
+      gatewayAiConnection: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+    } as unknown as PrismaClient;
+    const service = new GatewayProviderService(prisma, validateCredential);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "loop",
+        provider: "OPENAI",
+        credential: "sk-lf-gateway-key",
+        baseURL: "http://localhost:8080/openai/v1",
+        session: {
+          user: { id: "user-1" },
+          orgId: "org-1",
+        } as Parameters<GatewayProviderService["create"]>[0]["session"],
+      }),
+    ).rejects.toThrow("AI Gateway URL cannot be used as a provider base URL");
+    expect(validateCredential).not.toHaveBeenCalled();
+  });
+
+  it("coalesces concurrent uncached discovery calls and caches failures for 30s until forceRefresh", async () => {
+    const store = new Map<string, string>();
+    const redis = {
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      ttl: vi.fn(async () => -2),
+      setex: vi.fn(async (key: string, _ttl: number, value: string) => {
+        store.set(key, value);
+        return "OK";
+      }),
+      del: vi.fn(async (...keys: string[]) => {
+        for (const key of keys) store.delete(key);
+        return keys.length;
+      }),
+    } as unknown as Redis;
+    const prisma = {
+      gatewayAiConnection: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "conn-loop",
+          organizationId: "org-loop",
+          provider: "OPENAI",
+          baseURL: "https://proxy.example.com/v1",
+          extraHeaders: null,
+          config: null,
+          externalId: null,
+          encryptedCredential: encrypt("sk-test"),
+          status: "ENABLED",
+          allowedModels: null,
+          customModels: [],
+          updatedAt: new Date(0),
+        }),
+      },
+    } as unknown as PrismaClient;
+    let releaseFetch!: () => void;
+    const fetchDone = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+    const fetcher = vi.fn<typeof fetch>(async () => {
+      await fetchDone;
+      return new Response("upstream error", { status: 503 });
+    });
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+
+    const first = new GatewayModelCatalogService(prisma, redis).getModelCatalog(
+      {
+        organizationId: "org-loop",
+        connectionId: "conn-loop",
+      },
+    );
+    const second = new GatewayModelCatalogService(
+      prisma,
+      redis,
+    ).getModelCatalog({
+      organizationId: "org-loop",
+      connectionId: "conn-loop",
+    });
+    releaseFetch();
+
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      { connectionId: "conn-loop", success: false, error: "provider_error" },
+      { connectionId: "conn-loop", success: false, error: "provider_error" },
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(redis.setex).toHaveBeenCalledWith(
+      "ai-gateway:models:v3-failure:org-loop:conn-loop",
+      30,
+      "provider_error",
+    );
+
+    // Subsequent uncached read hits the 30s negative cache without calling upstream.
+    await expect(
+      new GatewayModelCatalogService(prisma, redis).getModelCatalog({
+        organizationId: "org-loop",
+        connectionId: "conn-loop",
+      }),
+    ).resolves.toEqual({
+      connectionId: "conn-loop",
+      success: false,
+      error: "provider_error",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    // Explicit forceRefresh clears the failure cache and retries upstream.
+    vi.mocked(getGatewayFetch).mockReturnValue(
+      respondWith({ data: [{ id: "gpt-4o-mini", created: 1 }] }),
+    );
+    await expect(
+      new GatewayModelCatalogService(prisma, redis).refreshModels({
+        organizationId: "org-loop",
+        connectionId: "conn-loop",
+        forceRefresh: true,
+      }),
+    ).resolves.toMatchObject({
+      connectionId: "conn-loop",
+      success: true,
+      models: ["gpt-4o-mini"],
+    });
+  });
+
+  it("evicts stale in-flight discovery on clearModelCache and does not cache failures for an updated connection", async () => {
+    const redis = {
+      get: vi.fn().mockResolvedValue(null),
+      ttl: vi.fn().mockResolvedValue(-2),
+      setex: vi.fn().mockResolvedValue("OK"),
+      del: vi.fn().mockResolvedValue(1),
+    } as unknown as Redis;
+    const findFirst = vi
+      .fn()
+      // 1st call: initial discovery loads the old connection
+      .mockResolvedValueOnce({
+        id: "conn-updated",
+        organizationId: "org-updated",
+        provider: "OPENAI",
+        baseURL: "https://broken.example.com/v1",
+        extraHeaders: null,
+        config: null,
+        externalId: null,
+        encryptedCredential: encrypt("sk-old"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [],
+        updatedAt: new Date("2026-12-15T00:00:00Z"),
+      })
+      // 2nd call: post-update discovery loads the updated connection
+      .mockResolvedValueOnce({
+        id: "conn-updated",
+        organizationId: "org-updated",
+        provider: "OPENAI",
+        baseURL: "https://fixed.example.com/v1",
+        extraHeaders: null,
+        config: null,
+        externalId: null,
+        encryptedCredential: encrypt("sk-new"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [],
+        updatedAt: new Date("2026-12-15T00:01:00Z"),
+      })
+      // 3rd call: isConnectionUnchanged for the new connection returns it
+      .mockResolvedValueOnce({ id: "conn-updated" })
+      // 4th call: isConnectionUnchanged for the stale connection returns null
+      .mockResolvedValueOnce(null);
+    const prisma = {
+      gatewayAiConnection: { findFirst },
+    } as unknown as PrismaClient;
+
+    let markStaleFetchStarted!: () => void;
+    const staleFetchStarted = new Promise<void>((resolve) => {
+      markStaleFetchStarted = resolve;
+    });
+    let releaseStaleFetch!: () => void;
+    const staleFetchDone = new Promise<void>((resolve) => {
+      releaseStaleFetch = resolve;
+    });
+    vi.mocked(getGatewayFetch)
+      .mockReturnValueOnce(async () => {
+        markStaleFetchStarted();
+        await staleFetchDone;
+        return new Response("stale failure", { status: 503 });
+      })
+      .mockReturnValueOnce(
+        respondWith({ data: [{ id: "gpt-4o-mini", created: 1 }] }),
+      );
+
+    const service = new GatewayModelCatalogService(prisma, redis);
+    const stalePromise = service.getModelCatalog({
+      organizationId: "org-updated",
+      connectionId: "conn-updated",
+    });
+    await staleFetchStarted;
+    await service.clearModelCache("org-updated", "conn-updated");
+
+    // A caller arriving after clearModelCache must not join the stale in-flight discovery.
+    await expect(
+      service.getModelCatalog({
+        organizationId: "org-updated",
+        connectionId: "conn-updated",
+      }),
+    ).resolves.toMatchObject({
+      connectionId: "conn-updated",
+      success: true,
+    });
+
+    releaseStaleFetch();
+    await expect(stalePromise).resolves.toEqual({
+      connectionId: "conn-updated",
+      success: false,
+      error: "provider_error",
+    });
+    expect(redis.setex).not.toHaveBeenCalledWith(
+      "ai-gateway:models:v3-failure:org-updated:conn-updated",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("tags 503 model discovery failures with model_discovery_unavailable", async () => {
+    const prisma = {
+      gatewayAiConnection: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "conn-1",
+            name: "proxy",
+            provider: "OPENAI",
+            allowedModels: null,
+          },
+        ]),
+        findFirst: vi.fn().mockResolvedValue({
+          id: "conn-1",
+          organizationId: "org-1",
+          provider: "OPENAI",
+          baseURL: "https://proxy.example.com/v1",
+          extraHeaders: null,
+          config: null,
+          externalId: null,
+          encryptedCredential: encrypt("sk-test"),
+          status: "ENABLED",
+          allowedModels: null,
+          customModels: [],
+          updatedAt: new Date(0),
+        }),
+      },
+      gatewayVirtualModel: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+    } as unknown as PrismaClient;
+    vi.mocked(getGatewayFetch).mockReturnValue(
+      async () => new Response("upstream error", { status: 503 }),
+    );
+
+    const service = new GatewayModelsService(prisma, null);
+    await expect(
+      service.list({
+        context: {
+          organizationId: "org-1",
+          keyAllowedModels: null,
+          modelAccessPolicies: [],
+        } as unknown as Parameters<GatewayModelsService["list"]>[0]["context"],
+        apiFormat: "openai.responses",
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      code: "model_discovery_unavailable",
+    });
   });
 });

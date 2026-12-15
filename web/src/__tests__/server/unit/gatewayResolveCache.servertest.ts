@@ -20,6 +20,7 @@ const context: CachedResolveContext = {
   apiKeyName: "CI key",
   userName: "Alice",
   userEmail: "alice@example.com",
+  userGroups: [],
   keyMetadata: {},
   keyAllowedModels: null,
   modelAccessPolicies: null,
@@ -149,6 +150,7 @@ describe("GatewayResolveCache", () => {
       apiKeyName: null,
       userName: null,
       userEmail: null,
+      userGroups: [],
     });
   });
 
