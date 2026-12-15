@@ -40,6 +40,7 @@ import type { InAppAgentMessageFeedbackValue } from "../schema";
 import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  type InAppAgentApprovalMode,
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentQuestionnaireQuestion,
 } from "@langfuse/shared/in-app-agent";
@@ -51,6 +52,7 @@ import { InAppAgentBackgroundHint } from "@/src/features/in-app-agent/components
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
 import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/useInAppAgentBackgroundHint";
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
+import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
 import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
@@ -449,6 +451,10 @@ export type InAppAgentWindowProps = {
   onNewConversation: () => void;
   onApproveToolCall: (approvalId: string) => Promise<void>;
   onAlwaysAllowToolCall?: (approvalId: string) => Promise<void>;
+  /** Shows the approval mode menu in the composer and the auto mode switch on cards. */
+  approvalMode?: InAppAgentApprovalMode;
+  onApprovalModeChange?: (mode: InAppAgentApprovalMode) => void;
+  onApproveWithAutoMode?: (approvalId: string) => Promise<void>;
   onRejectToolCall: (approvalId: string) => Promise<void>;
   onAnswerQuestionnaire: (
     approvalId: string,
@@ -544,6 +550,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     onNewConversation,
     onApproveToolCall,
     onAlwaysAllowToolCall,
+    approvalMode,
+    onApprovalModeChange,
+    onApproveWithAutoMode,
     onRejectToolCall,
     onAnswerQuestionnaire,
     onOpenConversationHistory,
@@ -588,6 +597,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const [starterPreview, setStarterPreview] = useState(NO_STARTER_PREVIEW);
   const [isConversationHistoryOpen, setIsConversationHistoryOpen] =
     useState(false);
+  const [activeHistoryItemId, setActiveHistoryItemId] = useState<string | null>(
+    null,
+  );
   // Same conversations the launcher counts, narrowed to the ones behind this
   // trigger: the list is the only place to act on them.
   const historyAttentionCount = [...activityByConversationId.values()].filter(
@@ -778,6 +790,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             placement="bottom-end"
             width="wide"
             maxHeight={320}
+            activeItemId={activeHistoryItemId}
+            onActiveItemChange={setActiveHistoryItemId}
             open={isConversationHistoryOpen}
             onOpenChange={(nextOpen) => {
               setIsConversationHistoryOpen(nextOpen);
@@ -1002,6 +1016,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   isDisabled={isRateLimited}
                   onApproveToolCall={onApproveToolCall}
                   onAlwaysAllowToolCall={onAlwaysAllowToolCall}
+                  approvalMode={approvalMode}
+                  onApproveWithAutoMode={onApproveWithAutoMode}
                   onAnswerQuestionnaire={onAnswerQuestionnaire}
                   onRejectToolCall={onRejectToolCall}
                 />
@@ -1131,27 +1147,40 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   />
                 </p>
               ) : null}
-              {/* Keyed apart: a Stop click must not land on the submit button. */}
-              {canStopRun ? (
-                <DsButton
-                  key="stop"
-                  text={isCancellingRun ? "Stopping" : "Stop"}
-                  variant="secondary"
-                  icon={Square}
-                  disabled={isCancellingRun}
-                  onClick={() => {
-                    executionStop?.onStop();
-                  }}
-                />
-              ) : (
-                <DsButton
-                  key="ask"
-                  text="Ask"
-                  type="submit"
-                  shortcut={WINDOW_SUBMIT_SHORTCUT}
-                  disabled={isSubmitDisabled || !input.trim()}
-                />
-              )}
+              <div className="flex shrink-0 items-center gap-1">
+                {approvalMode && onApprovalModeChange ? (
+                  <InAppAgentApprovalModeMenu
+                    mode={approvalMode}
+                    isRunWorking={
+                      isAssistantTurnInProgress &&
+                      !isAwaitingApproval &&
+                      pendingToolCalls.length === 0
+                    }
+                    onModeChange={onApprovalModeChange}
+                  />
+                ) : null}
+                {/* Keyed apart: a Stop click must not land on the submit button. */}
+                {canStopRun ? (
+                  <DsButton
+                    key="stop"
+                    text={isCancellingRun ? "Stopping" : "Stop"}
+                    variant="secondary"
+                    icon={Square}
+                    disabled={isCancellingRun}
+                    onClick={() => {
+                      executionStop?.onStop();
+                    }}
+                  />
+                ) : (
+                  <DsButton
+                    key="ask"
+                    text="Ask"
+                    type="submit"
+                    shortcut={WINDOW_SUBMIT_SHORTCUT}
+                    disabled={isSubmitDisabled || !input.trim()}
+                  />
+                )}
+              </div>
             </div>
           </form>
         </div>
@@ -1168,6 +1197,8 @@ type PendingToolCallCardProps = {
   InAppAgentWindowProps,
   | "onApproveToolCall"
   | "onAlwaysAllowToolCall"
+  | "approvalMode"
+  | "onApproveWithAutoMode"
   | "onAnswerQuestionnaire"
   | "onRejectToolCall"
 >;
@@ -1180,6 +1211,8 @@ function PendingToolCallCard({
   onAlwaysAllowToolCall,
   onAnswerQuestionnaire,
   onRejectToolCall,
+  approvalMode,
+  onApproveWithAutoMode,
 }: PendingToolCallCardProps) {
   const isQuestionnaire = tool.name === IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME;
   const questions = useMemo(
@@ -1218,6 +1251,8 @@ function PendingToolCallCard({
       onApproveToolCall={onApproveToolCall}
       onAlwaysAllowToolCall={onAlwaysAllowToolCall}
       onRejectToolCall={onRejectToolCall}
+      approvalMode={approvalMode}
+      onApproveWithAutoMode={onApproveWithAutoMode}
     />
   );
 }

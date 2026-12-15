@@ -26,7 +26,7 @@ const { feedRef, virtualizer } = vi.hoisted(() => ({
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: () => virtualizer,
 }));
-vi.mock("@/src/hooks/useElementSize", () => ({
+vi.mock("@/src/hooks/useElementSize.pure", () => ({
   useElementSize: () => [feedRef, { height: 500 }],
 }));
 

@@ -117,6 +117,88 @@ describe("useInAppAgentLayoutMode", () => {
     ]);
   });
 
+  it("is full page at once, before the marker reaches the URL", async () => {
+    let landMarker = () => {};
+    router.value.push = (url) =>
+      new Promise((resolve) => {
+        landMarker = () => {
+          router.entries.push(url.query);
+          router.sync();
+          resolve(true);
+        };
+      });
+    const { result, rerender } = renderHook(() => useInAppAgentLayoutMode());
+
+    act(() => {
+      result.current.setLayoutMode("full");
+    });
+    expect(result.current.layoutMode).toBe("full");
+    expect(router.entries).toEqual([{ projectId: "project-1" }]);
+
+    await act(async () => {
+      landMarker();
+    });
+    rerender();
+    expect(result.current.layoutMode).toBe("full");
+  });
+
+  it("pops the marker's entry when full page is left before it landed", async () => {
+    let landMarker = () => {};
+    router.value.push = (url) =>
+      new Promise((resolve) => {
+        landMarker = () => {
+          router.entries.push(url.query);
+          router.sync();
+          resolve(true);
+        };
+      });
+    const { result, rerender } = renderHook(() => useInAppAgentLayoutMode());
+
+    act(() => {
+      result.current.setLayoutMode("full");
+    });
+    act(() => {
+      result.current.setLayoutMode("dock-right");
+    });
+    expect(result.current.layoutMode).toBe("dock-right");
+
+    await act(async () => {
+      landMarker();
+    });
+    rerender();
+    expect(result.current.layoutMode).toBe("dock-right");
+    expect(router.entries).toEqual([{ projectId: "project-1" }]);
+  });
+
+  it("does not go Back when another navigation cancelled the marker", async () => {
+    // Next resolves a push to false when a later navigation cancels it.
+    let cancelMarker = () => {};
+    router.value.push = () =>
+      new Promise((resolve) => {
+        cancelMarker = () => {
+          router.entries.push({ projectId: "project-1", peek: "t" });
+          router.sync();
+          resolve(false);
+        };
+      });
+    const { result, rerender } = renderHook(() => useInAppAgentLayoutMode());
+
+    act(() => {
+      result.current.setLayoutMode("full");
+    });
+    act(() => {
+      result.current.setLayoutMode("dock-right");
+    });
+    await act(async () => {
+      cancelMarker();
+    });
+    rerender();
+    expect(router.entries).toEqual([
+      { projectId: "project-1" },
+      { projectId: "project-1", peek: "t" },
+    ]);
+  });
+
   it("does not bring full page back on a reload", async () => {
     // A reload keeps the URL and drops everything else.
     navigate([

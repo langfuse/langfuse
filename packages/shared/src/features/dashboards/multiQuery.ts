@@ -8,6 +8,7 @@ import {
 } from "../query/types";
 import { getResultUnit, getViewDeclaration } from "../query/dataModel";
 import { compileMultiQueryFormula } from "./multiQueryFormula";
+import { chartThresholdListSchema } from "./chartThreshold";
 import { MAX_PIVOT_TABLE_DIMENSIONS } from "./pivotTableLimits";
 
 export const widgetQueryViewSchema = z.enum([...views.options, "scores"]);
@@ -77,6 +78,8 @@ const displaySchema = z.object({
     .optional(),
   hideUnattributedRows: z.boolean().optional(),
   timeBuckets: z.enum(["auto", "dashboard"]).optional(),
+  /** Number tiles compare the raw metric against these chart thresholds. */
+  thresholds: chartThresholdListSchema.optional(),
 });
 
 const formulaSchema = z.object({

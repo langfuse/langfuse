@@ -34,6 +34,8 @@ import { MultiQueryResultView } from "./MultiQueryResultView";
 import { ChartTypePicker } from "./ChartTypePicker";
 import { ChartEditorDialog } from "./ChartEditorDialog";
 import { MultiQueryDisplayOptions } from "./MultiQueryDisplayOptions";
+import { NumberTileThresholdFields } from "./NumberTileThresholdFields";
+import { numberTileBandError } from "@/src/features/widgets/chart-library/prepareBigNumber";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
 import {
   incompatibleTabUnits,
@@ -90,6 +92,9 @@ export function MultiQueryEditor({
   const [displayOpen, setDisplayOpen] = useState(false);
   const [mobileArea, setMobileArea] = useState("series");
   const [submitError, setSubmitError] = useState("");
+  const [draftThresholdError, setDraftThresholdError] = useState<
+    string | undefined
+  >();
   const capture = usePostHogClientCapture();
   const active = singleChart(config);
   // What is checked, previewed and saved. The inputs keep editing `active`.
@@ -182,17 +187,25 @@ export function MultiQueryEditor({
     schemaIssue?.path[0] === "formulas" && schemaIssue.path[2] === "expression"
       ? undefined
       : schemaIssue?.message;
+  const thresholdError =
+    active.display.chartType === "NUMBER"
+      ? (draftThresholdError ??
+        numberTileBandError(active.display.thresholds) ??
+        undefined)
+      : undefined;
   const error =
     saveError ||
     submitError ||
     schemaMessage ||
     definitionError ||
-    runtime.validationError;
+    runtime.validationError ||
+    thresholdError;
   const canSave =
     activeFiltersComplete &&
     schema.success &&
     !definitionError &&
     !runtime.validationError &&
+    !thresholdError &&
     runtime.result.status === "complete" &&
     plotUnits.length === 0 &&
     !savePending;
@@ -247,6 +260,18 @@ export function MultiQueryEditor({
         <div
           className={`${mobileArea === "series" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:flex md:border-r`}
         >
+          {active.display.chartType === "NUMBER" && (
+            <NumberTileThresholdFields
+              thresholds={active.display.thresholds}
+              onThresholds={(thresholds) =>
+                changeTab({
+                  ...active,
+                  display: { ...active.display, thresholds },
+                })
+              }
+              onDraftError={setDraftThresholdError}
+            />
+          )}
           <MultiQueryTabSources
             tab={active}
             context={context}
@@ -325,9 +350,17 @@ export function MultiQueryEditor({
               value={active.display.chartType}
               onOpenChartType={() => track("multi_query_chart_type_opened")}
               onValueChange={(chartType) => {
+                setDraftThresholdError(undefined);
                 changeTab({
                   ...active,
-                  display: { ...active.display, chartType },
+                  display: {
+                    ...active.display,
+                    chartType,
+                    thresholds:
+                      chartType === "NUMBER"
+                        ? active.display.thresholds
+                        : undefined,
+                  },
                 });
                 track("multi_query_chart_type_changed");
               }}

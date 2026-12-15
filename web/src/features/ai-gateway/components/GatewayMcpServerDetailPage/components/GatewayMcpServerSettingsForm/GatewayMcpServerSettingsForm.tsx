@@ -6,6 +6,7 @@ import { DisabledActionTooltip } from "@/src/components/design-system/DisabledAc
 import { Form } from "@/src/components/design-system/Form/Form";
 import { GatewayMcpServerFormFields } from "@/src/features/ai-gateway/components/GatewayMcpServerFormFields/GatewayMcpServerFormFields";
 import {
+  type ExistingGatewayMcpServerAuth,
   useGatewayMcpServerForm,
   type GatewayMcpServerFormValues,
 } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
@@ -13,6 +14,7 @@ import {
 export type GatewayMcpServerSettingsFormProps = {
   gatewayBaseUrl: string;
   initialValues: GatewayMcpServerFormValues;
+  existingServer?: ExistingGatewayMcpServerAuth;
   readOnly: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -24,6 +26,7 @@ export type GatewayMcpServerSettingsFormProps = {
 export function GatewayMcpServerSettingsForm({
   gatewayBaseUrl,
   initialValues,
+  existingServer,
   readOnly,
   isSubmitting,
   errorMessage,
@@ -32,11 +35,18 @@ export function GatewayMcpServerSettingsForm({
   onRequestDelete,
 }: GatewayMcpServerSettingsFormProps) {
   const formId = useId();
-  const { form, endpointUrl, submitDisabledReason, isDirty } =
-    useGatewayMcpServerForm({
-      initialValues,
-      gatewayBaseUrl,
-    });
+  const {
+    form,
+    endpointUrl,
+    submitDisabledReason,
+    requiresSharedApiKey,
+    willClearUserCredentials,
+    isDirty,
+  } = useGatewayMcpServerForm({
+    initialValues,
+    gatewayBaseUrl,
+    existingServer,
+  });
 
   const saveDisabledReason = isDirty
     ? submitDisabledReason
@@ -62,6 +72,9 @@ export function GatewayMcpServerSettingsForm({
               form={form}
               endpointUrl={endpointUrl}
               readOnly={readOnly}
+              requiresSharedApiKey={requiresSharedApiKey}
+              hasExistingSharedApiKey={existingServer?.hasSharedCredential}
+              willClearUserCredentials={willClearUserCredentials}
               errorMessage={errorMessage}
             />
           </Form>

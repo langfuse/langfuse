@@ -87,7 +87,7 @@ export function VirtualizedTreeNodeWrapper(
   return (
     <div
       className={cn(
-        "group relative flex w-full px-0",
+        "group relative flex w-full px-0 py-0",
         onSelect && "cursor-pointer",
         // Dim unselected rows in dark only — in light the gray read as washed
         // out, an accepted light/dark inconsistency.
@@ -101,10 +101,6 @@ export function VirtualizedTreeNodeWrapper(
                 ))),
         loaded?.className,
       )}
-      style={{
-        paddingTop: 0,
-        paddingBottom: 0,
-      }}
       onClick={
         onSelect
           ? (e) => {

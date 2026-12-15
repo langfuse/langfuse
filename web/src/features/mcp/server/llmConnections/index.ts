@@ -6,6 +6,7 @@ import {
 
 export const llmConnectionsFeature = {
   name: "llmConnections",
+  toolset: "models",
   description: "Inspect the project's LLM connections",
   tools: [
     { definition: listLlmConnectionsTool, handler: handleListLlmConnections },

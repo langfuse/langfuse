@@ -45,6 +45,14 @@ export function requireGatewayMcpRead(params: {
   requireGatewayRead(params);
 }
 
+export function requireGatewayMcpInvoke(params: {
+  session: Session;
+  orgId: string;
+}) {
+  requireGatewayMcpEnabledForOrganization(params.orgId);
+  requireGatewayInvoke(params);
+}
+
 /** Admits organization members with gateway read access, excluding read-only demo viewers. */
 export function requireGatewayRead(params: {
   session: Session;

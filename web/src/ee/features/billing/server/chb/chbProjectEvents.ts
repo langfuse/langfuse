@@ -110,6 +110,7 @@ const buildChbProjectEventPayload = (params: {
   type: ChbProjectEventType;
   chbOrganizationId: string;
   projectId: string;
+  effectiveAt?: Date;
 }) => {
   const timestamp = new Date();
 
@@ -117,7 +118,7 @@ const buildChbProjectEventPayload = (params: {
     id: randomUUID(),
     source: CHB_EVENT_SOURCE,
     timestamp: timestamp.getTime(),
-    payload: buildChbProjectEventBody(params, timestamp),
+    payload: buildChbProjectEventBody(params, params.effectiveAt ?? timestamp),
   };
 };
 
@@ -235,6 +236,9 @@ export async function sendChbProjectEvent(params: {
   type: ChbProjectEventType;
   chbOrganizationId: string;
   projectId: string;
+  // When the create or delete takes effect for CHB metering, i.e. the body's
+  // createdAt or deletedAt. Now by default.
+  effectiveAt?: Date;
 }): Promise<void> {
   const eventBusArn = requireEventBusArn();
 

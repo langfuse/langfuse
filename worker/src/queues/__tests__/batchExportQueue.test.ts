@@ -58,6 +58,7 @@ describe("batchExportQueueProcessor", () => {
 
   it.each([
     "Timeout exceeded: elapsed 185002.1 ms, maximum: 185000 ms.",
+    "Timeout exceeded: maximum: 185000 ms.",
     "(for query) memory limit exceeded: would use 10.00 GiB, maximum: 9.31 GiB.",
     "Memory limit (for query) exceeded: would use 10.00 GiB, maximum: 9.31 GiB.",
   ])("fails without retry on a query-bound limit: %s", async (message) => {

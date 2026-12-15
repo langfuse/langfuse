@@ -16,7 +16,7 @@ import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", {

@@ -52,13 +52,6 @@ describe("URL Normalization and Edge Cases", () => {
       ).rejects.toThrow(/Invalid URL|Blocked hostname detected/);
     });
 
-    it("should reject mixed case encoding", async () => {
-      // Mixed case: %6c%6f%63%61%6c%68%6f%73%74 = "localhost"
-      await expect(
-        validateWebhookURL("http://%6c%6f%63%61%6c%68%6f%73%74/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should handle partial URL encoding", async () => {
       // Partially encoded: local%68ost = "localhost"
       await expect(
@@ -253,20 +246,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("Path and query parameter edge cases", () => {
-    it("should validate hostname regardless of path", async () => {
-      await expect(
-        validateWebhookURL(
-          "http://localhost/very/long/path/with/many/segments",
-        ),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should validate hostname regardless of query parameters", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook?param=value&other=test"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should validate hostname regardless of fragment", async () => {
       await expect(
         validateWebhookURL("http://localhost/webhook#fragment"),

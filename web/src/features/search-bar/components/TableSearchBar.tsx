@@ -13,6 +13,7 @@ export function TableSearchBar({
   projectId,
   tableName,
   registry,
+  valueWarnings,
   filterState,
   setFilterState,
   observed,
@@ -30,6 +31,7 @@ export function TableSearchBar({
   projectId?: string;
   tableName: string;
   registry: FieldRegistry;
+  valueWarnings?: ComponentProps<typeof EventsSearchBarRow>["valueWarnings"];
   filterState: FilterState;
   setFilterState: (filters: FilterState) => void;
   observed: ObservedOptions | undefined;
@@ -76,6 +78,7 @@ export function TableSearchBar({
           projectId={projectId}
           tableName={tableName}
           registry={registry}
+          valueWarnings={valueWarnings}
           isV4={isV4}
           store={store}
           commit={commit}

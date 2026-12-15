@@ -76,6 +76,7 @@ function EventsSearchBarRowContent({
   erroredColumns,
   retryingColumns,
   fieldReason,
+  valueWarnings,
   freeTextReason,
   onApplyFilters,
   onRequestColumns,
@@ -107,6 +108,9 @@ function EventsSearchBarRowContent({
   erroredColumns?: ReadonlySet<string>;
   /** Columns currently refetching after an error. */
   retryingColumns?: ReadonlySet<string>;
+  valueWarnings?: React.ComponentProps<
+    typeof ComposerWithPreview
+  >["valueWarnings"];
   /** Given a filter token's field, the reason it is not applied on the current
    *  surface (e.g. the chart view can't filter on it) — dims the pill + hover.
    *  Undefined leaves all filters active. */
@@ -208,6 +212,7 @@ function EventsSearchBarRowContent({
                 erroredColumns={erroredColumns}
                 retryingColumns={retryingColumns}
                 fieldReason={fieldReason}
+                valueWarnings={valueWarnings}
                 freeTextReason={freeTextReason}
                 onActivateAi={aiAvailable ? activateAi : undefined}
                 onRequestColumns={onRequestColumns}
