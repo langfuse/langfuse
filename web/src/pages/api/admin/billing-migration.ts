@@ -1,32 +1,26 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
 
-import { chbPlanCodes } from "@langfuse/shared";
 import { logger, traceException } from "@langfuse/shared/src/server";
 
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
+import { getChbApiClient } from "@/src/ee/features/billing/server/chb/chbApiClient";
 import {
   preflightBillingMigration,
   scheduleBillingMigration,
 } from "@/src/ee/features/billing/server/migration/billingMigration";
 import { stripeClient } from "@/src/ee/features/billing/utils/stripe";
 
-const BillingMigrationBody = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("preflight"), orgId: z.string().min(1) }),
-  z.object({
-    action: z.literal("schedule"),
-    orgId: z.string().min(1),
-    // What `/migrate` was called with, and the CHB organization it returned
-    chbOrganizationId: z.uuid(),
-    planCode: z.enum(chbPlanCodes),
-    startDate: z.iso.datetime({ offset: true }),
-  }),
-]);
+const BillingMigrationBody = z.object({
+  action: z.enum(["preflight", "schedule"]),
+  orgId: z.string().min(1),
+});
 
 /**
- * Moves one Stripe-billed org to ClickHouse billing: `preflight` before CHB's
- * `/migrate` call, `schedule` after it. Runs in the region that owns the org;
- * see billingMigration.ts for the steps.
+ * Moves one Stripe-billed org to ClickHouse billing: `preflight` is the dry
+ * run, `schedule` calls CHB's `/migrate` and sets the Stripe subscription to
+ * end at the start. Runs in the region that owns the org; see
+ * billingMigration.ts for the steps.
  */
 export default async function handler(
   req: NextApiRequest,
@@ -59,10 +53,17 @@ export default async function handler(
       return;
     }
 
+    if (body.data.action === "schedule" && !getChbApiClient()) {
+      res.status(400).json({
+        error: "Scheduling needs the ClickHouse billing API configured",
+      });
+      return;
+    }
+
     const result =
       body.data.action === "preflight"
         ? await preflightBillingMigration(body.data.orgId)
-        : await scheduleBillingMigration(body.data);
+        : await scheduleBillingMigration(body.data.orgId);
 
     if (!result) {
       res.status(404).json({

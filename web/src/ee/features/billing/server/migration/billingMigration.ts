@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
   type ChbPlanCode,
@@ -10,33 +10,40 @@ import {
 import { prisma } from "@langfuse/shared/src/db";
 import { logger, traceException } from "@langfuse/shared/src/server";
 
+import {
+  type ChbApiClient,
+  ChbApiError,
+  getChbApiClient,
+} from "@/src/ee/features/billing/server/chb/chbApiClient";
 import { mapStripeProductIdToChbPlanCode } from "@/src/ee/features/billing/utils/chbCatalogue";
 import { stripeClient } from "@/src/ee/features/billing/utils/stripe";
 import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 
 /**
- * Langfuse's side of moving a Stripe-billed org to ClickHouse Billing (CHB).
- * An operator runs it around CHB's `/migrate` call, one org at a time:
+ * Langfuse's side of moving a Stripe-billed org to ClickHouse Billing (CHB),
+ * one org at a time:
  *
  * 1. Preflight cross-checks the org's stored Stripe state against the live
- *    subscription and returns what `/migrate` must be called with. It writes
- *    nothing.
- * 2. The operator calls `/migrate` on CHB's billing-api. It attaches the plan
- *    from `startDate`, the end of the current Stripe period, and returns the
- *    CHB organization.
- * 3. Schedule repeats the checks, stores the migration on the org, then sets
- *    the Stripe subscription to end at that period end, so the org is never
- *    billed by both. The migration is stored first: an org that is set to
- *    cancel but not marked as migrating would drop to Hobby at the period end.
+ *    subscription and returns what schedule would send to CHB's `/migrate`.
+ *    It writes nothing.
+ * 2. Schedule repeats the checks and calls `/migrate`, which attaches the plan
+ *    in CHB from `startDate`, the end of the current Stripe period, and
+ *    returns the CHB organization. Schedule then stores the migration on the
+ *    org and sets the Stripe subscription to end at that period end, so the
+ *    org is never billed by both. The migration is stored first: an org that
+ *    is set to cancel but not marked as migrating would drop to Hobby at the
+ *    period end.
  *
- * Both calls are safe to repeat. A repeated schedule finishes what an earlier
- * one left undone, however close the start has come. The switch to CHB
- * billing happens at `startDate`, in the CHB webhook handler.
+ * Schedule is safe to repeat. CHB answers a repeated `/migrate` for the same
+ * Stripe customer with the same organization, and once the migration is
+ * stored, a repeat skips `/migrate` and finishes the Stripe cancellation,
+ * however close the start has come. The switch to CHB billing happens at
+ * `startDate`, in the CHB webhook handler.
  */
 
-// `/migrate` only accepts a future start, and the operator needs time to run
-// all three steps before it.
+// Schedule has to finish, and Stripe accept the cancellation, before the
+// period ends at `startDate`.
 const MIN_LEAD_TIME_MS = 60 * 60 * 1000;
 
 // Langfuse sets this on each customer before Stripe copies it to the CHB
@@ -50,27 +57,24 @@ type MigrateParams = {
   stripeCustomerId: string;
   planCode: ChbPlanCode;
   startDate: string;
-};
-
-type ScheduleParams = {
-  orgId: string;
-  chbOrganizationId: string;
-  planCode: ChbPlanCode;
-  startDate: string;
+  // CHB names and contacts the organization by these when it creates it.
+  email: string;
+  name: string;
 };
 
 type BillingMigrationCheck = {
   orgId: string;
   // Each one blocks the migration.
   problems: string[];
-  // Not blocking, but worth a look before calling `/migrate`.
+  // Not blocking, but worth a look before scheduling.
   warnings: string[];
-  // What `/migrate` must be called with, as far as it could be determined.
+  // What schedule sends to `/migrate`, as far as it could be determined.
   migrate: MigrateParams | null;
 };
 
 type BillingMigrationScheduleResult = BillingMigrationCheck & {
   scheduled: boolean;
+  chbOrganizationId: string | null;
 };
 
 type StripeIds = {
@@ -92,6 +96,14 @@ function requireStripeClient(): Stripe {
     throw new Error("Billing migration needs a configured Stripe client");
   }
   return stripeClient;
+}
+
+function requireChbClient(): ChbApiClient {
+  const client = getChbApiClient();
+  if (!client) {
+    throw new Error("Billing migration needs the ClickHouse billing API");
+  }
+  return client;
 }
 
 async function findOrg(orgId: string): Promise<ParsedOrganization | null> {
@@ -178,13 +190,20 @@ function customerProblems(
   if (typeof customer === "string" || customer.deleted) {
     return [`Customer ${customerId} is deleted.`];
   }
+  const problems: string[] = [];
   if (customer.metadata?.[MIGRATION_MARKER.key] !== MIGRATION_MARKER.value) {
-    return [
+    problems.push(
       `Customer ${customerId} lacks the metadata ${MIGRATION_MARKER.key}: ${MIGRATION_MARKER.value}, which has to be set before Stripe copies the customer.`,
-    ];
+    );
   }
-  return [];
+  if (!customer.email) {
+    problems.push(`Customer ${customerId} has no email, which /migrate needs.`);
+  }
+  return problems;
 }
+
+const customerEmail = (customer: Stripe.Subscription["customer"]) =>
+  typeof customer === "string" || customer.deleted ? null : customer.email;
 
 function priceProblems(price: Stripe.Price): string[] {
   const problems: string[] = [];
@@ -298,6 +317,7 @@ async function inspectOrg(
   });
   const planCode = mapStripeProductIdToChbPlanCode(stored.productId);
   const period = readPeriodEnd(subscription);
+  const email = customerEmail(subscription.customer);
 
   const problems = [
     ...stateProblems,
@@ -314,11 +334,13 @@ async function inspectOrg(
     ...openInvoiceWarnings(openInvoices, stored.customerId),
   ];
   const migrate =
-    planCode && period.startDate
+    planCode && period.startDate && email
       ? {
           stripeCustomerId: stored.customerId,
           planCode,
           startDate: period.startDate.toISOString(),
+          email,
+          name: parsedOrg.name,
         }
       : null;
 
@@ -340,62 +362,106 @@ function leadTimeProblems(migrate: MigrateParams | null): string[] {
   ];
 }
 
-/** What blocks a new migration, unless the call repeats the stored one. */
-function conflictProblems(
-  existing: Migration | null | undefined,
-  cancellationSet: boolean,
-  isRepeat: boolean,
-): string[] {
-  if (isRepeat) return [];
-  if (existing) {
-    return [
-      `A migration to ClickHouse organization ${existing.chbOrganizationId} is already ${existing.status} for ${existing.startDate}.`,
-    ];
-  }
-  if (cancellationSet) {
-    return ["The Stripe subscription is already set to cancel."];
-  }
-  return [];
+const existingMigrationProblem = (existing: Migration) =>
+  `A migration to ClickHouse organization ${existing.chbOrganizationId} is already ${existing.status} for ${existing.startDate}.`;
+
+/** What blocks a new migration beyond the org's own checks. */
+function newMigrationProblems(inspection: OrgInspection): string[] {
+  return [
+    ...leadTimeProblems(inspection.check.migrate),
+    ...(inspection.cancellationSet
+      ? ["The Stripe subscription is already set to cancel."]
+      : []),
+  ];
 }
 
-function paramProblems(
-  migrate: MigrateParams | null,
-  params: ScheduleParams,
+/** How the org drifted from the migration schedule stored for it. */
+function driftProblems(
+  existing: Migration,
+  inspection: OrgInspection,
 ): string[] {
-  if (!migrate) return [];
+  const { migrate } = inspection.check;
+  const subscriptionId = inspection.fromStripe?.subscriptionId;
   const problems: string[] = [];
-  if (Date.parse(migrate.startDate) !== Date.parse(params.startDate)) {
+  if (subscriptionId && subscriptionId !== existing.fromStripe.subscriptionId) {
     problems.push(
-      `startDate ${params.startDate} is not the end of the Stripe period, ${migrate.startDate}.`,
+      `The stored migration moves subscription ${existing.fromStripe.subscriptionId}, but the org bills through ${subscriptionId}.`,
     );
   }
-  if (migrate.planCode !== params.planCode) {
+  if (
+    migrate &&
+    Date.parse(migrate.startDate) !== Date.parse(existing.startDate)
+  ) {
     problems.push(
-      `planCode ${params.planCode} is not the org's plan, ${migrate.planCode}.`,
+      `The stored migration starts at ${existing.startDate}, but the Stripe period ends at ${migrate.startDate}.`,
+    );
+  }
+  if (migrate && migrate.planCode !== existing.planCode) {
+    problems.push(
+      `The stored migration attached ${existing.planCode}, but the org's plan is ${migrate.planCode}.`,
     );
   }
   return problems;
 }
 
-/** The stored migration is this one, still waiting for its start. */
-function isRepeatOf(
-  existing: Migration | null | undefined,
-  params: ScheduleParams,
-): boolean {
-  return (
-    existing?.status === "scheduled" &&
-    existing.chbOrganizationId === params.chbOrganizationId &&
-    existing.planCode === params.planCode &&
-    Date.parse(existing.startDate) === Date.parse(params.startDate)
-  );
+/**
+ * What blocks schedule: for a new migration what blocks preflight, for a
+ * stored one any drift since.
+ */
+function scheduleProblems(
+  existing: Migration | null,
+  inspection: OrgInspection,
+): string[] {
+  if (!existing) return newMigrationProblems(inspection);
+  switch (existing.status) {
+    case "switched":
+      return [existingMigrationProblem(existing)];
+    case "scheduled":
+      return driftProblems(existing, inspection);
+  }
 }
 
-function newMigration(params: ScheduleParams, fromStripe: StripeIds) {
+// CHB answers 400 and 409 when it refuses the migration as asked. Any other
+// failure leaves nothing that a repeated call cannot finish.
+const CHB_REFUSAL_STATUSES = new Set([400, 409]);
+
+const ChbErrorBodySchema = z.object({ error: z.string() });
+
+/**
+ * Calls `/migrate`, which attaches the plan in CHB from `startDate`. A refusal
+ * becomes a problem; any other failure throws.
+ */
+async function attachPlanInChb(
+  chb: ChbApiClient,
+  migrate: MigrateParams,
+): Promise<{ chbOrganizationId: string } | { problem: string }> {
+  try {
+    const { organizationId } = await chb.migrate(migrate);
+    return { chbOrganizationId: organizationId };
+  } catch (error) {
+    if (
+      !(error instanceof ChbApiError) ||
+      !CHB_REFUSAL_STATUSES.has(error.status)
+    ) {
+      throw error;
+    }
+    const reason = ChbErrorBodySchema.safeParse(error.body);
+    return {
+      problem: `ClickHouse billing refused /migrate with status ${error.status}: ${reason.success ? reason.data.error : "no reason given"}`,
+    };
+  }
+}
+
+function newMigration(
+  migrate: MigrateParams,
+  chbOrganizationId: string,
+  fromStripe: StripeIds,
+) {
   return CloudConfigMigrationSchema.parse({
     status: "scheduled",
-    chbOrganizationId: params.chbOrganizationId,
-    planCode: params.planCode,
-    startDate: new Date(params.startDate).toISOString(),
+    chbOrganizationId,
+    planCode: migrate.planCode,
+    startDate: migrate.startDate,
     scheduledAt: new Date().toISOString(),
     fromStripe,
   });
@@ -451,8 +517,45 @@ async function auditSchedule(
 }
 
 /**
- * Checks whether the org can be migrated and returns what `/migrate` must be
- * called with. Writes nothing. Null when the org does not exist in this
+ * The org's migration, stored once `/migrate` attached the plan. A stored one
+ * means `/migrate` went through before, so a repeat does not call it again.
+ */
+async function ensureMigration(args: {
+  parsedOrg: ParsedOrganization;
+  existing: Migration | null;
+  migrate: MigrateParams;
+  fromStripe: StripeIds;
+  chb: ChbApiClient;
+}): Promise<{ migration: Migration } | { problem: string }> {
+  if (args.existing) return { migration: args.existing };
+
+  const attached = await attachPlanInChb(args.chb, args.migrate);
+  if ("problem" in attached) return attached;
+
+  const migration = newMigration(
+    args.migrate,
+    attached.chbOrganizationId,
+    args.fromStripe,
+  );
+  const stored = await storeMigration(args.parsedOrg.id, migration);
+  if (!stored) {
+    return { problem: "Another migration was stored for the org meanwhile." };
+  }
+  await auditSchedule(args.parsedOrg, migration);
+  return { migration };
+}
+
+const notScheduled = (
+  check: BillingMigrationCheck,
+): BillingMigrationScheduleResult => ({
+  ...check,
+  scheduled: false,
+  chbOrganizationId: null,
+});
+
+/**
+ * Checks whether the org can be migrated and returns what schedule would send
+ * to `/migrate`. Writes nothing. Null when the org does not exist in this
  * region.
  */
 export async function preflightBillingMigration(
@@ -462,56 +565,50 @@ export async function preflightBillingMigration(
   const parsedOrg = await findOrg(orgId);
   if (!parsedOrg) return null;
 
-  const { check, cancellationSet } = await inspectOrg(parsedOrg, stripe);
-  return withProblems(check, [
-    ...leadTimeProblems(check.migrate),
-    ...conflictProblems(
-      parsedOrg.cloudConfig?.migration,
-      cancellationSet,
-      false,
-    ),
-  ]);
+  const inspection = await inspectOrg(parsedOrg, stripe);
+  const existing = parsedOrg.cloudConfig?.migration;
+  return withProblems(
+    inspection.check,
+    existing
+      ? [existingMigrationProblem(existing)]
+      : newMigrationProblems(inspection),
+  );
 }
 
 /**
- * Stores a migration that `/migrate` attached for `startDate` and sets the
- * Stripe subscription to end then. Repeating the call for the same migration
- * finishes whatever an earlier call left undone. Null when the org does not
- * exist in this region.
+ * Attaches the plan in CHB through `/migrate`, stores the migration and sets
+ * the Stripe subscription to end at `startDate`. Repeating the call finishes
+ * whatever an earlier call left undone. Null when the org does not exist in
+ * this region.
  */
 export async function scheduleBillingMigration(
-  params: ScheduleParams,
+  orgId: string,
 ): Promise<BillingMigrationScheduleResult | null> {
   const stripe = requireStripeClient();
-  const parsedOrg = await findOrg(params.orgId);
+  const chb = requireChbClient();
+  const parsedOrg = await findOrg(orgId);
   if (!parsedOrg) return null;
 
   const inspection = await inspectOrg(parsedOrg, stripe);
   const { fromStripe, cancellationSet } = inspection;
-  const existing = parsedOrg.cloudConfig?.migration;
-  const isRepeat = isRepeatOf(existing, params);
-  const check = withProblems(inspection.check, [
-    ...conflictProblems(existing, cancellationSet, isRepeat),
-    // A repeat finishes the stored migration, however close its start is.
-    ...(isRepeat ? [] : leadTimeProblems(inspection.check.migrate)),
-    ...paramProblems(inspection.check.migrate, params),
-  ]);
-  if (check.problems.length > 0 || !fromStripe) {
-    return { ...check, scheduled: false };
+  const existing = parsedOrg.cloudConfig?.migration ?? null;
+  const check = withProblems(
+    inspection.check,
+    scheduleProblems(existing, inspection),
+  );
+  if (check.problems.length > 0 || !fromStripe || !check.migrate) {
+    return notScheduled(check);
   }
 
-  if (!isRepeat) {
-    const migration = newMigration(params, fromStripe);
-    const stored = await storeMigration(parsedOrg.id, migration);
-    if (!stored) {
-      return {
-        ...withProblems(check, [
-          "Another migration was stored for the org meanwhile.",
-        ]),
-        scheduled: false,
-      };
-    }
-    await auditSchedule(parsedOrg, migration);
+  const outcome = await ensureMigration({
+    parsedOrg,
+    existing,
+    migrate: check.migrate,
+    fromStripe,
+    chb,
+  });
+  if ("problem" in outcome) {
+    return notScheduled(withProblems(check, [outcome.problem]));
   }
 
   // No idempotency key: setting the flag again is harmless, and a repeat has
@@ -522,9 +619,10 @@ export async function scheduleBillingMigration(
     });
   }
 
+  const { chbOrganizationId, startDate } = outcome.migration;
   logger.info(
-    `[Billing Migration] Scheduled org ${parsedOrg.id} for ClickHouse organization ${params.chbOrganizationId} at ${params.startDate}`,
+    `[Billing Migration] Scheduled org ${parsedOrg.id} for ClickHouse organization ${chbOrganizationId} at ${startDate}`,
   );
 
-  return { ...check, scheduled: true };
+  return { ...check, scheduled: true, chbOrganizationId };
 }

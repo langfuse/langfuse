@@ -9,10 +9,13 @@ import {
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 
+import type * as ChbApiClientModule from "@/src/ee/features/billing/server/chb/chbApiClient";
+
 const mocks = vi.hoisted(() => ({
   retrieveSubscription: vi.fn(),
   updateSubscription: vi.fn(),
   listInvoices: vi.fn(),
+  migrate: vi.fn(),
 }));
 
 vi.mock("@/src/ee/features/billing/utils/stripe", () => ({
@@ -25,6 +28,15 @@ vi.mock("@/src/ee/features/billing/utils/stripe", () => ({
   },
 }));
 
+vi.mock(
+  "@/src/ee/features/billing/server/chb/chbApiClient",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ChbApiClientModule>()),
+    getChbApiClient: () => ({ migrate: mocks.migrate }),
+  }),
+);
+
+import { ChbPaymentRequiredError } from "@/src/ee/features/billing/server/chb/chbApiClient";
 import {
   preflightBillingMigration,
   scheduleBillingMigration,
@@ -70,7 +82,11 @@ describe("billing migration admin steps", () => {
     ({
       id: subscriptionId,
       status: "active",
-      customer: { id: customerId, metadata: { migratedFrom: "langfuse" } },
+      customer: {
+        id: customerId,
+        email: "billing@example.com",
+        metadata: { migratedFrom: "langfuse" },
+      },
       schedule: null,
       cancel_at_period_end: cancelAtPeriodEnd,
       cancel_at: null,
@@ -111,6 +127,7 @@ describe("billing migration admin steps", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.listInvoices.mockResolvedValue({ data: [], has_more: false });
+    mocks.migrate.mockResolvedValue({ organizationId: chbOrganizationId });
 
     orgId = randomUUID();
     customerId = `cus_test_${randomUUID()}`;
@@ -133,17 +150,20 @@ describe("billing migration admin steps", () => {
 
     const preflight = await preflightBillingMigration(orgId);
     expect(preflight?.problems).toEqual([]);
-    expect(preflight?.migrate).toMatchObject({
+    expect(preflight?.migrate).toEqual({
       stripeCustomerId: customerId,
+      planCode: proPlanCode,
       startDate,
+      email: "billing@example.com",
+      name: `billing-migration-${orgId}`,
     });
-    const planCode = preflight?.migrate?.planCode;
-    if (!planCode) throw new Error("preflight returned no plan code");
 
-    const params = { orgId, chbOrganizationId, planCode, startDate };
-    expect(await scheduleBillingMigration(params)).toMatchObject({
+    expect(await scheduleBillingMigration(orgId)).toMatchObject({
       scheduled: true,
+      chbOrganizationId,
     });
+    expect(mocks.migrate).toHaveBeenCalledTimes(1);
+    expect(mocks.migrate).toHaveBeenCalledWith(preflight?.migrate);
     expect(mocks.updateSubscription).toHaveBeenCalledTimes(1);
     expect(mocks.updateSubscription).toHaveBeenCalledWith(subscriptionId, {
       cancel_at_period_end: true,
@@ -152,16 +172,18 @@ describe("billing migration admin steps", () => {
     expect(migration).toMatchObject({
       status: "scheduled",
       chbOrganizationId,
-      planCode,
+      planCode: proPlanCode,
       startDate,
       fromStripe: { customerId, subscriptionId, productId: proProductId },
     });
 
     // A repeat, e.g. after a timeout: Stripe already reports the cancellation.
     mocks.retrieveSubscription.mockResolvedValue(subscription(true));
-    expect(await scheduleBillingMigration(params)).toMatchObject({
+    expect(await scheduleBillingMigration(orgId)).toMatchObject({
       scheduled: true,
+      chbOrganizationId,
     });
+    expect(mocks.migrate).toHaveBeenCalledTimes(1);
     expect(mocks.updateSubscription).toHaveBeenCalledTimes(1);
     expect((await storedMigration())?.scheduledAt).toBe(migration?.scheduledAt);
   });
@@ -174,13 +196,27 @@ describe("billing migration admin steps", () => {
       "The Stripe subscription is already set to cancel.",
     );
 
-    const result = await scheduleBillingMigration({
-      orgId,
-      chbOrganizationId,
-      planCode: proPlanCode,
-      startDate,
-    });
+    const result = await scheduleBillingMigration(orgId);
     expect(result?.scheduled).toBe(false);
+    expect(mocks.migrate).not.toHaveBeenCalled();
+    expect(mocks.updateSubscription).not.toHaveBeenCalled();
+    expect(await storedMigration()).toBeFalsy();
+  });
+
+  it("changes nothing when ClickHouse billing refuses the migration", async () => {
+    mocks.retrieveSubscription.mockResolvedValue(subscription(false));
+    mocks.migrate.mockRejectedValueOnce(
+      new ChbPaymentRequiredError({
+        error: "The Stripe customer has no payment method",
+      }),
+    );
+
+    const result = await scheduleBillingMigration(orgId);
+
+    expect(result?.scheduled).toBe(false);
+    expect(result?.problems).toEqual([
+      expect.stringContaining("The Stripe customer has no payment method"),
+    ]);
     expect(mocks.updateSubscription).not.toHaveBeenCalled();
     expect(await storedMigration()).toBeFalsy();
   });
@@ -188,12 +224,11 @@ describe("billing migration admin steps", () => {
   it("finishes the cancellation of a stored migration inside its last hour", async () => {
     // An earlier call stored the migration, then failed to reach Stripe.
     const soonEnd = Math.floor(Date.now() / 1000) + 30 * 60;
-    const soonStartDate = new Date(soonEnd * 1000).toISOString();
     const migration = CloudConfigMigrationSchema.parse({
       status: "scheduled",
       chbOrganizationId,
       planCode: proPlanCode,
-      startDate: soonStartDate,
+      startDate: new Date(soonEnd * 1000).toISOString(),
       scheduledAt: new Date().toISOString(),
       fromStripe: { customerId, subscriptionId, productId: proProductId },
     });
@@ -203,14 +238,10 @@ describe("billing migration admin steps", () => {
     });
     mocks.retrieveSubscription.mockResolvedValue(subscription(false, soonEnd));
 
-    const result = await scheduleBillingMigration({
-      orgId,
-      chbOrganizationId,
-      planCode: proPlanCode,
-      startDate: soonStartDate,
-    });
+    const result = await scheduleBillingMigration(orgId);
 
     expect(result).toMatchObject({ scheduled: true, problems: [] });
+    expect(mocks.migrate).not.toHaveBeenCalled();
     expect(mocks.updateSubscription).toHaveBeenCalledWith(subscriptionId, {
       cancel_at_period_end: true,
     });
@@ -230,12 +261,7 @@ describe("billing migration admin steps", () => {
       return subscription(false);
     });
 
-    const result = await scheduleBillingMigration({
-      orgId,
-      chbOrganizationId,
-      planCode: proPlanCode,
-      startDate,
-    });
+    const result = await scheduleBillingMigration(orgId);
 
     expect(result?.scheduled).toBe(true);
     const cloudConfig = await storedCloudConfig();
