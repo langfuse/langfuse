@@ -27,6 +27,7 @@ Use their technical rules, not their implementation or handoff workflows.
 - Return results instead of mutating inputs by default. In Rust, allow mutation of clearly owned state and explicit `&mut` output buffers or accumulators when it keeps the API clear or avoids unnecessary allocations and copies.
 - Inject dependencies through constructors. Call ordinary helpers directly.
 - Reuse and extend existing functionality. Keep solutions simple. When flagging complexity, show a simpler alternative that meets the same requirements.
+- Generally avoid new re-exports. When moving a module, update callers to import directly from its new location. If a temporary compatibility re-export is needed, link to the follow-up issue that tracks its removal.
 
 ### Components and state
 
