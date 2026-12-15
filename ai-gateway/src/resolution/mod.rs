@@ -785,6 +785,75 @@ impl SpendLimitExceeded {
     }
 }
 
+/// A customer-configured gateway rate limit rule rejected the request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayRateLimitExceeded {
+    policy_id: Box<str>,
+    message: Box<str>,
+    organization_id: Box<str>,
+    retry_after_secs: u64,
+    limit: u32,
+    remaining: u32,
+    reset_secs: u64,
+}
+
+impl GatewayRateLimitExceeded {
+    pub(crate) fn new(
+        policy_id: String,
+        message: String,
+        organization_id: String,
+        retry_after_secs: u64,
+        limit: u32,
+        remaining: u32,
+        reset_secs: u64,
+    ) -> Self {
+        Self {
+            policy_id: policy_id.into_boxed_str(),
+            message: message.into_boxed_str(),
+            organization_id: organization_id.into_boxed_str(),
+            retry_after_secs,
+            limit,
+            remaining,
+            reset_secs,
+        }
+    }
+
+    #[must_use]
+    pub fn policy_id(&self) -> &str {
+        &self.policy_id
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    #[must_use]
+    pub fn organization_id(&self) -> &str {
+        &self.organization_id
+    }
+
+    #[must_use]
+    pub fn retry_after_secs(&self) -> u64 {
+        self.retry_after_secs
+    }
+
+    #[must_use]
+    pub fn limit(&self) -> u32 {
+        self.limit
+    }
+
+    #[must_use]
+    pub fn remaining(&self) -> u32 {
+        self.remaining
+    }
+
+    #[must_use]
+    pub fn reset_secs(&self) -> u64 {
+        self.reset_secs
+    }
+}
+
 pub(crate) fn valid_token(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
@@ -817,6 +886,8 @@ pub enum ResolutionError {
     McpServerNotFound,
     #[error("organization rate limit exceeded")]
     RateLimited(Box<RateLimit>),
+    #[error("gateway rate limit exceeded")]
+    GatewayRateLimited(Box<GatewayRateLimitExceeded>),
     #[error("key spend limit exceeded")]
     SpendLimitExceeded(Box<SpendLimitExceeded>),
     /// The key has spend limits, but its spend cannot be read.
