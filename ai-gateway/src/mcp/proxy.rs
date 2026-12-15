@@ -242,7 +242,12 @@ async fn forward_mcp_request(
     let (telemetry_session, upstream_headers, req_info) = {
         let telemetry_session =
             McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
-        let upstream_headers = build_upstream_headers(incoming_headers, &parsed, resolved.server());
+        let upstream_headers = build_upstream_headers(
+            incoming_headers,
+            &parsed,
+            resolved.server(),
+            inference.hop_token(),
+        );
         let req_info = ForwardRequestInfo {
             id: parsed.id,
             method: parsed.method,
@@ -653,8 +658,13 @@ fn build_upstream_headers(
     incoming: &HeaderMap,
     parsed: &ParsedMcpRequest,
     server: &McpServerTarget,
+    own_hop_token: &str,
 ) -> HeaderMap {
     let mut headers = HeaderMap::new();
+    headers.insert(
+        HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+        crate::http::next_gateway_hop_header(incoming, own_hop_token),
+    );
     headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),

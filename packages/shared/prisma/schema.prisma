@@ -2045,6 +2045,12 @@ model MixpanelIntegration {
   // state. Cleared by the worker once a run lands within an hour of its start.
   backfill Boolean @default(true)
 
+  // Last deterministic customer-config fault (rejected token, wrong region)
+  // that disabled the integration. Written by the worker, surfaced in the
+  // integration settings status section, and cleared on a successful run.
+  lastError   String?   @map("last_error")
+  lastErrorAt DateTime? @map("last_error_at")
+
   @@map("mixpanel_integrations")
 }
 

@@ -26,6 +26,7 @@
 
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { handleMcpRequest } from "@/src/features/mcp/server/transport";
+import { readSelectedToolsets } from "@/src/features/mcp/server/toolsets";
 import { validateMcpRequestSecurity } from "@/src/features/mcp/server/security";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
 import { type ServerContext } from "@/src/features/mcp/types";
@@ -125,6 +126,7 @@ export default async function handler(
       orgId,
       userId: undefined, // API keys don't have associated users
       ...credentialContext,
+      selectedToolsets: readSelectedToolsets(req.query),
       publicKey: principal.publicKey,
       plan: org.plan,
       rateLimitOverrides: org.rateLimitOverrides,

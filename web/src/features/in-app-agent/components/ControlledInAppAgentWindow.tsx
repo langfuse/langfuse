@@ -69,7 +69,9 @@ export function ControlledInAppAgentWindow(
     messages,
     pendingToolApprovals,
     approveToolCall,
-    alwaysAllowToolCall,
+    approvalMode,
+    setApprovalMode,
+    approveWithAutoMode,
     answerQuestionnaire,
     rejectToolCall,
     selectConversation,
@@ -229,7 +231,9 @@ export function ControlledInAppAgentWindow(
       onSubmit={submit}
       executionUi={windowExecutionUi}
       onApproveToolCall={approveToolCall}
-      onAlwaysAllowToolCall={alwaysAllowToolCall}
+      approvalMode={approvalMode}
+      onApprovalModeChange={setApprovalMode}
+      onApproveWithAutoMode={approveWithAutoMode}
       onAnswerQuestionnaire={answerQuestionnaire}
       onRejectToolCall={rejectToolCall}
       onSubmitFeedback={submitFeedback}

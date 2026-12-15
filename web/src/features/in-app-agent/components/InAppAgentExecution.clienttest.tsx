@@ -16,6 +16,7 @@ import {
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
+import { InAppAgentHomeComposer } from "./InAppAgentHomeComposer";
 import { InAppAiAgentProvider, useInAppAiAgent } from "./InAppAiAgentProvider";
 import styles from "./InAppAgentWindow.module.css";
 
@@ -58,7 +59,7 @@ const providerMocks = vi.hoisted(() => {
       data: undefined as
         | undefined
         | {
-            conversation: { id: string };
+            conversation: { id: string; approvalMode?: "ask" | "auto" };
             messages: AgUiMessage[];
             eventCursor: number;
             latestRun: {
@@ -107,7 +108,11 @@ const providerMocks = vi.hoisted(() => {
 vi.mock("next/router", () => ({
   useRouter: () => ({
     asPath: "/project/project-1/traces",
+    pathname: "/project/[projectId]/traces",
     query: { projectId: "project-1" },
+    push: () => Promise.resolve(true),
+    replace: () => Promise.resolve(true),
+    back: () => undefined,
   }),
 }));
 
@@ -182,6 +187,9 @@ vi.mock("@/src/utils/api", () => ({
       decideToolApproval: {
         useMutation: () => providerMocks.mutations.decideToolApproval,
       },
+      setApprovalMode: {
+        useMutation: () => ({ mutate: vi.fn(), isPending: false }),
+      },
     },
   },
 }));
@@ -243,6 +251,20 @@ function ConcurrentConversationProbe({
         Return to conversation
       </button>
     </>
+  );
+}
+
+function MessagesProbe() {
+  const { messages } = useInAppAiAgent();
+
+  return (
+    <output data-testid="messages">
+      {JSON.stringify(
+        messages.map((message) =>
+          "content" in message ? message.content : null,
+        ),
+      )}
+    </output>
   );
 }
 
@@ -352,10 +374,11 @@ describe("in-app agent execution", () => {
     );
   });
 
-  it("always allows a persisted background tool for the conversation", async () => {
+  it("turns on auto mode while approving a persisted background tool", async () => {
     const approvedSnapshot = {
       conversation: {
         id: "conversation-1",
+        approvalMode: "ask",
       },
       messages: [
         {
@@ -435,9 +458,7 @@ describe("in-app agent execution", () => {
     );
     expect(screen.getByText("I need approval.")).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", {
-        name: "Always approve for this conversation",
-      }),
+      screen.getByRole("button", { name: "Approve and turn on auto" }),
     );
 
     await waitFor(() => {
@@ -448,7 +469,7 @@ describe("in-app agent execution", () => {
         runId: "run-1",
         toolCallId: "tool-call-1",
         approved: true,
-        approvalScope: "conversation",
+        approvalScope: "auto",
       });
       expect(providerMocks.capture).toHaveBeenCalledOnce();
       expect(providerMocks.capture).toHaveBeenCalledWith(
@@ -456,7 +477,7 @@ describe("in-app agent execution", () => {
         {
           isApproved: true,
           toolName: "langfuse_createTextPrompt",
-          approvalScope: "conversation",
+          approvalScope: "auto",
         },
       );
     });
@@ -1159,6 +1180,51 @@ describe("in-app agent concurrent conversations", () => {
       );
     });
     expect(providerMocks.cancelRun).not.toHaveBeenCalled();
+  });
+
+  it("shows the question asked from Home, not the conversation selected before", async () => {
+    const previousConversation = {
+      conversation: { id: "conversation-1" },
+      messages: [
+        { id: "previous-user", role: "user", content: "Previous question" },
+      ] as AgUiMessage[],
+      eventCursor: 1,
+      latestRun: null,
+      pendingToolApprovals: [],
+    };
+    providerMocks.conversationQuery.data = previousConversation;
+    providerMocks.utils.inAppAgent.getConversation.fetch.mockImplementation(
+      async () => previousConversation,
+    );
+    // The run start stays in flight.
+    providerMocks.startRun.mockImplementation(() => new Promise(() => {}));
+    window.sessionStorage.setItem(
+      "langfuse:in-app-ai-agent-selected-conversation:project-1",
+      JSON.stringify("conversation-1"),
+    );
+
+    render(
+      <InAppAiAgentProvider defaultOpen={false}>
+        <LayerProvider>
+          <InAppAgentHomeComposer />
+          <MessagesProbe />
+        </LayerProvider>
+      </InAppAiAgentProvider>,
+    );
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Question for Langfuse" }),
+      { target: { value: "New question" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Ask Halo/ }));
+
+    await waitFor(() => {
+      expect(providerMocks.startRun).toHaveBeenCalled();
+    });
+    await act(async () => undefined);
+    expect(screen.getByTestId("messages")).toHaveTextContent(
+      JSON.stringify(["New question"]),
+    );
   });
 
   it("waits for startRun before fetching a new conversation", async () => {

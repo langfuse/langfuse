@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable @repo/prefer-stories-over-client-tests */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {

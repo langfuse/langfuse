@@ -21,6 +21,7 @@ import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/Dropdo
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { useHorizontalOverflowEnd } from "@/src/components/design-system/table/hooks/useHorizontalOverflowEnd";
 // eslint-disable-next-line boundaries/dependencies -- Existing column help popup.
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
@@ -72,6 +73,8 @@ export interface TableProps<TData> {
   enableColumnResizing?: boolean;
   /** `false` for a table that sits directly under a divider, such as page tabs. */
   topBorder?: boolean;
+  /** `muted` paints the header row darker than the body. */
+  headerTone?: "muted";
 }
 
 // A new empty array on every loading render counts as new data, and TanStack
@@ -107,6 +110,7 @@ export function Table<TData extends object>({
   rowHeight,
   enableColumnResizing = true,
   topBorder = true,
+  headerTone,
 }: TableProps<TData>) {
   const tableColumns = useMemo<ColumnDef<TData>[]>(() => {
     if (!actions && !primaryAction) return columns;
@@ -116,7 +120,8 @@ export function Table<TData extends object>({
     const actionsColumnSize = (() => {
       if (hasPrimaryAction && hasActions) return 136;
       if (hasPrimaryAction) return 112;
-      return 48;
+      // The 24px overflow menu plus the cell's 8px padding on both sides.
+      return 40;
     })();
     const hideColumnBelowMd =
       actionsVisibility === "belowMd" && !hasPrimaryAction;
@@ -128,8 +133,16 @@ export function Table<TData extends object>({
         header: "",
         size: actionsColumnSize,
         enableResizing: false,
-        headerClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
-        cellClassName: clsx("text-right", hideColumnBelowMd && "md:hidden"),
+        // Sticks to the right edge, with a separator only while columns scroll
+        // beneath it. Cells inherit the row's background to stay opaque.
+        headerClassName: clsx(
+          "sticky right-0 z-1 text-right group-data-overflow-end/table:shadow-[inset_1px_0_0_var(--color-border)]",
+          hideColumnBelowMd && "md:hidden",
+        ),
+        cellClassName: clsx(
+          "sticky right-0 z-1 bg-inherit text-right group-data-overflow-end/table:shadow-[inset_1px_0_0_var(--color-border)]",
+          hideColumnBelowMd && "md:hidden",
+        ),
         cell: ({ row }) => {
           const primary = primaryAction?.(row.original) ?? null;
           const items = actions ? actions(row.original) : null;
@@ -178,10 +191,12 @@ export function Table<TData extends object>({
   });
 
   const visibleColumns = table.getVisibleLeafColumns();
+  const overflow = useHorizontalOverflowEnd<HTMLDivElement>();
 
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
+        ref={overflow.register}
         className={clsx(
           "relative min-h-full w-full overflow-auto",
           topBorder && "border-t",
@@ -189,7 +204,8 @@ export function Table<TData extends object>({
       >
         <table
           aria-label={tableName}
-          className="w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm"
+          data-overflow-end={overflow.isOverflowingEnd ? "" : undefined}
+          className="group/table w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm"
         >
           <thead className="sticky top-0 z-20 [&_tr]:border-b">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -219,7 +235,8 @@ export function Table<TData extends object>({
                       aria-sort={ariaSort}
                       className={twMerge(
                         clsx(
-                          "group bg-surface text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
+                          "group text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
+                          headerTone === "muted" ? "bg-muted" : "bg-surface",
                           column.headerClassName,
                           column.hideBelowMd && "hidden md:table-cell",
                         ),
@@ -334,7 +351,10 @@ export function Table<TData extends object>({
               Array.from({ length: loadingRowCount }).map((_, rowIndex) => (
                 <tr
                   key={`loading-row-${rowIndex}`}
-                  className={rowHeightClasses[rowHeight ?? "s"]}
+                  className={clsx(
+                    "bg-surface",
+                    rowHeightClasses[rowHeight ?? "s"],
+                  )}
                   aria-hidden="true"
                 >
                   {visibleColumns.map((column, columnIndex) => {
@@ -399,7 +419,7 @@ export function Table<TData extends object>({
                       handleRowClick ? "cursor-pointer" : "cursor-default",
                       handleRowClick &&
                         "focus-visible:outline-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
-                      selectedRowId === row.id && "bg-muted",
+                      selectedRowId === row.id ? "bg-muted" : "bg-surface",
                     )}
                     tabIndex={handleRowClick ? 0 : undefined}
                     aria-label={getRowLabel?.(row.original)}

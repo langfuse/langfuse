@@ -9,6 +9,7 @@ const RESERVED_HEADER_NAMES = new Set([
   "content-length",
   "host",
   "keep-alive",
+  "langfuse-gateway-hop",
   "te", // codespell:ignore
   "trailer",
   "transfer-encoding",

@@ -74,8 +74,15 @@ const ui = (
 
 const dirtyState = () => screen.getByTestId("dirty-state").textContent;
 
-const bucketInput = () =>
-  screen.getByLabelText("Bucket Name") as HTMLInputElement;
+const labeledInput = (name: string | RegExp) => {
+  const input = screen
+    .getAllByLabelText(name)
+    .find((element) => element instanceof HTMLInputElement);
+  if (!input) throw new Error("expected an input");
+  return input as HTMLInputElement;
+};
+
+const bucketInput = () => labeledInput("Bucket Name");
 
 describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
   beforeAll(() => {
@@ -108,7 +115,7 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
     );
 
     expect(bucketInput()).toHaveValue("");
-    expect(screen.getByLabelText("Region")).toHaveValue("auto");
+    expect(labeledInput("Region")).toHaveValue("auto");
   });
 
   it("project switch: key change discards unsaved input from the previous project", () => {
@@ -118,7 +125,7 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
     fireEvent.change(bucketInput(), {
       target: { value: "project-a-secret-bucket" },
     });
-    fireEvent.change(screen.getByLabelText(/Access Key ID/), {
+    fireEvent.change(labeledInput(/Access Key ID/), {
       target: { value: "AKIA-PROJECT-A" },
     });
 
@@ -127,7 +134,7 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
     );
 
     expect(bucketInput()).toHaveValue("");
-    expect(screen.getByLabelText(/Access Key ID/)).toHaveValue("");
+    expect(labeledInput(/Access Key ID/)).toHaveValue("");
   });
 
   it("post-create: key flip to 'configured' initializes from the saved config", () => {
@@ -144,7 +151,7 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
     );
 
     expect(bucketInput()).toHaveValue("seed-bucket");
-    expect(screen.getByLabelText("Region")).toHaveValue("us-east-1");
+    expect(labeledInput("Region")).toHaveValue("us-east-1");
   });
 
   it("same key: rerender with new initialValues does NOT touch the mounted draft", () => {
@@ -181,14 +188,15 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
         ),
       ),
     );
-    fireEvent.change(screen.getByLabelText("GCP Service Account Key (JSON)"), {
+    fireEvent.change(labeledInput("GCP Service Account Key (JSON)"), {
       target: { value: '{"type":"service_account"}' },
     });
 
     fireEvent.click(screen.getByRole("combobox", { name: "Storage Provider" }));
     fireEvent.click(await screen.findByRole("option", { name: "Amazon S3" }));
 
-    expect(await screen.findByLabelText(/Secret Access Key/)).toHaveValue("");
+    await screen.findAllByLabelText(/Secret Access Key/);
+    expect(labeledInput(/Secret Access Key/)).toHaveValue("");
   });
 
   it("a plan without IAM role auth sees the option disabled", async () => {
@@ -269,7 +277,7 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
     await waitFor(() => expect(dirtyState()).toBe("dirty"));
   });
 
-  it("a save stored disabled turns the export switch off and stays clean", async () => {
+  it("a save stored disabled turns the export checkbox off and stays clean", async () => {
     // Switching to IAM role auth mints an external ID, so the server stores
     // the export disabled even though the draft enabled it.
     const onSubmit = vi.fn();
@@ -280,16 +288,37 @@ describe("BlobStorageIntegrationForm draft lifetime (keyed remount)", () => {
         onSubmit,
       ),
     );
-    // "Export enabled" is the form's last switch; its label targets a wrapper.
-    const exportSwitch = screen.getAllByRole("switch").at(-1)!;
-    expect(exportSwitch).toBeChecked();
+    const exportEnabled = screen.getByRole("switch", {
+      name: "Export enabled",
+    });
+    expect(exportEnabled).toBeChecked();
 
     fireEvent.change(bucketInput(), { target: { value: "edited-bucket" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     act(() => onSubmit.mock.calls[0][1]({ enabled: false }));
 
-    await waitFor(() => expect(exportSwitch).not.toBeChecked());
+    await waitFor(() => expect(exportEnabled).not.toBeChecked());
     expect(dirtyState()).toBe("clean");
+  });
+
+  it("editing a field after a failed save clears that field's error", async () => {
+    render(
+      ui("p1:new", buildBlobStorageFormValues(undefined, exportSourceCtx)),
+    );
+    fireEvent.change(labeledInput("Bucket Name"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("Bucket name is required"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(labeledInput("Bucket Name")).toHaveFocus());
+    expect(labeledInput("Bucket Name")).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(labeledInput("Bucket Name"), {
+      target: { value: "fixed-bucket" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Bucket name is required")).toBeNull(),
+    );
   });
 });

@@ -36,14 +36,7 @@ import { Button } from "@/src/components/ui/button";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { MediaReferenceTag } from "@/src/components/ui/media/MediaReferenceTag";
 import { splitStringByMediaReferences } from "@/src/components/ui/media/mediaUtils";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { PromptVariableEditor } from "@/src/features/evals/v2/components/Evaluators/Judges/PromptVariableEditor/PromptVariableEditor";
 import { preparePromptEditorState } from "@/src/features/evals/v2/fns/promptEditor/preparePromptEditorState";
 import { variableFieldsForTarget } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
@@ -363,9 +356,56 @@ function SortablePromptMessage({
         }
         onToolbarClick={() => setExpanded((current) => !current)}
         toolbarActions={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+          <DropdownMenu
+            placement="bottom-end"
+            title="Role"
+            items={[
+              ...ROLES.map((role) => {
+                const disabledReason =
+                  index > 0 && role.value === "system"
+                    ? INVALID_SYSTEM_PROMPT_MESSAGE_ERROR
+                    : null;
+                return {
+                  type: "item" as const,
+                  id: role.value,
+                  title: role.label,
+                  disabled: disabledReason
+                    ? { reason: disabledReason }
+                    : undefined,
+                  badge:
+                    message.role === role.value ? (
+                      <Check size="base" color="default" />
+                    ) : undefined,
+                  onClick: () => onChange({ ...message, role: role.value }),
+                };
+              }),
+              { type: "separator", id: "actions-separator" },
+              {
+                type: "item",
+                id: "copy",
+                title: "Copy prompt",
+                icon: Copy,
+                onClick: () => {
+                  copy(message.content).catch(() => undefined);
+                },
+              },
+              ...(messageCount > 1
+                ? [
+                    {
+                      type: "item" as const,
+                      id: "delete",
+                      title: "Delete message",
+                      variant: "destructive" as const,
+                      icon: Trash2,
+                      onClick: onRemove,
+                    },
+                  ]
+                : []),
+            ]}
+          >
+            {({ getTriggerProps }) => (
               <Button
+                {...getTriggerProps()}
                 type="button"
                 variant="ghost"
                 size="icon-xs"
@@ -374,50 +414,7 @@ function SortablePromptMessage({
               >
                 <MoreVertical size="sm" color="default" />
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuLabel className="text-muted-foreground px-2 py-1 text-[10px] font-bold tracking-wider uppercase">
-                Role
-              </DropdownMenuLabel>
-              {ROLES.map((role) => {
-                const disabledReason =
-                  index > 0 && role.value === "system"
-                    ? INVALID_SYSTEM_PROMPT_MESSAGE_ERROR
-                    : null;
-                return (
-                  <DropdownMenuItem
-                    key={role.value}
-                    disabled={Boolean(disabledReason)}
-                    allowPointerEventsWhenDisabled={Boolean(disabledReason)}
-                    title={disabledReason ?? undefined}
-                    onSelect={() => onChange({ ...message, role: role.value })}
-                  >
-                    <span className="flex-1">{role.label}</span>
-                    {message.role === role.value ? (
-                      <Check size="base" color="default" />
-                    ) : null}
-                  </DropdownMenuItem>
-                );
-              })}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => {
-                  copy(message.content).catch(() => undefined);
-                }}
-              >
-                <Copy size="base" color="default" __rawClassName="mr-2" />
-                Copy prompt
-              </DropdownMenuItem>
-              {messageCount > 1 ? (
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onSelect={onRemove}
-                >
-                  <Trash2 size="base" __rawClassName="mr-2" />
-                  Delete message
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
+            )}
           </DropdownMenu>
         }
       />

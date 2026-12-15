@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 import { useMemo, useState } from "react";
 import type * as React from "react";
 import { type FilterState, type QueryType } from "@langfuse/shared";
@@ -378,13 +378,18 @@ export function EventsOutlierStrip({
     width > 0 &&
     ((queryResult.isPending && !queryResult.isError) || placeholderMissesGrid);
 
-  const status: MetricStripStatus = !canApplyFilters
-    ? "ready"
-    : isLoading || width === 0
-      ? "loading"
-      : queryResult.isError
-        ? "empty"
-        : "ready";
+  const status: MetricStripStatus = ((): MetricStripStatus => {
+    if (!canApplyFilters) {
+      return "ready";
+    }
+    if (isLoading || width === 0) {
+      return "loading";
+    }
+    if (queryResult.isError) {
+      return "empty";
+    }
+    return "ready";
+  })();
 
   const header = (
     <div className="pt-0.5 pr-2 pl-1">
