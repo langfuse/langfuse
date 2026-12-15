@@ -650,6 +650,67 @@ async fn usage_mode_redacts_tool_error_text_and_attributes_key_owner() {
 }
 
 #[tokio::test]
+async fn blocks_disallowed_upstream_destinations_before_connecting() {
+    let upstream = FakeServer::start(|_| async {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#))
+            .unwrap()
+    })
+    .await;
+    // The test gateway exempts 127.0.0.1, so the live listener behind these
+    // URLs proves the policy rejects them before any connection is made.
+    let port = upstream.url.rsplit(':').next().unwrap().to_owned();
+    let blocked_urls = [
+        format!("http://localhost:{port}/mcp"),
+        format!("http://[::1]:{port}/mcp"),
+    ];
+
+    let client = reqwest::Client::new();
+    for blocked_url in blocked_urls {
+        let payload = mcp_resolve_payload(&blocked_url, &[], "none");
+        let web = FakeServer::start(move |_| {
+            let payload = payload.clone();
+            async move {
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(payload.to_string()))
+                    .unwrap()
+            }
+        })
+        .await;
+        let gateway = TestGateway::start(&web.url).await;
+
+        let res = post_json(
+            &client,
+            &format!("{}/mcp/docs", gateway.url),
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "get_docs", "arguments": {}}
+            }),
+        )
+        .header(header::AUTHORIZATION, "Bearer lg_test_key")
+        .header("mcp-protocol-version", "2026-07-28")
+        .send()
+        .await
+        .unwrap();
+
+        assert_eq!(res.status(), StatusCode::BAD_GATEWAY, "{blocked_url}");
+        assert_eq!(
+            read_json(res).await["error"]["code"],
+            "blocked_upstream_url",
+            "{blocked_url}"
+        );
+        assert_eq!(web.calls(), 1, "{blocked_url}");
+    }
+    assert_eq!(upstream.calls(), 0);
+}
+
+#[tokio::test]
 async fn maps_upstream_redirects_to_502_and_preserves_large_json_numbers() {
     let upstream = FakeServer::start(|req| async move {
         let bytes = req.into_body().collect().await.unwrap().to_bytes();
