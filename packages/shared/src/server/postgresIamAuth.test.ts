@@ -29,6 +29,7 @@ describe("parseIamConnectionConfig", () => {
         connectionTimeoutMillis: 0,
         idleTimeoutMillis: 300_000,
         application_name: `langfuse/${VERSION.replace("v", "")}`,
+        options: '-c search_path="lf"',
         ssl: { rejectUnauthorized: true, ca: "test-ca" },
       },
     });
