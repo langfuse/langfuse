@@ -34,6 +34,7 @@ vi.mock("./llm/models", () => ({
         score: 5,
       })),
     },
+    usageDetails: { naming_input: 100, naming_output: 20, total: 120 },
   })),
 }));
 
@@ -76,7 +77,10 @@ describe("mergeDuplicateLeaves", () => {
     const result = await run([head, leaf("X", 0.01), leaf("Y", 0.02)], false);
     expect(result.topics.find((t) => t.topicId === "H")).toBe(head);
     expect(result.topics).toHaveLength(2);
-    expect(result.stats.absorbed).toBe(1);
+    expect(result.stats).toMatchObject({
+      absorbed: 1,
+      usageDetails: { naming_input: 100, naming_output: 20, total: 120 },
+    });
   });
 
   it("counts a carried merged leaf once per leaf it absorbed, for the claim rule", async () => {

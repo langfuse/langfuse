@@ -2183,6 +2183,7 @@ describe("Topics execution", () => {
           score: 5,
         })),
       },
+      usageDetails: {},
     }));
     // The fit splits the second group into five small topics.
     state.numeric.mockImplementation(async (vectors: number[][]) => ({
@@ -2239,6 +2240,7 @@ describe("Topics execution", () => {
           score: 5,
         })),
       },
+      usageDetails: {},
     }));
     // The fit splits the second group into the given number of topics.
     const split = (parts: number) => async (vectors: number[][]) => ({

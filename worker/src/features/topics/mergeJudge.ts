@@ -222,6 +222,8 @@ export async function mergeDuplicateLeaves(input: {
 
   // Judge in batches; skipped pairs are asked again in smaller batches while that still adds answers.
   const costs: Record<string, number> = {};
+  // Tokens are kept next to the cost: a model without a price has no cost to show.
+  const usage: Record<string, number> = {};
   let calls = 0;
   let failedCalls = 0;
   const sample = (leaf: TopicDefinition) =>
@@ -261,7 +263,7 @@ export async function mergeDuplicateLeaves(input: {
     ].join("\n\n");
     calls++;
     try {
-      const { output } = await mergeJudgeCall(
+      const { output, usageDetails } = await mergeJudgeCall(
         models,
         PROMPT,
         prompt,
@@ -272,6 +274,8 @@ export async function mergeDuplicateLeaves(input: {
             costs[key] = (costs[key] ?? 0) + value;
         },
       );
+      for (const [key, value] of Object.entries(usageDetails))
+        usage[key] = (usage[key] ?? 0) + value;
       const unknownIds = output.pairs
         .map((answer) => answer.id)
         .filter((id) => !chunk.some((candidate) => candidate.id === id));
@@ -467,6 +471,7 @@ export async function mergeDuplicateLeaves(input: {
       held,
       absorbed: absorbed.size,
       costDetails: costs,
+      usageDetails: usage,
     },
   };
 }
