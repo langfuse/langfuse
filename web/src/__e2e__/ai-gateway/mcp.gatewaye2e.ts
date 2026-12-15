@@ -943,6 +943,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
               decrypt(storedUserCred.encryptedCredential),
             ) as Record<string, unknown>),
             expiresAt: Date.now() - 5_000,
+            refreshAt: Date.now() - 5_000,
           }),
         );
         await prisma.gatewayMcpUserCredential.update({

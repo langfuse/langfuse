@@ -838,9 +838,11 @@ function parsePendingOAuthState(
 }
 
 function isTokenFresh(token: GatewayMcpOAuthTokenPayload): boolean {
-  if (token.refreshAt != null) return Date.now() < token.refreshAt;
+  const now = Date.now();
+  if (token.expiresAt !== null && now >= token.expiresAt) return false;
+  if (token.refreshAt != null) return now < token.refreshAt;
   if (token.expiresAt === null) return true;
-  return Date.now() + PROACTIVE_REFRESH_MAX_BUFFER_MS < token.expiresAt;
+  return now + PROACTIVE_REFRESH_MAX_BUFFER_MS < token.expiresAt;
 }
 
 function canRefreshToken(
