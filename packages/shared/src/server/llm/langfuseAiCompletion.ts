@@ -65,6 +65,15 @@ export async function generateLangfuseAIText(params: {
   const maxTokens: { max_tokens?: number } =
     params.maxTokens !== undefined ? { max_tokens: params.maxTokens } : {};
 
+  const openAIChatProvider =
+    modelConfig.provider === "openai" &&
+    shouldUseNativeOpenAIChatProvider({
+      baseURL: modelConfig.baseURL,
+      modelId: modelConfig.modelId,
+    })
+      ? ("native" as const)
+      : undefined;
+
   const result = await generateLLMText({
     ...mapLegacyLLMCompletionParams(
       toLangfuseAICompletionParams({
@@ -73,6 +82,7 @@ export async function generateLangfuseAIText(params: {
         maxTokens,
       }),
     ),
+    openAIChatProvider,
     trace: params.traceSinkParams,
     timeout: params.timeout,
   });
@@ -168,6 +178,26 @@ function toLangfuseAICompletionParams(params: {
       );
     }
   }
+}
+
+function shouldUseNativeOpenAIChatProvider(params: {
+  baseURL?: string | null;
+  modelId: string;
+}): boolean {
+  if (!params.baseURL) return true;
+
+  try {
+    const hostname = new URL(
+      params.baseURL.replace("{model}", params.modelId),
+    ).hostname.replace(/\.$/, "");
+    if (hostname === "api.openai.com" || hostname.endsWith(".api.openai.com")) {
+      return true;
+    }
+  } catch {
+    // Fall through to model-id detection when baseURL is malformed.
+  }
+
+  return /^(?:openai\/)?(?:gpt-|chatgpt-|o\d+(?:-|$))/.test(params.modelId);
 }
 
 function encryptedExtraHeaders(
