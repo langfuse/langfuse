@@ -32,13 +32,15 @@ const BATCH_EXPORT_STORAGE_UNAVAILABLE_MESSAGE =
 /**
  * Server-side kills of this query alone: TIMEOUT_EXCEEDED and the per-query
  * MEMORY_LIMIT_EXCEEDED, in both the older and newer ClickHouse wording.
+ * ClickHouse words TIMEOUT_EXCEEDED either as "elapsed X ms, maximum: Y ms"
+ * or as "maximum: Y ms" alone.
  * Client/socket timeouts and total, per-user or overcommit memory kills depend
  * on concurrent load and stay retryable.
  */
 const QUERY_BOUND_RESOURCE_ERROR_PATTERNS: Partial<
   Record<ClickHouseResourceError["errorType"], RegExp>
 > = {
-  TIMEOUT: /\btimeout exceeded: elapsed\b/i,
+  TIMEOUT: /\btimeout exceeded: (?:elapsed|maximum)\b/i,
   MEMORY_LIMIT:
     /memory limit \(for query\) exceeded|\(for query\) memory limit exceeded/i,
 };

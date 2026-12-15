@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { type Session } from "next-auth";
 import { SessionProvider } from "next-auth/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createTRPCClient, TRPCClientError } from "@trpc/client";
@@ -7,7 +6,7 @@ import { createTRPCReact } from "@trpc/react-query";
 import { observable } from "@trpc/server/observable";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { type AppRouter } from "@/src/server/api/root";
 import { V4SidebarToggle } from "./V4SidebarToggle";
 import { ShellSidebar } from "@/src/features/app-shell/components/ShellSidebar";
@@ -20,22 +19,15 @@ import {
 import { V4_PREVIEW_DESCRIPTION } from "@/src/features/events/lib/v4PreviewLabel";
 
 const storyApi = createTRPCReact<AppRouter>();
-const session: Session = {
+const session = createSession({
   expires: "2999-01-01T00:00:00.000Z",
-  policies: [],
-  environment: {
-    enableExperimentalFeatures: false,
-    selfHostedInstancePlan: null,
-  },
   user: {
     id: "storybook-user",
     canCreateOrganizations: false,
-    organizations: [],
-    featureFlags: testFeatureFlags(),
     v4BetaEnabled: false,
     canToggleV4: true,
   },
-};
+});
 
 const SIDEBAR_EXPANDED_STORAGE_KEY = "langfuse:sidebar:pinned:v1";
 

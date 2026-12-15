@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/no-useless-length-check -- baseline before rule enablement */
 import { useState } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";

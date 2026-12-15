@@ -3,9 +3,11 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   createInAppAgentToolPolicy,
   getInAppAgentMcpAllowedToolNames,
+} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import {
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
   type InAppAgentLangfuseMcpToolName,
-} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+} from "@langfuse/shared/in-app-agent";
 import { MCP_TOOLS, type McpToolName } from "@/src/features/mcp/server/tools";
 import { skillsFeature } from "@/src/features/mcp/server/skills";
 

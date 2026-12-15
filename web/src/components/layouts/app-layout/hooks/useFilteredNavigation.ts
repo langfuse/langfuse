@@ -110,6 +110,7 @@ export function useFilteredNavigation(
     refetchInterval: 5 * 60 * 1000,
     staleTime: 5 * 60 * 1000,
     enabled: isLangfuseCloud,
+    meta: { silentAllErrors: true },
   });
   const hasActiveCloudIncident =
     cloudStatus?.status === "degraded" || cloudStatus?.status === "downtime";
@@ -208,6 +209,7 @@ export function useFilteredNavigation(
         url: route.id === "ai-gateway" ? (gatewayEntryHref ?? "") : url,
         disabledReason:
           route.gatewayPage === GATEWAY_PAGE_SLUGS.models ||
+          route.gatewayPage === GATEWAY_PAGE_SLUGS.mcp ||
           route.gatewayPage === GATEWAY_PAGE_SLUGS.budgets ||
           route.gatewayPage === GATEWAY_PAGE_SLUGS.guardrails ||
           route.gatewayPage === GATEWAY_PAGE_SLUGS.apiKeys

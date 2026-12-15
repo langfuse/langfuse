@@ -7,6 +7,7 @@ import {
   type InAppAgentWindowConversation,
   type InAppAgentWindowExecutionUi,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { useInAppAiAgent } from "./InAppAiAgentProvider";
 import { InAppAgentInternalSessionMenu } from "./InAppAgentInternalSessionMenu";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
@@ -29,7 +30,6 @@ import {
 } from "@langfuse/shared/in-app-agent";
 
 type ControlledInAppAgentWindowBaseProps = {
-  isHeaderDragHandleEnabled?: boolean;
   isExpanded: boolean;
   onDeleteConversation: (conversation: InAppAgentWindowConversation) => void;
   onExpandedChange: (isExpanded: boolean) => void;
@@ -69,7 +69,9 @@ export function ControlledInAppAgentWindow(
     messages,
     pendingToolApprovals,
     approveToolCall,
-    alwaysAllowToolCall,
+    approvalMode,
+    setApprovalMode,
+    approveWithAutoMode,
     answerQuestionnaire,
     rejectToolCall,
     selectConversation,
@@ -200,7 +202,6 @@ export function ControlledInAppAgentWindow(
       isAssistantTurnInProgress={isAssistantTurnInProgress}
       isRunUnsettled={isRunUnsettled}
       isAwaitingApproval={isAwaitingApproval}
-      isHeaderDragHandleEnabled={props.isHeaderDragHandleEnabled}
       isExpanded={props.isExpanded}
       isConversationInteractionDisabled={isConversationInteractionDisabled}
       isSelectedConversationHydrating={isSelectedConversationHydrating}
@@ -208,7 +209,10 @@ export function ControlledInAppAgentWindow(
       quickActionContext={quickActionContext}
       focusedQuickActions={focusedQuickActions}
       quickActionResetKey={quickActionResetKey}
-      screenContextDescription={screenContextDescription}
+      pageContext={getInAppAgentAskPageContext(
+        screenContextDescription.type,
+        router.asPath,
+      )}
       conversations={conversations}
       activityByConversationId={activityByConversationId}
       hasMoreConversations={hasMoreConversations}
@@ -227,7 +231,9 @@ export function ControlledInAppAgentWindow(
       onSubmit={submit}
       executionUi={windowExecutionUi}
       onApproveToolCall={approveToolCall}
-      onAlwaysAllowToolCall={alwaysAllowToolCall}
+      approvalMode={approvalMode}
+      onApprovalModeChange={setApprovalMode}
+      onApproveWithAutoMode={approveWithAutoMode}
       onAnswerQuestionnaire={answerQuestionnaire}
       onRejectToolCall={rejectToolCall}
       onSubmitFeedback={submitFeedback}

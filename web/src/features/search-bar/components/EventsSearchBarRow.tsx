@@ -75,6 +75,7 @@ function EventsSearchBarRowContent({
   managedEnvironmentPolicy,
   erroredColumns,
   fieldReason,
+  valueWarnings,
   freeTextReason,
   onApplyFilters,
   onRequestColumns,
@@ -103,6 +104,9 @@ function EventsSearchBarRowContent({
    *  empty (per column) instead of pinning, matching the sidebar's settled-error
    *  state, without blocking other columns. */
   erroredColumns?: ReadonlySet<string>;
+  valueWarnings?: React.ComponentProps<
+    typeof ComposerWithPreview
+  >["valueWarnings"];
   /** Given a filter token's field, the reason it is not applied on the current
    *  surface (e.g. the chart view can't filter on it) — dims the pill + hover.
    *  Undefined leaves all filters active. */
@@ -201,6 +205,7 @@ function EventsSearchBarRowContent({
                 managedEnvironmentPolicy={managedEnvironmentPolicy}
                 erroredColumns={erroredColumns}
                 fieldReason={fieldReason}
+                valueWarnings={valueWarnings}
                 freeTextReason={freeTextReason}
                 onActivateAi={aiAvailable ? activateAi : undefined}
                 onRequestColumns={onRequestColumns}

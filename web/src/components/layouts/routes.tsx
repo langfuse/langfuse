@@ -25,6 +25,7 @@ import {
   Box,
   Gauge,
   KeyRound,
+  Plug,
   ShieldCheck,
 } from "@langfuse/icons";
 import { useRouter } from "next/router";
@@ -143,6 +144,11 @@ export const ROUTES: Route[] = [
         icon: Box,
       },
       {
+        title: "MCP Gateway",
+        slug: GATEWAY_PAGE_SLUGS.mcp,
+        icon: Plug,
+      },
+      {
         title: "Budgets",
         slug: GATEWAY_PAGE_SLUGS.budgets,
         icon: Gauge,
@@ -197,6 +203,15 @@ export const ROUTES: Route[] = [
     ]),
     icon: LayoutDashboard,
     productModule: "dashboards",
+    section: RouteSection.Main,
+  },
+  {
+    title: "Reports",
+    featureFlag: "reports",
+    label: <FeatureReleaseStatus status="internal" />,
+    href: "/project/[projectId]/reports",
+    icon: ClipboardPen,
+    projectRbacScopes: ["reports:read"],
     section: RouteSection.Main,
   },
   {

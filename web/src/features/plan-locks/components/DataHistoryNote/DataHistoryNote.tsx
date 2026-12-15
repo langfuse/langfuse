@@ -22,7 +22,7 @@ export function DataHistoryNote({
   organizationId,
 }: DataHistoryNoteProps) {
   const { lines, action } = describeLock({ id: "data-history", state, plan });
-  const trackAction = usePlanLockTracking({
+  const { onActionClick: trackAction } = usePlanLockTracking({
     lockId: "data-history",
     surface: "history_note",
     state,

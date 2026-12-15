@@ -125,14 +125,17 @@ export const TestCopiesThisPagesPrompt = meta.story({
         "href",
         expect.stringMatching(/\/features\/users#set-up-user-tracking$/),
       );
+      await expect(
+        canvas.getByText("Waiting for traces with a user id"),
+      ).toBeVisible();
     } finally {
       writeText.mockRestore();
     }
   },
 });
 
-export const TestNoTracesLocksTheIdStep = meta.story({
-  name: "(Test) No traces: step 1 leads to Traces, step 2 is locked",
+export const TestNoTracesPointsToTracingSetup = meta.story({
+  name: "(Test) No traces: points to tracing setup without the id prompt",
   args: {
     ...base,
     entry: FEATURE_ENTRIES.sessions,
@@ -144,18 +147,28 @@ export const TestNoTracesLocksTheIdStep = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(
+      canvas.getByRole("heading", { name: "See the full conversation" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Set up tracing with your coding agent to group traces from the same chat automatically.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("heading", { name: "Send your first trace" }),
+    ).toBeVisible();
+    await expect(canvas.getByText("No traces yet")).toBeVisible();
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Sessions appear here as soon as traces arrive with a session id",
+      }),
+    ).toBeVisible();
+    await expect(
       canvas.getByRole("link", { name: "Set up tracing" }),
     ).toHaveAttribute("href", "/project/demo/traces");
-    await expect(canvas.getByText("After step 1")).toBeVisible();
     await expect(
-      canvas.getByText("Copy prompt").closest("[inert]"),
-    ).not.toBeNull();
-    await expect(
-      canvas.getByText(FEATURE_ENTRIES.sessions.guideText).closest("a"),
-    ).toHaveAttribute(
-      "href",
-      expect.stringMatching(/\/features\/sessions#set-up-sessions$/),
-    );
+      canvas.queryByRole("button", { name: "Copy prompt" }),
+    ).not.toBeInTheDocument();
   },
 });
 

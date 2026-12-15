@@ -15,7 +15,9 @@ import {
   OrganizationId,
   ProjectId,
   SystemRoleId,
+  systemRoleAccessRights,
   UserId,
+  type ProjectAction,
 } from "@langfuse/shared/rbac";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import type { RegisteredTool } from "@/src/features/mcp/server/tools";
@@ -179,6 +181,12 @@ export async function protectPromptLabel(params: {
   });
 }
 
+/** projectKeyActions are the actions of a full project key, which may use every tool. */
+const projectKeyActions: ProjectAction[] =
+  systemRoleAccessRights.LEGACY_PROJECT_API_KEY.policies.flatMap((policy) =>
+    policy.resourceKind === "project" ? policy.actions : [],
+  );
+
 /**
  * Creates a mock ServerContext for testing.
  * Use this when you need a context but don't want to create actual DB records.
@@ -204,7 +212,7 @@ export function mockServerContext(
       mockAuthContext({
         orgId: overrides?.orgId ?? "test-org-id",
         projectId: overrides?.projectId ?? "test-project-id",
-        actions: [],
+        actions: projectKeyActions,
       }),
   };
 }

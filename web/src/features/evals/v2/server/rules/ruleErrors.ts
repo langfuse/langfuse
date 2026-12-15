@@ -3,7 +3,6 @@ import {
   LangfuseConflictError,
   EvalTargetObject,
   EvalTemplateType,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import {
   type PrismaClient,
@@ -65,7 +64,7 @@ export async function countActiveEvaluationRules(params: {
           },
         },
         {
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           assignments: {
             none: { evaluator: { type: EvalTemplateType.FACET } },
           },

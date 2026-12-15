@@ -30,17 +30,17 @@ function rowsFor(
   return [
     {
       label: "LANGFUSE_SECRET_KEY",
-      value: `LANGFUSE_SECRET_KEY="${secret}"`,
+      value: secret,
       shown: keys && !isSecretShown ? maskSecretKey(secret) : secret,
     },
     {
       label: "LANGFUSE_PUBLIC_KEY",
-      value: `LANGFUSE_PUBLIC_KEY="${publicKey}"`,
+      value: publicKey,
       shown: publicKey,
     },
     {
       label: "LANGFUSE_BASE_URL",
-      value: `LANGFUSE_BASE_URL="${baseUrl}"`,
+      value: baseUrl,
       shown: baseUrl,
     },
   ];

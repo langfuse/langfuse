@@ -1,7 +1,7 @@
 import {
+  EvalTargetObject,
   type EvalTemplateType,
   EvalTemplateTypeEnum,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { InfoIcon } from "@langfuse/icons";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
@@ -16,7 +16,8 @@ import { EvaluatorCostCalculationTooltipContent } from "@/src/features/evals/v2/
 import type { ActivationEstimate } from "@/src/features/evals/v2/fns/requestRuleActivation";
 import { formatEvaluatorCostCalculation } from "@/src/features/evals/v2/fns/formatEvaluatorCostCalculation";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
-import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 export function EvaluatorSavedCostSummary({
   estimates,
@@ -48,7 +49,7 @@ export function EvaluatorSavedCostSummary({
   /** Trace targets have no cost estimate yet, so only sampling is shown. */
   targetObject?: EvaluatorTargetObject;
 }) {
-  const showsEstimate = targetObject !== TopicsTargetObject;
+  const showsEstimate = targetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
   const estimate = estimates[0];
   const sampledObservations = Math.round(matchingObservations * sampling);
   const estimatedCostUsd = (() => {

@@ -63,6 +63,8 @@ export function createTableColumn<TData extends RowData, TValue>({
 
   const column: LangfuseColumnDef<TData, NullableTableColumnValue<TValue>> = {
     ...columnOptions,
+    // Column visibility applies `defaultHidden` only to hideable columns.
+    enableHiding: columnOptions.enableHiding ?? columnOptions.defaultHidden,
     ...accessor,
     loadingCell,
     cell: (context) => renderCell(context.getValue(), context),

@@ -50,64 +50,67 @@ model Session {
 }
 
 model User {
-  id                                  String                               @id @default(cuid())
-  name                                String?
-  email                               String?                              @unique
-  emailVerified                       DateTime?                            @map("email_verified")
-  password                            String?
-  sessionsExpiredAt                   DateTime?                            @map("sessions_expired_at")
-  image                               String?
-  admin                               Boolean                              @default(false)
-  v4BetaEnabled                       Boolean                              @default(false) @map("v4_beta_enabled")
-  supportAccess                       Json?                                @map("support_access")
-  accounts                            Account[]
-  sessions                            Session[]
-  organizationMemberships             OrganizationMembership[]
-  projectMemberships                  ProjectMembership[]
-  invitations                         MembershipInvitation[]
-  createdAt                           DateTime                             @default(now()) @map("created_at")
-  updatedAt                           DateTime                             @default(now()) @updatedAt @map("updated_at")
-  featureFlags                        String[]                             @default([]) @map("feature_flags")
-  annotatedLockedItem                 AnnotationQueueItem[]                @relation("LockedByUser")
-  annotatedCompletedItem              AnnotationQueueItem[]                @relation("AnnotatorUser")
-  dashboardWidgetsCreated             DashboardWidget[]                    @relation("CreatedByUser")
-  dashboardWidgetsUpdated             DashboardWidget[]                    @relation("UpdatedByUser")
-  dashboardCreated                    Dashboard[]                          @relation("CreatedByUser")
-  dashboardUpdated                    Dashboard[]                          @relation("UpdatedByUser")
-  tableViewPresetCreated              TableViewPreset[]                    @relation("CreatedByUser")
-  tableViewPresetUpdated              TableViewPreset[]                    @relation("UpdatedByUser")
-  sessionViewsCreated                 SessionView[]
-  sessionViewPinOverrides             SessionViewPinOverride[]
-  monitorsCreated                     Monitor[]                            @relation("CreatedByUser")
-  monitorsUpdated                     Monitor[]                            @relation("UpdatedByUser")
-  topicConfigsCreated                 TopicConfig[]                        @relation("CreatedByUser")
-  topicConfigsUpdated                 TopicConfig[]                        @relation("UpdatedByUser")
-  tracingReadinessCreated             TracingReadinessSettings[]           @relation("CreatedByUser")
-  tracingReadinessUpdated             TracingReadinessSettings[]           @relation("UpdatedByUser")
-  gatewayGuardrailsCreated            GatewayGuardrail[]                   @relation("CreatedByUser")
-  gatewayModelAccessPoliciesCreated   GatewayModelAccessPolicy[]           @relation("GatewayModelAccessPolicyCreatedBy")
-  gatewayVirtualModelsCreated         GatewayVirtualModel[]                @relation("GatewayVirtualModelCreatedBy")
-  annotationQueueAssignment           AnnotationQueueAssignment[]
-  surveys                             Survey[]
-  commentReactions                    CommentReaction[]
-  notificationPreferences             NotificationPreference[]
-  defaultViews                        DefaultView[]                        @relation("DefaultViewUser")
-  inAppAgentConversations             InAppAgentConversation[]             @relation("InAppAgentConversationCreatedByUser")
-  inAppAgentRuns                      InAppAgentRun[]                      @relation("InAppAgentRunTriggeredByUser")
-  apiKeysCreated                      ApiKey[]                             @relation("ApiKeyCreatedByUser")
-  apiKeys                             ApiKey[]                             @relation("ApiKeyUser")
-  roleAssignments                     RoleAssignment[]
-  evaluatorsCreated                   Evaluator[]                          @relation("EvaluatorCreatedByUser")
-  evaluatorVersionsCreated            EvaluatorVersion[]                   @relation("EvaluatorVersionCreatedByUser")
-  evaluationRulesCreated              EvaluationRule[]                     @relation("EvaluationRuleCreatedByUser")
-  gatewaySpendLimitsOwned             GatewaySpendLimit[]                  @relation("GatewaySpendLimitOwner")
-  gatewaySpendLimits                  GatewaySpendLimit[]                  @relation("GatewaySpendLimitUser")
+  id                        String                      @id @default(cuid())
+  name                      String?
+  email                     String?                     @unique
+  emailVerified             DateTime?                   @map("email_verified")
+  password                  String?
+  sessionsExpiredAt         DateTime?                   @map("sessions_expired_at")
+  image                     String?
+  admin                     Boolean                     @default(false)
+  v4BetaEnabled             Boolean                     @default(false) @map("v4_beta_enabled")
+  supportAccess             Json?                       @map("support_access")
+  accounts                  Account[]
+  sessions                  Session[]
+  organizationMemberships   OrganizationMembership[]
+  projectMemberships        ProjectMembership[]
+  invitations               MembershipInvitation[]
+  createdAt                 DateTime                    @default(now()) @map("created_at")
+  updatedAt                 DateTime                    @default(now()) @updatedAt @map("updated_at")
+  featureFlags              String[]                    @default([]) @map("feature_flags")
+  annotatedLockedItem       AnnotationQueueItem[]       @relation("LockedByUser")
+  annotatedCompletedItem    AnnotationQueueItem[]       @relation("AnnotatorUser")
+  dashboardWidgetsCreated   DashboardWidget[]           @relation("CreatedByUser")
+  dashboardWidgetsUpdated   DashboardWidget[]           @relation("UpdatedByUser")
+  dashboardCreated          Dashboard[]                 @relation("CreatedByUser")
+  dashboardUpdated          Dashboard[]                 @relation("UpdatedByUser")
+  tableViewPresetCreated    TableViewPreset[]           @relation("CreatedByUser")
+  tableViewPresetUpdated    TableViewPreset[]           @relation("UpdatedByUser")
+  sessionViewsCreated       SessionView[]
+  sessionViewPinOverrides   SessionViewPinOverride[]
+  monitorsCreated           Monitor[]                   @relation("CreatedByUser")
+  monitorsUpdated           Monitor[]                   @relation("UpdatedByUser")
+  topicConfigsCreated       TopicConfig[]               @relation("CreatedByUser")
+  topicConfigsUpdated       TopicConfig[]               @relation("UpdatedByUser")
+  tracingReadinessCreated   TracingReadinessSettings[]  @relation("CreatedByUser")
+  tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
+  gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
+  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
+  gatewayMcpServersCreated          GatewayMcpServer[]         @relation("GatewayMcpServerCreatedBy")
+  gatewayMcpUserCredentials         GatewayMcpUserCredential[]
+  annotationQueueAssignment AnnotationQueueAssignment[]
+  surveys                   Survey[]
+  commentReactions          CommentReaction[]
+  notificationPreferences   NotificationPreference[]
+  defaultViews              DefaultView[]               @relation("DefaultViewUser")
+  inAppAgentConversations   InAppAgentConversation[]    @relation("InAppAgentConversationCreatedByUser")
+  inAppAgentRuns            InAppAgentRun[]             @relation("InAppAgentRunTriggeredByUser")
+  apiKeysCreated            ApiKey[]                    @relation("ApiKeyCreatedByUser")
+  apiKeys                   ApiKey[]                    @relation("ApiKeyUser")
+  roleAssignments           RoleAssignment[]
+  evaluatorsCreated         Evaluator[]                 @relation("EvaluatorCreatedByUser")
+  evaluatorVersionsCreated  EvaluatorVersion[]          @relation("EvaluatorVersionCreatedByUser")
+  evaluationRulesCreated    EvaluationRule[]            @relation("EvaluationRuleCreatedByUser")
+  gatewaySpendLimitsOwned   GatewaySpendLimit[]         @relation("GatewaySpendLimitOwner")
+  gatewaySpendLimits        GatewaySpendLimit[]         @relation("GatewaySpendLimitUser")
   haloAutomations                     HaloAutomation[]
   manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
   gatewayGuardrailAssignments         GatewayGuardrailAssignment[]         @relation("GatewayGuardrailAssignmentUser")
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
+  reports                 Report[]
 
   @@map("users")
 }
@@ -161,11 +164,13 @@ model Organization {
   gatewayGuardrailAssignments         GatewayGuardrailAssignment[]
   gatewayModelAccessPolicies          GatewayModelAccessPolicy[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
-  gatewayVirtualModels                GatewayVirtualModel[]
-  organizationLlmApiKeys              LlmApiKeys[]                         @relation("OrganizationLlmApiKeys")
-  models                              Model[]
-  roleAssignments                     RoleAssignment[]                     @relation("RoleAssignmentTenant")
-  groups                              Group[]
+  gatewayVirtualModels             GatewayVirtualModel[]
+  gatewayMcpServers                GatewayMcpServer[]
+  gatewayMcpUserCredentials        GatewayMcpUserCredential[]
+  organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
+  models                           Model[]
+  roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
+  groups                           Group[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentOrganization") @ignore
 
@@ -186,6 +191,7 @@ model Project {
   // Langfuse-curated default (LANGFUSE_HOME_DASHBOARD_ID).
   homeDashboardId                   String?                             @map("home_dashboard_id")
   homeDashboard                     Dashboard?                          @relation("ProjectHomeDashboard", fields: [homeDashboardId], references: [id], onDelete: SetNull)
+  reports                         Report[]
   projectMembers                    ProjectMembership[]
   organization                      Organization                        @relation(fields: [orgId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   apiKeys                           ApiKey[]
@@ -792,6 +798,61 @@ model GatewayVirtualModel {
   @@unique([organizationId, slug])
   @@index([organizationId])
   @@map("gateway_virtual_models")
+}
+
+enum GatewayMcpAuthType {
+  NONE
+  API_KEY_SHARED
+  API_KEY_USER
+}
+
+enum GatewayMcpCapability {
+  TOOLS
+  PROMPTS
+  RESOURCES
+}
+
+// A remote MCP server registered on the organization's AI Gateway (`/mcp/<name>`).
+model GatewayMcpServer {
+  id                   String                     @id @default(cuid())
+  organizationId       String                     @map("organization_id")
+  organization         Organization               @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                 String
+  url                  String
+  authType             GatewayMcpAuthType         @default(NONE) @map("auth_type")
+  authHeaderName       String?                    @map("auth_header_name")
+  authHeaderPrefix     String?                    @map("auth_header_prefix")
+  encryptedCredential  String?                    @map("encrypted_credential")
+  disabledCapabilities GatewayMcpCapability[]     @default([]) @map("disabled_capabilities")
+  createdBy            String?                    @map("created_by")
+  createdByUser        User?                      @relation("GatewayMcpServerCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt            DateTime                   @default(now()) @map("created_at")
+  updatedAt            DateTime                   @default(now()) @updatedAt @map("updated_at")
+  userCredentials      GatewayMcpUserCredential[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, createdAt, id], map: "gateway_mcp_servers_org_created_at_id_idx")
+  @@map("gateway_mcp_servers")
+}
+
+// Encrypted per-user static credential for an API_KEY_USER MCP server.
+model GatewayMcpUserCredential {
+  id                   String           @id @default(cuid())
+  organizationId       String           @map("organization_id")
+  organization         Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serverId             String           @map("server_id")
+  server               GatewayMcpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  userId              String           @map("user_id")
+  user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  encryptedCredential String           @map("encrypted_credential")
+  displaySecretKey    String?          @map("display_secret_key")
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([organizationId, serverId, userId], map: "gateway_mcp_user_credentials_org_server_user_key")
+  @@index([organizationId, userId], map: "gateway_mcp_user_credentials_org_user_idx")
+  @@index([serverId], map: "gateway_mcp_user_credentials_server_idx")
+  @@map("gateway_mcp_user_credentials")
 }
 
 enum InAppAgentConversationVisibilityScope {
@@ -2079,6 +2140,12 @@ model MixpanelIntegration {
   // state. Cleared by the worker once a run lands within an hour of its start.
   backfill Boolean @default(true)
 
+  // Last deterministic customer-config fault (rejected token, wrong region)
+  // that disabled the integration. Written by the worker, surfaced in the
+  // integration settings status section, and cleared on a successful run.
+  lastError   String?   @map("last_error")
+  lastErrorAt DateTime? @map("last_error_at")
+
   @@map("mixpanel_integrations")
 }
 
@@ -2921,4 +2988,49 @@ model EncryptionKey {
   status     EncryptionKeyStatus @default(ACTIVE)
 
   @@map("encryption_keys")
+}
+
+model Report {
+  id        String             @id @default(cuid())
+  projectId String             @map("project_id")
+  project   Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerId   String             @map("owner_id")
+  owner     User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title     String
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+  versions  ReportVersion[]
+
+  @@index([projectId, ownerId])
+  @@map("reports")
+}
+
+model ReportVersion {
+  reportId  String                     @map("report_id")
+  report    Report                   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  version     Int
+  authorId    String?                    @map("author_id")
+  editedAt    DateTime?                  @map("edited_at")
+  layout      Json                       @default("{\"kind\":\"default\"}")
+  documents   ReportVersionDocument[]
+
+  @@id([reportId, version])
+  @@map("report_versions")
+}
+
+model ReportVersionDocument {
+  reportId   String         @map("report_id")
+  documentId String         @map("document_id")
+  version    Int            @map("report_version")
+  reportVersion ReportVersion @relation(fields: [reportId, version], references: [reportId, version], onDelete: Cascade)
+  title      String
+  properties Json           @default("{}")
+  blocks     Json           @db.JsonB
+  /// Tombstone: if this is the latest row at or before the requested revision,
+  /// omit the document rather than falling back to an older row.
+  deleted    Boolean        @default(false)
+
+  @@id([reportId, version, documentId])
+  @@index([reportId, documentId, version(sort: Desc)])
+  @@map("report_version_documents")
 }

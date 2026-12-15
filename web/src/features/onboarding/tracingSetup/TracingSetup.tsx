@@ -23,18 +23,22 @@ export function TracingSetup({ state, ...props }: TracingSetupProps) {
       aria-labelledby="tracing-setup-title"
       className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-10 sm:px-6"
     >
-      <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+      <header
+        className={`flex flex-wrap justify-between gap-x-6 gap-y-4 ${heading.line ? "items-start" : "items-center"}`}
+      >
         {/* a 20rem basis, so the steps wrap under the title before the title squeezes */}
         <div className="flex min-w-0 grow basis-80 flex-col gap-1.5">
           <h2
             ref={titleRef}
             id="tracing-setup-title"
             tabIndex={-1}
-            className="text-2xl tracking-tight outline-none"
+            className="text-2xl font-bold tracking-tight outline-none"
           >
             {heading.title}
           </h2>
-          <p className="text-muted-foreground text-base">{heading.line}</p>
+          {heading.line ? (
+            <p className="text-muted-foreground text-base">{heading.line}</p>
+          ) : null}
         </div>
         <SetupSteps
           current={state.step === "choice" ? 1 : 2}

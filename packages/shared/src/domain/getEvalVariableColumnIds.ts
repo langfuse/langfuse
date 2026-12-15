@@ -1,6 +1,6 @@
 import { observationEvalVariableColumns } from "../features/evals/observationForEval";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
 } from "../features/evals/types";
 
@@ -20,7 +20,7 @@ export function getEvalVariableColumnIds(targetObject?: string) {
       TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
     ];
   }
-  if (targetObject === TopicsTargetObject) {
+  if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
     return [TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID];
   }
   return OBSERVATION_VARIABLE_COLUMN_IDS;
@@ -37,7 +37,7 @@ export function findUnreadableVariables(
   targetObject: string,
 ) {
   const columnIds = getEvalVariableColumnIds(targetObject);
-  const acceptsPlaceholder = targetObject !== TopicsTargetObject;
+  const acceptsPlaceholder = targetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
   return mapping.flatMap(({ templateVariable, selectedColumnId }) =>
     (acceptsPlaceholder && selectedColumnId === "") ||
     columnIds.includes(selectedColumnId)
