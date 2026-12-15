@@ -15,11 +15,13 @@ import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 export type GatewayFeedbackSidebarCardProps = {
   organizationId: string;
   pageSlug: string;
+  mode: "feedback-form" | "book-call";
 };
 
 export function GatewayFeedbackSidebarCard({
   organizationId,
   pageSlug,
+  mode,
 }: GatewayFeedbackSidebarCardProps) {
   const capture = usePostHogClientCapture();
   const submitFeedbackMutation = api.aiGateway.submitFeedback.useMutation({
@@ -41,6 +43,28 @@ export function GatewayFeedbackSidebarCard({
     });
   };
 
+  if (mode === "book-call") {
+    const renderBookCallCard = ({ onDismiss }: { onDismiss: () => void }) => (
+      <div className="px-2">
+        <GatewayFeedbackCard
+          mode="book-call"
+          onDismiss={onDismiss}
+          onBookCallClick={handleBookCallClick}
+        />
+      </div>
+    );
+
+    return (
+      <DismissController
+        id={GATEWAY_FEEDBACK_DISMISS_ID}
+        family="callouts"
+        onDismiss={handleDismissCard}
+      >
+        {renderBookCallCard}
+      </DismissController>
+    );
+  }
+
   const handleDialogDismiss = () => {
     submitFeedbackMutation.reset();
   };
@@ -58,6 +82,7 @@ export function GatewayFeedbackSidebarCard({
     const renderCard = ({ onDismiss }: { onDismiss: () => void }) => (
       <div className="px-2">
         <GatewayFeedbackCard
+          mode="feedback-form"
           onDismiss={onDismiss}
           onShareFeedback={handleShareFeedback}
         />

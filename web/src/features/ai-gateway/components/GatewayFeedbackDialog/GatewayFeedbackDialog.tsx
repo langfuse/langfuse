@@ -1,24 +1,20 @@
 import { useId, type ChangeEvent } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Calendar } from "@langfuse/icons";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
+import { GatewayBookCallLink } from "@/src/features/ai-gateway/components/GatewayBookCallLink/GatewayBookCallLink";
 import {
   GATEWAY_FEEDBACK_AVATAR_PATH,
-  GATEWAY_FEEDBACK_BOOKING_URL,
   GATEWAY_FEEDBACK_MAX_MESSAGE_LENGTH,
   GATEWAY_FEEDBACK_TOPIC_IDS,
   GATEWAY_FEEDBACK_TOPICS,
   type GatewayFeedbackTopicId,
 } from "@/src/features/ai-gateway/constants/gatewayFeedback";
 import { cn } from "@/src/utils/tailwind";
-
-// Swap to ArrowUpRight if external-link convention takes precedence over the mockup's calendar icon.
-const BookCallIcon = Calendar;
 
 const GatewayFeedbackFormSchema = z
   .object({
@@ -54,7 +50,7 @@ export type GatewayFeedbackDialogProps = {
 };
 
 export function GatewayFeedbackDialog({
-  bookingUrl = GATEWAY_FEEDBACK_BOOKING_URL,
+  bookingUrl,
   initialValues,
   isSubmitting,
   errorMessage,
@@ -129,16 +125,7 @@ export function GatewayFeedbackDialog({
               15 minutes with Tobias, Gateway engineer
             </span>
           </div>
-          <a
-            href={bookingUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={onBookCallClick}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-foreground/20 inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:outline-hidden"
-          >
-            <BookCallIcon size="base" color="inherit" aria-hidden />
-            Book a call
-          </a>
+          <GatewayBookCallLink href={bookingUrl} onClick={onBookCallClick} />
         </div>
 
         <div className="flex items-center gap-3" role="separator">
