@@ -4,12 +4,21 @@ import { useRouter } from "next/router";
 import { useState } from "react";
 
 import { Form } from "@/src/components/design-system/Form/Form";
+import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { env } from "@/src/env.mjs";
 import { OAuthConsentCard } from "@/src/features/oauth/components/OAuthConsentCard";
-import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
-import { type ConsentRequest } from "@/src/features/oauth/server/interaction";
+import {
+  type AccessLevel,
+  GATEWAY_SCOPE,
+  offersWriteAccess,
+  scopesForAccessLevel,
+} from "@/src/features/oauth/scopes";
+import {
+  type ConsentDecision,
+  type ConsentRequest,
+} from "@/src/features/oauth/server/interaction";
 import { type InteractionErrorCode } from "@/src/features/oauth/server/interactionRoute";
 
 const ERROR_MESSAGES: Record<InteractionErrorCode, string> = {
@@ -20,6 +29,11 @@ const ERROR_MESSAGES: Record<InteractionErrorCode, string> = {
   failed: "Something went wrong. Try again.",
 };
 
+const ACCESS_OPTIONS: { value: AccessLevel; label: string }[] = [
+  { value: "read", label: "Read only" },
+  { value: "write", label: "Read and write" },
+];
+
 function errorMessage(code: unknown): string {
   return typeof code === "string" && Object.hasOwn(ERROR_MESSAGES, code)
     ? ERROR_MESSAGES[code as InteractionErrorCode]
@@ -29,7 +43,7 @@ function errorMessage(code: unknown): string {
 async function callInteraction<T>(
   uid: string,
   step: "details" | "decision",
-  body?: unknown,
+  body?: ConsentDecision,
 ): Promise<T> {
   const response = await fetch(
     `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/oauth/interaction/${encodeURIComponent(uid)}/${step}`,
@@ -71,10 +85,10 @@ export function ConnectedOAuthConsent({ uid }: { uid: string }) {
       </div>
     );
   }
-  return <ConsentDecision uid={uid} request={request.data} />;
+  return <ConsentForm uid={uid} request={request.data} />;
 }
 
-function ConsentDecision({
+function ConsentForm({
   uid,
   request,
 }: {
@@ -84,10 +98,12 @@ function ConsentDecision({
   const session = useSession();
   const router = useRouter();
   const [organizationId, setOrganizationId] = useState("");
+  const [access, setAccess] = useState<AccessLevel>("read");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { needsOrganization } = request;
-  const forGateway = request.apiScopes.includes(GATEWAY_SCOPE);
+  const forGateway = request.scopes.includes(GATEWAY_SCOPE);
+  const canWrite = offersWriteAccess(request.scopes);
+  const level = canWrite ? access : "write";
 
   const decide = async (approve: boolean) => {
     setPending(approve ? "approve" : "deny");
@@ -96,9 +112,9 @@ function ConsentDecision({
       const { redirectTo } = await callInteraction<{ redirectTo: string }>(
         uid,
         "decision",
-        approve && needsOrganization
-          ? { approve, organizationId }
-          : { approve },
+        approve
+          ? { approve, organizationId, access: level }
+          : { approve: false },
       );
       await router.push(redirectTo);
     } catch (decisionError) {
@@ -111,42 +127,60 @@ function ConsentDecision({
     }
   };
 
-  const organizations = session.data?.user?.organizations ?? [];
-  const organizationOptions = organizations.map((organization) => ({
-    value: organization.id,
-    label: organization.name,
-  }));
+  const organizationOptions = (session.data?.user?.organizations ?? []).map(
+    (organization) => ({ value: organization.id, label: organization.name }),
+  );
   return (
     <OAuthConsentCard
       clientName={request.clientName}
-      firstParty={request.firstParty}
+      verified={request.verified}
       clientHost={request.clientHost}
       redirectTarget={request.redirectTarget}
-      scopes={[...request.oidcScopes, ...request.apiScopes]}
+      userEmail={session.data?.user?.email ?? null}
+      scopes={scopesForAccessLevel(request.scopes, level)}
       onDecide={decide}
       pending={pending}
-      canApprove={!needsOrganization || organizationId !== ""}
+      canApprove={organizationId !== ""}
       error={error}
     >
-      {needsOrganization ? (
+      <Form.Field
+        label="Organization"
+        description={
+          forGateway
+            ? "Gateway requests use this organization's models and count towards your budget there."
+            : "Access covers the projects of this organization your role lets you use."
+        }
+      >
+        {(field) => (
+          <SelectInput
+            id={field.id}
+            aria-describedby={field.inputDescribedById}
+            value={organizationId}
+            onValueChange={setOrganizationId}
+            options={organizationOptions}
+            placeholder="Select an organization"
+            search={{ placeholder: "Search organizations" }}
+            emptyMessage="You have no organizations"
+          />
+        )}
+      </Form.Field>
+      {canWrite ? (
         <Form.Field
-          label="Organization"
+          label="Access"
           description={
-            forGateway
-              ? "Gateway requests use this organization's models and count towards your budget there."
-              : "Access applies to the projects of this organization that your role lets you use."
+            access === "read"
+              ? "It can look at your data but not change it."
+              : "It can also create, change and delete data."
           }
         >
           {(field) => (
-            <SelectInput
+            <RadioCardGroup
               id={field.id}
+              aria-label="Access"
               aria-describedby={field.inputDescribedById}
-              value={organizationId}
-              onValueChange={setOrganizationId}
-              options={organizationOptions}
-              placeholder="Select an organization"
-              search={{ placeholder: "Search organizations" }}
-              emptyMessage="You have no organizations"
+              options={ACCESS_OPTIONS}
+              value={access}
+              onValueChange={setAccess}
             />
           )}
         </Form.Field>
