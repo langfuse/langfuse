@@ -92,7 +92,7 @@ jobs:
         if: steps.check.outputs.notify == 'true'
         env:
           MESSAGE: ${{ steps.check.outputs.message }}
-          SLACK_WEBHOOK: ${{ secrets.SLACK_ENGINEERING_WEBHOOK_URL }}
+          SLACK_WEBHOOK: ${{ secrets.SLACK_CI_RELEASE_REMINDER_WEBHOOK_URL || secrets.SLACK_ENGINEERING_WEBHOOK_URL }}
         run: |
           set -euo pipefail
 
@@ -102,7 +102,7 @@ jobs:
           fi
 
           if [ -z "${SLACK_WEBHOOK:-}" ]; then
-            echo "::error::SLACK_ENGINEERING_WEBHOOK_URL is unset."
+            echo "::error::Neither SLACK_CI_RELEASE_REMINDER_WEBHOOK_URL nor SLACK_ENGINEERING_WEBHOOK_URL is set."
             exit 1
           fi
 
