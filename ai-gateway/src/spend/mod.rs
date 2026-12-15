@@ -400,6 +400,12 @@ pub(crate) struct SpendRecording {
     alerts: Option<SpendAlerts>,
 }
 
+/// Result of pricing a finished spend-limited generation for telemetry.
+pub(crate) struct SpendRecordOutcome {
+    pub(crate) charged_cost_details: Option<UsageCostType>,
+    pub(crate) uncharged_reason: Option<&'static str>,
+}
+
 impl SpendRecording {
     pub(crate) fn group_limit_ids(&self) -> &[String] {
         &self.group_limit_ids
@@ -429,15 +435,15 @@ impl SpendRecording {
     /// Price the finished generation and add it to the counters in the background.
     /// `metadata` is the generation's metadata as ingestion stores it, so metadata
     /// pricing-tier conditions match the tier ingestion will charge. Returns the
-    /// cost details priced from the model's tiers, so the generation can carry the
-    /// amount the key was charged; none when the provider reported its own cost.
+    /// calculated cost details (none when the provider reported its own cost) and
+    /// any uncharged reason recorded on the generation.
     pub(crate) fn record(
         self,
         facts: &InferenceFacts,
         metadata: &Map<String, Value>,
-    ) -> Option<UsageCostType> {
+    ) -> SpendRecordOutcome {
         let cost = generation_cost(facts, metadata, &self.model);
-        match cost
+        let uncharged_reason = match cost
             .as_ref()
             .and_then(|cost| cost.total)
             .filter(|total| *total > 0.0)
@@ -445,11 +451,17 @@ impl SpendRecording {
             Some(total) => {
                 self.report_charged(total);
                 self.add_in_background(total);
+                None
             }
             None => self.report_uncharged(facts, cost.as_ref()),
+        };
+        let charged_cost_details = cost
+            .filter(|cost| !cost.provided && !cost.details.is_empty())
+            .map(|cost| cost.details);
+        SpendRecordOutcome {
+            charged_cost_details,
+            uncharged_reason,
         }
-        cost.filter(|cost| !cost.provided && !cost.details.is_empty())
-            .map(|cost| cost.details)
     }
 
     /// The log's request correlation fields add the organization and project, so
@@ -476,10 +488,12 @@ impl SpendRecording {
     /// is reported as `unpriced_cancelled` rather than `zero_cost`; an in-stream
     /// provider failure without usage is reported as `provider_failed` rather than
     /// `no_usage`, while retained unpriced usage still reports `zero_cost`.
-    fn report_uncharged(&self, facts: &InferenceFacts, cost: Option<&GenerationCost>) {
-        let Some(reason) = uncharged_reason(facts, cost, &self.model, self.provider) else {
-            return;
-        };
+    fn report_uncharged(
+        &self,
+        facts: &InferenceFacts,
+        cost: Option<&GenerationCost>,
+    ) -> Option<&'static str> {
+        let reason = uncharged_reason(facts, cost, &self.model, self.provider)?;
         let provider = self.provider.as_str();
         crate::observability::spend_uncharged(reason, provider);
         tracing::warn!(
@@ -490,6 +504,7 @@ impl SpendRecording {
             provider_status = facts.inference.provider_status.as_deref(),
             "spend-limited request added no cost"
         );
+        Some(reason)
     }
 
     fn add_in_background(self, cost: f64) {

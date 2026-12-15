@@ -588,6 +588,7 @@ impl ExecutionCapture {
             outcome,
             client_disconnected: false,
             charged_cost_details: None,
+            spend_uncharged_reason: None,
             usage_estimated: false,
             rejection: None,
             inference,
@@ -719,7 +720,9 @@ impl ExecutionCapture {
                 .as_ref()
                 .map(|(_, context)| context.observation_metadata(&facts))
                 .unwrap_or_default();
-            facts.charged_cost_details = spend_limits.record(&facts, &metadata);
+            let outcome = spend_limits.record(&facts, &metadata);
+            facts.charged_cost_details = outcome.charged_cost_details;
+            facts.spend_uncharged_reason = outcome.uncharged_reason;
         }
         self.deliver(facts);
     }
@@ -773,6 +776,7 @@ impl ExecutionCapture {
             client_disconnected: self.client_disconnected,
             usage_estimated,
             charged_cost_details: None,
+            spend_uncharged_reason: None,
             rejection: self.rejection.take(),
             inference,
         })
