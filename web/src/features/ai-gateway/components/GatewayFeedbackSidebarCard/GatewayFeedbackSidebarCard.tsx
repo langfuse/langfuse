@@ -56,7 +56,7 @@ export function GatewayFeedbackSidebarCard({
     };
 
     const renderCard = ({ onDismiss }: { onDismiss: () => void }) => (
-      <div className="px-2 pt-2">
+      <div className="px-2">
         <GatewayFeedbackCard
           onDismiss={onDismiss}
           onShareFeedback={handleShareFeedback}

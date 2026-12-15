@@ -65,9 +65,10 @@ export function AppShellSidebarPanel({
   const versionState = useSidebarVersionState({ isLangfuseCloud });
   const notificationState = useSidebarNotificationState();
   const v4UpgradeUiEnabled = useV4UpgradeUiEnabled(routerProjectId);
-  const activeNotifications = v4UpgradeUiEnabled
-    ? []
-    : getActiveSidebarNotifications(notificationState.dismissedIds);
+  const activeNotifications =
+    v4UpgradeUiEnabled || showGatewayFeedbackCard
+      ? []
+      : getActiveSidebarNotifications(notificationState.dismissedIds);
   const isDemoProject = Boolean(
     isLangfuseCloud &&
     env.NEXT_PUBLIC_DEMO_ORG_ID &&
