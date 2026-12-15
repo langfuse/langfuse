@@ -16,6 +16,7 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import type { env } from "@/src/env.mjs";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import { type GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { generateClientCredentials } from "@/src/features/oauth/server/clients";
 import {
@@ -529,6 +530,30 @@ describe("OAuth authorization server", () => {
     await expect(resolveAtGateway(tokens.access_token)).rejects.toMatchObject({
       status: 401,
     });
+
+    // A context the gateway cached stops working once the user leaves the
+    // organization, which deletes their tokens without evicting the cache.
+    const second = await approve(
+      client,
+      await openConsent(client, { scope: "gateway:invoke" }),
+      { organizationId: orgId, access: "read" },
+    );
+    const context = await resolveAtGateway(second.tokens.access_token);
+    const invalidateApiKey = vi.fn();
+    const cachedGateway = new GatewayApiKeyAuthenticator(prisma, {
+      resolveCache: {
+        get: async () => context,
+        invalidateApiKey,
+      } as unknown as GatewayResolveCache,
+    });
+    await deleteOrgMembership(prisma, { orgId, userId: user.id });
+    await expect(
+      cachedGateway.authenticateKey({
+        fastHashedSecretKey: hashOAuthCredential(second.tokens.access_token),
+        apiFormat: "anthropic.messages",
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(invalidateApiKey).toHaveBeenCalled();
   });
 
   it("lets MCP clients discover the server, with no dynamic registration and no OpenID Connect", async () => {

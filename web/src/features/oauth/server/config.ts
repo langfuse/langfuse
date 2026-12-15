@@ -10,6 +10,9 @@ export const REFRESH_TOKEN_PREFIX = "lf_ort_";
 
 export const OAUTH_MOUNT_PATH = "/api/oauth";
 
+/** OAUTH_GRANT_KEY_PREFIX names a grant where an API key id is expected, as in rate limits and the gateway's resolve context. */
+export const OAUTH_GRANT_KEY_PREFIX = "oauth-grant:";
+
 /**
  * hashOAuthCredential is how tokens, codes and client secrets are stored: the
  * salted SHA-256 API keys use, which the AI gateway also derives. They are 256
