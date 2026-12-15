@@ -17,7 +17,7 @@ import { env } from "@/src/env.mjs";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api, type RouterOutputs } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 
 const DAY_MS = 86_400_000;
 const NO_LEADING_COLUMNS: Parameters<
