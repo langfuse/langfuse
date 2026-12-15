@@ -56,6 +56,48 @@ const expectUnstableError = (
 };
 
 describe("/api/public/unstable/dashboard-widgets API", () => {
+  it("persists number tile thresholds and rejects an unknown operator", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const thresholds = [
+      {
+        value: 0.75,
+        operator: "LT" as const,
+        color: "amber",
+        label: "Warning",
+      },
+      { value: 0.6, operator: "LT" as const, color: "red", label: "Critical" },
+    ];
+    const created = await makeZodVerifiedAPICall(
+      PostUnstableDashboardWidgetResponse,
+      "POST",
+      "/api/public/unstable/dashboard-widgets",
+      { ...baseWidgetBody, chartConfig: { thresholds } },
+      auth,
+    );
+    expect(created.body.chartConfig).toMatchObject({ thresholds });
+
+    const fetched = await makeZodVerifiedAPICall(
+      GetUnstableDashboardWidgetResponse,
+      "GET",
+      `/api/public/unstable/dashboard-widgets/${created.body.id}`,
+      undefined,
+      auth,
+    );
+    expect(fetched.body.chartConfig).toMatchObject({ thresholds });
+
+    const invalid = await makeAPICall(
+      "PATCH",
+      `/api/public/unstable/dashboard-widgets/${created.body.id}`,
+      {
+        chartConfig: {
+          thresholds: [{ value: 1, operator: "ABOVE", color: "red" }],
+        },
+      },
+      auth,
+    );
+    expectUnstableError(invalid, { status: 400, code: "invalid_request" });
+  });
+
   it("round-trips a classic widget response through update and create", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const created = await makeZodVerifiedAPICall(
