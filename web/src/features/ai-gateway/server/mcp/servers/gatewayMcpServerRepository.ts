@@ -34,6 +34,8 @@ export type GatewayMcpServerRecord = {
   authHeaderName: string | null;
   authHeaderPrefix: string | null;
   hasSharedCredential: boolean;
+  hasUserCredential: boolean;
+  userCredentialDisplayKey: string | null;
   disabledCapabilities: GatewayMcpCapability[];
   createdBy: string | null;
   createdAt: Date;
@@ -53,6 +55,7 @@ export class GatewayMcpServerRepository {
     searchQuery?: string;
     page: number;
     limit: number;
+    userId?: string;
   }): Promise<{ servers: GatewayMcpServerRecord[]; totalCount: number }> {
     const where = buildSearchWhere(params.organizationId, params.searchQuery);
 
@@ -62,7 +65,7 @@ export class GatewayMcpServerRepository {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: params.page * params.limit,
         take: params.limit,
-        select: mcpServerSelectWithCredentials,
+        select: selectWithUserCredentialHint(params.userId),
       }),
       this.prisma.gatewayMcpServer.count({ where }),
     ]);
@@ -128,11 +131,16 @@ export class GatewayMcpServerRepository {
   async findById(params: {
     organizationId: string;
     id: string;
+    userId?: string;
   }): Promise<GatewayMcpServerRecord | null> {
-    const record = await this.findByIdWithCredentials(params);
-    if (!record) return null;
-    const { encryptedCredential: _, ...safe } = record;
-    return safe;
+    const row = await this.prisma.gatewayMcpServer.findFirst({
+      where: {
+        id: params.id,
+        organizationId: params.organizationId,
+      },
+      select: selectWithUserCredentialHint(params.userId),
+    });
+    return row ? toSafeRecord(row) : null;
   }
 
   async findByIdWithCredentials(params: {
@@ -194,6 +202,7 @@ export class GatewayMcpServerRepository {
     encryptedCredential?: string | null;
     disabledCapabilities?: GatewayMcpCapability[];
     clearUserCredentials?: boolean;
+    userId?: string;
   }): Promise<GatewayMcpServerRecord> {
     const updateData: Prisma.GatewayMcpServerUpdateInput = {
       ...(params.name !== undefined ? { name: params.name } : {}),
@@ -220,7 +229,7 @@ export class GatewayMcpServerRepository {
           organizationId: params.organizationId,
         },
         data: updateData,
-        select: mcpServerSelectWithCredentials,
+        select: selectWithUserCredentialHint(params.userId),
       });
       return toSafeRecord(row);
     }
@@ -274,28 +283,6 @@ export class GatewayMcpServerRepository {
       select: { encryptedCredential: true },
     });
     return row?.encryptedCredential ?? null;
-  }
-
-  async listUserCredentialHints(params: {
-    organizationId: string;
-    userId: string;
-    serverIds: readonly string[];
-  }): Promise<Map<string, string | null>> {
-    if (params.serverIds.length === 0) return new Map();
-    const rows = await this.prisma.gatewayMcpUserCredential.findMany({
-      where: {
-        organizationId: params.organizationId,
-        userId: params.userId,
-        serverId: { in: [...params.serverIds] },
-      },
-      select: { serverId: true, displaySecretKey: true },
-    });
-    return new Map(
-      rows.map(({ serverId, displaySecretKey }) => [
-        serverId,
-        displaySecretKey,
-      ]),
-    );
   }
 
   async upsertUserCredential(params: {
@@ -407,7 +394,28 @@ export class GatewayMcpServerRepository {
   }
 }
 
-function toSafeRecord(row: GatewayMcpServerRawRecord): GatewayMcpServerRecord {
+function selectWithUserCredentialHint(userId?: string) {
+  return {
+    ...mcpServerSelectWithCredentials,
+    ...(userId
+      ? {
+          userCredentials: {
+            where: { userId },
+            take: 1,
+            select: { displaySecretKey: true },
+          },
+        }
+      : {}),
+  } satisfies Prisma.GatewayMcpServerSelect;
+}
+
+function toSafeRecord(
+  row: GatewayMcpServerRawRecord & {
+    userCredentials?: Array<{ displaySecretKey: string | null }>;
+  },
+): GatewayMcpServerRecord {
+  const userCredential =
+    row.authType === "API_KEY_USER" ? row.userCredentials?.[0] : undefined;
   return {
     id: row.id,
     organizationId: row.organizationId,
@@ -417,6 +425,8 @@ function toSafeRecord(row: GatewayMcpServerRawRecord): GatewayMcpServerRecord {
     authHeaderName: row.authHeaderName,
     authHeaderPrefix: row.authHeaderPrefix,
     hasSharedCredential: row.encryptedCredential !== null,
+    hasUserCredential: userCredential !== undefined,
+    userCredentialDisplayKey: userCredential?.displaySecretKey ?? null,
     disabledCapabilities: row.disabledCapabilities,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
