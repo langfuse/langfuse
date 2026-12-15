@@ -51,6 +51,7 @@ async function canUseReports(context: ServerContext) {
 
 export const reportsFeature = {
   name: "reports",
+  toolset: "reports",
   isEnabled: canUseReports,
   description: "Author and validate Halo reports.",
   tools: [
