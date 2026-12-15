@@ -85,7 +85,6 @@ model User {
   tracingReadinessCreated             TracingReadinessSettings[]           @relation("CreatedByUser")
   tracingReadinessUpdated             TracingReadinessSettings[]           @relation("UpdatedByUser")
   gatewayGuardrailsCreated            GatewayGuardrail[]                   @relation("CreatedByUser")
-  gatewayModelAccessPoliciesCreated   GatewayModelAccessPolicy[]           @relation("GatewayModelAccessPolicyCreatedBy")
   gatewayVirtualModelsCreated         GatewayVirtualModel[]                @relation("GatewayVirtualModelCreatedBy")
   annotationQueueAssignment           AnnotationQueueAssignment[]
   surveys                             Survey[]
