@@ -37,7 +37,7 @@ const BATCH_TOOL_DESCRIPTION = [
   'Use it when you already know every call: reading a long list across pages (set "paginate" on a cursor-paginated list tool such as listObservations, listScores, listPrompts, listExperiments, or listExperimentItems), several independent reads, or several writes you have already decided on, such as saving the widgets for a dashboard with saveDashboardWidget.',
   "Steps cannot use each other's results: when a call needs an id from another result, such as createDashboard needing the saved widget ids, make it after the batch returns.",
   `The batch stops at the first failing step and skips the rest. The whole batch has a ${IN_APP_AGENT_BATCH_TIMEOUT_MS / 1000} second limit; steps not reached in time are reported as timeout.`,
-  `Pagination follows meta.cursor for at most maxPages pages (default 4, max ${IN_APP_AGENT_BATCH_MAX_PAGES}) and merges all pages into one data array; when more pages remain, nextCursor is returned so you can continue.`,
+  `Pagination follows meta.cursor for at most maxPages pages (default 4, max ${IN_APP_AGENT_BATCH_MAX_PAGES}) and merges all pages into one data array; when more pages remain, nextCursor is returned so you can continue. If a later page fails or the time limit is hit, the pages already read are still returned, and nextCursor points at the page that failed.`,
   "If any step needs approval, the user approves the whole batch once, so the steps must already be final. Small results come back inline. Large results are saved to a JSON file under /workspace/batch and only a preview is returned: process those files with bash and jq instead of fetching the data again.",
   "Do not use it for a single call, or when you must look at a result before deciding the next call.",
 ].join(" ");
@@ -75,7 +75,11 @@ type BatchStepValue = {
   pages?: number;
   items?: number;
   nextCursor?: string;
+  /** Set when a later page failed; the earlier pages are kept in `value`. */
+  stopError?: unknown;
 };
+
+type PaginatedPage = Record<string, unknown> & { data: unknown[] };
 
 export function createBatchTool(params: {
   /** Prefixed (`langfuse_*`), availability-filtered, unsilenced MCP tools. */
@@ -215,17 +219,23 @@ async function runBatch(params: {
         deadline,
         onToolCall,
       });
+      const failure =
+        outcome.stopError === undefined
+          ? undefined
+          : getStepFailure(outcome.stopError);
+      stoppedBy = failure?.status;
 
       const serialized = safeStringify(outcome.value);
       const isInline = serialized.length <= INLINE_RESULT_MAX_CHARS;
       steps.push({
         id: step.id,
         tool,
-        status: "ok",
+        status: failure?.status ?? "ok",
         ms: Date.now() - stepStartedAt,
         ...(outcome.pages !== undefined ? { pages: outcome.pages } : {}),
         ...(outcome.items !== undefined ? { items: outcome.items } : {}),
         ...(outcome.nextCursor ? { nextCursor: outcome.nextCursor } : {}),
+        ...(failure ? { error: failure.error } : {}),
         preview: isInline ? serialized : buildPreview(outcome.value),
       });
 
@@ -237,14 +247,13 @@ async function runBatch(params: {
         throw error;
       }
 
-      const isTimeout = error instanceof BatchTimeoutError;
-      stoppedBy = isTimeout ? "timeout" : "error";
+      const failure = getStepFailure(error);
+      stoppedBy = failure.status;
       steps.push({
         id: step.id,
         tool,
-        status: isTimeout ? "timeout" : "error",
         ms: Date.now() - stepStartedAt,
-        error: error instanceof Error ? error.message : String(error),
+        ...failure,
       });
     }
   }
@@ -280,6 +289,16 @@ function reportSafely(batchToolCallId: string, onToolCall: OnBatchToolCall) {
         stepId: call.stepId,
       });
     }
+  };
+}
+
+function getStepFailure(error: unknown) {
+  return {
+    status:
+      error instanceof BatchTimeoutError
+        ? ("timeout" as const)
+        : ("error" as const),
+    error: error instanceof Error ? error.message : String(error),
   };
 }
 
@@ -355,23 +374,30 @@ async function runStep(params: {
     return { value: await call(args) };
   }
 
-  const data: unknown[] = [];
+  const read: PaginatedPage[] = [];
   let cursor = typeof args.cursor === "string" ? args.cursor : undefined;
-  let pages = 0;
-  let lastPage: Record<string, unknown> = {};
 
-  while (pages < params.step.paginate.maxPages) {
-    const page = await call(cursor ? { ...args, cursor } : args, pages + 1);
+  while (read.length < params.step.paginate.maxPages) {
+    const pageNumber = read.length + 1;
+    let page: unknown;
 
-    if (!isRecord(page) || !Array.isArray(page.data)) {
-      throw new BatchStepError(
-        `Page ${pages + 1} of "${bareToolName}" has no data array.`,
-      );
+    try {
+      page = await call(cursor ? { ...args, cursor } : args, pageNumber);
+      if (!isPaginatedPage(page)) {
+        throw new BatchStepError(
+          `Page ${pageNumber} of "${bareToolName}" has no data array.`,
+        );
+      }
+    } catch (error) {
+      // Keep the pages already read; the cursor still points at the failed page.
+      if (read.length === 0 || error instanceof BatchCancelledError) {
+        throw error;
+      }
+
+      return { ...mergePages(read, cursor), stopError: error };
     }
 
-    pages += 1;
-    data.push(...page.data);
-    lastPage = page;
+    read.push(page);
     cursor =
       isRecord(page.meta) && typeof page.meta.cursor === "string"
         ? page.meta.cursor
@@ -382,17 +408,35 @@ async function runStep(params: {
     }
   }
 
+  return mergePages(read, cursor);
+}
+
+function isPaginatedPage(value: unknown): value is PaginatedPage {
+  return isRecord(value) && Array.isArray(value.data);
+}
+
+/** Merges pages into the last page's shape, with every page's data. */
+function mergePages(
+  read: readonly PaginatedPage[],
+  nextCursor: string | undefined,
+): BatchStepValue {
+  const lastPage = read.at(-1) ?? { data: [] };
   const lastMeta = isRecord(lastPage.meta) ? lastPage.meta : {};
+  const data = read.flatMap((page) => page.data);
 
   return {
     value: {
       ...lastPage,
       data,
-      meta: { ...lastMeta, pages, ...(cursor ? { cursor } : {}) },
+      meta: {
+        ...lastMeta,
+        pages: read.length,
+        ...(nextCursor ? { cursor: nextCursor } : {}),
+      },
     },
-    pages,
+    pages: read.length,
     items: data.length,
-    nextCursor: cursor,
+    nextCursor,
   };
 }
 
