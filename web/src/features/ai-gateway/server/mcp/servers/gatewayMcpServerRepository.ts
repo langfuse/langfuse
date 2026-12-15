@@ -291,8 +291,8 @@ export class GatewayMcpServerRepository {
     userId: string;
     encryptedCredential: string;
     displaySecretKey: string;
-  }): Promise<{ id: string }> {
-    return this.prisma.gatewayMcpUserCredential.upsert({
+  }): Promise<{ id: string; serverUpdatedAt: Date }> {
+    const row = await this.prisma.gatewayMcpUserCredential.upsert({
       where: {
         organizationId_serverId_userId: {
           organizationId: params.organizationId,
@@ -311,8 +311,9 @@ export class GatewayMcpServerRepository {
         encryptedCredential: params.encryptedCredential,
         displaySecretKey: params.displaySecretKey,
       },
-      select: { id: true },
+      select: { id: true, server: { select: { updatedAt: true } } },
     });
+    return { id: row.id, serverUpdatedAt: row.server.updatedAt };
   }
 
   async listUserCredentials(params: {

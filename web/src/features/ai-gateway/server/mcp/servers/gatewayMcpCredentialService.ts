@@ -218,9 +218,11 @@ export class GatewayMcpCredentialService {
       displaySecretKey,
     });
 
-    await invalidateUserCredentialCaches(params.organizationId, server, [
-      userId,
-    ]);
+    await invalidateUserCredentialCaches(
+      params.organizationId,
+      { id: server.id, updatedAt: saved.serverUpdatedAt },
+      [userId],
+    );
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
