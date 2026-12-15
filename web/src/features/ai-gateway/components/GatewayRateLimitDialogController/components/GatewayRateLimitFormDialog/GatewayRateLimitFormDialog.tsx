@@ -1,6 +1,5 @@
 import { useId } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Gauge } from "@langfuse/icons";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
@@ -31,7 +30,6 @@ import {
   GATEWAY_RATE_LIMIT_PATTERN_HELP,
   GATEWAY_RATE_LIMIT_PATTERN_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
-import { formatGatewayRateLimitSummary } from "@/src/features/ai-gateway/fns/formatGatewayRateLimitSummary";
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 import type {
@@ -150,11 +148,10 @@ export function GatewayRateLimitFormDialog({
     mode: "onChange",
   });
 
-  const [watchedRpm, watchedPatterns, watchedCallerScope, watchedModelScope] =
-    useWatch({
-      control: form.control,
-      name: ["requestsPerMinute", "modelPatterns", "callerScope", "modelScope"],
-    });
+  const watchedCallerScope = useWatch({
+    control: form.control,
+    name: "callerScope",
+  });
   const supportsGroups = targetPicker.supportsGroups ?? true;
 
   const callerScopeOptions = GATEWAY_RATE_LIMIT_CALLER_SCOPES.filter(
@@ -166,13 +163,6 @@ export function GatewayRateLimitFormDialog({
     value: scope,
     label: GATEWAY_RATE_LIMIT_CALLER_SCOPE_LABELS[scope],
   }));
-
-  const summarySegments = formatGatewayRateLimitSummary({
-    callerScope: watchedCallerScope,
-    modelScope: watchedModelScope,
-    requestsPerMinute: parsePositiveInteger(watchedRpm),
-    modelPatterns: watchedPatterns,
-  });
 
   const handleLimitTypeChange = () => {
     // Only request limits are selectable while token limits are disabled.
@@ -376,18 +366,6 @@ export function GatewayRateLimitFormDialog({
               />
             )}
           </FormField>
-
-          <Banner variant="neutral" icon={Gauge} role="status">
-            {summarySegments.map((segment, index) =>
-              segment.bold ? (
-                <strong key={index} className="font-bold">
-                  {segment.text}
-                </strong>
-              ) : (
-                <span key={index}>{segment.text}</span>
-              ),
-            )}
-          </Banner>
 
           {errorMessage !== null ? (
             <Banner variant="error" title="Rate limit could not be saved">
