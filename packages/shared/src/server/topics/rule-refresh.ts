@@ -18,6 +18,7 @@ import {
 } from "./postgres";
 import { enqueueTopicRuleRefit } from "./queue";
 import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
+import { liveOpenRunWhere, staleOpenRunWhere } from "./open-runs";
 import { isTopicRuleInFacetBackfill } from "./facet-updates";
 
 export type TopicRuleRefreshStatus = {
@@ -49,7 +50,7 @@ export async function getTopicRuleRefreshStatuses(
       where: {
         projectId,
         ruleId: { in: ruleIds },
-        status: { in: ["pending", "running"] },
+        ...liveOpenRunWhere(new Date()),
       },
       distinct: ["ruleId"],
       select: { ruleId: true },
@@ -110,6 +111,18 @@ export async function startTopicRuleRefresh({
     throw new LangfuseConflictError(
       "This map is being updated to new facet versions.",
     );
+  await prisma.topicClusteringRun.updateMany({
+    where: {
+      projectId,
+      ruleId,
+      ...staleOpenRunWhere(now),
+    },
+    data: {
+      status: "failed",
+      error: "Interrupted; replaced by a manual refresh.",
+      finishedAt: now,
+    },
+  });
   const openRuns = await prisma.topicClusteringRun.count({
     where: { projectId, ruleId, status: { in: ["pending", "running"] } },
   });

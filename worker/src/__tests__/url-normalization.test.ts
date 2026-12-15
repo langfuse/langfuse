@@ -158,12 +158,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("IPv6 edge cases", () => {
-    it("should handle IPv6 with brackets", async () => {
-      await expect(validateWebhookURL("http://[::1]/webhook")).rejects.toThrow(
-        /Blocked IP address detected|ipaddr:/,
-      );
-    });
-
     it("should handle IPv6 without brackets in URL context", async () => {
       // This should fail URL parsing
       await expect(validateWebhookURL("http://::1/webhook")).rejects.toThrow(

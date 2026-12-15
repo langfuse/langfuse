@@ -56,7 +56,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
   },
-  batchCreateAnnotationQueueItems: {
+  batchCreateQueueItems: {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
   },
@@ -68,11 +68,11 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "annotationQueues:CUD" },
   },
-  createAnnotationQueueAssignment: {
+  createQueueAssignment: {
     approval: "approval",
     availability: { scope: "annotationQueueAssignments:CUD" },
   },
-  deleteAnnotationQueueAssignment: {
+  deleteQueueAssignment: {
     approval: "approval",
     availability: { scope: "annotationQueueAssignments:CUD" },
   },
@@ -144,7 +144,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "evaluator:read" },
   },
-  listManagedEvaluatorTemplates: {
+  listEvaluatorTemplates: {
     approval: "auto",
     availability: { scope: "evaluator:read" },
   },
@@ -184,11 +184,11 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
-  attachEvaluatorToEvaluationRule: {
+  attachEvaluatorToRule: {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
-  detachEvaluatorFromEvaluationRule: {
+  detachEvaluatorFromRule: {
     approval: "approval",
     availability: { scope: "evaluationRule:CUD" },
   },
@@ -236,7 +236,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "integrations:CRUD" },
   },
-  configureExternalMediaStorage: {
+  configureMediaStorage: {
     approval: "approval",
     availability: { scope: "integrations:CRUD" },
   },
