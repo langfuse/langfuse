@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Trash } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
@@ -82,9 +83,10 @@ export function GatewayMcpUserCredentialSection({
           </div>
           <Button
             type="button"
-            variant="outline"
+            variant="destructive"
             size="sm"
-            text="Revoke"
+            icon={Trash}
+            text="Revoke key"
             loading={isDeleting}
             disabled={isBusy}
             onClick={handleRevoke}

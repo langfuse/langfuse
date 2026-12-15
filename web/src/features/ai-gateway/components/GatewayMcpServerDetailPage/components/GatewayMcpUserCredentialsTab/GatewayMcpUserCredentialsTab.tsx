@@ -1,11 +1,13 @@
 import { Trash } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
+import { Button } from "@/src/components/design-system/Button/Button";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
+import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
@@ -71,6 +73,33 @@ export function GatewayMcpUserCredentialsTab({
   onRequestBulkRevoke,
 }: GatewayMcpUserCredentialsTabProps) {
   const isFiltered = search.value.trim().length > 0;
+  const revokeColumn = createTableColumn<GatewayMcpUserCredentialRow, string>({
+    accessorFn: (row) => row.id,
+    id: "revoke",
+    header: "",
+    size: 136,
+    enableResizing: false,
+    headerClassName: "text-right",
+    cellClassName: "text-right",
+    loadingCell: (
+      <div className="flex w-full items-center justify-end">
+        <div className="bg-skeleton h-7 w-24 rounded-md" />
+      </div>
+    ),
+    renderCell: (_value, { row }) => (
+      <div className="ml-auto flex items-center justify-end">
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          icon={Trash}
+          text="Revoke key"
+          disabled={isRevoking}
+          onClick={() => onRequestRevokeRow(row.original)}
+        />
+      </div>
+    ),
+  });
 
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col gap-3 p-4">
@@ -83,7 +112,7 @@ export function GatewayMcpUserCredentialsTab({
       <TableCard
         tableName="gateway-mcp-user-credentials"
         height="fill"
-        columns={[selectColumn, ...STATIC_COLUMNS]}
+        columns={[selectColumn, ...STATIC_COLUMNS, revokeColumn]}
         data={data}
         search={{ ...search, placeholder: "Search users" }}
         pagination={pagination}
@@ -102,19 +131,6 @@ export function GatewayMcpUserCredentialsTab({
               ]
             : undefined
         }
-        actions={(row) => [
-          {
-            id: "revoke",
-            type: "item",
-            title: "Revoke key",
-            icon: Trash,
-            variant: "destructive",
-            disabled: isRevoking
-              ? { reason: "Revoking credentials..." }
-              : undefined,
-            onClick: () => onRequestRevokeRow(row),
-          },
-        ]}
         noResultsMessage={
           isFiltered
             ? "No user credentials match your search."
