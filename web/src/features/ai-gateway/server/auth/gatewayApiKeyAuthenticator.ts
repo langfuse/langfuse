@@ -10,6 +10,7 @@ import type {
 import { OrganizationId } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/config";
 import {
   getPoliciesForApiKey,
   getPoliciesForUser,
@@ -454,6 +455,15 @@ export class GatewayApiKeyAuthenticator {
       throw new GatewayControlPlaneError("Invalid gateway key", 401);
     }
 
+    // Leaving an organization deletes a user's OAuth tokens by cascade, which
+    // no cache eviction sees, so a cached token is checked to still exist.
+    if (
+      cached?.apiKeyId.startsWith(OAUTH_GRANT_KEY_PREFIX) &&
+      !(await this.repository.oauthTokenExists(params.fastHashedSecretKey))
+    ) {
+      await this.cache.invalidateApiKey(params.fastHashedSecretKey);
+      throw new GatewayControlPlaneError("Invalid gateway key", 401);
+    }
     const context = cached ?? (await this.loadAndCacheContext(cacheParams));
 
     // Re-check on cache hits so removing an organization from the allowlist

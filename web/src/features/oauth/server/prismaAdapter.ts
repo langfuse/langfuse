@@ -82,10 +82,17 @@ export class PrismaOidcAdapter implements Adapter {
         update: data,
       });
       if (this.model === "RefreshToken") {
-        await prisma.oAuthGrant.updateMany({
-          where: { id: data.grantId },
-          data: { lastUsedAt: new Date() },
-        });
+        // Each refresh drops the grant's expired tokens, so a connection that
+        // refreshes for months keeps a bounded number of rows.
+        await prisma.$transaction([
+          prisma.oAuthGrant.updateMany({
+            where: { id: data.grantId },
+            data: { lastUsedAt: new Date() },
+          }),
+          prisma.oAuthToken.deleteMany({
+            where: { grantId: data.grantId, expiresAt: { lt: new Date() } },
+          }),
+        ]);
       }
       return;
     }
@@ -96,6 +103,12 @@ export class PrismaOidcAdapter implements Adapter {
         : payload) as Prisma.InputJsonValue,
       expiresAt,
     };
+    if (this.model === "Interaction") {
+      // Each new sign-in clears the flow state that expired.
+      await prisma.oAuthFlowState.deleteMany({
+        where: { expiresAt: { lt: new Date() } },
+      });
+    }
     const key = { kind: this.model, id: this.flowStateId(id) };
     await prisma.oAuthFlowState.upsert({
       where: { kind_id: key },
