@@ -298,7 +298,9 @@ Population rules:
   Retried-test data from the successful sample is a secondary input, not the
   source of truth.
 - Cancelled runs are excluded from every analysis — a cancellation carries no
-  verdict about the code. Count them separately as context only.
+  verdict about the code. Count them separately as context only. The one
+  exception is a cancelled `merge_group` run with a failed or timed-out job:
+  that is a fail-fast ejection and belongs to the failure analysis.
 
 ## Vitest output analysis
 
@@ -416,6 +418,13 @@ capped.
 
 1. From the same `created=<from>..<to>` run list, take every run with
    `event == "merge_group"` and a `conclusion` of `failure` or `timed_out`.
+   Also take `merge_group` runs whose `conclusion` is `cancelled` but which
+   have a job other than `all-ci-passed` concluding `failure` or `timed_out`
+   (one jobs fetch per cancelled run). pipeline.yml's `merge-queue-fail-fast`
+   job cancels the run as soon as a gated job fails, so most ejections end
+   `cancelled`, not `failure`. A cancelled run whose jobs only show
+   `cancelled`, `success` or `skipped` was superseded or dequeued by the
+   queue: leave it out.
 2. For each, `GET /repos/{owner}/{repo}/actions/runs/{id}/jobs?per_page=100`
    and keep the jobs whose `conclusion` is `failure` **or `timed_out`**. A
    job that hits its `timeout-minutes` (10 for `tests-storybook`, 15 for
