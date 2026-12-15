@@ -60,6 +60,7 @@ describe("getBackgroundConversationSnapshot", () => {
       projectId,
       createdByUserId: userId,
       title: "Snapshot consistency",
+      alwaysAllowedTools: [],
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
