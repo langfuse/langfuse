@@ -206,12 +206,22 @@ export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);
 }
 
-function isOidcScope(scope: string): scope is OidcScope {
-  return Object.hasOwn(OIDC_SCOPES, scope);
+export function describeScope(scope: string): string {
+  return isApiScope(scope) ? API_SCOPES[scope].description : scope;
 }
 
-export function describeScope(scope: string): string {
-  if (isApiScope(scope)) return API_SCOPES[scope].description;
-  if (isOidcScope(scope)) return OIDC_SCOPES[scope];
-  return scope;
+/** AccessLevel is what the user picks at consent: read only keeps the read scopes of what the client asked for. */
+export type AccessLevel = "read" | "write";
+
+const isWriteScope = (scope: string) => scope.endsWith(":write");
+
+export function offersWriteAccess(scopes: string[]): boolean {
+  return scopes.some(isWriteScope);
+}
+
+export function scopesForAccessLevel(
+  scopes: string[],
+  level: AccessLevel,
+): string[] {
+  return level === "write" ? scopes : scopes.filter((s) => !isWriteScope(s));
 }
