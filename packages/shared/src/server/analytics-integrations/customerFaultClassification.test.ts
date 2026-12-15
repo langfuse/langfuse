@@ -168,6 +168,26 @@ describe("isCustomerFaultError", () => {
         classifyCustomerFault(new PostHogFetchHttpError({ status: 413 })),
       ).toBeUndefined();
     });
+
+    it("classifies a Mixpanel 403 as credentials, but not a 429 or 5xx, and not a bare 403 from elsewhere", () => {
+      const mixpanelError = (statusCode: number) =>
+        Object.assign(new Error(`Mixpanel API error: ${statusCode}`), {
+          name: "MixpanelApiError",
+          statusCode,
+        });
+      expect(classifyCustomerFault(mixpanelError(403))).toBe("credentials");
+      expect(classifyCustomerFault(wrapped(mixpanelError(403)))).toBe(
+        "credentials",
+      );
+      expect(classifyCustomerFault(mixpanelError(429))).toBeUndefined();
+      expect(classifyCustomerFault(mixpanelError(500))).toBeUndefined();
+      expect(classifyCustomerFault(mixpanelError(503))).toBeUndefined();
+      expect(
+        classifyCustomerFault(
+          Object.assign(new Error("Forbidden"), { statusCode: 403 }),
+        ),
+      ).toBeUndefined();
+    });
   });
 
   describe("other — transient / infra / unknown (bias toward investigation)", () => {

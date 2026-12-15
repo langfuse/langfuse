@@ -43,6 +43,7 @@ const h = vi.hoisted(() => {
 
   const mixpanelIntegrationUpdate = vi.fn();
   const mixpanelIntegrationUpdateMany = vi.fn(async () => ({ count: 1 }));
+  const dispatchProjectNotification = vi.fn(async () => {});
 
   const flushError: { value: Error | undefined } = { value: undefined };
 
@@ -67,6 +68,7 @@ const h = vi.hoisted(() => {
     fakeStream,
     mixpanelIntegrationUpdate,
     mixpanelIntegrationUpdateMany,
+    dispatchProjectNotification,
     defaultIntegration,
     db,
     flushError,
@@ -74,6 +76,17 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("../features/mixpanel/mixpanelClient", () => ({
+  // Same shape as the real error: the classifier keys on `name` + `statusCode`.
+  MixpanelApiError: class extends Error {
+    name = "MixpanelApiError";
+    constructor(
+      readonly statusCode: number,
+      statusText: string,
+      readonly detail?: string,
+    ) {
+      super(`Mixpanel API error: ${statusCode} ${statusText}`);
+    }
+  },
   MixpanelClient: class {
     addEvent = vi.fn();
     flush = vi.fn().mockImplementation(async () => {
@@ -135,6 +148,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   QueueName: { MixpanelIntegrationProcessingQueue: "mixpanel" },
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   recordIncrement: vi.fn(),
+  dispatchProjectNotification: h.dispatchProjectNotification,
   getCurrentSpan: vi.fn(() => undefined),
   getTracesForAnalyticsIntegrations: vi.fn(() => h.fakeStream("traces")),
   getGenerationsForAnalyticsIntegrations: vi.fn(() =>
@@ -149,6 +163,7 @@ import {
   handleMixpanelIntegrationProjectJob,
   MIXPANEL_INTEGRATION_CUSTOMER_FAULT_METRIC,
 } from "../features/mixpanel/handleMixpanelIntegrationProjectJob";
+import { MixpanelApiError } from "../features/mixpanel/mixpanelClient";
 import {
   getEventsForAnalyticsIntegrations,
   getScoresForAnalyticsIntegrations,
@@ -298,6 +313,7 @@ describe("handleMixpanelIntegrationProjectJob customer-fault auto-disable", () =
     h.mixpanelIntegrationUpdate.mockClear();
     h.mixpanelIntegrationUpdateMany.mockClear();
     h.mixpanelIntegrationUpdateMany.mockResolvedValue({ count: 1 });
+    h.dispatchProjectNotification.mockClear();
     h.db.integration = h.defaultIntegration();
     h.flushError.value = undefined;
     (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = "dual";
@@ -319,12 +335,70 @@ describe("handleMixpanelIntegrationProjectJob customer-fault auto-disable", () =
         encryptedMixpanelProjectToken: "enc",
         mixpanelRegion: "api",
       },
-      data: { enabled: false },
+      data: {
+        enabled: false,
+        lastError: "Mixpanel API error: 401 Unauthorized",
+        lastErrorAt: expect.any(Date),
+      },
     });
     expect(h.mixpanelIntegrationUpdate).not.toHaveBeenCalled();
   });
 
-  it("skips the disable and resolves when the config changed mid-run", async () => {
+  it("disables on a 403 region mismatch, stores Mixpanel's hint in lastError, notifies once, and resolves", async () => {
+    const regionHint =
+      "project 2245709 does not reside in this region; send requests to https://api.mixpanel.com/import.";
+    h.flushError.value = new MixpanelApiError(403, "Forbidden", regionHint);
+
+    await expect(
+      handleMixpanelIntegrationProjectJob(makeJob()),
+    ).resolves.toBeUndefined();
+
+    const expectedError = `Mixpanel API error: 403 Forbidden: ${regionHint}`;
+    expect(h.mixpanelIntegrationUpdateMany).toHaveBeenCalledWith({
+      where: {
+        projectId: "project-1",
+        enabled: true,
+        encryptedMixpanelProjectToken: "enc",
+        mixpanelRegion: "api",
+      },
+      data: {
+        enabled: false,
+        lastError: expectedError,
+        lastErrorAt: expect.any(Date),
+      },
+    });
+    expect(h.mixpanelIntegrationUpdate).not.toHaveBeenCalled();
+    expect(h.dispatchProjectNotification).toHaveBeenCalledTimes(1);
+    expect(h.dispatchProjectNotification).toHaveBeenCalledWith({
+      projectId: "project-1",
+      event: expect.objectContaining({
+        eventType: "mixpanel-export-failed",
+        severity: "ALERT",
+        projectId: "project-1",
+        projectName: "Test Project",
+        disabled: true,
+        message: expect.stringContaining(expectedError),
+      }),
+    });
+  });
+
+  it.each([429, 500, 503])(
+    "rethrows a Mixpanel %i so BullMQ retries, without disabling or notifying",
+    async (status) => {
+      const transient = new MixpanelApiError(status, "Error");
+      h.flushError.value = transient;
+
+      await expect(handleMixpanelIntegrationProjectJob(makeJob())).rejects.toBe(
+        transient,
+      );
+
+      expect(h.mixpanelIntegrationUpdateMany).not.toHaveBeenCalled();
+      expect(h.mixpanelIntegrationUpdate).not.toHaveBeenCalled();
+      expect(h.dispatchProjectNotification).not.toHaveBeenCalled();
+    },
+  );
+
+  it("skips the disable and the notification when the config changed mid-run", async () => {
     const unauthorized = new Error("Mixpanel API error: 401 Unauthorized");
     Object.assign(unauthorized, { statusCode: 401 });
     h.flushError.value = unauthorized;
@@ -336,6 +410,7 @@ describe("handleMixpanelIntegrationProjectJob customer-fault auto-disable", () =
 
     expect(h.mixpanelIntegrationUpdateMany).toHaveBeenCalledTimes(1);
     expect(h.mixpanelIntegrationUpdate).not.toHaveBeenCalled();
+    expect(h.dispatchProjectNotification).not.toHaveBeenCalled();
   });
 
   it("rethrows the disable-write error when persisting the disable fails, so BullMQ retries", async () => {
@@ -423,7 +498,7 @@ describe("handleMixpanelIntegrationProjectJob sync window", () => {
     );
     expect(h.mixpanelIntegrationUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { lastSyncAt: dayBoundary },
+        data: { lastSyncAt: dayBoundary, lastError: null, lastErrorAt: null },
       }),
     );
   });
@@ -440,6 +515,8 @@ describe("handleMixpanelIntegrationProjectJob sync window", () => {
       expect.objectContaining({
         data: {
           lastSyncAt: new Date("2026-10-06T11:30:00Z"),
+          lastError: null,
+          lastErrorAt: null,
           backfill: false,
         },
       }),
