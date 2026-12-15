@@ -32,7 +32,7 @@ export function TracingSetup({ state, ...props }: TracingSetupProps) {
             ref={titleRef}
             id="tracing-setup-title"
             tabIndex={-1}
-            className="text-2xl tracking-tight outline-none"
+            className="text-2xl font-bold tracking-tight outline-none"
           >
             {heading.title}
           </h2>
