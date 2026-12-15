@@ -111,10 +111,11 @@ import {
   buildEventsObservationRowSelection,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   rowConditionClause,
-  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
-  withoutPositionInTrace,
-  type EventsObservationFilterGroups,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+import {
+  type EventsObservationFilterGroups,
+  withoutPositionInTrace,
+} from "./events-row-selection";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { extractTimeFilter } from "../queries/clickhouse-sql/filter-utils";
 import {
@@ -1034,12 +1035,15 @@ async function getObservationsFromEventsTableInternal<T>(
     selectMetadata,
     toolData = "none",
     renderingProps = DEFAULT_RENDERING_PROPS,
-    limit,
-    offset,
-    orderBy,
     clickhouseConfigs,
     preferredClickhouseService,
   } = opts;
+  // A count is one aggregate row: ClickHouse rejects ORDER BY on raw columns there.
+  const isCount =
+    opts.select === "count" || opts.select === "count-with-unique-traces";
+  const orderBy = isCount ? null : opts.orderBy;
+  const limit = isCount ? undefined : opts.limit;
+  const offset = isCount ? undefined : opts.offset;
 
   // Extract positionInTrace filter and build baseFilter without it
   const positionFilter = filter.find((f) => f.type === "positionInTrace");
@@ -4085,9 +4089,7 @@ export const getEventsForAnalyticsIntegrations = async function* (
 ) {
   const builder = getClickhouseKysely()
     .selectFrom("events_truncated as e")
-    // Use export field set for most fields (id, traceId, name, type, level, version,
-    // environment, userId, sessionId, tags, release, traceName, totalCost, latency, etc.)
-    .select(eventsRowFieldSelects(eventsFieldSetKeys("export")))
+    .select(eventsRowFieldSelects(eventsFieldSetKeys("analyticsIntegration")))
     // Add analytics-specific computed fields
     .select((eb) => [
       // Token counts from usage/cost details

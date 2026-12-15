@@ -58,7 +58,7 @@ Use their technical rules, not their implementation or handoff workflows.
 
 ### Control flow and files
 
-- No nested ternaries, including JSX. Use guards or separate components. Replace conditionals deeper than two levels with early returns.
+- Replace conditionals deeper than two levels with early returns.
 - Handle every switch variant explicitly. Compare `.length` explicitly.
 - Comments must add information beyond the name. Keep them terse, without commentary or speculation.
 - Avoid file paths in Markdown and code comments. Refer to the relevant concept or symbol when possible; use just the filename if a file reference is needed. Include a path only when necessary to disambiguate or make an instruction work.

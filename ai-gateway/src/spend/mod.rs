@@ -181,7 +181,7 @@ impl SpendLimits {
         Ok(Some(SpendRecording {
             store: Arc::clone(store),
             tasks: Arc::clone(&self.tasks),
-            provider: context.connection().provider().as_str(),
+            provider: context.connection().provider(),
             organization_id: organization_id.to_owned(),
             project_id: attribution.project_id().map(|id| id.as_str().to_owned()),
             user_id: attribution.user_id().map(str::to_owned),
@@ -388,7 +388,7 @@ impl<'a> LimitUsage<'a> {
 pub(crate) struct SpendRecording {
     store: Arc<RedisCounters>,
     tasks: Arc<TaskTracker>,
-    provider: &'static str,
+    provider: Provider,
     organization_id: String,
     project_id: Option<String>,
     /// The key's owner; absent for keys not bound to a user.
@@ -408,7 +408,7 @@ impl SpendRecording {
     /// Clears previous pricing when the served target has no usable price so fallback
     /// usage is never billed at an earlier target's rates.
     pub(crate) fn set_served_target(&mut self, provider: Provider, pricing: Option<&ModelPricing>) {
-        self.provider = provider.as_str();
+        self.provider = provider;
         self.model = model_with_prices(provider, pricing).unwrap_or(ModelWithPrices {
             model: None,
             pricing_tiers: Vec::new(),
@@ -417,10 +417,11 @@ impl SpendRecording {
     /// Records an abandoned intermediate routing attempt (timeout or transport
     /// error before response headers) whose upstream processing may still be billed.
     pub(crate) fn record_abandoned_attempt(&self, reason: &'static str) {
-        crate::observability::spend_uncharged(reason, self.provider);
+        let provider = self.provider.as_str();
+        crate::observability::spend_uncharged(reason, provider);
         tracing::warn!(
             reason,
-            provider = self.provider,
+            provider,
             model_id = self.model.model.as_ref().map(|model| model.id.as_str()),
             "spend-limited routing attempt abandoned before response headers"
         );
@@ -458,7 +459,7 @@ impl SpendRecording {
             cost,
             &self.organization_id,
             self.project_id.as_deref(),
-            self.provider,
+            self.provider.as_str(),
         );
         tracing::info!(
             cost_usd = cost,
@@ -470,34 +471,30 @@ impl SpendRecording {
     /// A successful response that adds nothing usually means its usage is missing or
     /// named differently from the model's prices; a provider-reported zero is real.
     /// A cancelled execution without usage is reported whatever its status: the
-    /// provider may still bill a request the caller hung up on.
+    /// provider may still bill a request the caller hung up on. A cancelled stream
+    /// on an unpriced provider-billed-cost model whose estimated tokens price to $0
+    /// is reported as `unpriced_cancelled` rather than `zero_cost`; an in-stream
+    /// provider failure without usage is reported as `provider_failed` rather than
+    /// `no_usage`, while retained unpriced usage still reports `zero_cost`.
     fn report_uncharged(&self, facts: &InferenceFacts, cost: Option<&GenerationCost>) {
-        let cancelled = facts.outcome == RelayOutcome::Cancelled;
-        if !cancelled
-            && !facts
-                .http_status
-                .is_some_and(|status| (200..300).contains(&status))
-        {
+        let Some(reason) = uncharged_reason(facts, cost, &self.model, self.provider) else {
             return;
-        }
-        let reason = match cost {
-            Some(cost) if cost.provided => return,
-            Some(cost) if cost.has_usage => "zero_cost",
-            _ if cancelled => "cancelled",
-            _ => "no_usage",
         };
-        crate::observability::spend_uncharged(reason, self.provider);
+        let provider = self.provider.as_str();
+        crate::observability::spend_uncharged(reason, provider);
         tracing::warn!(
             reason,
-            provider = self.provider,
+            provider,
             model_id = self.model.model.as_ref().map(|model| model.id.as_str()),
+            outcome = facts.outcome.as_str(),
+            provider_status = facts.inference.provider_status.as_deref(),
             "spend-limited request added no cost"
         );
     }
 
     fn add_in_background(self, cost: f64) {
         let tasks = Arc::clone(&self.tasks);
-        let provider = self.provider;
+        let provider = self.provider.as_str();
         let spawned = tasks.spawn(async move {
             // A retry after a timeout may count the cost twice; overcounting keeps the key
             // within its limit. A cost still unwritten after the last retry is lost.
@@ -543,6 +540,40 @@ struct GenerationCost {
     provided: bool,
     /// The usage counted some units, so a zero total means they had no price.
     has_usage: bool,
+}
+
+fn uncharged_reason(
+    facts: &InferenceFacts,
+    cost: Option<&GenerationCost>,
+    model: &ModelWithPrices,
+    provider: Provider,
+) -> Option<&'static str> {
+    let cancelled = facts.outcome == RelayOutcome::Cancelled;
+    if !cancelled
+        && !facts
+            .http_status
+            .is_some_and(|status| (200..300).contains(&status))
+    {
+        return None;
+    }
+    match cost {
+        Some(cost) if cost.provided => None,
+        Some(cost)
+            if cost.has_usage
+                && cancelled
+                && facts.usage_estimated
+                && model.pricing_tiers.is_empty()
+                && reports_billed_cost(provider) =>
+        {
+            Some("unpriced_cancelled")
+        }
+        Some(cost) if cost.has_usage => Some("zero_cost"),
+        _ if cancelled => Some("cancelled"),
+        _ if facts.inference.provider_status.as_deref() == Some("failed") => {
+            Some("provider_failed")
+        }
+        _ => Some("no_usage"),
+    }
 }
 
 /// What Langfuse will charge for the generation: the provider's own cost when it

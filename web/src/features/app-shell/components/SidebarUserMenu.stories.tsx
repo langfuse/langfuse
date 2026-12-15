@@ -1,15 +1,11 @@
 import { useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
-import preview from "../../../.storybook/preview";
-import { AppNavigationProvider } from "./AppNavigationProvider";
-import { UserMenuItems, type UserNavigationItem } from "./UserMenuItems";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import preview from "@/.storybook/preview";
+import { AppNavigationProvider } from "@/src/components/nav/AppNavigationProvider";
+import { AppShellSidebarProvider } from "@/src/features/app-shell/contexts/AppShellSidebarProvider";
+import { SidebarUserMenu, type UserNavigationItem } from "./SidebarUserMenu";
 
-const meta = preview.meta({ component: UserMenuItems });
+const meta = preview.meta({ component: SidebarUserMenu });
 
 export const DialogHandoff = meta.story({
   name: "(Test) Account dialog releases navigation first",
@@ -47,12 +43,20 @@ export const DialogHandoff = meta.story({
       >
         {navigationOpen && (
           <section aria-label="Navigation">
-            <DropdownMenu>
-              <DropdownMenuTrigger>Account</DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <UserMenuItems items={items} />
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <AppShellSidebarProvider>
+              <SidebarUserMenu
+                user={{
+                  name: "Example User",
+                  email: "user@example.com",
+                  avatar: "",
+                }}
+                items={items}
+                versionState={{ deployment: "cloud" }}
+                side="right"
+              >
+                {({ Trigger }) => <Trigger>Account</Trigger>}
+              </SidebarUserMenu>
+            </AppShellSidebarProvider>
           </section>
         )}
         {themeSelected && <p>Theme selected</p>}
