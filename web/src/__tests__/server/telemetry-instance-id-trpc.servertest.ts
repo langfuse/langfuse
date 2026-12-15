@@ -15,9 +15,16 @@ const originalEnv = {
 };
 let originalJob: Awaited<ReturnType<typeof prisma.cronJobs.findUnique>>;
 
+const ORG_ID = "telemetry-instance-id-org";
+
 const caller = () =>
   appRouter.createCaller({
-    ...createInnerTRPCContext({ session: createSession(), headers: {} }),
+    ...createInnerTRPCContext({
+      session: createSession({
+        organizations: [{ id: ORG_ID, role: "OWNER" }],
+      }),
+      headers: {},
+    }),
     prisma,
   });
 
@@ -45,7 +52,9 @@ describe("telemetry.instanceId", () => {
     await prisma.cronJobs.deleteMany({
       where: { name: TELEMETRY_CRON_JOB_NAME },
     });
-    await expect(caller().telemetry.instanceId()).resolves.toEqual({
+    await expect(
+      caller().telemetry.instanceId({ orgId: ORG_ID }),
+    ).resolves.toEqual({
       status: "not-assigned",
     });
 
@@ -53,14 +62,25 @@ describe("telemetry.instanceId", () => {
     await prisma.cronJobs.create({
       data: { name: TELEMETRY_CRON_JOB_NAME, state: instanceId },
     });
-    await expect(caller().telemetry.instanceId()).resolves.toEqual({
+    await expect(
+      caller().telemetry.instanceId({ orgId: ORG_ID }),
+    ).resolves.toEqual({
       status: "available",
       instanceId,
     });
 
     Object.assign(env, { TELEMETRY_ENABLED: "false" });
-    await expect(caller().telemetry.instanceId()).resolves.toEqual({
+    await expect(
+      caller().telemetry.instanceId({ orgId: ORG_ID }),
+    ).resolves.toEqual({
       status: "telemetry-disabled",
     });
+  });
+
+  it("rejects users who are not members of the organization", async () => {
+    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+    await expect(
+      caller().telemetry.instanceId({ orgId: "another-org" }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });
 });
