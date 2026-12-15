@@ -98,6 +98,7 @@ export function decryptUserOAuthToken(
 const OAUTH_CLIENT_NAME = "Langfuse AI Gateway";
 const REVOCATION_TIMEOUT_MS = 5_000;
 const REVOCATION_CONCURRENCY = 10;
+/** @internal */
 export const MAX_OAUTH_RESPONSE_BYTES = 512 * 1024;
 const LOCALHOST_HOST_PATTERN = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 
