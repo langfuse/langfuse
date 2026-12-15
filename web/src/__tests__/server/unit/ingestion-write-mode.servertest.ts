@@ -81,7 +81,9 @@ vi.mock(import("@langfuse/shared/src/server"), async (importOriginal) => {
   };
 });
 
-vi.mock("@/src/features/telemetry", () => ({ telemetry: vi.fn() }));
+vi.mock("@/src/features/telemetry", () => ({
+  telemetry: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@/src/features/public-api/server/RateLimitService", () => ({
   RateLimitService: {
     getInstance: () => ({

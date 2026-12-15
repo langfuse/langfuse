@@ -51,7 +51,8 @@ export default withMiddlewares(
       isLegacyTraceWrite: true,
       deprecation: LEGACY_WRITES_DEPRECATION,
       fn: async ({ body, auth, req, res }) => {
-        await telemetry();
+        // Do not await: a due job sends to PostHog and must not delay this request.
+        telemetry().catch(() => undefined);
         const event = {
           id: v4(),
           type: eventTypes.TRACE_CREATE,

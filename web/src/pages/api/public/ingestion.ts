@@ -184,7 +184,8 @@ export default async function handler(
           });
         }
 
-        await telemetry();
+        // Do not await: a due job sends to PostHog and must not delay this request.
+        telemetry().catch(() => undefined);
 
         // V4 events_only mode: refuse every non-score event because trace and
         // observation writes target legacy ClickHouse tables this deployment

@@ -22,7 +22,8 @@ export default withMiddlewares({
     isAdminApiKeyAuthAllowed: false,
     rateLimitResource: "prompts",
     fn: async ({ query, auth }) => {
-      await telemetry();
+      // Do not await: a due job sends to PostHog and must not delay this request.
+      telemetry().catch(() => undefined);
 
       const prompt = await getPromptByName({
         promptName: query.name,
@@ -48,7 +49,8 @@ export default withMiddlewares({
     isAdminApiKeyAuthAllowed: false,
     rateLimitResource: "prompts",
     fn: async ({ body, auth, ctx }) => {
-      await telemetry();
+      // Do not await: a due job sends to PostHog and must not delay this request.
+      telemetry().catch(() => undefined);
 
       const { isActive, ...input } = body;
       const prompt = await createPromptForApi({
