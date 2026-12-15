@@ -244,6 +244,7 @@ export class GatewayModelCatalogService {
   }
 
   async clearModelCache(organizationId: string, connectionId: string) {
+    inFlightDiscoveries.delete(`${organizationId}:${connectionId}`);
     if (!this.redis) return;
     try {
       await safeMultiDel(this.redis, [
@@ -464,11 +465,18 @@ export class GatewayModelCatalogService {
         }
       }
       if (!params.readOnly) {
-        await this.cacheDiscoveryFailure(
-          params.organizationId,
-          connection.id,
-          models.error,
-        );
+        const unchanged = await this.repository.isConnectionUnchanged({
+          organizationId: params.organizationId,
+          id: connection.id,
+          updatedAt: connection.updatedAt,
+        });
+        if (unchanged) {
+          await this.cacheDiscoveryFailure(
+            params.organizationId,
+            connection.id,
+            models.error,
+          );
+        }
       }
       return {
         connectionId: connection.id,

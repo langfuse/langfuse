@@ -1423,6 +1423,103 @@ describe("AI Gateway model credential check", () => {
     });
   });
 
+  it("evicts stale in-flight discovery on clearModelCache and does not cache failures for an updated connection", async () => {
+    const redis = {
+      get: vi.fn().mockResolvedValue(null),
+      ttl: vi.fn().mockResolvedValue(-2),
+      setex: vi.fn().mockResolvedValue("OK"),
+      del: vi.fn().mockResolvedValue(1),
+    } as unknown as Redis;
+    const findFirst = vi
+      .fn()
+      // 1st call: initial discovery loads the old connection
+      .mockResolvedValueOnce({
+        id: "conn-updated",
+        organizationId: "org-updated",
+        provider: "OPENAI",
+        baseURL: "https://broken.example.com/v1",
+        extraHeaders: null,
+        config: null,
+        externalId: null,
+        encryptedCredential: encrypt("sk-old"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [],
+        updatedAt: new Date("2026-12-15T00:00:00Z"),
+      })
+      // 2nd call: post-update discovery loads the updated connection
+      .mockResolvedValueOnce({
+        id: "conn-updated",
+        organizationId: "org-updated",
+        provider: "OPENAI",
+        baseURL: "https://fixed.example.com/v1",
+        extraHeaders: null,
+        config: null,
+        externalId: null,
+        encryptedCredential: encrypt("sk-new"),
+        status: "ENABLED",
+        allowedModels: null,
+        customModels: [],
+        updatedAt: new Date("2026-12-15T00:01:00Z"),
+      })
+      // 3rd call: isConnectionUnchanged for the new connection returns it
+      .mockResolvedValueOnce({ id: "conn-updated" })
+      // 4th call: isConnectionUnchanged for the stale connection returns null
+      .mockResolvedValueOnce(null);
+    const prisma = {
+      gatewayAiConnection: { findFirst },
+    } as unknown as PrismaClient;
+
+    let markStaleFetchStarted!: () => void;
+    const staleFetchStarted = new Promise<void>((resolve) => {
+      markStaleFetchStarted = resolve;
+    });
+    let releaseStaleFetch!: () => void;
+    const staleFetchDone = new Promise<void>((resolve) => {
+      releaseStaleFetch = resolve;
+    });
+    vi.mocked(getGatewayFetch)
+      .mockReturnValueOnce(async () => {
+        markStaleFetchStarted();
+        await staleFetchDone;
+        return new Response("stale failure", { status: 503 });
+      })
+      .mockReturnValueOnce(
+        respondWith({ data: [{ id: "gpt-4o-mini", created: 1 }] }),
+      );
+
+    const service = new GatewayModelCatalogService(prisma, redis);
+    const stalePromise = service.getModelCatalog({
+      organizationId: "org-updated",
+      connectionId: "conn-updated",
+    });
+    await staleFetchStarted;
+    await service.clearModelCache("org-updated", "conn-updated");
+
+    // A caller arriving after clearModelCache must not join the stale in-flight discovery.
+    await expect(
+      service.getModelCatalog({
+        organizationId: "org-updated",
+        connectionId: "conn-updated",
+      }),
+    ).resolves.toMatchObject({
+      connectionId: "conn-updated",
+      success: true,
+    });
+
+    releaseStaleFetch();
+    await expect(stalePromise).resolves.toEqual({
+      connectionId: "conn-updated",
+      success: false,
+      error: "provider_error",
+    });
+    expect(redis.setex).not.toHaveBeenCalledWith(
+      "ai-gateway:models:v3-failure:org-updated:conn-updated",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
   it("tags 503 model discovery failures with model_discovery_unavailable", async () => {
     const prisma = {
       gatewayAiConnection: {
