@@ -1,4 +1,4 @@
-import { Trash2 } from "@langfuse/icons";
+import { Trash } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -100,18 +100,26 @@ export function GatewayMcpUserCredentialsTab({
                   label: `Revoke selected (${selectedCount})`,
                   variant: "destructive",
                   size: "sm",
-                  icon: <Trash2 size="sm" />,
+                  icon: <Trash size="sm" />,
                   disabled: isRevoking,
                   onClick: onRequestBulkRevoke,
                 },
               ]
             : undefined
         }
-        primaryAction={(row) => ({
-          text: "Revoke",
-          disabled: isRevoking,
-          onClick: () => onRequestRevokeRow(row),
-        })}
+        actions={(row) => [
+          {
+            id: "revoke",
+            type: "item",
+            title: "Revoke key",
+            icon: Trash,
+            variant: "destructive",
+            disabled: isRevoking
+              ? { reason: "Revoking credentials..." }
+              : undefined,
+            onClick: () => onRequestRevokeRow(row),
+          },
+        ]}
         noResultsMessage={
           isFiltered
             ? "No user credentials match your search."
