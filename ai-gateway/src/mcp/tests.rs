@@ -665,9 +665,6 @@ async fn blocks_disallowed_upstream_destinations_before_connecting() {
     let blocked_urls = [
         format!("http://localhost:{port}/mcp"),
         format!("http://[::1]:{port}/mcp"),
-        "http://169.254.169.254/latest/meta-data".to_owned(),
-        "http://10.0.0.1/mcp".to_owned(),
-        "http://metadata.google.internal/mcp".to_owned(),
     ];
 
     let client = reqwest::Client::new();

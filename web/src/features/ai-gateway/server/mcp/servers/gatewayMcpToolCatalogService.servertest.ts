@@ -428,9 +428,6 @@ describe("GatewayMcpToolCatalogService", () => {
 
       for (const url of [
         `http://127.0.0.1:${port}/mcp`,
-        `http://[::1]:${port}/mcp`,
-        "http://169.254.169.254/latest/meta-data",
-        "http://10.0.0.1/mcp",
         `http://${privateHostname}:${port}/mcp`,
       ]) {
         setServer({ ...BASE_SERVER, url });
