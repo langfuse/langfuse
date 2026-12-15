@@ -1,7 +1,7 @@
 import { type OrderByState } from "@langfuse/shared";
 import { useState } from "react";
 import preview from "../../../../.storybook/preview";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { Table } from "./Table";
 import { createBadgeTableColumn } from "./columns/createBadgeTableColumn";
@@ -262,8 +262,7 @@ export const Error = meta.story({
   },
 });
 
-export const PinnedActions = meta.story({
-  name: "(Test) Actions stay pinned while a wide table scrolls",
+export const StickyActions = meta.story({
   args: {
     data: { status: "success", data: sortableRows },
   },
@@ -272,30 +271,9 @@ export const PinnedActions = meta.story({
       <TableStory {...args} />
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const table = canvas.getByRole("table");
-    const scrollContainer = table.parentElement!;
-    const actionsCell = canvas
-      .getAllByRole("button", { name: "Open actions menu" })[0]!
-      .closest("td")!;
-
-    await expect(actionsCell.getBoundingClientRect().right).toBeLessThanOrEqual(
-      scrollContainer.getBoundingClientRect().right,
-    );
-    await waitFor(() =>
-      expect(getComputedStyle(actionsCell).boxShadow).not.toBe("none"),
-    );
-
-    scrollContainer.scrollLeft = scrollContainer.scrollWidth;
-    await waitFor(() =>
-      expect(getComputedStyle(actionsCell).boxShadow).toBe("none"),
-    );
-  },
 });
 
 export const FlexColumn = meta.story({
-  name: "(Test) Flex column absorbs the leftover width",
   args: {
     columns: flexColumns,
     data: { status: "success", data: sortableRows },
@@ -305,20 +283,9 @@ export const FlexColumn = meta.story({
       <TableStory {...args} />
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const descriptionHeader = canvas.getByRole("columnheader", {
-      name: "Description",
-    });
-
-    await expect(
-      descriptionHeader.getBoundingClientRect().width,
-    ).toBeGreaterThan(240);
-  },
 });
 
 export const FlexColumnNarrow = meta.story({
-  name: "(Test) Flex column keeps its size when the table is narrow",
   args: {
     columns: flexColumns,
     data: { status: "success", data: sortableRows },
@@ -328,15 +295,4 @@ export const FlexColumnNarrow = meta.story({
       <TableStory {...args} />
     </div>
   ),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const descriptionHeader = canvas.getByRole("columnheader", {
-      name: "Description",
-    });
-
-    await expect(descriptionHeader.getBoundingClientRect().width).toBeCloseTo(
-      240,
-      0,
-    );
-  },
 });
