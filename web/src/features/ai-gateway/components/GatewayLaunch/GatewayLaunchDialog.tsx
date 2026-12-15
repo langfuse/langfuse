@@ -1,6 +1,7 @@
 import { ArrowUpRight, Check } from "@langfuse/icons";
 import Link from "next/link";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog, DialogContent, DialogTitle } from "@/src/components/ui/dialog";
 import { GatewayFanOutDiagram } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
@@ -14,19 +15,31 @@ import { cn } from "@/src/utils/tailwind";
 
 const copy = {
   admin: {
-    title: "Introducing Langfuse AI Gateway",
-    lead: "Route Claude Code, Codex, OpenCode, and your own apps through Langfuse. Each call becomes a full trace, along with who made it and what it cost.",
+    title: "Govern AI usage with Langfuse AI Gateway",
+    lead: "Use the gateway to record all AI calls in your organization. Trace every call natively in Langfuse to decrease spend and improve quality.",
     points: [
-      "Use one key across all providers",
-      "Track spend by person, team, and key",
-      "Approve and remove models for entire company",
-      "Record full traces, not just token counts",
+      "See spend and enforce budgets",
+      "Approve models centrally, revoke keys instantly",
+      "Switch providers automatically when a model is down",
+      "Run analytics and evals on your traces",
+    ],
+    features: [
+      "Open source",
+      "BYOK",
+      "Spend dashboard",
+      "Budgets",
+      "Guardrails",
+      "Model controls",
+      "Fallbacks",
+      "Routing",
+      "Data export",
     ],
   },
   member: {
     title: "Get your own AI Gateway key",
     lead: "Access models across all connected providers with a single key you create yourself.",
     points: ["Create your own keys", "One key across all connected providers"],
+    features: [] as string[],
   },
 };
 
@@ -46,7 +59,7 @@ export function GatewayLaunchDialog({
   requestSetup,
 }: GatewayLaunchDialogProps) {
   const capture = usePostHogClientCapture();
-  const { title, lead, points } =
+  const { title, lead, points, features } =
     copy[state === "get-key" ? "member" : "admin"];
 
   const handleLearnMoreClick = () =>
@@ -95,6 +108,18 @@ export function GatewayLaunchDialog({
                   </li>
                 ))}
               </ul>
+              {features.length > 0 && (
+                <ul
+                  aria-label="Gateway features"
+                  className="mt-3 flex flex-wrap gap-1.5"
+                >
+                  {features.map((feature) => (
+                    <li key={feature} className="flex">
+                      <Badge color="filled" text={feature} />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
           <div className="flex shrink-0 items-center justify-between border-t px-8 py-4">

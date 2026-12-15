@@ -36,6 +36,12 @@ import {
   isInternalEvalEnvironment,
   PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
+import {
+  expressionBuilder,
+  type Expression,
+  type ExpressionBuilder,
+  type SelectQueryBuilder,
+} from "kysely";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
 import {
@@ -52,7 +58,7 @@ const sourceKeySql =
   "project_id, facet_id, facet_version, trace_id, if(trace_id = '', session_id, '')";
 
 export const unitTimeFilterSql =
-  "unit_start_time >= {from:DateTime64(3)} AND unit_start_time < {to:DateTime64(3)}";
+  "unit_start_time >= {from:DateTime64(3, 'UTC')} AND unit_start_time < {to:DateTime64(3, 'UTC')}";
 
 const summaryVersionKeySql =
   "facet_id, facet_version, trace_id, if(trace_id = '', session_id, ''), unit_start_time, created_at";
@@ -68,8 +74,8 @@ export function latestSummaryFilterSql(
   return `(${summaryVersionKeySql}) IN (
     SELECT ${summaryVersionKeySql} FROM topic_facet_summaries
     WHERE project_id = {projectId:String}
-      AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-      AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+      AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+      AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
       AND (${summarySourceKeySql}) IN (
         SELECT ${summarySourceKeySql} FROM topic_facet_summaries
         WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${scopeSql}
@@ -849,6 +855,34 @@ export async function hasCompatibleTopicSummaries(
   return rows.length > 0;
 }
 
+/**
+ * Drops internal eval environments as a `$call` step:
+ *
+ *     WHERE NOT startsWith(environment, 'langfuse')
+ *       AND environment NOT IN ('llm-as-a-judge', 'topics-internal')
+ */
+export function excludeInternalEvalEnvironments<DB, TB extends keyof DB>(
+  environment: (eb: ExpressionBuilder<DB, TB>) => Expression<string>,
+) {
+  return <O>(
+    qb: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> => {
+    const eb = expressionBuilder(qb);
+    const column = environment(eb);
+    return qb
+      .where(
+        eb.not(startsWith(column, literal(INTERNAL_EVAL_ENVIRONMENT_PREFIX))),
+      )
+      .where(
+        eb(
+          column,
+          "not in",
+          PUBLIC_INTERNAL_EVAL_ENVIRONMENTS.map((e) => literal(e)),
+        ),
+      );
+  };
+}
+
 /** Project onboarding readiness, cached for 30 minutes when ready and 30 seconds when empty. */
 export async function hasStoredTopicSummaries(
   projectId: string,
@@ -870,19 +904,7 @@ export async function hasStoredTopicSummaries(
     .select(literal(1).as("found"))
     .where("s.unit_type", "=", literal("trace"))
     .where("s.processing_state", "=", literal("complete"))
-    .where((eb) =>
-      eb.not(
-        startsWith(
-          eb.ref("s.environment"),
-          literal(INTERNAL_EVAL_ENVIRONMENT_PREFIX),
-        ),
-      ),
-    )
-    .where(
-      "s.environment",
-      "not in",
-      PUBLIC_INTERNAL_EVAL_ENVIRONMENTS.map((e) => literal(e)),
-    )
+    .$call(excludeInternalEvalEnvironments((eb) => eb.ref("s.environment")))
     .limit(literal(1));
   const rows = await queryClickhouseAst(query, {
     projectId,
@@ -1124,10 +1146,10 @@ export async function countTopicTraceSummaries(
           AND embedding.size0 = {embeddingDimensions:UInt32}) AS complete
       FROM topic_facet_summaries
       WHERE project_id = {projectId:String}
-        AND unit_start_time >= {from:DateTime64(3)}
+        AND unit_start_time >= {from:DateTime64(3, 'UTC')}
         AND trace_id IN {traceIds:Array(String)}
         AND (facet_id, facet_version) IN arrayZip({facetIds:Array(String)}, {facetVersions:Array(UInt32)})
-        AND created_at >= {since:DateTime64(3)}
+        AND created_at >= {since:DateTime64(3, 'UTC')}
       GROUP BY facet_id`,
     params: {
       projectId,
@@ -1558,8 +1580,8 @@ export function currentTopicTraceIdsCondition(
           SELECT trace_id, facet_version, unit_start_time, created_at, processing_state
           FROM topic_facet_summaries
           WHERE project_id = {projectId:String}
-            AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-            AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+            AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+            AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
             AND unit_type = 'trace'
             AND facet_id = {facetId:String}
             AND trace_id IN (${candidateTraceIdsSql})
@@ -1693,7 +1715,7 @@ export async function deleteTopicResultsOlderThan(
       ] as const
     ).map(async (table) => {
       const where =
-        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3)}";
+        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3, 'UTC')}";
       const tags = { route: "topics-retention", projectId };
       const rows = await queryClickhouse<{ 1: number }>({
         query: `SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`,

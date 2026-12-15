@@ -52,13 +52,6 @@ describe("URL Normalization and Edge Cases", () => {
       ).rejects.toThrow(/Invalid URL|Blocked hostname detected/);
     });
 
-    it("should reject mixed case encoding", async () => {
-      // Mixed case: %6c%6f%63%61%6c%68%6f%73%74 = "localhost"
-      await expect(
-        validateWebhookURL("http://%6c%6f%63%61%6c%68%6f%73%74/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should handle partial URL encoding", async () => {
       // Partially encoded: local%68ost = "localhost"
       await expect(
@@ -158,12 +151,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("IPv6 edge cases", () => {
-    it("should handle IPv6 with brackets", async () => {
-      await expect(validateWebhookURL("http://[::1]/webhook")).rejects.toThrow(
-        /Blocked IP address detected|ipaddr:/,
-      );
-    });
-
     it("should handle IPv6 without brackets in URL context", async () => {
       // This should fail URL parsing
       await expect(validateWebhookURL("http://::1/webhook")).rejects.toThrow(

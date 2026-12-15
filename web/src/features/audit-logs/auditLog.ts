@@ -79,6 +79,7 @@ type AuditableResource =
   | "gatewayGuardrail"
   | "gatewayModelAccessPolicy"
   | "gatewayVirtualModel"
+  | "gatewayMcpServer"
   | "topicConfig"
   | "group"
   | "supportAccess"

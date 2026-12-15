@@ -4,6 +4,7 @@ import {
   createInAppAgentToolPolicy,
   canCallWithoutWriteApproval,
   getInAppAgentToolApprovalSource,
+  IN_APP_AGENT_AUTO_MODE_GRANT,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
   withInAppAgentToolApproval,
 } from "./mcpPolicy";
@@ -62,6 +63,28 @@ describe("createInAppAgentToolPolicy", () => {
     });
 
     expect(asMember.available.has("createModel")).toBe(false);
+    expect(asMember.autoApproved.has("createModel")).toBe(false);
+  });
+
+  it("auto-approves only tools the auto mode map allows", () => {
+    const grants = [IN_APP_AGENT_AUTO_MODE_GRANT];
+
+    const asOwner = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "OWNER" },
+      alwaysAllowedTools: grants,
+    });
+
+    expect(asOwner.autoApproved.has("createDashboard")).toBe(true);
+    expect(asOwner.autoApproved.has("runBatchEvaluation")).toBe(true);
+    expect(asOwner.available.has("deleteDashboard")).toBe(true);
+    expect(asOwner.autoApproved.has("deleteDashboard")).toBe(false);
+    expect(asOwner.autoApproved.has("updatePromptLabels")).toBe(false);
+
+    const asMember = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "MEMBER" },
+      alwaysAllowedTools: grants,
+    });
+
     expect(asMember.autoApproved.has("createModel")).toBe(false);
   });
 });

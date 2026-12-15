@@ -484,6 +484,7 @@ export {
   getGatewayApiKeysLastUsedAtFromEvents,
   getGatewayGuardrailFlaggedCountsFromEvents,
   getGatewayGuardrailFlaggedTimeSeriesFromEvents,
+  getGatewayMcpCallsTimeSeriesFromEvents,
   type GatewayGuardrailTimeBucket,
 } from "./repositories/events";
 export { getEvaluatorExecutionSummaries } from "./repositories/events";
@@ -848,6 +849,10 @@ export * from "./deletionGuard";
 export * from "./forceV3Experience";
 export * from "./v4/legacyApiUsage";
 export * from "./analytics-integrations/types";
+export {
+  classifyCustomerFault,
+  type CustomerFaultReason,
+} from "./analytics-integrations/customerFaultClassification";
 
 // Re-annotate these deprecated routing wrappers at the public server barrel.
 // They are otherwise exposed through multiple `export *` hops, where consumers
