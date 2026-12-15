@@ -48,6 +48,8 @@ function TopicsGlyph() {
 const TOPICS_BOX =
   "hover:bg-muted/50 focus-visible:ring-foreground/40 flex items-center gap-3 rounded-md border border-dashed p-4 focus-visible:ring-2 focus-visible:outline-hidden";
 
+const SECTION = "flex flex-col gap-3 border-t px-4 pt-4 ";
+
 export type AgentCardPick = { model: string | null; tool: string | null };
 const ROW_BUTTON =
   "focus-visible:ring-foreground/40 w-full cursor-pointer rounded-xs text-left focus-visible:ring-2 focus-visible:outline-hidden";
@@ -106,7 +108,7 @@ export function AgentSummaryCard({
           )}
         </div>
       </div>
-      <section className="flex flex-col gap-3 border-t p-4">
+      <section className={SECTION + "pb-6"}>
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-bold">Cost by model</h3>
           <span
@@ -182,7 +184,7 @@ export function AgentSummaryCard({
           </p>
         )}
       </section>
-      <section className="flex flex-col gap-3 border-t p-4">
+      <section className={SECTION + "pb-7"}>
         <h3 className="text-sm font-bold">Tools</h3>
         {toolsNote ? (
           <p className="text-muted-foreground text-sm">{toolsNote}</p>
@@ -229,7 +231,7 @@ export function AgentSummaryCard({
           </ul>
         )}
       </section>
-      <section className="flex flex-col gap-3 border-t p-4">
+      <section className={SECTION + "pb-6"}>
         <h3 className="text-sm font-bold">Topics</h3>
         {canViewTopics ? (
           <AgentTopicsSetup projectId={projectId}>
