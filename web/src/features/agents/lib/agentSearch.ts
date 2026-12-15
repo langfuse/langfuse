@@ -3,6 +3,7 @@ import {
   createFieldRegistry,
   type FieldRegistry,
 } from "@/src/features/search-bar/lib/fields";
+import { chartSearchFieldReason } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
 
 const AGENT_FIELD = "agentName";
@@ -10,6 +11,19 @@ const RUN_FIELD = "isAgentRun";
 const RUN_COLUMNS = new Set([RUN_FIELD, "requireAgentRun"]);
 const SCOPE_ERROR =
   "Use one exact agentName value; negation and multiple agents are not supported.";
+
+/** Scope travels on the request, separate from ordinary chart filters. */
+export function agentChartSearchFieldReason(
+  name: string,
+  registry: FieldRegistry,
+  filter?: Parameters<typeof chartSearchFieldReason>[2],
+) {
+  const field = registry.resolveField(name);
+  return field?.type === "field" &&
+    (field.field.id === AGENT_FIELD || field.field.id === RUN_FIELD)
+    ? null
+    : chartSearchFieldReason(name, registry, filter);
+}
 
 function agentScopeErrors(filters: FilterState): string[] {
   const agents = filters.filter((filter) => filter.column === AGENT_FIELD);

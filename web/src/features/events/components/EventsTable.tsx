@@ -7,6 +7,7 @@ import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
 import { AgentSearchBarRow } from "@/src/features/agents/components/AgentSearchBarRow";
 import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
 import {
+  agentChartSearchFieldReason,
   projectAgentSearchFilters,
   splitAgentSearchFilters,
   withAgentSearchField,
@@ -204,7 +205,6 @@ import { EventsOutlierStrip } from "@/src/features/events/components/outlier-str
 import { canApplyOutlierStripFilters } from "@/src/features/events/components/outlier-strip/lib/filterCompatibility";
 import {
   chartFacetExclusionReason,
-  chartSearchFieldReason,
   CHART_SEARCH_QUERY_REASON,
 } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { getEventsTableStatePolicy } from "@/src/features/events/lib/eventsTableStatePolicy";
@@ -898,7 +898,7 @@ export default function ObservationsEventsTable({
     agentSearchEnabled,
   ]);
   const sidebarAiFiltersEnabled =
-    !canViewAgents && (!searchBarMode || !searchRegistry.aiFilterPrompt);
+    !agentSearchEnabled && (!searchBarMode || !searchRegistry.aiFilterPrompt);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -2260,17 +2260,12 @@ export default function ObservationsEventsTable({
                       erroredColumns={erroredColumns}
                       fieldReason={
                         chartActive
-                          ? (name, filter) => {
-                              const field = searchRegistry.resolveField(name);
-                              return field?.type === "field" &&
-                                field.field.id === "agentName"
-                                ? null
-                                : chartSearchFieldReason(
-                                    name,
-                                    searchRegistry,
-                                    filter,
-                                  );
-                            }
+                          ? (name, filter) =>
+                              agentChartSearchFieldReason(
+                                name,
+                                searchRegistry,
+                                filter,
+                              )
                           : undefined
                       }
                       freeTextReason={
@@ -2421,17 +2416,12 @@ export default function ObservationsEventsTable({
                     erroredColumns={erroredColumns}
                     fieldReason={
                       chartActive
-                        ? (name, filter) => {
-                            const field = searchRegistry.resolveField(name);
-                            return field?.type === "field" &&
-                              field.field.id === "agentName"
-                              ? null
-                              : chartSearchFieldReason(
-                                  name,
-                                  searchRegistry,
-                                  filter,
-                                );
-                          }
+                        ? (name, filter) =>
+                            agentChartSearchFieldReason(
+                              name,
+                              searchRegistry,
+                              filter,
+                            )
                         : undefined
                     }
                     freeTextReason={

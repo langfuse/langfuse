@@ -9,7 +9,8 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
 import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
 import {
   AGENT_MODEL_FILTER,
   type AgentRecipe,

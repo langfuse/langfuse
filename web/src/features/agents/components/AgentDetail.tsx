@@ -24,7 +24,7 @@ import { AgentDashboard } from "./AgentDashboard";
 import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
 import { AGENT_TRACE_ID_FILTER } from "../lib/agentQueries";
 import { useAgentFilterSelection } from "../hooks/useAgentFilterSelection";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
