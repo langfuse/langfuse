@@ -18,6 +18,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
+import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
@@ -330,6 +331,11 @@ async function validateMcpServerUrl(rawUrl: string): Promise<string> {
   if (parsed.hash || trimmed.includes("#")) {
     throw new InvalidRequestError("MCP server URL must not include a fragment");
   }
+
+  assertNotGatewayOrigin(
+    trimmed,
+    "AI Gateway URL cannot be used as an MCP server URL",
+  );
 
   try {
     await validateLlmConnectionBaseURL(trimmed);

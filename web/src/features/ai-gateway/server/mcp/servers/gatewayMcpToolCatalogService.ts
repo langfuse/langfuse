@@ -1,7 +1,6 @@
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import {
-  createSecureLlmFetch,
   LLMValidationError,
   logger,
   redis as defaultRedis,
@@ -10,6 +9,7 @@ import {
 import type { Cluster, Redis } from "ioredis";
 import { z } from "zod/v4";
 
+import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import {
   type GatewayMcpTool,
   type GatewayMcpToolParameter,
@@ -82,7 +82,7 @@ export async function invalidateGatewayMcpToolsCache(
 
 export class GatewayMcpToolCatalogService {
   private readonly repo: GatewayMcpServerRepository;
-  private readonly fetchFn: typeof fetch;
+  private readonly customFetchFn?: typeof fetch;
 
   constructor(
     prisma: PrismaClient,
@@ -90,11 +90,7 @@ export class GatewayMcpToolCatalogService {
     fetchFn?: typeof fetch,
   ) {
     this.repo = new GatewayMcpServerRepository(prisma);
-    this.fetchFn =
-      fetchFn ??
-      createSecureLlmFetch({
-        logContext: "GatewayMcpToolCatalogService",
-      });
+    this.customFetchFn = fetchFn;
   }
 
   async listTools(params: {
@@ -172,6 +168,13 @@ export class GatewayMcpToolCatalogService {
   }
 
   private async fetchUpstreamTools(url: string): Promise<GatewayMcpTool[]> {
+    const fetchFn =
+      this.customFetchFn ??
+      getGatewayFetch({
+        baseURL: url,
+        extraHeaders: {},
+        logContext: "GatewayMcpToolCatalogService",
+      });
     const tools: GatewayMcpTool[] = [];
     const seenToolNames = new Set<string>();
     const seenCursors = new Set<string>();
@@ -189,7 +192,7 @@ export class GatewayMcpToolCatalogService {
           "io.modelcontextprotocol/clientCapabilities": {},
         },
       };
-      const response = await this.fetchFn(url, {
+      const response = await fetchFn(url, {
         method: "POST",
         headers: {
           "content-type": "application/json",
