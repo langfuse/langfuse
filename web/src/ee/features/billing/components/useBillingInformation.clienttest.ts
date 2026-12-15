@@ -64,4 +64,51 @@ describe("useBillingInformation", () => {
       expect.objectContaining({ enabled: true }),
     );
   });
+
+  it("reads the end of a subscription moving to ClickHouse billing as the move, not a cancellation", () => {
+    vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
+    const startDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    vi.mocked(useQueryOrganization).mockReturnValue({
+      id: "org-1",
+      name: "Seed Org",
+      plan: "cloud:team",
+      cloudConfig: {
+        stripe: {
+          customerId: "cus_1",
+          activeSubscriptionId: "sub_1",
+          activeProductId: "prod_1",
+        },
+        migration: {
+          status: "scheduled",
+          chbOrganizationId: "4f1c2d3e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          planCode: "LANGFUSE_CORE",
+          startDate: startDate.toISOString(),
+          scheduledAt: new Date().toISOString(),
+          fromStripe: {
+            customerId: "cus_1",
+            subscriptionId: "sub_1",
+            productId: "prod_1",
+          },
+        },
+      },
+    } as ReturnType<typeof useQueryOrganization>);
+    mockGetSubscriptionInfo.mockReturnValue({
+      data: {
+        cancellation: { cancelAt: Math.floor(startDate.getTime() / 1000) },
+        scheduledChange: null,
+        billingPeriod: null,
+        hasValidPaymentMethod: true,
+        billingProvider: "stripe",
+      },
+      isLoading: false,
+    });
+
+    const { result } = renderHook(() => useBillingInformation());
+
+    expect(result.current.cancellation).toBeNull();
+    expect(result.current.migration).toEqual({
+      status: "scheduled",
+      startDate,
+    });
+  });
 });

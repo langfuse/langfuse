@@ -25,11 +25,27 @@ type BillingScheduledSwitchInfo = {
   message: string | null | undefined;
 };
 
+type BillingMigrationInfo = {
+  /**
+   * "scheduled": Stripe bills as before until `startDate`, and billing
+   * changes are paused. "switched": ClickHouse billing took over at
+   * `startDate`.
+   */
+  status: "scheduled" | "switched";
+  startDate: Date;
+};
+
 export type UseBillingInformationResult = {
   isLoading: boolean;
   organization: ReturnType<typeof useQueryOrganization>;
   planLabel: string;
+  /**
+   * A cancellation the organization asked for. Null while a move to
+   * ClickHouse billing is scheduled: the Stripe subscription then ends at
+   * the move's start, which is not a cancellation.
+   */
   cancellation: BillingCancellationInfo | null;
+  migration: BillingMigrationInfo | null;
   scheduledPlanSwitch: BillingScheduledSwitchInfo | null;
   isLegacySubscription: boolean;
   hasActiveSubscription: boolean;
@@ -67,9 +83,21 @@ export const useBillingInformation = (): UseBillingInformationResult => {
     return planLabels["cloud:hobby"];
   }, [organization]);
 
+  const migrationConfig = organization?.cloudConfig?.migration;
+  const migration = useMemo<BillingMigrationInfo | null>(
+    () =>
+      migrationConfig
+        ? {
+            status: migrationConfig.status,
+            startDate: new Date(migrationConfig.startDate),
+          }
+        : null,
+    [migrationConfig],
+  );
+
   const cancellation = useMemo<BillingCancellationInfo | null>(() => {
     const cancel = subscriptionInfo?.cancellation;
-    if (!cancel) return null;
+    if (!cancel || migration?.status === "scheduled") return null;
     try {
       const date =
         typeof cancel.cancelAt === "number" && !Number.isNaN(cancel.cancelAt)
@@ -81,7 +109,7 @@ export const useBillingInformation = (): UseBillingInformationResult => {
     } catch {
       return null;
     }
-  }, [subscriptionInfo]);
+  }, [subscriptionInfo, migration]);
 
   const scheduledPlanSwitch = useMemo<BillingScheduledSwitchInfo | null>(() => {
     const sc = subscriptionInfo?.scheduledChange;
@@ -130,6 +158,7 @@ export const useBillingInformation = (): UseBillingInformationResult => {
     organization,
     planLabel,
     cancellation,
+    migration,
     scheduledPlanSwitch,
     isLegacySubscription: Boolean(
       organization?.cloudConfig?.stripe?.isLegacySubscription,
