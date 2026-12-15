@@ -2,12 +2,10 @@
 import { format } from "date-fns";
 import isEqual from "lodash/isEqual";
 import { type MeasureName } from "@langfuse/shared/query";
-import {
-  compactNumberFormatter,
-  latencyFormatter,
-  numberFormatter,
-  usdFormatter,
-} from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { parseChartTimestamp } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 
 /**

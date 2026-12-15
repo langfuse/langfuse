@@ -4,7 +4,7 @@ import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { formatDateRange, rangeToString } from "@/src/utils/date-range-utils";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { withAgentFilter } from "../../lib/agentLinks";
 import { identityOfAgent } from "../../marks/agentMarks";
 import { AgentViewFrame } from "../AgentViewFrame";

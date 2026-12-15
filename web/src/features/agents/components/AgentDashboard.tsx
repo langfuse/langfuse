@@ -8,11 +8,9 @@ import {
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import {
-  compactNumberFormatter,
-  costFormatter,
-  latencyFormatter,
-} from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
 import {
   AGENT_MODEL_FILTER,
   AGENT_TOOL_FILTER,

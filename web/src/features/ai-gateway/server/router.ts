@@ -55,6 +55,7 @@ import {
   requireGatewayRead,
 } from "./gatewayAccess";
 import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
+import { gatewayMcpServerRouter } from "./mcp/servers/gatewayMcpServerRouter";
 import { gatewayModelAccessPolicyRouter } from "./modelAccess/gatewayModelAccessPolicyRouter";
 import { gatewayVirtualModelRouter } from "./virtualModels/gatewayVirtualModelRouter";
 import {
@@ -253,6 +254,7 @@ function requireGroupScopeEntitlement(
 
 export const aiGatewayRouter = createTRPCRouter({
   guardrails: gatewayGuardrailRouter,
+  mcp: gatewayMcpServerRouter,
   modelAccessPolicies: gatewayModelAccessPolicyRouter,
   virtualModels: gatewayVirtualModelRouter,
   getConfig: protectedOrganizationProcedure
@@ -345,6 +347,18 @@ export const aiGatewayRouter = createTRPCRouter({
         fromTimestamp: input.fromTimestamp,
         toTimestamp: input.toTimestamp,
         granularity: input.granularity,
+      });
+    }),
+
+  /** Spend-limited requests on unpriced models cancelled mid-stream in the last 7 days. */
+  getUnpricedCancelledCount: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayAnalyticsService(
+        new GatewayConfigService(ctx.prisma),
+      ).getUnpricedCancelledCount({
+        organizationId: input.orgId,
       });
     }),
 

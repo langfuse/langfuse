@@ -224,7 +224,11 @@ export default mergeConfig(sharedConfig, {
         "ai-gateway-e2e-server",
         ["src/__e2e__/ai-gateway/*.gatewaye2e.{ts,tsx}"],
         // Every suite reconfigures the same organization's connections.
-        { isolate: true, fileParallelism: false },
+        {
+          isolate: true,
+          fileParallelism: false,
+          resolve: sharedSourceResolve,
+        },
       ),
     ],
   },

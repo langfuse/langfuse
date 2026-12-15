@@ -1,7 +1,8 @@
 import { Fragment, useState, type ComponentProps } from "react";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
 import { useAgentCostTotal } from "../hooks/useAgentCostTotal";
 import { useAgentListCounts } from "../hooks/useAgentListCounts";
 import { AgentMarkTile } from "./AgentMarkTile";

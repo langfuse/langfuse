@@ -3,6 +3,7 @@ import * as dashboardCrud from "./tools/dashboardCrud";
 
 export const dashboardWidgetsFeature = {
   name: "dashboardWidgets",
+  toolset: "dashboards",
   description: "Manage dashboard widgets in the current Langfuse project",
   tools: [
     {

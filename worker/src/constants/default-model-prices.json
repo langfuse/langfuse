@@ -7728,6 +7728,136 @@
     ]
   },
   {
+    "id": "dfa7d14f-915c-4176-859d-d478cbe8967d",
+    "modelName": "gpt-6.3-astra",
+    "matchPattern": "(?i)^(openai/)?(gpt-6\\.3-astra)$",
+    "createdAt": "2026-12-12T00:00:00.000Z",
+    "updatedAt": "2026-12-12T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "dfa7d14f-915c-4176-859d-d478cbe8967d_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 8e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "input_cache_creation": 10e-6,
+          "cache_write_tokens": 10e-6,
+          "input_cache_write_tokens": 10e-6,
+          "input_cache_write_30m_tokens": 10e-6,
+          "input_cache_write_12h_tokens": 20e-6,
+          "output": 40e-6,
+          "output_reasoning_tokens": 40e-6,
+          "output_reasoning": 40e-6,
+          "reasoning_tokens": 40e-6
+        }
+      },
+      {
+        "id": "44f10105-cdb4-49cd-85fe-83c2fd1f867f",
+        "name": "Fast mode · Large context (>272K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["fast", "priority"]
+          },
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 32e-6,
+          "input_cached_tokens": 1.6e-6,
+          "input_cache_read": 1.6e-6,
+          "cache_read_input_tokens": 1.6e-6,
+          "input_cache_creation": 40e-6,
+          "cache_write_tokens": 40e-6,
+          "input_cache_write_tokens": 40e-6,
+          "input_cache_write_30m_tokens": 40e-6,
+          "input_cache_write_12h_tokens": 80e-6,
+          "output": 120e-6,
+          "output_reasoning_tokens": 120e-6,
+          "output_reasoning": 120e-6,
+          "reasoning_tokens": 120e-6
+        }
+      },
+      {
+        "id": "a8aea92c-87da-4172-a2f5-0e8d8d70676a",
+        "name": "Fast mode",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["fast", "priority"]
+          }
+        ],
+        "prices": {
+          "input": 16e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "input_cache_creation": 20e-6,
+          "cache_write_tokens": 20e-6,
+          "input_cache_write_tokens": 20e-6,
+          "input_cache_write_30m_tokens": 20e-6,
+          "input_cache_write_12h_tokens": 40e-6,
+          "output": 80e-6,
+          "output_reasoning_tokens": 80e-6,
+          "output_reasoning": 80e-6,
+          "reasoning_tokens": 80e-6
+        }
+      },
+      {
+        "id": "1ebec9df-b005-41c6-8035-cd6b1da1d3f7",
+        "name": "Large Context (>272K)",
+        "isDefault": false,
+        "priority": 3,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 16e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "input_cache_creation": 20e-6,
+          "cache_write_tokens": 20e-6,
+          "input_cache_write_tokens": 20e-6,
+          "input_cache_write_30m_tokens": 20e-6,
+          "input_cache_write_12h_tokens": 40e-6,
+          "output": 60e-6,
+          "output_reasoning_tokens": 60e-6,
+          "output_reasoning": 60e-6,
+          "reasoning_tokens": 60e-6
+        }
+      }
+    ]
+  },
+  {
     "id": "7bea288e-5c7c-499a-b08a-b3b1b5d1587b",
     "modelName": "gpt-6.2-astra",
     "matchPattern": "(?i)^(openai/)?(gpt-6\\.2-astra)$",

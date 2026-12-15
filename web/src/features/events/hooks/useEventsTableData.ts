@@ -1,5 +1,5 @@
 import { api, sendAsPostOption } from "@/src/utils/api";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
   type FilterState,
   AnnotationQueueObjectType,
@@ -104,7 +104,6 @@ export function useEventsTableData({
     ],
   );
 
-  const silentHttpCodes = [422];
   const placeholderOptions = tablePlaceholderOptions(tableDataScope);
 
   const observations = api.events.all.useQuery(getAllPayload, {
@@ -113,7 +112,7 @@ export function useEventsTableData({
     refetchOnWindowFocus: true,
     meta: {
       ...placeholderOptions.meta,
-      silentHttpCodes, // Turns off red bubble
+      silentAllErrors: true,
     },
   });
 
@@ -144,13 +143,12 @@ export function useEventsTableData({
         ...tableDataScope,
         filter: removeAppRootDefaultFilter(tableDataScope.filter),
       },
-      silentHttpCodes,
+      silentAllErrors: true,
     },
   });
-  const activeObservations =
-    shouldRunAppRootFallback && !appRootFallbackQuery.isError
-      ? appRootFallbackQuery
-      : observations;
+  const activeObservations = shouldRunAppRootFallback
+    ? appRootFallbackQuery
+    : observations;
   const usedAppRootFallback =
     shouldRunAppRootFallback &&
     appRootFallbackQuery.isSuccess &&
@@ -210,10 +208,10 @@ export function useEventsTableData({
 
   const errorHttpStatus = activeObservations.error?.data?.httpStatus;
 
-  const isSilencedError =
-    activeObservations.isError &&
-    errorHttpStatus &&
-    silentHttpCodes.includes(errorHttpStatus);
+  const activeRefetch = activeObservations.refetch;
+  const refetch = useCallback(() => {
+    activeRefetch();
+  }, [activeRefetch]);
 
   // Memoize joined data to prevent infinite re-renders
   // Handle loading, error, and success states
@@ -225,10 +223,6 @@ export function useEventsTableData({
     }
 
     if (activeObservations.isError) {
-      if (isSilencedError) {
-        // Treat silenced errors as successful with no data
-        return { status: "success" as const, rows: [] };
-      }
       return { status: "error" as const, rows: undefined };
     }
 
@@ -242,7 +236,6 @@ export function useEventsTableData({
     activeObservations.isError,
     activeObservations.data?.observations,
     ioDataQuery.data,
-    isSilencedError,
   ]);
 
   // Fetch the exact count only after the user selects all matching rows.
@@ -345,7 +338,7 @@ export function useEventsTableData({
     isIoPending,
     error,
     errorHttpStatus,
-    isSilencedError,
+    refetch,
     usedAppRootFallback,
   };
 }

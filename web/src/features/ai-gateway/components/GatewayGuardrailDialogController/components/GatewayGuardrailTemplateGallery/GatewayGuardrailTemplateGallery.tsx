@@ -1,9 +1,10 @@
-import { ArrowUpRight, ChevronRight, Split } from "@langfuse/icons";
+import { ArrowUpRight, Split } from "@langfuse/icons";
 import { LakeraMark } from "@langfuse/icons/brand";
 import { SiOpenai } from "@langfuse/icons/si";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { TemplatePreview } from "@/src/components/TemplatePreview/TemplatePreview";
 import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   type GatewayGuardrailTemplate,
@@ -162,21 +163,12 @@ function TemplateCardContent({
       )}
     >
       <div className="px-3 pt-3">
-        <div
-          aria-hidden="true"
-          className={cn(
-            styles.preview,
-            "flex h-20 items-center justify-center overflow-hidden rounded-md px-3",
-          )}
+        <TemplatePreview
+          hue={template.preview.kind === "logo" ? "neutral" : "violet"}
+          hoverLabel="Configure"
         >
-          <TemplatePreview preview={template.preview} />
-          <div className="absolute inset-0 hidden items-center justify-center bg-black/40 text-white backdrop-blur-xs group-hover/card:flex">
-            <span className="flex items-center gap-1 text-sm font-bold">
-              Configure
-              <ChevronRight size="base" __rawClassName="translate-y-px" />
-            </span>
-          </div>
-        </div>
+          <TemplatePreviewContent preview={template.preview} />
+        </TemplatePreview>
       </div>
       <div className="flex flex-1 flex-col gap-1 px-3 pt-3 pb-3.5">
         <span
@@ -196,7 +188,7 @@ function TemplateCardContent({
   );
 }
 
-function TemplatePreview({
+function TemplatePreviewContent({
   preview,
 }: {
   preview: GatewayGuardrailTemplatePreview;
@@ -213,17 +205,7 @@ function TemplatePreview({
         return <Split size="xl" aria-hidden />;
     }
   }
-  return (
-    <span className="bg-popover/95 border-border/60 flex max-w-full min-w-0 items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-xs shadow-2xs">
-      <span className="text-muted-foreground shrink-0">{preview.label}:</span>
-      <span
-        className="text-foreground truncate font-bold"
-        title={preview.value}
-      >
-        {preview.value}
-      </span>
-    </span>
-  );
+  return <TemplatePreview.Chip label={preview.label} value={preview.value} />;
 }
 
 function AwsColorLogo() {

@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { identityOfAgent } from "../../marks/agentMarks";
 import { type FanOutMeasure } from "./fanOutFlows";
 import {

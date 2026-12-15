@@ -1,8 +1,8 @@
-import type { InAppAgentLangfuseMcpToolName } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { safeJsonParse } from "@langfuse/shared";
 import {
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
   type AgUiMessage,
+  type InAppAgentLangfuseMcpToolName,
 } from "@langfuse/shared/in-app-agent";
 
 import type { api } from "@/src/utils/api";
@@ -22,6 +22,7 @@ export type InAppAgentTrpcInvalidationTarget =
   | "experiments"
   | "externalMediaStorage"
   | "models"
+  | "reports"
   | "prompts"
   | "scoreAnalytics"
   | "scoreConfigs"
@@ -31,6 +32,10 @@ export type InAppAgentTrpcInvalidationTarget =
 type InAppAgentMcpToolName = `langfuse_${InAppAgentLangfuseMcpToolName}`;
 
 const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
+  langfuse_getReport: [],
+  langfuse_getReportDocument: [],
+  langfuse_patchReportDraft: ["reports"],
+  langfuse_validateReport: [],
   langfuse_listAnnotationQueues: [],
   langfuse_createAnnotationQueue: ["annotationQueues"],
   langfuse_getAnnotationQueue: [],
@@ -40,10 +45,7 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
     "annotationQueues",
     "annotationQueueItems",
   ],
-  langfuse_batchCreateAnnotationQueueItems: [
-    "annotationQueues",
-    "annotationQueueItems",
-  ],
+  langfuse_batchCreateQueueItems: ["annotationQueues", "annotationQueueItems"],
   langfuse_updateAnnotationQueueItem: [
     "annotationQueues",
     "annotationQueueItems",
@@ -52,11 +54,11 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
     "annotationQueues",
     "annotationQueueItems",
   ],
-  langfuse_createAnnotationQueueAssignment: [
+  langfuse_createQueueAssignment: [
     "annotationQueues",
     "annotationQueueAssignments",
   ],
-  langfuse_deleteAnnotationQueueAssignment: [
+  langfuse_deleteQueueAssignment: [
     "annotationQueues",
     "annotationQueueAssignments",
   ],
@@ -77,7 +79,7 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_getDatasetRun: [],
   langfuse_deleteDatasetRun: ["datasets", "experiments"],
   langfuse_listEvaluators: [],
-  langfuse_listManagedEvaluatorTemplates: [],
+  langfuse_listEvaluatorTemplates: [],
   langfuse_getEvaluator: [],
   langfuse_testEvaluator: ["evals"],
   langfuse_createEvaluator: ["evals", "models"],
@@ -87,8 +89,8 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_getEvaluationRule: [],
   langfuse_createEvaluationRule: ["evals"],
   langfuse_updateEvaluationRule: ["evals"],
-  langfuse_attachEvaluatorToEvaluationRule: ["evals"],
-  langfuse_detachEvaluatorFromEvaluationRule: ["evals"],
+  langfuse_attachEvaluatorToRule: ["evals"],
+  langfuse_detachEvaluatorFromRule: ["evals"],
   langfuse_deleteEvaluationRule: ["evals"],
   langfuse_runBatchEvaluation: ["evals"],
   langfuse_getDefaultEvaluationModel: [],
@@ -105,7 +107,7 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_getV4MigrationData: [],
   langfuse_getMedia: [],
   langfuse_getExternalMediaStorage: [],
-  langfuse_configureExternalMediaStorage: ["externalMediaStorage"],
+  langfuse_configureMediaStorage: ["externalMediaStorage"],
   langfuse_deleteExternalMediaStorage: ["externalMediaStorage"],
   langfuse_testExternalMediaStorage: [],
   langfuse_queryMetrics: [],
@@ -236,6 +238,9 @@ function performTargetInvalidation(
   }
   if (target === "models") {
     return utils.models.invalidate();
+  }
+  if (target === "reports") {
+    return utils.reports.invalidate();
   }
   if (target === "prompts") {
     return utils.prompts.invalidate();

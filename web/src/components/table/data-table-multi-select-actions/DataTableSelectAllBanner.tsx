@@ -1,7 +1,7 @@
 /* eslint-disable @repo/no-margin-on-root-elements */
 import { type MultiSelect } from "@/src/components/table/data-table-toolbar";
 import { Button } from "@/src/components/ui/button";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 
 export function DataTableSelectAllBanner({
   selectAll,

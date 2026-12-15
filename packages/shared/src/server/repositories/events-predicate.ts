@@ -269,6 +269,7 @@ function resolveCondition(condition: PredicateCondition): {
 const loweringKindError = (condition: PredicateCondition) =>
   new QueryCompileError(
     `'${condition.type}' conditions on '${condition.field.id}' need a lowering of another value kind.`,
+    "missing_lowering",
   );
 
 function lowerCondition(
