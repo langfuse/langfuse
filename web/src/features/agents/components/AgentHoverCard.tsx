@@ -1,8 +1,13 @@
 import { Fragment, useState, type ComponentProps } from "react";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import {
+  compactNumberFormatter,
+  costFormatter,
+  latencyFormatter,
+} from "@/src/utils/numbers";
 import { useAgentCostTotal } from "../hooks/useAgentCostTotal";
+import { useAgentLatencyP95 } from "../hooks/useAgentLatencyP95";
 import { useAgentListCounts } from "../hooks/useAgentListCounts";
 import { AgentMarkTile } from "./AgentMarkTile";
 
@@ -21,9 +26,10 @@ function AgentSummary({
   });
   const runs = useAgentListCounts(projectId, [name], range, "runs");
   const cost = useAgentCostTotal(projectId, [name], range, true);
+  const latency = useAgentLatencyP95(projectId, name, range);
   const facts = [
     {
-      label: "Recorded starts",
+      label: "Runs",
       pending: runs.isPending,
       value: compactNumberFormatter(runs.data?.get(name) ?? 0),
     },
@@ -31,6 +37,11 @@ function AgentSummary({
       label: "Cost",
       pending: cost.isPending,
       value: cost.data == null ? "–" : costFormatter(cost.data),
+    },
+    {
+      label: "Latency",
+      pending: latency.isPending,
+      value: latency.data === null ? "–" : latencyFormatter(latency.data),
     },
   ];
   return (
