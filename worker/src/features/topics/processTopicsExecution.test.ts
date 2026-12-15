@@ -1468,6 +1468,36 @@ describe("Topics execution", () => {
     }
   });
 
+  it("with the claim rule, rebases a carried map onto a due fresh fit with a dominant topic and marks it collapsed", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5
+            ? 0
+            : 1 + Math.max(0, Math.ceil((vector[3] / 0.03 - 0.9) / 0.02)),
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      // Under 500 summaries the dominant topic is not flagged, so the map is carried.
+      seedSummaries(300);
+      await updateSelection("first");
+      await refitContinuing("carried");
+      expect(state.runs.get("carried")!.config.claimState).toBeDefined();
+
+      // The cohort doubled: the rebase is due, and a dominant topic that stays in the data must not defer it.
+      seedSummaries(700);
+      await refitContinuing("grown");
+      const grown = state.runs.get("grown")!;
+      expect(grown.config.claimBase).toMatchObject({ runId: "grown" });
+      expect(grown.config.claimState).toBeUndefined();
+      expect(grown.config.collapsed).toBe(true);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
   describe("with the claim rule on a per-label map", () => {
     const labeled: TopicFacetVersion = {
       ...facet,

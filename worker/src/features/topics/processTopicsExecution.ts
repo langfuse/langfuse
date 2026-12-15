@@ -390,7 +390,7 @@ function resolveClaim(input: {
     freshTopics,
   });
   if (decision.carry) return { claim: eligibility, claimBase: decision.base };
-  // Never rebase onto an empty or collapsed fit; keep carrying and retry on the next refit.
+  // Never rebase onto an empty or few-topics fit; keep carrying and retry on the next refit.
   if (!publishableFreshFit)
     return {
       claim: { applied: true },
@@ -418,6 +418,83 @@ function resolveClaim(input: {
     claim: { applied: false, reason: decision.reason },
     claimBase: freshBase,
   };
+}
+
+/**
+ * Carried labels of a per-label map without summaries in the window keep their topics: each counts a miss
+ * until the retire rule ends it. Returns the kept topics and their labels' config entries.
+ */
+async function carryAbsentLabels(input: {
+  scope: FitScope;
+  facet: TopicFacetVersion;
+  runId: string;
+  /** Null for a global map or a first fit. */
+  previous: TopicRun | null;
+  presentLabels: (string | null)[];
+  compatiblePrevious: boolean;
+  exploratory: boolean;
+}) {
+  const { scope, facet, runId, previous, presentLabels } = input;
+  const topics: TopicDefinition[] = [];
+  const config = {
+    collapsedPartitions: {} as Record<string, boolean>,
+    claimBase: {} as Record<string, ClaimBase>,
+    claimState: {} as Record<string, Record<string, ClaimTopicState>>,
+  };
+  const counts: ClaimCarryCounts = {
+    carried: 0,
+    added: 0,
+    driftSuccessors: 0,
+    retired: 0,
+  };
+  const labels = [
+    ...new Set(
+      (previous?.topics ?? []).flatMap(
+        (topic) => primaryTopicLabel(topic.labels) ?? [],
+      ),
+    ),
+  ].filter((label) => !presentLabels.includes(label));
+  for (const label of labels) {
+    const absent = labelMap(previous!, label, 0, input.exploratory);
+    const eligibility = evaluateClaimCarry(
+      scope.projectId,
+      absent,
+      input.compatiblePrevious,
+    );
+    let kept: TopicDefinition[] = [];
+    if (eligibility.applied) {
+      const carried = await carryClaimedTopics(
+        [],
+        [],
+        absent.topics,
+        (absent.config.claimState as
+          | Record<string, ClaimTopicState>
+          | undefined) ?? {},
+        (topicVersionId) => topicVersionId,
+      );
+      kept = absent.topics.filter(({ topicId }) => topicId in carried.state);
+      counts.carried += carried.counts.carried;
+      counts.retired += carried.counts.retired;
+      if (kept.length > 0) {
+        config.collapsedPartitions[label] = false;
+        config.claimBase[label] = absent.config.claimBase as ClaimBase;
+        config.claimState[label] = carried.state;
+      }
+    }
+    topics.push(...kept);
+    logger.info("Topics label has no summaries in the window", {
+      projectId: scope.projectId,
+      ruleId: scope.ruleId,
+      runId,
+      facetId: facet.facetId,
+      facetVersion: facet.version,
+      label,
+      previousTopics: absent.topics.length,
+      keptTopics: kept.length,
+      ...(!eligibility.applied ? { reason: eligibility.reason } : {}),
+    });
+  }
+  return { topics, config, counts, labels: labels.length };
 }
 
 function largestTopicShare(groups: readonly { count: number }[]): number {
@@ -696,7 +773,11 @@ async function clusterFacet(
             )
               ? null
               : unit.prototypes.length,
-            publishableFreshFit: unit.prototypes.length > 0 && !unit.collapse,
+            // A dominant topic can be in the data for good, so it must not hold a due rebase back:
+            // the rebased map is published as collapsed and the next refit fits fresh.
+            publishableFreshFit:
+              unit.prototypes.length > 0 &&
+              unit.collapse?.rule !== "few_topics",
           });
       if (unit.single && (unitPrevious?.topics.length ?? 0) > 1)
         logger.info("Topics label fell under the single-topic size", {
@@ -732,76 +813,40 @@ async function clusterFacet(
     );
     const publishedCollapsed = ({ unit, claim }: (typeof resolved)[number]) =>
       !claim.applied && unit.collapse !== null;
+    const absent = await carryAbsentLabels({
+      scope,
+      facet,
+      runId: run.id,
+      previous: perLabel ? previous : null,
+      presentLabels: units.map((unit) => unit.label),
+      compatiblePrevious,
+      exploratory,
+    });
     // Per-label maps keep the marker, base and state of each label under its name.
     const labelConfig = {
-      collapsedPartitions: Object.fromEntries(
-        resolved.map((entry) => [entry.unit.label, publishedCollapsed(entry)]),
-      ),
-      claimBase: Object.fromEntries(
-        resolved.map(({ unit, claimBase }) => [unit.label, claimBase]),
-      ),
-      claimState: {} as Record<string, Record<string, ClaimTopicState>>,
+      collapsedPartitions: {
+        ...Object.fromEntries(
+          resolved.map((entry) => [
+            entry.unit.label,
+            publishedCollapsed(entry),
+          ]),
+        ),
+        ...absent.config.collapsedPartitions,
+      },
+      claimBase: {
+        ...Object.fromEntries(
+          resolved.map(({ unit, claimBase }) => [unit.label, claimBase]),
+        ),
+        ...absent.config.claimBase,
+      },
+      claimState: { ...absent.config.claimState },
     };
-    const claimCounts: ClaimCarryCounts = {
-      carried: 0,
-      added: 0,
-      driftSuccessors: 0,
-      retired: 0,
-    };
+    const absentTopics = absent.topics;
+    const claimCounts = { ...absent.counts };
     const addClaimCounts = (counts: ClaimCarryCounts) => {
       for (const key of Object.keys(claimCounts) as (keyof ClaimCarryCounts)[])
         claimCounts[key] += counts[key];
     };
-    // A carried label without summaries in the window keeps its topics: each counts a miss until the retire rule ends it.
-    const absentTopics: TopicDefinition[] = [];
-    const absentLabels = perLabel
-      ? [
-          ...new Set(
-            (previous?.topics ?? []).flatMap(
-              (topic) => primaryTopicLabel(topic.labels) ?? [],
-            ),
-          ),
-        ].filter((label) => !units.some((unit) => unit.label === label))
-      : [];
-    for (const label of absentLabels) {
-      const absent = labelMap(previous!, label, 0, exploratory);
-      const eligibility = evaluateClaimCarry(
-        scope.projectId,
-        absent,
-        compatiblePrevious,
-      );
-      let kept: TopicDefinition[] = [];
-      if (eligibility.applied) {
-        const carried = await carryClaimedTopics(
-          [],
-          [],
-          absent.topics,
-          (absent.config.claimState as
-            | Record<string, ClaimTopicState>
-            | undefined) ?? {},
-          (topicVersionId) => topicVersionId,
-        );
-        kept = absent.topics.filter(({ topicId }) => topicId in carried.state);
-        addClaimCounts(carried.counts);
-        if (kept.length > 0) {
-          labelConfig.collapsedPartitions[label] = false;
-          labelConfig.claimBase[label] = absent.config.claimBase as ClaimBase;
-          labelConfig.claimState[label] = carried.state;
-        }
-      }
-      absentTopics.push(...kept);
-      logger.info("Topics label has no summaries in the window", {
-        projectId: scope.projectId,
-        ruleId: scope.ruleId,
-        runId: run.id,
-        facetId: facet.facetId,
-        facetVersion: facet.version,
-        label,
-        previousTopics: absent.topics.length,
-        keptTopics: kept.length,
-        ...(!eligibility.applied ? { reason: eligibility.reason } : {}),
-      });
-    }
     if (scope.ruleId !== null) {
       const [only] = claims;
       getCurrentSpan()?.setAttributes({
@@ -1217,7 +1262,8 @@ async function clusterFacet(
     if (
       failed.length > 0 &&
       // Counted against the whole map: under the claim rule most topics are carried and keep their names.
-      (scope.analysis || failed.length * 10 > evidence.length)
+      (scope.analysis ||
+        failed.length * 10 > evidence.length + absentTopics.length)
     )
       throw failed[0].error;
     let keptNames = 0;
@@ -1313,7 +1359,7 @@ async function clusterFacet(
     if (scope.ruleId !== null)
       recordRefitMapMetrics(metrics, {
         ...refitMetrics,
-        ...(claimPrevious || absentLabels.length > 0 ? { claimCounts } : {}),
+        ...(claimPrevious || absent.labels > 0 ? { claimCounts } : {}),
         freshTopicCount: prototypes.length,
         topicCount: run.topics.length,
         largestTopicShare: largestTopicShare(evidence),
