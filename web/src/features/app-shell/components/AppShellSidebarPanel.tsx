@@ -112,7 +112,6 @@ export function AppShellSidebarPanel({
             </div>
           </div>
         )}
-        <SidebarNavigation label="More" items={secondaryNavigation} />
         {showGatewayFeedbackCard && (
           <div
             className={motion.expandedSection}
@@ -128,6 +127,7 @@ export function AppShellSidebarPanel({
             </div>
           </div>
         )}
+        <SidebarNavigation label="More" items={secondaryNavigation} />
       </SidebarPanel.Body>
       <SidebarPanel.Footer>
         <SidebarUserMenu
