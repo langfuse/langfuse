@@ -157,7 +157,7 @@ describe("tenancy injection", () => {
   it("rejects aliased raw SQL that would introduce an unscoped relation", () => {
     const qb = getClickhouseKysely()
       .selectFrom(sql<{ environment: string }>`(SELECT * FROM traces)`.as("t"))
-      .selectAll();
+      .select("environment");
 
     expect(() => tenancyOnly(qb)).toThrow(UnscopedRelationError);
   });
@@ -1529,13 +1529,6 @@ describe("names the compiler writes verbatim", () => {
         .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select(sql.ref<string>("s.id from scores --").as("x")),
     ],
-    [
-      "sql.ref star",
-      db
-        .selectFrom("scores as s")
-        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
-        .select(sql.ref<string>("s.*").as("x")),
-    ],
     // An index only reads a tuple element after a qualifier; alone, `1` would
     // compile to the literal 1 instead of a column.
     [
@@ -1640,7 +1633,7 @@ describe("names the compiler writes verbatim", () => {
               .select((eb) => eb.ref("s.id").as("a b"))
               .as("sub"),
           )
-          .selectAll(),
+          .select((eb) => eb.lit(1).as("one")),
       ],
       [
         "CTE select alias",
@@ -1652,7 +1645,7 @@ describe("names the compiler writes verbatim", () => {
               .select((eb) => eb.ref("s.id").as("a b")),
           )
           .selectFrom("c")
-          .selectAll(),
+          .select((eb) => eb.lit(1).as("one")),
       ],
       // The root operand's `a b` is quoted; the second operand's is not.
       [

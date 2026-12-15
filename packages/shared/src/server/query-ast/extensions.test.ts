@@ -9,6 +9,7 @@ import {
   sql,
   type Expression,
   type ExpressionBuilder,
+  type InferResult,
 } from "kysely";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
@@ -46,6 +47,7 @@ import {
   avgIf,
   cast,
   cityHash64,
+  columnsOf,
   concat,
   count,
   cube,
@@ -108,6 +110,7 @@ import { DuplicateOutputNamePlugin } from "./outputNames";
 import type { ClickHouseDatabase } from "./schema";
 import { SchemaReferencePlugin } from "./schemaReferences";
 import { NameShadowingPlugin } from "./shadowing";
+import { StarRejectionPlugin } from "./stars";
 import { TenancyInjectionPlugin } from "./tenancy";
 import { defineView, fromView } from "./views";
 import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
@@ -927,6 +930,7 @@ describe("compiler passes in production", () => {
   // A new pass goes here, in order, next to its own pass-alone suite.
   it("are the passes the pass suites test, in their order", () => {
     expect(compilerPasses(projectId).map((pass) => pass.constructor)).toEqual([
+      StarRejectionPlugin,
       SchemaReferencePlugin,
       DuplicateOutputNamePlugin,
       CteNamePlugin,
@@ -1214,9 +1218,12 @@ describe("renderClickhouseSelections", () => {
   });
 
   it("rejects a select without an output name", () => {
-    expect(() => renderClickhouseSelections(events.selectAll())).toThrow(
-      QueryCompileError,
-    );
+    expect(() =>
+      renderClickhouseSelections(
+        // @ts-expect-error - Kysely's select needs an alias on a function call
+        events.select((eb) => eb.fn.count("e.span_id")),
+      ),
+    ).toThrow(/no output name/);
   });
 
   it("rejects two selects with one output name", () => {
@@ -1238,6 +1245,75 @@ describe("renderClickhouseSelections", () => {
         ),
       ),
     ).toThrow(UnscopedRelationError);
+  });
+});
+
+describe("columnsOf", () => {
+  const db = getClickhouseKysely();
+  const scores = db
+    .selectFrom("scores as s")
+    .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+    .select(["s.value", "s.id as score_id"]);
+
+  // ClickHouse expands `x.*` over a subquery in the subquery's select order.
+  it("lists a subquery's columns in its select order, each under its own name", () => {
+    const query = db.selectFrom(scores.as("x")).select(columnsOf("x", scores));
+    expect(compileClickhouseQuery(query, projectId).sql).toMatchInlineSnapshot(
+      `"select x.value as value, x.score_id as score_id from (select s.value, s.id as score_id from scores as s where s.project_id = {p1:String}) as x"`,
+    );
+    expectTypeOf<InferResult<typeof query>>().toEqualTypeOf<
+      InferResult<typeof scores>
+    >();
+  });
+
+  it("takes only an alias the query reads", () => {
+    // @ts-expect-error `y` is no relation of the query
+    db.selectFrom(scores.as("x")).select(columnsOf("y", scores));
+  });
+
+  // Each column is aliased, so a sibling under its name is caught.
+  it("lets the duplicate output name pass reject a sibling under a listed name", () => {
+    expect(() =>
+      compileClickhouseQuery(
+        db
+          .selectFrom(scores.as("x"))
+          .select((eb) => [
+            ...columnsOf("x", scores),
+            eb.ref("x.value").as("score_id"),
+          ]),
+        projectId,
+      ),
+    ).toThrow(/Output name "score_id" names two different select-list items/);
+  });
+
+  it.each<[string, () => unknown, RegExp]>([
+    // columnsOf: no selections.
+    [
+      "a source without selects",
+      () => columnsOf("x", db.selectFrom("scores")),
+      /source without selects/,
+    ],
+    // selectOutputNames: a select without an output name.
+    [
+      "a source selecting *",
+      () => columnsOf("x", db.selectFrom("scores").selectAll()),
+      /select 1 has no output name/,
+    ],
+    // selectOutputNames: listing both as `x.id as id` would drop `s.id`.
+    [
+      "a source with two selects under one output name",
+      () =>
+        columnsOf(
+          "x",
+          db
+            .selectFrom("scores as s")
+            .innerJoin("traces as t", "t.id", "s.trace_id")
+            .select(["t.id", "s.id"]),
+        ),
+      /two selects share the output name "id"/,
+    ],
+  ])("rejects %s", (_name, build, error) => {
+    expect(build).toThrow(error);
   });
 });
 

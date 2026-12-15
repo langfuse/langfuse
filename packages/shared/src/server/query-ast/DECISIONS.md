@@ -54,6 +54,8 @@ Decided: 2026-10-20 · PRs: #18865, #19040, #20194
 
 ## DR-005 · A per-table decision resolves each column to its FROM/JOIN item, or throws
 
+Superseded by DR-012 for `*`: no star reaches routing or bind typing any more.
+
 Decided: 2026-10-19 · PRs: #18865, #18868
 
 **Context:** The first routing design sent the whole query to `events_full` when any name looked like a truncated column or raw text matched a regex. Five rounds each found a spelling it missed, and over-routing was waved through as "performance only". Keying routing on shared Kysely nodes also routed two CTEs built from one base builder the same way.
@@ -135,3 +137,15 @@ Decided: 2026-12-04
 **Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`, and a `latest` key to take `"latest"`. On a right or full join, a FINAL item's tenancy scope sits in WHERE and drops its null-extended rows, while a `"latest"` item keeps them: its scope is inside the subquery. `"latest"` ignores `is_deleted`, which nothing writes; a soft-delete writer would need it added to the lowering.
 
 **Enforced in:** `dedupChoice.ts:DedupChoicePlugin`, `dedup.ts:DedupLoweringPlugin`, `schema.ts:defineTable`, `extensions.ts:dedup`, `extensions.ts:withoutDedup`; `dedupChoice.test.ts`, `dedup.test.ts`, `dedup.golden.test.ts`.
+
+## DR-012 · No `*` but `count(*)` compiles; `columnsOf` lists the columns
+
+Decided: 2026-12-15
+
+**Context:** Routing, bind typing and the truncated-copy cut each had to expand or reject `*` on their own, from the relations in scope. Kysely types a star by merging the relation's row into the output, so a star column named like a sibling alias, which ClickHouse returns as `t.col`, is typed `never`, and no pass could tell.
+
+**Decision:** The first pass rejects every `*` (`selectAll()`, `selectAll("t")`, `sql.ref("t.*")`, `dynamic.ref("t.*")`, a `*` argument) in every select and slot, except `count(*)`. `columnsOf(alias, source)` lists a subquery's or CTE body's columns as `alias.col as col`, typed from the source's output row. Later passes and the compiler do not handle stars: the same check runs again after the last pass, so a star a pass emits throws too.
+
+**Consequences:** Every column a query reads is explicit. A listed column under a sibling's alias fails the duplicate output name pass.
+
+**Enforced in:** `stars.ts:StarRejectionPlugin`, `compile.ts:compilerPasses`, `compile.ts:applyCompilerPasses`, `extensions/columns.ts:columnsOf`; `stars.test.ts` ("star rejection pass alone", "rejects a star a later pass emits"), `extensions.test.ts` ("columnsOf", "compiler passes in production").

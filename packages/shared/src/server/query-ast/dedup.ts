@@ -12,7 +12,7 @@
  * `project_id` to both generated selects afterwards):
  *
  *     from (
- *       select *
+ *       select s.id, s.environment, …  -- every scores column in schema.ts
  *       from scores as s
  *       -- 1. seek: the keys with some version passing the copied conjuncts
  *       where (toDate(s.timestamp), s.name, s.id) in (
@@ -89,7 +89,7 @@ import {
   type DedupEntry,
 } from "./nodes";
 import { describeRelation } from "./relations";
-import { DEDUP_SPECS, type LatestKeyItem } from "./schema";
+import { DEDUP_SPECS, TABLE_COLUMN_TYPES, type LatestKeyItem } from "./schema";
 import {
   ClickHouseOperationNodeTransformer,
   SelectRewriteTransformer,
@@ -225,7 +225,7 @@ function conjuncts(condition: OperationNode | undefined): OperationNode[] {
  * each row when its table is in `latest`, else `item` unchanged. The
  * subquery keeps the item's alias, so the caller's `s.value` still resolves:
  *
- *     scores as s  →  (select * from scores as s where … limit 1 by …) as s
+ *     scores as s  →  (select s.id, … from scores as s … limit 1 by …) as s
  *     traces as t  →  traces as t  (unchanged: this select states no
  *                                    `latest` for traces)
  *
@@ -244,7 +244,7 @@ function latestItem(
   const qualifier = relation.alias ?? table;
   const seek = seekSafe.filter((conjunct) => readsOnly(conjunct, qualifier));
   return AliasNode.create(
-    latestSelect(item, qualifier, spec, seek),
+    latestSelect(item, qualifier, latestColumns(table), spec, seek),
     IdentifierNode.create(qualifier),
   );
 }
@@ -262,6 +262,17 @@ function latestSpec(table: string): LatestSpec {
     );
   }
   return spec.latest;
+}
+
+/**
+ * The columns the `"latest"` subquery outputs: every column `schema.ts`
+ * declares for `table`, in declaration order. An unmodeled column
+ * (`UNMODELED_COLUMNS`) is not among them, so an outer reference to one fails
+ * in ClickHouse as an unknown identifier. `table` is one {@link latestSpec}
+ * accepted, so `schema.ts` declares its columns.
+ */
+function latestColumns(table: string): string[] {
+  return Object.keys(TABLE_COLUMN_TYPES[table]);
 }
 
 /**
@@ -303,7 +314,7 @@ function readsOnly(conjunct: OperationNode, qualifier: string): boolean {
  * The latest version of each key of `item`'s table, among the keys with some
  * version that passes `seek`:
  *
- *     select * from <item>
+ *     select <q>.<column>, … from <item>
  *     where (<key>) in (select distinct <key> from <item> where <seek>)
  *     order by <q>.<version> desc
  *     limit 1 by <key>
@@ -311,6 +322,7 @@ function readsOnly(conjunct: OperationNode, qualifier: string): boolean {
  * @param item the caller's FROM or JOIN item, e.g. `scores as s`
  * @param qualifier the name the caller refers to the item by: its alias, or
  *   its table name when it has none (`s`)
+ * @param columns the columns it outputs, as `<q>.<column>`
  * @param spec the table's key and version column from `schema.ts`
  * @param seek conjuncts that read only this item, e.g. `s.value > 1`; none
  *   means the seek reads every key of the project
@@ -318,6 +330,7 @@ function readsOnly(conjunct: OperationNode, qualifier: string): boolean {
 function latestSelect(
   item: OperationNode,
   qualifier: string,
+  columns: readonly string[],
   spec: LatestSpec,
   seek: OperationNode[],
 ): ClickHouseSelectQueryNode {
@@ -344,7 +357,9 @@ function latestSelect(
   return {
     kind: "SelectQueryNode",
     from: FromNode.create([item]),
-    selections: [SelectionNode.createSelectAll()],
+    selections: columns.map((name) =>
+      SelectionNode.create(column(qualifier, name)),
+    ),
     where: WhereNode.create(
       BinaryOperationNode.create(
         keyParts.length === 1 ? keyParts[0] : TupleNode.create(keyParts),

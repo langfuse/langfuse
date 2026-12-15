@@ -4,17 +4,12 @@
 import { isDeepStrictEqual } from "node:util";
 
 import {
-  AliasNode,
   createQueryId,
-  IdentifierNode,
-  ReferenceNode,
-  ColumnNode,
   SelectQueryNode,
   type Expression,
   type KyselyPlugin,
   type OperationNode,
   type RootOperationNode,
-  type SelectionNode,
   type SelectQueryBuilder,
   type WhereNode,
 } from "kysely";
@@ -32,9 +27,10 @@ import { PARAM_NAME } from "./extensions";
 import { FunctionAllowlistPlugin, assertAllowedCalls } from "./functionGuard";
 import { FinalTableNode, type ClickHouseSelectQueryNode } from "./nodes";
 import { DuplicateOutputNamePlugin } from "./outputNames";
-import { selectRelations } from "./relations";
+import { selectOutputNames, selectRelations } from "./relations";
 import { SchemaReferencePlugin } from "./schemaReferences";
 import { NameShadowingPlugin } from "./shadowing";
+import { StarRejectionPlugin, assertNoStar } from "./stars";
 import {
   TenancyInjectionPlugin,
   assertRelationFree,
@@ -66,6 +62,7 @@ export type ClickhouseCompilable = {
  * - `projectId` is required: omitting it is a type error, and an empty one
  *   (or one passed through an `any` boundary) throws in `requireProjectId`.
  * - Only selects compile.
+ * - No `*` but `count(*)` compiles (`stars.ts`).
  * - Two select-list items of one select under one alias are the same
  *   expression (`outputNames.ts`).
  * - CTE names that could mean two relations are rejected (`ctes.ts`), and so
@@ -116,6 +113,7 @@ export function compileClickhouseQuery(
  */
 export function compilerPasses(projectId: string): KyselyPlugin[] {
   return [
+    new StarRejectionPlugin(),
     new SchemaReferencePlugin(),
     new DuplicateOutputNamePlugin(),
     new CteNamePlugin(),
@@ -140,9 +138,12 @@ function applyCompilerPasses(
       "Only select queries compile: the compiler passes scope the relations a select reads, not the rows a delete, update or insert writes.",
     );
   }
-  return compilerPasses(projectId)
+  const tree = compilerPasses(projectId)
     .reduce((plugged, pass) => plugged.withPlugin(pass), query)
     .toOperationNode();
+  // The star pass runs first; this catches a star a later pass emits.
+  assertNoStar(tree);
+  return tree;
 }
 
 /** A WHERE condition's SQL text, its binds, and the events table it needs. */
@@ -337,11 +338,11 @@ export function renderClickhouseExpression(
 export function renderClickhouseSelections<O>(
   query: SelectQueryBuilder<any, any, O>,
 ): Record<keyof O & string, string> {
-  const rendered = (query.toOperationNode().selections ?? []).map(
-    (selection) => [selectionName(selection), renderNode(selection)] as const,
-  );
-  assertDistinctOutputNames(rendered.map(([name]) => name));
-  return Object.fromEntries(rendered) as Record<keyof O & string, string>;
+  const selections = query.toOperationNode().selections ?? [];
+  const names = selectOutputNames(selections, "renderClickhouseSelections");
+  return Object.fromEntries(
+    selections.map((selection, index) => [names[index], renderNode(selection)]),
+  ) as Record<keyof O & string, string>;
 }
 
 /**
@@ -351,32 +352,8 @@ export function renderClickhouseSelections<O>(
  * relation throws here.
  */
 function renderNode(node: OperationNode): string {
+  assertNoStar(node);
   assertRelationFree(node);
   assertAllowedCalls(node);
   return new ClickHouseQueryCompiler().compileExpression(node);
-}
-
-function assertDistinctOutputNames(names: readonly string[]): void {
-  const seen = new Set<string>();
-  for (const name of names) {
-    if (seen.has(name)) {
-      throw new QueryCompileError(
-        `Two rendered selects share the output name "${name}".`,
-      );
-    }
-    seen.add(name);
-  }
-}
-
-/** `expr as name` → `name`; an unaliased `e.col` → `col`. */
-function selectionName({ selection }: SelectionNode): string {
-  if (AliasNode.is(selection) && IdentifierNode.is(selection.alias)) {
-    return selection.alias.name;
-  }
-  if (ReferenceNode.is(selection) && ColumnNode.is(selection.column)) {
-    return selection.column.column.name;
-  }
-  throw new QueryCompileError(
-    "A rendered select needs an output name: alias it, or select a column.",
-  );
 }
