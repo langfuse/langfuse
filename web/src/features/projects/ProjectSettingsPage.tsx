@@ -1,4 +1,5 @@
 import { ConnectedHaloAutomations } from "@/src/features/in-app-agent/components/HaloAutomations/ConnectedHaloAutomations";
+import { ProjectHaloModelConfigCard } from "@/src/features/in-app-agent/components/ProjectHaloModelConfigCard";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import Header from "@/src/components/layouts/header";
 import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
@@ -259,6 +260,7 @@ const getProjectSettingsPages = ({
     ],
     content: (
       <div className="flex flex-col gap-6">
+        <ProjectHaloModelConfigCard projectId={project.id} />
         <LlmApiKeyList
           projectId={project.id}
           projectName={project.name}

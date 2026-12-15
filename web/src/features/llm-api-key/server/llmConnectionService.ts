@@ -66,6 +66,7 @@ import {
   handleTopicsLlmApiKeyDeletion,
   invalidateTopicsProcessingActive,
 } from "@langfuse/shared/topics/server";
+import { handleInAppAgentLlmApiKeyDeletion } from "@langfuse/shared/in-app-agent/server/modelConfig";
 
 import {
   LlmConnectionRepository,
@@ -1117,6 +1118,11 @@ export class LlmConnectionService {
           },
           provider: connection.provider,
           adapter: connection.adapter,
+        });
+
+        await handleInAppAgentLlmApiKeyDeletion(tx, {
+          llmApiKeyId: connection.id,
+          provider: connection.provider,
         });
 
         try {

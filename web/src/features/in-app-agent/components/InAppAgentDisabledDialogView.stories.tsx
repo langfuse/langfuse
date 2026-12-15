@@ -67,17 +67,55 @@ const meta = preview.meta({
 
 export const CanEnable = meta.story({
   args: {
+    mode: "ai_features_disabled",
     canEnable: true,
     isEnabling: false,
     onEnable: fn(),
+    onConfigureModel: fn(),
   },
 });
 
 export const Enabling = meta.story({
   args: {
+    mode: "ai_features_disabled",
     canEnable: true,
     isEnabling: true,
     onEnable: fn(),
+    onConfigureModel: fn(),
+  },
+});
+
+export const BlockedProjectBindingAdmin = meta.story({
+  args: {
+    mode: "blocked",
+    blockedScope: "project",
+    blockMessage:
+      'The LLM connection "prod-openai" configured for this project was deleted. Select a new LLM connection or remove the project override.',
+    canManageBinding: true,
+    onConfigureModel: fn(),
+  },
+});
+
+export const BlockedOrgBindingNonAdmin = meta.story({
+  args: {
+    mode: "blocked",
+    blockedScope: "organization",
+    blockMessage:
+      'The organization default LLM connection "corp-bedrock" for Halo was deleted.',
+    canManageBinding: false,
+    isRequestCopied: false,
+    onCopyRequest: fn(),
+    isEmailRequestPending: false,
+    isEmailRequested: false,
+    onEmailAdmins: fn(),
+  },
+});
+
+export const InstanceUnconfiguredAdmin = meta.story({
+  args: {
+    mode: "unconfigured",
+    canConfigureModel: true,
+    onConfigureModel: fn(),
   },
 });
 

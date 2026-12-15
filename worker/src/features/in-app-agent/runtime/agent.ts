@@ -68,12 +68,13 @@ import type { InAppAgentSandbox } from "./sandbox/types";
 import { DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 
-import type { InAppAgentModelConfig } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import { applyPromptCacheToCall } from "./promptCache";
 import {
   createInAppAgentLanguageModel,
   getInAppAgentReasoningProviderOptions,
+  isByokModelInput,
   type InAppAgentLanguageModel,
+  type InAppAgentRuntimeModelInput,
 } from "./model";
 
 const ASSISTANT_TITLE = "Langfuse Halo";
@@ -255,7 +256,7 @@ type CreateAgUiStreamOptions = {
   onAbort?: () => void | Promise<void>;
   onError?: (error: unknown) => void | Promise<void>;
   onFinish?: () => void | Promise<void>;
-  model: InAppAgentModelConfig;
+  model: InAppAgentRuntimeModelInput;
   awsProfile?: string;
   langfuseMcp: {
     url: string;
@@ -1007,6 +1008,7 @@ function withModelTracing(
   callbacks: {
     onStart?: (options: unknown) => void;
     onStreamPart?: (part: unknown) => void;
+    isBedrockAnthropicModel?: boolean;
   },
 ): InAppAgentLanguageModel {
   // Copy provider/supportedUrls after the spread: @ai-sdk/anthropic defines
@@ -1026,6 +1028,7 @@ function withModelTracing(
           provider: String(model.provider ?? ""),
           modelId: model.modelId,
           options,
+          isBedrockAnthropicModel: callbacks.isBedrockAnthropicModel,
         }),
       ),
     doStream: async (options) => {
@@ -1033,6 +1036,7 @@ function withModelTracing(
         provider: String(model.provider ?? ""),
         modelId: model.modelId,
         options,
+        isBedrockAnthropicModel: callbacks.isBedrockAnthropicModel,
       });
       callbacks.onStart?.(nextOptions);
       const result = await model.doStream(nextOptions);
@@ -1114,10 +1118,12 @@ async function createMastraAdapter(params: {
   onToolExecutionEnd?: (toolCallId: string) => void;
   stepLimitState: StepLimitState;
 }) {
-  const languageModel = await createInAppAgentLanguageModel({
-    config: params.options.model,
-    awsProfile: params.awsProfile,
-  });
+  const languageModel = isByokModelInput(params.options.model)
+    ? params.options.model.languageModel
+    : await createInAppAgentLanguageModel({
+        config: params.options.model,
+        awsProfile: params.awsProfile,
+      });
 
   const mcpClient = new MCPClient({
     id: `in-app-agent-${params.input.runId}`,
@@ -1263,9 +1269,9 @@ async function createMastraAdapter(params: {
       : discoveredTools;
     params.onToolsAvailable?.(tools);
 
-    const reasoningProviderOptions = getInAppAgentReasoningProviderOptions(
-      params.options.model,
-    );
+    const reasoningProviderOptions = isByokModelInput(params.options.model)
+      ? params.options.model.providerOptions
+      : getInAppAgentReasoningProviderOptions(params.options.model);
 
     // @ag-ui/mastra currently forwards only assistant, user, and tool
     // messages. Keep approval outcomes as developer messages in the AG-UI
@@ -1276,6 +1282,9 @@ async function createMastraAdapter(params: {
     const model = withModelTracing(languageModel, {
       onStart: params.onModelCallStart,
       onStreamPart: params.onModelStreamPart,
+      isBedrockAnthropicModel: isByokModelInput(params.options.model)
+        ? params.options.model.isBedrockAnthropicModel
+        : undefined,
     });
     const workspace = new Workspace({
       skills: ["/skills"],

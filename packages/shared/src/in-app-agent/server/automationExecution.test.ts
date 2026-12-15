@@ -29,7 +29,17 @@ describe("Halo automation authorization", () => {
     const tx = {
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
-          automation: { createdByUserId: "owner", project: { orgId: "org" } },
+          automation: {
+            createdByUserId: "owner",
+            project: {
+              orgId: "org",
+              inAppAgentModelConfigs: [],
+              organization: {
+                aiFeaturesEnabled: true,
+                inAppAgentModelConfigs: [],
+              },
+            },
+          },
         }),
       },
       organizationMembership: {
@@ -77,12 +87,108 @@ describe("Halo automation authorization", () => {
             deletedAt: null,
             project: {
               deletedAt: null,
-              organization: { aiFeaturesEnabled: true },
             },
           }),
         }),
       }),
     );
+  });
+
+  it("allows BYOK-configured automations when aiFeaturesEnabled is false and denies blocked BYOK bindings", async () => {
+    const validByokTx = {
+      haloAutomationRun: {
+        findFirst: vi.fn().mockResolvedValue({
+          automation: {
+            createdByUserId: "owner",
+            project: {
+              orgId: "org",
+              inAppAgentModelConfigs: [],
+              organization: {
+                aiFeaturesEnabled: false,
+                inAppAgentModelConfigs: [
+                  {
+                    id: "cfg-org",
+                    organizationId: "org",
+                    projectId: null,
+                    llmApiKeyId: "key-org",
+                    provider: "anthropic",
+                    adapter: "anthropic",
+                    model: "claude-sonnet-4-5",
+                    smallModel: null,
+                    modelParams: null,
+                    blockedAt: null,
+                    blockReason: null,
+                    blockMessage: null,
+                    llmApiKey: {
+                      id: "key-org",
+                      organizationId: "org",
+                      projectId: null,
+                      provider: "anthropic",
+                      adapter: "anthropic",
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      },
+      organizationMembership: {
+        findFirst: vi.fn().mockResolvedValue({
+          role: "VIEWER",
+          ProjectMemberships: [],
+          groupMemberships: [],
+        }),
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    const allowed = await authorizeHaloAutomationTools(
+      validByokTx,
+      "project",
+      "run",
+    );
+    expect(allowed).toContain("listDatasets");
+
+    const blockedByokTx = {
+      haloAutomationRun: {
+        findFirst: vi.fn().mockResolvedValue({
+          automation: {
+            createdByUserId: "owner",
+            project: {
+              orgId: "org",
+              inAppAgentModelConfigs: [
+                {
+                  id: "cfg-proj",
+                  organizationId: "org",
+                  projectId: "project",
+                  llmApiKeyId: null,
+                  provider: "anthropic",
+                  adapter: "anthropic",
+                  model: "claude-sonnet-4-5",
+                  smallModel: null,
+                  modelParams: null,
+                  blockedAt: new Date(),
+                  blockReason: "LLM_CONNECTION_DELETED",
+                  blockMessage: "Deleted",
+                  llmApiKey: null,
+                },
+              ],
+              organization: {
+                aiFeaturesEnabled: true,
+                inAppAgentModelConfigs: [],
+              },
+            },
+          },
+        }),
+      },
+      organizationMembership: {
+        findFirst: vi.fn(),
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    await expect(
+      authorizeHaloAutomationTools(blockedByokTx, "project", "run"),
+    ).rejects.toMatchObject({ httpCode: 403 });
   });
 });
 

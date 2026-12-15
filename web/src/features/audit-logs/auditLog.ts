@@ -45,6 +45,7 @@ type AuditableResource =
   | "scoreConfig"
   | "model"
   | "defaultLlmModel"
+  | "inAppAgentModelConfig"
   | "notificationPreference"
   | "prompt"
   | "promptProtectedLabel"

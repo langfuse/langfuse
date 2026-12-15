@@ -325,8 +325,24 @@ function InAppAiAgentProviderInner({
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const session = useSession();
-  const canUseAssistant = useCanUseInAppAgent();
+  const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");
+  const instanceEnabled = session.data?.environment.inAppAgentEnabled ?? false;
+  const availabilityQuery = api.inAppAgent.availability.useQuery(
+    { projectId },
+    {
+      enabled:
+        instanceEnabled && hasInAppAgentEntitlement && Boolean(projectId),
+      staleTime: 30_000,
+    },
+  );
+  const availabilityDecision = availabilityQuery.data?.decision ?? null;
   const { organization } = useQueryProjectOrOrganization();
+  const canUseAssistant =
+    instanceEnabled &&
+    hasInAppAgentEntitlement &&
+    (availabilityDecision
+      ? availabilityDecision.available
+      : Boolean(organization?.aiFeaturesEnabled));
   const openEnableDialogRef = useRef<
     ((entryPoint: InAppAgentEntryPoint) => void) | null
   >(null);
@@ -1320,7 +1336,16 @@ function InAppAiAgentProviderInner({
     (source: InAppAgentEntryPoint) => {
       capture("in_app_agent:entry_point_click", { source });
 
-      if (organization && !organization.aiFeaturesEnabled) {
+      if (availabilityDecision && !availabilityDecision.available) {
+        openEnableDialogRef.current?.(source);
+        return false;
+      }
+
+      if (
+        !availabilityDecision &&
+        organization &&
+        !organization.aiFeaturesEnabled
+      ) {
         openEnableDialogRef.current?.(source);
         return false;
       }
@@ -1328,7 +1353,7 @@ function InAppAiAgentProviderInner({
       setAgentOpen(true);
       return true;
     },
-    [capture, organization, setAgentOpen],
+    [availabilityDecision, capture, organization, setAgentOpen],
   );
 
   const isCancellingRun = Boolean(
@@ -1655,6 +1680,8 @@ function InAppAiAgentProviderInner({
         />
         <InAppAgentDisabledDialogController
           organizationId={organization?.id}
+          projectId={projectId}
+          availability={availabilityDecision}
           onEnabled={() => {
             setAgentOpen(true);
           }}
@@ -1743,28 +1770,10 @@ export function useInAppAiAgent() {
   return ctx;
 }
 
-/** Whether a run would be admitted for this project. Client mirror of
- * assertInAppAgentAvailable: instance switch, entitlement, and org AI
- * Features. Use this for polling and other paths that must not hit the
- * server when org AI Features is off. More restrictive than
- * useIsInAppAgentLauncherVisible. */
-function useCanUseInAppAgent() {
-  const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");
-  const { organization } = useQueryProjectOrOrganization();
-  const session = useSession();
-  const instanceEnabled = session.data?.environment.inAppAgentEnabled ?? false;
-
-  return (
-    instanceEnabled &&
-    hasInAppAgentEntitlement &&
-    Boolean(organization?.aiFeaturesEnabled)
-  );
-}
-
 /** Whether to show Assistant entry points (nav launcher, v4/eval CTAs).
- * Looser than useCanUseInAppAgent: with org AI Features off they still
- * show, and clicking opens the dialog that turns it on. Hidden entirely
- * when the instance-wide switch is off. */
+ * Looser than availability: when Halo is disabled or unconfigured they still
+ * show, and clicking opens the setup dialog. Hidden entirely when the
+ * instance-wide switch is off. */
 export function useIsInAppAgentLauncherVisible() {
   const isAvailable = useContext(InAppAiAgentAvailabilityContext);
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");

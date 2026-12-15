@@ -34,6 +34,7 @@ import { OrganizationFeaturePreviewsSettings } from "@/src/features/feature-flag
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
+import { OrganizationHaloModelConfigCard } from "@/src/features/in-app-agent/components/OrganizationHaloModelConfigCard";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
 
 type OrganizationSettingsPage = {
@@ -262,7 +263,8 @@ const getOrganizationSettingsPages = ({
     section: "Organization",
     cmdKKeywords: ["llm", "models", "providers", "credentials"],
     content: (
-      <div>
+      <div className="flex flex-col gap-6">
+        <OrganizationHaloModelConfigCard organizationId={organization.id} />
         <ConnectedLLMApiKeySettingsTable
           owner={{
             scope: "organization",

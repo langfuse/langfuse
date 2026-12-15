@@ -153,6 +153,8 @@ export async function createQueuedRun(params: {
   conversationId: string;
   triggeredByUserId: string;
   model?: string;
+  modelSource?: string | null;
+  llmApiKeyId?: string | null;
   request: InAppAgentRunRequest;
   runStartedEvent: AgUiEvent;
 }): Promise<InAppAgentRun> {
@@ -199,6 +201,8 @@ export async function createQueuedRun(params: {
         conversationId: params.conversationId,
         triggeredByUserId: params.triggeredByUserId,
         model: params.model,
+        modelSource: params.modelSource,
+        llmApiKeyId: params.llmApiKeyId,
         request: params.request,
       });
 
@@ -245,6 +249,8 @@ export async function decideToolApproval(params: {
   /** Tool input, already validated against the persisted interrupt. */
   toolInputs?: InAppAgentToolInputs;
   model?: string;
+  modelSource?: string | null;
+  llmApiKeyId?: string | null;
 }): Promise<InAppAgentRun> {
   const outcome = await params.prisma.$transaction(async (tx) => {
     await lockConversation(tx, params.projectId, params.conversationId);
@@ -380,6 +386,8 @@ export async function decideToolApproval(params: {
         conversationId: params.conversationId,
         triggeredByUserId: params.decidedByUserId,
         model: params.model,
+        modelSource: params.modelSource,
+        llmApiKeyId: params.llmApiKeyId,
         request: {
           kind: "approvalDecision",
           parentRunId: params.parentRunId,
@@ -853,6 +861,8 @@ async function createRunRow(
     conversationId: string;
     triggeredByUserId: string;
     model?: string;
+    modelSource?: string | null;
+    llmApiKeyId?: string | null;
     request: InAppAgentRunRequest;
   },
 ): Promise<InAppAgentRun> {
@@ -864,6 +874,8 @@ async function createRunRow(
         conversationId: params.conversationId,
         triggeredByUserId: params.triggeredByUserId,
         model: params.model,
+        modelSource: params.modelSource ?? null,
+        llmApiKeyId: params.llmApiKeyId ?? null,
         status: InAppAgentRunStatus.QUEUED,
         request: params.request,
       },

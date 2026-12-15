@@ -203,6 +203,8 @@ export async function startBackgroundRun(params: {
   isV4Enabled: boolean;
   topicsAvailable: boolean;
   model: string | undefined;
+  modelSource?: string | null;
+  llmApiKeyId?: string | null;
   aiTelemetryEnabled: boolean;
   /** Applied only when this run creates the conversation. */
   approvalMode?: InAppAgentApprovalMode;
@@ -260,6 +262,8 @@ export async function startBackgroundRun(params: {
     conversationId: conversation.id,
     triggeredByUserId: params.userId,
     model: params.model,
+    modelSource: params.modelSource,
+    llmApiKeyId: params.llmApiKeyId,
     request: {
       kind: "userMessage",
       context,
@@ -384,6 +388,8 @@ export async function decideBackgroundApproval(params: {
   toolInputs?: InAppAgentToolInputs;
   userId: string;
   model: string | undefined;
+  modelSource?: string | null;
+  llmApiKeyId?: string | null;
 }) {
   await getOwnedConversationOrThrow({
     prisma: params.prisma,
@@ -441,6 +447,8 @@ export async function decideBackgroundApproval(params: {
     toolInputs: params.toolInputs,
     decidedByUserId: params.userId,
     model: params.model,
+    modelSource: params.modelSource,
+    llmApiKeyId: params.llmApiKeyId,
   });
 
   await enqueueInAppAgentRun({

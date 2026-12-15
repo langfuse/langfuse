@@ -55,12 +55,18 @@ export function applyPromptCacheToCall<T>({
   provider,
   modelId,
   options,
+  isBedrockAnthropicModel = false,
 }: {
   provider: string;
   modelId: string;
   options: T;
+  isBedrockAnthropicModel?: boolean;
 }): T {
-  const cacheProvider = resolvePromptCacheProvider(provider, modelId);
+  const cacheProvider = resolvePromptCacheProvider(
+    provider,
+    modelId,
+    isBedrockAnthropicModel,
+  );
   if (
     cacheProvider == null ||
     !isRecord(options) ||
@@ -166,10 +172,11 @@ function canCarryPromptCache(
 function resolvePromptCacheProvider(
   provider: string,
   modelId: string,
+  isBedrockAnthropicModel = false,
 ): PromptCacheProvider | undefined {
   if (
     provider.includes("bedrock") &&
-    modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART)
+    (isBedrockAnthropicModel || modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART))
   ) {
     return "bedrock";
   }

@@ -210,9 +210,15 @@ it("attributes creation to the caller", async () => {
   });
   const tx = {
     project: {
-      findUnique: vi
-        .fn()
-        .mockResolvedValue({ organization: { aiFeaturesEnabled: true } }),
+      findFirst: vi.fn().mockResolvedValue({
+        id: projectId,
+        orgId: "org-1",
+        organization: { aiFeaturesEnabled: true },
+      }),
+    },
+    inAppAgentModelConfig: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     haloAutomation: { create },
   };
@@ -242,9 +248,15 @@ it("blocks creation and manual runs when organization AI is disabled while allow
   const tx = {
     $queryRaw: vi.fn(),
     project: {
-      findUnique: vi.fn().mockResolvedValue({
+      findFirst: vi.fn().mockResolvedValue({
+        id: projectId,
+        orgId: "org-1",
         organization: { aiFeaturesEnabled: false },
       }),
+    },
+    inAppAgentModelConfig: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     haloAutomation: {
       create: createAutomation,
@@ -295,10 +307,15 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
   const tx = {
     $queryRaw: vi.fn(),
     project: {
-      findUnique: vi.fn().mockResolvedValue({
+      findFirst: vi.fn().mockResolvedValue({
+        id: projectId,
         orgId: "org-1",
         organization: { aiFeaturesEnabled: true },
       }),
+    },
+    inAppAgentModelConfig: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     haloAutomation: { findFirst, update },
     haloAutomationRun: {

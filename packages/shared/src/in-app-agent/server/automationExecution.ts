@@ -15,6 +15,11 @@ import {
   InAppAgentRunStatus,
 } from "../../features/inAppAgent/types";
 import { createHaloAutomationToolPolicy } from "./mcpPolicy";
+import { evaluateInAppAgentAvailabilityFromData } from "./modelConfig";
+import {
+  getInAppAgentModelConfig,
+  isInAppAgentInstanceEnabled,
+} from "./modelProvider";
 import { HALO_AUTOMATION_START_WINDOW_MS } from "./automationOccurrences";
 import {
   HALO_AUTOMATION_RUN_MAX_DURATION_MS,
@@ -135,7 +140,20 @@ const claimAutomationInclude = {
     select: {
       deletedAt: true,
       orgId: true,
-      organization: { select: { aiFeaturesEnabled: true } },
+      inAppAgentModelConfigs: {
+        take: 1,
+        include: { llmApiKey: true },
+      },
+      organization: {
+        select: {
+          aiFeaturesEnabled: true,
+          inAppAgentModelConfigs: {
+            where: { projectId: null },
+            take: 1,
+            include: { llmApiKey: true },
+          },
+        },
+      },
     },
   },
 } satisfies Prisma.HaloAutomationInclude;
@@ -233,12 +251,25 @@ export async function claimHaloAutomationRun(
   if (run.automation.project.deletedAt) return null;
 
   const now = new Date();
-  if (!run.automation.project.organization.aiFeaturesEnabled) {
+  const availability = evaluateInAppAgentAvailabilityFromData({
+    instanceEnabled: isInAppAgentInstanceEnabled(),
+    instanceModel: getInAppAgentModelConfig(),
+    organizationId: run.automation.project.orgId,
+    projectId,
+    aiFeaturesEnabled: run.automation.project.organization.aiFeaturesEnabled,
+    projectConfig: run.automation.project.inAppAgentModelConfigs?.[0] ?? null,
+    organizationConfig:
+      run.automation.project.organization.inAppAgentModelConfigs?.[0] ?? null,
+  });
+  if (!availability.available) {
     await tx.haloAutomationRun.update({
       where: { id: runId },
       data: {
         status: "SKIPPED",
-        reason: "AI_FEATURES_DISABLED",
+        reason:
+          availability.reason === "ai_features_disabled"
+            ? "AI_FEATURES_DISABLED"
+            : "HALO_MODEL_UNAVAILABLE",
       },
     });
     return null;
@@ -416,16 +447,52 @@ export async function authorizeHaloAutomationTools(
       automation: {
         projectId,
         deletedAt: null,
-        project: { deletedAt: null, organization: { aiFeaturesEnabled: true } },
+        project: { deletedAt: null },
       },
     },
     select: {
       automation: {
-        select: { createdByUserId: true, project: { select: { orgId: true } } },
+        select: {
+          createdByUserId: true,
+          project: {
+            select: {
+              orgId: true,
+              inAppAgentModelConfigs: {
+                take: 1,
+                include: { llmApiKey: true },
+              },
+              organization: {
+                select: {
+                  aiFeaturesEnabled: true,
+                  inAppAgentModelConfigs: {
+                    where: { projectId: null },
+                    take: 1,
+                    include: { llmApiKey: true },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     },
   });
   if (!run) {
+    throw new ForbiddenError(
+      "The Halo automation run is no longer authorized.",
+    );
+  }
+  const availability = evaluateInAppAgentAvailabilityFromData({
+    instanceEnabled: isInAppAgentInstanceEnabled(),
+    instanceModel: getInAppAgentModelConfig(),
+    organizationId: run.automation.project.orgId,
+    projectId,
+    aiFeaturesEnabled: run.automation.project.organization.aiFeaturesEnabled,
+    projectConfig: run.automation.project.inAppAgentModelConfigs?.[0] ?? null,
+    organizationConfig:
+      run.automation.project.organization.inAppAgentModelConfigs?.[0] ?? null,
+  });
+  if (!availability.available) {
     throw new ForbiddenError(
       "The Halo automation run is no longer authorized.",
     );

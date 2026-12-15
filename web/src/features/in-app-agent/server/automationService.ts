@@ -13,6 +13,10 @@ import {
   HALO_AUTOMATION_PROJECT_CONCURRENCY,
   lockHaloAutomationProject,
 } from "@langfuse/shared/in-app-agent/server/automationExecution";
+import {
+  evaluateInAppAgentAvailabilityForProject,
+  getInAppAgentUnavailableErrorMessage,
+} from "@langfuse/shared/in-app-agent/server/modelConfig";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { ProjectAuthedContext } from "@/src/server/api/trpc";
 import { assertUnreachable } from "@langfuse/shared";
@@ -33,14 +37,17 @@ async function assertOrganizationAiEnabled(
   tx: Prisma.TransactionClient,
   projectId: string,
 ) {
-  const project = await tx.project.findUnique({
-    where: { id: projectId },
-    select: { organization: { select: { aiFeaturesEnabled: true } } },
+  const availability = await evaluateInAppAgentAvailabilityForProject({
+    prisma: tx,
+    projectId,
   });
-  if (!project?.organization.aiFeaturesEnabled) {
+  if (!availability.available) {
     throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "In-app agent is not enabled for this organization",
+      code:
+        availability.reason === "ai_features_disabled"
+          ? "FORBIDDEN"
+          : "PRECONDITION_FAILED",
+      message: getInAppAgentUnavailableErrorMessage(availability),
     });
   }
 }

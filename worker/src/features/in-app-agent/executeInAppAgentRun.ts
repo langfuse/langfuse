@@ -31,11 +31,17 @@ import {
   toPersistableAgentEvent,
   type PersistedConversationEvent,
 } from "@langfuse/shared/in-app-agent/server/persistence";
+import { getInAppAgentModelConfig } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import {
-  getInAppAgentModelConfig,
-  isInAppAgentInstanceEnabled,
-  LANGFUSE_AI_MODEL_UNCONFIGURED_MESSAGE,
-} from "@langfuse/shared/in-app-agent/server/modelProvider";
+  buildHaloByokAiSdkLanguageModel,
+  getHaloByokProviderOptions,
+  getInAppAgentUnavailableErrorMessage,
+  inferDefaultHaloReasoningStrategy,
+  isBedrockAnthropicCustomModel,
+  redactHaloModelError,
+  resolveInAppAgentRuntimeModelForProject,
+  shouldDisableCloudInternalTracingForHaloSource,
+} from "@langfuse/shared/in-app-agent/server/modelConfig";
 import {
   claimQueuedRun,
   cleanupTerminalRunMcpApiKeys,
@@ -69,6 +75,10 @@ import {
 } from "./runtime/sandbox/config";
 import { createInAppAgentSandbox } from "./runtime/sandbox/service";
 import { executeAgentRun } from "./executeAgentRun";
+import type {
+  InAppAgentLanguageModel,
+  InAppAgentRuntimeModelInput,
+} from "./runtime/model";
 import { getInAppAgentPromptAndSkills } from "./runtime/promptAndSkills";
 import { resolveLangfuseMcpUrl } from "./resolveLangfuseMcpUrl";
 import type { AgUiRunAgentInput } from "./runtime/types";
@@ -273,18 +283,77 @@ export async function executeInAppAgentRun(
     automation ? 1_000 : IN_APP_AGENT_HEARTBEAT_INTERVAL_MS,
   );
 
+  let secretsToRedact: string[] = [];
+
   try {
     // ---- Revalidate at claim; nothing from enqueue time is trusted. ----
-    if (!isInAppAgentInstanceEnabled()) {
+    const resolvedModel = await resolveInAppAgentRuntimeModelForProject({
+      prisma,
+      projectId,
+    });
+
+    if (!resolvedModel.ok) {
       throw new InAppAgentRunInitError(
-        "In-app agent is not enabled on this instance",
+        getInAppAgentUnavailableErrorMessage(resolvedModel.availability),
       );
     }
 
-    const modelConfig = getInAppAgentModelConfig({ modelId: run.model });
+    let runtimeModel: InAppAgentRuntimeModelInput;
+    let effectiveModelId: string;
 
-    if (!modelConfig) {
-      throw new InAppAgentRunInitError(LANGFUSE_AI_MODEL_UNCONFIGURED_MESSAGE);
+    if (resolvedModel.kind === "byok") {
+      const built = await buildHaloByokAiSdkLanguageModel({
+        llmApiKey: resolvedModel.llmApiKey,
+        modelId: resolvedModel.model,
+        organizationId: resolvedModel.organizationId,
+        projectId,
+      });
+      secretsToRedact = built.secretsToRedact;
+      const reasoningStrategy =
+        resolvedModel.modelParams.reasoningStrategy ??
+        inferDefaultHaloReasoningStrategy({
+          adapter: built.adapter,
+          modelId: resolvedModel.model,
+          config: built.connectionConfig,
+        });
+      runtimeModel = {
+        kind: "byok",
+        languageModel: built.model as unknown as InAppAgentLanguageModel,
+        modelId: resolvedModel.model,
+        providerOptions: getHaloByokProviderOptions({
+          adapter: built.adapter,
+          reasoningStrategy,
+          config: built.connectionConfig,
+        }),
+        isBedrockAnthropicModel: isBedrockAnthropicCustomModel(
+          resolvedModel.model,
+          built.connectionConfig,
+        ),
+      };
+      effectiveModelId = resolvedModel.model;
+    } else {
+      const instanceConfig =
+        getInAppAgentModelConfig({ modelId: run.model }) ??
+        resolvedModel.instanceConfig;
+      runtimeModel = instanceConfig;
+      effectiveModelId = instanceConfig.modelId;
+    }
+
+    if (
+      run.model !== effectiveModelId ||
+      run.modelSource !== resolvedModel.source ||
+      run.llmApiKeyId !==
+        (resolvedModel.kind === "byok" ? resolvedModel.llmApiKeyId : null)
+    ) {
+      await prisma.inAppAgentRun.updateMany({
+        where: { id: runId, projectId },
+        data: {
+          model: effectiveModelId,
+          modelSource: resolvedModel.source,
+          llmApiKeyId:
+            resolvedModel.kind === "byok" ? resolvedModel.llmApiKeyId : null,
+        },
+      });
     }
 
     const conversation = await prisma.inAppAgentConversation.findFirst({
@@ -308,12 +377,6 @@ export async function executeInAppAgentRun(
 
     if (!project) {
       throw new InAppAgentRunInitError("Project not found");
-    }
-
-    if (!project.organization.aiFeaturesEnabled) {
-      throw new InAppAgentRunInitError(
-        "AI features are disabled for this organization",
-      );
     }
 
     const triggeredByUserId = automation?.ownerUserId ?? run.triggeredByUserId;
@@ -694,13 +757,20 @@ export async function executeInAppAgentRun(
           // The loop may close the stream after this callback instead of
           // erroring it. Mark the job span now so Datadog APM status:error
           // still has @error.message after we ACK the BullMQ job.
-          traceException(error);
+          const sanitizedErrorMessage = redactHaloModelError(
+            error instanceof Error ? error.message : "Unknown agent error",
+            secretsToRedact,
+          );
+          traceException(
+            error instanceof Error
+              ? new Error(sanitizedErrorMessage)
+              : sanitizedErrorMessage,
+          );
           await flushPersistedRunEvents({
             status: InAppAgentRunStatus.FAILED,
             ...(failureCode() ?? {
               errorCode: InAppAgentRunErrorCode.AGENT_ERROR,
-              errorMessage:
-                error instanceof Error ? error.message : "Unknown agent error",
+              errorMessage: sanitizedErrorMessage,
             }),
           });
         },
@@ -708,7 +778,7 @@ export async function executeInAppAgentRun(
           await cleanupMcpApiKeyLogged();
           await sandboxState?.onTurnEnded();
         },
-        model: modelConfig,
+        model: runtimeModel,
         ...(awsProfile ? { awsProfile } : {}),
         langfuseMcp: {
           url: getLangfuseMcpUrl(),
@@ -723,7 +793,11 @@ export async function executeInAppAgentRun(
         },
         ...getInAppAgentPromptAndSkills(abortController.signal),
         langfuseTracing: buildTracingConfig({
-          aiTelemetryEnabled: project.organization.aiTelemetryEnabled,
+          aiTelemetryEnabled: shouldDisableCloudInternalTracingForHaloSource(
+            resolvedModel.source,
+          )
+            ? false
+            : project.organization.aiTelemetryEnabled,
           projectId,
           conversationId: conversation.id,
           runId,
@@ -761,14 +835,15 @@ export async function executeInAppAgentRun(
         ? InAppAgentRunErrorCode.AGENT_ERROR
         : InAppAgentRunErrorCode.INIT_FAILED;
     })();
+    const sanitizedCatchMessage = redactHaloModelError(
+      error instanceof Error ? error.message : "Agent initialization failed",
+      secretsToRedact,
+    );
     const finish = {
       status: InAppAgentRunStatus.FAILED as const,
       ...(failureCode() ?? {
         errorCode,
-        errorMessage:
-          error instanceof Error
-            ? error.message
-            : "Agent initialization failed",
+        errorMessage: sanitizedCatchMessage,
       }),
     };
     if (automation && abortController.signal.reason !== "fenced") {

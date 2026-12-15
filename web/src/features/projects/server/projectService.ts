@@ -17,6 +17,7 @@ import {
   transferApiKeyRoles,
 } from "@langfuse/shared/rbac/server";
 import { reconcileTopicsConnectionsForProject } from "@langfuse/shared/topics/server";
+import { reconcileInAppAgentModelConfigForProjectTransfer } from "@langfuse/shared/in-app-agent/server/modelConfig";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
@@ -147,6 +148,10 @@ export class ProjectService {
       await tx.project.update({
         where: { id: projectId, orgId: organizationId },
         data: { orgId: targetOrganizationId },
+      });
+      await reconcileInAppAgentModelConfigForProjectTransfer(tx, {
+        projectId,
+        targetOrganizationId,
       });
       await deleteProjectMemberships(tx, { projectId });
       await revokeGroupRoles(tx, { ownerId: ProjectId(projectId) });

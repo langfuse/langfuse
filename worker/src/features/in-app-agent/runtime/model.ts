@@ -5,6 +5,7 @@ import { createVertexAnthropic } from "ai-sdk-google-vertex-v4/anthropic";
 import { createOpenAICompatible } from "ai-sdk-openai-compatible-v4";
 import { createOpenAI } from "ai-sdk-openai-v4";
 
+import type { HaloByokProviderOptions } from "@langfuse/shared/in-app-agent/server/modelConfig";
 import type { InAppAgentModelConfig } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import {
   isOpenAICompatibleEndpoint,
@@ -29,6 +30,24 @@ const DEFAULT_VERTEX_LOCATION = "global";
 export type InAppAgentLanguageModel = ReturnType<
   ReturnType<typeof createAmazonBedrock>
 >;
+
+export type InAppAgentByokModelInput = {
+  kind: "byok";
+  languageModel: InAppAgentLanguageModel;
+  modelId: string;
+  providerOptions?: HaloByokProviderOptions;
+  isBedrockAnthropicModel?: boolean;
+};
+
+export type InAppAgentRuntimeModelInput =
+  | InAppAgentModelConfig
+  | InAppAgentByokModelInput;
+
+export function isByokModelInput(
+  input: InAppAgentRuntimeModelInput,
+): input is InAppAgentByokModelInput {
+  return "kind" in input && input.kind === "byok";
+}
 
 export async function createInAppAgentLanguageModel(params: {
   config: InAppAgentModelConfig;

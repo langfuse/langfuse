@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-length-as-boolean */
+import { generateText } from "ai";
 import { compactEvents } from "@ag-ui/client";
 import { EventType } from "@ag-ui/core";
 
@@ -18,7 +19,11 @@ import {
   generateLangfuseAIText,
   getLangfuseAITraceSinkParams,
 } from "../../server/llm/langfuseAiCompletion";
-import { getInAppAgentModelConfig } from "./modelProvider";
+import {
+  buildHaloByokAiSdkLanguageModel,
+  redactHaloModelError,
+  resolveInAppAgentRuntimeModelForProject,
+} from "./modelConfig";
 import { getProductBaseUrl } from "../../server/utils/baseUrl";
 import { truncate } from "../../utils/stringChecks";
 import { assertUnreachable } from "../../utils/typeChecks";
@@ -531,11 +536,16 @@ export async function maybeInferAndPersistConversationTitle(params: {
   userId: string;
   aiTelemetryEnabled: boolean;
 }) {
-  const modelConfig = getInAppAgentModelConfig();
+  const resolved = await resolveInAppAgentRuntimeModelForProject({
+    prisma: params.prisma,
+    projectId: params.projectId,
+  });
 
-  if (!modelConfig) {
+  if (!resolved.ok) {
     return;
   }
+
+  let secretsToRedact: string[] = [];
 
   try {
     const conversation = await params.prisma.inAppAgentConversation.findUnique({
@@ -572,12 +582,7 @@ export async function maybeInferAndPersistConversationTitle(params: {
       return;
     }
 
-    const completion = await generateLangfuseAIText({
-      messages: [
-        {
-          role: ChatMessageRole.System,
-          type: ChatMessageType.System,
-          content: `
+    const titlePrompt = `
 Generate a concise title for this Langfuse assistant conversation.
 The title should be 3-6 words, one sentence, and not exceed 100 characters.
 The title should focus on the user's task, problem, or topic, and preserve important product names, entities, or task intent.
@@ -623,27 +628,53 @@ Bad titles:
 
 Transcript JSON:
 ${JSON.stringify(transcript, null, 2)}
-  `.trim(),
-        },
-      ],
-      model: modelConfig.titleModelId,
-      maxTokens: 1000,
-      traceSinkParams: params.aiTelemetryEnabled
-        ? getLangfuseAITraceSinkParams({
-            feature: "in-app-agent-conversation-title",
-            projectId: params.projectId,
-            traceName: "in-app-agent-conversation-title",
-            userId: params.userId,
-            metadata: {
-              langfuse_project_url: new URL(
-                `project/${encodeURIComponent(params.projectId)}`,
-                getProductBaseUrl(),
-              ).toString(),
-              conversation_id: params.conversationId,
-            },
-          })
-        : undefined,
-    });
+  `.trim();
+
+    let completion: string;
+
+    if (resolved.kind === "byok") {
+      const built = await buildHaloByokAiSdkLanguageModel({
+        llmApiKey: resolved.llmApiKey,
+        modelId: resolved.smallModel ?? resolved.model,
+        organizationId: resolved.organizationId,
+        projectId: resolved.projectId,
+      });
+      secretsToRedact = built.secretsToRedact;
+      const result = await generateText({
+        model: built.model,
+        instructions: titlePrompt,
+        prompt: "Generate the conversation title.",
+        maxOutputTokens: 1000,
+      });
+      completion = result.text;
+    } else {
+      completion = await generateLangfuseAIText({
+        messages: [
+          {
+            role: ChatMessageRole.System,
+            type: ChatMessageType.System,
+            content: titlePrompt,
+          },
+        ],
+        model: resolved.instanceConfig.titleModelId,
+        maxTokens: 1000,
+        traceSinkParams: params.aiTelemetryEnabled
+          ? getLangfuseAITraceSinkParams({
+              feature: "in-app-agent-conversation-title",
+              projectId: params.projectId,
+              traceName: "in-app-agent-conversation-title",
+              userId: params.userId,
+              metadata: {
+                langfuse_project_url: new URL(
+                  `project/${encodeURIComponent(params.projectId)}`,
+                  getProductBaseUrl(),
+                ).toString(),
+                conversation_id: params.conversationId,
+              },
+            })
+          : undefined,
+      });
+    }
 
     if (!completion) {
       return;
@@ -666,8 +697,9 @@ ${JSON.stringify(transcript, null, 2)}
       data: { title },
     });
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     logger.warn("Failed to infer in-app agent conversation title", {
-      error,
+      error: redactHaloModelError(message, secretsToRedact),
       projectId: params.projectId,
       conversationId: params.conversationId,
     });

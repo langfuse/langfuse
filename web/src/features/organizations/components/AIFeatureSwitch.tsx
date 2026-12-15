@@ -49,6 +49,7 @@ export default function AIFeatureSwitch() {
   const updateAIFeatures = api.organizations.update.useMutation({
     onSuccess: async () => {
       await updateSession();
+      await utils.inAppAgent.availability.invalidate();
       setConfirmOpen(false);
     },
     onError: () => {

@@ -89,6 +89,9 @@ const providerMocks = vi.hoisted(() => {
         invalidate: vi.fn(() => Promise.resolve()),
       },
       inAppAgent: {
+        availability: {
+          invalidate: vi.fn(() => Promise.resolve()),
+        },
         getConversation: {
           fetch: vi.fn(),
           invalidate: vi.fn(() => Promise.resolve()),
@@ -153,6 +156,45 @@ vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => providerMocks.utils,
     inAppAgent: {
+      availability: {
+        useQuery: (
+          _input: { projectId: string },
+          options?: { enabled?: boolean },
+        ) => ({
+          data:
+            options?.enabled === false
+              ? undefined
+              : {
+                  hasEntitlement: true,
+                  decision: sessionMocks.aiFeaturesEnabled
+                    ? {
+                        available: true,
+                        source: "instance",
+                        model: "claude-sonnet-4-5",
+                        smallModel: "claude-haiku-4-5",
+                        provider: "bedrock",
+                        adapter: "bedrock",
+                        llmApiKeyId: null,
+                        connectionScope: null,
+                        configScope: null,
+                        aiFeaturesEnabled: true,
+                        instanceModelConfigured: true,
+                      }
+                    : {
+                        available: false,
+                        reason: "ai_features_disabled",
+                        blockedScope: null,
+                        blockReason: null,
+                        blockMessage: null,
+                        provider: null,
+                        model: null,
+                        aiFeaturesEnabled: false,
+                        instanceModelConfigured: true,
+                      },
+                },
+          isLoading: false,
+        }),
+      },
       listConversations: {
         useInfiniteQuery: () => providerMocks.listQuery,
         // Bounded activity poll: same procedure, `limit: 50`.

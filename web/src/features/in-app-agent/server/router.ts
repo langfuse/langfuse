@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { haloAutomationRouter } from "./automationRouter";
+import { haloModelConfigRouter } from "./modelConfigRouter";
 
 import {
   ForbiddenError,
@@ -25,7 +26,7 @@ import {
 import { InAppAgentMessageFeedbackValueSchema } from "../schema";
 import {
   assertInAppAgentAvailable,
-  assertInAppAgentModelConfigured,
+  getInAppAgentAvailabilityForUser,
 } from "@/src/features/in-app-agent/server/availability";
 import {
   createTRPCRouter,
@@ -118,6 +119,16 @@ const IN_APP_AGENT_FEEDBACK_ENVIRONMENT = IN_APP_AGENT_PRODUCT_ENVIRONMENT;
 
 export const inAppAgentRouter = createTRPCRouter({
   automations: haloAutomationRouter,
+  modelConfig: haloModelConfigRouter,
+  availability: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(async ({ ctx, input }) =>
+      getInAppAgentAvailabilityForUser({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      }),
+    ),
   // Each row carries its newest run summary for the activity poll and badges.
   // Activity clients request the newest page only (see
   // IN_APP_AGENT_ACTIVITY_LIST_LIMIT); quieter conversations outside that
@@ -231,8 +242,8 @@ export const inAppAgentRouter = createTRPCRouter({
         prisma: ctx.prisma,
         projectId: input.projectId,
         user: ctx.session.user,
+        requireRunnableModel: true,
       });
-      const modelConfig = assertInAppAgentModelConfigured();
 
       const rateLimitScope = getInAppAgentApiAccessScope(
         ctx.session.user,
@@ -254,7 +265,15 @@ export const inAppAgentRouter = createTRPCRouter({
         context: input.context,
         isV4Enabled: ctx.session.user.v4BetaEnabled === true,
         topicsAvailable: canViewTopics(ctx.session, input.projectId),
-        model: modelConfig.modelId,
+        model: projectAvailability.decision.available
+          ? projectAvailability.decision.model
+          : undefined,
+        modelSource: projectAvailability.decision.available
+          ? projectAvailability.decision.source
+          : null,
+        llmApiKeyId: projectAvailability.decision.available
+          ? projectAvailability.decision.llmApiKeyId
+          : null,
         aiTelemetryEnabled: projectAvailability.aiTelemetryEnabled,
         approvalMode: input.approvalMode,
       });
@@ -297,12 +316,12 @@ export const inAppAgentRouter = createTRPCRouter({
   decideToolApproval: protectedProjectProcedureWithoutTracing
     .input(DecideToolApprovalInput)
     .mutation(async ({ ctx, input }) => {
-      await assertInAppAgentAvailable({
+      const projectAvailability = await assertInAppAgentAvailable({
         prisma: ctx.prisma,
         projectId: input.projectId,
         user: ctx.session.user,
+        requireRunnableModel: true,
       });
-      const modelConfig = assertInAppAgentModelConfigured();
 
       const rateLimitScope = getInAppAgentApiAccessScope(
         ctx.session.user,
@@ -330,7 +349,15 @@ export const inAppAgentRouter = createTRPCRouter({
         approvalScope: input.approvalScope,
         toolInputs: input.toolInputs,
         userId: ctx.session.user.id,
-        model: modelConfig.modelId,
+        model: projectAvailability.decision.available
+          ? projectAvailability.decision.model
+          : undefined,
+        modelSource: projectAvailability.decision.available
+          ? projectAvailability.decision.source
+          : null,
+        llmApiKeyId: projectAvailability.decision.available
+          ? projectAvailability.decision.llmApiKeyId
+          : null,
       });
 
       if (input.approvalScope === "auto") {
@@ -481,8 +508,14 @@ export const inAppAgentRouter = createTRPCRouter({
           where: {
             id_projectId: { id: input.runId, projectId: input.projectId },
           },
-          select: { request: true },
+          select: { request: true, modelSource: true },
         });
+        if (
+          run?.modelSource === "organization_connection" ||
+          run?.modelSource === "project_connection"
+        ) {
+          return { feedback: { value: input.value, comment } };
+        }
         const telemetryRunId = resolveInAppAgentRootRunId(
           run?.request,
           input.runId,

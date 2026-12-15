@@ -11,6 +11,7 @@ export type HaloAutomationRunStatus =
 export type HaloAutomationRunReason =
   | "AGENT_ERROR"
   | "AI_FEATURES_DISABLED"
+  | "HALO_MODEL_UNAVAILABLE"
   | "AUTOMATION_DELETED"
   | "AUTOMATION_PAUSED"
   | "DAYLIGHT_SAVING_TIME"
