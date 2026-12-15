@@ -12,7 +12,7 @@ import { FilterModeToggle } from "@/src/features/evals/v2/components/Evaluators/
 import { ObservationFilterBuilder } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/components/ObservationFilterBuilder/ObservationFilterBuilder";
 import { SectionHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SectionHeader/SectionHeader";
 import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { TopicInlineSelect } from "./TopicInlineSelect";
 import {
   topicsFilterQueryOnlyColumnIds,

@@ -11,7 +11,7 @@ import {
   type RuleCostEstimate,
 } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 export function EvaluatorMappingStep({
   projectId,

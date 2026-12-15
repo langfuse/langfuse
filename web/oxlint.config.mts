@@ -14,6 +14,7 @@ const PURE_TRUSTED_IMPORTS = [
   "tailwind-merge",
   "class-variance-authority",
   "react-hook-form",
+  "react-responsive",
   "@floating-ui/react",
   "prism-react-renderer",
   "@radix-ui/react-accordion",

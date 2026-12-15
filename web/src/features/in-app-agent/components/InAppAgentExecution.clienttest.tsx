@@ -14,6 +14,7 @@ import {
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
 
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
 import { InAppAgentHomeComposer } from "./InAppAgentHomeComposer";
@@ -295,6 +296,7 @@ function renderExecutionUi({
         />
       </LayerProvider>
     </InAppAiAgentProvider>,
+    { wrapper: ClipboardProvider },
   );
 }
 

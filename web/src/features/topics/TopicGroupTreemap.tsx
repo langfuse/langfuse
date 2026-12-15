@@ -1,6 +1,6 @@
 import { ArrowLeft, EyeOff } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { cn } from "@/src/utils/tailwind";
 import { topicValue } from "./topic-value-display";
 import { type TopicDisplay } from "./prepare-topic-display";
