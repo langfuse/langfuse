@@ -21,17 +21,54 @@ export const Editable = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
+      authType: "NONE",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
       disabledCapabilities: [],
+    },
+    existingServer: {
+      url: "https://mcp.context7.com/mcp",
+      authType: "NONE",
+      hasSharedCredential: false,
     },
   },
 });
 
-export const EditableWithRestrictedCapabilities = meta.story({
+export const EditableSharedApiKey = meta.story({
   args: {
     initialValues: {
       name: "internal-docs",
       url: "https://docs-mcp.internal.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
       disabledCapabilities: ["PROMPTS", "RESOURCES"],
+    },
+    existingServer: {
+      url: "https://docs-mcp.internal.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      hasSharedCredential: true,
+    },
+  },
+});
+
+export const EditablePerUserCustomHeader = meta.story({
+  args: {
+    initialValues: {
+      name: "linear",
+      url: "https://mcp.linear.app/mcp",
+      authType: "API_KEY_USER",
+      authHeaderName: "X-API-Key",
+      authHeaderPrefix: "",
+      authHeaderValue: "",
+      disabledCapabilities: [],
+    },
+    existingServer: {
+      url: "https://mcp.linear.app/mcp",
+      authType: "API_KEY_USER",
+      hasSharedCredential: false,
     },
   },
 });
@@ -41,9 +78,18 @@ export const ReadOnlyMember = meta.story({
     readOnly: true,
     onRequestDelete: undefined,
     initialValues: {
-      name: "context7",
-      url: "https://mcp.context7.com/mcp",
+      name: "internal-docs",
+      url: "https://docs-mcp.internal.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
       disabledCapabilities: ["RESOURCES"],
+    },
+    existingServer: {
+      url: "https://docs-mcp.internal.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      hasSharedCredential: true,
     },
   },
 });
@@ -54,6 +100,10 @@ export const SavedState = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
+      authType: "NONE",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
       disabledCapabilities: [],
     },
   },
@@ -65,6 +115,10 @@ export const WithSaveError = meta.story({
     initialValues: {
       name: "context7",
       url: "https://mcp.context7.com/mcp",
+      authType: "NONE",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
       disabledCapabilities: [],
     },
   },
