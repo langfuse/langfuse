@@ -250,22 +250,11 @@ fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDet
         McpCredentialStatus::MissingSharedCredential => CredentialFailureDetails {
             origin: ErrorOrigin::Client,
             code: "mcp_upstream_credential_required",
-            telemetry_reason: if is_oauth {
-                "Missing shared OAuth client credentials for MCP server"
-            } else {
-                "Missing shared API key for MCP server"
-            },
-            base_message: if is_oauth {
-                format!(
-                    "OAuth client credentials required for MCP server \"{}\". Ask an organization admin to configure OAuth credentials in Langfuse",
-                    server.name()
-                )
-            } else {
-                format!(
-                    "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
-                    server.name()
-                )
-            },
+            telemetry_reason: "Missing shared API key for MCP server",
+            base_message: format!(
+                "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
+                server.name()
+            ),
         },
         McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => {
             CredentialFailureDetails {

@@ -11,6 +11,7 @@ import {
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
+import { stripBasePath } from "@/src/utils/redirect";
 
 export function useGatewayMcpUserCredentialControl({
   organizationId,
@@ -71,8 +72,11 @@ export function useGatewayMcpUserCredentialControl({
           serverId: server.id,
           tab: GATEWAY_MCP_DETAIL_TABS.connect,
         });
-        await router.push(destination);
-        if (destination.startsWith("/")) {
+        const isRelative = destination.startsWith("/");
+        await router.push(
+          isRelative ? stripBasePath(destination) : destination,
+        );
+        if (isRelative) {
           setIsAuthorizing(false);
         }
       } catch (error) {
