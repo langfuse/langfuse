@@ -44,7 +44,6 @@ import {
   getTopicRule,
   saveTopicRule,
   backfillTopicFacet,
-  assertTopicFacetBackfillCanStart,
   deleteTopicRule,
   deleteTopicAnalysis,
   getTopicRun,
@@ -701,32 +700,31 @@ export const topicsRouter = createTRPCRouter({
         throw new LangfuseNotFoundError(
           "Topic rule not found in this project.",
         );
-      // Fail before any map changes, so a rejected backfill leaves nothing half-added.
-      const active = rules.filter((rule) => rule.enabled);
-      if (input.backfillTraces && active.length > 0)
-        await assertTopicFacetBackfillCanStart(input.projectId, active);
-      for (const before of rules) {
-        if (before.facetIds.includes(input.facetId)) continue;
-        const after = await saveTopicRule({
-          ...before,
-          facetIds: [...before.facetIds, input.facetId],
-        });
-        await auditLog({
-          session: ctx.session,
-          resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-          resourceId: after.id,
-          action: "update",
-          before,
-          after,
-        });
-      }
-      if (input.backfillTraces)
-        await backfillTopicFacet({
-          projectId: input.projectId,
-          facetId: input.facetId,
-          ruleIds: input.ruleIds,
-          backfillTraces: input.backfillTraces,
-        });
+      const attach = async () => {
+        for (const before of rules) {
+          if (before.facetIds.includes(input.facetId)) continue;
+          const after = await saveTopicRule({
+            ...before,
+            facetIds: [...before.facetIds, input.facetId],
+          });
+          await auditLog({
+            session: ctx.session,
+            resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+            resourceId: after.id,
+            action: "update",
+            before,
+            after,
+          });
+        }
+      };
+      if (!input.backfillTraces) return attach();
+      await backfillTopicFacet({
+        projectId: input.projectId,
+        facetId: input.facetId,
+        ruleIds: input.ruleIds,
+        backfillTraces: input.backfillTraces,
+        attach,
+      });
     }),
   saveRule: topicsWriteProcedure
     .input(

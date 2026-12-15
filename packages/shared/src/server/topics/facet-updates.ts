@@ -293,12 +293,15 @@ export async function backfillTopicFacet({
   ruleIds,
   backfillTraces = 1000,
   now = new Date(),
+  attach,
 }: {
   projectId: string;
   facetId: string;
   ruleIds: string[];
   backfillTraces?: (typeof TOPIC_FACET_BACKFILL_TRACE_OPTIONS)[number];
   now?: Date;
+  /** Adds the facet to the maps once the backfill slot is claimed, so a refused backfill changes nothing. */
+  attach?: () => Promise<void>;
 }): Promise<void> {
   const facet = await prisma.evaluator.findFirst({
     where: { id: facetId, projectId, type: "FACET" },
@@ -307,10 +310,15 @@ export async function backfillTopicFacet({
   const version = facet?.versions[0]?.version;
   if (!facet || version === undefined)
     throw new InvalidRequestError("Facet not found in this project.");
-  const rules = (await listTopicRules(projectId, { activeOnly: true })).filter(
-    (rule) => ruleIds.includes(rule.id) && rule.facetIds.includes(facetId),
-  );
-  if (rules.length === 0) return;
+  const rules = (await listTopicRules(projectId, { activeOnly: true }))
+    .filter((rule) => ruleIds.includes(rule.id))
+    .map((rule) =>
+      rule.facetIds.includes(facetId)
+        ? rule
+        : { ...rule, facetIds: [...rule.facetIds, facetId] },
+    );
+  // Paused maps are not backfilled.
+  if (rules.length === 0) return attach?.();
   await startTopicFacetBackfill({
     projectId,
     facetIds: [facetId],
@@ -318,45 +326,12 @@ export async function backfillTopicFacet({
     backfillTraces,
     now,
     commit: async (record) => {
+      await attach?.();
       record.facets = [{ facetId, version }];
       await writeTopicFacetBackfill(record);
       await enqueueTopicFacetBackfill(projectId, record.id);
     },
   });
-}
-
-const BACKFILL_RUNNING =
-  "A backfill is already running for this project. Try again once it finishes.";
-
-/** Throws when a backfill of these maps cannot start now; returns the project's models otherwise. */
-export async function assertTopicFacetBackfillCanStart(
-  projectId: string,
-  rules: Awaited<ReturnType<typeof listTopicRules>>,
-) {
-  const models = (await getEnabledTopicsModels([projectId])).get(projectId);
-  if (!models)
-    throw new InvalidRequestError(
-      "Turn on automatic processing to backfill recent traces.",
-    );
-  if (isTopicFacetBackfillActive(await readTopicFacetBackfill(projectId)))
-    throw new LangfuseConflictError(BACKFILL_RUNNING);
-  for (const rule of rules)
-    if (isTopicRuleSetupActive(await readTopicRuleSetup(projectId, rule.id)))
-      throw new LangfuseConflictError(
-        `${rule.name} is still building its first topics. Try again once it finishes.`,
-      );
-  const openRuns = await prisma.topicClusteringRun.count({
-    where: {
-      projectId,
-      ruleId: { in: rules.map(({ id }) => id) },
-      ...liveOpenRunWhere(new Date()),
-    },
-  });
-  if (openRuns > 0)
-    throw new LangfuseConflictError(
-      "A live map using these facets is being refreshed. Try again once it finishes.",
-    );
-  return models;
 }
 
 /** Claims the project's one backfill slot for these maps and hands the record to `commit`; a failed commit releases it. */
@@ -375,8 +350,32 @@ async function startTopicFacetBackfill({
   now: Date;
   commit: (record: TopicFacetBackfillRecord) => Promise<unknown>;
 }) {
-  const models = await assertTopicFacetBackfillCanStart(projectId, rules);
+  const models = (await getEnabledTopicsModels([projectId])).get(projectId);
+  if (!models)
+    throw new InvalidRequestError(
+      "Turn on automatic processing to backfill recent traces.",
+    );
   if (!redis) throw new Error("Topics backfills require Redis.");
+  const running =
+    "A backfill is already running for this project. Try again once it finishes.";
+  if (isTopicFacetBackfillActive(await readTopicFacetBackfill(projectId)))
+    throw new LangfuseConflictError(running);
+  for (const rule of rules)
+    if (isTopicRuleSetupActive(await readTopicRuleSetup(projectId, rule.id)))
+      throw new LangfuseConflictError(
+        `${rule.name} is still building its first topics. Try again once it finishes.`,
+      );
+  const openRuns = await prisma.topicClusteringRun.count({
+    where: {
+      projectId,
+      ruleId: { in: rules.map(({ id }) => id) },
+      ...liveOpenRunWhere(new Date()),
+    },
+  });
+  if (openRuns > 0)
+    throw new LangfuseConflictError(
+      "A live map using these facets is being refreshed. Try again once it finishes.",
+    );
   const record: TopicFacetBackfillRecord = {
     id: randomUUID(),
     projectId,
@@ -414,7 +413,7 @@ async function startTopicFacetBackfill({
     now.getTime(),
     TOPIC_FACET_BACKFILL_MAX_FITTING_MS,
   );
-  if (claimed !== 1) throw new LangfuseConflictError(BACKFILL_RUNNING);
+  if (claimed !== 1) throw new LangfuseConflictError(running);
   try {
     await commit(record);
   } catch (error) {
