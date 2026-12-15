@@ -599,6 +599,18 @@ export default defineConfig({
     },
     {
       files: ["src/components/design-system/**/*.{ts,tsx}"],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-internal-barrel-files": [
+          "error",
+          {
+            allowFrom: ["./{basename}.pure", "./{basename}.pure{extension}"],
+          },
+        ],
+      },
+    },
+    {
+      files: ["src/components/design-system/**/*.{ts,tsx}"],
       excludeFiles: [
         "src/components/design-system/internal/**",
         "src/components/design-system/fields/internal/**",
