@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { chartConditionExclusionReason } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { useQueryParams } from "use-query-params";
 import { type AbsoluteTimeRange, type AgentScope } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -120,9 +121,19 @@ export function AgentDetail({
   };
   return (
     <AgentDetailSplit
-      projectId={projectId}
-      name={name}
-      range={range}
+      context={{
+        projectId,
+        name,
+        range,
+        filters,
+        searchQuery: search.searchQuery,
+        searchType: search.searchType,
+        unsupported:
+          Boolean(search.searchQuery?.trim()) ||
+          filters.some(
+            (filter) => chartConditionExclusionReason(filter) !== null,
+          ),
+      }}
       mark={mark}
       picked={{
         model: pickedOf(PICK_COLUMNS.model),

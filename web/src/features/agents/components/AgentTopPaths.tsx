@@ -3,6 +3,7 @@ import { useTheme } from "next-themes";
 import { type ReactNode } from "react";
 import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
 import { AvatarGroup } from "@/src/components/design-system/AvatarGroup/AvatarGroup";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
@@ -16,9 +17,15 @@ const MAX_PATHS = 7;
 const MAX_AVATARS = 4;
 
 function PathsCard({
+  projectId,
+  inspected,
+  skipped,
   paths,
   hrefOf,
 }: {
+  projectId: string;
+  inspected: number;
+  skipped: number;
   paths: AgentPath[];
   hrefOf: (agent: string) => string;
 }) {
@@ -41,7 +48,10 @@ function PathsCard({
       <Card>
         <div className="flex flex-col gap-0.5 border-b px-4 py-3">
           <h3 className="text-sm font-bold">Top paths</h3>
-          <p className="text-muted-foreground text-xs">{period}</p>
+          <p className="text-muted-foreground text-xs">
+            {period} · {inspected} inspected
+            {skipped > 0 ? " · " + skipped + " skipped" : ""}
+          </p>
         </div>
         <ul className="flex flex-col divide-y">
           {paths.map((path) => {
@@ -49,7 +59,7 @@ function PathsCard({
             const before = path.agents.slice(0, -1);
             return (
               <li
-                key={path.agents.join("\n")}
+                key={JSON.stringify(path.agents)}
                 className="flex items-center gap-3 px-4 py-2.5"
               >
                 <span className="flex min-w-24 shrink-0">
@@ -80,12 +90,30 @@ function PathsCard({
                   <span className="text-muted-foreground text-xs">
                     {before.length > 0
                       ? "via " + before.join(" → ")
-                      : "Called alone"}
+                      : "Single agent"}
                   </span>
                 </span>
-                <span className="text-muted-foreground shrink-0 font-mono text-xs tabular-nums">
-                  {path.traces}
-                </span>
+                <Link
+                  href={{
+                    pathname:
+                      "/project/" +
+                      projectId +
+                      "/traces/" +
+                      encodeURIComponent(path.example.traceId),
+                    query: {
+                      observation: path.example.observationId,
+                      timestamp: path.example.startTime,
+                    },
+                  }}
+                  prefetch={false}
+                  aria-label={
+                    "Open example trace for " + path.agents.join(" → ")
+                  }
+                  title="Open example trace"
+                  className="text-muted-foreground hover:text-foreground shrink-0 font-mono text-xs tabular-nums hover:underline"
+                >
+                  {path.traces} ↗
+                </Link>
               </li>
             );
           })}
@@ -114,7 +142,40 @@ export function AgentTopPaths({
   const query = useAgentRecentCalls(projectId, range);
   const traces = query.data?.traces ?? [];
   const paths = topAgentPaths(traces, MAX_PATHS);
-  if (!query.isPending && paths.length === 0) return children;
+  const failed =
+    query.isError || (traces.length === 0 && !!query.data?.skippedTraceCount);
+  if (!query.isPending && !failed && paths.length === 0) return children;
+  function renderSidebar() {
+    if (failed) {
+      return (
+        <div role="status" className="flex items-center gap-2 text-sm">
+          Couldn’t inspect recent traces.
+          <Button
+            size="sm"
+            text="Retry"
+            variant="outline"
+            onClick={() => query.refetch()}
+          />
+        </div>
+      );
+    }
+    if (query.isPending) {
+      return (
+        <SkeletonGroup>
+          <div className="bg-skeleton h-96 rounded-lg" />
+        </SkeletonGroup>
+      );
+    }
+    return (
+      <PathsCard
+        projectId={projectId}
+        inspected={traces.length}
+        skipped={query.data?.skippedTraceCount ?? 0}
+        paths={paths}
+        hrefOf={hrefOf}
+      />
+    );
+  }
   return (
     <div
       className={"@container" + (fill ? " flex min-h-0 flex-1 flex-col" : "")}
@@ -139,13 +200,7 @@ export function AgentTopPaths({
             "@5xl:w-96 @5xl:shrink-0" + (fill ? " @5xl:overflow-y-auto" : "")
           }
         >
-          {query.isPending ? (
-            <SkeletonGroup>
-              <div className="bg-skeleton h-96 rounded-lg" />
-            </SkeletonGroup>
-          ) : (
-            <PathsCard paths={paths} hrefOf={hrefOf} />
-          )}
+          {renderSidebar()}
         </div>
       </div>
     </div>

@@ -123,7 +123,8 @@ function AgentsWorkspace({
         hideTitleRow: name !== undefined,
         breadcrumb,
         titleBadges: <FeatureReleaseStatus status="internal" />,
-        actionButtonsLeft: all ? <AgentViewToggle /> : undefined,
+        actionButtonsLeft:
+          all && query.review === "1" ? <AgentViewToggle /> : undefined,
       }}
     >
       <PageHeaderControlsPortal>

@@ -10,7 +10,6 @@ import { useAgentLastRun } from "../hooks/useAgentLastRun";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentMarkTile } from "./AgentMarkTile";
 import { AgentPanel } from "./AgentPanel";
-import { AgentPhotoUpload } from "./AgentPhotoUpload";
 import { AgentTopicsSetup } from "./AgentTopicsSetup";
 
 const share = new Intl.NumberFormat("en-US", {
@@ -88,11 +87,7 @@ export function AgentSummaryCard({
   return (
     <AgentPanel fill pane>
       <div className="flex flex-col items-center gap-3 px-4 pt-6 pb-4 text-center">
-        {mark === "avatar" && (
-          <AgentPhotoUpload projectId={projectId} name={name}>
-            <AgentAvatar name={name} size={56} />
-          </AgentPhotoUpload>
-        )}
+        {mark === "avatar" && <AgentAvatar name={name} size={56} />}
         {mark === "mark" && <AgentMarkTile name={name} size="xl" kind="mark" />}
         <div className="flex flex-col gap-0.5">
           <h2 className="text-xl font-bold text-balance break-words">{name}</h2>

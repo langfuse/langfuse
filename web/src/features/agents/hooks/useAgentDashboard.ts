@@ -65,7 +65,11 @@ export function useAgentWidget(
       trpc: { context: { skipBatch: true } },
     },
   );
-  return { ...query, retry: () => setAttempt(attempt + 1) };
+  return {
+    ...query,
+    data: props.unsupported ? undefined : query.data,
+    retry: () => setAttempt(attempt + 1),
+  };
 }
 
 export function agentQueryContent(
