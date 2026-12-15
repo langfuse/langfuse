@@ -1098,7 +1098,12 @@ describe("AI gateway provider registry", () => {
       success: false,
       error: "provider_error",
     });
-    expect(redis.setex).not.toHaveBeenCalled();
+    expect(redis.setex).toHaveBeenCalledTimes(1);
+    expect(redis.setex).toHaveBeenCalledWith(
+      "ai-gateway:models:v3-failure:org-1:connection-1",
+      30,
+      "provider_error",
+    );
   });
 
   it("bypasses and refreshes the cache during an explicit sync", async () => {
