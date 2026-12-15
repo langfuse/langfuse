@@ -63,6 +63,7 @@ import {
 
 export const evalsFeature = {
   name: "evals",
+  toolset: "evaluators",
   description:
     "Manage evaluators, evaluation rules, and the default evaluation model in the current Langfuse project",
   tools: [
@@ -133,6 +134,7 @@ export const evalsFeature = {
 
 export const batchEvaluationsFeature = {
   name: "batchEvaluations",
+  toolset: "evaluators",
   description:
     "Run evaluators over existing observations in the current Langfuse project",
   tools: [
