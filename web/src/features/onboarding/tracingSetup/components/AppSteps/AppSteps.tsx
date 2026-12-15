@@ -17,11 +17,7 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
   const [isSecretShown, setIsSecretShown] = useState(false);
   return (
     <div>
-      <SetupStep
-        number={1}
-        title="Set up tracing with your coding agent"
-        isDone={progress.done.prompt}
-      >
+      <SetupStep number={1} title="Set up tracing with your coding agent">
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-2">
             <BlockHeader label="Paste it into your coding agent">
@@ -64,7 +60,6 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
         number={2}
         title="Add your keys to .env"
         description={keysStepDescription(props.keys, props.keyHint)}
-        isDone={progress.done.env}
       >
         <KeysStep
           keys={props.keys}
@@ -84,7 +79,6 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
         number={3}
         title="Run your app, traces will appear here"
         waitingText="Waiting for your first trace"
-        isDone={false}
       />
     </div>
   );

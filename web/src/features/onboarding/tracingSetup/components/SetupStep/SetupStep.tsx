@@ -10,19 +10,16 @@ type SetupStepProps = {
   description?: ComponentProps<typeof Stepper>["description"];
   /** A muted waiting status line with a spinner under the title. */
   waitingText?: string;
-  /** A done step swaps its number for a check and stays open. */
-  isDone: boolean;
   /** Left out for a step that only says what happens next. */
   children?: ReactNode;
 };
 
-/** One setup step: always open, its number a check once done. */
+/** One setup step: always open, keeping its step number. */
 export function SetupStep({
   number,
   title,
   description,
   waitingText,
-  isDone,
   children,
 }: SetupStepProps) {
   return (
@@ -30,7 +27,6 @@ export function SetupStep({
       number={number}
       title={title}
       description={description}
-      status={isDone ? "complete" : "current"}
       isCollapsible={false}
       headingLevel={3}
       size="md"

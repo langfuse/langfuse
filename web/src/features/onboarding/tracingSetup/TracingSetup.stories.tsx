@@ -357,6 +357,7 @@ export const TestWalkthrough = meta.story({
 
     await userEvent.click(canvas.getByRole("button", { name: "Copy prompt" }));
     await expect(canvas.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(canvas.queryByLabelText("Completed")).toBeNull();
 
     // "Pick target" goes back to the cards; the same card resumes where the setup was.
     await userEvent.click(canvas.getByRole("button", { name: /Pick target/ }));

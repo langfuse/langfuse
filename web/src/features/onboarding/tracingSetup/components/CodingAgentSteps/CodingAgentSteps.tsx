@@ -34,7 +34,6 @@ export function CodingAgentSteps({
             : "Pick your agent and install its plugin"
         }
         description="The plugin traces every session: each prompt, tool call and token."
-        isDone={progress.done.install}
       >
         <div className="flex flex-col gap-4">
           <AgentChips
@@ -70,7 +69,6 @@ export function CodingAgentSteps({
             : `Add your keys to ${name}`
         }
         description={keysStepDescription(props.keys, props.keyHint)}
-        isDone={progress.done.env}
       >
         <KeysStep
           keys={props.keys}
@@ -86,12 +84,7 @@ export function CodingAgentSteps({
           onAfterCopy={actions.onAfterCopyKeys}
         />
       </SetupStep>
-      <SetupStep
-        number={3}
-        title={finish.title}
-        description={finish.line}
-        isDone={false}
-      />
+      <SetupStep number={3} title={finish.title} description={finish.line} />
     </div>
   );
 }
