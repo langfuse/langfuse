@@ -14,8 +14,16 @@ export function quoteClickhouseIdentifier(
   label: string,
 ): string {
   assertClickhouseIdentifier(value, label);
-  const escaped = value.replace(/\\/g, "\\\\").replace(/`/g, "\\`");
-  return `\`${escaped}\``;
+  return backtickQuoted(value);
+}
+
+/**
+ * `value` in backticks, `\` and `` ` `` escaped: ``we`ird\name`` →
+ * ``` `we\`ird\\name` ```. Unchecked: the caller rejects an empty value or a
+ * NUL byte first, which ClickHouse cannot take as an identifier.
+ */
+export function backtickQuoted(value: string): string {
+  return `\`${value.replace(/\\/g, "\\\\").replace(/`/g, "\\`")}\``;
 }
 
 export function quoteClickhouseString(value: string): string {

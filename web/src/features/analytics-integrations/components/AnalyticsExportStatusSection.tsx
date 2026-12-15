@@ -1,21 +1,24 @@
 import Header from "@/src/components/layouts/header";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { type RouterOutputs } from "@/src/utils/api";
 
-type PostHogIntegrationConfig = NonNullable<
-  RouterOutputs["posthogIntegration"]["get"]["config"]
->;
+type AnalyticsExportStatus = {
+  enabled: boolean;
+  lastSyncAt: Date | null;
+  lastError: string | null;
+  lastErrorAt: Date | null;
+};
 
 /**
- * PostHogStatusSection surfaces the persisted export fault next to the sync
- * line. Neither is gated on `enabled`: a customer-config fault auto-disables
- * the integration, so gating would hide the explanation at the one moment it
- * is needed, and a manually disabled integration would render a bare header.
+ * AnalyticsExportStatusSection surfaces the persisted export fault of an
+ * analytics integration (PostHog, Mixpanel) next to the sync line. Neither is
+ * gated on `enabled`: a customer-config fault auto-disables the integration, so
+ * gating would hide the explanation at the one moment it is needed, and a
+ * manually disabled integration would render a bare header.
  */
-export const PostHogStatusSection = ({
+export const AnalyticsExportStatusSection = ({
   config,
 }: {
-  config: PostHogIntegrationConfig;
+  config: AnalyticsExportStatus;
 }) => {
   return (
     <>
@@ -25,7 +28,7 @@ export const PostHogStatusSection = ({
           <Banner
             variant="error"
             // A fault normally arrives with the auto-disable, but the disable is
-            // skipped when the host changed mid-run, leaving a fault on a still
+            // skipped when the config changed mid-run, leaving a fault on a still
             // enabled integration — so only promise "disabled" when it is.
             title={
               config.enabled

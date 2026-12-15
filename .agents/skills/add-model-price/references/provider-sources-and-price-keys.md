@@ -249,8 +249,12 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   (`docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-<name>`)
   lists the model as GA and available on the `global` endpoint. `gemini-4-argon` stepped up
   to Carbon's rates ($4/$20/$0.20 Standard, $7.20/$36/$0.36 Priority) on
-  2026-12-01, and is now itself deprecated, routing to `gemini-4-carbon` —
-  see "Scheduled Changes" for its shutdown date.
+  2026-12-01, and was discontinued for selection in Google AI Studio effective
+  2026-12-15 (deprecations page), auto-routing to `gemini-4-carbon`; removed
+  from `googleAIStudioModels`, pricing entry kept (still matches Carbon's
+  rates). Left in `vertexAIModels` — the Vertex AI lifecycle page is
+  unreachable (see "Official Model Lifecycle Sources"), so its Vertex
+  retirement status is unresolved pending other official evidence.
 - **Auto-routed IDs** — The deprecations page lists `gemini-3.5-flash` and
   `gemini-3.7-flash` with shutdown date `N/A`; requests auto-route to
   `gemini-3.6-flash` and `gemini-3.8-flash`, and neither ID has its own pricing
@@ -330,7 +334,6 @@ need action.
 
 | Date       | Change                                                                                                                                                                                                                                                                           |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-15 | `gemini-4-argon` shuts down, auto-routing to `gemini-4-carbon` (its price already matches Carbon's). Remove it from `googleAIStudioModels`; keep its pricing entry.                                                                                                              |
 | 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
 | 2027-01-01 | `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` introductory pricing ($0.75/$3.75/$0.075) steps up to $1.50/$7.50/$0.15. Re-check their Priority and Flex rates too.                                                                                              |
 | 2027-01-14 | OpenAI "GPT-4 series" batch shuts down (`gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`, `gpt-4o-mini-2024-07-18`, `gpt-4.1-2025-04-14`, `gpt-4.1-mini-2025-04-14`). Remove those snapshots and their aliases (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`) from `openAIModels`. |
