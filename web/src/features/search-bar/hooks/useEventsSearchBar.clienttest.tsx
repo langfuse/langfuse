@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FilterState, TracingSearchType } from "@langfuse/shared";
@@ -11,7 +11,10 @@ import {
   EVENTS_FIELD_REGISTRY,
   withKeyedFieldOptions,
 } from "@/src/features/search-bar/lib/fields";
-import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
+import {
+  SearchBarDraftCacheContext,
+  useEventsSearchBar,
+} from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { SCORES_FIELD_REGISTRY } from "@/src/features/scores/constants/scoresSearchRegistry";
 import * as recentSearches from "@/src/features/search-bar/lib/recent-searches";
 
@@ -589,5 +592,176 @@ describe("useEventsSearchBar label-only registry updates", () => {
     // A genuine external filter change still resets the draft.
     rerender({ registry: renamedTopicsRegistry, filterState: NEW_FILTERS });
     expect(result.current.store.getState().draft).toBe("name:checkout ");
+  });
+
+  it("reveals stale keyedOptions warnings on committed queries, suppresses them while typing, and reveals again on commit", () => {
+    const staleId = "325c74a759b9302d5f2871c95040e983a1aecbe2a38cdd68";
+    const initialFilters: FilterState = [
+      {
+        type: "stringOptions",
+        column: "environment",
+        operator: "any of",
+        value: ["prod"],
+      },
+      {
+        type: "categoryOptions",
+        column: "topics",
+        key: "Intent",
+        operator: "any of",
+        value: [staleId],
+      },
+    ];
+    const setFilterState = vi.fn();
+
+    const { result, rerender } = renderHook(
+      ({ registry }: { registry: typeof baseTopicsRegistry }) =>
+        useEventsSearchBar({
+          projectId: "p",
+          tableName: "observations",
+          enabled: true,
+          filterState: initialFilters,
+          searchQuery: null,
+          searchType: DEFAULT_SEARCH_TYPE,
+          observed: undefined,
+          setFilterState,
+          setSearchQuery: vi.fn(),
+          setSearchType: vi.fn(),
+          registry,
+        }),
+      { initialProps: { registry: baseTopicsRegistry } },
+    );
+
+    // While keyed options are still loading, no stale-filter warning is emitted.
+    expect(result.current.store.getState().draftDiagnostics).toEqual([]);
+    expect(result.current.store.getState().warningsRevealed).toBe(true);
+
+    // Once options load without the retired ID, the committed query reveals the warning.
+    rerender({ registry: hydratedTopicsRegistry });
+    expect(result.current.store.getState().warningsRevealed).toBe(true);
+    expect(result.current.store.getState().draftDiagnostics).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        code: "unknown-keyed-option",
+      }),
+    ]);
+
+    // Actively typing suppresses warning chrome until commit.
+    act(() => {
+      result.current.store.getState().actions.setDraft("topics.Intent:Bi");
+    });
+    expect(result.current.store.getState().warningsRevealed).toBe(false);
+
+    // Committing reveals warnings on the committed query.
+    act(() => {
+      result.current.commit("enter");
+    });
+    expect(result.current.store.getState().warningsRevealed).toBe(true);
+  });
+
+  it("preserves warningsRevealed across draft-cache remounts of untouched, alias-settled, and resetDraft queries", () => {
+    const staleId = "325c74a759b9302d5f2871c95040e983a1aecbe2a38cdd68";
+    const staleFilters: FilterState = [
+      {
+        type: "stringOptions",
+        column: "environment",
+        operator: "any of",
+        value: ["prod"],
+      },
+      {
+        type: "categoryOptions",
+        column: "topics",
+        key: "Intent",
+        operator: "any of",
+        value: [staleId],
+      },
+    ];
+    const draftCache = {
+      current: null as {
+        committedText: string;
+        draft: string;
+        warningsRevealed: boolean;
+      } | null,
+      searchIdentity: "observations",
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <SearchBarDraftCacheContext.Provider value={draftCache}>
+        {children}
+      </SearchBarDraftCacheContext.Provider>
+    );
+
+    const mount = () =>
+      renderHook(
+        () =>
+          useEventsSearchBar({
+            projectId: "p",
+            tableName: "observations",
+            enabled: true,
+            filterState: staleFilters,
+            searchQuery: null,
+            searchType: DEFAULT_SEARCH_TYPE,
+            observed: undefined,
+            setFilterState: vi.fn(),
+            setSearchQuery: vi.fn(),
+            setSearchType: vi.fn(),
+            registry: hydratedTopicsRegistry,
+          }),
+        { wrapper },
+      );
+
+    // First mount populates draftCache with the untouched committed query.
+    const first = mount();
+    expect(first.result.current.store.getState().warningsRevealed).toBe(true);
+    first.unmount();
+
+    // Remounting (e.g. mobile search sheet) restores from draftCache without hiding warnings.
+    const remounted = mount();
+    expect(remounted.result.current.store.getState().warningsRevealed).toBe(
+      true,
+    );
+
+    // Committing a settled alias (`env:prod` vs canonical `environment:prod`)
+    // and remounting must preserve both the typed alias and warningsRevealed.
+    act(() => {
+      remounted.result.current.store
+        .getState()
+        .actions.setDraft(`env:prod topics.Intent:${staleId}`);
+      remounted.result.current.commit("enter");
+    });
+    expect(remounted.result.current.store.getState().warningsRevealed).toBe(
+      true,
+    );
+    remounted.unmount();
+
+    const remountedAlias = mount();
+    expect(remountedAlias.result.current.store.getState().draft).toBe(
+      `env:prod topics.Intent:${staleId}`,
+    );
+    expect(
+      remountedAlias.result.current.store.getState().warningsRevealed,
+    ).toBe(true);
+
+    // Applying a saved view via resetDraft also keeps warnings revealed.
+    act(() => {
+      remountedAlias.result.current.resetDraft({
+        filters: staleFilters,
+        searchQuery: null,
+        searchType: DEFAULT_SEARCH_TYPE,
+      });
+    });
+    expect(
+      remountedAlias.result.current.store.getState().warningsRevealed,
+    ).toBe(true);
+
+    // Remounting an actively edited draft still suppresses warnings until commit.
+    act(() => {
+      remountedAlias.result.current.store
+        .getState()
+        .actions.setDraft("topics.Intent:Bi");
+    });
+    remountedAlias.unmount();
+    const remountedDirty = mount();
+    expect(
+      remountedDirty.result.current.store.getState().warningsRevealed,
+    ).toBe(false);
   });
 });

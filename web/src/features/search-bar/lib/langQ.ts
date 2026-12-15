@@ -39,7 +39,7 @@ export type Diagnostic = {
   to: number;
   severity: "error" | "warning";
   message: string;
-  code?: "unknown-field";
+  code?: "unknown-field" | "unknown-keyed-option";
 };
 
 export type ParseResult = {

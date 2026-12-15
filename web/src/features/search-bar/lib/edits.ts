@@ -6,9 +6,16 @@
 // stranding empty parens, …) the edit falls back to AST surgery + canonical
 // reserialize — structured edits NEVER produce an uncommittable string.
 
+import type { ScoreTypeContext } from "./adapter";
 import { type ASTNode, type Span, astEquals, removeNodeBySpan } from "./ast";
-import { EVENTS_FIELD_REGISTRY, type FieldRegistry } from "./fields";
+import {
+  EVENTS_FIELD_REGISTRY,
+  isKnownKeyedOptionValue,
+  loadedKeyedOptionMaps,
+  type FieldRegistry,
+} from "./fields";
 import { findClosingQuote, parse, serialize } from "./langQ";
+import { validateQuery } from "./validate";
 
 function spliceSpan(
   text: string,
@@ -190,4 +197,67 @@ export function removeToken(
     removeWithFallback(text, parsed.ast, target, parsed.valid, registry),
     registry,
   );
+}
+
+function pruneUnknownKeyedOptionsNode(
+  node: ASTNode,
+  registry: FieldRegistry,
+): ASTNode | null {
+  switch (node.kind) {
+    case "filter": {
+      const ref = registry.resolveField(node.key);
+      if (ref?.type !== "keyedOptions") return node;
+      const optionMaps = loadedKeyedOptionMaps(registry, ref);
+      if (optionMaps === null) return node;
+      const kept = node.values.filter((value) =>
+        isKnownKeyedOptionValue(optionMaps, value),
+      );
+      if (kept.length === node.values.length) return node;
+      if (kept.length === 0) return null;
+      return {
+        ...node,
+        values: kept,
+        valueOp: kept.length > 1 ? node.valueOp : undefined,
+      };
+    }
+    case "not": {
+      const child = pruneUnknownKeyedOptionsNode(node.child, registry);
+      if (child === null) return null;
+      return child === node.child ? node : { ...node, child };
+    }
+    case "and":
+    case "or": {
+      let changed = false;
+      const children: ASTNode[] = [];
+      for (const child of node.children) {
+        const next = pruneUnknownKeyedOptionsNode(child, registry);
+        if (next !== child) changed = true;
+        if (next !== null) children.push(next);
+      }
+      if (!changed) return node;
+      if (children.length === 0) return null;
+      if (children.length === 1) return children[0]!;
+      return { ...node, children };
+    }
+    case "text":
+      return node;
+  }
+}
+
+/**
+ * Remove unknown/retired values from loaded `keyedOptions` filters (dropping
+ * clauses whose values are all stale, while preserving valid sibling values
+ * and unrelated filters).
+ */
+export function removeUnknownKeyedOptions(
+  text: string,
+  registry: FieldRegistry = EVENTS_FIELD_REGISTRY,
+  scoreTypes?: ScoreTypeContext,
+): string {
+  const validated = validateQuery(text, scoreTypes, registry);
+  if (!validated.valid || validated.ast === null) return text;
+  const pruned = pruneUnknownKeyedOptionsNode(validated.ast, registry);
+  if (pruned === validated.ast) return text;
+  if (pruned === null) return "";
+  return tidyQueryText(serialize(pruned, registry), registry);
 }

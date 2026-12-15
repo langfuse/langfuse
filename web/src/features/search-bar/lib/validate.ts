@@ -12,7 +12,12 @@
 
 import type { ASTNode, Span, TextNode } from "./ast";
 import { astToFilterState, type ScoreTypeContext } from "./adapter";
-import { EVENTS_FIELD_REGISTRY, type FieldRegistry } from "./fields";
+import {
+  EVENTS_FIELD_REGISTRY,
+  isKnownKeyedOptionValue,
+  loadedKeyedOptionMaps,
+  type FieldRegistry,
+} from "./fields";
 import { parse, type Diagnostic, type ParseResult } from "./langQ";
 
 export const MAX_QUERY_LENGTH = 64 * 1024;
@@ -181,20 +186,43 @@ function labeledOptionValueDiagnostics(
   if (node.kind !== "filter") return;
 
   const ref = registry.resolveField(node.key);
-  if (
-    ref?.type !== "field" ||
-    ref.field.filterValueByDisplayValue === undefined
-  )
-    return;
+  if (ref?.type === "field") {
+    if (ref.field.filterValueByDisplayValue === undefined) return;
 
-  for (const value of node.values) {
-    if (ref.field.filterValueByDisplayValue.has(value)) continue;
+    for (const value of node.values) {
+      if (ref.field.filterValueByDisplayValue.has(value)) continue;
+      const span = nodeSpan(node, textLength);
+      out.push({
+        from: span.from,
+        to: span.to,
+        severity: "error",
+        message: `"${value}" is not a valid ${ref.field.label.toLowerCase()}`,
+      });
+    }
+    return;
+  }
+
+  if (ref?.type === "keyedOptions") {
+    const optionMaps = loadedKeyedOptionMaps(registry, ref);
+    if (optionMaps === null) return;
+
+    const unknownValues: string[] = [];
+    for (const value of node.values) {
+      if (isKnownKeyedOptionValue(optionMaps, value)) continue;
+      if (!unknownValues.includes(value)) unknownValues.push(value);
+    }
+    if (unknownValues.length === 0) return;
+
     const span = nodeSpan(node, textLength);
     out.push({
       from: span.from,
       to: span.to,
-      severity: "error",
-      message: `"${value}" is not a valid ${ref.field.label.toLowerCase()}`,
+      severity: "warning",
+      code: "unknown-keyed-option",
+      message:
+        unknownValues.length === 1
+          ? `"${unknownValues[0]}" no longer exists in ${ref.namespace}.${ref.key}`
+          : `${unknownValues.length} values no longer exist in ${ref.namespace}.${ref.key}`,
     });
   }
 }

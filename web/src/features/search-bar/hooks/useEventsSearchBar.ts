@@ -75,6 +75,7 @@ type PendingCommit = {
 type SearchBarDraftCacheSnapshot = {
   committedText: string;
   draft: string;
+  warningsRevealed: boolean;
 };
 
 type SearchBarDraftCache = {
@@ -303,15 +304,20 @@ export function useEventsSearchBar({
     // External query/filter changes must continue to reset the input.
     if (cachedDraft?.committedText === committedText) {
       store.getState().actions.setDraft(cachedDraft.draft);
+      if (cachedDraft.warningsRevealed) {
+        store.getState().actions.revealWarnings();
+      }
     }
   }, [draftCache, enabled, committedText, store]);
 
   useEffect(() => {
     if (!enabled || !draftCache) return;
     const persistDraft = () => {
+      const { draft, warningsRevealed } = store.getState();
       draftCache.current = {
         committedText,
-        draft: store.getState().draft,
+        draft,
+        warningsRevealed,
       };
     };
     persistDraft();
@@ -378,6 +384,7 @@ export function useEventsSearchBar({
         scopes: state.searchType,
       });
       store.getState().actions.setDraft(text);
+      store.getState().actions.revealWarnings();
     },
     [beginCommit, store],
   );
@@ -457,8 +464,10 @@ export function useEventsSearchBar({
         return null;
       }
       // A valid commit clears the error-dedup baseline so a later re-failure of
-      // the same text still emits.
+      // the same text still emits, and reveals any non-blocking warnings on the
+      // now-committed draft.
       lastErrorTextRef.current = null;
+      store.getState().actions.revealWarnings();
       const { setFilterState, setSearchQuery, setSearchType } =
         applyRef.current;
       // Ordinary grammar edits preserve filters the grammar cannot represent.

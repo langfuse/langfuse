@@ -151,12 +151,14 @@ function TokenExplanationTooltip({
   position,
   ref,
   error,
+  warning,
   explanation,
   deactivatedNote,
 }: {
   position: ReturnType<typeof positionTokenTooltip>;
   ref: React.Ref<HTMLDivElement>;
   error: string | null;
+  warning: string | null;
   explanation: { subject: string; predicate: string } | null;
   deactivatedNote: string | null;
 }) {
@@ -178,12 +180,16 @@ function TokenExplanationTooltip({
           className={clsx(
             "ph-no-capture bg-popover rounded-md border",
             "overflow-x-hidden overflow-y-auto px-2 py-1 font-sans text-xs leading-snug break-words shadow-md",
-            error !== null
-              ? "border-destructive/40 text-destructive"
-              : "border-border text-popover-foreground",
+            error !== null && "border-destructive/40 text-destructive",
+            error === null &&
+              warning !== null &&
+              "border-yellow-300 text-yellow-800 dark:border-dark-yellow/40 dark:text-dark-yellow",
+            error === null &&
+              warning === null &&
+              "border-border text-popover-foreground",
           )}
         >
-          {error ?? (
+          {error ?? warning ?? (
             <>
               <span className="font-bold">{explanation?.subject}</span>
               {explanation?.predicate ? <> {explanation.predicate}</> : null}
@@ -968,23 +974,37 @@ function QueryInputEditor({
     hoveredSegment !== null && hoveredSegment.id !== caretTokenId
       ? hoveredSegment
       : null;
-  // Suggestions suppress the caret tooltip, while errors on other hovered
+  // Suggestions suppress the caret tooltip, while diagnostics on other hovered
   // tokens remain visible above the suggestions.
-  const errorSegment =
+  const diagnosticSegment =
     plan !== null
       ? hoveredOtherSegment
       : (hoveredSegment ?? focusedSegment ?? caretSegment);
   const errorTarget =
     !tooltipDismissed &&
     showTokenDiagnostics &&
-    errorSegment !== null &&
-    errorSegment.editable &&
-    errorSegment.error !== null
-      ? errorSegment
+    diagnosticSegment !== null &&
+    diagnosticSegment.editable &&
+    diagnosticSegment.error !== null
+      ? diagnosticSegment
+      : null;
+  const warningTarget =
+    !tooltipDismissed &&
+    errorTarget === null &&
+    diagnosticSegment !== null &&
+    diagnosticSegment.editable &&
+    (diagnosticSegment.warning ?? null) !== null
+      ? diagnosticSegment
       : null;
 
   const explainTarget = (() => {
-    if (tooltipDismissed || errorTarget !== null || plan !== null) return null;
+    if (
+      tooltipDismissed ||
+      errorTarget !== null ||
+      warningTarget !== null ||
+      plan !== null
+    )
+      return null;
     return hoveredOtherSegment ?? focusedSegment ?? caretSegment;
   })();
   const explainTargetId = explainTarget?.id ?? null;
@@ -1003,6 +1023,9 @@ function QueryInputEditor({
   const tooltipTargetId = (() => {
     if (errorTarget !== null) {
       return errorTarget.id;
+    }
+    if (warningTarget !== null) {
+      return warningTarget.id;
     }
     if (explanation !== null) {
       return explainTargetId;
@@ -1481,17 +1504,19 @@ function QueryInputEditor({
   })();
   const caretDeactivatedReason =
     caretSegment === null ? null : caretSegment.inactiveReason;
-  const caretHelp =
-    caretExplanation === null
-      ? null
-      : [
-          `${caretExplanation.subject} ${caretExplanation.predicate}`.trim(),
-          caretDeactivatedReason === null
-            ? null
-            : notAppliedNote(caretDeactivatedReason),
-        ]
-          .filter((part) => part !== null)
-          .join(" ");
+  const caretWarning = caretSegment?.warning ?? null;
+  const caretHelp = (() => {
+    const parts = [
+      caretExplanation !== null
+        ? `${caretExplanation.subject} ${caretExplanation.predicate}`.trim()
+        : null,
+      caretWarning,
+      caretDeactivatedReason === null
+        ? null
+        : notAppliedNote(caretDeactivatedReason),
+    ].filter((part): part is string => part !== null && part.length > 0);
+    return parts.length > 0 ? parts.join(" ") : null;
+  })();
   const describedBy =
     [
       visibleDiagnostics.length > 0 ? diagnosticsId : null,
@@ -1739,7 +1764,9 @@ function QueryInputEditor({
                   value={draft}
                   tokens={segments}
                   highlightedTokenId={
-                    explanation !== null ? explainTargetId : errorTarget?.id
+                    explanation !== null
+                      ? explainTargetId
+                      : (errorTarget?.id ?? warningTarget?.id)
                   }
                   tokenEditor={tokenEditor}
                   helpId={`${id}-collection-help`}
@@ -1850,11 +1877,14 @@ function QueryInputEditor({
       )}
 
       {tooltipPosition !== null &&
-        (errorTarget !== null || explanation !== null) && (
+        (errorTarget !== null ||
+          warningTarget !== null ||
+          explanation !== null) && (
           <TokenExplanationTooltip
             position={tooltipPosition}
             ref={attachTooltip}
             error={errorTarget?.error ?? null}
+            warning={warningTarget?.warning ?? null}
             explanation={explanation}
             deactivatedNote={tooltipDeactivatedNote}
           />
