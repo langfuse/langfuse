@@ -76,8 +76,9 @@ export class GatewayFeedbackService {
       scope: {
         orgId: params.organizationId,
         plan,
-        rateLimitOverrides: [],
+        rateLimitOverrides: organization?.cloudConfig?.rateLimitOverrides ?? [],
       },
+      rateLimitResource: "ai-gateway-feedback",
       webhookUrl: this.resolveWebhookUrl(),
       userEmail: params.session.user.email ?? undefined,
     });

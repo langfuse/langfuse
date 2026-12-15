@@ -10,7 +10,7 @@ import {
 import { GATEWAY_FEEDBACK_DISMISS_ID } from "@/src/features/ai-gateway/constants/gatewayFeedback";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 export type GatewayFeedbackSidebarCardProps = {
   organizationId: string;
@@ -22,7 +22,10 @@ export function GatewayFeedbackSidebarCard({
   pageSlug,
 }: GatewayFeedbackSidebarCardProps) {
   const capture = usePostHogClientCapture();
-  const submitFeedbackMutation = api.aiGateway.submitFeedback.useMutation();
+  const submitFeedbackMutation = api.aiGateway.submitFeedback.useMutation({
+    onError: (error) =>
+      reportTrpcErrorWithoutToast(error, "ai-gateway-feedback"),
+  });
 
   const handleDismissCard = () => {
     capture("ai_gateway:feedback_card_dismissed", {

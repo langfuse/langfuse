@@ -37,11 +37,21 @@ type SlackBlock = {
   elements?: Array<{ type?: string; text?: string }>;
 };
 
+const rateLimitOverrides = [
+  { resource: "ai-gateway-feedback", points: 50, durationInSec: 86400 },
+];
+
 const session = {
   user: {
     id: "user-1",
     email: "alice@example.com",
-    organizations: [{ id: "org-1", plan: "cloud:pro" }],
+    organizations: [
+      {
+        id: "org-1",
+        plan: "cloud:pro",
+        cloudConfig: { rateLimitOverrides },
+      },
+    ],
   },
 } as unknown as AuthedSession;
 
@@ -90,6 +100,14 @@ describe("GatewayFeedbackService", () => {
 
     expect(result.id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(mockRateLimitRequest).toHaveBeenCalledWith(
+      {
+        orgId: "org-1",
+        plan: "cloud:pro",
+        rateLimitOverrides,
+      },
+      "ai-gateway-feedback",
     );
     expect(fetchMock).toHaveBeenCalledWith(
       "https://hooks.slack.com/services/gateway",

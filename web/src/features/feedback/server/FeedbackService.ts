@@ -4,8 +4,10 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
   ServiceUnavailableError,
+  type RateLimitResource,
   type RateLimitScope,
 } from "@langfuse/shared";
+import type { z } from "zod";
 import { logger, recordIncrement } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
@@ -228,12 +230,14 @@ export const submitFeedback = async ({
   input,
   source,
   scope,
+  rateLimitResource = "feedback",
   webhookUrl: webhookUrlOverride,
   userEmail,
 }: {
   input: FeedbackSubmissionInput;
   source: FeedbackSource;
   scope: RateLimitScope;
+  rateLimitResource?: z.infer<typeof RateLimitResource>;
   webhookUrl?: string;
   userEmail?: string;
 }): Promise<PostFeedbackResponseType> => {
@@ -243,7 +247,7 @@ export const submitFeedback = async ({
 
   const rateLimitCheck = await RateLimitService.getInstance().rateLimitRequest(
     scope,
-    "feedback",
+    rateLimitResource,
   );
   if (rateLimitCheck?.isRateLimited()) {
     recordIncrement("langfuse.feedback.submission", 1, {
