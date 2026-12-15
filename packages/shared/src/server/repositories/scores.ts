@@ -22,11 +22,6 @@ import {
 } from "../../domain/export-field-groups";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { InternalServerError } from "../../errors/InternalServerError";
-import {
-  eventsTableIsRootObservationSql,
-  eventsTableTraceNameSql,
-  eventsTableTraceNameAggregationSql,
-} from "../../eventsTable";
 import type { APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas";
 import type { ScoreFieldGroupV3 } from "../../features/scores/interfaces/api/v3/endpoints";
 import { filterAndValidateV3GetScoreList } from "../../features/scores/interfaces/api/v3/validation";
@@ -112,6 +107,11 @@ import {
   notEmpty,
   useFinal,
 } from "../query-ast/extensions";
+import {
+  EVENTS_FIELD_LOWERINGS,
+  eventsLoweringSql,
+} from "./events-predicate-fields";
+import { EVENTS_TRACE_NAME_AGGREGATE_SQL } from "./events-selects";
 import { scoresTableCols } from "../../tableDefinitions/scoresTable";
 import { promptGenerationEvents } from "./prompt-events";
 import {
@@ -1519,7 +1519,7 @@ const scoresTraceFilterEventsMapping = [
     uiTableName: "Trace Name",
     uiTableId: "traceName",
     clickhouseTableName: "traces",
-    clickhouseSelect: eventsTableTraceNameSql,
+    clickhouseSelect: eventsLoweringSql(EVENTS_FIELD_LOWERINGS.traceName),
   },
   {
     uiTableName: "User ID",
@@ -2784,7 +2784,7 @@ const buildAnalyticsScoreTraceAttributesFromEventsCte = (
       SELECT
         e.project_id as project_id,
         e.trace_id as id,
-        coalesce(${eventsTableTraceNameAggregationSql}, '') as name,
+        coalesce(${EVENTS_TRACE_NAME_AGGREGATE_SQL}, '') as name,
         nullIf(argMaxIf(e.session_id, e.event_ts, e.session_id <> ''), '') as session_id,
         nullIf(argMaxIf(e.user_id, e.event_ts, e.user_id <> ''), '') as user_id,
         nullIf(argMax(e.release, e.event_ts), '') as release,
@@ -2796,7 +2796,7 @@ const buildAnalyticsScoreTraceAttributesFromEventsCte = (
       AND e.start_time >= {minTimestamp: DateTime64(3)} - INTERVAL 7 DAY
       AND e.start_time <= {maxTimestamp: DateTime64(3)}
       AND e.is_deleted = 0
-      AND ${eventsTableIsRootObservationSql}
+      AND ${eventsLoweringSql(EVENTS_FIELD_LOWERINGS.isRootObservation)}
       GROUP BY e.project_id, e.trace_id`,
   params: {
     projectId,

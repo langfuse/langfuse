@@ -2,7 +2,6 @@ import { type z } from "zod";
 import {
   type FilterCondition,
   LISTABLE_SCORE_TYPES,
-  type NumericEventsTableColumnId,
   filterAndValidateDbScoreList,
   type timeFilter,
   type FilterState,
@@ -685,10 +684,7 @@ export async function getEventFilterValuePage(
 
 export async function getEventFilterNumericRange(
   params: GetObservationsFilterOptionsParams & {
-    column: Exclude<
-      NumericEventsTableColumnId,
-      "inputTokens" | "outputTokens" | "inputCost" | "outputCost"
-    >;
+    column: Parameters<typeof getEventsNumericStatsByFilterColumn>[2];
     clickhouseSettings?: ClickhouseQueryOpts["clickhouseSettings"];
   },
 ) {

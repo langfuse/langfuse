@@ -1,32 +1,11 @@
 import { sumMapValuesWhereKeyContainsSql } from "./utils/clickhouseMapSql";
 import type { ColumnDefinition } from "./tableDefinitions/types";
 
-export const eventsTableHasParentObservationSql = "e.parent_span_id != ''";
-export const eventsTableIsRootObservationSqlForAlias = (alias: string) => {
-  const prefix = alias ? `${alias}.` : "";
-  return `(${prefix}parent_span_id = '' OR ${prefix}is_app_root = true)`;
-};
-export const eventsTableIsRootObservationSql =
-  eventsTableIsRootObservationSqlForAlias("e");
-export const eventsTableTraceNameSqlForAlias = (alias: string) =>
-  `COALESCE(nullIf(${alias}.trace_name, ''), if(${eventsTableIsRootObservationSqlForAlias(alias)}, nullIf(${alias}.name, ''), NULL))`;
-export const eventsTableTraceNameSql = eventsTableTraceNameSqlForAlias("e");
-// Row-projection variant. The fallback above is Nullable(String), but
-// events_core.trace_name is a non-null String. Projecting the nullable
-// expression under the column's own name while a filter reads the physical
-// column puts two `trace_name` headers of different types into one pipeline,
-// and ClickHouse 25.x rejects that with AMBIGUOUS_COLUMN_NAME (code 352) as
-// soon as the query also sorts (LFE-14924). Matching the stored String type
-// keeps the alias — an export/stream wire name — stable. "no trace name" is
-// therefore '' on the wire; JS consumers map it back to null.
-export const eventsTableTraceNameSelectSqlForAlias = (alias: string) =>
-  `ifNull(${eventsTableTraceNameSqlForAlias(alias)}, '')`;
-export const eventsTableTraceNameSelectSql =
-  eventsTableTraceNameSelectSqlForAlias("e");
 /**
- * Maps the wire form of `eventsTableTraceNameSelectSql` ('' == no trace name)
- * back to the null every JS-facing surface uses - tRPC/UI, the public API, the
- * eval stream, analytics integrations, and batch export.
+ * Maps the wire form of the events trace name (`eventsTraceNameOrEmpty`:
+ * '' == no trace name) back to the null every JS-facing surface uses -
+ * tRPC/UI, the public API, the eval stream, analytics integrations, and batch
+ * export.
  *
  * Blob storage export deliberately does NOT use this: its published contract
  * types `trace_name` as a plain string
@@ -37,10 +16,6 @@ export const eventsTableTraceNameSelectSql =
 export const normalizeEventsTraceName = (
   traceName: string | null | undefined,
 ): string | null => traceName || null;
-export const eventsTableTraceNameAggregationSqlForAlias = (alias: string) =>
-  `COALESCE(nullIf(argMaxIf(${alias}.trace_name, ${alias}.event_ts, ${alias}.trace_name <> ''), ''), nullIf(argMaxIf(${alias}.name, ${alias}.event_ts, (${eventsTableIsRootObservationSqlForAlias(alias)} AND ${alias}.name <> '')), ''))`;
-export const eventsTableTraceNameAggregationSql =
-  eventsTableTraceNameAggregationSqlForAlias("e");
 
 export const isRootObservation = ({
   parentObservationId,
@@ -220,7 +195,8 @@ const eventsTableColsDefinition = [
     name: "Trace Name",
     id: "traceName",
     type: "stringOptions",
-    internal: eventsTableTraceNameSql,
+    internal:
+      "coalesce(nullIf(e.trace_name, ''), if((e.parent_span_id = '' or e.is_app_root = true), nullIf(e.name, ''), null))",
     options: [], // to be added at runtime
     nullable: true,
   },
@@ -337,7 +313,8 @@ const eventsTableColsDefinition = [
     name: "Latency (s)",
     id: "latency",
     type: "number",
-    internal: "date_diff('millisecond', e.start_time, e.end_time) / 1000.0",
+    internal:
+      "if(isNull(e.end_time), null, dateDiff('millisecond', e.start_time, e.end_time) / 1000)",
     nullable: true,
   },
   {
@@ -345,7 +322,7 @@ const eventsTableColsDefinition = [
     id: "timeToFirstToken",
     type: "number",
     internal:
-      "date_diff('millisecond', e.start_time, e.completion_start_time) / 1000.0",
+      "if(isNull(e.completion_start_time), null, dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000)",
     nullable: true,
   },
   {
@@ -462,13 +439,13 @@ const eventsTableColsDefinition = [
     name: "Has Parent Observation",
     id: "hasParentObservation",
     type: "boolean",
-    internal: eventsTableHasParentObservationSql,
+    internal: "e.parent_span_id != ''",
   },
   {
     name: "Is Root Observation",
     id: "isRootObservation",
     type: "boolean",
-    internal: eventsTableIsRootObservationSql,
+    internal: "(e.parent_span_id = '' or e.is_app_root = true)",
   },
   {
     name: "Has Input",
