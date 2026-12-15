@@ -2,13 +2,11 @@ import { z } from "zod/v4";
 
 import {
   GATEWAY_RATE_LIMIT_CALLER_SCOPES,
-  GATEWAY_RATE_LIMIT_MAX_PATTERNS,
   GATEWAY_RATE_LIMIT_MAX_RPM,
   GATEWAY_RATE_LIMIT_MAX_TARGETS,
   GATEWAY_RATE_LIMIT_MODEL_SCOPES,
-  GATEWAY_RATE_LIMIT_PATTERN_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
-import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { GatewayModelPatternsSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
 import {
   createGatewayTargetAssignmentsInputSchema,
   type GatewayTargetAssignment,
@@ -29,29 +27,8 @@ export type GatewayRateLimitModelScope = z.infer<
   typeof GatewayRateLimitModelScopeSchema
 >;
 
-const patternSchema = z
-  .string()
-  .trim()
-  .min(1, "Model pattern cannot be empty")
-  .max(
-    GATEWAY_RATE_LIMIT_PATTERN_MAX_LENGTH,
-    `Model pattern must be at most ${GATEWAY_RATE_LIMIT_PATTERN_MAX_LENGTH} characters`,
-  )
-  .refine(
-    (pattern) =>
-      !isGatewayModelExcludePattern(pattern) ||
-      pattern.slice(1).trim().length > 0,
-    "Exclude pattern cannot be empty",
-  );
-
 /** Empty array matches all models; exclude-only patterns exclude from all models. */
-export const GatewayRateLimitPatternsSchema = z
-  .array(patternSchema)
-  .max(
-    GATEWAY_RATE_LIMIT_MAX_PATTERNS,
-    `Add at most ${GATEWAY_RATE_LIMIT_MAX_PATTERNS} model patterns`,
-  )
-  .transform((patterns) => [...new Set(patterns)]);
+export const GatewayRateLimitPatternsSchema = GatewayModelPatternsSchema;
 
 export const GatewayRateLimitRpmSchema = z
   .number()

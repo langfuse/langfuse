@@ -12,30 +12,27 @@ import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
-import {
-  GatewayTargetsInput,
-  type GatewayTargetPicker,
-} from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
+import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
+import type { GatewayTargetPicker } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import {
   GATEWAY_RATE_LIMIT_CALLER_SCOPE_LABELS,
   GATEWAY_RATE_LIMIT_CALLER_SCOPES,
   GATEWAY_RATE_LIMIT_EVERYONE_LABEL,
   GATEWAY_RATE_LIMIT_MAX_NAME_LENGTH,
-  GATEWAY_RATE_LIMIT_MAX_PATTERNS,
   GATEWAY_RATE_LIMIT_MAX_RPM,
   GATEWAY_RATE_LIMIT_MAX_TARGETS,
   GATEWAY_RATE_LIMIT_MODEL_SCOPE_LABELS,
   GATEWAY_RATE_LIMIT_MODEL_SCOPES,
   GATEWAY_RATE_LIMIT_PATTERN_HELP,
-  GATEWAY_RATE_LIMIT_PATTERN_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
-import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
+import { createGatewayModelPatternsFormSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
 import type {
   GatewayRateLimitCallerScope,
   GatewayRateLimitModelScope,
 } from "@/src/features/ai-gateway/types/gatewayRateLimit";
+import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetsFormSchema";
 
 const LIMIT_TYPE_OPTIONS = [
   { value: "requests" as const, label: "Requests" },
@@ -75,33 +72,13 @@ const formSchema = z.object({
       },
       `Limit must be at most ${GATEWAY_RATE_LIMIT_MAX_RPM.toLocaleString("en-US")}`,
     ),
-  modelPatterns: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(1)
-        .max(GATEWAY_RATE_LIMIT_PATTERN_MAX_LENGTH)
-        .refine(
-          (pattern) =>
-            !isGatewayModelExcludePattern(pattern) ||
-            pattern.slice(1).trim().length > 0,
-          "Exclude pattern cannot be empty",
-        ),
-    )
-    .max(
-      GATEWAY_RATE_LIMIT_MAX_PATTERNS,
-      `Add at most ${GATEWAY_RATE_LIMIT_MAX_PATTERNS} model patterns`,
-    ),
+  modelPatterns: createGatewayModelPatternsFormSchema(),
   callerScope: z.enum(GATEWAY_RATE_LIMIT_CALLER_SCOPES),
   modelScope: z.enum(GATEWAY_RATE_LIMIT_MODEL_SCOPES),
-  targets: z
-    .array(z.custom<AsyncAutocompleteOption>())
-    .min(1, "Select who this rate limit applies to")
-    .max(
-      GATEWAY_RATE_LIMIT_MAX_TARGETS,
-      `Select at most ${GATEWAY_RATE_LIMIT_MAX_TARGETS} targets`,
-    ),
+  targets: createGatewayTargetsFormSchema({
+    emptyMessage: "Select who this rate limit applies to",
+    maxTargets: GATEWAY_RATE_LIMIT_MAX_TARGETS,
+  }),
 });
 
 type RateLimitFormInput = z.infer<typeof formSchema>;
@@ -348,24 +325,13 @@ export function GatewayRateLimitFormDialog({
             </div>
           </FormCompositeField>
 
-          <FormField
+          <GatewayAppliesToField
             control={form.control}
             name="targets"
-            label="Applies to"
+            picker={targetPicker}
+            everyoneOption={EVERYONE_OPTION}
             required
-          >
-            {({ id, inputDescribedById, error, value, onChange }) => (
-              <GatewayTargetsInput
-                id={id}
-                describedById={inputDescribedById}
-                value={value}
-                onChange={onChange}
-                picker={targetPicker}
-                everyoneOption={EVERYONE_OPTION}
-                error={Boolean(error)}
-              />
-            )}
-          </FormField>
+          />
 
           {errorMessage !== null ? (
             <Banner variant="error" title="Rate limit could not be saved">

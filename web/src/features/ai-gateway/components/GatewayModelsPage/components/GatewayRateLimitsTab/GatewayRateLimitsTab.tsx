@@ -1,13 +1,8 @@
-import { useStore } from "zustand";
-
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import type { AsyncTableData } from "@/src/components/design-system/table/Table";
-import {
-  GatewayRateLimitDialogController,
-  type RateLimitDialogState,
-} from "@/src/features/ai-gateway/components/GatewayRateLimitDialogController/GatewayRateLimitDialogController";
-import { GatewayTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayTargetsSelectionBar/GatewayTargetsSelectionBar";
+import { GatewayConnectedTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayConnectedTargetsSelectionBar/GatewayConnectedTargetsSelectionBar";
+import { GatewayRateLimitDialogController } from "@/src/features/ai-gateway/components/GatewayRateLimitDialogController/GatewayRateLimitDialogController";
 import { GatewayRateLimitsTable } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayRateLimitsTab/components/GatewayRateLimitsTable/GatewayRateLimitsTable";
+import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useGatewayRateLimitsTableState } from "@/src/features/ai-gateway/hooks/useGatewayRateLimitsTableState";
 import { useInvalidateGatewayRateLimits } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayRateLimits";
@@ -105,7 +100,7 @@ export function GatewayRateLimitsTab({
               <div className="flex h-full min-h-0 flex-col gap-3">
                 <div className="min-h-0 flex-1">
                   <GatewayRateLimitsTable
-                    data={toTableData(rateLimits, rows)}
+                    data={toAsyncTableData(rateLimits, rows)}
                     selectColumn={selectColumn}
                     multiSelect={multiSelect}
                     search={table.search}
@@ -119,15 +114,38 @@ export function GatewayRateLimitsTab({
                     onDeleteRateLimit={handleDeleteRateLimit}
                   />
                 </div>
-                <ConnectedRateLimitsSelectionBar
-                  rows={rows ?? []}
+                <GatewayConnectedTargetsSelectionBar
+                  rows={rows}
                   totalCount={totalCount}
                   selectionStore={selectionStore}
                   matching={table.matching}
                   isBusy={deleteMutation.isPending}
                   onClear={clearSelection}
-                  onOpenDialog={openDialog}
-                  onOpenDeleteDialog={openDeleteDialog}
+                  onSetAppliesTo={({
+                    target,
+                    selectedCount,
+                    singleSelectedRow,
+                  }) =>
+                    openDialog({
+                      mode: "bulkTargets",
+                      target,
+                      selectedCount,
+                      initialAssignments: singleSelectedRow?.assignments,
+                      onAfterSave: clearSelection,
+                    })
+                  }
+                  onDelete={({ target, selectedCount }) => {
+                    const label =
+                      selectedCount === 1
+                        ? "1 selected rate limit"
+                        : `${selectedCount} selected rate limits`;
+                    openDeleteDialog({
+                      target,
+                      title: `Delete ${label}?`,
+                      text: "Requests matching these rules will no longer be capped by them.",
+                      clearAfterDelete: true,
+                    });
+                  }}
                 />
               </div>
             );
@@ -136,83 +154,4 @@ export function GatewayRateLimitsTab({
       )}
     </GatewayRateLimitDialogController>
   );
-}
-
-function ConnectedRateLimitsSelectionBar({
-  rows,
-  totalCount,
-  selectionStore,
-  matching,
-  isBusy,
-  onClear,
-  onOpenDialog,
-  onOpenDeleteDialog,
-}: {
-  rows: GatewayRateLimitRow[];
-  totalCount: number | null;
-  selectionStore: ReturnType<
-    typeof useGatewayRateLimitsTableState
-  >["selectionStore"];
-  matching: { type: "matching"; searchQuery?: string };
-  isBusy: boolean;
-  onClear: () => void;
-  onOpenDialog: (state: RateLimitDialogState) => void;
-  onOpenDeleteDialog: (state: DeleteConfirmationState) => void;
-}) {
-  const rowSelection = useStore(selectionStore, (s) => s.rowSelection);
-  const selectAll = useStore(selectionStore, (s) => s.selectAll);
-  const selectedIds = Object.keys(rowSelection).filter(
-    (id) => rowSelection[id],
-  );
-  const selectedCount =
-    selectAll && totalCount !== null ? totalCount : selectedIds.length;
-  const target: DeleteTarget = selectAll
-    ? matching
-    : { type: "ids", ids: selectedIds };
-
-  const handleSetAppliesTo = () => {
-    const selectedRows = rows.filter((row) => selectedIds.includes(row.id));
-    onOpenDialog({
-      mode: "bulkTargets",
-      target,
-      selectedCount,
-      initialAssignments:
-        !selectAll && selectedRows.length === 1
-          ? selectedRows[0]!.assignments
-          : undefined,
-      onAfterSave: onClear,
-    });
-  };
-
-  const handleDeleteSelected = () => {
-    const label =
-      selectedCount === 1
-        ? "1 selected rate limit"
-        : `${selectedCount} selected rate limits`;
-    onOpenDeleteDialog({
-      target,
-      title: `Delete ${label}?`,
-      text: "Requests matching these rules will no longer be capped by them.",
-      clearAfterDelete: true,
-    });
-  };
-
-  return (
-    <GatewayTargetsSelectionBar
-      selectedCount={selectedCount}
-      isBusy={isBusy}
-      onClear={onClear}
-      onSetAppliesTo={handleSetAppliesTo}
-      onDelete={handleDeleteSelected}
-    />
-  );
-}
-
-function toTableData(
-  query: ReturnType<typeof useGatewayRateLimitsTableState>["rateLimits"],
-  rows: GatewayRateLimitRow[] | undefined,
-): AsyncTableData<GatewayRateLimitRow[]> {
-  if (query.isPending) return { status: "loading" };
-  if (query.isError) return { status: "error", error: query.error.message };
-  return { status: "success", data: rows ?? [] };
 }

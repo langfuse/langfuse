@@ -1,14 +1,9 @@
-import { useStore } from "zustand";
-
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import type { AsyncTableData } from "@/src/components/design-system/table/Table";
-import {
-  GatewayModelAccessPolicyDialogController,
-  type ModelAccessPolicyDialogState,
-} from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/GatewayModelAccessPolicyDialogController";
-import { GatewayTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayTargetsSelectionBar/GatewayTargetsSelectionBar";
+import { GatewayConnectedTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayConnectedTargetsSelectionBar/GatewayConnectedTargetsSelectionBar";
+import { GatewayModelAccessPolicyDialogController } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/GatewayModelAccessPolicyDialogController";
 import { GatewayModelAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/components/GatewayModelAccessPoliciesTable/GatewayModelAccessPoliciesTable";
+import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import { useGatewayModelAccessPoliciesTableState } from "@/src/features/ai-gateway/hooks/useGatewayModelAccessPoliciesTableState";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
@@ -123,7 +118,7 @@ export function GatewayModelAccessPoliciesTab({
                 ) : null}
                 <div className="min-h-0 flex-1">
                   <GatewayModelAccessPoliciesTable
-                    data={toTableData(policies, rows)}
+                    data={toAsyncTableData(policies, rows)}
                     selectColumn={selectColumn}
                     multiSelect={multiSelect}
                     search={table.search}
@@ -137,15 +132,39 @@ export function GatewayModelAccessPoliciesTab({
                     onDeletePolicy={handleDeletePolicy}
                   />
                 </div>
-                <ConnectedPoliciesSelectionBar
-                  rows={rows ?? []}
+                <GatewayConnectedTargetsSelectionBar
+                  rows={rows}
                   totalCount={totalCount}
                   selectionStore={selectionStore}
                   matching={table.matching}
                   isBusy={deleteMutation.isPending}
                   onClear={clearSelection}
-                  onOpenDialog={openDialog}
-                  onOpenDeleteDialog={openDeleteDialog}
+                  onSetAppliesTo={({
+                    target,
+                    selectedCount,
+                    singleSelectedRow,
+                  }) =>
+                    openDialog({
+                      mode: "bulkTargets",
+                      target,
+                      selectedCount,
+                      singleSelectedPolicyId: singleSelectedRow?.id,
+                      initialAssignments: singleSelectedRow?.assignments,
+                      onAfterSave: clearSelection,
+                    })
+                  }
+                  onDelete={({ target, selectedCount }) => {
+                    const label =
+                      selectedCount === 1
+                        ? "1 selected policy"
+                        : `${selectedCount} selected policies`;
+                    openDeleteDialog({
+                      target,
+                      title: `Delete ${label}?`,
+                      text: "Callers covered only by these policies will lose access to the models they granted unless another policy applies to them.",
+                      clearAfterDelete: true,
+                    });
+                  }}
                 />
               </div>
             );
@@ -154,87 +173,4 @@ export function GatewayModelAccessPoliciesTab({
       )}
     </GatewayModelAccessPolicyDialogController>
   );
-}
-
-function ConnectedPoliciesSelectionBar({
-  rows,
-  totalCount,
-  selectionStore,
-  matching,
-  isBusy,
-  onClear,
-  onOpenDialog,
-  onOpenDeleteDialog,
-}: {
-  rows: GatewayModelAccessPolicyRow[];
-  totalCount: number | null;
-  selectionStore: ReturnType<
-    typeof useGatewayModelAccessPoliciesTableState
-  >["selectionStore"];
-  matching: { type: "matching"; searchQuery?: string };
-  isBusy: boolean;
-  onClear: () => void;
-  onOpenDialog: (state: ModelAccessPolicyDialogState) => void;
-  onOpenDeleteDialog: (state: DeleteConfirmationState) => void;
-}) {
-  const rowSelection = useStore(selectionStore, (s) => s.rowSelection);
-  const selectAll = useStore(selectionStore, (s) => s.selectAll);
-  const selectedIds = Object.keys(rowSelection).filter(
-    (id) => rowSelection[id],
-  );
-  const selectedCount =
-    selectAll && totalCount !== null ? totalCount : selectedIds.length;
-  const target: DeleteTarget = selectAll
-    ? matching
-    : { type: "ids", ids: selectedIds };
-
-  const handleSetAppliesTo = () => {
-    const selectedRows = rows.filter((row) => selectedIds.includes(row.id));
-    onOpenDialog({
-      mode: "bulkTargets",
-      target,
-      selectedCount,
-      singleSelectedPolicyId:
-        !selectAll && selectedRows.length === 1
-          ? selectedRows[0]!.id
-          : undefined,
-      initialAssignments:
-        !selectAll && selectedRows.length === 1
-          ? selectedRows[0]!.assignments
-          : undefined,
-      onAfterSave: onClear,
-    });
-  };
-
-  const handleDeleteSelected = () => {
-    const label =
-      selectedCount === 1
-        ? "1 selected policy"
-        : `${selectedCount} selected policies`;
-    onOpenDeleteDialog({
-      target,
-      title: `Delete ${label}?`,
-      text: "Callers covered only by these policies will lose access to the models they granted unless another policy applies to them.",
-      clearAfterDelete: true,
-    });
-  };
-
-  return (
-    <GatewayTargetsSelectionBar
-      selectedCount={selectedCount}
-      isBusy={isBusy}
-      onClear={onClear}
-      onSetAppliesTo={handleSetAppliesTo}
-      onDelete={handleDeleteSelected}
-    />
-  );
-}
-
-function toTableData(
-  query: ReturnType<typeof useGatewayModelAccessPoliciesTableState>["policies"],
-  rows: GatewayModelAccessPolicyRow[] | undefined,
-): AsyncTableData<GatewayModelAccessPolicyRow[]> {
-  if (query.isPending) return { status: "loading" };
-  if (query.isError) return { status: "error", error: query.error.message };
-  return { status: "success", data: rows ?? [] };
 }
