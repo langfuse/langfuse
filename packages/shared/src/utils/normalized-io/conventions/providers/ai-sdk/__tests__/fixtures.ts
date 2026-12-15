@@ -661,6 +661,77 @@ const userQuestion: NormalizedMessage = {
 };
 export const aiSdkResultTextFixtures: NormalizedIOFixture[] = [
   {
+    name: "keeps a user-wrapped tool result distinct from an assistant's top-level text",
+    spanIO: {
+      input: {
+        role: "user",
+        text: "Order status",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call_1",
+            toolName: "lookup_order",
+            result: "Shipped",
+          },
+        ],
+      },
+      output: { role: "assistant", text: "Your order shipped." },
+      metadata: undefined,
+    },
+    expected: {
+      messages: [
+        {
+          source: "input",
+          role: "tool",
+          parts: [
+            {
+              type: "tool-result",
+              toolCallId: "call_1",
+              toolName: "lookup_order",
+              output: { type: "text", value: "Shipped" },
+            },
+          ],
+        },
+        {
+          source: "output",
+          role: "assistant",
+          parts: [{ type: "text", text: "Your order shipped." }],
+        },
+      ],
+      toolDefinitions: [],
+    },
+  },
+  {
+    name: "uses top-level text only when the native text block is empty",
+    spanIO: {
+      input: { role: "assistant", content: "Hello", text: "Hello" },
+      output: {
+        tool_calls: [],
+        content: [{ type: "text", text: "" }],
+        text: "Your order shipped.",
+      },
+      metadata: undefined,
+    },
+    expected: {
+      messages: [
+        {
+          source: "input",
+          role: "assistant",
+          parts: [{ type: "text", text: "Hello" }],
+        },
+        {
+          source: "output",
+          role: "assistant",
+          parts: [
+            { type: "text", text: "Your order shipped." },
+            { type: "text", text: "" },
+          ],
+        },
+      ],
+      toolDefinitions: [],
+    },
+  },
+  {
     name: "keeps a result object's text beside its tool calls",
     spanIO: {
       input: [{ role: "user", content: "When does order 42 ship?" }],

@@ -281,12 +281,17 @@ function aiSdkResultText(
   value: Record<string, unknown>,
   baseParts: readonly NormalizedMessagePart[],
 ): SiblingPartContribution[] {
+  // A user turn containing only tool results must stay eligible for tool-role coercion.
   const resultShaped =
-    Array.isArray(value.toolCalls) ||
-    Array.isArray(value.tool_calls) ||
-    typeof value.role === "string";
+    typeof value.role === "string"
+      ? value.role.toLowerCase() === "assistant"
+      : Array.isArray(value.toolCalls) || Array.isArray(value.tool_calls);
   const text = optionalString(value.text);
-  if (!resultShaped || !text || baseParts.some((part) => part.type === "text"))
+  if (
+    !resultShaped ||
+    !text ||
+    baseParts.some((part) => part.type === "text" && part.text.length > 0)
+  )
     return [];
   const reasoning =
     optionalString(value.reasoningText) ?? optionalString(value.reasoning);
