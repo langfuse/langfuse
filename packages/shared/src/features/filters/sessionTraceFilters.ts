@@ -1,6 +1,9 @@
 import { singleFilterList } from "../../interfaces/filters";
 import { eventsTableCols } from "../../eventsTable";
-import { type ColumnDefinition } from "../../tableDefinitions/types";
+import {
+  type ColumnDefinition,
+  type UiColumnDefinition,
+} from "../../tableDefinitions/types";
 
 export const sessionTraceFilterColumns: ColumnDefinition[] = [
   {
@@ -50,7 +53,7 @@ export const sessionTraceFilterSchema = singleFilterList
       const column =
         legacyObservationColumns[filter.column] ??
         eventsTableCols.find(
-          (column: ColumnDefinition) =>
+          (column: UiColumnDefinition) =>
             column.name === filter.column ||
             column.aliases?.includes(filter.column),
         )?.id ??

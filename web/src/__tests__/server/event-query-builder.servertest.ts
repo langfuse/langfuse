@@ -14,11 +14,14 @@ import {
   EventsQueryBuilder,
   ExperimentsAggregationQueryBuilder,
 } from "@langfuse/shared/src/server/queries/clickhouse-sql";
-import {
-  eventsTableCachedInputCostSql,
-  eventsTableCachedInputTokensSql,
-  eventsTableCols,
-} from "@langfuse/shared";
+import { eventsTableCols } from "@langfuse/shared";
+
+const cachedKey = (key: string) =>
+  `(positionCaseInsensitive(${key}, 'cached') > 0 OR positionCaseInsensitive(${key}, 'cache_read') > 0)`;
+const cachedInputSql = (details: string) =>
+  `if(mapExists((k, v) -> ${cachedKey("k")}, ${details}), arraySum(mapValues(mapFilter(x -> ${cachedKey("x.1")}, ${details}))), NULL)`;
+const eventsTableCachedInputTokensSql = cachedInputSql("e.usage_details");
+const eventsTableCachedInputCostSql = cachedInputSql("e.cost_details");
 
 describe("buildEventsFilterOptionsForColumnsQuery", () => {
   it.each([
