@@ -4,7 +4,6 @@ import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { type OrderByState } from "@langfuse/shared";
 import {
-  type Column,
   type ColumnDef,
   type ColumnOrderState,
   type OnChangeFn,
@@ -14,7 +13,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical } from "@langfuse/icons";
-import { type ComponentProps, type CSSProperties, useMemo } from "react";
+import { type ComponentProps, useMemo } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -192,7 +191,6 @@ export function Table<TData extends object>({
 
   const visibleColumns = table.getVisibleLeafColumns();
   const overflow = useHorizontalOverflowEnd<HTMLDivElement>();
-  const minWidthStyle = getFlexTableMinWidthStyle(visibleColumns);
 
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
@@ -206,12 +204,7 @@ export function Table<TData extends object>({
         <table
           aria-label={tableName}
           data-overflow-end={overflow.isOverflowingEnd ? "" : undefined}
-          className={clsx(
-            "group/table w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm",
-            minWidthStyle &&
-              "min-w-(--table-min-width) md:min-w-(--table-min-width-md)",
-          )}
-          style={minWidthStyle}
+          className="group/table w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm"
         >
           <thead className="sticky top-0 z-20 [&_tr]:border-b">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -247,9 +240,7 @@ export function Table<TData extends object>({
                           column.hideBelowMd && "hidden md:table-cell",
                         ),
                       )}
-                      style={{
-                        width: column.isFlexWidth ? "auto" : header.getSize(),
-                      }}
+                      style={{ width: header.getSize() }}
                     >
                       <div className="flex min-w-0 items-center select-none">
                         {!header.isPlaceholder && !isSortable && (
@@ -604,25 +595,4 @@ function TableActionsLoadingCell({
       {hasActions ? overflowSkeleton : null}
     </div>
   );
-}
-
-/**
- * A flex column takes `width: auto`, which collapses to nothing once fixed
- * columns fill the table. A minimum table width of every column's size keeps
- * the flex column at its own size and scrolls the table instead. Columns hidden
- * below md only count from md up.
- */
-function getFlexTableMinWidthStyle<TData>(columns: Column<TData>[]) {
-  if (!columns.some((column) => column.columnDef.isFlexWidth)) return undefined;
-
-  const sumSizes = (sizedColumns: Column<TData>[]) =>
-    sizedColumns.reduce((total, column) => total + column.getSize(), 0);
-  const style: CSSProperties & {
-    "--table-min-width": string;
-    "--table-min-width-md": string;
-  } = {
-    "--table-min-width": `${sumSizes(columns.filter((column) => !column.columnDef.hideBelowMd))}px`,
-    "--table-min-width-md": `${sumSizes(columns)}px`,
-  };
-  return style;
 }

@@ -33,23 +33,6 @@ const columns = [
     header: "Created at",
   }),
 ];
-const flexColumns = [
-  createTextTableColumn<Row>({
-    accessorKey: "name",
-    header: "Name",
-  }),
-  createTextTableColumn<Row>({
-    accessorKey: "description",
-    header: "Description",
-    size: 240,
-    isFlexWidth: true,
-  }),
-  createBadgeTableColumn<Row>({
-    accessorKey: "status",
-    header: "Status",
-    size: 100,
-  }),
-];
 const onView = fn();
 
 type TableStoryProps = Parameters<typeof Table<Row>>[0];
@@ -268,30 +251,6 @@ export const StickyActions = meta.story({
   },
   render: (args) => (
     <div className="flex h-64 w-[480px]">
-      <TableStory {...args} />
-    </div>
-  ),
-});
-
-export const FlexColumn = meta.story({
-  args: {
-    columns: flexColumns,
-    data: { status: "success", data: sortableRows },
-  },
-  render: (args) => (
-    <div className="flex h-64 w-[960px]">
-      <TableStory {...args} />
-    </div>
-  ),
-});
-
-export const FlexColumnNarrow = meta.story({
-  args: {
-    columns: flexColumns,
-    data: { status: "success", data: sortableRows },
-  },
-  render: (args) => (
-    <div className="flex h-64 w-[320px]">
       <TableStory {...args} />
     </div>
   ),
