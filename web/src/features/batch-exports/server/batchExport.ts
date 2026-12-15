@@ -117,6 +117,14 @@ export const batchExportRouter = createTRPCRouter({
   create: protectedProjectProcedure
     .input(CreateBatchExportSchema)
     .mutation(async ({ input, ctx }) => {
+      if (env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "Batch exports are disabled on this instance by your administrator.",
+        });
+      }
+
       try {
         // Check permissions, esp. projectId
         throwIfNoProjectAccess({
