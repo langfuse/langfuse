@@ -120,7 +120,8 @@ export function Table<TData extends object>({
     const actionsColumnSize = (() => {
       if (hasPrimaryAction && hasActions) return 136;
       if (hasPrimaryAction) return 112;
-      return 48;
+      // The 24px overflow menu plus the cell's 8px padding on both sides.
+      return 40;
     })();
     const hideColumnBelowMd =
       actionsVisibility === "belowMd" && !hasPrimaryAction;
