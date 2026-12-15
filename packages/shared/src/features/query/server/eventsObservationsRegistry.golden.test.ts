@@ -444,6 +444,35 @@ describeWithClickhouse("v2 observations registry SQL", () => {
     },
   );
 
+  // Two generations at 1000 tokens/s: one inside a single second, one
+  // crossing a second boundary.
+  it(
+    "measures tokens per second from the millisecond duration",
+    { timeout: 30_000 },
+    () => {
+      const eb: QueryBuilder = expressionBuilder(baseQuery());
+      const sqlOf = (name: "tokensPerSecond" | "outputTokensPerSecond") =>
+        renderClickhouseExpression(
+          EVENTS_OBSERVATIONS_MEASURES[name].expression(eb, "single"),
+        );
+      const generation = (start: string, end: string, tokens: number) =>
+        `SELECT map('output', ${tokens}, 'total', ${tokens}) AS usage_details,
+          toDateTime64('2026-12-01 00:00:${start}', 3) AS start_time,
+          toDateTime64('2026-12-01 00:00:${start}', 3) AS completion_start_time,
+          toDateTime64('2026-12-01 00:00:${end}', 3) AS end_time`;
+      const rows = executeClickhouseLocal(
+        `SELECT ${sqlOf("tokensPerSecond")}, ${sqlOf("outputTokensPerSecond")}
+        FROM (${generation("00.100", "00.900", 800)}
+          UNION ALL ${generation("01.950", "02.050", 100)}) AS e
+        ORDER BY e.start_time FORMAT JSONCompactEachRow`,
+      );
+      expect(rows.split("\n").map((row) => JSON.parse(row))).toEqual([
+        [1000, 1000],
+        [1000, 1000],
+      ]);
+    },
+  );
+
   // One observation: a repeated skill, a skill without a version, and the
   // same path loaded from two skills.
   it(

@@ -604,10 +604,10 @@ export const observationsView = {
       defaultAggregation: "sum",
     },
     outputTokensPerSecond: {
-      // Calculate average output tokens per second. Denominator uses seconds to align
-      // with the `tokens/s` unit; NULL values avoided by guarding against a 0-second
-      // duration.
-      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('second', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0)`,
+      // Calculate average output tokens per second. The duration is read in
+      // milliseconds and converted to seconds for the `tokens/s` unit, so calls
+      // shorter than a second count; a zero duration gives NULL.
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('millisecond', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)) / 1000, 0)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -617,7 +617,7 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('second', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0)",
+      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('millisecond', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)) / 1000, 0)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
@@ -1704,7 +1704,7 @@ export const eventsObservationsView = {
       defaultAggregation: "sum",
     },
     outputTokensPerSecond: {
-      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('second', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0)`,
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('millisecond', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)) / 1000, 0)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -1714,7 +1714,7 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('second', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0)",
+      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('millisecond', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)) / 1000, 0)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
