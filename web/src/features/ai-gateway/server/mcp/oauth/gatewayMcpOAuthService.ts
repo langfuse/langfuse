@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 
 import {
   auth as mcpAuth,
+  checkResourceAllowed,
   ClientCredentialsProvider,
   discoverOAuthServerInfo,
   exchangeAuthorization,
@@ -358,7 +359,10 @@ export class GatewayMcpOAuthService {
     };
 
     const shouldWriteSecret =
-      Boolean(savedClient) || resolvedRegistrationType === "cimd" || isRebind;
+      Boolean(savedClient) ||
+      (resolvedRegistrationType === "cimd" &&
+        server.encryptedCredential !== null) ||
+      isRebind;
     const configUnchanged =
       !shouldWriteSecret &&
       !isRebind &&
@@ -516,6 +520,7 @@ export class GatewayMcpOAuthService {
     if (
       !ctx ||
       new URL(ctx.server.url).origin !== pending.serverUrlOrigin ||
+      !matchesServerResource(resource, ctx.server.url) ||
       ctx.oauthConfig.clientId !== pending.clientId ||
       ctx.oauthConfig.issuer !== expectedIssuer
     ) {
@@ -693,6 +698,22 @@ export class GatewayMcpOAuthService {
               },
             });
             if (!saved.updated) {
+              const latestServer = await this.repo.findByIdWithCredentials({
+                organizationId,
+                id: server.id,
+              });
+              if (
+                latestServer?.authType === "OAUTH_CLIENT_CREDENTIALS" &&
+                defaultRedis
+              ) {
+                const latestKey = `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${server.id}:${latestServer.updatedAt.getTime()}`;
+                const latestToken = decryptUserOAuthToken(
+                  await defaultRedis.get(latestKey).catch(() => null),
+                );
+                if (latestToken && isUnexpired(latestToken)) {
+                  return latestToken.accessToken;
+                }
+              }
               return null;
             }
             activeCacheKey = `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${server.id}:${saved.updatedAt.getTime()}`;
@@ -715,17 +736,18 @@ export class GatewayMcpOAuthService {
           });
           const payload = toStoredTokenPayload(tokens, issuer, resource);
           if (defaultRedis) {
+            const encryptedPayload = encryptUserOAuthToken(payload);
             const ttlSeconds = tokens.expires_in
               ? Math.max(5, Math.min(3600, Math.floor(tokens.expires_in)))
               : 300;
             await defaultRedis
-              .set(
-                activeCacheKey,
-                encryptUserOAuthToken(payload),
-                "EX",
-                ttlSeconds,
-              )
+              .set(activeCacheKey, encryptedPayload, "EX", ttlSeconds)
               .catch(() => {});
+            if (activeCacheKey !== cacheKey) {
+              await defaultRedis
+                .set(cacheKey, encryptedPayload, "EX", Math.min(ttlSeconds, 30))
+                .catch(() => {});
+            }
           }
           return payload.accessToken;
         } catch (error) {
@@ -761,7 +783,7 @@ export class GatewayMcpOAuthService {
       !current ||
       !cfg?.issuer ||
       current.issuer !== cfg.issuer ||
-      !matchesServerResourceOrigin(current.resource, params.server.url)
+      !matchesServerResource(current.resource, params.server.url)
     ) {
       return { status: "missing" };
     }
@@ -782,10 +804,7 @@ export class GatewayMcpOAuthService {
           !reloaded?.token ||
           !reloaded.oauthConfig.issuer ||
           reloaded.token.issuer !== reloaded.oauthConfig.issuer ||
-          !matchesServerResourceOrigin(
-            reloaded.token.resource,
-            reloaded.server.url,
-          )
+          !matchesServerResource(reloaded.token.resource, reloaded.server.url)
         ) {
           return { status: "missing" };
         }
@@ -861,7 +880,12 @@ export class GatewayMcpOAuthService {
       userId,
     });
     const issuer = latest?.oauthConfig.issuer ?? null;
-    if (!latest?.token || !issuer || latest.token.issuer !== issuer) {
+    if (
+      !latest?.token ||
+      !issuer ||
+      latest.token.issuer !== issuer ||
+      !matchesServerResource(latest.token.resource, latest.server.url)
+    ) {
       return { status: "missing" };
     }
     const { oauthConfig, token } = latest;
@@ -1043,13 +1067,19 @@ function getClientMetadataUrl(): string {
   return buildProductUrl(GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH);
 }
 
-function matchesServerResourceOrigin(
+function matchesServerResource(
   tokenResource: string | undefined,
   serverUrl: string,
 ): boolean {
   if (!tokenResource) return true;
   try {
-    return new URL(tokenResource).origin === new URL(serverUrl).origin;
+    return (
+      new URL(tokenResource).origin === new URL(serverUrl).origin &&
+      checkResourceAllowed({
+        requestedResource: resourceUrlFromServerUrl(serverUrl),
+        configuredResource: tokenResource,
+      })
+    );
   } catch {
     return false;
   }

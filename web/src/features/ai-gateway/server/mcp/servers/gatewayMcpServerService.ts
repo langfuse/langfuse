@@ -626,11 +626,11 @@ export class GatewayMcpServerService {
       sameType &&
       isStatic &&
       prev?.hasClientSecret &&
-      params.isUrlOriginChanged &&
+      (params.isUrlOriginChanged || params.isUrlChanged) &&
       !providedSecret
     ) {
       throw new InvalidRequestError(
-        "A new OAuth client secret is required when changing the server URL origin",
+        "A new OAuth client secret is required when changing the server URL",
       );
     }
 
@@ -641,7 +641,7 @@ export class GatewayMcpServerService {
       (isStatic && prev?.clientId !== nextClientId) ||
       isTokenUrlChanged ||
       params.isUrlOriginChanged ||
-      (isShared && params.isUrlChanged);
+      params.isUrlChanged;
     const authChanged =
       mustReset ||
       providedSecret !== undefined ||
