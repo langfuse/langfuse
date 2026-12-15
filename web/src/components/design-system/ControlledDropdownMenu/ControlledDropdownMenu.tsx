@@ -65,6 +65,7 @@ const menuBodyVariants = cva(
         false: "after:opacity-0",
       },
       hasTitle: {
+        // The header's height: pt-2.5, one text-xs line and pb-1.
         true: "before:top-7.5",
         false: "before:top-0",
       },
@@ -998,12 +999,7 @@ function DropdownMenuNode({
                 : {})}
             >
               {hasHeader ? (
-                <div
-                  className={clsx(
-                    "bg-popover text-muted-foreground sticky top-0 z-1 px-3 pt-2.5 text-xs font-bold",
-                    search && "pb-1",
-                  )}
-                >
+                <div className="bg-popover text-muted-foreground sticky top-0 z-1 px-3 pt-2.5 pb-1 text-xs font-bold">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       {title}
