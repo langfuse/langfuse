@@ -119,6 +119,8 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
 
 `tools/list` offers only the tools the key's role may run: each tool's `action` is checked with `authorizeProject`, the check `tools/call` runs. A read-only key lists no write tools. A key bound to no project lists a tool when its role allows the tool in at least one of its projects. Calling a tool the list hid still returns the 403 that names the missing permission.
 
+Each `tools/list` response records two Datadog distributions: `langfuse.mcp.tools_list.tool_count` (tools listed) and `langfuse.mcp.tools_list.response_bytes` (serialized response size, a proxy for the context a client spends loading every definition).
+
 ### Multi-project access
 
 Keys bound to no project, such as organization keys, pass a required `projectId` on every project tool call; `listProjects` lists the projects they can access. Each call is authorized on the project it names.
