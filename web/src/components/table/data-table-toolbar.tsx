@@ -19,7 +19,7 @@ import { ToolbarFilterBuilder } from "@/src/features/filters/components/ToolbarF
 import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
 import {
   type FilterState,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type OrderByState,
   type TableViewPresetState,
   TableViewPresetTableName,
@@ -138,7 +138,7 @@ interface RefreshConfig {
 
 interface DataTableToolbarProps<TData, TValue> {
   columns: LangfuseColumnDef<TData, TValue>[];
-  filterColumnDefinition?: ColumnDefinition[];
+  filterColumnDefinition?: UiColumnDefinition[];
   searchConfig?: SearchConfig;
   /** Authoritative search query to persist into saved views. Use when the
    * toolbar's own search field is hidden (e.g. search-bar mode) so the live

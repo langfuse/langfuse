@@ -7,7 +7,7 @@ import { isValidTableName } from "../../clickhouse/schemaUtils";
 import { logger } from "../../logger";
 import {
   findUiColumnMapping,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type UiColumnMappings,
 } from "../../../tableDefinitions/types";
 
@@ -43,7 +43,7 @@ class QueryBuilderError extends Error {
 export const createFilterFromFilterState = (
   filter: EventsTableFilterState,
   columnMapping: UiColumnMappings,
-  columnDefinitions?: ColumnDefinition[],
+  columnDefinitions?: UiColumnDefinition[],
 ) => {
   const applicableFilters = filter.filter(
     (frontEndFilter) => frontEndFilter.type !== "positionInTrace",
@@ -186,7 +186,7 @@ export const createFilterFromFilterState = (
 // definition.
 const resolveNullFilterEmptiness = (
   column: UiColumnMappings[number],
-  columnDefinitions?: ColumnDefinition[],
+  columnDefinitions?: UiColumnDefinition[],
 ) => {
   const lowering =
     column.eventsFieldId === undefined

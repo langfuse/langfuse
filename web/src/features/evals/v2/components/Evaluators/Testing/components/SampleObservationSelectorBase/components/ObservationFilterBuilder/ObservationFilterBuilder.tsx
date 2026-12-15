@@ -1,4 +1,4 @@
-import type { ColumnDefinition, FilterState } from "@langfuse/shared";
+import type { UiColumnDefinition, FilterState } from "@langfuse/shared";
 import { type ComponentProps } from "react";
 import {
   ControlledFilterBuilderEditor,
@@ -13,7 +13,7 @@ export function ObservationFilterBuilder({
   queryOnlyColumnIds,
   operators,
 }: {
-  columns: ColumnDefinition[];
+  columns: UiColumnDefinition[];
   filterState: FilterState;
   onChange: (filters: FilterState) => void;
   queryOnlyColumnIds: string[];

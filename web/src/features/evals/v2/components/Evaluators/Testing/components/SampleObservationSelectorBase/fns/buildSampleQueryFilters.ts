@@ -1,5 +1,5 @@
 /* eslint-disable @repo/export-rules */
-import type { ColumnDefinition, FilterState } from "@langfuse/shared";
+import type { UiColumnDefinition, FilterState } from "@langfuse/shared";
 
 import type { ObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 import {
@@ -19,8 +19,8 @@ export function buildSampleQueryFilters(
 }
 
 export function removeInternalEvaluationEnvironmentColumnOptions(
-  columns: ColumnDefinition[],
-): ColumnDefinition[] {
+  columns: UiColumnDefinition[],
+): UiColumnDefinition[] {
   const internalEnvironments = new Set<string>(
     INTERNAL_EVALUATION_ENVIRONMENTS,
   );
