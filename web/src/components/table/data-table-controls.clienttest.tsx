@@ -400,6 +400,66 @@ describe("CategoricalFacet", () => {
     expect(screen.queryByText("No options found")).not.toBeInTheDocument();
   });
 
+  it("keeps selected values visible and uncheckable alongside the inline error when options fail to load", () => {
+    const onChange = vi.fn();
+    const onRetry = vi.fn();
+    const { rerender } = render(
+      <AccordionPrimitive.Root type="multiple" value={["userId"]}>
+        <CategoricalFacet
+          label="User ID"
+          filterKey="userId"
+          expanded
+          loading={false}
+          options={[]}
+          counts={new Map()}
+          value={["user-a", "user-b"]}
+          onChange={onChange}
+          isActive
+          isDisabled={false}
+          onReset={() => {}}
+          hasLoadError
+          onRetry={onRetry}
+        />
+      </AccordionPrimitive.Root>,
+      { wrapper: LayerProvider },
+    );
+
+    expect(screen.getByText("Couldn't load values")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    const userACheckbox = screen.getByRole("checkbox", { name: /user-a/ });
+    const userBCheckbox = screen.getByRole("checkbox", { name: /user-b/ });
+    expect(userACheckbox).toBeChecked();
+    expect(userBCheckbox).toBeChecked();
+
+    fireEvent.click(userACheckbox);
+    expect(onChange).toHaveBeenCalledWith(["user-b"]);
+
+    rerender(
+      <AccordionPrimitive.Root type="multiple" value={["userId"]}>
+        <CategoricalFacet
+          label="User ID"
+          filterKey="userId"
+          expanded
+          loading={false}
+          options={[]}
+          counts={new Map()}
+          value={[]}
+          onChange={onChange}
+          isActive={false}
+          isDisabled={false}
+          onReset={() => {}}
+          hasLoadError
+          onRetry={onRetry}
+        />
+      </AccordionPrimitive.Root>,
+    );
+
+    expect(screen.getByText("Couldn't load values")).toBeInTheDocument();
+    expect(screen.queryByText("No options found")).not.toBeInTheDocument();
+  });
+
   it("shows Clear for active selected values even when the backend returns no options", () => {
     render(
       <AccordionPrimitive.Root type="multiple" value={["type"]}>

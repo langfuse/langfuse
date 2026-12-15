@@ -1544,7 +1544,7 @@ export function CategoricalFacet({
                   )}
                 </div>
               ) : null}
-              {!(hasLoadError && options.length === 0) ? (
+              {!(hasLoadError && options.length === 0 && value.length === 0) ? (
                 <CategoricalFilterSelect
                   tableName={tableName}
                   filterKey={filterKey}
