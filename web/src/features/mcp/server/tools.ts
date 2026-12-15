@@ -6,6 +6,7 @@
  */
 
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import { authorizeProject } from "@/src/features/rbac/authorize";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
 import type { ServerContext } from "../types";
 import type { McpToolset } from "./toolsets";
@@ -148,10 +149,11 @@ export async function getEnabledTools(
         : [],
     ),
   );
-  const tools = enabled.flat();
-  const callable = automationCallableTools(tools, context);
-  if (context.projectId) return callable;
-  return callable.map(withProjectIdArgument);
+  const listed = enabled
+    .flat()
+    .filter((tool) => isAuthorizedToList(tool, context));
+  if (context.projectId) return listed;
+  return listed.map(withProjectIdArgument);
 }
 
 /** isFeatureSelected is whether the client's `?toolsets=` selection lists the feature. */
@@ -162,14 +164,30 @@ function isFeatureSelected(
   return !selectedToolsets || selectedToolsets.has(feature.toolset);
 }
 
-/** automationCallableTools keeps only the tools an automation may call; other contexts get every tool. */
-function automationCallableTools(
-  tools: RegisteredTool[],
+/**
+ * Whether tools/list offers a tool: the credential may run its action in its
+ * bound project or, bound to none, in at least one project it reaches. Calls
+ * are still authorized on the project they name.
+ */
+function isAuthorizedToList(
+  tool: RegisteredTool,
   context: ServerContext,
-): RegisteredTool[] {
-  if (context.inAppAgent?.permissions !== "automation") return tools;
-  return tools.filter((tool) => canCallTool(tool, context));
+): boolean {
+  const { action } = tool.definition;
+  if (action === __dangerouslySkipAuthz) return true;
+  return listedProjectIds(context).some(
+    (projectId) => authorizeProject(context.auth, action, projectId).success,
+  );
 }
+
+/** listedProjectIds are the projects tools/list checks: the bound one, else every project the credential reaches. */
+function listedProjectIds(context: ServerContext): string[] {
+  if (context.projectId) return [context.projectId];
+  const { principal } = context.auth;
+  if (principal.kind === "admin") return [];
+  return principal.organizations.flatMap((org) => org.projectIds);
+}
+
 /**
  * The tool with this name, when its feature is enabled in this context. Only
  * the owning feature's check runs, so a call costs no other feature's lookup.
@@ -190,9 +208,9 @@ export async function getEnabledTool(
 }
 
 /**
- * Whether the context may call a listed tool. In-app agent keys list every
- * enabled tool but call only read-only ones, plus the mutating tools a prior
- * approval allowed for this run.
+ * Whether the context may call a listed tool. In-app agent keys call only
+ * read-only tools, plus the mutating tools a prior approval allowed for this
+ * run; an automation calls only the tools its run allows.
  */
 export function canCallTool(
   tool: RegisteredTool,
