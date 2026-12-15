@@ -1,13 +1,13 @@
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
-import { isGatewayFeedbackVisible } from "@/src/features/ai-gateway/fns/isGatewayFeedbackVisible";
+import { getGatewayFeedbackMode } from "@/src/features/ai-gateway/fns/getGatewayFeedbackMode";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 
-/** Whether the current deployment allows showing the AI Gateway feedback card. */
-export function useIsGatewayFeedbackVisible() {
+/** Which AI Gateway feedback card mode applies to this deployment. */
+export function useGatewayFeedbackMode() {
   const { isLangfuseCloud, region } = useLangfuseCloudRegion();
   const uiCustomization = useUiCustomization();
 
-  return isGatewayFeedbackVisible({
+  return getGatewayFeedbackMode({
     isLangfuseCloud,
     region,
     hasCustomSupportHref: Boolean(uiCustomization?.supportHref),
