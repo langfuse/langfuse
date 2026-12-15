@@ -1,0 +1,622 @@
+import { type z } from "zod";
+import { type MultiQueryTab } from "@langfuse/shared/dashboards";
+import {
+  type applyMultiQueryFormulas,
+  isFormulaSeriesId,
+} from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
+import { groupedMetricTable } from "@/src/features/dashboard-blocks/multi-query/multiQueryTable";
+import { multiQueryFormatter } from "@/src/features/dashboard-blocks/multi-query/multiQueryPresentation";
+import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
+import { assertUnreachable } from "@/src/utils/types";
+import {
+  MAX_REPORT_NESTING,
+  type InboxPropertyDisplaySchema,
+  type ReportBlock,
+  type ReportTextNode,
+  StoredReportBlockSchema,
+} from "../schema";
+import { getReportProperties } from "./getReportProperties";
+import { renderReportChartSvg } from "./renderReportChartSvg";
+
+type InboxPropertyDisplay = z.output<typeof InboxPropertyDisplaySchema>;
+type MultiQueryChartResult = ReturnType<typeof applyMultiQueryFormulas>;
+
+type ResolvedReportBlockData =
+  | {
+      kind: "liveTable";
+      status: "ready";
+      columns: string[];
+      rows: { id: string; cells: (string | number)[] }[];
+    }
+  | {
+      kind: "liveTable";
+      status: "unavailable";
+      reason: string;
+    }
+  | {
+      kind: "chart";
+      status: "ready";
+      config: MultiQueryTab;
+      timeRange: { fromTimestamp: string; toTimestamp: string };
+      result: MultiQueryChartResult;
+    }
+  | {
+      kind: "chart";
+      status: "unavailable";
+      reason: string;
+    };
+
+export type ReportExportDocument = {
+  documentId: string;
+  title: string;
+  properties: unknown;
+  blocks: unknown[];
+  resolvedBlocks: Record<string, ResolvedReportBlockData>;
+};
+
+type SerializedReportAsset = {
+  path: string;
+  content: string;
+};
+
+type ChartSerializationMode = "bundle" | "inline";
+
+type SerializeReportDocumentToMarkdownParams = {
+  reportTitle: string;
+  includeReportTitleHeading: boolean;
+  document: ReportExportDocument;
+  propertyDisplay: InboxPropertyDisplay[] | undefined;
+  chartMode: ChartSerializationMode;
+  assetPrefix: string;
+  usedAssetPaths: Set<string>;
+};
+
+function safeLink(href: string): string | undefined {
+  try {
+    const url = new URL(href, "https://report.invalid");
+    if (url.protocol === "https:" || url.protocol === "http:") return href;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function escapeMarkdownTableCell(value: string): string {
+  return value
+    .replace(/\r?\n/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|");
+}
+
+function escapeMarkdownAlt(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/[[\]]/g, "\\$&");
+}
+
+function escapeMarkdownLinkDestination(href: string): string {
+  return href.replace(/\\/g, "\\\\").replace(/[()]/g, "\\$&");
+}
+
+function formatCodeSpan(text: string): string {
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g)?.map((match) => match.length) ?? []),
+  );
+  const fence = "`".repeat(longestRun + 1);
+  const needsPadding =
+    text.startsWith("`") ||
+    text.endsWith("`") ||
+    (text.startsWith(" ") && text.endsWith(" ") && text.trim().length > 0);
+  return needsPadding ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
+}
+
+function formatCodeBlock(text: string): string {
+  const longestRun = Math.max(
+    2,
+    ...(text.match(/`+/g)?.map((match) => match.length) ?? []),
+  );
+  const fence = "`".repeat(longestRun + 1);
+  return `${fence}\n${text}\n${fence}`;
+}
+
+function formatMarkdownTable(
+  columns: string[],
+  rows: (string | number)[][],
+): string {
+  if (columns.length === 0) return "";
+  const header = columns.map((col) => escapeMarkdownTableCell(col));
+  const separator = columns.map(() => "---");
+  const lines = [
+    `| ${header.join(" | ")} |`,
+    `| ${separator.join(" | ")} |`,
+    ...rows.map(
+      (row) =>
+        `| ${columns
+          .map((_, index) => escapeMarkdownTableCell(String(row[index] ?? "")))
+          .join(" | ")} |`,
+    ),
+  ];
+  return lines.join("\n");
+}
+
+function serializeInlineNode(node: ReportTextNode): string {
+  if (node.type === "hard_break") return "  \n";
+  if (node.type === "image") {
+    return node.attrs.alt
+      ? `_Image unsupported: ${node.attrs.alt}._`
+      : "_Image unsupported._";
+  }
+  if (node.type === "text") {
+    return (
+      node.marks?.reduce<string>((current, mark) => {
+        if (mark.type === "code") return formatCodeSpan(current);
+        if (mark.type === "bold" || mark.type === "strong") {
+          return `**${current}**`;
+        }
+        if (mark.type === "em") return `*${current}*`;
+        if (mark.type === "link") {
+          const href = safeLink(mark.attrs.href);
+          if (!href) return current;
+          const titlePart = mark.attrs.title
+            ? ` "${mark.attrs.title.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+            : "";
+          return `[${current}](${escapeMarkdownLinkDestination(href)}${titlePart})`;
+        }
+        return assertUnreachable(mark.type);
+      }, node.text) ?? node.text
+    );
+  }
+  return "";
+}
+
+function serializeInlineChildren(
+  content: ReportTextNode[] | undefined,
+): string {
+  return (content ?? []).map(serializeInlineNode).join("");
+}
+
+function prefixLines(text: string, prefix: string): string {
+  return text
+    .split("\n")
+    .map((line) => (line.length > 0 ? `${prefix}${line}` : prefix.trimEnd()))
+    .join("\n");
+}
+
+function serializeListItem(
+  item: Extract<ReportTextNode, { type: "list_item" }>,
+  marker: string,
+): string {
+  const indent = " ".repeat(marker.length);
+  const blocks = item.content.map(serializeTextBlockNode);
+  const [first = "", ...rest] = blocks;
+  const firstLines = first.split("\n");
+  const headed = [
+    `${marker}${firstLines[0] ?? ""}`,
+    ...firstLines.slice(1).map((line) => `${indent}${line}`),
+  ].join("\n");
+  if (rest.length === 0) return headed;
+  const indentedRest = rest
+    .map((block) => prefixLines(block, indent))
+    .join("\n\n");
+  return `${headed}\n\n${indentedRest}`;
+}
+
+function serializeTextBlockNode(node: ReportTextNode): string {
+  if (node.type === "paragraph") {
+    return serializeInlineChildren(node.content);
+  }
+  if (node.type === "heading") {
+    return `${"#".repeat(node.attrs.level)} ${serializeInlineChildren(node.content)}`;
+  }
+  if (node.type === "code_block") {
+    const code = (node.content ?? []).map((child) => child.text).join("");
+    return formatCodeBlock(code);
+  }
+  if (node.type === "horizontal_rule") {
+    return "---";
+  }
+  if (node.type === "blockquote") {
+    const inner = node.content.map(serializeTextBlockNode).join("\n\n");
+    return prefixLines(inner, "> ");
+  }
+  if (node.type === "bullet_list") {
+    return node.content.map((item) => serializeListItem(item, "- ")).join("\n");
+  }
+  if (node.type === "ordered_list") {
+    const start = node.attrs?.order ?? 1;
+    return node.content
+      .map((item, index) => serializeListItem(item, `${start + index}. `))
+      .join("\n");
+  }
+  if (node.type === "list_item") {
+    return serializeListItem(node, "- ");
+  }
+  return serializeInlineNode(node);
+}
+
+function formatUtcRange(timeRange: {
+  fromTimestamp: string;
+  toTimestamp: string;
+}): string {
+  const formatPart = (iso: string) => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  };
+  return `${formatPart(timeRange.fromTimestamp)} – ${formatPart(timeRange.toTimestamp)}`;
+}
+
+function formatChartValue(
+  value: number | null,
+  unit: string | undefined,
+  formula: boolean,
+): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return toFullMetricString(
+    multiQueryFormatter(unit, formula)(value, { style: "full" }),
+  );
+}
+
+function serializePivotTableMarkdown(
+  config: MultiQueryTab,
+  result: MultiQueryChartResult,
+): string {
+  const grouped = groupedMetricTable(
+    result.values,
+    config.display.hideUnattributedRows,
+    result.status === "complete"
+      ? {
+          queries: config.queries,
+          rowLimit: config.display.rowLimit ?? 100,
+        }
+      : undefined,
+  );
+  if (grouped) {
+    if (grouped.rows.length === 0) return "_No matching rows._";
+    return formatMarkdownTable(
+      grouped.columns.map((column) => column.label),
+      grouped.rows.map((row) =>
+        row.cells.map((cell) => String(cell.value ?? "")),
+      ),
+    );
+  }
+  const filtered = config.display.hideUnattributedRows
+    ? result.values.filter(
+        (row) => !Object.values(row.dimensions).includes(null),
+      )
+    : result.values;
+  if (filtered.length === 0) return "_No matching rows._";
+  return formatMarkdownTable(
+    ["Time (UTC)", "Query", "Metric", "Breakdown", "Value"],
+    filtered.map((row) => [
+      row.time ? row.time.slice(0, 16).replace("T", " ") : "—",
+      row.queryLabel,
+      row.metricLabel,
+      row.bin ??
+        (Object.values(row.dimensions)
+          .map((value) => value ?? "Unknown")
+          .join(" · ") ||
+          "—"),
+      formatChartValue(row.value, row.unit, isFormulaSeriesId(row.seriesId)),
+    ]),
+  );
+}
+
+function serializeChartInlineMarkdown(
+  config: MultiQueryTab,
+  result: MultiQueryChartResult,
+): string {
+  if (result.values.length === 0 || result.series.length === 0) {
+    return "_No data for this chart._";
+  }
+  const chartType = config.display.chartType;
+  if (chartType === "PIVOT_TABLE") {
+    return serializePivotTableMarkdown(config, result);
+  }
+  if (chartType === "NUMBER") {
+    const first = result.values[0];
+    if (!first || first.value === null) return "_No measured value._";
+    return `**${formatChartValue(first.value, first.unit, isFormulaSeriesId(first.seriesId))}**`;
+  }
+  if (chartType === "HISTOGRAM") {
+    const rows = result.values
+      .filter((row) => row.value !== null)
+      .map((row) => [
+        row.bin ?? "Unknown bin",
+        formatChartValue(row.value, "integer", false),
+      ]);
+    if (rows.length === 0) return "_No data for this chart._";
+    return formatMarkdownTable(["Bin", "Count"], rows);
+  }
+  if (
+    chartType === "LINE_TIME_SERIES" ||
+    chartType === "AREA_TIME_SERIES" ||
+    chartType === "BAR_TIME_SERIES"
+  ) {
+    const times =
+      result.bucketTimes.length > 0
+        ? result.bucketTimes
+        : [
+            ...new Set(
+              result.values
+                .map((row) => row.time)
+                .filter((time): time is string => Boolean(time)),
+            ),
+          ].sort();
+    if (times.length === 0) return "_No data for this chart._";
+    const bySeries = new Map<string, Map<string, number | null>>();
+    for (const s of result.series) bySeries.set(s.id, new Map());
+    for (const row of result.values) {
+      if (!row.time) continue;
+      bySeries.get(row.seriesId)?.set(row.time, row.value);
+    }
+    return formatMarkdownTable(
+      ["Time (UTC)", ...result.series.map((s) => s.label)],
+      times.map((time) => [
+        time.slice(0, 16).replace("T", " "),
+        ...result.series.map((s) =>
+          formatChartValue(
+            bySeries.get(s.id)?.get(time) ?? null,
+            s.unit,
+            isFormulaSeriesId(s.id),
+          ),
+        ),
+      ]),
+    );
+  }
+  const byId = new Map(result.series.map((s) => [s.id, s]));
+  if (chartType === "PIE") {
+    const positive = result.values.filter(
+      (row) => row.value !== null && row.value > 0,
+    );
+    const total = positive.reduce((sum, row) => sum + (row.value ?? 0), 0);
+    if (positive.length === 0 || total <= 0) return "_No data for this chart._";
+    return formatMarkdownTable(
+      ["Category", "Value", "Share"],
+      positive.map((row) => [
+        byId.get(row.seriesId)?.label ?? row.queryLabel,
+        formatChartValue(row.value, row.unit, isFormulaSeriesId(row.seriesId)),
+        `${(((row.value ?? 0) / total) * 100).toFixed(1)}%`,
+      ]),
+    );
+  }
+  const rows = result.values
+    .filter((row) => row.value !== null)
+    .map((row) => [
+      byId.get(row.seriesId)?.label ?? row.queryLabel,
+      formatChartValue(row.value, row.unit, isFormulaSeriesId(row.seriesId)),
+    ]);
+  if (rows.length === 0) return "_No data for this chart._";
+  return formatMarkdownTable(["Category", "Value"], rows);
+}
+
+function sanitizeAssetSegment(value: string): string {
+  const cleaned = value
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return cleaned || "chart";
+}
+
+function allocateAssetPath(
+  prefix: string,
+  blockId: string,
+  usedPaths: Set<string>,
+): string {
+  const baseName = prefix
+    ? `${sanitizeAssetSegment(prefix)}-${sanitizeAssetSegment(blockId)}`
+    : sanitizeAssetSegment(blockId);
+  let candidate = `assets/${baseName}.svg`;
+  let suffix = 2;
+  while (usedPaths.has(candidate)) {
+    candidate = `assets/${baseName}-${suffix}.svg`;
+    suffix += 1;
+  }
+  usedPaths.add(candidate);
+  return candidate;
+}
+
+function serializeParsedBlock({
+  block,
+  resolvedBlocks,
+  chartMode,
+  assetPrefix,
+  usedAssetPaths,
+  assets,
+}: {
+  block: Exclude<ReportBlock, { schema: "row@1" }>;
+  resolvedBlocks: Record<string, ResolvedReportBlockData>;
+  chartMode: ChartSerializationMode;
+  assetPrefix: string;
+  usedAssetPaths: Set<string>;
+  assets: SerializedReportAsset[];
+}): string {
+  if (block.schema === "text@1") {
+    return block.content
+      .map(serializeTextBlockNode)
+      .filter((part) => part.length > 0)
+      .join("\n\n");
+  }
+  if (block.schema === "table@1") {
+    if (!("source" in block.props)) {
+      const table = formatMarkdownTable(
+        block.props.columns,
+        block.props.rows.map((row) => row.cells),
+      );
+      return block.props.rows.length > 0
+        ? table
+        : `${table}\n\n_No observations found._`;
+    }
+    const resolved = resolvedBlocks[block.id];
+    if (!resolved || resolved.kind !== "liveTable") {
+      return "_Observations unavailable._";
+    }
+    if (resolved.status === "unavailable") {
+      return `_${resolved.reason}_`;
+    }
+    const table = formatMarkdownTable(
+      resolved.columns,
+      resolved.rows.map((row) => row.cells),
+    );
+    return resolved.rows.length > 0
+      ? table
+      : `${table}\n\n_No observations found._`;
+  }
+  if (block.schema === "chart@1") {
+    const title = block.props.config.title?.trim() || "Chart";
+    const heading = `### ${title}`;
+    const rangeLine = `_${formatUtcRange(block.props.timeRange)}_`;
+    const resolved = resolvedBlocks[block.id];
+    if (!resolved || resolved.kind !== "chart") {
+      return [heading, rangeLine, "_Chart unavailable._"].join("\n\n");
+    }
+    if (resolved.status === "unavailable") {
+      return [heading, rangeLine, `_${resolved.reason}_`].join("\n\n");
+    }
+    if (resolved.config.display.chartType === "PIVOT_TABLE") {
+      return [
+        heading,
+        rangeLine,
+        serializePivotTableMarkdown(resolved.config, resolved.result),
+      ].join("\n\n");
+    }
+    if (chartMode === "bundle") {
+      const svg = renderReportChartSvg({
+        title,
+        config: resolved.config,
+        timeRange: resolved.timeRange,
+        result: resolved.result,
+      });
+      if (svg) {
+        const assetPath = allocateAssetPath(
+          assetPrefix,
+          block.id,
+          usedAssetPaths,
+        );
+        assets.push({ path: assetPath, content: svg });
+        return `![${escapeMarkdownAlt(title)}](${assetPath})`;
+      }
+      return [
+        heading,
+        rangeLine,
+        serializeChartInlineMarkdown(resolved.config, resolved.result),
+      ].join("\n\n");
+    }
+    return [
+      heading,
+      rangeLine,
+      serializeChartInlineMarkdown(resolved.config, resolved.result),
+    ].join("\n\n");
+  }
+  return assertUnreachable(block);
+}
+
+function serializeUnknownBlock({
+  value,
+  depth,
+  resolvedBlocks,
+  chartMode,
+  assetPrefix,
+  usedAssetPaths,
+  assets,
+}: {
+  value: unknown;
+  depth: number;
+  resolvedBlocks: Record<string, ResolvedReportBlockData>;
+  chartMode: ChartSerializationMode;
+  assetPrefix: string;
+  usedAssetPaths: Set<string>;
+  assets: SerializedReportAsset[];
+}): string[] {
+  if (depth > MAX_REPORT_NESTING) return ["_Unsupported block._"];
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "schema" in value &&
+    value.schema === "row@1" &&
+    "props" in value &&
+    typeof value.props === "object" &&
+    value.props !== null &&
+    "children" in value.props &&
+    Array.isArray(value.props.children)
+  ) {
+    return value.props.children.flatMap((child) =>
+      serializeUnknownBlock({
+        value: child,
+        depth: depth + 1,
+        resolvedBlocks,
+        chartMode,
+        assetPrefix,
+        usedAssetPaths,
+        assets,
+      }),
+    );
+  }
+  const parsed = StoredReportBlockSchema.safeParse(value);
+  if (!parsed.success || parsed.data.schema === "row@1") {
+    return ["_Unsupported block._"];
+  }
+  const rendered = serializeParsedBlock({
+    block: parsed.data,
+    resolvedBlocks,
+    chartMode,
+    assetPrefix,
+    usedAssetPaths,
+    assets,
+  });
+  return rendered ? [rendered] : [];
+}
+
+export function serializeReportDocumentToMarkdown({
+  reportTitle,
+  includeReportTitleHeading,
+  document,
+  propertyDisplay,
+  chartMode,
+  assetPrefix,
+  usedAssetPaths,
+}: SerializeReportDocumentToMarkdownParams): {
+  markdown: string;
+  assets: SerializedReportAsset[];
+} {
+  const sections: string[] = [];
+  if (includeReportTitleHeading) {
+    sections.push(`# ${reportTitle}`);
+    if (document.title && document.title !== reportTitle) {
+      sections.push(`## ${document.title}`);
+    }
+  } else {
+    sections.push(`# ${document.title}`);
+  }
+
+  const properties = getReportProperties(document.properties, propertyDisplay);
+  if (properties.length > 0) {
+    sections.push(
+      properties
+        .map(({ label, text }) => `- **${label}:** ${text ?? ""}`)
+        .join("\n"),
+    );
+  }
+
+  const assets: SerializedReportAsset[] = [];
+  for (const block of document.blocks) {
+    sections.push(
+      ...serializeUnknownBlock({
+        value: block,
+        depth: 0,
+        resolvedBlocks: document.resolvedBlocks,
+        chartMode,
+        assetPrefix,
+        usedAssetPaths,
+        assets,
+      }),
+    );
+  }
+
+  return {
+    markdown: `${sections.filter((section) => section.length > 0).join("\n\n")}\n`,
+    assets,
+  };
+}

@@ -1,0 +1,153 @@
+import {
+  ForbiddenError,
+  InvalidRequestError,
+  type Plan,
+  UnauthorizedError,
+} from "@langfuse/shared";
+import { prisma } from "@langfuse/shared/src/db";
+import { z } from "zod";
+import { env } from "@/src/env.mjs";
+import { recordInternalApiAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
+import { isReportsEnabled } from "@/src/features/feature-flags/utils";
+import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
+import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { buildReportMarkdownExport } from "@/src/features/reports/fns/buildReportMarkdownExport";
+import {
+  ReportDocumentIdSchema,
+  ReportVersionSchema,
+} from "@/src/features/reports/schema";
+import { resolveReportExportSnapshot } from "@/src/features/reports/server/services/reportExportService";
+import { getServerAuthSession } from "@/src/server/auth";
+
+export const config = {
+  api: {
+    responseLimit: "25mb",
+  },
+};
+
+const querySchema = z.object({
+  reportId: ReportDocumentIdSchema,
+  projectId: z.string().min(1),
+  format: z.enum(["markdown"]).default("markdown"),
+  mode: z.enum(["download", "copy"]).default("download"),
+  revision: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform((value) => Number(value))
+    .pipe(ReportVersionSchema)
+    .optional(),
+  documentId: ReportDocumentIdSchema.optional(),
+});
+
+function getProjectPlan(
+  organizations: { plan: Plan; projects: { id: string }[] }[],
+  projectId: string,
+): Plan | null {
+  return (
+    organizations.find(({ projects }) =>
+      projects.some(({ id }) => id === projectId),
+    )?.plan ?? null
+  );
+}
+
+export default withMiddlewares({
+  GET: async (req, res) => {
+    const session = await getServerAuthSession({ req, res });
+    if (!session?.user) {
+      throw new UnauthorizedError("Unauthorized");
+    }
+
+    const parsed = querySchema.safeParse({
+      reportId: req.query.reportId,
+      projectId: req.query.projectId,
+      format: req.query.format,
+      mode: req.query.mode,
+      revision: req.query.revision,
+      documentId: req.query.documentId,
+    });
+    if (!parsed.success) {
+      throw new InvalidRequestError(parsed.error.message);
+    }
+
+    const { reportId, projectId, format, mode, revision, documentId } =
+      parsed.data;
+
+    if (
+      !isReportsEnabled(session) ||
+      !hasProjectAccess({ session, projectId, scope: "reports:read" })
+    ) {
+      throw new ForbiddenError(
+        "Forbidden, user does not have access to this resource or action",
+      );
+    }
+
+    const liveAccessEnabled =
+      session.user.v4BetaEnabled === true &&
+      env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy";
+    const hasMetricsRead = hasProjectAccess({
+      session,
+      projectId,
+      scope: "metrics:read",
+    });
+    const hasTracesRead = hasProjectAccess({
+      session,
+      projectId,
+      scope: "traces:read",
+    });
+
+    const { snapshot, observationAudit } = await resolveReportExportSnapshot({
+      db: prisma,
+      projectId,
+      reportId,
+      ownerId: session.user.id,
+      revision,
+      documentId: mode === "copy" ? documentId : undefined,
+      scope: mode === "copy" ? "single" : "all",
+      plan: getProjectPlan(session.user.organizations, projectId),
+      liveAccessEnabled,
+      hasMetricsRead,
+      hasTracesRead,
+    });
+
+    if (observationAudit.queried) {
+      await recordInternalApiAccess({ session, req }, projectId, {
+        route: "GET /api/reports/{reportId}/export",
+        resourceType: "observation",
+        action: "list",
+        resourceRefs: observationAudit.refs,
+        params: {
+          projectId,
+          reportId,
+          revision: snapshot.revision,
+          documentId: mode === "copy" ? documentId : undefined,
+          format,
+          mode,
+        },
+        resultCount: observationAudit.resultCount,
+      });
+    }
+
+    const artifact = buildReportMarkdownExport({ snapshot, mode });
+
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    if (artifact.kind === "zip") {
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${artifact.filename}"; filename*=UTF-8''${encodeURIComponent(artifact.filename)}`,
+      );
+      return res.status(200).send(Buffer.from(artifact.bytes));
+    }
+
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    if (mode === "download") {
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${artifact.filename}"; filename*=UTF-8''${encodeURIComponent(artifact.filename)}`,
+      );
+    }
+    return res.status(200).send(artifact.markdown);
+  },
+});

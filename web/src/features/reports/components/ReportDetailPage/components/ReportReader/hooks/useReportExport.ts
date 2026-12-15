@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState } from "react";
+import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { copyTextToClipboard } from "@/src/utils/clipboard";
+
+type ReportExportStatus = "idle" | "downloading" | "copying" | "copied";
+
+function hasErrorMessage(value: unknown): value is { message: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "message" in value &&
+    typeof value.message === "string"
+  );
+}
+
+function parseContentDispositionFilename(
+  header: string | null,
+  fallback: string,
+): string {
+  if (!header) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return fallback;
+    }
+  }
+  const basicMatch = /filename="([^"]+)"/i.exec(header);
+  if (basicMatch?.[1]) return basicMatch[1].trim();
+  return fallback;
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function buildReportExportUrl({
+  projectId,
+  reportId,
+  revision,
+  documentId,
+  mode,
+}: {
+  projectId: string;
+  reportId: string;
+  revision: number | undefined;
+  documentId: string | undefined;
+  mode: "download" | "copy";
+}) {
+  const params = new URLSearchParams({
+    projectId,
+    format: "markdown",
+    mode,
+  });
+  if (revision !== undefined) params.set("revision", String(revision));
+  if (mode === "copy" && documentId) params.set("documentId", documentId);
+  return `/api/reports/${encodeURIComponent(reportId)}/export?${params.toString()}`;
+}
+
+async function readErrorMessage(response: Response, fallback: string) {
+  const body: unknown = await response.json().catch(() => null);
+  return hasErrorMessage(body) ? body.message : fallback;
+}
+
+export function useReportExport({
+  projectId,
+  reportId,
+  revision,
+  documentId,
+  layoutKind,
+  readPath,
+}: {
+  projectId: string;
+  reportId: string;
+  revision: number | undefined;
+  documentId: string | undefined;
+  layoutKind: "default" | "inbox" | undefined;
+  readPath: ResolvedReadPath;
+}) {
+  const [status, setStatus] = useState<ReportExportStatus>("idle");
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const capture = usePostHogClientCapture();
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearCopiedTimer = () => {
+    if (copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+  };
+
+  const handleDownloadMarkdown = async () => {
+    if (status === "downloading" || status === "copying") return;
+    clearCopiedTimer();
+    setStatus("downloading");
+    try {
+      const response = await fetch(
+        buildReportExportUrl({
+          projectId,
+          reportId,
+          revision,
+          documentId: undefined,
+          mode: "download",
+        }),
+        { method: "GET", credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        const message = await readErrorMessage(
+          response,
+          "Failed to export report as Markdown.",
+        );
+        showErrorToast("Failed to export report", message, {
+          errorOrigin: "backend",
+          errorCategory: response.status === 403 ? "permission" : "transient",
+          operation: "report.export",
+          httpStatus: response.status,
+        });
+        return;
+      }
+      const blob = await response.blob();
+      const contentType = response.headers.get("Content-Type") ?? "";
+      const fallbackFilename = contentType.includes("application/zip")
+        ? "report.zip"
+        : "report.md";
+      const filename = parseContentDispositionFilename(
+        response.headers.get("Content-Disposition"),
+        fallbackFilename,
+      );
+      triggerBlobDownload(blob, filename);
+      capture("reports:export_markdown", {
+        mode: "download",
+        layout: layoutKind ?? "default",
+        isV4: readPath === "v4",
+      });
+    } catch {
+      showErrorToast(
+        "Failed to export report",
+        "Could not download the Markdown export.",
+        {
+          errorOrigin: "network",
+          errorCategory: "transient",
+          operation: "report.export",
+        },
+      );
+    } finally {
+      setStatus("idle");
+    }
+  };
+
+  const handleCopyMarkdown = async () => {
+    if (status === "downloading" || status === "copying") return;
+    clearCopiedTimer();
+    setStatus("copying");
+
+    const fetchMarkdown = async () => {
+      const response = await fetch(
+        buildReportExportUrl({
+          projectId,
+          reportId,
+          revision,
+          documentId,
+          mode: "copy",
+        }),
+        { method: "GET", credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        const message = await readErrorMessage(
+          response,
+          "Failed to copy report as Markdown.",
+        );
+        throw Object.assign(new Error(message), {
+          httpStatus: response.status,
+        });
+      }
+      return response.text();
+    };
+
+    try {
+      const markdownPromise = fetchMarkdown();
+      if (
+        typeof navigator.clipboard?.write === "function" &&
+        typeof ClipboardItem !== "undefined"
+      ) {
+        try {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "text/plain": markdownPromise.then(
+                (text) => new Blob([text], { type: "text/plain" }),
+              ),
+            }),
+          ]);
+        } catch {
+          await copyTextToClipboard(await markdownPromise);
+        }
+      } else {
+        await copyTextToClipboard(await markdownPromise);
+      }
+      capture("reports:export_markdown", {
+        mode: "copy",
+        layout: layoutKind ?? "default",
+        isV4: readPath === "v4",
+      });
+      setStatus("copied");
+      showSuccessToast({
+        operation: "report.copy",
+        title: "Copied as Markdown",
+        description: "Report Markdown copied to clipboard.",
+      });
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        setStatus("idle");
+      }, 2000);
+    } catch (error) {
+      setStatus("idle");
+      const httpStatus =
+        typeof error === "object" &&
+        error !== null &&
+        "httpStatus" in error &&
+        typeof error.httpStatus === "number"
+          ? error.httpStatus
+          : undefined;
+      showErrorToast(
+        "Failed to copy Markdown",
+        error instanceof Error
+          ? error.message
+          : "Could not copy the report as Markdown.",
+        {
+          errorOrigin: httpStatus !== undefined ? "backend" : "frontend",
+          errorCategory: httpStatus === 403 ? "permission" : "transient",
+          operation: "report.copy",
+          httpStatus,
+        },
+      );
+    }
+  };
+
+  return {
+    status,
+    onDownloadMarkdown: () => {
+      handleDownloadMarkdown();
+    },
+    onCopyMarkdown: () => {
+      handleCopyMarkdown();
+    },
+  };
+}

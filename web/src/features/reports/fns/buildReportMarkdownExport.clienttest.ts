@@ -1,0 +1,538 @@
+import { unzipSync, strFromU8 } from "fflate";
+import { describe, expect, it } from "vitest";
+import {
+  type MultiQueryConfig,
+  type MultiQueryTab,
+} from "@langfuse/shared/dashboards";
+import { type ReportBlock } from "../schema";
+import {
+  buildReportMarkdownExport,
+  type ReportExportSnapshot,
+} from "./buildReportMarkdownExport";
+
+const TIME_RANGE = {
+  fromTimestamp: "2026-12-09T00:00:00.000Z",
+  toTimestamp: "2026-12-10T00:00:00.000Z",
+};
+
+function makeTab(id: string, config: MultiQueryConfig): MultiQueryTab {
+  return {
+    id,
+    label: config.title,
+    queries: config.queries,
+    formulas: config.formulas,
+    display: config.display,
+  };
+}
+
+function makeBaseSnapshot(
+  overrides: Partial<ReportExportSnapshot> = {},
+): ReportExportSnapshot {
+  const blocks: ReportBlock[] = [
+    {
+      id: "text-1",
+      schema: "text@1",
+      props: {},
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 2 },
+          content: [{ type: "text", text: "Key findings" }],
+        },
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Latency rose " },
+            {
+              type: "text",
+              text: "significantly",
+              marks: [{ type: "strong" }],
+            },
+            { type: "text", text: " on " },
+            {
+              type: "text",
+              text: "/api/chat",
+              marks: [{ type: "code" }],
+            },
+            { type: "text", text: ". See " },
+            {
+              type: "text",
+              text: "runbook",
+              marks: [
+                {
+                  type: "link",
+                  attrs: {
+                    href: "https://example.com/runbook",
+                    title: "Ops runbook",
+                  },
+                },
+              ],
+            },
+            { type: "text", text: " and " },
+            {
+              type: "text",
+              text: "blocked link",
+              marks: [
+                {
+                  type: "link",
+                  attrs: { href: "javascript:alert(1)" },
+                },
+              ],
+            },
+            { type: "text", text: "." },
+          ],
+        },
+        {
+          type: "code_block",
+          content: [{ type: "text", text: "SELECT ``` FROM traces;" }],
+        },
+        {
+          type: "bullet_list",
+          content: [
+            {
+              type: "list_item",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "First item" }],
+                },
+                {
+                  type: "ordered_list",
+                  attrs: { order: 2 },
+                  content: [
+                    {
+                      type: "list_item",
+                      content: [
+                        {
+                          type: "paragraph",
+                          content: [{ type: "text", text: "Nested two" }],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "row-1",
+      schema: "row@1",
+      props: {
+        children: [
+          {
+            id: "table-static",
+            schema: "table@1",
+            props: {
+              columns: ["Route", "Notes"],
+              rows: [{ id: "r1", cells: ["/api/chat", "pipe | and \\ slash"] }],
+            },
+          },
+          {
+            id: "table-live-err",
+            schema: "table@1",
+            props: {
+              source: {
+                kind: "query",
+                query: {
+                  schema: "observations@1",
+                  lookbackHours: 24,
+                  limit: 10,
+                },
+              },
+              columns: [
+                { field: "id", label: "ID" },
+                { field: "name", label: "Name" },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ];
+
+  return {
+    reportId: "rep-1",
+    title: "Weekly latency report",
+    revision: 3,
+    editedAt: new Date("2026-12-10T12:00:00.000Z"),
+    layout: { kind: "default" },
+    documents: [
+      {
+        documentId: "doc-1",
+        title: "Overview",
+        properties: {},
+        blocks,
+        resolvedBlocks: {
+          "table-live-err": {
+            kind: "liveTable",
+            status: "unavailable",
+            reason: "Live trace tables require traces:read permission.",
+          },
+        },
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("buildReportMarkdownExport", () => {
+  it("exports a single-document report without chart images as a standalone .md file", () => {
+    const result = buildReportMarkdownExport({
+      snapshot: makeBaseSnapshot(),
+      mode: "download",
+    });
+
+    expect(result.kind).toBe("markdown");
+    expect(result.filename).toBe("weekly-latency-report.md");
+    if (result.kind !== "markdown") return;
+
+    expect(result.markdown).toContain("# Weekly latency report");
+    expect(result.markdown).toContain("## Key findings");
+    expect(result.markdown).toContain(
+      'Latency rose **significantly** on `/api/chat`. See [runbook](https://example.com/runbook "Ops runbook") and blocked link.',
+    );
+    expect(result.markdown).not.toContain("javascript:");
+    expect(result.markdown).toContain("````\nSELECT ``` FROM traces;\n````");
+    expect(result.markdown).toContain("- First item\n\n  2. Nested two");
+    expect(result.markdown).toContain(
+      "| /api/chat | pipe \\| and \\\\ slash |",
+    );
+    expect(result.markdown).toContain(
+      "_Live trace tables require traces:read permission._",
+    );
+  });
+
+  it("bundles chart@1 SVGs in a .zip archive and renders PIVOT_TABLE as a GFM table", () => {
+    const lineConfig: MultiQueryConfig = {
+      title: "Hourly latency <p95>",
+      description: "Milliseconds",
+      queries: [
+        {
+          id: "q1",
+          label: "p95",
+          view: "observations",
+          dimensions: [],
+          filters: [],
+          metrics: [{ id: "m1", measure: "latency", aggregation: "p95" }],
+        },
+      ],
+      display: { chartType: "LINE_TIME_SERIES" },
+    };
+    const pivotConfig: MultiQueryConfig = {
+      title: "Breakdown by model",
+      description: "",
+      queries: [
+        {
+          id: "q1",
+          label: "Count",
+          view: "observations",
+          dimensions: [{ field: "providedModelName" }],
+          filters: [],
+          metrics: [{ id: "m1", measure: "count", aggregation: "count" }],
+        },
+      ],
+      display: { chartType: "PIVOT_TABLE" },
+    };
+    const numberConfig: MultiQueryConfig = {
+      title: "Restricted chart",
+      description: "",
+      queries: [
+        {
+          id: "q1",
+          label: "Count",
+          view: "observations",
+          dimensions: [],
+          filters: [],
+          metrics: [{ id: "m1", measure: "count", aggregation: "count" }],
+        },
+      ],
+      display: { chartType: "NUMBER" },
+    };
+
+    const blocks: ReportBlock[] = [
+      {
+        id: "chart-line",
+        schema: "chart@1",
+        props: { config: lineConfig, timeRange: TIME_RANGE },
+      },
+      {
+        id: "chart-pivot",
+        schema: "chart@1",
+        props: { config: pivotConfig, timeRange: TIME_RANGE },
+      },
+      {
+        id: "chart-err",
+        schema: "chart@1",
+        props: { config: numberConfig, timeRange: TIME_RANGE },
+      },
+    ];
+
+    const snapshot = makeBaseSnapshot({
+      documents: [
+        {
+          documentId: "doc-1",
+          title: "Metrics",
+          properties: {},
+          blocks,
+          resolvedBlocks: {
+            "chart-line": {
+              kind: "chart",
+              status: "ready",
+              config: makeTab("chart-line", lineConfig),
+              timeRange: TIME_RANGE,
+              result: {
+                series: [
+                  {
+                    id: "q1.m1",
+                    label: "p95",
+                    unit: "ms",
+                    aggregation: "p95",
+                    color: "var(--chart-1)",
+                    fillColor: "var(--chart-fill-1)",
+                  },
+                ],
+                values: [
+                  {
+                    seriesId: "q1.m1",
+                    queryId: "q1",
+                    metricId: "m1",
+                    queryLabel: "p95",
+                    metricLabel: "p95 latency",
+                    time: "2026-12-09T10:00:00Z",
+                    dimensions: {},
+                    value: 420,
+                    unit: "ms",
+                  },
+                  {
+                    seriesId: "q1.m1",
+                    queryId: "q1",
+                    metricId: "m1",
+                    queryLabel: "p95",
+                    metricLabel: "p95 latency",
+                    time: "2026-12-09T11:00:00Z",
+                    dimensions: {},
+                    value: 890,
+                    unit: "ms",
+                  },
+                ],
+                bucketTimes: [],
+                failures: [],
+                pending: false,
+                status: "complete",
+              },
+            },
+            "chart-pivot": {
+              kind: "chart",
+              status: "ready",
+              config: makeTab("chart-pivot", pivotConfig),
+              timeRange: TIME_RANGE,
+              result: {
+                series: [
+                  {
+                    id: "q1.m1",
+                    label: "Count",
+                    unit: "integer",
+                    aggregation: "count",
+                    color: "var(--chart-1)",
+                    fillColor: "var(--chart-fill-1)",
+                  },
+                ],
+                values: [
+                  {
+                    seriesId: "q1.m1",
+                    queryId: "q1",
+                    metricId: "m1",
+                    queryLabel: "Count",
+                    metricLabel: "Count",
+                    time: null,
+                    dimensions: { providedModelName: "gpt-4o" },
+                    value: 120,
+                    unit: "integer",
+                  },
+                ],
+                bucketTimes: [],
+                failures: [],
+                pending: false,
+                status: "complete",
+              },
+            },
+            "chart-err": {
+              kind: "chart",
+              status: "unavailable",
+              reason: "Live charts require metrics:read permission.",
+            },
+          },
+        },
+      ],
+    });
+
+    const result = buildReportMarkdownExport({ snapshot, mode: "download" });
+    expect(result.kind).toBe("zip");
+    expect(result.filename).toBe("weekly-latency-report.zip");
+    if (result.kind !== "zip") return;
+
+    const archive = unzipSync(result.bytes);
+    expect(Object.keys(archive).sort()).toEqual([
+      "assets/chart-line.svg",
+      "weekly-latency-report.md",
+    ]);
+
+    const markdown = strFromU8(archive["weekly-latency-report.md"]);
+    expect(markdown).toContain(
+      "![Hourly latency <p95>](assets/chart-line.svg)",
+    );
+    expect(markdown).toContain("| gpt-4o | 120 |");
+    expect(markdown).toContain(
+      "_Live charts require metrics:read permission._",
+    );
+
+    const svg = strFromU8(archive["assets/chart-line.svg"]);
+    expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
+    expect(svg).toContain("Hourly latency &lt;p95&gt;");
+    expect(svg).toContain("<path ");
+  });
+
+  it("serializes inbox reports into a .zip with README index, per-document .md files, and bundled assets, and supports inline copy mode", () => {
+    const kpiConfig: MultiQueryConfig = {
+      title: "Error count",
+      description: "",
+      queries: [
+        {
+          id: "q1",
+          label: "Errors",
+          view: "observations",
+          dimensions: [],
+          filters: [],
+          metrics: [{ id: "m1", measure: "count", aggregation: "count" }],
+        },
+      ],
+      display: { chartType: "NUMBER" },
+    };
+
+    const snapshot = makeBaseSnapshot({
+      title: "Incident inbox",
+      layout: {
+        kind: "inbox",
+        documents: ["inc-1", "inc-2"],
+        propertyDisplay: [
+          { key: "severity", label: "Severity" },
+          { key: "affected", label: "Affected" },
+        ],
+      },
+      documents: [
+        {
+          documentId: "inc-1",
+          title: "Timeout spike",
+          properties: { severity: "P1", affected: 118 },
+          blocks: [
+            {
+              id: "kpi",
+              schema: "chart@1",
+              props: { config: kpiConfig, timeRange: TIME_RANGE },
+            },
+          ] satisfies ReportBlock[],
+          resolvedBlocks: {
+            kpi: {
+              kind: "chart",
+              status: "ready",
+              config: makeTab("kpi", kpiConfig),
+              timeRange: TIME_RANGE,
+              result: {
+                series: [
+                  {
+                    id: "q1.m1",
+                    label: "Errors",
+                    unit: "integer",
+                    aggregation: "count",
+                    color: "var(--chart-1)",
+                    fillColor: "var(--chart-fill-1)",
+                  },
+                ],
+                values: [
+                  {
+                    seriesId: "q1.m1",
+                    queryId: "q1",
+                    metricId: "m1",
+                    queryLabel: "Errors",
+                    metricLabel: "Count",
+                    time: null,
+                    dimensions: {},
+                    value: 42,
+                    unit: "integer",
+                  },
+                ],
+                bucketTimes: [],
+                failures: [],
+                pending: false,
+                status: "complete",
+              },
+            },
+          },
+        },
+        {
+          documentId: "inc-2",
+          title: "Timeout spike",
+          properties: { severity: "P2", affected: 12 },
+          blocks: [
+            {
+              id: "note",
+              schema: "text@1",
+              props: {},
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Follow-up incident." }],
+                },
+              ],
+            },
+          ] satisfies ReportBlock[],
+          resolvedBlocks: {},
+        },
+      ],
+    });
+
+    const result = buildReportMarkdownExport({ snapshot, mode: "download" });
+    expect(result.kind).toBe("zip");
+    expect(result.filename).toBe("incident-inbox.zip");
+    if (result.kind !== "zip") return;
+
+    const archive = unzipSync(result.bytes);
+    expect(Object.keys(archive).sort()).toEqual([
+      "01-timeout-spike.md",
+      "02-timeout-spike.md",
+      "README.md",
+      "assets/inc-1-kpi.svg",
+    ]);
+
+    const readme = strFromU8(archive["README.md"]);
+    expect(readme).toContain("# Incident inbox");
+    expect(readme).toContain(
+      "| [Timeout spike](./01-timeout-spike.md) | P1 | 118 |",
+    );
+    expect(readme).toContain(
+      "| [Timeout spike](./02-timeout-spike.md) | P2 | 12 |",
+    );
+
+    const doc1 = strFromU8(archive["01-timeout-spike.md"]);
+    expect(doc1).toContain("**Severity:** P1");
+    expect(doc1).toContain("![Error count](assets/inc-1-kpi.svg)");
+
+    const copySnapshot: ReportExportSnapshot = {
+      ...snapshot,
+      documents: [snapshot.documents[0]!],
+    };
+    const copyResult = buildReportMarkdownExport({
+      snapshot: copySnapshot,
+      mode: "copy",
+    });
+    expect(copyResult.kind).toBe("markdown");
+    if (copyResult.kind !== "markdown") return;
+
+    expect(copyResult.markdown).toContain("# Timeout spike");
+    expect(copyResult.markdown).toContain("42");
+    expect(copyResult.markdown).not.toContain("assets/");
+  });
+});

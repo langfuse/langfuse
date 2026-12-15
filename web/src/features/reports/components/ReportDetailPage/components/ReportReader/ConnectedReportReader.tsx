@@ -2,6 +2,7 @@ import { useRouter } from "next/router";
 import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
+import { useReportExport } from "./hooks/useReportExport";
 import { useReportReader } from "./hooks/useReportReader";
 import { ReportReader } from "./ReportReader";
 import { reportSearch } from "../../../../fns/reportSearch";
@@ -49,6 +50,16 @@ export function ConnectedReportReader({
     };
   })();
 
+  const exportActions = useReportExport({
+    projectId,
+    reportId,
+    revision:
+      revision ?? (state.type === "ready" ? state.report.number : undefined),
+    documentId: state.type === "ready" ? state.document?.id : undefined,
+    layoutKind: state.type === "ready" ? state.report.layout.kind : undefined,
+    readPath,
+  });
+
   return (
     <ReportReader
       reportsPath={withReportSearch(reportsPath, listSearch.toString())}
@@ -56,6 +67,7 @@ export function ConnectedReportReader({
       reportPath={reportPath}
       revision={revision}
       state={state}
+      exportActions={exportActions}
       renderBlock={(block) =>
         state.type === "ready" && state.document ? (
           <ConnectedReportBlock
