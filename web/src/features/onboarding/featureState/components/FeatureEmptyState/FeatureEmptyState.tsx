@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BookOpen, Check, Circle, Lock } from "@langfuse/icons";
+import { BookOpen, Circle } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -31,17 +31,20 @@ type FeatureEmptyStateProps = {
   };
 };
 
-type StepProps = Pick<
-  FeatureEmptyStateProps,
-  "entry" | "tracingHref" | "rememberedTool" | "isOpenInHintShown" | "actions"
->;
-
-/** A feature page with nothing to show yet: the three steps to its first data, done, current or locked. Sessions and Users share it through their entries. */
+/** A feature page with nothing to show yet: sends projects without traces to tracing setup, or shows the prompt to add the missing id once traces arrive. */
 export function FeatureEmptyState({ state, ...props }: FeatureEmptyStateProps) {
   if (state.name === "error") {
     return <CheckFailed entry={props.entry} onRetry={props.actions.onRetry} />;
   }
-  const hasTraces = state.name === "missingData";
+  if (state.name === "requiresFeature") {
+    return (
+      <NoTracesState
+        entry={props.entry}
+        tracingHref={props.tracingHref}
+        onAfterSetUpTracingClick={props.actions.onAfterSetUpTracingClick}
+      />
+    );
+  }
   return (
     // narrower than the splash's own frame, so the line and the prompt read in a few even lines
     <div className="mx-auto w-full max-w-3xl">
@@ -54,63 +57,23 @@ export function FeatureEmptyState({ state, ...props }: FeatureEmptyStateProps) {
           </>
         }
         steps={[
-          firstTraceStep(props, hasTraces),
-          addIdStep(props, hasTraces),
+          {
+            title: props.entry.addStepTitle,
+            description: props.entry.addStepLine,
+            content: <PromptBlock {...props} />,
+          },
           {
             title: props.entry.appearStepTitle,
-            badge: hasTraces ? (
+            badge: (
               <StepBadge>
                 <StatusBadge type="waiting" />
               </StepBadge>
-            ) : undefined,
+            ),
           },
         ]}
       />
     </div>
   );
-}
-
-function firstTraceStep(props: StepProps, hasTraces: boolean) {
-  return {
-    title: "Send your first trace",
-    description: props.entry.firstTraceLine,
-    badge: (
-      <StepBadge>
-        {hasTraces ? (
-          <Badge text="Done" color="success" leadingIcon={Check} />
-        ) : (
-          <Badge text="Not yet" color="outline" leadingIcon={Circle} />
-        )}
-      </StepBadge>
-    ),
-    content: hasTraces ? undefined : (
-      <div>
-        <Button
-          text="Set up tracing"
-          href={props.tracingHref}
-          onAnalyticsEvent={props.actions.onAfterSetUpTracingClick}
-        />
-      </div>
-    ),
-  };
-}
-
-function addIdStep(props: StepProps, hasTraces: boolean) {
-  return {
-    title: props.entry.addStepTitle,
-    description: props.entry.addStepLine,
-    badge: hasTraces ? undefined : (
-      <StepBadge>
-        <Badge text="After step 1" color="outline" leadingIcon={Lock} />
-      </StepBadge>
-    ),
-    content: (
-      // locked until step 1 is done: shown, dimmed and out of reach
-      <div inert={!hasTraces} className={hasTraces ? undefined : "opacity-50"}>
-        <PromptBlock {...props} />
-      </div>
-    ),
-  };
 }
 
 /** One line, or the step's narrow header wraps the badge letter by letter. */
@@ -122,7 +85,7 @@ function PromptBlock({
   entry,
   ...props
 }: Pick<
-  StepProps,
+  FeatureEmptyStateProps,
   "entry" | "rememberedTool" | "isOpenInHintShown" | "actions"
 >) {
   const { copy, isCopied } = useCopyToClipboard();
@@ -161,6 +124,39 @@ function PromptBlock({
         ]}
       />
     </div>
+  );
+}
+
+function NoTracesState({
+  entry,
+  tracingHref,
+  onAfterSetUpTracingClick,
+}: {
+  entry: FeatureEntry;
+  tracingHref: string;
+  onAfterSetUpTracingClick: () => void;
+}) {
+  return (
+    <section
+      aria-labelledby="feature-empty-state-title"
+      className="mx-auto flex w-full max-w-3xl flex-col items-center p-8 text-center"
+    >
+      <div className="mb-3">
+        <Badge text="No traces yet" color="outline" leadingIcon={Circle} />
+      </div>
+      <h2 id="feature-empty-state-title" className="mb-2 text-2xl font-bold">
+        {entry.noTraces.title}
+      </h2>
+      <p className="text-muted-foreground mb-6 max-w-xl text-base">
+        {entry.noTraces.line}{" "}
+        <InlineButton text="Learn more" href={entry.docsHref} />
+      </p>
+      <Button
+        text="Set up tracing"
+        href={tracingHref}
+        onAnalyticsEvent={onAfterSetUpTracingClick}
+      />
+    </section>
   );
 }
 
