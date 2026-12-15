@@ -1,17 +1,28 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { env } from "@/src/env.mjs";
 import { SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG } from "@/src/features/posthog-analytics/ServerPosthog";
 import {
-  createSelfHostedTelemetryPosthog,
   isSelfHostedTelemetryEnabled,
+  telemetry,
+  TELEMETRY_CRON_JOB_NAME,
 } from "@/src/features/telemetry";
+import { prisma } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 
 /**
- * Self-hosted instance telemetry across deployment modes. Whether the job runs
- * is decided by `isSelfHostedTelemetryEnabled`; when it runs, it always
- * reports to Langfuse's telemetry project, whatever TELEMETRY_ENABLED or the
- * deployment's own NEXT_PUBLIC_POSTHOG_* say.
+ * Self-hosted instance telemetry across deployment modes, through the real
+ * telemetry job. `isSelfHostedTelemetryEnabled` alone decides whether it
+ * sends; when it does, it reports to Langfuse's telemetry project whatever
+ * TELEMETRY_ENABLED or the deployment's own NEXT_PUBLIC_POSTHOG_* say.
  */
 
 const { postHogConstructor, captureMock } = vi.hoisted(() => ({
@@ -67,6 +78,14 @@ const modes: Array<{
     sendsTelemetry: false,
   },
   {
+    mode: "self-hosted with an unrecognized license key, TELEMETRY_ENABLED=false",
+    env: {
+      LANGFUSE_EE_LICENSE_KEY: "not-a-license",
+      TELEMETRY_ENABLED: "false",
+    },
+    sendsTelemetry: false,
+  },
+  {
     mode: "self-hosted EE, TELEMETRY_ENABLED=false",
     env: {
       LANGFUSE_EE_LICENSE_KEY: "langfuse_ee_test",
@@ -101,6 +120,7 @@ const originalEnv = Object.fromEntries(
   ENV_NAMES.map((name) => [name, env[name]]),
 );
 const originalSharedLicenseKey = sharedEnv.LANGFUSE_EE_LICENSE_KEY;
+let originalJob: Awaited<ReturnType<typeof prisma.cronJobs.findUnique>>;
 
 const setEnv = (values: Record<string, string | undefined>) => {
   Object.assign(
@@ -112,30 +132,60 @@ const setEnv = (values: Record<string, string | undefined>) => {
   sharedEnv.LANGFUSE_EE_LICENSE_KEY = values.LANGFUSE_EE_LICENSE_KEY;
 };
 
+const deleteTelemetryJob = () =>
+  prisma.cronJobs.deleteMany({ where: { name: TELEMETRY_CRON_JOB_NAME } });
+
 describe("self-hosted telemetry deployment modes", () => {
-  beforeEach(() => {
+  beforeAll(async () => {
+    originalJob = await prisma.cronJobs.findUnique({
+      where: { name: TELEMETRY_CRON_JOB_NAME },
+    });
+  });
+
+  beforeEach(async () => {
     postHogConstructor.mockClear();
     captureMock.mockClear();
+    // The job only runs in production and outside CI.
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("CI", "");
+    await deleteTelemetryJob();
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     Object.assign(env, originalEnv);
     sharedEnv.LANGFUSE_EE_LICENSE_KEY = originalSharedLicenseKey;
   });
 
-  it.each(modes)("$mode", ({ env: modeEnv, sendsTelemetry }) => {
+  afterAll(async () => {
+    await deleteTelemetryJob();
+    if (originalJob) await prisma.cronJobs.create({ data: originalJob });
+  });
+
+  it.each(modes)("$mode", async ({ env: modeEnv, sendsTelemetry }) => {
     setEnv(modeEnv);
 
     expect(isSelfHostedTelemetryEnabled()).toBe(sendsTelemetry);
-    if (!sendsTelemetry) return;
+    await telemetry();
 
-    const event = { distinctId: "docker:instance", event: "telemetry" };
-    createSelfHostedTelemetryPosthog().capture(event);
+    const job = await prisma.cronJobs.findUnique({
+      where: { name: TELEMETRY_CRON_JOB_NAME },
+    });
+    if (!sendsTelemetry) {
+      expect(captureMock).not.toHaveBeenCalled();
+      expect(job).toBeNull();
+      return;
+    }
 
     expect(postHogConstructor).toHaveBeenCalledWith(
       SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG.apiKey,
       { host: SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG.host },
     );
-    expect(captureMock).toHaveBeenCalledWith(event);
+    expect(captureMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        distinctId: `docker:${job?.state}`,
+        event: "telemetry",
+      }),
+    );
   });
 });

@@ -38,29 +38,17 @@ export const TELEMETRY_CRON_JOB_NAME = "telemetry";
  */
 export function isSelfHostedTelemetryEnabled() {
   if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined) return false;
+  const plan = getSelfHostedInstancePlanServerSide();
   // Plans with the telemetry opt-out entitlement never send telemetry
   if (
     hasEntitlementBasedOnPlan({
-      plan: getSelfHostedInstancePlanServerSide(),
+      plan,
       entitlement: "self-host-telemetry-opt-out",
     })
   )
     return false;
-  // TELEMETRY_ENABLED=false is ignored when an EE license key is set
-  return !(
-    env.TELEMETRY_ENABLED === "false" &&
-    env.LANGFUSE_EE_LICENSE_KEY === undefined
-  );
-}
-
-/**
- * Client for the telemetry job. It always reports to Langfuse's telemetry
- * project, so neither TELEMETRY_ENABLED nor a deployment's own
- * NEXT_PUBLIC_POSTHOG_* decides where, or whether, telemetry is sent;
- * `isSelfHostedTelemetryEnabled` alone decides whether the job runs.
- */
-export function createSelfHostedTelemetryPosthog() {
-  return new ServerPosthog(SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG);
+  // TELEMETRY_ENABLED=false is ignored only for a recognized license key
+  return !(env.TELEMETRY_ENABLED === "false" && plan === null);
 }
 
 export async function telemetry() {
@@ -234,7 +222,10 @@ async function posthogTelemetry({
   clientId: string;
 }) {
   try {
-    const posthog = createSelfHostedTelemetryPosthog();
+    // Always Langfuse's telemetry project: neither TELEMETRY_ENABLED nor a
+    // deployment's own NEXT_PUBLIC_POSTHOG_* decides where, or whether,
+    // telemetry is sent; `isSelfHostedTelemetryEnabled` alone gates the job.
+    const posthog = new ServerPosthog(SELF_HOSTED_TELEMETRY_POSTHOG_CONFIG);
     // Count projects
     const totalProjects = await prisma.project.count({
       where: {
