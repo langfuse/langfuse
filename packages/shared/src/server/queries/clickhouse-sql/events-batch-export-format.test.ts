@@ -4,17 +4,49 @@ import { buildEventsBatchExportFormattedQuery } from "./events-batch-export-form
 
 const build = (scoreNames: string[], fileFormat: BatchExportFileFormat) =>
   buildEventsBatchExportFormattedQuery({
-    query: "SELECT 1",
-    params: { p1: "project" },
+    projectId: "project",
+    filter: [],
+    rowLimit: 10,
     scoreNames,
     fileFormat,
   });
 
-/** The output column names of the projection, in order. */
+/**
+ * The root select's items, in order: the text between the leading `select `
+ * and the first `from` outside parentheses and backticks, split at the commas
+ * there.
+ */
+const rootSelectItems = (query: string): string[] => {
+  const items: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let start = "select ".length;
+  for (let i = start; i < query.length; i++) {
+    const char = query[i];
+    if (quoted) {
+      if (char === "\\") i++;
+      else if (char === "`") quoted = false;
+    } else if (char === "`") quoted = true;
+    else if (char === "(") depth++;
+    else if (char === ")") depth--;
+    else if (depth === 0 && char === ",") {
+      items.push(query.slice(start, i).trim());
+      start = i + 1;
+    } else if (depth === 0 && query.startsWith(" from ", i)) {
+      items.push(query.slice(start, i).trim());
+      return items;
+    }
+  }
+  throw new Error("no root from");
+};
+
+/** The output column names of the root select, as written in the SQL. */
 const columnNames = (query: string) =>
-  [...query.matchAll(/ AS (`(?:[^`\\]|\\.)*`)(?=,\n| *\nFROM)/g)].map(
-    (match) => match[1],
-  );
+  rootSelectItems(query).map((item) => {
+    const alias = / as (\S+|`.*`)$/.exec(item)?.[1];
+    if (alias === undefined) throw new Error(`no alias in ${item}`);
+    return alias;
+  });
 
 describe("buildEventsBatchExportFormattedQuery", () => {
   it("places score columns like the JS path and quotes their names", () => {
@@ -26,6 +58,7 @@ describe("buildEventsBatchExportFormattedQuery", () => {
         "comments",
         "quality",
         "",
+        "a\0b",
         "__lf_r",
       ],
       BatchExportFileFormat.CSV,
@@ -33,27 +66,32 @@ describe("buildEventsBatchExportFormattedQuery", () => {
 
     const names = columnNames(query);
     // A score named like a fixed column takes that column's slot.
-    expect(names.indexOf("`release`")).toBe(29);
-    expect(query).toContain(
-      "__lf_r.__scores[{exportScoreName1: String}] AS `release`",
+    expect(names.indexOf("release")).toBe(29);
+    expect(rootSelectItems(query)[29]).toMatch(
+      /^__lf_r\.__scores\[\{p\d+:String\}\] as release$/,
     );
-    // `comments` takes the JS path's comments slot, before other scores.
+    // `comments` takes the JS path's comments slot, before other scores;
+    // only the non-plain name is quoted.
     expect(names.slice(-3)).toEqual([
-      "`comments`",
-      "`quality`",
+      "comments",
+      "quality",
       "`we\\`ird\\\\name`",
     ]);
-    // Duplicates, empty names and relation names get no column.
-    expect(names.filter((name) => name === "`quality`")).toHaveLength(1);
+    // Duplicates, empty names, NUL names and relation names get no column.
+    expect(names.filter((name) => name === "quality")).toHaveLength(1);
     expect(names).toHaveLength(34);
-    expect(params).toEqual({
-      p1: "project",
-      exportScoreName0: "quality",
-      exportScoreName1: "release",
-      exportScoreName2: "we`ird\\name",
-      exportScoreName3: "comments",
-    });
-    expect(query).toMatchSnapshot();
+    const bound = Object.values(params);
+    expect(bound).toEqual(
+      expect.arrayContaining([
+        "quality",
+        "release",
+        "we`ird\\name",
+        "comments",
+      ]),
+    );
+    expect(bound).not.toContain("__lf_r");
+    expect(bound).not.toContain("");
+    expect(bound).not.toContain("a\0b");
   });
 
   it("drops only score names equal to a relation name, not every `__lf_` name", () => {
@@ -62,9 +100,11 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       BatchExportFileFormat.JSONL,
     );
 
-    expect(columnNames(query).slice(-1)).toEqual(["`__lf_quality`"]);
+    expect(columnNames(query).slice(-1)).toEqual(["__lf_quality"]);
     expect(columnNames(query)).toHaveLength(32);
-    expect(params).toEqual({ p1: "project", exportScoreName0: "__lf_quality" });
+    expect(Object.values(params)).toContain("__lf_quality");
+    expect(Object.values(params)).not.toContain("__lf_r");
+    expect(Object.values(params)).not.toContain("__lf_e");
   });
 
   it.each([
@@ -72,19 +112,19 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       fileFormat: BatchExportFileFormat.CSV,
       format: "CSVWithNames",
       jsonArray: undefined,
-      tagsSql: "toJSONString(__lf_r.tags) AS `tags`",
+      tagsSql: "toJSONString(__lf_r.tags) as tags",
     },
     {
       fileFormat: BatchExportFileFormat.JSON,
       format: "JSONEachRow",
       jsonArray: 1,
-      tagsSql: "__lf_r.tags AS `tags`",
+      tagsSql: "__lf_r.tags as tags",
     },
     {
       fileFormat: BatchExportFileFormat.JSONL,
       format: "JSONEachRow",
       jsonArray: 0,
-      tagsSql: "__lf_r.tags AS `tags`",
+      tagsSql: "__lf_r.tags as tags",
     },
   ])(
     "writes $fileFormat as $format",
@@ -98,7 +138,7 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       expect(
         "format_csv_null_representation" in result.clickhouseSettings,
       ).toBe(fileFormat === BatchExportFileFormat.CSV);
-      expect(result.query).toContain(tagsSql);
+      expect(rootSelectItems(result.query)).toContain(tagsSql);
     },
   );
 });

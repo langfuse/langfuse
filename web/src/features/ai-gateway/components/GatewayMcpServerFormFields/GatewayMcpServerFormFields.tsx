@@ -1,21 +1,15 @@
 import { useState } from "react";
-import { Check, Copy } from "@langfuse/icons";
 import type { UseFormReturn } from "react-hook-form";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { CopyIconButton } from "@/src/components/design-system/CopyIconButton/CopyIconButton";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
-import {
-  GATEWAY_MCP_AUTH_METHODS,
-  GATEWAY_MCP_CAPABILITY_LABELS,
-} from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import { GATEWAY_MCP_CAPABILITY_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import {
   GATEWAY_MCP_CAPABILITIES,
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
@@ -23,11 +17,10 @@ import {
 import { getEnabledGatewayMcpCapabilities } from "@/src/features/ai-gateway/fns/getEnabledGatewayMcpCapabilities";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import type { GatewayMcpCapability } from "@/src/features/ai-gateway/types/gatewayMcpServer";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { McpServerAuthSection } from "./components/McpServerAuthSection";
 
-type SectionKey = "server" | "auth" | "capabilities";
+type SectionKey = "server" | "capabilities";
 
-const DEFAULT_AUTH_METHOD = GATEWAY_MCP_AUTH_METHODS[0]!;
 const SERVER_SLUG_HINT =
   "URL-safe slug used in the gateway endpoint. Letters, numbers, hyphens, and underscores only (max 32 characters, no __).";
 const CAPABILITY_OPTIONS = GATEWAY_MCP_CAPABILITIES.map((capability) => ({
@@ -39,6 +32,9 @@ export type GatewayMcpServerFormFieldsProps = {
   form: UseFormReturn<GatewayMcpServerFormValues>;
   endpointUrl: string;
   readOnly?: boolean;
+  requiresSharedApiKey?: boolean;
+  hasExistingSharedApiKey?: boolean;
+  willClearUserCredentials?: boolean;
   errorMessage: string | null;
 };
 
@@ -47,24 +43,19 @@ export function GatewayMcpServerFormFields({
   form,
   endpointUrl,
   readOnly = false,
+  requiresSharedApiKey = true,
+  hasExistingSharedApiKey = false,
+  willClearUserCredentials = false,
   errorMessage,
 }: GatewayMcpServerFormFieldsProps) {
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(
-    {
-      server: true,
-      auth: true,
-      capabilities: true,
-    },
+    { server: true, capabilities: true },
   );
 
-  const { copy, isCopied } = useCopyToClipboard();
-  const watchedName = form.watch("name");
-  const hasServerName = watchedName.trim().length > 0;
-  const watchedDisabledCapabilities = form.watch("disabledCapabilities");
+  const hasServerName = form.watch("name").trim().length > 0;
   const enabledCapabilities = getEnabledGatewayMcpCapabilities(
-    watchedDisabledCapabilities,
+    form.watch("disabledCapabilities"),
   );
-
   const capabilitiesSummary =
     enabledCapabilities.length > 0
       ? enabledCapabilities
@@ -74,14 +65,6 @@ export function GatewayMcpServerFormFields({
 
   const toggleSection = (key: SectionKey, nextOpen: boolean) => {
     setOpenSections((current) => ({ ...current, [key]: nextOpen }));
-  };
-
-  const handleCopyEndpoint = async () => {
-    try {
-      await copy(endpointUrl);
-    } catch {
-      // Clipboard writes can be rejected when the browser denies permission.
-    }
   };
 
   return (
@@ -99,36 +82,17 @@ export function GatewayMcpServerFormFields({
               content={<div className="max-w-xs">{SERVER_SLUG_HINT}</div>}
             >
               {({ getTriggerProps }) => (
-                <FormField
+                <Form.InputField
                   control={form.control}
                   name="name"
                   label="Name"
                   required
                   registerLabelTooltip={getTriggerProps}
-                >
-                  {({
-                    id,
-                    inputDescribedById,
-                    error,
-                    value,
-                    onChange,
-                    onBlur,
-                  }) => (
-                    <Input
-                      id={id}
-                      aria-describedby={inputDescribedById}
-                      aria-invalid={Boolean(error)}
-                      placeholder="github"
-                      maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
-                      value={value}
-                      onChange={(event) => onChange(event.target.value)}
-                      onBlur={onBlur}
-                      disabled={readOnly}
-                      error={Boolean(error)}
-                      noCapture
-                    />
-                  )}
-                </FormField>
+                  placeholder="github"
+                  maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+                  disabled={readOnly}
+                  noCapture
+                />
               )}
             </CustomTooltip>
             <div className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
@@ -137,91 +101,34 @@ export function GatewayMcpServerFormFields({
                 <Badge color="filled" size="sm" text={endpointUrl} />
               </span>
               {hasServerName ? (
-                <Tooltip label={isCopied ? "Copied" : "Copy endpoint"}>
-                  {({ getTriggerProps }) => (
-                    <IconButton
-                      {...getTriggerProps()}
-                      icon={isCopied ? Check : Copy}
-                      label={isCopied ? "Copied endpoint" : "Copy endpoint"}
-                      variant="toolbar"
-                      size="sm"
-                      onClick={handleCopyEndpoint}
-                    />
-                  )}
-                </Tooltip>
+                <CopyIconButton
+                  value={endpointUrl}
+                  tooltipLabel="Copy endpoint"
+                />
               ) : null}
             </div>
           </div>
 
-          <FormField
+          <Form.InputField
             control={form.control}
             name="url"
             label="Server URL"
             required
             description="Remote Streamable HTTP MCP endpoint the gateway forwards to."
-          >
-            {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-              <Input
-                id={id}
-                aria-describedby={inputDescribedById}
-                aria-invalid={Boolean(error)}
-                placeholder="https://mcp.example.com/mcp"
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-                onBlur={onBlur}
-                disabled={readOnly}
-                error={Boolean(error)}
-                noCapture
-              />
-            )}
-          </FormField>
+            placeholder="https://mcp.example.com/mcp"
+            disabled={readOnly}
+            noCapture
+          />
         </div>
       </Stepper>
 
-      <Stepper
-        number={2}
-        title="Authentication"
-        size="md"
-        open={openSections.auth}
-        onOpenChange={(nextOpen) => toggleSection("auth", nextOpen)}
-        headerEnd={
-          openSections.auth ? undefined : (
-            <span
-              className="text-muted-foreground truncate text-xs"
-              title={DEFAULT_AUTH_METHOD.label}
-            >
-              {DEFAULT_AUTH_METHOD.label}
-            </span>
-          )
-        }
-      >
-        <div className="flex flex-col gap-2 pt-2">
-          <span className="text-foreground text-sm font-bold">Method</span>
-          <Tabs
-            value={DEFAULT_AUTH_METHOD.value}
-            activationMode="manual"
-            onValueChange={() => undefined}
-          >
-            <Tabs.List
-              variant="inset"
-              size="md"
-              aria-label="Authentication method"
-            >
-              {GATEWAY_MCP_AUTH_METHODS.map((method) => (
-                <Tabs.Trigger
-                  key={method.value}
-                  value={method.value}
-                  label={method.label}
-                  disabled={readOnly}
-                />
-              ))}
-            </Tabs.List>
-          </Tabs>
-          <p className="text-muted-foreground text-xs">
-            {DEFAULT_AUTH_METHOD.description}
-          </p>
-        </div>
-      </Stepper>
+      <McpServerAuthSection
+        form={form}
+        readOnly={readOnly}
+        requiresSharedApiKey={requiresSharedApiKey}
+        hasExistingSharedApiKey={hasExistingSharedApiKey}
+        willClearUserCredentials={willClearUserCredentials}
+      />
 
       <Stepper
         number={3}

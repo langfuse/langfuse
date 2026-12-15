@@ -6,7 +6,7 @@ import { Drawer as DrawerPrimitive } from "vaul";
 
 import { cn } from "@/src/utils/tailwind";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
 import { type LayerName } from "@/src/context/LayerContext/layers";
 import { useMediaQuery } from "react-responsive";
 import { cva } from "class-variance-authority";

@@ -120,6 +120,8 @@ export async function ensureOwnedConversation(params: {
   projectId: string;
   conversationId: string;
   userId: string;
+  /** Grants a new conversation starts with; ignored for an existing one. */
+  initialAlwaysAllowedTools?: string[];
 }): Promise<InAppAgentConversation> {
   const existing = await params.prisma.inAppAgentConversation.findUnique({
     where: {
@@ -145,6 +147,7 @@ export async function ensureOwnedConversation(params: {
       projectId: params.projectId,
       createdByUserId: params.userId,
       title: getDefaultConversationTitle(new Date()),
+      alwaysAllowedTools: params.initialAlwaysAllowedTools ?? [],
     },
   });
 }

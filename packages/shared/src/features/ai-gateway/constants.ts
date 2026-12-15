@@ -45,6 +45,22 @@ export const AI_GATEWAY_GUARDRAIL_METADATA_PREFIX =
 export const AI_GATEWAY_BUDGET_METADATA_PREFIX = "langfuse.gateway.budgets.";
 
 /**
+ * Metadata key stamped by the gateway when a spend-limited request added no
+ * cost to its budget counters (e.g. `"unpriced_cancelled"`). Always
+ * overwritten by the gateway, never caller-controlled.
+ */
+export const AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY =
+  "langfuse.gateway.spend.uncharged_reason";
+
+/**
+ * Value of `AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY` when a client
+ * cancelled a stream on an unpriced provider-billed-cost model before the
+ * provider reported a cost, leaving estimated tokens priced at $0.
+ */
+export const AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED =
+  "unpriced_cancelled";
+
+/**
  * Metadata key prefix stamped by the gateway for each organization group the
  * calling key's owner belonged to at request time:
  * `langfuse.gateway.groups.<groupId> = "<displayName>"`.

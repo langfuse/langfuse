@@ -11,7 +11,6 @@ import {
   topicIdSchema,
   topicFacetOutputDefinitionSchema,
   topicFacetOutputConfigSchema,
-  topicFacetLabels,
   topicFacetRefSchema,
   topicRuleConfigSchema,
   topicTimeRangeSchema,
@@ -68,6 +67,7 @@ import {
   listTopicFacetUpdates,
   listTopicRules,
   readTopicFacetBackfill,
+  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
@@ -202,8 +202,8 @@ const costEstimateInput = projectInput.extend({
   facetIds: z.array(topicIdSchema).min(1).max(TOPICS_COST_ESTIMATE_MAX_FACETS),
 });
 
-function assertFacetLabelsEnabled() {
-  if (!topicFacetLabels.enabled)
+function assertFacetLabelsEnabled(projectId: string) {
+  if (!facetLabelsEnabled(projectId))
     throw new InvalidRequestError("Facet labels are not available yet.");
 }
 
@@ -576,7 +576,7 @@ export const topicsRouter = createTRPCRouter({
     )
     .mutation(async ({ input }) => {
       if (input.outputDefinition?.labels || input.outputConfig)
-        assertFacetLabelsEnabled();
+        assertFacetLabelsEnabled(input.projectId);
       if (input.facetId)
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       return createTopicFacet(input);
@@ -590,7 +590,7 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(({ input }) => {
-      assertFacetLabelsEnabled();
+      assertFacetLabelsEnabled(input.projectId);
       return updateTopicFacetOutputConfig(input);
     }),
   /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */

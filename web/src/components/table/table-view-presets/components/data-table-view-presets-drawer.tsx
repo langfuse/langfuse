@@ -357,6 +357,10 @@ function TableViewPresetsDrawerContentBody({
 
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [dropdownId, setDropdownId] = useState<string | null>(null);
+  const [activeDropdownItem, setActiveDropdownItem] = useState<{
+    viewId: string;
+    itemId: string;
+  } | null>(null);
 
   const allViewNames = useMemo(
     () => TableViewPresetsList?.map((view) => ({ value: view.name })) ?? [],
@@ -769,6 +773,23 @@ function TableViewPresetsDrawerContentBody({
                               <div onClick={(event) => event.stopPropagation()}>
                                 <ControlledDropdownMenu
                                   ariaLabel="Saved view actions"
+                                  activeItemId={
+                                    activeDropdownItem?.viewId === view.id
+                                      ? activeDropdownItem.itemId
+                                      : null
+                                  }
+                                  onActiveItemChange={(itemId) =>
+                                    setActiveDropdownItem((current) => {
+                                      if (itemId) {
+                                        return { viewId: view.id, itemId };
+                                      }
+                                      // Every view has its own menu; one that
+                                      // reports "none" only clears its own.
+                                      return current?.viewId === view.id
+                                        ? null
+                                        : current;
+                                    })
+                                  }
                                   open={dropdownId === view.id}
                                   onOpenChange={(open) => {
                                     if (open) {

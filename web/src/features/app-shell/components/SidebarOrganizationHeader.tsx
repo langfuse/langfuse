@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useSession } from "next-auth/react";
+import { useState } from "react";
 import { X } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
@@ -30,6 +31,7 @@ export function SidebarOrganizationHeader() {
     (state) => state.activeMenu === "organization",
   );
   const { onOpenChange } = createSidebarMenuControls(store, "organization");
+  const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const isCollapsed = surface === "collapsed";
 
   return (
@@ -82,6 +84,8 @@ export function SidebarOrganizationHeader() {
             }
             open={open}
             onOpenChange={onOpenChange}
+            activeItemId={activeItemId}
+            onActiveItemChange={setActiveItemId}
           />
         )}
       </div>

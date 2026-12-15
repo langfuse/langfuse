@@ -33,6 +33,7 @@ import {
   checkUnsetTopicModelParams,
   getTopicsModels,
   type TopicsModels,
+  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   type TopicEmbeddingConfig,
@@ -48,7 +49,6 @@ import {
   primaryTopicLabel,
   reportedTopicSummaryState,
   sameTopicGeometry,
-  topicFacetLabels,
   topicFacetLabelValues,
   topicTimeRangeSchema,
   TOPICS_SLICE_MAX_TRACES,
@@ -317,6 +317,7 @@ function resolveClaim(input: {
   compatiblePrevious: boolean;
   fittedRows: number;
   numericVersion: string;
+  freshTopics: number | null;
   publishableFreshFit: boolean;
 }): {
   claim: ReturnType<typeof evaluateClaimCarry>;
@@ -331,6 +332,7 @@ function resolveClaim(input: {
     compatiblePrevious,
     fittedRows,
     numericVersion,
+    freshTopics,
     publishableFreshFit,
   } = input;
   const eligibility = evaluateClaimCarry(
@@ -350,6 +352,8 @@ function resolveClaim(input: {
     previousConfig: previous.config,
     fittedRows,
     numericVersion,
+    previousTopics: previous.topics.length,
+    freshTopics,
   });
   if (decision.carry) return { claim: eligibility, claimBase: decision.base };
   // Never rebase onto an empty or collapsed fit; keep carrying and retry on the next refit.
@@ -368,6 +372,8 @@ function resolveClaim(input: {
     facetVersion: facet.version,
     reason: decision.reason,
     fittedRows,
+    previousTopics: previous.topics.length,
+    freshTopics,
     baseCohort: decision.previousBase?.cohort ?? null,
     baseRunId: decision.previousBase?.runId ?? null,
     baseNumericVersion: decision.previousBase?.numericVersion ?? null,
@@ -396,6 +402,7 @@ function recordRefitMapMetrics(
   metrics.refitMap(input);
   getCurrentSpan()?.setAttributes({
     "langfuse.topics.refit.topic_count": input.topicCount,
+    "langfuse.topics.refit.fresh_topic_count": input.freshTopicCount,
     "langfuse.topics.refit.largest_topic_share": input.largestTopicShare,
     "langfuse.topics.refit.collapsed": input.collapsed,
   });
@@ -415,7 +422,7 @@ async function clusterFacet(
   const facetName = definition?.name;
   // Per label only when labels ship and the facet asks for it; otherwise one fit across all summaries.
   const perLabel =
-    topicFacetLabels.enabled &&
+    facetLabelsEnabled(scope.projectId) &&
     topicFacetLabelValues(facet.outputDefinition).length > 0 &&
     definition?.outputConfig.clustering.mode === "per_label";
   // A map fit in the other clustering mode is not continued: the refit starts from scratch.
@@ -617,6 +624,8 @@ async function clusterFacet(
       compatiblePrevious,
       fittedRows: summaries.length,
       numericVersion: numericConfig.numericVersion,
+      // A small-sample fit uses smaller clusters, so it finds more topics than a standard map ever had.
+      freshTopics: exploratory ? null : prototypes.length,
       publishableFreshFit: prototypes.length > 0 && collapsed !== true,
     });
     const claimPrevious = claim.applied;
@@ -658,6 +667,7 @@ async function clusterFacet(
       if (scope.ruleId !== null)
         recordRefitMapMetrics(metrics, {
           claim,
+          freshTopicCount: 0,
           topicCount: 0,
           largestTopicShare: 0,
           collapsed: runCollapsed === true,
@@ -1072,6 +1082,7 @@ async function clusterFacet(
       recordRefitMapMetrics(metrics, {
         claim,
         claimCounts,
+        freshTopicCount: prototypes.length,
         topicCount: run.topics.length,
         largestTopicShare: largestTopicShare(evidence),
         collapsed: runCollapsed === true,

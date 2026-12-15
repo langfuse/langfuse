@@ -33,7 +33,7 @@ describe("buildGatewayMcpConnectSnippet", () => {
   const endpointUrl = "https://gateway.cloud.langfuse.com/mcp/docs-mcp";
 
   it.each(GATEWAY_MCP_CONNECT_CLIENTS.map((client) => client.id))(
-    "includes endpoint URL, MCP protocol version, and gateway key reference for %s",
+    "includes endpoint URL and gateway key reference for %s",
     (client) => {
       const snippet = buildGatewayMcpConnectSnippet({
         client,
@@ -42,8 +42,12 @@ describe("buildGatewayMcpConnectSnippet", () => {
       });
 
       expect(snippet.code).toContain(endpointUrl);
-      expect(snippet.code).toContain(GATEWAY_MCP_PROTOCOL_VERSION);
       expect(snippet.code).toMatch(/LANGFUSE_GATEWAY_KEY|langfuse-gateway-key/);
+      if (client === "other") {
+        expect(snippet.code).toContain(GATEWAY_MCP_PROTOCOL_VERSION);
+      } else {
+        expect(snippet.code).not.toContain("MCP-Protocol-Version");
+      }
     },
   );
 

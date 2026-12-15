@@ -53,6 +53,7 @@ export function ExperimentDisplaySettings({
   hasBaseline,
 }: ExperimentDisplaySettingsProps) {
   const [open, setOpen] = useState(false);
+  const [activeItemId, setActiveItemId] = useState<string | null>(null);
 
   return (
     <ControlledDropdownMenu
@@ -60,6 +61,8 @@ export function ExperimentDisplaySettings({
       placement="bottom-end"
       open={open}
       onOpenChange={setOpen}
+      activeItemId={activeItemId}
+      onActiveItemChange={setActiveItemId}
       items={[
         {
           type: "submenu",

@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/no-useless-length-check -- baseline before rule enablement */
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import type { MissingBucketValue } from "@/src/features/widgets/chart-library/chart-props";
