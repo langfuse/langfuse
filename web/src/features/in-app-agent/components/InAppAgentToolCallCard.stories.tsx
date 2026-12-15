@@ -352,6 +352,39 @@ export const ApprovalRequired = meta.story({
   },
 });
 
+export const AskModeApproval = meta.story({
+  args: {
+    isCompact: true,
+    tool: {
+      type: "tool",
+      name: "langfuse_createDashboard",
+      status: "running",
+      args: JSON.stringify({ name: "Latency by model" }, null, 2),
+      approval: { id: "approval-ask", status: "pending" },
+    },
+    approvalMode: "ask",
+    onApproveWithAutoMode: fn(),
+    onApproveToolCall: fn(),
+    onRejectToolCall: fn(),
+  },
+});
+
+export const AutoModeDeleteApproval = meta.story({
+  args: {
+    isCompact: true,
+    tool: {
+      type: "tool",
+      name: "langfuse_deleteDashboard",
+      status: "running",
+      args: JSON.stringify({ dashboardId: "dashboard-old" }, null, 2),
+      approval: { id: "approval-delete", status: "pending" },
+    },
+    approvalMode: "auto",
+    onApproveToolCall: fn(),
+    onRejectToolCall: fn(),
+  },
+});
+
 export const ApprovalSubmitting = meta.story({
   args: {
     isCompact: true,

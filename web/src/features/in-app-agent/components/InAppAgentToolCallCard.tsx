@@ -6,6 +6,10 @@ import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/utils/tailwind";
 import { InAppAgentToolCallDetails } from "./InAppAgentToolCallDetails";
 import {
+  isInAppAgentAutoModeTool,
+  type InAppAgentApprovalMode,
+} from "@langfuse/shared/in-app-agent";
+import {
   getInAppAgentToolDisplayName,
   type InAppAgentToolCallContent,
 } from "@/src/features/in-app-agent/components/utils/utils";
@@ -17,6 +21,8 @@ export function InAppAgentToolCallCard({
   onApproveToolCall,
   onAlwaysAllowToolCall,
   onRejectToolCall,
+  approvalMode,
+  onApproveWithAutoMode,
 }: {
   tool: InAppAgentToolCallContent;
   isCompact?: boolean;
@@ -24,9 +30,12 @@ export function InAppAgentToolCallCard({
   onApproveToolCall?: (approvalId: string) => Promise<void>;
   onAlwaysAllowToolCall?: (approvalId: string) => Promise<void>;
   onRejectToolCall?: (approvalId: string) => Promise<void>;
+  /** When set, replaces "Always approve" with turning on auto mode. */
+  approvalMode?: InAppAgentApprovalMode;
+  onApproveWithAutoMode?: (approvalId: string) => Promise<void>;
 }) {
   const [activeDecision, setActiveDecision] = useState<
-    "once" | "conversation" | "reject" | null
+    "once" | "conversation" | "auto" | "reject" | null
   >(null);
   const approval = tool.approval;
   const isApprovalPending = approval?.status === "pending";
@@ -35,6 +44,10 @@ export function InAppAgentToolCallCard({
   const displayName = getInAppAgentToolDisplayName(tool.name);
   const approveLabel = `Approve ${displayName}?`;
   const usedLabel = `Used ${displayName}`;
+  const isAutoModeTool = isInAppAgentAutoModeTool(tool.name);
+  const canTurnOnAutoMode =
+    approvalMode === "ask" && isAutoModeTool && onApproveWithAutoMode;
+  const showAlwaysAllow = onAlwaysAllowToolCall && approvalMode === undefined;
 
   const decide = async (
     decision: NonNullable<typeof activeDecision>,
@@ -95,7 +108,32 @@ export function InAppAgentToolCallCard({
                 )}
                 Approve
               </Button>
-              {onAlwaysAllowToolCall ? (
+              {canTurnOnAutoMode ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  title="Also approves most later changes in this conversation"
+                  disabled={isDisabled || isDecisionSubmitting}
+                  aria-busy={activeDecision === "auto"}
+                  onClick={() => {
+                    decide("auto", onApproveWithAutoMode).catch(
+                      () => undefined,
+                    );
+                  }}
+                >
+                  {activeDecision === "auto" ? (
+                    <Loader2
+                      size="base"
+                      color="default"
+                      __rawClassName="mr-1 animate-spin"
+                    />
+                  ) : null}
+                  Approve and turn on auto
+                </Button>
+              ) : null}
+              {showAlwaysAllow ? (
                 <Button
                   type="button"
                   size="sm"
@@ -144,9 +182,14 @@ export function InAppAgentToolCallCard({
                 Decline
               </Button>
             </div>
-            {onAlwaysAllowToolCall ? (
+            {showAlwaysAllow ? (
               <p className="text-muted-foreground text-xs">
                 * Approves every use of this tool in this conversation.
+              </p>
+            ) : null}
+            {approvalMode === "auto" && !isAutoModeTool ? (
+              <p className="text-muted-foreground text-xs">
+                Always asks, even in auto mode.
               </p>
             ) : null}
           </div>
