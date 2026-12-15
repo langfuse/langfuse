@@ -389,13 +389,14 @@ function formatHeaderValue(
 
 async function invalidateUserCredentialCaches(
   organizationId: string,
-  server: { id: string; name: string },
+  server: { id: string; updatedAt: Date },
   userIds: readonly string[],
 ): Promise<void> {
   await Promise.all([
     invalidateGatewayMcpUserCredentialCache(
       organizationId,
-      server.name,
+      server.id,
+      server.updatedAt.getTime(),
       userIds,
     ),
     ...userIds.map((userId) =>

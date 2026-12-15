@@ -112,32 +112,20 @@ export class GatewayMcpResolveService {
       );
     }
 
-    // Overlap both Redis cache lookups with rate limiting so a rate-limited
-    // caller never falls through to Postgres and warm API_KEY_USER resolves save a serial RTT.
+    // Overlap the server cache lookup with rate limiting so a rate-limited
+    // caller never falls through to Postgres.
     const cachedServerPromise = this.cache.getMcpServer({
       organizationId: context.organizationId,
       name: params.serverName,
     });
     cachedServerPromise.catch(() => {});
 
-    const cachedUserCredPromise = context.userId
-      ? this.cache.getMcpUserCredential({
-          organizationId: context.organizationId,
-          serverName: params.serverName,
-          userId: context.userId,
-        })
-      : Promise.resolve({ hit: false } as const);
-    cachedUserCredPromise.catch(() => {});
-
     await enforceGatewayRateLimits({
       context,
       requestBytes: params.requestBytes,
     });
 
-    const [cachedServer, cachedUserCred] = await Promise.all([
-      cachedServerPromise,
-      cachedUserCredPromise,
-    ]);
+    const cachedServer = await cachedServerPromise;
     const resolvedServer = await this.resolveServer({
       organizationId: context.organizationId,
       serverName: params.serverName,
@@ -160,7 +148,6 @@ export class GatewayMcpResolveService {
       userId: context.userId,
       server: resolvedServer.server,
       loadedUserCredential: resolvedServer.userCredential,
-      cachedUserCredential: cachedUserCred,
     });
 
     const { server } = resolvedServer;
@@ -241,14 +228,10 @@ export class GatewayMcpResolveService {
       cacheWrites.push(
         this.cache.setMcpUserCredential({
           organizationId: params.organizationId,
-          serverName: loaded.name,
+          serverId: loaded.id,
+          serverUpdatedAt: cacheEntry.updatedAt,
           userId: params.userId,
-          entry: {
-            serverId: loaded.id,
-            serverUpdatedAt: cacheEntry.updatedAt,
-            encryptedCredential: loaded.userEncryptedCredential ?? null,
-          },
-          replaceStale: true,
+          encryptedCredential: loaded.userEncryptedCredential ?? null,
         }),
       );
     }
@@ -268,9 +251,6 @@ export class GatewayMcpResolveService {
     userId: string | null;
     server: CachedMcpServer;
     loadedUserCredential?: string | null;
-    cachedUserCredential: Awaited<
-      ReturnType<GatewayResolveCache["getMcpUserCredential"]>
-    >;
   }): Promise<ResolvedMcpCredential> {
     const { organizationId, userId, server } = params;
 
@@ -327,7 +307,6 @@ export class GatewayMcpResolveService {
           server,
           userId,
           loadedUserCredential: params.loadedUserCredential,
-          cached: params.cachedUserCredential,
         });
         const authHeader = this.credentialService.decryptHeader({
           encryptedCredential,
@@ -361,17 +340,19 @@ export class GatewayMcpResolveService {
     server: CachedMcpServer;
     userId: string;
     loadedUserCredential?: string | null;
-    cached: Awaited<ReturnType<GatewayResolveCache["getMcpUserCredential"]>>;
   }): Promise<string | null> {
     if (params.loadedUserCredential !== undefined) {
       return params.loadedUserCredential;
     }
-    if (
-      params.cached.hit &&
-      params.cached.entry.serverId === params.server.id &&
-      params.cached.entry.serverUpdatedAt === params.server.updatedAt
-    ) {
-      return params.cached.entry.encryptedCredential;
+
+    const cached = await this.cache.getMcpUserCredential({
+      organizationId: params.organizationId,
+      serverId: params.server.id,
+      serverUpdatedAt: params.server.updatedAt,
+      userId: params.userId,
+    });
+    if (cached.hit) {
+      return cached.encryptedCredential;
     }
 
     const encryptedCredential = await this.repo.findUserEncryptedCredential({
@@ -381,14 +362,10 @@ export class GatewayMcpResolveService {
     });
     await this.cache.setMcpUserCredential({
       organizationId: params.organizationId,
-      serverName: params.server.name,
+      serverId: params.server.id,
+      serverUpdatedAt: params.server.updatedAt,
       userId: params.userId,
-      entry: {
-        serverId: params.server.id,
-        serverUpdatedAt: params.server.updatedAt,
-        encryptedCredential,
-      },
-      replaceStale: params.cached.hit,
+      encryptedCredential,
     });
     return encryptedCredential;
   }
