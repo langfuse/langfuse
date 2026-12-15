@@ -51,6 +51,7 @@ const state = vi.hoisted(() => ({
   assignmentWrites: vi.fn(),
   saveExecution: vi.fn(),
   name: vi.fn(),
+  judge: vi.fn(),
   sampleNaming: false,
   numeric: vi.fn(),
   ruleDeleted: false,
@@ -393,6 +394,8 @@ vi.mock("./llm/models", () => ({
     };
   },
   nameTopicGroup: (_models: unknown, ...args: unknown[]) => state.name(...args),
+  mergeJudgeCall: (_models: unknown, ...args: unknown[]) =>
+    state.judge(...args),
 }));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
@@ -1902,6 +1905,53 @@ describe("Topics execution", () => {
       expect(carriedAfter.config.claimBase).toEqual(rebased.config.claimBase);
     } finally {
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("for an experimental project, merges leaves the judge calls one topic and keeps carrying the merged map", async () => {
+    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
+    // The judge approves every candidate pair.
+    state.judge.mockImplementation(async (_system: string, input: string) => ({
+      output: {
+        pairs: [...input.matchAll(/^(P\d+):/gm)].map(([, id]) => ({
+          id,
+          difference: "",
+          mergedName: `Merged ${id}`,
+          mergedDescription: "One topic.",
+          score: 5,
+        })),
+      },
+    }));
+    // The fit splits the second group into five small topics.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => {
+        if (vector[0] > 0.5) return 0;
+        if (vector[1] > 0.5)
+          return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+        return -1;
+      }),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    try {
+      seedSummaries(300);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.status).toBe("completed");
+      expect(first.config.merge).toMatchObject({ topicsBefore: 6 });
+      expect(first.topics.length).toBeLessThan(6);
+      expect(
+        first.topics.some((topic) => topic.name.startsWith("Merged")),
+      ).toBe(true);
+
+      // The same fit again: the merged map is carried, not rebased for lagging the fresh fit's 6 topics.
+      await refitContinuing("refit");
+      const refit = state.runs.get("refit")!;
+      expect(refit.status).toBe("completed");
+      expect(refit.config.claimState).toBeDefined();
+      expect(refit.config.claimBase).toEqual(first.config.claimBase);
+    } finally {
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
     }
   });
 
