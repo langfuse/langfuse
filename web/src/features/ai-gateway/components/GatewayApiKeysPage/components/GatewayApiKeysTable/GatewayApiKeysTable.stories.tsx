@@ -91,7 +91,7 @@ const actions = {
 
 const lastUsedCell = (canvas: {
   getAllByRole: (role: "row") => HTMLElement[];
-}) => canvas.getAllByRole("row")[1]!.querySelectorAll("td")[3]!;
+}) => canvas.getAllByRole("row")[1]!.querySelectorAll("td")[4]!;
 
 const budgetCells = (canvas: {
   getAllByRole: (role: "row") => HTMLElement[];
@@ -99,7 +99,7 @@ const budgetCells = (canvas: {
   canvas
     .getAllByRole("row")
     .slice(1)
-    .map((row) => row.querySelectorAll("td")[2]!);
+    .map((row) => row.querySelectorAll("td")[3]!);
 
 const budgetApiKeys = (
   [
@@ -201,7 +201,7 @@ const showMetadataColumn = () => {
 };
 
 export const DefaultColumns = meta.story({
-  name: "(Test) Created, expiration and metadata start hidden",
+  name: "(Test) Created and metadata start hidden",
   args: {
     data: { status: "success", data: apiKeys },
     ...actions,
@@ -214,6 +214,7 @@ export const DefaultColumns = meta.story({
     await expect(headers).toEqual([
       "Name",
       "User",
+      "Expiration",
       "Budget",
       "Last used",
       "Models",
@@ -269,8 +270,8 @@ export const PopulatedMetadata = meta.story({
   },
   play: async ({ canvas }) => {
     const cells = canvas.getAllByRole("row")[1]!.querySelectorAll("td");
-    await expect(cells[5]).toHaveTextContent("environment: production");
-    await expect(cells[5]).toHaveClass("ph-no-capture");
+    await expect(cells[6]).toHaveTextContent("environment: production");
+    await expect(cells[6]).toHaveClass("ph-no-capture");
   },
 });
 
@@ -302,7 +303,7 @@ export const OverflowingMetadata = meta.story({
   play: async ({ canvas }) => {
     const metadataCell = canvas
       .getAllByRole("row")[1]!
-      .querySelectorAll("td")[5]!;
+      .querySelectorAll("td")[6]!;
     await waitFor(() => {
       expect(metadataCell).toHaveTextContent(/\+\d+/);
     });
@@ -331,10 +332,10 @@ export const RestrictedModels = meta.story({
   },
   play: async ({ canvas }) => {
     const rows = canvas.getAllByRole("row");
-    await expect(rows[1]!.querySelectorAll("td")[4]).toHaveTextContent(
+    await expect(rows[1]!.querySelectorAll("td")[5]).toHaveTextContent(
       "All models",
     );
-    await expect(rows[2]!.querySelectorAll("td")[4]).toHaveTextContent(
+    await expect(rows[2]!.querySelectorAll("td")[5]).toHaveTextContent(
       "anthropic:*+1",
     );
   },

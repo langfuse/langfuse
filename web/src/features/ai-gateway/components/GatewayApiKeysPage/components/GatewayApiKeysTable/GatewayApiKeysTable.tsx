@@ -154,7 +154,6 @@ export function GatewayApiKeysTable({
       id: "expiresAt",
       header: "Expiration",
       hideBelowMd: true,
-      defaultHidden: true,
       enableResizing: false,
       enableSorting: true,
       emptyValue: "No expiration",
