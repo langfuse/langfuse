@@ -23,7 +23,7 @@ export function PresetLockFooter({
   plan,
   organizationId,
 }: PresetLockFooterProps) {
-  const trackAction = usePlanLockTracking({
+  const { onActionClick: trackAction } = usePlanLockTracking({
     lockId: "data-history",
     surface: "date_picker",
     state,

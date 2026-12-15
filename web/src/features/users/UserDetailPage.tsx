@@ -238,6 +238,7 @@ function TracesTab({ userId, projectId }: TabProps) {
         projectId={projectId}
         userId={userId}
         omittedFilter={["userId"]}
+        errorMessage="Couldn't load traces"
       />
     );
   }

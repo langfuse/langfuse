@@ -4,7 +4,6 @@ import { ArrowUpRight } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
-import { getSystemRoles } from "@langfuse/shared/rbac";
 
 import { Button } from "@/src/components/ui/button";
 import {
@@ -22,12 +21,15 @@ import {
   SelectContent,
   SelectTrigger,
 } from "@/src/components/ui/select";
-import { withoutGatewayRole } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 import { ApiKeyExpirationInput } from "@/src/features/apiKey/components/ApiKeyExpirationInput/ApiKeyExpirationInput";
 import type { ApiKeyExpirationPreset } from "@/src/features/apiKey/constants/apiKeyExpirationOptions";
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import { resolveApiKeyExpiration } from "@/src/features/apiKey/fns/resolveApiKeyExpiration";
 import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKeyDetailContent";
+import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
 import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
@@ -35,9 +37,6 @@ import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
 type ApiKeyScope = "project" | "organization";
 
 const DEFAULT_ROLE: SystemRole = "MEMBER";
-
-/** apiKeyRoleOrder lists the roles shown first in the picker; the rest follow in catalog order. */
-const apiKeyRoleOrder: SystemRole[] = ["OWNER", "ADMIN", "VIEWER", "MEMBER"];
 
 /** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
 export type ApiKeyCreateValues = {
@@ -96,15 +95,8 @@ function ApiKeyCreateForm({
   onSubmit,
   isPending,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
-  const roles = sortApiKeyRoles(
-    withoutGatewayRole(
-      getSystemRoles({
-        owner: scope,
-        principal: "apiKey",
-        legacy: false,
-      }),
-    ),
-  );
+  const roles = apiKeyRolesOfferedForScope(scope);
+  const resourceKinds = apiKeyResourceKinds(scope);
   const { data: session } = useSession();
   const roleSelectionEnabled =
     (scope === "project"
@@ -203,20 +195,23 @@ function ApiKeyCreateForm({
                   ))}
                 </SelectContent>
               </Select>
-              <button
-                type="button"
-                onClick={() => {
-                  setPermissionsRole(role);
-                  setPermissionsOpen(true);
-                }}
-                className="text-muted-foreground hover:text-foreground ml-1 w-fit text-xs"
-              >
-                View{" "}
-                <span className="inline-flex items-center gap-0.5 underline">
-                  {rolePermissionCountLabel(role)}
-                  <ArrowUpRight size="sm" />
-                </span>
-              </button>
+              <p className="text-muted-foreground ml-1 text-xs">
+                {apiKeyRoleGrowthNote}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPermissionsRole(role);
+                    setPermissionsOpen(true);
+                  }}
+                  className="hover:text-foreground"
+                >
+                  View{" "}
+                  <span className="inline-flex items-center gap-0.5 underline">
+                    {rolePermissionCountLabel(role, resourceKinds)}
+                    <ArrowUpRight size="sm" />
+                  </span>
+                </button>
+              </p>
             </div>
           )}
         </div>
@@ -226,7 +221,8 @@ function ApiKeyCreateForm({
             open={permissionsOpen}
             onOpenChange={setPermissionsOpen}
             role={permissionsRole}
-            display={apiKeyRoleDisplay}
+            display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
+            resourceKinds={resourceKinds}
           />
         )}
       </DialogBody>
@@ -237,14 +233,4 @@ function ApiKeyCreateForm({
       </DialogFooter>
     </DialogContent>
   );
-}
-
-/** sortApiKeyRoles puts apiKeyRoleOrder roles first, keeping catalog order for the rest. */
-function sortApiKeyRoles(roles: SystemRole[]): SystemRole[] {
-  const rank = (role: SystemRole) => {
-    const index = apiKeyRoleOrder.indexOf(role);
-    if (index === -1) return apiKeyRoleOrder.length;
-    return index;
-  };
-  return [...roles].sort((a, b) => rank(a) - rank(b));
 }

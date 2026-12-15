@@ -149,6 +149,32 @@ export const Default = meta.story({
   },
 });
 
+export const WithPrimaryAction = meta.story({
+  args: {
+    primaryAction: () => ({
+      text: "Connect",
+      onClick: fn(),
+    }),
+    data: {
+      status: "success",
+      data: [
+        {
+          createdAt: new Date("2026-09-18"),
+          description: "Team analytics overview",
+          name: "Dashboard",
+          status: "Active",
+        },
+        {
+          createdAt: new Date("2026-09-17"),
+          description: "Reusable chart configuration",
+          name: "Widget",
+          status: "Draft",
+        },
+      ],
+    },
+  },
+});
+
 export const Loading = meta.story({
   args: {
     data: {

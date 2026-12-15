@@ -52,23 +52,26 @@ export async function deleteApiKeys(
 /** toAuditActor names the caller in the organization and project of one deleted key */
 function toAuditActor({
   ctx,
-  ...scope
+  ...params
 }: {
   ctx: ServerContext;
   orgId: string;
   projectId?: string;
 }): AuditLogActor {
-  if (!("principal" in ctx)) {
-    return { session: { user: ctx.user, policies: ctx.policies, ...scope } };
+  if ("user" in ctx) {
+    return { session: { user: ctx.user, policies: ctx.policies, ...params } };
   }
   const { principal } = ctx;
   if (principal.kind === "apiKey") {
-    return { apiKeyId: principal.apiKeyId, ...scope };
+    return { apiKeyId: principal.apiKeyId, ...params };
   }
   if (principal.kind === "user") {
-    return { userId: principal.userId, ...scope };
+    return { userId: principal.user.id, ...params };
   }
-  return { apiKeyId: adminApiKeyId, ...scope };
+  if (principal.kind === "ephemeral") {
+    return { userId: principal.userId, ...params };
+  }
+  return { apiKeyId: adminApiKeyId, ...params };
 }
 
 /** deletionReason is what deleting a user's keys records on each of them */
