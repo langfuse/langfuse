@@ -9,6 +9,7 @@ import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gat
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
+import { rejectIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthRateLimit";
 import {
   GATEWAY_MCP_FLOW_COOKIE_NAME,
   GatewayMcpOAuthService,
@@ -38,16 +39,25 @@ export default async function handler(
 
   res.setHeader("Cache-Control", "no-store");
 
-  res.setHeader(
-    "Set-Cookie",
-    GatewayMcpOAuthService.serializeFlowCookieHeader("", 0),
-  );
-
   const session = await getServerAuthSession({ req, res });
   if (!session?.user) {
     res.status(401).json({ error: "Authentication required" });
     return;
   }
+
+  if (
+    await rejectIfGatewayMcpOAuthRateLimited(res, {
+      endpoint: "callback",
+      userId: session.user.id,
+    })
+  ) {
+    return;
+  }
+
+  res.setHeader(
+    "Set-Cookie",
+    GatewayMcpOAuthService.serializeFlowCookieHeader("", 0),
+  );
 
   const rawCookie = readCookie(
     req.headers.cookie,
