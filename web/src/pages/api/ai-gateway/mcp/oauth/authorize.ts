@@ -3,6 +3,7 @@ import {
   InvalidRequestError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
+import { encrypt } from "@langfuse/shared/encryption";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -68,19 +69,18 @@ export default async function handler(
       session: orgSession,
     });
 
-    const cookiePayload = Buffer.from(
+    const encryptedPayload = encrypt(
       JSON.stringify({
         nonce: browserNonce,
         orgId,
         serverId,
         tab: returnTab,
       }),
-      "utf8",
-    ).toString("base64url");
+    );
     res.setHeader(
       "Set-Cookie",
-      GatewayMcpOAuthService.formatOAuthCookieHeader(
-        cookiePayload,
+      GatewayMcpOAuthService.serializeFlowCookieHeader(
+        encodeURIComponent(encryptedPayload),
         COOKIE_MAX_AGE_SECONDS,
       ),
     );

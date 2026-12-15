@@ -70,7 +70,7 @@ const REVOCATION_CONCURRENCY = 10;
 const OAUTH_CLIENT_NAME = "Langfuse AI Gateway";
 const LOCALHOST_HOST_PATTERN = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 
-export const GATEWAY_MCP_OAUTH_COOKIE_NAME = "lf_gw_mcp_oauth";
+export const GATEWAY_MCP_FLOW_COOKIE_NAME = "lf_gw_mcp_flow";
 
 const CONSUME_STATE_LUA = `local v=redis.call("GET",KEYS[1]); if v then redis.call("DEL",KEYS[1]) end; return v`;
 const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
@@ -161,10 +161,13 @@ export class GatewayMcpOAuthService {
     ).toString();
   }
 
-  static formatOAuthCookieHeader(value: string, maxAgeSeconds: number): string {
+  static serializeFlowCookieHeader(
+    value: string,
+    maxAgeSeconds: number,
+  ): string {
     const callbackUrl = new URL(GatewayMcpOAuthService.getCallbackUrl());
     return [
-      `${GATEWAY_MCP_OAUTH_COOKIE_NAME}=${value}`,
+      `${GATEWAY_MCP_FLOW_COOKIE_NAME}=${value}`,
       "HttpOnly",
       "SameSite=Lax",
       `Path=${callbackUrl.pathname}`,

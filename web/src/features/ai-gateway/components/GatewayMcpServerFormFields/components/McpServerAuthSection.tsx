@@ -162,7 +162,7 @@ export function McpServerAuthSection({
     else if (value === "OAUTH") nextAuthType = "OAUTH_USER";
     form.setValue("authType", nextAuthType, { shouldDirty: true });
     if (
-      (nextAuthType === "API_KEY_USER" || nextAuthType === "API_KEY_SHARED") &&
+      nextAuthType === "API_KEY_USER" &&
       !form.getValues("authHeaderName").trim()
     ) {
       form.setValue("authHeaderName", GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME, {
@@ -174,9 +174,7 @@ export function McpServerAuthSection({
         { shouldDirty: true },
       );
     }
-    if (nextAuthType !== "API_KEY_SHARED") {
-      form.setValue("authHeaderValue", "", { shouldDirty: true });
-    }
+    form.setValue("authHeaderValue", "", { shouldDirty: true });
     form.clearErrors([...AUTH_FIELD_NAMES]);
   };
 

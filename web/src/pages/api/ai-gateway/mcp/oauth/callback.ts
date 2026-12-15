@@ -1,4 +1,5 @@
 import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
+import { decrypt } from "@langfuse/shared/encryption";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -9,7 +10,7 @@ import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayP
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import {
-  GATEWAY_MCP_OAUTH_COOKIE_NAME,
+  GATEWAY_MCP_FLOW_COOKIE_NAME,
   GatewayMcpOAuthService,
 } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpOAuthService";
 import { getServerAuthSession } from "@/src/server/auth";
@@ -39,7 +40,7 @@ export default async function handler(
 
   res.setHeader(
     "Set-Cookie",
-    GatewayMcpOAuthService.formatOAuthCookieHeader("", 0),
+    GatewayMcpOAuthService.serializeFlowCookieHeader("", 0),
   );
 
   const session = await getServerAuthSession({ req, res });
@@ -50,10 +51,10 @@ export default async function handler(
 
   const rawCookie = readCookie(
     req.headers.cookie,
-    GATEWAY_MCP_OAUTH_COOKIE_NAME,
+    GATEWAY_MCP_FLOW_COOKIE_NAME,
   );
-  const parsedCookie = parseOAuthCookie(rawCookie);
-  const browserNonce = parsedCookie?.nonce ?? rawCookie;
+  const parsedCookie = parseFlowCookie(rawCookie);
+  const browserNonce = parsedCookie?.nonce ?? null;
   const stateParam = firstQueryParam(req.query.state);
   const codeParam = firstQueryParam(req.query.code);
   const errorParam = firstQueryParam(req.query.error);
@@ -113,13 +114,13 @@ function buildStateInvalidRedirectPath(params: {
   return "/";
 }
 
-function parseOAuthCookie(
+function parseFlowCookie(
   rawCookie: string | null,
 ): z.infer<typeof OAuthCookiePayloadSchema> | null {
   if (!rawCookie) return null;
   try {
-    const decoded = Buffer.from(rawCookie, "base64url").toString("utf8");
-    const parsed = OAuthCookiePayloadSchema.safeParse(JSON.parse(decoded));
+    const decrypted = decrypt(rawCookie);
+    const parsed = OAuthCookiePayloadSchema.safeParse(JSON.parse(decrypted));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
