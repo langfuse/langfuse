@@ -36,6 +36,10 @@ import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
 import { SelfHostedInstanceIdSettings } from "@/src/features/telemetry/components/SelfHostedInstanceIdSettings";
+import {
+  describeMissingInstanceId,
+  useSelfHostedInstanceId,
+} from "@/src/features/telemetry/useSelfHostedInstanceId";
 
 type OrganizationSettingsPage = {
   title: string;
@@ -170,24 +174,7 @@ const getOrganizationSettingsPages = ({
         <RenameOrganization />
         <div>
           <Header title="Debug Information" />
-          <Card className="mb-4 p-3">
-            <JSONView
-              title="Metadata"
-              json={{
-                name: organization.name,
-                id: organization.id,
-                ...organization.metadata,
-                ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
-                  cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-                }),
-                ...(organization.cloudConfig?.clickhouse?.organizationId && {
-                  clickhouseOrganizationId:
-                    organization.cloudConfig.clickhouse.organizationId,
-                }),
-              }}
-              borderless
-            />
-          </Card>
+          <OrganizationDebugMetadata organization={organization} />
         </div>
         {!env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && (
           <SelfHostedInstanceIdSettings />
@@ -380,6 +367,62 @@ const getOrganizationSettingsPages = ({
     show: showV4Migration,
   },
 ];
+
+type DebugMetadataOrganization = Parameters<
+  typeof getOrganizationSettingsPages
+>[0]["organization"];
+
+function OrganizationDebugMetadata({
+  organization,
+}: {
+  organization: DebugMetadataOrganization;
+}) {
+  const json = {
+    name: organization.name,
+    id: organization.id,
+    ...organization.metadata,
+    ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
+      cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+    }),
+    ...(organization.cloudConfig?.clickhouse?.organizationId && {
+      clickhouseOrganizationId:
+        organization.cloudConfig.clickhouse.organizationId,
+    }),
+  };
+  if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) {
+    return <DebugMetadataCard json={json} />;
+  }
+  return <SelfHostedDebugMetadataCard json={json} />;
+}
+
+/** Appends the instance id; when telemetry cannot provide one, a readable reason takes its place. */
+function SelfHostedDebugMetadataCard({
+  json,
+}: {
+  json: Record<string, unknown>;
+}) {
+  const instanceId = useSelfHostedInstanceId();
+  if (instanceId.status === "loading") return <DebugMetadataCard json={json} />;
+  return (
+    <DebugMetadataCard
+      json={{
+        ...json,
+        selfHostedInstanceId:
+          instanceId.status === "available"
+            ? instanceId.instanceId
+            : describeMissingInstanceId(instanceId),
+      }}
+    />
+  );
+}
+
+function DebugMetadataCard({ json }: { json: Record<string, unknown> }) {
+  return (
+    <Card className="mb-4 p-3">
+      <JSONView title="Metadata" json={json} borderless />
+    </Card>
+  );
+}
 
 function OrganizationMembersSettings({ orgId }: { orgId: string }) {
   const [invitesPagination, setInvitesPagination] = useSessionStorage(
