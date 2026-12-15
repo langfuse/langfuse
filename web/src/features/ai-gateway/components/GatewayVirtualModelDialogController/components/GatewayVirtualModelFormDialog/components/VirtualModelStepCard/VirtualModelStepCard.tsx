@@ -126,15 +126,27 @@ export function VirtualModelStepCard({
     if (!selected) return;
     onChange({
       ...step,
-      targets: step.targets.map((target, index) =>
-        index === targetIndex
-          ? {
-              ...target,
-              connectionId: selected.connectionId,
-              model: selected.model,
-            }
-          : target,
-      ),
+      targets: step.targets.map((target, index) => {
+        if (index !== targetIndex) return target;
+        const destinationChanged =
+          selected.connectionId !== target.connectionId ||
+          selected.model !== target.model;
+        return {
+          ...target,
+          connectionId: selected.connectionId,
+          model: selected.model,
+          configDraft: destinationChanged
+            ? {
+                ...target.configDraft,
+                headerRules: target.configDraft.headerRules.map((rule) =>
+                  rule.hasStoredSecret
+                    ? { ...rule, hasStoredSecret: false }
+                    : rule,
+                ),
+              }
+            : target.configDraft,
+        };
+      }),
     });
   };
 
