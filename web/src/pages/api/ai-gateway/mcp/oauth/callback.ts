@@ -46,10 +46,7 @@ export default async function handler(
     return;
   }
 
-  const rawCookie = readCookie(
-    req.headers.cookie,
-    GATEWAY_MCP_FLOW_COOKIE_NAME,
-  );
+  const rawCookie = req.cookies[GATEWAY_MCP_FLOW_COOKIE_NAME] ?? null;
   const parsedCookie = parseFlowCookie(rawCookie);
   const org = parsedCookie
     ? session.user.organizations.find((o) => o.id === parsedCookie.orgId)
@@ -142,26 +139,6 @@ function parseFlowCookie(
 function firstQueryParam(value: string | string[] | undefined): string | null {
   if (typeof value === "string" && value.length > 0) {
     return value;
-  }
-  return null;
-}
-
-function readCookie(
-  cookieHeader: string | undefined,
-  name: string,
-): string | null {
-  if (!cookieHeader) return null;
-  for (const part of cookieHeader.split(";")) {
-    const separatorIndex = part.indexOf("=");
-    if (separatorIndex === -1) continue;
-    const key = part.slice(0, separatorIndex).trim();
-    if (key !== name) continue;
-    const rawValue = part.slice(separatorIndex + 1).trim();
-    try {
-      return decodeURIComponent(rawValue);
-    } catch {
-      return null;
-    }
   }
   return null;
 }
