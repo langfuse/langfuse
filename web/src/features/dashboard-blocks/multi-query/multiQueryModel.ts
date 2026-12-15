@@ -76,6 +76,7 @@ export type MultiQuerySeries = {
 
 export const readableMultiQueryField = (field: string) => {
   if (field === "providedModelName") return "Model";
+  if (field === "tokensPerSecond") return "Total tokens per second";
   const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 };

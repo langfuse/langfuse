@@ -3040,9 +3040,13 @@ paths:
 
         - `totalTokens` - Sum of all tokens consumed
 
-        - `outputTokensPerSecond` - Output tokens per second
+        - `inputTokensPerSecond` - Input tokens per second (start to end)
 
-        - `tokensPerSecond` - Total tokens per second
+        - `outputTokensPerSecond` - Output tokens per second (first token to
+        end)
+
+        - `tokensPerSecond` - Total tokens (input + output) per second (start to
+        end)
 
         - `inputCost` - Input cost (USD)
 
