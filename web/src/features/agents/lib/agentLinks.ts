@@ -3,6 +3,7 @@ import {
   encodeFiltersGeneric,
   type AgentScope,
   type FilterState,
+  type TracingSearchType,
 } from "@langfuse/shared";
 import {
   rangeFromString,
@@ -67,8 +68,13 @@ export function agentRowsHref(
   scope: AgentScope,
   range: AbsoluteTimeRange,
   filters: FilterState = [],
+  search?: { searchQuery: string | null; searchType: TracingSearchType[] },
 ) {
   const params = new URLSearchParams({ dateRange: rangeToString(range) });
+  if (search?.searchQuery) {
+    params.set("search", search.searchQuery);
+    for (const type of search.searchType) params.append("searchType", type);
+  }
   if (filters.length > 0) params.set("filter", encodeFiltersGeneric(filters));
   return withAgentFilter(
     "/project/" + projectId + "/traces?" + params.toString(),

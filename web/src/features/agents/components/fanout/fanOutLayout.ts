@@ -6,6 +6,8 @@ export type FanOutNode = {
   /** 0 is the entry node, then one column per call depth. */
   column: number;
   value: number;
+  sampleCount?: number;
+  columnCount?: number;
 };
 export type FanOutLink = { source: string; target: string; value: number };
 
@@ -155,7 +157,7 @@ export function layoutFanOut({
     column,
     x,
     textX: x + textOffset,
-    total: sums[column],
+    total: byColumn[column][0]?.columnCount ?? sums[column],
   }));
 
   const placed = new Map<string, FanOutPlacedNode>();

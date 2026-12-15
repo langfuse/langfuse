@@ -1,12 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import isEqual from "lodash/isEqual";
+import { chartConditionExclusionReason } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { useRouter } from "next/router";
 import { useQueryParams } from "use-query-params";
-import {
-  type AbsoluteTimeRange,
-  type AgentScope,
-  type FilterState,
-  type TracingSearchType,
-} from "@langfuse/shared";
+import { type AbsoluteTimeRange, type AgentScope } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
@@ -35,9 +32,6 @@ import {
 const FILTER_CONFIG = getObservationEventsFilterConfig(["topics"]);
 const SEARCH_REGISTRY = withAgentSearchField(eventsSearchRegistry(["topics"]));
 const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
-// The charts show the whole agent: the search bar filters the rows below them.
-const NO_FILTERS: FilterState = [];
-const NO_SEARCH_TYPES: TracingSearchType[] = [];
 const PAGE_SIZE = 10;
 // Scope chips of the bar that are not stored columns, so they have no observed values to load.
 const SCOPE_COLUMNS = new Set(["agentName", "isAgentRun", "requireAgentRun"]);
@@ -61,15 +55,23 @@ export function AgentDetail({
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
 }) {
   const router = useRouter();
-  const [rows, setRows] = useState<Rows>("runs");
-  const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
+  const [{ tab }, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
+  const rows = tab === "observations" ? "observations" : "runs";
+  const setRows = (next: Rows) =>
+    setNavigation({ ...CLEAR_AGENT_SELECTION, tab: next });
   // Kept in the address only, so filters set on the Tracing table never follow the user back here.
   const core = useSidebarFilterStateCore(FILTER_CONFIG, {
     stateLocation: "url",
   });
   const search = useFullTextSearch();
   const scope = scopeOf(rows, name);
-  const filters = core.filterState;
+  const filters = useMemo(
+    () => splitAgentSearchFilters(core.filterState, false).filters,
+    [core.filterState],
+  );
+  const unsupported =
+    Boolean(search.searchQuery?.trim()) ||
+    filters.some((filter) => chartConditionExclusionReason(filter) !== null);
   const listFilters = useMemo(
     () => [...filters, ...(rows === "runs" ? AGENT_TRACE_ID_FILTER : [])],
     [filters, rows],
@@ -100,17 +102,24 @@ export function AgentDetail({
           projectId={projectId}
           name={name}
           range={range}
-          filters={NO_FILTERS}
-          searchQuery={null}
-          searchType={NO_SEARCH_TYPES}
-          unsupported={false}
+          filters={filters}
+          searchQuery={search.searchQuery}
+          searchType={search.searchType}
+          unsupported={unsupported}
           onOpenRows={(opened, extraFilters) => {
             router.push(
               agentRowsHref(
                 projectId,
                 scopeOf(opened, name),
                 range,
-                extraFilters,
+                [
+                  ...filters,
+                  ...extraFilters.filter(
+                    (extra) =>
+                      !filters.some((filter) => isEqual(filter, extra)),
+                  ),
+                ],
+                search,
               ),
             );
           }}
@@ -122,7 +131,6 @@ export function AgentDetail({
             value={rows}
             onValueChange={(value) => {
               setRows(value === "observations" ? "observations" : "runs");
-              restart();
             }}
           >
             <Tabs.List variant="inset" size="md" aria-label="Rows">
@@ -141,7 +149,6 @@ export function AgentDetail({
                 const split = splitAgentSearchFilters(next);
                 core.setFilterState(split.filters);
                 setRows(split.requireRun ? "runs" : "observations");
-                restart();
               }}
               observed={toObservedOptions(
                 options.filterOptions,
@@ -170,7 +177,7 @@ export function AgentDetail({
           <Button
             text="Open Tracing"
             variant="outline"
-            href={agentRowsHref(projectId, scope, range, filters)}
+            href={agentRowsHref(projectId, scope, range, filters, search)}
           />
         </div>
         <div className="flex flex-col">

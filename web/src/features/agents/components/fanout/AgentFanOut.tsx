@@ -49,6 +49,7 @@ const MONO_TEXT = "text-2xs font-mono";
 
 const formatCount = (value: number) =>
   compactNumberFormatter(value, value >= 10_000 ? 0 : 1);
+const labelCount = (node: FanOutNode) => node.sampleCount ?? node.value;
 const formatShare = (value: number, total: number) =>
   ((value / total) * 100).toFixed(1) + "%";
 
@@ -74,25 +75,21 @@ function BandCard({
         <span className="text-muted-foreground font-normal">→</span>
         {band.target.name}
       </p>
-      <p className="text-muted-foreground flex items-center justify-between gap-x-3 leading-tight">
-        <span>{unit === "runs" ? "Runs" : "Traces"}</span>
-        <span className="text-foreground font-mono whitespace-nowrap tabular-nums">
-          {formatCount(band.value)}
-        </span>
-      </p>
-      <p className="text-muted-foreground flex items-center justify-between gap-x-3 leading-tight">
-        <span className="whitespace-nowrap">Share of {band.source.name}</span>
-        <span className="text-foreground font-mono whitespace-nowrap tabular-nums">
-          {Math.round((band.value / band.source.value) * 100)}%
-        </span>
-      </p>
+      {band.source.kind !== "other" && band.target.kind !== "other" && (
+        <p className="text-muted-foreground flex items-center justify-between gap-x-3 leading-tight">
+          <span>{unit === "runs" ? "Runs" : "Traces"}</span>
+          <span className="text-foreground font-mono whitespace-nowrap tabular-nums">
+            {formatCount(band.value)}
+          </span>
+        </p>
+      )}
       {href !== null && (
         <Link
           href={href}
           prefetch={false}
           className="text-dark-blue w-fit hover:underline"
         >
-          Open traces →
+          Open child run →
         </Link>
       )}
     </div>
@@ -216,20 +213,23 @@ export function AgentFanOut({
         const share =
           node.kind === "entry" || total === 0
             ? 0
-            : COUNT_GAP + measure(formatShare(node.value, total), MONO_TEXT);
+            : COUNT_GAP +
+              measure(formatShare(labelCount(node), total), MONO_TEXT);
         return [
           node.id,
           Math.max(
             measure(node.name, NAME_TEXT),
-            measure(formatCount(node.value), MONO_TEXT) + share,
+            measure(formatCount(labelCount(node)), MONO_TEXT) + share,
           ),
         ];
       }),
     );
-    const sums = data.steps.map((_, column) =>
-      data.nodes
-        .filter((node) => node.column === column)
-        .reduce((sum, node) => sum + node.value, 0),
+    const sums = data.steps.map(
+      (_, column) =>
+        data.nodes.find((node) => node.column === column)?.columnCount ??
+        data.nodes
+          .filter((node) => node.column === column)
+          .reduce((sum, node) => sum + node.value, 0),
     );
     const textWidths = data.steps.map((step, column) =>
       Math.max(
@@ -380,7 +380,8 @@ export function AgentFanOut({
                     unit={unit}
                     band={band}
                     href={
-                      band.target.kind === "agent"
+                      band.target.kind === "agent" &&
+                      band.source.kind === "agent"
                         ? tracesHrefOf(band.target.name, band.source.name)
                         : null
                     }
@@ -446,11 +447,11 @@ export function AgentFanOut({
                     style={{ textShadow: HALO }}
                   >
                     <tspan className="fill-foreground/75">
-                      {formatCount(node.value)}
+                      {formatCount(labelCount(node))}
                     </tspan>
                     {node.kind !== "entry" && total > 0 && (
                       <tspan dx={COUNT_GAP} className="fill-muted-foreground">
-                        {formatShare(node.value, total)}
+                        {formatShare(labelCount(node), total)}
                       </tspan>
                     )}
                   </text>

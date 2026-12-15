@@ -129,11 +129,15 @@ export function countsFromCalls(
 export function fanOutFlows(
   counts: FanOutCounts,
   {
+    traceSample,
+    measure = "traces",
     foldBelow = 0.02,
     maxRows = FAN_OUT_MAX_ROWS,
     order,
     entryName = "All traces",
   }: {
+    traceSample?: FanOutTrace[];
+    measure?: FanOutMeasure;
     /** Agents below this share of the total fold into one node per column, when a column has several. */
     foldBelow?: number;
     /** Rows a column holds; past it, its smallest agents fold as well. */
@@ -312,6 +316,40 @@ export function fanOutFlows(
   for (const call of kept) {
     if (columnOf(call.from) < columnOf(call.to)) {
       add(idOf(call.from), idOf(call.to), call.count);
+    }
+  }
+
+  // Band widths must accommodate parallel calls. Labels count each trace only
+  // once at a node or depth, even when it contains several entry agents.
+  if (traceSample) {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const columns = new Map<number, number>();
+    for (const trace of traceSample) {
+      const visited = new Set<string>();
+      const depths = new Set<number>();
+      const visitNode = (id: string, runs: number) => {
+        const node = byId.get(id);
+        if (!node || (measure === "traces" && visited.has(id))) return;
+        visited.add(id);
+        const count = measure === "traces" ? 1 : runs;
+        node.sampleCount = (node.sampleCount ?? 0) + count;
+        if (measure === "runs" || !depths.has(node.column)) {
+          columns.set(node.column, (columns.get(node.column) ?? 0) + count);
+          depths.add(node.column);
+        }
+      };
+      for (const entry of trace.entries) {
+        visitNode(FAN_OUT_ENTRY_ID, entry.runs);
+        visitNode(idOf(entry.name), entry.runs);
+      }
+      for (const pair of trace.pairs) {
+        visitNode(idOf(pair.to), pair.runs);
+        if (measure === "traces") visitNode(idOf(pair.from), 1);
+      }
+    }
+    for (const node of nodes) {
+      node.sampleCount = node.sampleCount ?? 0;
+      node.columnCount = columns.get(node.column) ?? 0;
     }
   }
 

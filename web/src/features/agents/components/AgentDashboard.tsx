@@ -244,7 +244,11 @@ export function AgentDashboard({
   const durations = latency.data?.[0];
   const p95 = durations?.p95_latency;
   const median = durations?.p50_latency;
-  const timed = p95 !== null && p95 !== undefined;
+  const timed =
+    summary.data !== undefined &&
+    summary.data.total > 0 &&
+    p95 !== null &&
+    p95 !== undefined;
   const rated = runs.isSuccess && runCount > 0;
   const stats: AgentStat[] = [
     {
@@ -276,10 +280,10 @@ export function AgentDashboard({
     {
       label: "Cost",
       value: priced ? costFormatter(spend) : "—",
-      note:
-        priced && summary.data && summary.data.total > 0
-          ? costFormatter(spend / summary.data.total) + " per run"
-          : null,
+      note: priced
+        ? compactNumberFormatter(recordedModelCalls) +
+          " generations with recorded cost"
+        : null,
       busy: cost.isPending,
     },
   ];
