@@ -350,6 +350,18 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  /** Spend-limited requests on unpriced models cancelled mid-stream in the last 7 days. */
+  getUnpricedCancelledCount: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayAnalyticsService(
+        new GatewayConfigService(ctx.prisma),
+      ).getUnpricedCancelledCount({
+        organizationId: input.orgId,
+      });
+    }),
+
   /** What a key owner needs to point a client at the gateway; no connection details. */
   getClientSetup: protectedOrganizationProcedure
     .input(organizationInput)
