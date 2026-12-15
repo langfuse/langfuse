@@ -22,6 +22,7 @@ import {
   BatchExportStatus,
   BatchExportTableName,
   CreateBatchExportSchema,
+  ForbiddenError,
   InvalidRequestError,
   LangfuseNotFoundError,
   paginationZod,
@@ -118,11 +119,9 @@ export const batchExportRouter = createTRPCRouter({
     .input(CreateBatchExportSchema)
     .mutation(async ({ input, ctx }) => {
       if (env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false") {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Batch exports are disabled on this instance by your administrator.",
-        });
+        throw new ForbiddenError(
+          "Batch exports are disabled on this instance by your administrator.",
+        );
       }
 
       try {
