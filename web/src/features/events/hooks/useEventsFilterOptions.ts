@@ -372,10 +372,18 @@ export function useEventsFilterOptions({
     { combine: combineLazy },
   );
 
+  const hasEagerError = (eagerQuery.errorUpdateCount ?? 0) > 0;
+  // During a refetch of an errored key, `placeholderData` hands back the last
+  // successful key's payload. Treat placeholder data as absent once this key
+  // has errored so retrying keeps the inline error + spinner instead of
+  // flashing stale options from the previous scope.
+  const eagerData =
+    hasEagerError && eagerQuery.isPlaceholderData ? undefined : eagerQuery.data;
+
   // Merge the eager payload with every loaded on-demand column.
   const rawData = useMemo<FilterOptionsData>(
-    () => ({ ...eagerQuery.data, ...lazyResult.data }),
-    [eagerQuery.data, lazyResult.data],
+    () => ({ ...eagerData, ...lazyResult.data }),
+    [eagerData, lazyResult.data],
   );
 
   // Transform filter options for sidebar
@@ -467,11 +475,8 @@ export function useEventsFilterOptions({
   // rather than letting consumers skeleton forever.
   const isEagerPending = enabled && eagerQuery.isPending;
   const isEagerFetching = eagerQuery.isFetching;
-  const isEagerError = eagerQuery.isError && !eagerQuery.data;
-  const isEagerRetrying =
-    !eagerQuery.data &&
-    isEagerFetching &&
-    (eagerQuery.errorUpdateCount ?? 0) > 0;
+  const isEagerError = eagerQuery.isError && !eagerData;
+  const isEagerRetrying = !eagerData && isEagerFetching && hasEagerError;
   const bulkColumns = plan.bulk.columns;
   const loadingColumns = useMemo<ReadonlySet<string> | undefined>(() => {
     if (!lazy) return undefined;
@@ -544,7 +549,7 @@ export function useEventsFilterOptions({
   // Approximate total observation count ("Total ≈ X"). Read from the eager
   // query only — lazy per-column responses omit the count and must not clobber
   // it. `null` until the first bulk response resolves.
-  const approxTotalCount = eagerQuery.data?.approxTotalCount ?? null;
+  const approxTotalCount = eagerData?.approxTotalCount ?? null;
   const isApproxTotalCountLoading =
     includeApproxCount && approxTotalCount === null && eagerQuery.isFetching;
   // The bulk scan honours the refining filter (incl. scores) but the server

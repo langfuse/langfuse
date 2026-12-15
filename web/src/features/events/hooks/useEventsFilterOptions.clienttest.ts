@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   bulkState: {
     isError: false,
     isFetching: false,
+    isPlaceholderData: false,
     errorUpdateCount: 0,
     refetch: vi.fn(),
   },
@@ -76,7 +77,7 @@ vi.mock("@/src/utils/api", () => ({
           return {
             data: mocks.bulkData,
             isFetching: mocks.bulkState.isFetching,
-            isPlaceholderData: false,
+            isPlaceholderData: mocks.bulkState.isPlaceholderData,
             isError: mocks.bulkState.isError,
             errorUpdateCount: mocks.bulkState.errorUpdateCount,
             isPending: false,
@@ -160,6 +161,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     mocks.bulkState = {
       isError: false,
       isFetching: false,
+      isPlaceholderData: false,
       errorUpdateCount: 0,
       refetch: vi.fn(),
     };
@@ -327,6 +329,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     mocks.bulkState = {
       isError: true,
       isFetching: false,
+      isPlaceholderData: false,
       errorUpdateCount: 1,
       refetch: bulkRefetch,
     };
@@ -405,19 +408,41 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     act(() => result.current.retryColumn("level"));
     expect(bulkRefetch).toHaveBeenCalledTimes(1);
 
+    // Retrying an errored eager key after an earlier scope succeeded makes
+    // placeholderData hand back the previous scope's payload. Treat that
+    // placeholder as absent while errorUpdateCount > 0 so the inline error +
+    // spinner stays up instead of flashing stale options.
+    const previousScopeLevel = [{ value: "DEFAULT", count: 5 }];
+    mocks.bulkData = { level: previousScopeLevel };
     mocks.bulkState = {
       isError: false,
       isFetching: true,
+      isPlaceholderData: true,
       errorUpdateCount: 1,
       refetch: bulkRefetch,
     };
     rerender({ silence422: true });
     expect(result.current.retryingColumns.has("level")).toBe(true);
     expect(result.current.loadingColumns?.has("level")).toBe(false);
+    expect(result.current.filterOptions.level).toBeUndefined();
 
+    // Normal scope change (errorUpdateCount === 0) keeps placeholderData visible.
     mocks.bulkState = {
       isError: false,
       isFetching: true,
+      isPlaceholderData: true,
+      errorUpdateCount: 0,
+      refetch: bulkRefetch,
+    };
+    rerender({ silence422: true });
+    expect(result.current.retryingColumns.has("level")).toBe(false);
+    expect(result.current.filterOptions.level).toEqual(previousScopeLevel);
+
+    mocks.bulkData = undefined;
+    mocks.bulkState = {
+      isError: false,
+      isFetching: true,
+      isPlaceholderData: false,
       errorUpdateCount: 0,
       refetch: bulkRefetch,
     };
