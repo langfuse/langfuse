@@ -23,6 +23,7 @@ import {
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
   type AgUiMessage,
+  type InAppAgentApprovalMode,
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentToolInputs,
   type InAppAgentToolApprovalRequest,
@@ -49,6 +50,7 @@ import { InAppAgentBackgroundClient } from "@/src/features/in-app-agent/lib/back
 import {
   BackgroundExecutionSessionController,
   isCancellableBackgroundRun,
+  type ApprovalDecision,
   type BackgroundExecutionRunView,
   type BackgroundExecutionSession,
   type BackgroundExecutionView,
@@ -153,6 +155,9 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   deleteConversation: async () => undefined,
   submit: async () => false,
   approveToolCall: async () => undefined,
+  approvalMode: undefined,
+  setApprovalMode: () => undefined,
+  approveWithAutoMode: async () => undefined,
   answerQuestionnaire: async () => undefined,
   rejectToolCall: async () => undefined,
   submitFeedback: async () => undefined,
@@ -170,6 +175,8 @@ export type InAppAgentPendingToolApproval = {
   // Present for approvals restored from persisted background events.
   runId?: string;
 };
+
+type InAppAgentApprovalScope = NonNullable<ApprovalDecision["approvalScope"]>;
 
 type InAppAiAgentConversation = {
   id: string;
@@ -221,7 +228,10 @@ type InAppAiAgentContextType = {
     options?: InAppAgentSubmitOptions,
   ) => Promise<boolean>;
   approveToolCall: (approvalId: string) => Promise<void>;
-  alwaysAllowToolCall?: (approvalId: string) => Promise<void>;
+  /** The selected conversation's mode; undefined until it is persisted. */
+  approvalMode: InAppAgentApprovalMode | undefined;
+  setApprovalMode: (mode: InAppAgentApprovalMode) => void;
+  approveWithAutoMode: (approvalId: string) => Promise<void>;
   answerQuestionnaire: (
     approvalId: string,
     answers: InAppAgentQuestionnaireAnswers,
@@ -339,6 +349,11 @@ function InAppAiAgentProviderInner({
   const [unpersistedConversationIds, setUnpersistedConversationIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
+  // The mode picked before the first message; new conversations start in it.
+  const [draftApprovalMode, setDraftApprovalMode] =
+    useState<InAppAgentApprovalMode>("ask");
+  // Auto mode for conversations whose first `startRun` has not landed yet.
+  const autoModeConversationIdsRef = useRef(new Set<string>());
   const [loadingEventIds, setLoadingEventIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -380,6 +395,13 @@ function InAppAiAgentProviderInner({
   const cancelRunMutation = api.inAppAgent.cancelRun.useMutation();
   const decideToolApprovalMutation =
     api.inAppAgent.decideToolApproval.useMutation();
+  const setApprovalModeMutation = api.inAppAgent.setApprovalMode.useMutation({
+    onSettled: (_data, _error, variables) =>
+      utils.inAppAgent.getConversation.invalidate({
+        projectId: variables.projectId,
+        conversationId: variables.conversationId,
+      }),
+  });
   const isSelectedConversationNotFound =
     conversationQuery.error?.data?.code === "NOT_FOUND";
   const selectedConversationId = isSelectedConversationNotFound
@@ -830,7 +852,11 @@ function InAppAiAgentProviderInner({
             conversationId,
             message: params.message,
             context: [...params.context],
+            approvalMode: autoModeConversationIdsRef.current.has(conversationId)
+              ? "auto"
+              : undefined,
           });
+          autoModeConversationIdsRef.current.delete(conversationId);
           setUnpersistedConversationIds((current) => {
             if (!current.has(started.conversationId)) {
               return current;
@@ -1089,6 +1115,9 @@ function InAppAiAgentProviderInner({
             new Set(current).add(conversationId),
           );
           setSelectedConversationId(conversationId);
+          if (draftApprovalMode === "auto") {
+            autoModeConversationIdsRef.current.add(conversationId);
+          }
         }
 
         const storedMessages =
@@ -1148,6 +1177,7 @@ function InAppAiAgentProviderInner({
       clearLoadingEvents,
       error,
       createRunContext,
+      draftApprovalMode,
       getOrCreateBackgroundSession,
       isSelectedConversationHydrating,
       isRunning,
@@ -1347,7 +1377,7 @@ function InAppAiAgentProviderInner({
     async (params: {
       approval: InAppAgentPendingToolApproval;
       approved: boolean;
-      approvalScope: "once" | "conversation";
+      approvalScope: InAppAgentApprovalScope;
       toolInputs?: InAppAgentToolInputs;
       conversationId: string;
     }) => {
@@ -1386,7 +1416,7 @@ function InAppAiAgentProviderInner({
     async (
       approvalId: string,
       approved: boolean,
-      approvalScope: "once" | "conversation" = "once",
+      approvalScope: InAppAgentApprovalScope = "once",
       toolInputs?: InAppAgentToolInputs,
     ) => {
       const approval = effectivePendingToolApprovals.find(
@@ -1465,10 +1495,59 @@ function InAppAiAgentProviderInner({
     [resumeToolApproval],
   );
 
-  const alwaysAllowToolCall = useCallback(
-    (approvalId: string) =>
-      resumeToolApproval(approvalId, true, "conversation"),
-    [resumeToolApproval],
+  // A new chat, or one whose first message is still being saved, shows the
+  // draft mode; a saved one shows its stored mode, or the requested one while
+  // a switch is saving.
+  const isDraftConversation =
+    !selectedConversationId ||
+    unpersistedConversationIds.has(selectedConversationId);
+  const isSavingApprovalMode =
+    setApprovalModeMutation.isPending &&
+    setApprovalModeMutation.variables.conversationId === selectedConversationId;
+  const storedApprovalMode =
+    conversationQuery.data?.conversation.id === selectedConversationId
+      ? conversationQuery.data.conversation.approvalMode
+      : undefined;
+  const savedApprovalMode =
+    storedApprovalMode && isSavingApprovalMode
+      ? setApprovalModeMutation.variables.approvalMode
+      : storedApprovalMode;
+  const approvalMode = isDraftConversation
+    ? draftApprovalMode
+    : savedApprovalMode;
+
+  const { mutate: mutateApprovalMode } = setApprovalModeMutation;
+  const setApprovalMode = useCallback(
+    (mode: InAppAgentApprovalMode) => {
+      if (isDraftConversation || !selectedConversationId) {
+        setDraftApprovalMode(mode);
+        return;
+      }
+      mutateApprovalMode({
+        projectId,
+        conversationId: selectedConversationId,
+        approvalMode: mode,
+      });
+    },
+    [
+      isDraftConversation,
+      mutateApprovalMode,
+      projectId,
+      selectedConversationId,
+    ],
+  );
+
+  const approveWithAutoMode = useCallback(
+    async (approvalId: string) => {
+      await resumeToolApproval(approvalId, true, "auto");
+      if (selectedConversationId) {
+        await utils.inAppAgent.getConversation.invalidate({
+          projectId,
+          conversationId: selectedConversationId,
+        });
+      }
+    },
+    [projectId, resumeToolApproval, selectedConversationId, utils],
   );
 
   const answerQuestionnaire = useCallback(
@@ -1518,7 +1597,9 @@ function InAppAiAgentProviderInner({
       deleteConversation,
       submit,
       approveToolCall,
-      alwaysAllowToolCall,
+      approvalMode,
+      setApprovalMode,
+      approveWithAutoMode,
       answerQuestionnaire,
       rejectToolCall,
       submitFeedback,
@@ -1528,7 +1609,9 @@ function InAppAiAgentProviderInner({
       approveToolCall,
       answerQuestionnaire,
       attentionCount,
-      alwaysAllowToolCall,
+      approvalMode,
+      setApprovalMode,
+      approveWithAutoMode,
       layoutMode,
       setLayoutMode,
       conversations,

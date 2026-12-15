@@ -26,14 +26,7 @@ import {
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
@@ -47,6 +40,7 @@ import type { InAppAgentMessageFeedbackValue } from "../schema";
 import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  type InAppAgentApprovalMode,
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentQuestionnaireQuestion,
 } from "@langfuse/shared/in-app-agent";
@@ -58,6 +52,7 @@ import { InAppAgentBackgroundHint } from "@/src/features/in-app-agent/components
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
 import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/useInAppAgentBackgroundHint";
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
+import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
 import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
@@ -456,6 +451,10 @@ export type InAppAgentWindowProps = {
   onNewConversation: () => void;
   onApproveToolCall: (approvalId: string) => Promise<void>;
   onAlwaysAllowToolCall?: (approvalId: string) => Promise<void>;
+  /** Shows the approval mode menu in the composer and the auto mode switch on cards. */
+  approvalMode?: InAppAgentApprovalMode;
+  onApprovalModeChange?: (mode: InAppAgentApprovalMode) => void;
+  onApproveWithAutoMode?: (approvalId: string) => Promise<void>;
   onRejectToolCall: (approvalId: string) => Promise<void>;
   onAnswerQuestionnaire: (
     approvalId: string,
@@ -551,6 +550,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     onNewConversation,
     onApproveToolCall,
     onAlwaysAllowToolCall,
+    approvalMode,
+    onApprovalModeChange,
+    onApproveWithAutoMode,
     onRejectToolCall,
     onAnswerQuestionnaire,
     onOpenConversationHistory,
@@ -779,7 +781,12 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               )}
             </Tooltip>
           ) : null}
-          <DropdownMenu
+          <ControlledDropdownMenu
+            title="Recent conversations"
+            emptyText="No conversations yet"
+            placement="bottom-end"
+            width="wide"
+            maxHeight={320}
             open={isConversationHistoryOpen}
             onOpenChange={(nextOpen) => {
               setIsConversationHistoryOpen(nextOpen);
@@ -788,16 +795,62 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 onOpenConversationHistory();
               }
             }}
+            items={conversations.map((conversation) => {
+              const activityState = activityByConversationId.get(
+                conversation.id,
+              )?.state;
+
+              return {
+                type: "item",
+                id: conversation.id,
+                title: conversation.title?.trim() || "Untitled conversation",
+                selected: conversation.id === selectedConversationId,
+                badge: activityState ? (
+                  <ConversationActivityIndicator state={activityState} />
+                ) : undefined,
+                onClick: () => {
+                  onSelectConversation(conversation.id);
+                },
+                secondaryAction: {
+                  icon: Trash2,
+                  ariaLabel: "Delete conversation",
+                  // Deleting cancels the conversation's activity, so activity alone doesn't disable it.
+                  disabled: isConversationInteractionDisabled
+                    ? { reason: "Conversation interactions are unavailable." }
+                    : undefined,
+                  onClick: () => {
+                    onDeleteConversation(conversation);
+                  },
+                },
+              };
+            })}
+            footerItems={
+              hasMoreConversations
+                ? [
+                    {
+                      type: "item",
+                      id: "load-more",
+                      title: isLoadingMoreConversations
+                        ? "Loading..."
+                        : "Load more",
+                      disabled: isLoadingMoreConversations
+                        ? { reason: "Loading more conversations." }
+                        : undefined,
+                      onClick: onLoadMoreConversations,
+                    },
+                  ]
+                : undefined
+            }
           >
-            <Tooltip
-              label="Conversation history"
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <DropdownMenuTrigger asChild>
+            {({ getTriggerProps: getMenuTriggerProps }) => (
+              <Tooltip
+                label="Conversation history"
+                delay={100}
+                hoverableContent={false}
+              >
+                {({ getTriggerProps }) => (
                   <Button
-                    {...getTriggerProps()}
+                    {...getTriggerProps(getMenuTriggerProps())}
                     type="button"
                     variant="ghost"
                     size={isExpanded ? "sm" : "icon"}
@@ -811,83 +864,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     <History size="base" color="default" />
                     {isExpanded ? <span>History</span> : null}
                   </Button>
-                </DropdownMenuTrigger>
-              )}
-            </Tooltip>
-            <DropdownMenuContent
-              align="end"
-              className="max-h-80 w-64 overflow-y-auto"
-            >
-              <DropdownMenuLabel>Recent conversations</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {conversations.length === 0 ? (
-                <DropdownMenuItem disabled>
-                  No conversations yet
-                </DropdownMenuItem>
-              ) : (
-                conversations.map((conversation) => {
-                  const conversationTitle =
-                    conversation.title?.trim() || "Untitled conversation";
-                  const activityState = activityByConversationId.get(
-                    conversation.id,
-                  )?.state;
-
-                  return (
-                    <DropdownMenuItem
-                      key={conversation.id}
-                      className={cn(
-                        "flex items-center gap-1",
-                        conversation.id === selectedConversationId &&
-                          "bg-accent text-accent-foreground",
-                      )}
-                      onSelect={() => {
-                        onSelectConversation(conversation.id);
-                      }}
-                    >
-                      <span
-                        className="min-w-0 flex-1 truncate"
-                        title={conversationTitle}
-                      >
-                        {conversationTitle}
-                      </span>
-                      {activityState ? (
-                        <ConversationActivityIndicator state={activityState} />
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="text-muted-foreground hover:text-destructive -mr-1.5 shrink-0"
-                        // Deleting is always allowed; it cancels whatever the
-                        // conversation was doing rather than refusing.
-                        disabled={isConversationInteractionDisabled}
-                        aria-label="Delete conversation"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setIsConversationHistoryOpen(false);
-                          onDeleteConversation(conversation);
-                        }}
-                      >
-                        <Trash2 size="sm" color="default" />
-                      </Button>
-                    </DropdownMenuItem>
-                  );
-                })
-              )}
-              {hasMoreConversations ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    disabled={isLoadingMoreConversations}
-                    onSelect={onLoadMoreConversations}
-                  >
-                    {isLoadingMoreConversations ? "Loading..." : "Load more"}
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                )}
+              </Tooltip>
+            )}
+          </ControlledDropdownMenu>
           {/* Mobile is always full-screen, so there is no layout to switch. */}
           {!isHandheld ? (
             <Tooltip
@@ -1031,6 +1011,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   isDisabled={isRateLimited}
                   onApproveToolCall={onApproveToolCall}
                   onAlwaysAllowToolCall={onAlwaysAllowToolCall}
+                  approvalMode={approvalMode}
+                  onApproveWithAutoMode={onApproveWithAutoMode}
                   onAnswerQuestionnaire={onAnswerQuestionnaire}
                   onRejectToolCall={onRejectToolCall}
                 />
@@ -1160,27 +1142,40 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   />
                 </p>
               ) : null}
-              {/* Keyed apart: a Stop click must not land on the submit button. */}
-              {canStopRun ? (
-                <DsButton
-                  key="stop"
-                  text={isCancellingRun ? "Stopping" : "Stop"}
-                  variant="secondary"
-                  icon={Square}
-                  disabled={isCancellingRun}
-                  onClick={() => {
-                    executionStop?.onStop();
-                  }}
-                />
-              ) : (
-                <DsButton
-                  key="ask"
-                  text="Ask"
-                  type="submit"
-                  shortcut={WINDOW_SUBMIT_SHORTCUT}
-                  disabled={isSubmitDisabled || !input.trim()}
-                />
-              )}
+              <div className="flex shrink-0 items-center gap-1">
+                {approvalMode && onApprovalModeChange ? (
+                  <InAppAgentApprovalModeMenu
+                    mode={approvalMode}
+                    isRunWorking={
+                      isAssistantTurnInProgress &&
+                      !isAwaitingApproval &&
+                      pendingToolCalls.length === 0
+                    }
+                    onModeChange={onApprovalModeChange}
+                  />
+                ) : null}
+                {/* Keyed apart: a Stop click must not land on the submit button. */}
+                {canStopRun ? (
+                  <DsButton
+                    key="stop"
+                    text={isCancellingRun ? "Stopping" : "Stop"}
+                    variant="secondary"
+                    icon={Square}
+                    disabled={isCancellingRun}
+                    onClick={() => {
+                      executionStop?.onStop();
+                    }}
+                  />
+                ) : (
+                  <DsButton
+                    key="ask"
+                    text="Ask"
+                    type="submit"
+                    shortcut={WINDOW_SUBMIT_SHORTCUT}
+                    disabled={isSubmitDisabled || !input.trim()}
+                  />
+                )}
+              </div>
             </div>
           </form>
         </div>
@@ -1197,6 +1192,8 @@ type PendingToolCallCardProps = {
   InAppAgentWindowProps,
   | "onApproveToolCall"
   | "onAlwaysAllowToolCall"
+  | "approvalMode"
+  | "onApproveWithAutoMode"
   | "onAnswerQuestionnaire"
   | "onRejectToolCall"
 >;
@@ -1209,6 +1206,8 @@ function PendingToolCallCard({
   onAlwaysAllowToolCall,
   onAnswerQuestionnaire,
   onRejectToolCall,
+  approvalMode,
+  onApproveWithAutoMode,
 }: PendingToolCallCardProps) {
   const isQuestionnaire = tool.name === IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME;
   const questions = useMemo(
@@ -1247,6 +1246,8 @@ function PendingToolCallCard({
       onApproveToolCall={onApproveToolCall}
       onAlwaysAllowToolCall={onAlwaysAllowToolCall}
       onRejectToolCall={onRejectToolCall}
+      approvalMode={approvalMode}
+      onApproveWithAutoMode={onApproveWithAutoMode}
     />
   );
 }
