@@ -544,7 +544,7 @@ function LayoutReadout({
           onPointerMove={stopPointerPropagation}
           onPointerEnter={handlePointerEnter}
         >
-          {population} · Saved 2D projection
+          {population}
         </button>
       )}
     </Tooltip>
