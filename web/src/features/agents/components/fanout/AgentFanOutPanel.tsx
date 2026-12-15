@@ -1,11 +1,11 @@
 import { useRouter } from "next/router";
 import { useState } from "react";
-import { TIME_RANGES } from "@langfuse/shared";
+import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
-import { formatDateRange } from "@/src/utils/date-range-utils";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { type readRecentAgentCalls } from "../../lib/nativeAgentReads";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
+import { formatDateRange, rangeToString } from "@/src/utils/date-range-utils";
+import { withAgentFilter } from "../../lib/agentLinks";
 import { identityOfAgent } from "../../marks/agentMarks";
 import { AgentViewFrame } from "../AgentViewFrame";
 import { AgentViewSwitch } from "../AgentViewSwitch";
@@ -27,20 +27,28 @@ const LOOKS: Array<{ value: string; colorMode: FanOutColorMode }> = [
   { value: "candy-topics", colorMode: "candyTopics" },
 ];
 
-const plural = (count: number, word: string) =>
-  count === 1 ? word : word + "s";
+/** The padding above and below the chart, in pixels. */
+const CHART_PADDING = 40;
 
 /** The fan out chart in its card: what it counts, and the chart. */
 export function AgentFanOutPanel({
   projectId,
-  evidence,
+  range,
+  skipped,
   traces,
   sample,
   hrefOf,
+  openTraceOf,
   highlight,
+  fill = false,
 }: {
   projectId: string;
-  evidence: Awaited<ReturnType<typeof readRecentAgentCalls>> | undefined;
+  range: AbsoluteTimeRange;
+  skipped: number;
+  /** Opens one trace behind a call between two agents; null when none is known. */
+  openTraceOf?: (target: string, source: string) => (() => void) | null;
+  /** Stretches the card to the height of a sized parent; the chart is drawn to fit it. */
+  fill?: boolean;
   /** What each inspected recent trace shows. */
   traces: FanOutTrace[];
   /** A saved graph that stands in for the project's traces. */
@@ -61,6 +69,7 @@ export function AgentFanOutPanel({
     persistAsDefault: false,
   });
   const [measure, setMeasure] = useState<FanOutMeasure>("traces");
+  const [roomRef, room] = useElementSize<HTMLDivElement>();
 
   const counts = sample
     ? {
@@ -93,41 +102,24 @@ export function AgentFanOutPanel({
       : formatDateRange(timeRange.from, timeRange.to);
   const traceCount = counts.traces ?? flows.total;
   const subtitle =
-    "How " +
-    (sample
-      ? compactNumberFormatter(traceCount, traceCount >= 10_000 ? 0 : 1)
-      : traceCount.toLocaleString() + " recent") +
-    " " +
-    plural(traceCount, "trace") +
-    " fan out through " +
-    flows.agents.toLocaleString() +
-    " " +
-    plural(flows.agents, "agent") +
-    " · " +
-    (sample?.window ?? period) +
-    (evidence?.skippedTraceCount && !sample
-      ? " · " + evidence.skippedTraceCount + " skipped"
-      : "");
+    sample?.window ??
+    [period, traceCount + " inspected", skipped ? skipped + " skipped" : null]
+      .filter(Boolean)
+      .join(" · ");
   const sampleColors = new Map(
     (sample?.agents ?? []).flatMap((agent) =>
       agent.color === undefined ? [] : [[agent.name, agent.color] as const],
     ),
   );
-  const exampleHref = (callee: string, caller: string) => {
-    if (sample) return null;
-    const example = evidence?.calls.find(
-      (call) => call.from === caller && call.to === callee,
-    )?.examples[0];
-    if (!example) return null;
-    const params = new URLSearchParams({
-      timestamp: example.startTime,
-      observation: example.observationId,
-    });
-    return `/project/${encodeURIComponent(projectId)}/traces/${encodeURIComponent(example.traceId)}?${params}`;
-  };
+  const tracesHref =
+    "/project/" +
+    projectId +
+    "/traces?dateRange=" +
+    encodeURIComponent(rangeToString(range));
 
   return (
     <AgentViewFrame
+      fill={fill}
       status={subtitle}
       switches={
         <AgentViewSwitch label="Measure">
@@ -145,7 +137,13 @@ export function AgentFanOutPanel({
         </AgentViewSwitch>
       }
     >
-      <div className="pt-4.5 pr-9.5 pb-5.5 pl-10">
+      <div
+        ref={fill ? roomRef : undefined}
+        className={
+          (fill ? "absolute inset-0 overflow-y-auto " : "") +
+          "pt-4.5 pr-9.5 pb-5.5 pl-10"
+        }
+      >
         {flows.nodes.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             No calls found in {traceCount.toLocaleString()} inspected traces.
@@ -157,9 +155,14 @@ export function AgentFanOutPanel({
             colorMode={look.colorMode}
             unit={measure}
             hrefOf={hrefOf}
-            whole={measure === "runs" ? 0 : traceCount}
-            tracesHrefOf={exampleHref}
+            tracesHrefOf={(callee) =>
+              withAgentFilter(tracesHref, { name: callee })
+            }
+            openTraceOf={sample ? undefined : openTraceOf}
             highlight={highlight}
+            height={
+              fill && room ? Math.floor(room.height) - CHART_PADDING : undefined
+            }
             colorOf={(agent) =>
               sampleColors.get(agent) ?? identityOfAgent(agent).color
             }

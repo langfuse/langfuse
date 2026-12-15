@@ -2197,15 +2197,7 @@ export default function ObservationsEventsTable({
 
   const noResultsMessage = useMemo(() => {
     if (effectiveAgentScope?.requireRun === true)
-      return (
-        <span className="flex flex-col gap-1 text-center">
-          <strong>No recorded starts</strong>
-          <span className="text-muted-foreground">
-            No supported execution boundary matches this period and filters.
-            View directly labeled spans in Observations.
-          </span>
-        </span>
-      );
+      return <strong>No data</strong>;
     return undefined;
   }, [effectiveAgentScope?.requireRun]);
 

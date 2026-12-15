@@ -106,7 +106,7 @@ export function useVerticalBarChartTimeSeries({
     const missing = missingValue === "zero" ? 0 : null;
     return {
       label: line.label,
-      color: seriesColor(1),
+      color: line.color ?? seriesColor(1),
       values: Object.fromEntries(
         chartData.map(({ key }) => {
           const point = points.get(bucketId(key));

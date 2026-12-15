@@ -75,12 +75,15 @@ export function layoutFanOut({
   width,
   textWidths = [],
   spread = false,
+  height: target = HEIGHT,
 }: {
   nodes: FanOutNode[];
   links: FanOutLink[];
   width: number;
   /** Space the columns evenly across the width, however many there are. */
   spread?: boolean;
+  /** The height to draw for; bars and the room between them scale with it. */
+  height?: number;
   /** Widest header or label per column. Columns move right and the chart grows so no text is covered. */
   textWidths?: number[];
 }): FanOutLayout {
@@ -94,7 +97,7 @@ export function layoutFanOut({
   const sums = byColumn.map((column) =>
     column.reduce((sum, node) => sum + node.value, 0),
   );
-  let unit = ENTRY_HEIGHT / Math.max(1, ...sums);
+  let unit = (ENTRY_HEIGHT * target) / HEIGHT / Math.max(1, ...sums);
   const heightOf = (node: FanOutNode) => Math.max(1, node.value * unit);
   // Thin bars sit further apart, so their labels keep clear of each other.
   const gapAfter = (column: FanOutNode[], index: number) =>
@@ -113,7 +116,7 @@ export function layoutFanOut({
       0,
     );
   const tallest = () => Math.max(0, ...byColumn.map(stackOf));
-  const room = HEIGHT - 2 * PAD;
+  const room = target - 2 * PAD;
   if (tallest() > room) {
     let low = 0;
     let high = unit;
@@ -127,7 +130,7 @@ export function layoutFanOut({
     }
     unit = low;
   }
-  const height = Math.max(HEIGHT, Math.ceil(tallest()) + 2 * PAD);
+  const height = Math.max(target, Math.ceil(tallest()) + 2 * PAD);
 
   const scale = width / FAN_OUT_WIDTH;
   const textOffset = FAN_OUT_BAR + FAN_OUT_LABEL_OFFSET;
