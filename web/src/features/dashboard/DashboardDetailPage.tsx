@@ -63,12 +63,7 @@ import { useClipboardWidgetProbe } from "@/src/features/widgets/hooks/useClipboa
 
 import { ConnectedCloneDashboardDialogController } from "@/src/features/dashboard/components/ConnectedCloneDashboardDialogController";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { EditDialogDashboardContent } from "@/src/features/dashboard/components/EditDialogDashboardContent";
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
@@ -918,6 +913,9 @@ function DashboardDetailView({
   // Gate the dashboard-menu "Paste widget" item on the clipboard actually
   // holding a pasteable payload, where the browser lets us check silently.
   const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
+  const [activeDashboardMenuItemId, setActiveDashboardMenuItemId] = useState<
+    string | null
+  >(null);
   const isPasteablePayload = useCallback(
     (text: string) => isPasteablePlacementPayload(text, { isV4 }),
     [isV4],
@@ -1617,37 +1615,43 @@ function DashboardDetailView({
                             </Button>
                           )}
                           {hasRbacCUDAccess && (
-                            <DropdownMenu onOpenChange={setIsDashboardMenuOpen}>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label="More actions"
-                                >
-                                  <MoreVertical size="base" color="default" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                {hasCUDAccess && (
-                                  <DropdownMenuItem
-                                    disabled={clipboardProbe === "no-widget"}
-                                    onClick={() =>
-                                      pasteWidgetFromClipboard("dashboard_menu")
-                                    }
-                                  >
-                                    <ClipboardPasteIcon
-                                      size="base"
-                                      color="default"
-                                      __rawClassName="mr-2"
-                                    />
-                                    Paste widget
-                                  </DropdownMenuItem>
-                                )}
-                                <DropdownMenuItem
-                                  disabled={
+                            <ControlledDropdownMenu
+                              open={isDashboardMenuOpen}
+                              onOpenChange={setIsDashboardMenuOpen}
+                              activeItemId={activeDashboardMenuItemId}
+                              onActiveItemChange={setActiveDashboardMenuItemId}
+                              placement="bottom-end"
+                              items={[
+                                ...(hasCUDAccess
+                                  ? [
+                                      {
+                                        type: "item" as const,
+                                        id: "paste-widget",
+                                        title: "Paste widget",
+                                        icon: ClipboardPasteIcon,
+                                        disabled:
+                                          clipboardProbe === "no-widget"
+                                            ? { reason: "" }
+                                            : undefined,
+                                        onClick: () =>
+                                          pasteWidgetFromClipboard(
+                                            "dashboard_menu",
+                                          ),
+                                      },
+                                    ]
+                                  : []),
+                                {
+                                  type: "item",
+                                  id: "home-dashboard",
+                                  title: isCurrentHome
+                                    ? "Shown on Home"
+                                    : "Use as Home",
+                                  icon: HomeIcon,
+                                  disabled:
                                     isCurrentHome || setHomeDashboard.isPending
-                                  }
-                                  onClick={() => {
+                                      ? { reason: "" }
+                                      : undefined,
+                                  onClick: () => {
                                     capture(
                                       "dashboard:home_dashboard_set_default",
                                       {
@@ -1663,29 +1667,32 @@ function DashboardDetailView({
                                           ? null
                                           : dashboardId,
                                     });
-                                  }}
+                                  },
+                                },
+                                ...(hasCUDAccess
+                                  ? [
+                                      {
+                                        type: "item" as const,
+                                        id: "edit-dashboard",
+                                        title: "Edit name & description",
+                                        icon: PencilIcon,
+                                        onClick: openEditDialog,
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            >
+                              {({ getTriggerProps }) => (
+                                <Button
+                                  {...getTriggerProps()}
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="More actions"
                                 >
-                                  <HomeIcon
-                                    size="base"
-                                    color="default"
-                                    __rawClassName="mr-2"
-                                  />
-                                  {isCurrentHome
-                                    ? "Shown on Home"
-                                    : "Use as Home"}
-                                </DropdownMenuItem>
-                                {hasCUDAccess && (
-                                  <DropdownMenuItem onSelect={openEditDialog}>
-                                    <PencilIcon
-                                      size="base"
-                                      color="default"
-                                      __rawClassName="mr-2"
-                                    />
-                                    Edit name & description
-                                  </DropdownMenuItem>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
+                                  <MoreVertical size="base" color="default" />
+                                </Button>
+                              )}
+                            </ControlledDropdownMenu>
                           )}
                         </>
                       ),

@@ -123,6 +123,7 @@ export default function TracesPage() {
           showControlsInPageHeader
           enableAppRootDefault
           showAllEnvironments={router.query.showAllEnvironments === "true"}
+          errorMessage="Couldn't load traces"
         />
       )}
       {isResolved && !isV4 && (

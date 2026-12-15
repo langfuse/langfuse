@@ -1,0 +1,577 @@
+import dns from "node:dns/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { LangfuseNotFoundError } from "@langfuse/shared";
+import type {
+  GatewayMcpAuthType,
+  GatewayMcpCapability,
+  PrismaClient,
+} from "@langfuse/shared/src/db";
+import { encrypt } from "@langfuse/shared/encryption";
+import type { Redis } from "ioredis";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  GatewayMcpToolCatalogService,
+  invalidateGatewayMcpToolsCache,
+} from "./gatewayMcpToolCatalogService";
+
+const BASE_SERVER: {
+  id: string;
+  organizationId: string;
+  name: string;
+  url: string;
+  authType: GatewayMcpAuthType;
+  authHeaderName: string | null;
+  authHeaderPrefix: string | null;
+  encryptedCredential: string | null;
+  disabledCapabilities: GatewayMcpCapability[];
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+} = {
+  id: "srv-1",
+  organizationId: "org-1",
+  name: "github",
+  url: "https://mcp.example.com/v1",
+  authType: "NONE",
+  authHeaderName: null,
+  authHeaderPrefix: null,
+  encryptedCredential: null,
+  disabledCapabilities: [] as GatewayMcpCapability[],
+  createdBy: "user-1",
+  createdAt: new Date("2026-12-10T00:00:00.000Z"),
+  updatedAt: new Date("2026-12-10T00:00:00.000Z"),
+};
+
+function createFakeRedis() {
+  const store = new Map<string, string>();
+  const redis = {
+    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    set: vi.fn(async (key: string, value: string, ...args: unknown[]) => {
+      if (args.includes("NX") && store.has(key)) {
+        return null;
+      }
+      store.set(key, value);
+      return "OK";
+    }),
+    setex: vi.fn(async (key: string, _ttl: number, value: string) => {
+      store.set(key, value);
+      return "OK";
+    }),
+    del: vi.fn(async (...keys: (string | string[])[]) => {
+      let deleted = 0;
+      for (const key of keys.flat()) {
+        if (store.delete(key)) deleted++;
+      }
+      return deleted;
+    }),
+  } as unknown as Redis;
+  return { redis, store };
+}
+
+function createFakePrisma(
+  server: typeof BASE_SERVER | null = BASE_SERVER,
+  userCredentials: Map<string, string> = new Map(),
+) {
+  let currentServer = server;
+  const prisma = {
+    gatewayMcpServer: {
+      findFirst: vi.fn(async () => currentServer),
+    },
+    gatewayMcpUserCredential: {
+      findUnique: vi.fn(
+        async (args: {
+          where: {
+            organizationId_serverId_userId: {
+              organizationId: string;
+              serverId: string;
+              userId: string;
+            };
+          };
+        }) => {
+          const { userId } = args.where.organizationId_serverId_userId;
+          const encryptedCredential = userCredentials.get(userId);
+          return encryptedCredential ? { encryptedCredential } : null;
+        },
+      ),
+    },
+  } as unknown as PrismaClient;
+  return {
+    prisma,
+    setServer: (next: typeof BASE_SERVER | null) => {
+      currentServer = next;
+    },
+  };
+}
+
+describe("GatewayMcpToolCatalogService", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("paginates JSON tools/list, classifies annotations, orders required params first, and caches in Redis", async () => {
+    const { prisma } = createFakePrisma();
+    const { redis } = createFakeRedis();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              tools: [
+                {
+                  name: "search_repositories",
+                  description: "Search repositories by name.",
+                  annotations: { readOnlyHint: true },
+                  inputSchema: {
+                    type: "object",
+                    properties: {
+                      page: { type: "number" },
+                      query: { type: "string" },
+                      perPage: { type: "number" },
+                    },
+                    required: ["query"],
+                  },
+                },
+                {
+                  name: "create_issue",
+                  description: "Open a new issue.",
+                  annotations: { readOnlyHint: false, destructiveHint: false },
+                  inputSchema: {
+                    type: "object",
+                    properties: {
+                      body: { type: "string" },
+                      owner: { type: "string" },
+                      title: { type: "string" },
+                    },
+                    required: ["owner", "title"],
+                  },
+                },
+              ],
+              nextCursor: "page-2",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 2,
+            result: {
+              tools: [
+                {
+                  name: "delete_branch",
+                  description: "Permanently removes data.",
+                  annotations: { destructiveHint: true },
+                  inputSchema: {
+                    type: "object",
+                    properties: {
+                      owner: { type: "string" },
+                      branch: { type: "string" },
+                    },
+                    required: ["owner", "branch"],
+                  },
+                },
+                {
+                  name: "unannotated_tool",
+                  inputSchema: { type: "object" },
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
+    const first = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+    });
+
+    expect(first.error).toBeNull();
+    expect(first.syncedAt).not.toBeNull();
+    expect(first.tools).toEqual([
+      {
+        name: "search_repositories",
+        description: "Search repositories by name.",
+        type: "read_only",
+        parameters: [
+          { name: "query", type: "string", description: null, required: true },
+          { name: "page", type: "number", description: null, required: false },
+          {
+            name: "perPage",
+            type: "number",
+            description: null,
+            required: false,
+          },
+        ],
+      },
+      {
+        name: "create_issue",
+        description: "Open a new issue.",
+        type: "write",
+        parameters: [
+          { name: "owner", type: "string", description: null, required: true },
+          { name: "title", type: "string", description: null, required: true },
+          { name: "body", type: "string", description: null, required: false },
+        ],
+      },
+      {
+        name: "delete_branch",
+        description: "Permanently removes data.",
+        type: "destructive",
+        parameters: [
+          { name: "owner", type: "string", description: null, required: true },
+          { name: "branch", type: "string", description: null, required: true },
+        ],
+      },
+      {
+        name: "unannotated_tool",
+        description: null,
+        type: "unspecified",
+        parameters: [],
+      },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
+      "mcp-protocol-version": "2026-07-28",
+      "mcp-method": "tools/list",
+    });
+    expect(
+      JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")),
+    ).toMatchObject({
+      method: "tools/list",
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientInfo": {
+            name: "langfuse-ai-gateway",
+          },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    });
+
+    // Second call serves from Redis cache without hitting upstream.
+    const cached = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+    });
+    expect(cached).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("parses text/event-stream responses and stops on repeated nextCursor loops", async () => {
+    const { prisma } = createFakePrisma();
+    const { redis } = createFakeRedis();
+    const sseBody = [
+      "event: message",
+      'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}',
+      "",
+      "event: message",
+      'data: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_docs","description":"Read docs","annotations":{"readOnlyHint":true}}],"nextCursor":"loop-cursor"}}',
+      "",
+      "",
+    ].join("\r\n");
+
+    // Stream never closes on its own: discovery must resolve immediately once id=1 arrives.
+    const openSseStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sseBody));
+      },
+    });
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(openSseStream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 2,
+            result: {
+              tools: [{ name: "get_docs", description: "Duplicate" }],
+              nextCursor: "loop-cursor",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
+    const result = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+    });
+
+    expect(result.error).toBeNull();
+    expect(result.tools).toEqual([
+      {
+        name: "get_docs",
+        description: "Read docs",
+        type: "read_only",
+        parameters: [],
+      },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("bypasses stale cache when server URL changes or forceRefresh is set, and retains cached tools on refresh error", async () => {
+    const { prisma, setServer } = createFakePrisma();
+    const { redis, store } = createFakeRedis();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { tools: [{ name: "v1_tool" }] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { tools: [{ name: "v2_tool" }] },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
+    const initial = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+    });
+    expect(initial.tools.map((t) => t.name)).toEqual(["v1_tool"]);
+
+    // Force refresh fails -> returns error while keeping cached tools & syncedAt.
+    const failedRefresh = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      forceRefresh: true,
+    });
+    expect(failedRefresh.error).toBe("Upstream MCP server returned HTTP 502");
+    expect(failedRefresh.tools.map((t) => t.name)).toEqual(["v1_tool"]);
+    expect(failedRefresh.syncedAt).toBe(initial.syncedAt);
+
+    // Explicit invalidation clears cache and refresh lock for the current generation.
+    await invalidateGatewayMcpToolsCache(
+      "org-1",
+      "srv-1",
+      BASE_SERVER.updatedAt.getTime(),
+      { redis },
+    );
+    expect(store.size).toBe(0);
+
+    // Server updated (new updatedAt) -> rolls to a fresh cache key & fetches new tools.
+    setServer({
+      ...BASE_SERVER,
+      url: "https://mcp-v2.example.com/v1",
+      updatedAt: new Date("2026-12-11T00:00:00.000Z"),
+    });
+    const afterUpdate = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+    });
+    expect(afterUpdate.error).toBeNull();
+    expect(afterUpdate.tools.map((t) => t.name)).toEqual(["v2_tool"]);
+  });
+
+  it("throws LangfuseNotFoundError when server does not exist and surfaces JSON-RPC errors cleanly", async () => {
+    const { prisma, setServer } = createFakePrisma(null);
+    const { redis } = createFakeRedis();
+    const fetchMock = vi.fn<typeof fetch>();
+
+    const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
+    await expect(
+      service.listTools({ organizationId: "org-1", serverId: "missing" }),
+    ).rejects.toBeInstanceOf(LangfuseNotFoundError);
+
+    setServer(BASE_SERVER);
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32601, message: "Method tools/list not supported" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    const rpcError = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+    });
+    expect(rpcError).toEqual({
+      tools: [],
+      syncedAt: null,
+      error:
+        "Upstream MCP server returned error: Method tools/list not supported",
+    });
+  });
+
+  it("injects decrypted per-user credentials and isolates Redis tool caches per user", async () => {
+    const userServer: typeof BASE_SERVER = {
+      ...BASE_SERVER,
+      authType: "API_KEY_USER",
+      authHeaderName: "X-API-Key",
+      authHeaderPrefix: null,
+      encryptedCredential: null,
+    };
+    const userCredentials = new Map([
+      ["user-a", encrypt("user-a-secret")],
+      ["user-b", encrypt("user-b-secret")],
+    ]);
+    const { prisma } = createFakePrisma(userServer, userCredentials);
+    const { redis } = createFakeRedis();
+    const toolsByKey = new Map([
+      ["user-a-secret", "user_a_private_tool"],
+      ["user-b-secret", "user_b_private_tool"],
+    ]);
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      const toolName = toolsByKey.get(headers.get("x-api-key") ?? "") ?? null;
+      if (!toolName) {
+        return new Response("unauthorized", { status: 401 });
+      }
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { tools: [{ name: toolName }] },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+
+    const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
+
+    const userAResult = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-a",
+    });
+    expect(userAResult.error).toBeNull();
+    expect(userAResult.tools.map((tool) => tool.name)).toEqual([
+      "user_a_private_tool",
+    ]);
+
+    // User B has their own credential and must hit upstream for their own tools rather than reading User A's cached tools.
+    const userBResult = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-b",
+    });
+    expect(userBResult.error).toBeNull();
+    expect(userBResult.tools.map((tool) => tool.name)).toEqual([
+      "user_b_private_tool",
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // User C has no saved credential and gets the setup prompt without calling upstream.
+    const userCResult = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-c",
+    });
+    expect(userCResult.tools).toEqual([]);
+    expect(userCResult.error).toContain("Connect tab");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // If User A's key is later rejected with HTTP 401, clear cached tools while keeping the refresh lock throttle.
+    fetchMock.mockResolvedValueOnce(
+      new Response("unauthorized", { status: 401 }),
+    );
+    const revokedResult = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-a",
+      forceRefresh: true,
+    });
+    expect(revokedResult.tools).toEqual([]);
+    expect(revokedResult.syncedAt).toBeNull();
+    expect(revokedResult.error).toContain("HTTP 401");
+
+    const throttledFollowUp = await service.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      userId: "user-a",
+    });
+    expect(throttledFollowUp.tools).toEqual([]);
+    expect(throttledFollowUp.error).toContain("recently ran");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("blocks persisted private-network destinations with the default secure fetch before contacting them", async () => {
+    let upstreamRequests = 0;
+    const upstream = createServer((_req, res) => {
+      upstreamRequests++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [] } }));
+    });
+    await new Promise<void>((resolve) =>
+      upstream.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = upstream.address() as AddressInfo;
+
+    const privateHostname = "mcp.rebind.example.com";
+    const realLookup = dns.lookup;
+    vi.spyOn(dns, "resolve4").mockImplementation(((hostname: string) =>
+      hostname === privateHostname
+        ? Promise.resolve(["127.0.0.1"])
+        : Promise.reject(new Error("ENOTFOUND"))) as typeof dns.resolve4);
+    vi.spyOn(dns, "resolve6").mockRejectedValue(new Error("ENODATA"));
+    vi.spyOn(dns, "lookup").mockImplementation(((
+      hostname: string,
+      options: never,
+    ) =>
+      hostname === privateHostname
+        ? Promise.resolve([{ address: "127.0.0.1", family: 4 }])
+        : realLookup(hostname, options)) as typeof dns.lookup);
+
+    try {
+      const { prisma, setServer } = createFakePrisma();
+      const { redis } = createFakeRedis();
+      const service = new GatewayMcpToolCatalogService(prisma, redis);
+
+      for (const url of [
+        `http://127.0.0.1:${port}/mcp`,
+        `http://${privateHostname}:${port}/mcp`,
+      ]) {
+        setServer({ ...BASE_SERVER, url });
+        await expect(
+          service.listTools({
+            organizationId: "org-1",
+            serverId: "srv-1",
+            forceRefresh: true,
+          }),
+        ).resolves.toEqual({
+          tools: [],
+          syncedAt: null,
+          error: "Configured MCP server URL is blocked or unreachable",
+        });
+      }
+      expect(dns.resolve4).toHaveBeenCalledWith(privateHostname);
+      expect(upstreamRequests).toBe(0);
+    } finally {
+      await new Promise((resolve) => upstream.close(resolve));
+    }
+  });
+});

@@ -1382,6 +1382,88 @@ describe("names the compiler writes verbatim", () => {
     );
   });
 
+  describe("quotedOutputAliases", () => {
+    const quoted = { quotedOutputAliases: true };
+    const outputs = (...names: string[]) =>
+      db
+        .selectFrom("scores as s")
+        .select((eb) => names.map((name) => eb.ref("s.id").as(name)));
+
+    it("quotes and escapes a non-plain root output alias, and leaves a plain one", () => {
+      const { sql: compiled } = compileClickhouseQuery(
+        outputs("we`ird\\name", "Answer Relevance", "x from scores --", "id"),
+        projectId,
+        "p",
+        quoted,
+      );
+      expect(compiled).toContain(
+        "select s.id as `we\\`ird\\\\name`, s.id as `Answer Relevance`, s.id as `x from scores --`, s.id as id from scores as s",
+      );
+    });
+
+    // The quoting check: a name ClickHouse cannot take as a column.
+    it.each([
+      ["empty", ""],
+      ["NUL", "a\0b"],
+    ])("rejects an %s root output alias", (_kind, name) => {
+      expect(() =>
+        compileClickhouseQuery(outputs(name), projectId, "p", quoted),
+      ).toThrow("An output alias must be non-empty and hold no NUL byte.");
+    });
+
+    // Only the root select list: every other name stays plain.
+    it.each([
+      [
+        "subquery select alias",
+        db
+          .selectFrom(
+            db
+              .selectFrom("scores as s")
+              .select((eb) => eb.ref("s.id").as("a b"))
+              .as("sub"),
+          )
+          .selectAll(),
+      ],
+      [
+        "CTE select alias",
+        db
+          .with("c", (qb) =>
+            qb
+              .selectFrom("scores as s")
+              .select((eb) => eb.ref("s.id").as("a b")),
+          )
+          .selectFrom("c")
+          .selectAll(),
+      ],
+      // The root operand's `a b` is quoted; the second operand's is not.
+      [
+        "union operand alias",
+        db
+          .selectFrom("scores as s")
+          .select((eb) => eb.ref("s.id").as("a b"))
+          .unionAll(
+            db
+              .selectFrom("scores as s")
+              .select((eb) => eb.ref("s.id").as("a b")),
+          ),
+      ],
+      [
+        "scalar subquery alias in a root select item",
+        db.selectFrom("scores as s").select((eb) =>
+          eb
+            .selectFrom("scores as t")
+            .select((inner) => inner.ref("t.id").as("a b"))
+            .limit(1)
+            .as("first"),
+        ),
+      ],
+    ])("keeps the plain-name check on a %s", (_kind, qb) => {
+      expect(() => compileClickhouseQuery(qb, projectId, "p", quoted)).toThrow(
+        /not a plain identifier/,
+      );
+    });
+  });
+
   it("writes a positive integer after a qualifier as a tuple element", () => {
     const { sql: compiled } = compileClickhouseQuery(
       db.selectFrom("scores as s").select(sql.ref<string>("s.1").as("x")),

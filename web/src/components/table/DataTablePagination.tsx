@@ -19,7 +19,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Input } from "@/src/components/ui/input";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { useEffect, useState } from "react";
 
 /** Tracing lists accept a limit of 100. Other tables keep the 50 default. */

@@ -57,13 +57,15 @@ const AGENT_RUN_MARKERS = {
 /**
  * The `scope_name` of the gen_ai producers whose `invoke_agent` span is a run
  * boundary. A producer missing here loses its runs silently; whoever ships
- * agent support for a framework adds it.
+ * agent support for a framework adds it. A producer version that names its
+ * run span without `invoke_agent` (pydantic-ai 1.26) has no verified runs.
  */
 const GEN_AI_RUN_PRODUCERS = [
   "pydantic-ai",
   "gcp.vertex.agent",
   "strands.telemetry.tracer",
   "eve.agent",
+  "agent_framework",
 ] as const;
 
 /**
@@ -100,8 +102,9 @@ const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
       eb.ref("e.metadata_values"),
       key,
     );
-  const marked = (marker: { key: string; value: string }) =>
-    eb(valueOf(literal(marker.key)), "=", literal(marker.value));
+  const marked = (
+    marker: (typeof AGENT_RUN_MARKERS)[keyof typeof AGENT_RUN_MARKERS],
+  ) => eb(valueOf(literal(marker.key)), "=", literal(marker.value));
   const empty = literal("");
   const names = arrayFilter(
     (name) => eb(name, "!=", empty),
