@@ -2841,51 +2841,38 @@ model Report {
   title     String
   createdAt DateTime           @default(now()) @map("created_at")
   updatedAt DateTime           @updatedAt @map("updated_at")
-  revisions ReportRevision[]
+  versions  ReportVersion[]
 
   @@index([projectId, ownerId])
   @@map("reports")
 }
 
-model ReportRevision {
+model ReportVersion {
   reportId  String                     @map("report_id")
   report    Report                   @relation(fields: [reportId], references: [id], onDelete: Cascade)
-  number      Int
+  version     Int                        @map("number")
   authorId    String?                    @map("author_id")
   editedAt    DateTime?                  @map("edited_at")
   layout      Json                       @default("{\"kind\":\"default\"}")
   documents   ReportRevisionDocument[]
 
-  @@id([reportId, number])
+  @@id([reportId, version])
   @@map("report_revisions")
 }
 
 model ReportRevisionDocument {
   reportId   String         @map("report_id")
-  revision   Int
-  snapshot   ReportRevision @relation(fields: [reportId, revision], references: [reportId, number], onDelete: Cascade)
   documentId String         @map("document_id")
+  version    Int            @map("revision")
+  reportVersion ReportVersion @relation(fields: [reportId, version], references: [reportId, version], onDelete: Cascade)
   title      String
   properties Json           @default("{}")
   blocks     Json           @db.JsonB
-  /// Indexed copy of the live block definitions in `blocks`, which is the source of truth.
-  liveBlocks ReportRevisionLiveBlock[]
+  /// Tombstone: if this is the latest row at or before the requested revision,
+  /// omit the document rather than falling back to an older row.
+  deleted    Boolean        @default(false)
 
-  @@id([reportId, revision, documentId])
+  @@id([reportId, version, documentId])
+  @@index([reportId, documentId, version(sort: Desc)])
   @@map("report_revision_documents")
-}
-
-/// Lets live chart and table requests fetch a single block by ID without loading
-/// the full document or walking nested blocks. The document's `blocks` array is
-/// the source of truth; these lookup rows are written in the same transaction.
-model ReportRevisionLiveBlock {
-  reportId String                   @map("report_id")
-  revision   Int
-  documentId String                   @map("document_id")
-  blockId    String                   @map("block_id")
-  definition String
-  document   ReportRevisionDocument @relation(fields: [reportId, revision, documentId], references: [reportId, revision, documentId], onDelete: Cascade, map: "report_live_blocks_document_fkey")
-
-  @@id([reportId, revision, documentId, blockId])
-  @@map("report_revision_live_blocks")
 }

@@ -1,8 +1,10 @@
-import { type prisma, type ReportRevision } from "@langfuse/shared/src/db";
+import { type prisma, type ReportVersion } from "@langfuse/shared/src/db";
 import { LangfuseConflictError, LangfuseNotFoundError } from "@langfuse/shared";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
+import { findReportBlock } from "../../fns/findReportBlock";
 import { visibleDocuments } from "../../fns/visibleDocuments";
 import { ReportLayoutSchema, StoredReportBlockSchema } from "../../schema";
+import { readRevisionDocuments } from "./reportDocuments";
 
 type ReportViewRef = {
   projectId: string;
@@ -17,7 +19,7 @@ export async function readReportHistory(
   input: Pick<ReportViewRef, "projectId" | "reportId" | "ownerId">,
 ) {
   const revisions = await db.$queryRaw<
-    Pick<ReportRevision, "number" | "editedAt" | "layout">[]
+    (Pick<ReportVersion, "editedAt" | "layout"> & { number: number })[]
   >`
     SELECT r.number, r.edited_at AS "editedAt", r.layout
     FROM report_revisions r
@@ -40,32 +42,34 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
     },
     select: {
       title: true,
-      revisions: {
+      versions: {
         where:
-          input.revision === undefined ? undefined : { number: input.revision },
-        orderBy: { number: "desc" },
+          input.revision === undefined
+            ? undefined
+            : { version: input.revision },
+        orderBy: { version: "desc" },
         take: 1,
         select: {
-          number: true,
+          version: true,
           layout: true,
-          documents: {
-            select: {
-              documentId: true,
-              title: true,
-              properties: true,
-            },
-          },
         },
       },
     },
   });
-  const revision = report?.revisions[0];
+  const revision = report?.versions[0];
   if (!report || !revision) throw new LangfuseNotFoundError();
   const layout = ReportLayoutSchema.parse(revision.layout);
+  const documents = await readRevisionDocuments(
+    db,
+    input.reportId,
+    revision.version,
+    false,
+  );
+  const byId = new Map(
+    documents.map((document) => [document.documentId, document]),
+  );
   const visible = visibleDocuments(layout).flatMap((id) => {
-    const document = revision.documents.find(
-      ({ documentId }) => documentId === id,
-    );
+    const document = byId.get(id);
     return document ? [document] : [];
   });
   const selected = input.documentId
@@ -76,7 +80,7 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
   }
   return {
     title: report.title,
-    number: revision.number,
+    number: revision.version,
     layout,
     selected,
     documents: visible.map(({ documentId, title, properties }) => ({
@@ -89,19 +93,18 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
 
 async function readDocument(
   db: typeof prisma,
-  key: { reportId: string; revision: number; documentId: string },
+  key: { reportId: string; version: number; documentId: string },
   owner: { projectId: string; ownerId: string },
 ) {
   const document = await db.reportRevisionDocument.findUnique({
     where: {
-      reportId_revision_documentId: key,
-      snapshot: {
+      reportId_version_documentId: key,
+      reportVersion: {
         report: { projectId: owner.projectId, ownerId: owner.ownerId },
       },
     },
     select: {
       reportId: true,
-      revision: true,
       documentId: true,
       title: true,
       properties: true,
@@ -119,7 +122,7 @@ export async function readReport(db: typeof prisma, input: ReportViewRef) {
         db,
         {
           reportId: input.reportId,
-          revision: report.number,
+          version: selected.version,
           documentId: selected.documentId,
         },
         input,
@@ -129,7 +132,11 @@ export async function readReport(db: typeof prisma, input: ReportViewRef) {
   const { blocks, ...metadata } = document;
   return {
     ...report,
-    document: { ...metadata, jsonl: encodeReportBlocks(blocks) },
+    document: {
+      ...metadata,
+      revision: report.number,
+      jsonl: encodeReportBlocks(blocks),
+    },
   };
 }
 
@@ -146,23 +153,21 @@ export async function readReportBlock(
   if (!report.selected) throw new LangfuseNotFoundError();
   const key = {
     reportId: input.reportId,
-    revision: report.number,
+    version: report.selected.version,
     documentId: report.selected.documentId,
   };
-  const entry = await db.reportRevisionLiveBlock.findUnique({
-    where: {
-      reportId_revision_documentId_blockId: {
-        ...key,
-        blockId: input.blockId,
-      },
-      document: {
-        snapshot: {
-          report: { projectId: input.projectId, ownerId: input.ownerId },
-        },
-      },
-    },
-    select: { definition: true },
-  });
-  if (!entry) throw new LangfuseNotFoundError();
-  return StoredReportBlockSchema.parse(JSON.parse(entry.definition));
+  const { blocks } = await readDocument(db, key, input);
+  if (!Array.isArray(blocks)) throw new LangfuseNotFoundError();
+  for (const root of blocks) {
+    const match = findReportBlock(root, input.blockId);
+    if (!match) continue;
+    const block = StoredReportBlockSchema.parse(match);
+    if (
+      block.schema === "chart@1" ||
+      (block.schema === "table@1" && "source" in block.props)
+    ) {
+      return block;
+    }
+  }
+  throw new LangfuseNotFoundError();
 }

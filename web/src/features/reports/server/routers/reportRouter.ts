@@ -129,12 +129,13 @@ export const reportRouter = createTRPCRouter({
       readReportHistory(ctx.prisma, { ...input, ownerId: ctx.session.user.id }),
     ),
   draft: read.input(ref).query(async ({ ctx, input }) => {
-    const { documents, ...draft } = await readLatestDraft({
+    const { documents, version, ...draft } = await readLatestDraft({
       ...input,
       ownerId: ctx.session.user.id,
     });
     return {
       ...draft,
+      number: version,
       documents: documents.map(({ blocks, ...document }) => ({
         ...document,
         jsonl: encodeReportBlocks(blocks),

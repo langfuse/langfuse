@@ -10,6 +10,10 @@ import { type AuditLogActor } from "@/src/features/audit-logs/auditLog";
 import { decodeReportBlockLine } from "../../fns/decodeReportBlockLine";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import {
+  findReportBlock,
+  isReportBlockObject,
+} from "../../fns/findReportBlock";
+import {
   type reportDocumentReadSchema,
   type reportDraftPatchSchema,
 } from "../../reportAuthoringSchemas";
@@ -21,61 +25,45 @@ import {
   ReportLayoutSchema,
 } from "../../schema";
 import { readLatestDraft, saveDraft } from "./reportService";
+import { readRevisionDocuments } from "./reportDocuments";
 
 type ReportOwner = { projectId: string; ownerId: string };
 const MAX_BLOCK_BYTES = 24_000;
 const blockIdentity = z.object({ id: ReportDocumentIdSchema });
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function findBlock(
-  value: unknown,
-  id: string,
-): Record<string, unknown> | undefined {
-  if (!isObject(value)) return;
-  if (value.id === id) return value;
-  if (
-    value.schema === "row@1" &&
-    isObject(value.props) &&
-    Array.isArray(value.props.children)
-  ) {
-    for (const child of value.props.children) {
-      const match = findBlock(child, id);
-      if (match) return match;
-    }
-  }
-}
 
 export async function getReportOverview({
   reportId,
   projectId,
   ownerId,
 }: ReportOwner & { reportId: string }) {
-  const revision = await prisma.reportRevision.findFirst({
+  const revision = await prisma.reportVersion.findFirst({
     where: {
       reportId,
       report: { projectId, ownerId },
     },
-    orderBy: { number: "desc" },
+    orderBy: { version: "desc" },
     select: {
-      number: true,
+      version: true,
       layout: true,
       report: { select: { title: true } },
-      documents: {
-        orderBy: { documentId: "asc" },
-        select: { documentId: true, title: true },
-      },
     },
   });
   if (!revision) throw new LangfuseNotFoundError("Report not found.");
+  const documents = await readRevisionDocuments(
+    prisma,
+    reportId,
+    revision.version,
+    false,
+  );
   return {
     reportId,
     title: revision.report.title,
-    revision: revision.number,
+    revision: revision.version,
     layout: ReportLayoutSchema.parse(revision.layout),
-    documents: revision.documents,
+    documents: documents.map(({ documentId, title }) => ({
+      documentId,
+      title,
+    })),
   };
 }
 
@@ -112,24 +100,26 @@ export async function getReportDocumentSlice(
     );
   }
 
-  const snapshot = await prisma.reportRevision.findFirst({
+  const snapshot = await prisma.reportVersion.findFirst({
     where: {
       reportId,
-      ...(revision !== undefined && { number: revision }),
+      ...(revision !== undefined && { version: revision }),
       report: { projectId, ownerId },
     },
-    orderBy: { number: "desc" },
+    orderBy: { version: "desc" },
     select: {
-      number: true,
-      documents: {
-        where: { documentId },
-        select: { title: true, properties: true, blocks: true },
-      },
+      version: true,
     },
   });
   if (!snapshot)
     throw new LangfuseNotFoundError("Report or revision not found.");
-  const [document] = snapshot.documents;
+  const [document] = await readRevisionDocuments(
+    prisma,
+    reportId,
+    snapshot.version,
+    true,
+    documentId,
+  );
   if (!document)
     throw new LangfuseNotFoundError("Document not found in this revision.");
 
@@ -141,14 +131,14 @@ export async function getReportDocumentSlice(
     return {
       reportId,
       documentId,
-      revision: snapshot.number,
+      revision: snapshot.version,
       properties: document.properties,
     };
   }
   const metadata = {
     reportId,
     documentId,
-    revision: snapshot.number,
+    revision: snapshot.version,
     title: document.title,
     totalLines: blocks.length,
     ...(Buffer.byteLength(JSON.stringify(document.properties)) <= 4096
@@ -157,7 +147,7 @@ export async function getReportDocumentSlice(
   };
   if (blockId) {
     for (let index = 0; index < blocks.length; index++) {
-      const block = findBlock(blocks[index], blockId);
+      const block = findReportBlock(blocks[index], blockId);
       if (!block) continue;
       if (
         Buffer.byteLength(JSON.stringify(block)) > MAX_REPORT_DOCUMENT_BYTES
@@ -173,7 +163,7 @@ export async function getReportDocumentSlice(
 
   const findBoundary = (id: string) => {
     const index = blocks.findIndex((block) => {
-      return isObject(block) && block.id === id;
+      return isReportBlockObject(block) && block.id === id;
     });
     if (index === -1)
       throw new InvalidRequestError(`Top-level block '${id}' not found.`);
@@ -201,7 +191,7 @@ export async function getReportDocumentSlice(
       const omitted = {
         line,
         blockId:
-          isObject(block) && typeof block.id === "string"
+          isReportBlockObject(block) && typeof block.id === "string"
             ? block.id.slice(0, 128)
             : undefined,
         omitted: "Block exceeds the page size. Request it by block ID.",
@@ -237,7 +227,7 @@ function checkPatch(
   layout: DraftPatch["layout"],
   edits: DraftPatch["documents"],
 ) {
-  if (current && baseRevision !== current.number) {
+  if (current && baseRevision !== current.version) {
     throw new LangfuseConflictError(
       "The report has changed. Reload before patching.",
     );

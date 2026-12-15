@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   InternalServerError,
   InvalidRequestError,
@@ -25,6 +26,7 @@ import {
   ReportLayoutSchema,
   StoredReportBlockSchema,
 } from "../../schema";
+import { readRevisionDocuments } from "./reportDocuments";
 
 type Draft = z.output<typeof ReportDraftSchema>;
 type ReportOwner = { projectId: string; ownerId: string };
@@ -43,7 +45,6 @@ async function validateDocument(
   }
   const ids = new Set<string>();
   const blocks: z.output<typeof StoredReportBlockSchema>[] = [];
-  const liveBlocks: { blockId: string; definition: string }[] = [];
   function visit(value: unknown, depth: number): void {
     if (depth > MAX_REPORT_NESTING)
       throw new Error("Document is nested too deeply.");
@@ -85,12 +86,6 @@ async function validateDocument(
         advancedFilters: filters,
       });
     }
-    if (
-      block.schema === "chart@1" ||
-      (block.schema === "table@1" && "source" in block.props)
-    ) {
-      liveBlocks.push({ blockId: block.id, definition: JSON.stringify(block) });
-    }
   }
   const entries = isJsonl ? content.split("\n") : content;
   for (const [index, entry] of entries.entries()) {
@@ -121,20 +116,8 @@ async function validateDocument(
       enableSingleLevelOptimization: version === "v2",
     });
   }
-  return { blocks, liveBlocks };
+  return blocks;
 }
-
-const documents = {
-  orderBy: { documentId: "asc" },
-  select: {
-    reportId: true,
-    revision: true,
-    documentId: true,
-    title: true,
-    properties: true,
-    blocks: true,
-  },
-} as const;
 
 async function lockReport(tx: Prisma.TransactionClient, ref: ReportRef) {
   const [report] = await tx.$queryRaw<{ title: string }[]>`
@@ -146,13 +129,13 @@ async function lockReport(tx: Prisma.TransactionClient, ref: ReportRef) {
 }
 
 function latestRevisionNumber(tx: Prisma.TransactionClient, ref: ReportRef) {
-  return tx.reportRevision.findFirstOrThrow({
+  return tx.reportVersion.findFirstOrThrow({
     where: {
       reportId: ref.reportId,
       report: { projectId: ref.projectId, ownerId: ref.ownerId },
     },
-    orderBy: { number: "desc" },
-    select: { number: true },
+    orderBy: { version: "desc" },
+    select: { version: true },
   });
 }
 
@@ -248,17 +231,19 @@ async function validateDraft(draft: Draft, projectId: string) {
   const documentIds = new Set(
     draft.documents.map(({ documentId }) => documentId),
   );
+  if (documentIds.size !== draft.documents.length) {
+    throw new InvalidRequestError("Duplicate document IDs.");
+  }
   if (visibleDocuments(draft.layout).some((id) => !documentIds.has(id))) {
     throw new InvalidRequestError("Layout references a missing document.");
   }
   const documents = [];
   for (const { jsonl, ...document } of draft.documents) {
-    const { blocks, liveBlocks } = await validateDocument(jsonl, projectId);
+    const blocks = await validateDocument(jsonl, projectId);
     validateDocumentProperties(document.properties);
     documents.push({
       ...document,
       blocks,
-      liveBlocks: { createMany: { data: liveBlocks } },
     });
   }
   validatePropertyRules(draft);
@@ -276,7 +261,7 @@ async function prepareExistingReportRevision(
     throw new InvalidRequestError("Report titles cannot be changed.");
   }
   const latest = await latestRevisionNumber(tx, ref);
-  if (baseRevision !== latest.number) {
+  if (baseRevision !== latest.version) {
     throw new LangfuseConflictError(
       "The report has changed. Reload before saving.",
     );
@@ -289,7 +274,7 @@ async function prepareExistingReportRevision(
     },
     data: { updatedAt: new Date() },
   });
-  return { reportId: ref.reportId, number: latest.number + 1 };
+  return { reportId: ref.reportId, number: latest.version + 1 };
 }
 
 async function prepareFirstReportRevision(
@@ -336,13 +321,36 @@ export async function saveDraft(
           { projectId: input.projectId, ownerId: input.ownerId },
           input.title,
         );
-    await tx.reportRevision.create({
+    const previous = new Map(
+      (number === 1
+        ? []
+        : await readRevisionDocuments(tx, reportId, number - 1, true)
+      ).map((document) => [document.documentId, document]),
+    );
+    const changed = documents.filter((document) => {
+      const before = previous.get(document.documentId);
+      previous.delete(document.documentId);
+      return (
+        !before ||
+        before.title !== document.title ||
+        !isDeepStrictEqual(before.properties, document.properties) ||
+        !isDeepStrictEqual(before.blocks, document.blocks)
+      );
+    });
+    const deleted = [...previous.keys()].map((documentId) => ({
+      documentId,
+      deleted: true,
+      title: "",
+      properties: {},
+      blocks: [],
+    }));
+    await tx.reportVersion.create({
       data: {
         reportId,
-        number,
+        version: number,
         editedAt: new Date(),
         layout: input.draft.layout,
-        documents: { create: documents },
+        documents: { create: [...changed, ...deleted] },
       },
     });
     await auditLog(
@@ -363,18 +371,23 @@ export async function saveDraft(
 export async function validateReport(ref: ReportRef) {
   const revision = await readLatestDraft(ref);
   await validateRevision(revision, ref.projectId);
-  return { revision: revision.number };
+  return { revision: revision.version };
 }
 
 export async function readLatestDraft(ref: ReportRef) {
-  const revision = await prisma.reportRevision.findFirst({
+  const revision = await prisma.reportVersion.findFirst({
     where: {
       reportId: ref.reportId,
       report: { projectId: ref.projectId, ownerId: ref.ownerId },
     },
-    orderBy: { number: "desc" },
-    include: { documents },
+    orderBy: { version: "desc" },
   });
   if (!revision) throw new LangfuseNotFoundError("Report not found.");
-  return revision;
+  const documents = await readRevisionDocuments(
+    prisma,
+    revision.reportId,
+    revision.version,
+    true,
+  );
+  return { ...revision, documents };
 }

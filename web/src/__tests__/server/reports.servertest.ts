@@ -31,7 +31,10 @@ import { handleGetReport } from "@/src/features/mcp/server/reports/tools/getRepo
 import { handleGetReportDocument } from "@/src/features/mcp/server/reports/tools/getReportDocument";
 import { handlePatchReportDraft } from "@/src/features/mcp/server/reports/tools/patchReportDraft";
 import { MAX_REPORT_NESTING } from "@/src/features/reports/schema";
-import { saveDraft } from "@/src/features/reports/server/services/reportService";
+import {
+  readLatestDraft,
+  saveDraft,
+} from "@/src/features/reports/server/services/reportService";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
@@ -94,6 +97,44 @@ const document = {
   properties: {},
 };
 const draft = { layout: { kind: "default" as const }, documents: [document] };
+
+it("stores only changed documents and deletion markers", async () => {
+  const { projectId, user, save } = await prepare();
+  const second = { ...document, documentId: "second" };
+  const { reportId } = await save({
+    projectId,
+    title: "Report",
+    draft: { ...draft, documents: [document, second] },
+  });
+  await save({
+    projectId,
+    reportId,
+    baseRevision: 1,
+    draft: { ...draft, documents: [document, { ...second, title: "Edited" }] },
+  });
+  await save({ projectId, reportId, baseRevision: 2, draft });
+
+  const rows = await prisma.reportRevisionDocument.findMany({
+    where: { reportId, version: { gt: 1 } },
+    orderBy: { version: "asc" },
+    select: { documentId: true, version: true, deleted: true },
+  });
+  expect(rows).toEqual([
+    { documentId: "second", version: 2, deleted: false },
+    { documentId: "second", version: 3, deleted: true },
+  ]);
+  const latest = await readLatestDraft({
+    projectId,
+    reportId,
+    ownerId: user.id,
+  });
+  expect(
+    latest.documents.map(({ documentId, version }) => ({
+      documentId,
+      version,
+    })),
+  ).toEqual([{ documentId: "main", version: 1 }]);
+});
 
 it("validates required enums and numeric bounds across all report documents", async () => {
   const { projectId, save } = await prepare();
@@ -238,7 +279,7 @@ it("rejects unsupported live table filters when validating an existing draft", a
   });
   // Simulate a draft stored before live-table filters were validated.
   await prisma.reportRevisionDocument.updateMany({
-    where: { reportId, revision: 1 },
+    where: { reportId, version: 1 },
     data: {
       blocks: [
         {
@@ -281,7 +322,7 @@ it("rejects an existing draft chart with an unknown metrics dimension", async ()
     draft,
   });
   await prisma.reportRevisionDocument.updateMany({
-    where: { reportId, revision },
+    where: { reportId, version: revision },
     data: {
       blocks: [
         {
