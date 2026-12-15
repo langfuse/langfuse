@@ -1,29 +1,38 @@
-/* eslint-disable @repo/no-null-render */
 /**
  * TraceGraphView wrapper
  *
  * This component wraps the TraceGraphView from features/trace-graph-view/
- * and uses data from GraphDataContext.
+ * Parent panels pass agent graph data when variant is ready.
  */
 
 import { useCallback } from "react";
 import { TraceGraphView as TraceGraphViewComponent } from "@/src/features/trace-graph-view/components/TraceGraphView";
-import { type GraphViewMode } from "@/src/features/trace-graph-view/types";
-import { useTraceGraphData } from "@/src/features/traces/contexts/TraceGraphDataProvider";
+import {
+  type AgentGraphDataResponse,
+  type GraphViewMode,
+} from "@/src/features/trace-graph-view/types";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
 import { useTraceSearchMatches } from "@/src/features/traces/hooks/useTraceSearchMatches";
 import { useSelection } from "../../contexts/SelectionProvider";
 
-export function TraceGraphView() {
+export type TraceGraphViewProps =
+  | { variant: "loading" }
+  | { variant: "ready"; agentGraphData: AgentGraphDataResponse[] };
+
+function TraceGraphViewReady({
+  agentGraphData,
+}: {
+  agentGraphData: AgentGraphDataResponse[];
+}) {
   const {
     defaultObservationId,
     selectedNodeId,
     setSelectedNodeId,
     selectNode,
+    selectionLocked,
   } = useSelection();
-  const { agentGraphData, isLoading } = useTraceGraphData();
   const { graphViewMode, setGraphViewMode } = useViewPreferences();
   // The trace panel's search box, resolved by the same hook the Timeline reads.
   // The graph projects these observation ids onto its own nodes, which is
@@ -65,23 +74,13 @@ export function TraceGraphView() {
     [setSelectedNodeId, selectNode],
   );
 
-  if (isLoading) {
-    return (
-      <div className="flex h-full w-full items-center justify-center">
-        <span className="text-muted-foreground text-sm">Loading graph...</span>
-      </div>
-    );
-  }
-
-  if (agentGraphData.length === 0) {
-    return null;
-  }
-
   return (
     <TraceGraphViewComponent
       selectedObservationId={selectedNodeId}
       defaultObservationId={defaultObservationId}
-      onSelectedObservationChange={handleSelectedObservationChange}
+      onSelectedObservationChange={
+        selectionLocked ? undefined : handleSelectedObservationChange
+      }
       agentGraphData={agentGraphData}
       viewMode={graphViewMode}
       onViewModeChange={handleViewModeChange}
@@ -93,4 +92,16 @@ export function TraceGraphView() {
       }
     />
   );
+}
+
+export function TraceGraphView(props: TraceGraphViewProps) {
+  if (props.variant === "loading") {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <span className="text-muted-foreground text-sm">Loading graph...</span>
+      </div>
+    );
+  }
+
+  return <TraceGraphViewReady agentGraphData={props.agentGraphData} />;
 }

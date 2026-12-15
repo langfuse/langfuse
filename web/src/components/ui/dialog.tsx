@@ -7,14 +7,22 @@ import { X } from "@langfuse/icons";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
+import {
+  DialogExitContext,
+  useDialogExit,
+} from "@/src/context/DialogExitContext/DialogExitContext";
 import { DialogController as DesignSystemDialogController } from "@/src/components/design-system/DialogController/DialogController";
 import motionStyles from "./dialog-motion.module.css";
 
 /**
  * @deprecated Use design-system/DialogController/DialogController with design-system/Dialog/Dialog.
  */
-const Dialog = DialogPrimitive.Root;
+const Dialog = (props: React.ComponentProps<typeof DialogPrimitive.Root>) => (
+  <DialogExitContext.Provider value={null}>
+    <DialogPrimitive.Root {...props} />
+  </DialogExitContext.Provider>
+);
 
 /**
  * @deprecated Use openDialog from the children render prop of design-system/DialogController/DialogController.
@@ -123,12 +131,18 @@ const DialogContent = React.forwardRef<
       stopPropagationOnEnterSpace = true,
       showCloseButton = true,
       onEscapeKeyDown,
+      onCloseAutoFocus,
       onClick,
       size,
       ...props
     },
     ref,
   ) => {
+    // Radix runs close autofocus after the content unmounts, so this also signals that exit is complete.
+    const { contentRef, handleCloseAutoFocus } = useDialogExit(
+      onCloseAutoFocus,
+      ref,
+    );
     const handleKeyDown = (e: React.KeyboardEvent) => {
       // Prevent Enter/Space key events from propagating to parent elements
       // This prevents triggering actions like row clicks when submitting forms in dialogs
@@ -154,7 +168,7 @@ const DialogContent = React.forwardRef<
       <DialogPortal>
         <DialogOverlay overlayMode={overlayMode} className={overlayClassName} />
         <DialogPrimitive.Content
-          ref={ref}
+          ref={contentRef}
           className={cn(
             motionStyles.content,
             dialogContentVariants({ size, className }),
@@ -162,6 +176,7 @@ const DialogContent = React.forwardRef<
           aria-describedby={undefined}
           onKeyDown={handleKeyDown}
           onEscapeKeyDown={handleEscapeKeyDown}
+          onCloseAutoFocus={handleCloseAutoFocus}
           // See DialogOverlay: clicks inside the dialog must not bubble
           // through the React tree into the component that rendered it.
           onClick={(e) => {
@@ -180,7 +195,9 @@ const DialogContent = React.forwardRef<
           }}
           {...props}
         >
-          {children}
+          <DialogExitContext.Provider value={null}>
+            {children}
+          </DialogExitContext.Provider>
           {showCloseButton && (
             <div className="[&:has(.dialog-header)]:hidden [&:not(:has(.dialog-header))]:absolute [&:not(:has(.dialog-header))]:top-3 [&:not(:has(.dialog-header))]:right-3 [&:not(:has(.dialog-header))]:z-20">
               <DialogPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none">

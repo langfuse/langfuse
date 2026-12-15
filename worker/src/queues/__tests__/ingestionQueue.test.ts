@@ -35,7 +35,7 @@ const ingestionJob = {
     payload: {
       authCheck: {
         validKey: true,
-        scope: { projectId, accessLevel: "project" },
+        scope: { projectId },
       },
       data: {
         type: "trace-create",

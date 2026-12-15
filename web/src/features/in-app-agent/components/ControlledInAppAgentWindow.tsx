@@ -7,12 +7,14 @@ import {
   type InAppAgentWindowConversation,
   type InAppAgentWindowExecutionUi,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { useInAppAiAgent } from "./InAppAiAgentProvider";
 import { InAppAgentInternalSessionMenu } from "./InAppAgentInternalSessionMenu";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { useSmoothStreamingMessages } from "./useSmoothStreamingMessages";
 import { getDrawerMessages } from "./utils/utils";
 import { getInAppAgentScreenContextDescription } from "@/src/features/in-app-agent/context";
+import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   getInAppAgentFocusedQuickActions,
   getInAppAgentQuickActionContext,
@@ -28,7 +30,6 @@ import {
 } from "@langfuse/shared/in-app-agent";
 
 type ControlledInAppAgentWindowBaseProps = {
-  isHeaderDragHandleEnabled?: boolean;
   isExpanded: boolean;
   onDeleteConversation: (conversation: InAppAgentWindowConversation) => void;
   onExpandedChange: (isExpanded: boolean) => void;
@@ -68,7 +69,9 @@ export function ControlledInAppAgentWindow(
     messages,
     pendingToolApprovals,
     approveToolCall,
-    alwaysAllowToolCall,
+    approvalMode,
+    setApprovalMode,
+    approveWithAutoMode,
     answerQuestionnaire,
     rejectToolCall,
     selectConversation,
@@ -138,10 +141,18 @@ export function ControlledInAppAgentWindow(
     execution.run?.status === InAppAgentRunStatus.AWAITING_APPROVAL &&
     (pendingToolApprovals.length > 0 ||
       displayedPendingToolApprovals.length > 0);
-  const screenContextDescription = useMemo(
-    () => getInAppAgentScreenContextDescription(router.asPath),
-    [router.asPath],
-  );
+  const projectId =
+    typeof router.query.projectId === "string"
+      ? router.query.projectId
+      : undefined;
+  const canViewTopics = useCanViewTopics(projectId ?? null);
+  const screenContextDescription = useMemo(() => {
+    const description = getInAppAgentScreenContextDescription(router.asPath);
+    // Without Topics access the page is "Not found" and Halo has no topic tools.
+    return description.type === "topics" && !canViewTopics
+      ? { type: "page" as const }
+      : description;
+  }, [router.asPath, canViewTopics]);
   const quickActionContext = getInAppAgentQuickActionContext(router.asPath);
   const focusedQuickActions = getInAppAgentFocusedQuickActions(
     screenContextDescription.type,
@@ -169,10 +180,6 @@ export function ControlledInAppAgentWindow(
     ],
   );
 
-  const projectId =
-    typeof router.query.projectId === "string"
-      ? router.query.projectId
-      : undefined;
   const titleActions =
     internalFeaturesEnabled &&
     projectId &&
@@ -195,7 +202,6 @@ export function ControlledInAppAgentWindow(
       isAssistantTurnInProgress={isAssistantTurnInProgress}
       isRunUnsettled={isRunUnsettled}
       isAwaitingApproval={isAwaitingApproval}
-      isHeaderDragHandleEnabled={props.isHeaderDragHandleEnabled}
       isExpanded={props.isExpanded}
       isConversationInteractionDisabled={isConversationInteractionDisabled}
       isSelectedConversationHydrating={isSelectedConversationHydrating}
@@ -203,7 +209,10 @@ export function ControlledInAppAgentWindow(
       quickActionContext={quickActionContext}
       focusedQuickActions={focusedQuickActions}
       quickActionResetKey={quickActionResetKey}
-      screenContextDescription={screenContextDescription}
+      pageContext={getInAppAgentAskPageContext(
+        screenContextDescription.type,
+        router.asPath,
+      )}
       conversations={conversations}
       activityByConversationId={activityByConversationId}
       hasMoreConversations={hasMoreConversations}
@@ -222,7 +231,9 @@ export function ControlledInAppAgentWindow(
       onSubmit={submit}
       executionUi={windowExecutionUi}
       onApproveToolCall={approveToolCall}
-      onAlwaysAllowToolCall={alwaysAllowToolCall}
+      approvalMode={approvalMode}
+      onApprovalModeChange={setApprovalMode}
+      onApproveWithAutoMode={approveWithAutoMode}
       onAnswerQuestionnaire={answerQuestionnaire}
       onRejectToolCall={rejectToolCall}
       onSubmitFeedback={submitFeedback}

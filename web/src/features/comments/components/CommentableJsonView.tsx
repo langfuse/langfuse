@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * CommentableJsonView - Wrapper component that enables text selection for inline comments
  *
@@ -10,23 +9,15 @@ import { useTextSelection } from "../hooks/useTextSelection";
 
 interface CommentableJsonViewProps {
   children: ReactNode;
-  dataField?: "input" | "output" | "metadata"; // Optional - auto-detected from [data-section-key] in DOM if not provided
   enabled?: boolean;
-  className?: string;
 }
 
 export function CommentableJsonView({
   children,
-  dataField,
   enabled = true,
-  className,
 }: CommentableJsonViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  useTextSelection({ containerRef, dataField, enabled });
+  useTextSelection({ containerRef, enabled });
 
-  return (
-    <div ref={containerRef} className={className}>
-      {children}
-    </div>
-  );
+  return <div ref={containerRef}>{children}</div>;
 }

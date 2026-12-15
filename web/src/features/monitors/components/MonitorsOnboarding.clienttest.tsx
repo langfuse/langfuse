@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 import { type Session } from "next-auth";
 
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+
 import { MonitorsOnboarding } from "./MonitorsOnboarding";
 
 vi.mock(
@@ -15,6 +17,14 @@ vi.mock(
   }),
 );
 
+vi.mock("@/src/features/plan-locks/hooks", () => ({
+  useLock: (_id: string, { hasAccess }: { hasAccess: boolean }) => ({
+    state: hasAccess ? { kind: "open" } : { kind: "role" },
+    plan: "cloud:pro",
+    organizationId: "org-1",
+  }),
+}));
+
 const sessionMock = vi.hoisted(() => ({ data: null as Session | null }));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: sessionMock.data, status: "authenticated" }),
@@ -23,12 +33,9 @@ const PROJECT_ID = "proj_test123";
 
 /** signIn sets the session user's project role for PROJECT_ID. */
 const signIn = ({ role }: { role: "OWNER" | "VIEWER" }) => {
-  sessionMock.data = {
-    expires: "1",
-    user: {
-      organizations: [{ projects: [{ id: PROJECT_ID, role }] }],
-    },
-  } as unknown as Session;
+  sessionMock.data = createSession({
+    organizations: [{ id: "org-1", role, projects: [{ id: PROJECT_ID }] }],
+  });
 };
 
 describe("MonitorsOnboarding", () => {

@@ -3,13 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import type { PrismaClient } from "../../db";
 import type { AgUiEvent } from "../schema";
-import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "../constants";
-import { buildInAppAgentToolApprovalEvent } from "../approvalEvents";
+import { IN_APP_AGENT_PRODUCT_URL_TOOL_NAME } from "../constants";
+import { dropUnpairedAssistantToolCalls } from "../messages";
 import {
   createConversationMessageAccumulator,
   createSandboxToolCallFileAccumulator,
   getConversationMessages,
-  partitionPendingRunEvents,
   toPersistableAgentEvent,
 } from "./persistence";
 
@@ -111,37 +110,118 @@ describe("createSandboxToolCallFileAccumulator", () => {
           null,
           2,
         ),
+        mtimeMs: createdAt.getTime(),
       },
     ]);
   });
+
+  it("gives files strictly increasing mtimes in call order", () => {
+    // Results flushed in one insert share a Postgres `now()` timestamp.
+    const createdAt = new Date("2026-08-05T00:00:00.000Z");
+    const events = ["tool-call-1", "tool-call-2"].flatMap((toolCallId) => [
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_START,
+          toolCallId,
+          toolCallName: "langfuse_getHealth",
+        },
+      },
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_RESULT,
+          messageId: `result-${toolCallId}`,
+          toolCallId,
+          content: '{"status":"ok"}',
+        },
+      },
+    ]);
+    const accumulator = createSandboxToolCallFileAccumulator(events);
+
+    accumulator.processToolCall({
+      toolCallId: "tool-call-3",
+      toolName: "langfuse_getHealth",
+      request: {},
+      response: { status: "ok" },
+      error: null,
+      createdAt,
+    });
+
+    expect(accumulator.getFiles().map((file) => file.mtimeMs)).toEqual([
+      createdAt.getTime(),
+      createdAt.getTime() + 1,
+      expect.any(Number),
+    ]);
+    const [, second, third] = accumulator.getFiles();
+    expect(third!.mtimeMs).toBeGreaterThan(second!.mtimeMs);
+  });
 });
 
-describe("partitionPendingRunEvents", () => {
-  it("retains a redirect approval sidecar until the redirect result arrives", () => {
-    const sidecar = buildInAppAgentToolApprovalEvent({
-      toolCallId: "redirect-1",
-      toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
-      source: "auto",
-    });
-    const start = {
-      type: EventType.TOOL_CALL_START,
-      toolCallId: "redirect-1",
-      toolCallName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
-    };
-    const args = {
-      type: EventType.TOOL_CALL_ARGS,
-      toolCallId: "redirect-1",
-      delta: "{}",
-    };
-    const end = {
-      type: EventType.TOOL_CALL_END,
-      toolCallId: "redirect-1",
-    };
+describe("dropUnpairedAssistantToolCalls", () => {
+  it("drops orphaned tool results that have no matching assistant tool call", () => {
+    const messages = [
+      { id: "user-1", role: "user" as const, content: "open traces" },
+      {
+        id: "assistant-1",
+        role: "assistant" as const,
+        content: "Here are your traces.",
+        toolCalls: [
+          {
+            id: "paired-call",
+            type: "function" as const,
+            function: {
+              name: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+              arguments: "{}",
+            },
+          },
+          {
+            id: "unpaired-call",
+            type: "function" as const,
+            function: { name: "langfuse_getTraces", arguments: "{}" },
+          },
+        ],
+      },
+      {
+        id: "paired-result",
+        role: "tool" as const,
+        toolCallId: "paired-call",
+        content: '{"url":"/project/p-1/traces"}',
+      },
+      {
+        id: "orphan-result",
+        role: "tool" as const,
+        toolCallId: "legacy-missing-call",
+        content: '{"label":"Open traces","href":"/project/p-1/traces"}',
+      },
+    ];
 
-    expect(partitionPendingRunEvents([start, sidecar, args, end])).toEqual({
-      eventsToAppend: [],
-      retainedEvents: [start, sidecar, args, end],
-    });
+    expect(dropUnpairedAssistantToolCalls(messages)).toEqual([
+      { id: "user-1", role: "user", content: "open traces" },
+      {
+        id: "assistant-1",
+        role: "assistant",
+        content: "Here are your traces.",
+        toolCalls: [
+          {
+            id: "paired-call",
+            type: "function",
+            function: {
+              name: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+              arguments: "{}",
+            },
+          },
+        ],
+      },
+      {
+        id: "paired-result",
+        role: "tool",
+        toolCallId: "paired-call",
+        content: '{"url":"/project/p-1/traces"}',
+      },
+    ]);
   });
 });
 

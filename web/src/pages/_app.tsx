@@ -13,7 +13,6 @@ import {
   clearV4BetaEnabledSentryTag,
   setV4BetaEnabledSentryTag,
 } from "@/src/utils/sentryV4BetaTag";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { CommandMenuProvider } from "@/src/features/command-k-menu/CommandMenuProvider";
 
 import { api } from "@/src/utils/api";
@@ -22,7 +21,7 @@ import { NextAdapterPagesWithReadyGuard } from "@/src/utils/NextAdapterPagesWith
 import { QueryParamProvider } from "use-query-params";
 
 import "@/src/styles/globals.css";
-import { plexMono } from "@/src/styles/fonts";
+import { fontVariables } from "@/src/styles/fonts";
 import { AppLayout } from "@/src/components/layouts/app-layout/AppLayout";
 import { DefaultHead } from "@/src/components/layouts/default-head/DefaultHead";
 import { useEffect, useRef } from "react";
@@ -99,6 +98,10 @@ import { CorrectionCacheProvider } from "@/src/features/corrections/contexts/Cor
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { V4_BETA_ENABLED_POSTHOG_PROPERTY } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
+  analyticsScope,
+  setAnalyticsProjects,
+} from "@/src/features/posthog-analytics/analyticsScope";
+import {
   getPostHogClientConfig,
   isPostHogClientEnabled,
   isProductAnalyticsAvailable,
@@ -158,7 +161,7 @@ const MyApp: AppType<{ session: Session | null }> = ({
     // PostHog (cloud.langfuse.com)
     if (isPostHogClientEnabled()) {
       const handleRouteChange = () => {
-        posthog.capture("$pageview");
+        posthog.capture("$pageview", analyticsScope());
       };
       router.events.on("routeChangeComplete", handleRouteChange);
 
@@ -171,13 +174,14 @@ const MyApp: AppType<{ session: Session | null }> = ({
 
   const page = (
     <>
-      <Component {...pageProps} />
+      {/* Before the page: its effects run first, so the page's first events already carry the organization. */}
       <UserTracking />
+      <Component {...pageProps} />
     </>
   );
 
   return (
-    <div className={`${plexMono.variable} contents`}>
+    <div className={`${fontVariables} contents`}>
       {/* Replaces Next's default `width=device-width` (next/head dedupes by
           name). `maximum-scale=1` stops iOS Safari auto-zooming a focused
           sub-16px field; iOS ignores `user-scalable=no` for user gestures, so
@@ -197,46 +201,44 @@ const MyApp: AppType<{ session: Session | null }> = ({
           adapter={NextAdapterPagesWithReadyGuard}
           options={{ enableBatching: true }}
         >
-          <TooltipProvider>
-            <CommandMenuProvider>
-              <PostHogProvider client={posthog}>
-                <SessionProvider
-                  session={session}
-                  refetchOnWindowFocus={true}
-                  refetchInterval={5 * 60} // 5 minutes
-                  basePath={authBasePath}
-                >
-                  <ResilientSessionProvider basePath={authBasePath}>
-                    <DetailPageListsProvider>
-                      <MarkdownRenderCharacterLimitProvider>
-                        <ThemeProvider
-                          attribute="class"
-                          enableSystem
-                          disableTransitionOnChange
-                        >
-                          <ScoreCacheProvider>
-                            <CorrectionCacheProvider>
-                              <SupportDrawerProvider defaultOpen={false}>
-                                <V4MigrationPanelProvider defaultOpen={false}>
-                                  <InAppAiAgentProvider defaultOpen={false}>
-                                    {skipAppLayout ? (
-                                      page
-                                    ) : (
-                                      <AppLayout>{page}</AppLayout>
-                                    )}
-                                  </InAppAiAgentProvider>
-                                </V4MigrationPanelProvider>
-                              </SupportDrawerProvider>
-                            </CorrectionCacheProvider>
-                          </ScoreCacheProvider>
-                        </ThemeProvider>
-                      </MarkdownRenderCharacterLimitProvider>
-                    </DetailPageListsProvider>
-                  </ResilientSessionProvider>
-                </SessionProvider>
-              </PostHogProvider>
-            </CommandMenuProvider>
-          </TooltipProvider>
+          <CommandMenuProvider>
+            <PostHogProvider client={posthog}>
+              <SessionProvider
+                session={session}
+                refetchOnWindowFocus={true}
+                refetchInterval={5 * 60} // 5 minutes
+                basePath={authBasePath}
+              >
+                <ResilientSessionProvider basePath={authBasePath}>
+                  <DetailPageListsProvider>
+                    <MarkdownRenderCharacterLimitProvider>
+                      <ThemeProvider
+                        attribute="class"
+                        enableSystem
+                        disableTransitionOnChange
+                      >
+                        <ScoreCacheProvider>
+                          <CorrectionCacheProvider>
+                            <SupportDrawerProvider>
+                              <V4MigrationPanelProvider>
+                                <InAppAiAgentProvider defaultOpen={false}>
+                                  {skipAppLayout ? (
+                                    page
+                                  ) : (
+                                    <AppLayout>{page}</AppLayout>
+                                  )}
+                                </InAppAiAgentProvider>
+                              </V4MigrationPanelProvider>
+                            </SupportDrawerProvider>
+                          </CorrectionCacheProvider>
+                        </ScoreCacheProvider>
+                      </ThemeProvider>
+                    </MarkdownRenderCharacterLimitProvider>
+                  </DetailPageListsProvider>
+                </ResilientSessionProvider>
+              </SessionProvider>
+            </PostHogProvider>
+          </CommandMenuProvider>
         </QueryParamProvider>
       </LayerProvider>
     </div>
@@ -249,6 +251,10 @@ function UserTracking() {
   const session = useSession();
   const { region } = useLangfuseCloudRegion();
   const sessionUser = session.data?.user;
+  // Keeps the analytics module's project-to-organization map in step with the session.
+  useEffect(() => {
+    setAnalyticsProjects(sessionUser?.organizations ?? []);
+  }, [sessionUser]);
 
   // Track user identity and properties
   const lastIdentifiedUser = useRef<string | null>(null);
@@ -283,9 +289,10 @@ function UserTracking() {
         });
       }
 
-      // Sentry — user identity stays on setUser; v4 is a boolean tag only
+      // Sentry — id only. Email must not reach events or static-lifecycle spans
+      // (shared US org, including HIPAA). dataCollection.userInfo:false does
+      // not scrub values set here.
       setUser({
-        email: sessionUser.email ?? undefined,
         id: sessionUser.id ?? undefined,
       });
       setV4BetaEnabledSentryTag(sessionUser.v4BetaEnabled);

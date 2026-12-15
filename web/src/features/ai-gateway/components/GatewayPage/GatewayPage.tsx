@@ -2,7 +2,6 @@ import { useRouter } from "next/router";
 import { useEffect } from "react";
 
 import Page from "@/src/components/layouts/Page";
-import { NoDataOrLoading } from "@/src/components/NoDataOrLoading";
 import {
   GATEWAY_PAGE_SLUGS,
   type GatewayPageSlug,
@@ -14,16 +13,22 @@ import { cn } from "@/src/utils/tailwind";
 
 const GATEWAY_TITLE = "AI Gateway";
 
+export type GatewayPageProps = {
+  /** Overrides `router.query.page` for static sub-page routes such as `/ai-gateway/mcp`. */
+  slug?: GatewayPageSlug;
+};
+
 /** An AI Gateway sub-page; the sidebar lists the sub-pages. */
-export function GatewayPage() {
+export function GatewayPage({ slug }: GatewayPageProps = {}) {
   const router = useRouter();
   const organization = useQueryOrganization();
   const pages = useGatewayPages();
 
   const requestedSlug =
-    typeof router.query.page === "string"
+    slug ??
+    (typeof router.query.page === "string"
       ? router.query.page
-      : GATEWAY_PAGE_SLUGS.overview;
+      : GATEWAY_PAGE_SLUGS.overview);
 
   const visiblePages = pages.filter((page) => page.show);
   const page =
@@ -40,7 +45,9 @@ export function GatewayPage() {
   if (!organization || !page || redirectPath) {
     return (
       <Page withPadding headerProps={{ title: GATEWAY_TITLE }}>
-        <NoDataOrLoading isLoading />
+        <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+          <div className="bg-skeleton h-full w-full rounded-md" />
+        </div>
       </Page>
     );
   }
@@ -54,6 +61,7 @@ export function GatewayPage() {
         hideTitleRow: page.hideTitle,
         actionButtonsLeft: page.actionsLeft,
         actionButtonsRight: page.actions,
+        mobileActionButtons: page.mobileActions,
         help: page.help,
       }}
     >

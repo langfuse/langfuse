@@ -4,9 +4,13 @@
 
 import { type Prisma, PrismaClient } from "@prisma/client";
 import { env } from "process";
-import { logger } from "./server";
+import { logger } from "./server/logger";
 import { withPostgresApplicationName } from "./server/postgresApplicationName";
 import { postgresConnectionRetryExtension } from "./dbConnectionRetry";
+import {
+  createPostgresQueryTimingExtension,
+  isPostgresQueryTimingEnabled,
+} from "./dbQueryTiming";
 
 export class PrismaClientSingleton {
   private static instance: PrismaClient;
@@ -62,9 +66,12 @@ const createPrismaInstance = () => {
 
   // A query extension leaves model and result types untouched, so the
   // extended client is still a PrismaClient for every caller.
-  return client.$extends(
-    postgresConnectionRetryExtension,
-  ) as unknown as PrismaClient;
+  const withRetry = client.$extends(postgresConnectionRetryExtension);
+  // Extensions added later run inside earlier ones, so each retry attempt is
+  // timed on its own and backoff sleeps do not count as database time.
+  return (isPostgresQueryTimingEnabled()
+    ? withRetry.$extends(createPostgresQueryTimingExtension())
+    : withRetry) as unknown as PrismaClient;
 };
 
 declare const globalThis: {
@@ -82,3 +89,5 @@ export const prisma =
   globalThis.prismaGlobal ?? PrismaClientSingleton.getInstance();
 
 export * from "@prisma/client";
+export { withPostgresConnectionRetry } from "./dbConnectionRetry";
+export { withPostgresQueryName } from "./dbQueryTiming";

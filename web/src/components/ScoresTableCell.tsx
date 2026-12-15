@@ -1,42 +1,16 @@
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
-import {
-  type CategoricalAggregate,
-  type AggregatedScoreData,
-} from "@langfuse/shared";
+import { type AggregatedScoreData } from "@langfuse/shared";
 
-import { numberFormatter } from "@/src/utils/numbers";
-import { cn } from "@/src/utils/tailwind";
 import { BracesIcon, MessageCircleMore, Copy, Check } from "@langfuse/icons";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { api } from "@/src/utils/api";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import React from "react";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { Button } from "@/src/components/ui/button";
-
-const COLLAPSE_CATEGORICAL_SCORES_AFTER = 2;
-
-const ScoreValueCounts = ({
-  valueCounts,
-  wrap,
-}: {
-  valueCounts: CategoricalAggregate["valueCounts"];
-  wrap: boolean;
-}) => {
-  return valueCounts.map(({ value, count }, index) => (
-    <span key={value} className="inline-block">
-      <span className="truncate" title={value}>
-        {value}
-      </span>
-      <span>{`: ${numberFormatter(count, 0)}`}</span>
-      {index < valueCounts.length - 1 && (
-        <span className="mr-1">{wrap ? "" : "; "}</span>
-      )}
-    </span>
-  ));
-};
+import { useCompactRows } from "@/src/components/table/data-table-row-height-switch";
+import { CategoricalScoreCell } from "@/src/components/CategoricalScoreCell";
 
 export const ScoresTableCell = ({
   aggregate,
@@ -58,6 +32,7 @@ export const ScoresTableCell = ({
   valueTitle?: string;
 }) => {
   const projectId = useProjectIdFromURL();
+  const isCompact = useCompactRows(!wrap);
   const [copied, setCopied] = React.useState(false);
 
   const handleCopy = async (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -148,40 +123,10 @@ export const ScoresTableCell = ({
   }
 
   return (
-    <div className="group">
-      {aggregate.valueCounts.length > COLLAPSE_CATEGORICAL_SCORES_AFTER ? (
-        <HoverCard
-          content={
-            <div className="flex max-h-[40vh] w-64 max-w-64 flex-col overflow-y-auto p-3 text-xs break-normal whitespace-normal">
-              <ScoreValueCounts valueCounts={aggregate.valueCounts} wrap />
-            </div>
-          }
-        >
-          {({ getTriggerProps }) => (
-            <div
-              tabIndex={0}
-              className={cn(
-                "group-hover:text-accent-dark-blue/55 cursor-pointer overflow-hidden",
-                wrap ? "line-clamp-5" : "text-ellipsis whitespace-nowrap",
-              )}
-              {...getTriggerProps()}
-            >
-              <ScoreValueCounts
-                valueCounts={aggregate.valueCounts.slice(
-                  0,
-                  COLLAPSE_CATEGORICAL_SCORES_AFTER,
-                )}
-                wrap={wrap}
-              />
-            </div>
-          )}
-        </HoverCard>
-      ) : (
-        <div className={cn("flex", wrap ? "flex-col" : "flex-row")}>
-          <ScoreValueCounts valueCounts={aggregate.valueCounts} wrap={wrap} />
-        </div>
-      )}
-    </div>
+    <CategoricalScoreCell
+      valueCounts={aggregate.valueCounts}
+      isCompact={isCompact}
+    />
   );
 };
 
@@ -224,7 +169,7 @@ function AggregateScoreMetadataPeek({
           {metadataLoaded ? (
             <JSONView codeClassName="rounded-md!" json={metadata} />
           ) : (
-            <Skeleton className="h-12 w-full" />
+            <div className="bg-skeleton h-12 w-full rounded-md" />
           )}
         </div>
       }

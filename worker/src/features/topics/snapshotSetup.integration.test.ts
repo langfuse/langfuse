@@ -11,7 +11,7 @@ import {
   createTopicExecution,
   createTopicFacet,
   enqueueTopicExecution,
-  readTopicExecutionSummary,
+  readTopicExecution,
   readTopicSnapshotSummarizing,
   writeTopicSnapshotSummarizing,
   writeTopicSummaries,
@@ -26,7 +26,6 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
   return {
     ...original,
     enqueueTopicExecution: vi.fn(),
-    isTopicsProjectEnabled: () => true,
     // Lets a test fail the summary count once, right after seeding.
     countTopicTraceSummaries: async (
       ...args: Parameters<typeof original.countTopicTraceSummaries>
@@ -177,9 +176,7 @@ describe("Topics snapshot summarizing", () => {
       );
     });
     expect(dispatched.sort()).toEqual([...traceIds].sort());
-    expect(
-      await readTopicExecutionSummary(projectId, execution.id),
-    ).toMatchObject({
+    expect(await readTopicExecution(projectId, execution.id)).toMatchObject({
       phase: "summarizing",
       facets: [{ counts: { requested: 3, complete: 0 } }],
     });
@@ -191,7 +188,9 @@ describe("Topics snapshot summarizing", () => {
         facetVersion: 1,
         traceId,
         sessionId: null,
-        triggerType: "automatic" as const,
+        triggerType: "snapshot" as const,
+        ruleIds: [],
+        executionId: execution.id,
         environment: "default",
         traceName: "trace",
         unitStartTime: start.toISOString(),
@@ -200,14 +199,15 @@ describe("Topics snapshot summarizing", () => {
         embedding: Array<number>(DIMENSIONS).fill(1),
         transcriptId: "transcript",
         transcriptVersion: "v1",
+        transcriptBytes: 0,
         summaryModel: "summary",
         embeddingModel: "embed",
         providedUsageDetails: {},
         usageDetails: {},
         providedCostDetails: {},
         costDetails: {},
-        processedAt: new Date().toISOString(),
-        metadata: { executionId: execution.id },
+        createdAt: new Date().toISOString(),
+        metadata: {},
       })),
     );
     expect(await tickTopicSnapshotSetup(projectId, execution.id)).toBe(false);
@@ -215,9 +215,7 @@ describe("Topics snapshot summarizing", () => {
       projectId,
       execution.id,
     );
-    expect(
-      await readTopicExecutionSummary(projectId, execution.id),
-    ).toMatchObject({
+    expect(await readTopicExecution(projectId, execution.id)).toMatchObject({
       status: "queued",
       phase: "queued",
       facets: [{ counts: { requested: 3, complete: 3 } }],

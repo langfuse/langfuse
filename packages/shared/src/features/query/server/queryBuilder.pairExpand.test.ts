@@ -5,7 +5,7 @@ import { QueryBuilder } from "./queryBuilder";
 
 // QueryBuilder.build checks the OTEL FINAL optimization before compiling SQL.
 // Mock it so these stay unit-level and do not need ClickHouse.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
@@ -34,7 +34,7 @@ const costByTypeQuery = {
 
 describe("queryBuilder pairExpand ARRAY JOIN aliases", () => {
   it("does not re-alias usageType in a single-level usageByType timeseries", async () => {
-    // Dashboard ModelUsageChart (v2) compiles this shape. ClickHouse rejects
+    // Dashboard ModelUsageCard (v2) compiles this shape. ClickHouse rejects
     // `usageType AS usageType` in the same SELECT as `ARRAY JOIN … AS usageType`.
     const { query } = await new QueryBuilder(undefined, "v2").build(
       usageByTypeTimeseries,

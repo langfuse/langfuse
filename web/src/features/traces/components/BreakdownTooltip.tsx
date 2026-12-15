@@ -1,17 +1,12 @@
-/* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useState } from "react";
 import Decimal from "decimal.js";
 import Link from "next/link";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { ControlledCustomTooltip } from "@/src/components/design-system/ControlledCustomTooltip/ControlledCustomTooltip";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { type Details } from "@/src/features/traces/fns/calculateAggregatedUsage";
-import { ExternalLink, InfoIcon } from "@langfuse/icons";
+import { SquareArrowOutUpRight, InfoIcon } from "@langfuse/icons";
 import { centCostFormatter, usdFormatter } from "@/src/utils/numbers";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/src/utils/tailwind";
@@ -107,111 +102,117 @@ export const BreakdownTooltip = ({
   };
 
   return (
-    <TooltipProvider>
-      <Tooltip open={isOpen} onOpenChange={setIsOpen}>
-        <TooltipTrigger
-          className="flex cursor-pointer"
-          onClick={() => setIsOpen(!isOpen)}
+    <ControlledCustomTooltip
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      width="fitContent"
+      padding="spacious"
+      content={
+        <div
+          className={cn(
+            "ph-no-capture grid min-w-0 gap-x-3 gap-y-3 max-sm:w-full",
+            showShares
+              ? "grid-cols-[repeat(4,max-content)] max-sm:grid-cols-[minmax(0,1fr)_repeat(3,max-content)]"
+              : "grid-cols-[repeat(2,max-content)] max-sm:grid-cols-[minmax(0,1fr)_max-content]",
+          )}
         >
-          {children}
-        </TooltipTrigger>
-        <TooltipContent className="w-fit max-w-[calc(100vw-2rem)] p-3">
-          <div
-            className={cn(
-              "grid min-w-0 gap-x-3 gap-y-3 max-sm:w-full",
-              showShares
-                ? "grid-cols-[repeat(4,max-content)] max-sm:grid-cols-[minmax(0,1fr)_repeat(3,max-content)]"
-                : "grid-cols-[repeat(2,max-content)] max-sm:grid-cols-[minmax(0,1fr)_max-content]",
-            )}
-          >
-            <div className="col-span-full flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-bold">
-                {isCost ? "Cost breakdown" : "Usage breakdown"}
+          <div className="col-span-full flex min-w-0 flex-col gap-0.5">
+            <span className="text-sm font-bold">
+              {isCost ? "Cost breakdown" : "Usage breakdown"}
+            </span>
+
+            {isCost && resolvedCostSource === "provided" ? (
+              <span className="text-muted-foreground text-xs">
+                Provided at ingestion
               </span>
+            ) : null}
 
-              {isCost && resolvedCostSource === "provided" ? (
-                <span className="text-muted-foreground text-xs">
-                  Provided at ingestion
-                </span>
-              ) : null}
-
-              {isCost && resolvedCostSource === "calculated" && priceSource ? (
-                <Link
-                  href={`/project/${encodeURIComponent(priceSource.projectId)}/settings/models/${encodeURIComponent(priceSource.modelId)}?pricingTier=${encodeURIComponent(priceSource.pricingTierId)}`}
-                  className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs underline-offset-4 hover:underline"
-                  target="_blank"
-                  rel="noopener noreferrer"
+            {isCost && resolvedCostSource === "calculated" && priceSource ? (
+              <Link
+                href={`/project/${encodeURIComponent(priceSource.projectId)}/settings/models/${encodeURIComponent(priceSource.modelId)}?pricingTier=${encodeURIComponent(priceSource.pricingTierId)}`}
+                className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs underline-offset-4 hover:underline"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span
+                  className="min-w-0 truncate"
+                  title={`Calculated · ${priceSource.pricingTierName} Tier Pricing`}
                 >
-                  <span
-                    className="min-w-0 truncate"
-                    title={`Calculated · ${priceSource.pricingTierName} Tier Pricing`}
-                  >
-                    Calculated · {priceSource.pricingTierName} Tier Pricing
-                  </span>
-                  <ExternalLink size="sm" />
-                </Link>
-              ) : null}
-
-              {isCost && resolvedCostSource === "calculated" && !priceSource ? (
-                <span className="text-muted-foreground text-xs">
-                  Calculated from model pricing
+                  Calculated · {priceSource.pricingTierName} Tier Pricing
                 </span>
-              ) : null}
+                <SquareArrowOutUpRight size="sm" />
+              </Link>
+            ) : null}
 
-              {Array.isArray(details) && details.length > 0 && (
-                <span className="text-muted-foreground text-xs">
-                  Aggregate across {details.length}{" "}
-                  {details.length === 1 ? "generation" : "generations"}
-                </span>
-              )}
-              {pricingTierName && (
-                <BreakdownRow
-                  label="Pricing Tier:"
-                  value={pricingTierName}
-                  variant="item"
-                  layout="inline"
-                />
-              )}
-            </div>
+            {isCost && resolvedCostSource === "calculated" && !priceSource ? (
+              <span className="text-muted-foreground text-xs">
+                Calculated from model pricing
+              </span>
+            ) : null}
 
+            {Array.isArray(details) && details.length > 0 && (
+              <span className="text-muted-foreground text-xs">
+                Aggregate across {details.length}{" "}
+                {details.length === 1 ? "generation" : "generations"}
+              </span>
+            )}
+            {pricingTierName && (
+              <BreakdownRow
+                label="Pricing Tier:"
+                value={pricingTierName}
+                variant="item"
+                layout="inline"
+              />
+            )}
+          </div>
+
+          <Section
+            title={isCost ? "Input cost" : "Input usage"}
+            entries={inputEntries}
+            lastRow={
+              cacheHitRate === null ? null : (
+                <CacheHitRateRow rate={cacheHitRate} />
+              )
+            }
+            {...sectionProps}
+          />
+
+          <Section
+            title={isCost ? "Output cost" : "Output usage"}
+            entries={outputEntries}
+            separated
+            {...sectionProps}
+          />
+
+          {otherEntries.length > 0 && (
             <Section
-              title={isCost ? "Input cost" : "Input usage"}
-              entries={inputEntries}
-              lastRow={
-                cacheHitRate === null ? null : (
-                  <CacheHitRateRow rate={cacheHitRate} />
-                )
-              }
-              {...sectionProps}
-            />
-
-            <Section
-              title={isCost ? "Output cost" : "Output usage"}
-              entries={outputEntries}
+              title={isCost ? "Other cost" : "Other usage"}
+              entries={otherEntries}
               separated
               {...sectionProps}
             />
+          )}
 
-            {otherEntries.length > 0 && (
-              <Section
-                title={isCost ? "Other cost" : "Other usage"}
-                entries={otherEntries}
-                separated
-                {...sectionProps}
-              />
-            )}
-
-            <BreakdownRow
-              label={isCost ? "Total cost" : "Total usage"}
-              value={formatValue(displayedTotal)}
-              exactValue={formatExactValue(displayedTotal)}
-              variant="total"
-              showShares={showShares}
-            />
-          </div>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+          <BreakdownRow
+            label={isCost ? "Total cost" : "Total usage"}
+            value={formatValue(displayedTotal)}
+            exactValue={formatExactValue(displayedTotal)}
+            variant="total"
+            showShares={showShares}
+          />
+        </div>
+      }
+    >
+      {({ getTriggerProps }) => (
+        <button
+          type="button"
+          className="flex cursor-pointer"
+          {...getTriggerProps({ onClick: () => setIsOpen((open) => !open) })}
+        >
+          {children}
+        </button>
+      )}
+    </ControlledCustomTooltip>
   );
 };
 

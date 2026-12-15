@@ -11,21 +11,19 @@ import {
 import * as z from "zod";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { TRPCError } from "@trpc/server";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
   getLastTraceTimestampsByProjects,
   isLangfuseAITracingConfigured,
-  redis,
+  invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { isCloudBillingEnabled } from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
 import { resolveBillingService } from "@/src/ee/features/billing/server/resolveBillingService";
-import { shouldAutoEnableV4 } from "@/src/features/events/lib/v4Rollout";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { featurePreviewFlags } from "@/src/features/feature-flags/available-flags";
 import { getOrganizationFeaturePreviewDefaults } from "@/src/features/feature-flags/fns/getOrganizationFeaturePreviewDefaults";
 import { setOrganizationFeatureFlagDefault } from "@/src/features/feature-flags/server/organizationFeatureFlags";
-import { parseFlags } from "@/src/features/feature-flags/server/parseFlags";
+import { parseFlags } from "@/src/features/feature-flags/utils";
 import { env } from "@/src/env.mjs";
 
 export const organizationsRouter = createTRPCRouter({
@@ -190,41 +188,18 @@ export const organizationsRouter = createTRPCRouter({
             env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
           );
 
-          if (isCloudDeployment) {
+          if (
+            isCloudDeployment ||
+            env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "events_only"
+          ) {
             const userRolloutState = await tx.user.findUnique({
               where: { id: ctx.session.user.id },
               select: {
-                createdAt: true,
                 v4BetaEnabled: true,
-                organizationMemberships: {
-                  select: {
-                    organization: {
-                      select: {
-                        id: true,
-                        createdAt: true,
-                      },
-                    },
-                  },
-                },
               },
             });
 
-            if (
-              userRolloutState &&
-              !userRolloutState.v4BetaEnabled &&
-              shouldAutoEnableV4({
-                userCreatedAt: userRolloutState.createdAt,
-                organizations: userRolloutState.organizationMemberships.map(
-                  (membership) => ({
-                    id: membership.organization.id,
-                    createdAt: membership.organization.createdAt,
-                  }),
-                ),
-                excludedOrganizationIds: env.NEXT_PUBLIC_DEMO_ORG_ID
-                  ? [env.NEXT_PUBLIC_DEMO_ORG_ID]
-                  : [],
-              })
-            ) {
+            if (userRolloutState && !userRolloutState.v4BetaEnabled) {
               // This path is both the normal first-org initialization and a
               // recovery path if signup-side initialization failed earlier.
               await tx.user.update({
@@ -337,6 +312,30 @@ export const organizationsRouter = createTRPCRouter({
 
       return true;
     }),
+  // Session projects omit soft-deleted rows, so the delete dialog cannot tell
+  // "no projects" from "projects are still being purged" without this count.
+  projectsPendingDeletion: protectedOrganizationProcedure
+    .input(
+      z.object({
+        orgId: z.string(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      throwIfNoOrganizationAccess({
+        session: ctx.session,
+        organizationId: input.orgId,
+        scope: "organization:delete",
+      });
+
+      const deletingProjectCount = await ctx.prisma.project.count({
+        where: {
+          orgId: input.orgId,
+          deletedAt: { not: null },
+        },
+      });
+
+      return deletingProjectCount > 0;
+    }),
   delete: protectedOrganizationProcedure
     .input(
       z.object({
@@ -374,8 +373,9 @@ export const organizationsRouter = createTRPCRouter({
       }
 
       if (countAllProjects > 0) {
+        // The dialog matches PRECONDITION_FAILED and explains the purge inline.
         throw new TRPCError({
-          code: "FORBIDDEN",
+          code: "PRECONDITION_FAILED",
           message:
             "Deletion of your projects is still being processed, please try deleting the organization later",
         });
@@ -387,6 +387,16 @@ export const organizationsRouter = createTRPCRouter({
           const { service } = await resolveBillingService(ctx, input.orgId);
           await service.cancelImmediatelyAndInvoice(input.orgId);
         } catch (e) {
+          // A billing state that forbids the cancellation keeps its reason.
+          // CONFLICT, because the dialog reads PRECONDITION_FAILED as the
+          // project purge and hides the message.
+          if (e instanceof TRPCError && e.code === "PRECONDITION_FAILED") {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: e.message,
+              cause: e,
+            });
+          }
           // If billing cancellation fails for reasons other than no subscription, abort deletion
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
@@ -399,9 +409,7 @@ export const organizationsRouter = createTRPCRouter({
 
       // Evict before the delete: ApiKey.organization cascades, so keys are gone
       // by the time a post-delete eviction would run and it would find nothing.
-      await new ApiAuthService(ctx.prisma, redis).invalidateCachedOrgApiKeys(
-        input.orgId,
-      );
+      await invalidateCachedOrgApiKeys(input.orgId);
 
       const organization = await ctx.prisma.organization.delete({
         where: {

@@ -1,3 +1,5 @@
+// Pins that the AST registry and eventsObservationsView SQL strings agree.
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,15 +11,17 @@ import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
   clickhouseLocalAvailable,
   executeClickhouseLocal,
-} from "../../../server/repositories/goldenHarness";
+} from "../../../server/repositories/__tests__/goldenHarness";
 import { arrayJoin, literal } from "../../../server/query-ast/extensions";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
 import { eventsObservationsView } from "../dataModel";
+import type { ViewDeclarationType } from "../types";
 import {
   expressionBuilder,
   type AliasableExpression,
   type ExpressionBuilder,
 } from "kysely";
+import { eventsObservationsAstView } from "./eventsObservationsQuery";
 import {
   EVENTS_OBSERVATIONS_DIMENSIONS,
   EVENTS_OBSERVATIONS_MEASURES,
@@ -58,14 +62,14 @@ type Case = {
   build: (eb: QueryBuilder) => AliasableExpression<unknown>;
 };
 
-const view = eventsObservationsView;
+const view: ViewDeclarationType = eventsObservationsView;
 
 /** The view's alias in the legacy strings; the registry reads it as `e`. */
 const LEGACY_ALIAS = "events_observations";
 /** Columns the view's measure strings read without a relation alias. */
 const LEGACY_BARE_COLUMNS = ["usage_details", "cost_details", "total_cost"];
 
-/** The legacy `@@AGGn@@` substitution of `queryBuilder.ts`, per query level. */
+/** The legacy `@@AGGn@@` substitution of `sqlTextQuery.ts`, per query level. */
 function legacyMeasureSql(
   sql: string,
   aggs: Record<string, string>,
@@ -216,6 +220,14 @@ describe("v2 observations registry", () => {
       const filter = "filter" in entry ? entry.filter : undefined;
       // Pair-expanded dimensions have no filter (checked above).
       if (!filter) continue;
+      // Prefixed-key array filters (e.g. aiGatewayGroupId) compare the raw
+      // metadata_names array directly so ClickHouse can use idx_metadata_names.
+      if (filter.kind === "array" && filter.valuePrefix) {
+        expect(renderClickhouseExpression(filter.value(eb)), name).toEqual(
+          "e.metadata_names",
+        );
+        continue;
+      }
       // `x` of a legacy `nullIf(x, '')` dimension, else undefined.
       const legacyColumn = NULL_IF_EMPTY_RE.exec(
         view.dimensions[name].sql,
@@ -265,6 +277,86 @@ describe("v2 observations registry", () => {
       );
     const { sql } = compileClickhouseQuery(query, "project-1");
     expect(sql).toContain("from events_core as e");
+  });
+
+  it("lowers aiGatewayGroupId arrayOptions filters directly against metadata_names on events_core", () => {
+    const built = eventsObservationsAstView.build(
+      {
+        view: "observations",
+        dimensions: [],
+        metrics: [{ measure: "totalCost", aggregation: "sum" }],
+        filters: [
+          {
+            column: "aiGatewayGroupId",
+            type: "arrayOptions",
+            operator: "any of",
+            value: ["group-1", "group-2"],
+          },
+        ],
+        timeDimension: null,
+        fromTimestamp: "2026-12-01T00:00:00.000Z",
+        toTimestamp: "2026-12-08T00:00:00.000Z",
+        orderBy: null,
+      },
+      eventsObservationsView,
+      {
+        projectId: "project-1",
+        extraEventsConditions: [],
+        version: "v2",
+        chartConfig: undefined,
+        enableSingleLevelOptimization: true,
+        skipScoresFinal: false,
+        rootEventConditionMaxWindowHours: 24,
+      },
+    );
+
+    expect(built.query).toContain("from events_core as e");
+    expect(built.query).toMatch(
+      /hasAny\(e\.metadata_names,\s*\{p\d+:Array\(String\)\}\)/,
+    );
+    expect(built.query).toContain("e.service_name = 'langfuse-ai-gateway'");
+    expect(Object.values(built.parameters)).toContainEqual([
+      "langfuse.gateway.groups.group-1",
+      "langfuse.gateway.groups.group-2",
+    ]);
+
+    const notNullBuilt = eventsObservationsAstView.build(
+      {
+        view: "observations",
+        dimensions: [],
+        metrics: [{ measure: "count", aggregation: "count" }],
+        filters: [
+          {
+            column: "aiGatewayGroupId",
+            type: "null",
+            operator: "is not null",
+            value: "",
+          },
+        ],
+        timeDimension: null,
+        fromTimestamp: "2026-12-01T00:00:00.000Z",
+        toTimestamp: "2026-12-08T00:00:00.000Z",
+        orderBy: null,
+      },
+      eventsObservationsView,
+      {
+        projectId: "project-1",
+        extraEventsConditions: [],
+        version: "v2",
+        chartConfig: undefined,
+        enableSingleLevelOptimization: true,
+        skipScoresFinal: false,
+        rootEventConditionMaxWindowHours: 24,
+      },
+    );
+    expect(notNullBuilt.query).toContain("from events_core as e");
+    expect(notNullBuilt.query).toContain("arrayExists(");
+    expect(notNullBuilt.query).toContain(
+      "startsWith(name, 'langfuse.gateway.groups.')",
+    );
+    expect(notNullBuilt.query).toContain(
+      "e.service_name = 'langfuse-ai-gateway'",
+    );
   });
 
   it("rejects a slot the measure does not declare", () => {
@@ -349,6 +441,32 @@ describeWithClickhouse("v2 observations registry SQL", () => {
           `${c.key}\nlegacy:   ${c.legacy}\nregistry: ${rendered[c.key]}`,
         ).toEqual(normalizeTree(legacyTrees[i], caseInsensitive));
       });
+    },
+  );
+
+  // One observation: a repeated skill, a skill without a version, and the
+  // same path loaded from two skills.
+  it(
+    "labels skill versions and loaded files once per observation",
+    { timeout: 30_000 },
+    () => {
+      const eb: QueryBuilder = expressionBuilder(baseQuery());
+      const sqlOf = (name: "skillVersionsAvailable" | "skillFilesLoaded") =>
+        renderClickhouseExpression(
+          EVENTS_OBSERVATIONS_DIMENSIONS[name].expression(eb),
+        );
+      const observation = `SELECT
+        CAST([(NULL, 3, 'refund'), (NULL, NULL, 'notes'), (NULL, 3, 'refund')],
+          'Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))') AS skills_available,
+        CAST([(NULL, NULL, 'refund', 'SKILL.md'), (NULL, NULL, 'notes', 'SKILL.md'), (NULL, NULL, 'refund', 'SKILL.md')],
+          'Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))') AS skills_resource_loaded`;
+      const row = executeClickhouseLocal(
+        `SELECT ${sqlOf("skillVersionsAvailable")}, ${sqlOf("skillFilesLoaded")} FROM (${observation}) AS e FORMAT JSONCompactEachRow`,
+      );
+      expect(JSON.parse(row)).toEqual([
+        ["refund@3", "notes"],
+        ["refund/SKILL.md", "notes/SKILL.md"],
+      ]);
     },
   );
 });

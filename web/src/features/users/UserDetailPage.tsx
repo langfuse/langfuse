@@ -78,12 +78,22 @@ function UserDetailView({
   };
 
   const handleTabChange = async (tab: string) => {
-    if (router.query.filter || router.query.orderBy) {
-      const newQuery = { ...router.query };
-      delete newQuery.filter;
-      delete newQuery.orderBy;
-      await router.replace({ query: newQuery });
+    const newQuery = { ...router.query };
+    for (const key of [
+      "filter",
+      "orderBy",
+      "peek",
+      "peekView",
+      "sessionPeek",
+      "traceId",
+      "observation",
+      "timestamp",
+      "aggregation",
+      "traceView",
+    ]) {
+      delete newQuery[key];
     }
+    await router.replace({ query: newQuery });
     setCurrentTab(tab);
   };
 
@@ -228,6 +238,7 @@ function TracesTab({ userId, projectId }: TabProps) {
         projectId={projectId}
         userId={userId}
         omittedFilter={["userId"]}
+        errorMessage="Couldn't load traces"
       />
     );
   }

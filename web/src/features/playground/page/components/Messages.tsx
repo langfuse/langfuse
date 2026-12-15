@@ -1,13 +1,8 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { Button } from "@/src/components/ui/button";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
-import { Switch } from "@/src/components/design-system/Switch/Switch";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Settings } from "@langfuse/icons";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { env } from "@/src/env.mjs";
@@ -22,6 +17,75 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/src/components/ui/resizable";
+
+const SubmitButton = () => {
+  const { handleSubmit, isStreaming } = usePlaygroundContext();
+  const projectId = useProjectIdFromURL();
+  const canExecute = useHasProjectAccess({
+    projectId,
+    scope: "playground:execute",
+  });
+  const defaultStreamingEnabled =
+    env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT === "true";
+  const [streamingEnabled, setStreamingEnabled] = useLocalStorage(
+    STREAMING_PREF_KEY,
+    defaultStreamingEnabled,
+  );
+
+  return (
+    <div className="flex items-center gap-2">
+      <Button
+        className="flex-1"
+        disabled={!canExecute}
+        title={
+          canExecute
+            ? undefined
+            : "You don't have permission to execute the playground"
+        }
+        onClick={() => {
+          handleSubmit(streamingEnabled).catch((err) =>
+            captureUnknownError("playground.run", err),
+          );
+        }}
+        loading={isStreaming}
+      >
+        <p>Submit</p>
+      </Button>
+      <DropdownMenu
+        title="Response settings"
+        description={
+          streamingEnabled
+            ? "Real-time response streaming"
+            : "Complete response at once"
+        }
+        disabled={isStreaming}
+        placement="bottom-end"
+        items={[
+          {
+            type: "checkbox",
+            id: "stream-responses",
+            title: "Stream responses",
+            checked: streamingEnabled,
+            onCheckedChange: setStreamingEnabled,
+          },
+        ]}
+      >
+        {({ getTriggerProps }) => (
+          <Button
+            {...getTriggerProps()}
+            aria-label="Response settings"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 focus:ring-0 focus:outline-hidden focus-visible:ring-0"
+            disabled={isStreaming}
+          >
+            <Settings size="base" color="default" />
+          </Button>
+        )}
+      </DropdownMenu>
+    </div>
+  );
+};
 
 export const Messages: React.FC<MessagesContext> = (props) => {
   return (
@@ -40,63 +104,6 @@ export const Messages: React.FC<MessagesContext> = (props) => {
         </ResizablePanel>
       </ResizablePanelGroup>
       <SubmitButton />
-    </div>
-  );
-};
-
-const SubmitButton = () => {
-  const { handleSubmit, isStreaming } = usePlaygroundContext();
-  const defaultStreamingEnabled =
-    env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT === "true";
-  const [streamingEnabled, setStreamingEnabled] = useLocalStorage(
-    STREAMING_PREF_KEY,
-    defaultStreamingEnabled,
-  );
-
-  return (
-    <div className="flex items-center gap-2">
-      <Button
-        className="flex-1"
-        onClick={() => {
-          handleSubmit(streamingEnabled).catch((err) =>
-            captureUnknownError("playground.run", err),
-          );
-        }}
-        loading={isStreaming}
-      >
-        <p>Submit</p>
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 focus:ring-0 focus:outline-hidden focus-visible:ring-0"
-            disabled={isStreaming}
-          >
-            <Settings size="base" color="default" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
-          <DropdownMenuItem
-            className="flex cursor-pointer items-center justify-between py-2.5"
-            onClick={(e) => e.preventDefault()}
-          >
-            <div className="flex flex-col">
-              <span className="font-bold">Stream responses</span>
-              <span className="text-muted-foreground text-xs">
-                {streamingEnabled
-                  ? "Real-time response streaming"
-                  : "Complete response at once"}
-              </span>
-            </div>
-            <Switch
-              checked={streamingEnabled}
-              onCheckedChange={setStreamingEnabled}
-            />
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </div>
   );
 };

@@ -1,7 +1,11 @@
 import { useMemo } from "react";
-import type { FilterState } from "@langfuse/shared";
+import {
+  AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED,
+  type FilterState,
+} from "@langfuse/shared";
 
 import { GatewayAnalyticsWidgetCard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsWidgetCard/GatewayAnalyticsWidgetCard";
+import { GatewayUnpricedCancelledBanner } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayUnpricedCancelledBanner/GatewayUnpricedCancelledBanner";
 import { GatewayUnpricedUsageAlert } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayUnpricedUsageAlert/GatewayUnpricedUsageAlert";
 import { GATEWAY_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
 import {
@@ -10,8 +14,14 @@ import {
 } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsFetchQuery";
 import { useGatewayAnalyticsFilters } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsFilters";
 import { useGatewayAnalyticsLabels } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsLabels";
+import { useGatewayUnpricedCancelledCount } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayUnpricedCancelledCount";
 import { useGatewayUnpricedUsage } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayUnpricedUsage";
-import { api } from "@/src/utils/api";
+import { GATEWAY_UNPRICED_CANCELLED_DATE_RANGE } from "@/src/features/ai-gateway/constants/gatewayUnpricedCancelled";
+import { buildGatewayTracesHref } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
+import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { useQueryOrganization } from "@/src/features/organizations/hooks";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   toAbsoluteTimeRange,
   type TimeRange,
@@ -36,10 +46,9 @@ export function GatewayAnalyticsDashboard({
     [timeRange],
   );
   const fetchQuery = useGatewayAnalyticsFetchQuery(organizationId);
-  const { labels, isPending: labelsPending } =
-    useGatewayAnalyticsLabels(organizationId);
+  const labelState = useGatewayAnalyticsLabels(organizationId);
   const { filters } = useGatewayAnalyticsFilters({
-    labels,
+    ...labelState,
     canFilterByUser: canManageGateway,
   });
 
@@ -51,8 +60,8 @@ export function GatewayAnalyticsDashboard({
           fetchQuery={fetchQuery}
           timeRange={absoluteTimeRange}
           filters={filters}
-          labels={labels}
-          labelsPending={labelsPending}
+          labels={labelState.labels}
+          labelsPending={labelState.isPending}
           canManageGateway={canManageGateway}
         />
       )}
@@ -77,27 +86,54 @@ function GatewayAnalyticsWidgets({
   labelsPending: boolean;
   canManageGateway: boolean;
 }) {
-  // Only managers can add the missing prices, in the ingestion project.
+  // Only gateway managers see org-wide unpriced usage; only users who can open
+  // and edit organization models get the link to add missing prices.
   const unpricedUsage = useGatewayUnpricedUsage({
     fetchQuery,
     timeRange,
     filters,
     enabled: canManageGateway,
   });
-  const config = api.aiGateway.getConfig.useQuery(
-    { orgId: organizationId },
-    { enabled: canManageGateway },
-  );
-  const ingestionProjectId = config.data?.config?.defaultIngestionProject?.id;
+  const unpricedCancelledCount = useGatewayUnpricedCancelledCount({
+    organizationId,
+    enabled: canManageGateway,
+  });
+  const organization = useQueryOrganization();
+  const ingestionProjectId = useGatewayIngestionNavProjectId(organization);
+  const { isV3Legacy } = useReadPath();
+  const unpricedCancelledTracesHref = ingestionProjectId
+    ? buildGatewayTracesHref({
+        projectId: ingestionProjectId,
+        subject: "unchargedReason",
+        subjectId: AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED,
+        dateRange: GATEWAY_UNPRICED_CANCELLED_DATE_RANGE,
+        target: isV3Legacy ? "observations" : "traces",
+      })
+    : null;
+  const canReadOrganizationModels = useHasOrganizationAccess({
+    organizationId,
+    scope: "organizationModels:read",
+  });
+  const canEditOrganizationModels = useHasOrganizationAccess({
+    organizationId,
+    scope: "organizationModels:CUD",
+  });
+  const canAddModelPrices =
+    canReadOrganizationModels && canEditOrganizationModels;
 
   return (
     <>
-      {ingestionProjectId &&
-      unpricedUsage &&
-      unpricedUsage.models.length > 0 ? (
+      {unpricedUsage && unpricedUsage.models.length > 0 ? (
         <GatewayUnpricedUsageAlert
-          projectId={ingestionProjectId}
+          organizationId={organizationId}
+          canAddModelPrices={canAddModelPrices}
           usage={unpricedUsage}
+        />
+      ) : null}
+      {unpricedCancelledCount > 0 ? (
+        <GatewayUnpricedCancelledBanner
+          count={unpricedCancelledCount}
+          tracesHref={unpricedCancelledTracesHref}
         />
       ) : null}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">

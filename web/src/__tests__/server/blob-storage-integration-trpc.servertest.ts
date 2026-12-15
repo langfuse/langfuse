@@ -1,4 +1,3 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import type { Mock } from "vitest";
 import type { Session } from "next-auth";
 
@@ -23,6 +22,7 @@ import {
 } from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const PRE_CUTOFF = new Date(
@@ -73,43 +73,18 @@ const prepare = async ({
 } = {}) => {
   const { project, org } = await createOrgProjectAndApiKey();
 
-  const session: Session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      canCreateOrganizations: true,
-      name: "Demo User",
-      organizations: [
-        {
-          id: org.id,
-          name: org.name,
-          role: "OWNER",
-          plan,
-          cloudConfig: undefined,
-          metadata: {},
-          aiFeaturesEnabled: false,
-          aiTelemetryEnabled: false,
-          projects: [
-            {
-              id: project.id,
-              role: projectRole,
-              retentionDays: 30,
-              deletedAt: null,
-              hasTraces: false,
-              name: project.name,
-              metadata: {},
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-      ],
-      featureFlags: testFeatureFlags(),
-    },
-    environment: {
-      enableExperimentalFeatures: false,
-      selfHostedInstancePlan: plan,
-    },
-  };
+  const session: Session = createSession({
+    organizations: [
+      {
+        id: org.id,
+        role: "OWNER",
+        name: org.name,
+        plan,
+        projects: [{ id: project.id, role: projectRole, name: project.name }],
+      },
+    ],
+    environment: { selfHostedInstancePlan: plan },
+  });
 
   const ctx = createInnerTRPCContext({ session, headers: {} });
   const caller = appRouter.createCaller({ ...ctx, prisma });
@@ -228,22 +203,18 @@ describe("Blob Storage Integration tRPC Router", () => {
   });
 
   describe("scheduled-blob-exports entitlement", () => {
-    it("blocks an OWNER on cloud:hobby from all blobStorageIntegration procedures", async () => {
+    it("lets an OWNER on cloud:hobby read and delete the integration but nothing else", async () => {
       const { caller, project } = await prepare({
         plan: "cloud:hobby",
       });
       await createIntegration({ projectId: project.id });
 
       await expect(
-        caller.blobStorageIntegration.get({ projectId: project.id }),
+        caller.blobStorageIntegration.getExternalId({ projectId: project.id }),
       ).rejects.toMatchObject({
         code: "FORBIDDEN",
         message: expect.stringContaining("scheduled-blob-exports"),
       });
-
-      await expect(
-        caller.blobStorageIntegration.getExternalId({ projectId: project.id }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
       await expect(
         caller.blobStorageIntegration.update({
@@ -260,14 +231,39 @@ describe("Blob Storage Integration tRPC Router", () => {
         caller.blobStorageIntegration.validate({ projectId: project.id }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-      await expect(
-        caller.blobStorageIntegration.delete({ projectId: project.id }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      const result = await caller.blobStorageIntegration.get({
+        projectId: project.id,
+      });
+      expect(result.config?.projectId).toBe(project.id);
 
-      const stillThere = await prisma.blobStorageIntegration.findUnique({
+      await caller.blobStorageIntegration.delete({ projectId: project.id });
+      const remaining = await prisma.blobStorageIntegration.findUnique({
         where: { projectId: project.id },
       });
-      expect(stillThere).not.toBeNull();
+      expect(remaining).toBeNull();
+    });
+
+    it("does not let cloud:hobby read or delete another project's integration", async () => {
+      const tenantA = await prepare({ plan: "cloud:hobby" });
+      const tenantB = await prepare({ plan: "cloud:hobby" });
+      await createIntegration({ projectId: tenantA.project.id });
+
+      await expect(
+        tenantB.caller.blobStorageIntegration.get({
+          projectId: tenantA.project.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      await expect(
+        tenantB.caller.blobStorageIntegration.delete({
+          projectId: tenantA.project.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      const remaining = await prisma.blobStorageIntegration.findUnique({
+        where: { projectId: tenantA.project.id },
+      });
+      expect(remaining).not.toBeNull();
     });
 
     it("allows an OWNER on cloud:team to read the integration", async () => {
@@ -981,6 +977,63 @@ describe("Blob Storage Integration tRPC Router", () => {
     });
   });
 
+  describe("update audit log", () => {
+    it("records the state before and after a save that re-enables an auto-disabled integration, without secrets", async () => {
+      const { caller, project } = await prepare();
+      const save = (
+        overrides: Partial<
+          Parameters<typeof caller.blobStorageIntegration.update>[0]
+        >,
+      ) =>
+        caller.blobStorageIntegration.update({
+          projectId: project.id,
+          ...baseConfig,
+          ...overrides,
+        });
+      const lastError = "The AWS Access Key Id you provided does not exist";
+
+      await save({});
+      // What the worker writes when it disables the integration.
+      const { secretAccessKey: storedSecret } =
+        await prisma.blobStorageIntegration.update({
+          where: { projectId: project.id },
+          data: { enabled: false, lastError, lastErrorAt: new Date() },
+        });
+      expect(storedSecret).toEqual(expect.any(String));
+      // Rejected saves leave no audit log row.
+      await expect(
+        save({ accessKeyId: "AKIAOTHERKEY", secretAccessKey: undefined }),
+      ).rejects.toThrow();
+      await save({ secretAccessKey: undefined });
+
+      const rows = await prisma.auditLog.findMany({
+        where: {
+          projectId: project.id,
+          resourceType: "blobStorageIntegration",
+          action: "update",
+        },
+      });
+      expect(rows).toHaveLength(2);
+      const reenableRow = rows.find((row) => row.before !== null);
+      expect(JSON.parse(reenableRow?.before ?? "null")).toMatchObject({
+        enabled: false,
+        accessKeyId: baseConfig.accessKeyId,
+        hasSecretAccessKey: true,
+        lastError,
+      });
+      expect(JSON.parse(reenableRow?.after ?? "null")).toMatchObject({
+        enabled: true,
+        accessKeyId: baseConfig.accessKeyId,
+        request: { requestedEnabled: true, secretAccessKeyProvided: false },
+      });
+      for (const row of rows) {
+        const serialized = JSON.stringify(row);
+        expect(serialized).not.toContain(baseConfig.secretAccessKey);
+        expect(serialized).not.toContain(storedSecret as string);
+      }
+    });
+  });
+
   describe("runNow", () => {
     it("creates a success audit log when a manual run is queued", async () => {
       const add = vi.fn().mockResolvedValue(undefined);
@@ -1165,6 +1218,39 @@ describe("Blob Storage Integration tRPC Router", () => {
         error: "Error",
       });
       expect(JSON.stringify(after)).not.toContain("provider rejected");
+    });
+
+    // The customer's storage not answering is a customer-side failure, not a
+    // Langfuse outage, so the readable message must survive (5xx is scrubbed).
+    it("reports a hung test upload as a bad request with the timeout message", async () => {
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadWithSignedUrl: () => new Promise<never>(() => {}),
+      });
+      const { caller, project } = await prepare();
+      await createIntegration({ projectId: project.id });
+
+      const realSetTimeout = globalThis.setTimeout;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let error: unknown;
+      try {
+        caller.blobStorageIntegration
+          .validate({ projectId: project.id })
+          .catch((e: unknown) => {
+            error = e;
+          });
+        // The timeout starts only after real DB I/O, so step the fake clock
+        // while letting that I/O progress.
+        for (let i = 0; i < 100 && error === undefined; i++) {
+          await vi.advanceTimersByTimeAsync(1_000);
+          await new Promise((resolve) => realSetTimeout(resolve, 20));
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(error).toMatchObject({
+        code: "BAD_REQUEST",
+        message: "Validation failed: Test upload timed out after 10 seconds",
+      });
     });
 
     it("does not fail validation when success audit logging fails", async () => {

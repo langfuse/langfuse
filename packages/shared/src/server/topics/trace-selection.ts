@@ -6,36 +6,38 @@ import type {
   topicTraceSelectionCriteriaSchema,
 } from "../../topics";
 import { applyCommentFilters } from "../services/commentFilterService";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { CTEQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsObservationRowSelection,
-  withoutPositionInTrace,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+import { withoutPositionInTrace } from "../repositories/events-row-selection";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "../repositories/clickhouse";
 import type { TopicCohortTraces } from "./clickhouse";
 import {
   INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-  PUBLIC_LLM_JUDGE_ENVIRONMENT,
+  PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
 
-type SelectionRows = {
-  ids: { id: string };
-  preview: {
-    id: string;
-    timestampMs: string | number;
-    name: string;
-    environment: string;
-    matchedTraceCount: string | number;
-  };
+type PreviewRow = {
+  id: string;
+  timestampMs: string | number;
+  name: string;
+  environment: string;
+  matchedTraceCount: string | number;
 };
 
 // A summary dates from its trace's first event, and the matching observation
 // can follow later in the trace. A trace that matches more than an hour after
 // it starts is missed when it starts within that hour before the window's end.
-const TRACE_SPAN_MARGIN_MS = 60 * 60_000;
+export const TRACE_SPAN_MARGIN_MS = 60 * 60_000;
 const NO_COHORT_TRACES = { query: "SELECT '' AS id LIMIT 0", params: {} };
 
 /**
@@ -132,11 +134,11 @@ export async function summarizedTopicMatchesQuery(
         SELECT trace_id
         FROM topic_facet_summaries
         WHERE project_id = {summaryProjectId: String}
-          AND unit_start_time >= {summaryFrom: DateTime64(3)}
-          AND unit_start_time < {summaryTo: DateTime64(3)}
+          AND unit_start_time >= {summaryFrom: DateTime64(3, 'UTC')}
+          AND unit_start_time < {summaryTo: DateTime64(3, 'UTC')}
           AND facet_id = {summaryFacetId: String}
           AND facet_version = {summaryFacetVersion: UInt32}
-          AND trace_id != ''
+          AND unit_type = 'trace'
       )`,
       params: {
         summaryProjectId: input.projectId,
@@ -160,16 +162,119 @@ export async function summarizedTopicMatchesQuery(
  * a subquery; null when nothing can match.
  */
 export async function topicMatchingTraceIdsQuery(
-  input: Parameters<typeof matchingObservationsQuery>[0],
+  input: Parameters<typeof matchingObservationsQuery>[0] & {
+    /** Limits the read to these traces; the trace ID bloom index skips the rest. */
+    traceIds?: string[];
+  },
   prisma: PrismaClient,
 ): Promise<{ query: string; params: Record<string, unknown> } | null> {
-  const matching = await matchingObservationsQuery(input, prisma, false);
+  const matching = await matchingObservationsQuery(
+    input,
+    prisma,
+    false,
+    input.traceIds && {
+      condition: "e.trace_id IN {matchTraceIds: Array(String)}",
+      params: { matchTraceIds: input.traceIds },
+    },
+  );
   return matching
     ? {
         query: `SELECT DISTINCT id FROM (${matching.query})`,
         params: matching.params,
       }
     : null;
+}
+
+/**
+ * IDs of a map's discovery-cohort traces that meet tracing and/or cross-facet topic
+ * filters. The run's initial assignments bound the read, so at most every map point returns.
+ */
+export async function selectTopicMapMatches(
+  input: {
+    projectId: string;
+    runId: string;
+    facet: TopicFacetRef;
+    timeRange: { from: Date; to: Date };
+    filter: Parameters<typeof matchingObservationsQuery>[0]["filter"];
+    extraTraceConditions?: {
+      query: string;
+      params: Record<string, unknown>;
+    }[];
+  },
+  prisma: PrismaClient,
+): Promise<string[]> {
+  const { from, to } = input.timeRange;
+  const extraConditions = input.extraTraceConditions ?? [];
+  const extraWhere =
+    extraConditions.length > 0
+      ? ` AND ${extraConditions.map((condition) => condition.query).join(" AND ")}`
+      : "";
+  const extraParams = Object.assign(
+    {},
+    ...extraConditions.map((condition) => condition.params),
+  );
+  const mapParams = {
+    mapProjectId: input.projectId,
+    mapFacetId: input.facet.facetId,
+    mapFacetVersion: input.facet.version,
+    mapRunId: input.runId,
+    mapFrom: convertDateToClickhouseDateTime(from),
+    mapTo: convertDateToClickhouseDateTime(to),
+    ...extraParams,
+  };
+  const mapCohortQuery = `SELECT DISTINCT trace_id
+        FROM topic_assignments
+        WHERE project_id = {mapProjectId: String}
+          AND unit_start_time >= {mapFrom: DateTime64(3, 'UTC')}
+          AND unit_start_time < {mapTo: DateTime64(3, 'UTC')}
+          AND facet_id = {mapFacetId: String}
+          AND facet_version = {mapFacetVersion: UInt32}
+          AND clustering_run_id = {mapRunId: String}
+          AND origin = 'initial'
+          AND trace_id != ''${extraWhere}`;
+
+  if (input.filter.length === 0) {
+    const rows = await queryClickhouse<{ trace_id: string }>({
+      query: mapCohortQuery,
+      params: mapParams,
+      preferredClickhouseService: "ReadOnly",
+      tags: { projectId: input.projectId, route: "topics-map-matches" },
+      clickhouseSettings: {
+        max_threads: 2,
+        max_execution_time: 30,
+        timeout_overflow_mode: "throw",
+      },
+    });
+    return rows.map((row) => row.trace_id);
+  }
+
+  const matching = await matchingObservationsQuery(
+    {
+      projectId: input.projectId,
+      filter: input.filter,
+      from,
+      to: new Date(to.getTime() + TRACE_SPAN_MARGIN_MS),
+    },
+    prisma,
+    false,
+    {
+      condition: `e.trace_id IN (${mapCohortQuery})`,
+      params: mapParams,
+    },
+  );
+  if (!matching) return [];
+  const rows = await queryClickhouse<{ id: string }>({
+    query: `SELECT DISTINCT id FROM (${matching.query})`,
+    params: matching.params,
+    preferredClickhouseService: "EventsReadOnly",
+    tags: { projectId: input.projectId, route: "topics-map-matches" },
+    clickhouseSettings: {
+      max_threads: 2,
+      max_execution_time: 30,
+      timeout_overflow_mode: "throw",
+    },
+  });
+  return rows.map((row) => row.id);
 }
 
 /** The same subquery for clustering joins, which need one even when nothing matches. */
@@ -198,17 +303,16 @@ export async function countTopicCohortTraces(
   return Number(row?.count ?? 0);
 }
 
-/** Select unique trace identities from matching observations. */
-export async function selectTopicTraceRows<Mode extends keyof SelectionRows>(
+/** Preview up to 20 unique traces from matching observations. */
+export async function selectTopicTraceRows(
   input: z.infer<typeof topicTraceSelectionCriteriaSchema> & {
     projectId: string;
   },
   prisma: PrismaClient,
-  mode: Mode,
-): Promise<SelectionRows[Mode][]> {
-  const preview = mode === "preview";
-  const matching = await matchingObservationsQuery(input, prisma, preview);
+): Promise<PreviewRow[]> {
+  const matching = await matchingObservationsQuery(input, prisma, true);
   if (!matching) return [];
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const traces = new CTEQueryBuilder()
     .withCTE("matching_observations", {
       ...matching,
@@ -218,7 +322,7 @@ export async function selectTopicTraceRows<Mode extends keyof SelectionRows>(
         "span_id",
         "event_ts",
         "environment",
-        ...(preview ? (["trace_name"] as const) : []),
+        "trace_name",
       ] as const,
     })
     .from("matching_observations", "m")
@@ -226,22 +330,19 @@ export async function selectTopicTraceRows<Mode extends keyof SelectionRows>(
       "m.id AS id",
       "max(m.start_time) AS latest_match",
       "argMax(m.environment, tuple(m.event_ts, m.span_id, m.environment)) AS environment",
-      ...(preview
-        ? [
-            "min(m.start_time) AS timestamp",
-            "anyIf(m.trace_name, m.trace_name != '') AS name",
-          ]
-        : []),
+      "min(m.start_time) AS timestamp",
+      "anyIf(m.trace_name, m.trace_name != '') AS name",
     )
     .groupBy("m.id")
     .havingRaw(
-      "NOT startsWith(environment, {internalEnvironmentPrefix:String}) AND environment != {publicLlmJudgeEnvironment:String}",
+      "NOT startsWith(environment, {internalEnvironmentPrefix:String}) AND environment NOT IN {publicInternalEnvironments:Array(String)}",
       {
         internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-        publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
+        publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
       },
     )
     .buildWithParams();
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const selection = new CTEQueryBuilder()
     .withCTE("matching_traces", {
       ...traces,
@@ -249,20 +350,17 @@ export async function selectTopicTraceRows<Mode extends keyof SelectionRows>(
         "id",
         "latest_match",
         "environment",
-        ...(preview ? (["name", "timestamp"] as const) : []),
+        "name",
+        "timestamp",
       ] as const,
     })
     .from("matching_traces", "t")
     .select(
       "t.id AS id",
-      ...(preview
-        ? [
-            "toUnixTimestamp64Milli(t.timestamp) AS timestampMs",
-            "count() OVER () AS matchedTraceCount",
-            "t.name AS name",
-            "t.environment AS environment",
-          ]
-        : []),
+      "toUnixTimestamp64Milli(t.timestamp) AS timestampMs",
+      "count() OVER () AS matchedTraceCount",
+      "t.name AS name",
+      "t.environment AS environment",
     )
     .orderByColumns([
       input.sampling === "random"
@@ -273,10 +371,9 @@ export async function selectTopicTraceRows<Mode extends keyof SelectionRows>(
         : { column: "t.latest_match", direction: "DESC" },
       { column: "t.id", direction: "ASC" },
     ]);
-  const limit = preview ? Math.min(input.limit ?? Infinity, 20) : input.limit;
-  if (limit !== null) selection.limit(limit);
+  selection.limit(Math.min(input.limit ?? Infinity, 20));
   const selected = selection.buildWithParams();
-  return queryClickhouse<SelectionRows[Mode]>({
+  return queryClickhouse<PreviewRow>({
     ...selected,
     params: { ...selected.params, samplingSeed: input.seed },
     preferredClickhouseService: "EventsReadOnly",

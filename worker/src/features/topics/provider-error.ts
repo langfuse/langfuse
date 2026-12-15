@@ -25,6 +25,7 @@ type TopicsProviderErrorReason =
   | "timeout"
   | "invalid_output"
   | "content_filter"
+  | "context_length_exceeded"
   | "invalid_input"
   | "provider_error";
 
@@ -91,7 +92,8 @@ export function topicProviderError(
       record.name === "ZodError"
     )
       reason = "invalid_output";
-    current = record.cause;
+    // AI_RetryError keeps the final provider error in lastError, not cause.
+    current = record.cause ?? record.lastError;
   }
   // Same pause policy as evaluators; any other authentication failure (e.g. missing AWS credentials) still pauses.
   const blockReason = classifyEvaluatorLlmError(error)?.blockReason;
@@ -111,10 +113,17 @@ export function topicProviderError(
       providerErrorDetails(error, status),
       blockReason,
     );
+  if (
+    reason === "invalid_input" &&
+    !blockReason &&
+    isContextLengthExceededError(error)
+  )
+    reason = "context_length_exceeded";
   const failed = `${subject} failed${status ? ` (HTTP ${status})` : ""}.`;
   // The message names the actual failure; a generic credentials hint misleads for output or rate-limit errors.
   const message = {
     authentication: `${failed} Check the connection's credentials and billing.`,
+    context_length_exceeded: `${subject} rejected the request because the input exceeded its context window. Choose a model with a larger context window.`,
     invalid_input: `${failed} The provider rejected the request; check that the model ID supports it.`,
     rate_limit: `${failed} The provider rate-limited the request. Try again later.`,
     timeout: `${failed} The request timed out. Try again later.`,
@@ -134,6 +143,55 @@ export function topicProviderError(
 const contentFilterErrorSchema = z.object({
   error: z.object({ code: z.literal("content_filter") }),
 });
+
+const providerErrorDataSchema = z.object({
+  error: z
+    .object({
+      code: z.unknown().optional(),
+      message: z.string().optional(),
+    })
+    .optional(),
+  message: z.string().optional(),
+});
+
+const CONTEXT_LENGTH_ERROR_CODES = new Set([
+  "context_length_exceeded",
+  "context_window_exceeded",
+  "prompt_too_long",
+  "input_too_long",
+]);
+
+const CONTEXT_LENGTH_ERROR_PATTERNS = [
+  /\bcontext[_\s-]?(?:length|window)[_\s-]?exceeded\b/i,
+  /\bmaximum (?:context|prompt) length (?:is|of) \d+/i,
+  /\bexceeds? (?:the )?(?:(?:model|endpoint)'?s )?(?:maximum )?context (?:length|window|limit)\b/i,
+  /\binput length and [`'"]?max_tokens[`'"]? exceed context limit\b/i,
+  /\b(?:prompt is too long:\s*\d+\s+tokens|input is too long for requested model|too many input tokens)\b/i,
+  /\b(?:input|prompt) token(?:s| count)[^.\n]{0,30}exceeds?[^.\n]{0,30}(?:max(?:imum)?|limit)\b/i,
+];
+
+function isContextLengthExceededError(error: unknown): boolean {
+  const providerError = getLLMErrorInfo(error)?.providerError;
+  const parsed = providerErrorDataSchema.safeParse(providerError?.data);
+  const data = parsed.success ? parsed.data : undefined;
+  const code = data?.error?.code;
+  if (
+    typeof code === "string" &&
+    CONTEXT_LENGTH_ERROR_CODES.has(code.toLowerCase())
+  )
+    return true;
+  const messages = [
+    providerError?.message,
+    data?.error?.message,
+    data?.message,
+    error instanceof Error ? error.message : undefined,
+  ];
+  return messages.some(
+    (text) =>
+      typeof text === "string" &&
+      CONTEXT_LENGTH_ERROR_PATTERNS.some((pattern) => pattern.test(text)),
+  );
+}
 
 /** Provider error strings can echo request/response content; retain only status. */
 function providerErrorDetails(

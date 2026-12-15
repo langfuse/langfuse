@@ -10,11 +10,13 @@ import {
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createFolderKeyTableColumn } from "@/src/components/design-system/table/columns/createFolderKeyTableColumn";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
-import { DeletePrompt } from "@/src/features/prompts/components/DeletePrompt";
+import { DeletePromptDialogController } from "@/src/features/prompts/components/DeletePromptDialogController";
+import { Button } from "@/src/components/ui/button";
+import { Trash } from "@langfuse/icons";
 import { DeleteFolder } from "@/src/features/prompts/components/DeleteFolder";
 import { DuplicateFolderButton } from "@/src/features/prompts/components/DuplicateFolderButton";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
@@ -27,7 +29,6 @@ import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState
 import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { joinTableCoreAndMetrics } from "@/src/components/table/utils/joinTableCoreAndMetrics";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
@@ -352,33 +353,30 @@ export function PromptTable() {
         return value ?? undefined;
       },
     }),
-    {
+    createLinkTableColumn<PromptTableRow, number>({
       accessorKey: "numberOfObservations",
       header: "Number of Observations (7d)",
-      id: "numberOfObservations",
       size: 170,
       hideBelowMd: true,
-      cell: ({ getValue, row }) => {
-        if (row.original.type === "folder") return null;
+      getCell: (numberOfObservations, { row }) => {
+        if (row.original.type === "folder") return undefined;
+        if (!promptMetrics.isSuccess) {
+          return { type: "loading", skeleton: "half-width" };
+        }
 
-        const numberOfObservations = getValue<number | undefined>();
         const promptPath = row.original.fullPath;
         const filter = encodeURIComponent(
           `promptName;stringOptions;;any of;${promptPath}`,
         );
-        if (!promptMetrics.isSuccess) {
-          return <Skeleton className="h-3 w-1/2" />;
-        }
-        const displayValue = numberOfObservations?.toLocaleString() ?? "";
-        return (
-          <TextLink
-            path={`/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`}
-            value={displayValue}
-            title={displayValue}
-          />
-        );
+        return {
+          type: "link",
+          props: {
+            path: `/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`,
+            value: numberOfObservations?.toLocaleString() ?? "",
+          },
+        };
       },
-    },
+    }),
     {
       accessorKey: "tags",
       header: "Tags",
@@ -428,7 +426,21 @@ export function PromptTable() {
         }
 
         const promptPath = rowData.fullPath;
-        return <DeletePrompt promptName={promptPath} />;
+        return (
+          <DeletePromptDialogController promptName={promptPath}>
+            {({ disabled, onClick }) => (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                disabled={disabled}
+                onClick={onClick}
+              >
+                <Trash size="sm" color="default" />
+              </Button>
+            )}
+          </DeletePromptDialogController>
+        );
       },
     },
   ];

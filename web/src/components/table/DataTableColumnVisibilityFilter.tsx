@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable @repo/no-length-as-boolean */
 import React, {
   useCallback,
   useMemo,
@@ -14,7 +14,7 @@ import {
 import { ChevronDown, ChevronRight, Menu } from "@langfuse/icons";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import DocPopup from "@/src/components/layouts/doc-popup";
+import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import {
   closestCenter,
   DndContext,
@@ -43,6 +43,7 @@ import {
 } from "@/src/components/ui/collapsible";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Separator } from "@/src/components/ui/separator";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 
 /**
  * A whole column GROUP was shown or hidden at once (its "Select All" /
@@ -152,6 +153,12 @@ function ColumnVisibilityListItem<TData, TValue>({
   const isChecked = columnVisibility[column.accessorKey] && column.enableHiding;
   const isLocked = !column.enableHiding || isFixedPosition;
   const checkboxId = `col-${column.accessorKey}`;
+  const lockReason = (() => {
+    if (!column.enableHiding) return "This column may not be hidden";
+    if (isFixedPosition)
+      return "This column is fixed in position and cannot be hidden";
+    return undefined;
+  })();
 
   return (
     <div
@@ -183,14 +190,9 @@ function ColumnVisibilityListItem<TData, TValue>({
           className={cn(
             "min-w-0 text-sm break-words capitalize",
             isLocked ? "opacity-50" : "cursor-pointer",
+            column.sensitive && "ph-no-capture",
           )}
-          title={
-            !column.enableHiding
-              ? "This column may not be hidden"
-              : isFixedPosition
-                ? "This column is fixed in position and cannot be hidden"
-                : undefined
-          }
+          title={lockReason}
         >
           {getColumnLabel(column)}
         </label>
@@ -198,7 +200,11 @@ function ColumnVisibilityListItem<TData, TValue>({
           <DocPopup
             description={column.headerTooltip.description}
             href={column.headerTooltip.href}
-          />
+          >
+            {({ getTriggerProps }) => (
+              <DocPopupTrigger triggerProps={getTriggerProps()} />
+            )}
+          </DocPopup>
         )}
       </div>
 
@@ -226,6 +232,7 @@ function GroupVisibilityHeader<TData, TValue>({
   onToggle,
   children,
   toggleAll,
+  isFiltered = false,
 }: {
   column: LangfuseColumnDef<TData, TValue>;
   groupTotalCount: number;
@@ -234,10 +241,13 @@ function GroupVisibilityHeader<TData, TValue>({
   onToggle: () => void;
   children: React.ReactNode;
   toggleAll: () => void;
+  /** A search shows only part of the list: whole-group actions are off. */
+  isFiltered?: boolean;
 }) {
   const { attributes, isDragging, listeners, setNodeRef, transform } =
     useSortable({
       id: column.accessorKey,
+      disabled: isFiltered,
     });
 
   return (
@@ -285,20 +295,22 @@ function GroupVisibilityHeader<TData, TValue>({
         </CollapsibleTrigger>
 
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className={cn(
-              "h-5 px-2 text-xs group-focus-within:visible group-hover:visible",
-              !isOpen && "invisible",
-            )}
-            onClick={toggleAll}
-          >
-            {groupVisibleCount === groupTotalCount
-              ? "Deselect All"
-              : "Select All"}
-          </Button>
-          {attributes && listeners && (
+          {!isFiltered && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "h-5 px-2 text-xs group-focus-within:visible group-hover:visible",
+                !isOpen && "invisible",
+              )}
+              onClick={toggleAll}
+            >
+              {groupVisibleCount === groupTotalCount
+                ? "Deselect All"
+                : "Select All"}
+            </Button>
+          )}
+          {!isFiltered && attributes && listeners && (
             <Button
               {...attributes}
               {...listeners}
@@ -361,6 +373,24 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(
     {},
   );
+  const [search, setSearch] = React.useState("");
+  const searchQuery = search.trim().toLowerCase();
+  const isSearching = searchQuery.length > 0;
+  const matchesSearch = (column: LangfuseColumnDef<TData, TValue>) =>
+    getColumnLabel(column).toLowerCase().includes(searchQuery);
+  // While searching, a group lists only its matching columns, or all of them
+  // when the group's own name matches.
+  const getSearchMatches = (column: LangfuseColumnDef<TData, TValue>) =>
+    !isSearching || matchesSearch(column)
+      ? (column.columns ?? [])
+      : (column.columns ?? []).filter(matchesSearch);
+  const hasSearchMatches =
+    !isSearching ||
+    columns.some((column) =>
+      (column.columns?.length ?? 0) > 0
+        ? getSearchMatches(column).length > 0
+        : matchesSearch(column),
+    );
 
   const { defaultColumnOrder, defaultColumnVisibility } = useMemo(() => {
     return {
@@ -375,6 +405,17 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
     };
   }, [columns]);
 
+  const sensitiveColumnIds = useMemo(
+    () =>
+      new Set(
+        columns
+          .flatMap((column) => [column, ...(column.columns ?? [])])
+          .filter((column) => column.sensitive)
+          .map((column) => column.accessorKey),
+      ),
+    [columns],
+  );
+
   const toggleColumn = useCallback(
     (columnId: string) => {
       // calculate target state outside of setState to make it idempotent
@@ -385,8 +426,9 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
       // double-counted every toggle. Same payload, emitted once.
       const nextVisibility = { ...columnVisibility, [columnId]: targetValue };
       capture("table:column_visibility_changed", {
+        // Sensitive columns are named after customer data.
         selectedColumns: Object.keys(nextVisibility).filter(
-          (key) => nextVisibility[key],
+          (key) => nextVisibility[key] && !sensitiveColumnIds.has(key),
         ),
         tableName,
         isV4,
@@ -398,7 +440,13 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
     },
     // eslint disable is because we don't want the posthog capture as deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [setColumnVisibility, columnVisibility, tableName, isV4],
+    [
+      setColumnVisibility,
+      columnVisibility,
+      sensitiveColumnIds,
+      tableName,
+      isV4,
+    ],
   );
 
   const toggleAllColumns = useCallback(
@@ -426,6 +474,12 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
   );
 
   const { count, total } = calculateColumnCounts(columns, columnVisibility);
+  // Counts only what "Select All Columns" toggles: it skips groups that may
+  // not be hidden as a whole.
+  const selectAllCounts = calculateColumnCounts(
+    columns.filter((column) => !column.columns || column.enableHiding),
+    columnVisibility,
+  );
   // Shape-checked, not just nullish-checked: ~30 tables share this picker and
   // a persisted order can come back as anything.
   const columnIdsOrder = Array.isArray(columnOrder)
@@ -469,6 +523,9 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
       contentClassName="max-h-[min(70vh,var(--radix-popover-content-available-height))] w-90 max-w-[calc(100vw-1rem)] overflow-y-auto p-0"
       disabled={false}
       modal={false}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) setSearch("");
+      }}
       renderContent={() => (
         <DndContext
           collisionDetection={closestCenter}
@@ -489,20 +546,41 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
               }
             />
             <div className="p-1">
-              <Button
-                variant="ghost"
-                className="w-full justify-between px-2"
-                onClick={() => toggleAllColumns(count, total)}
-              >
-                <span>
-                  {count === total
-                    ? "Deselect All Columns"
-                    : "Select All Columns"}
-                </span>
-                <span className="text-muted-foreground text-xs">{`${count}/${total}`}</span>
-              </Button>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                onSubmit={setSearch}
+                placeholder="Search columns"
+                autoFocus
+              />
             </div>
+            {!isSearching && (
+              <div className="p-1">
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between px-2"
+                  onClick={() =>
+                    toggleAllColumns(
+                      selectAllCounts.count,
+                      selectAllCounts.total,
+                    )
+                  }
+                >
+                  <span>
+                    {selectAllCounts.count === selectAllCounts.total
+                      ? "Deselect All Columns"
+                      : "Select All Columns"}
+                  </span>
+                  <span className="text-muted-foreground text-xs">{`${selectAllCounts.count}/${selectAllCounts.total}`}</span>
+                </Button>
+              </div>
+            )}
             <Separator />
+            {!hasSearchMatches && (
+              <p className="text-muted-foreground px-3 py-2 text-sm">
+                No columns match your search.
+              </p>
+            )}
             <div className="p-1">
               <SortableContext
                 items={columnIdsOrder}
@@ -517,6 +595,8 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
 
                     if (!!column.columns && column.columns.length > 0) {
                       // Column groups
+                      const visibleChildren = getSearchMatches(column);
+                      if (visibleChildren.length === 0) return null;
                       const groupTotalCount = column.columns.length;
                       const groupVisibleCount = column.columns.filter(
                         (col) => columnVisibility[col.accessorKey],
@@ -528,7 +608,10 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                           column={column}
                           groupTotalCount={groupTotalCount}
                           groupVisibleCount={groupVisibleCount}
-                          isOpen={!!openGroups[column.accessorKey]}
+                          isOpen={
+                            isSearching || !!openGroups[column.accessorKey]
+                          }
+                          isFiltered={isSearching}
                           onToggle={() => toggleGroup(column.accessorKey)}
                           toggleAll={() => {
                             if (
@@ -551,7 +634,7 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                           }}
                         >
                           <div className="space-y-0.5">
-                            {column.columns.map((col) => (
+                            {visibleChildren.map((col) => (
                               <ColumnVisibilityListItem
                                 key={col.accessorKey}
                                 column={col}
@@ -565,13 +648,14 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                       );
                     }
                     // Single columns
+                    if (isSearching && !matchesSearch(column)) return null;
                     return (
                       <ColumnVisibilityListItem
                         key={column.accessorKey}
                         column={column}
                         columnVisibility={columnVisibility}
                         toggleColumn={toggleColumn}
-                        isOrderable={isColumnOrderingEnabled}
+                        isOrderable={isColumnOrderingEnabled && !isSearching}
                       />
                     );
                   })}

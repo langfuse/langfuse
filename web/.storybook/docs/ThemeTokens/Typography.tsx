@@ -34,7 +34,7 @@ const monoToken = parsed.fontTokens.find((t) => t.name === "--font-mono");
 const weightTokens = parsed.fontTokens.filter((t) =>
   t.name.startsWith("--font-weight-"),
 );
-const regularWeight = resolveStatic("var(--font-weight-regular)");
+const regularWeight = resolveStatic("var(--font-weight-normal)");
 const boldWeight = resolveStatic("var(--font-weight-bold)");
 
 /** `--text-xs`, `--text-sm`, … (their `--font-weight` companions excluded). */
@@ -280,7 +280,7 @@ export function Typography() {
 
         <PageSection
           title="Weight roles"
-          blurb="Three roles: regular, medium and bold. Components never hardcode weight numbers."
+          blurb="Two roles: regular and bold. Bold is 540 up to 14px and 500 above. Components never hardcode weight numbers."
           aside={<InlineCode>{weightTokens.length} roles</InlineCode>}
         >
           <div className="flex flex-col">
@@ -289,9 +289,8 @@ export function Typography() {
             ))}
           </div>
           <p className="text-muted-foreground text-sm">
-            Medium is for names that identify an entity, such as the org and
-            project switchers. <InlineCode>font-semibold</InlineCode> and raw
-            numbers are drift.
+            <InlineCode>font-medium</InlineCode>,{" "}
+            <InlineCode>font-semibold</InlineCode> and raw numbers are drift.
           </p>
         </PageSection>
 

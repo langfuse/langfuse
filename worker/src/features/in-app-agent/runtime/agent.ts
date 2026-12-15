@@ -23,8 +23,8 @@ import {
   type AgUiEvent,
   type InAppAgentToolApprovalRequest,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
 } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
@@ -45,9 +45,10 @@ import {
 import {
   createSandboxTools,
   createQuestionnaireTool,
-  createRedirectActionTool,
+  createProductUrlTool,
   getToolCallId,
   hasCallableExecute,
+  withModelHiddenMcpResultMeta,
   withOptionalSilentMcpOutput,
 } from "./tools";
 import {
@@ -263,7 +264,7 @@ type CreateAgUiStreamOptions = {
     toolPolicy: InAppAgentToolPolicy;
     runOverride?: string;
   };
-  redirectAction: {
+  productUrl: {
     projectId: string;
     isV4Enabled: boolean;
   };
@@ -274,6 +275,7 @@ type CreateAgUiStreamOptions = {
   sandbox?: InAppAgentSandbox;
   /** Adds a run instruction telling the model its earlier workspace files are gone. */
   sandboxWorkspaceWasReset?: boolean;
+  automation?: { assertActive: () => Promise<void> };
 };
 
 export async function createAgUiStream(params: {
@@ -293,16 +295,11 @@ export async function createAgUiStream(params: {
     langfuseClient: params.options.langfuseClient,
     useLocalPrompt: params.options.useLocalPrompt,
     variables: {
-      redirectToolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+      productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       sandboxFilesystem: formatSandboxContext(params.options.sandbox),
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
         (environment) => `"${environment}"`,
       ).join(", "),
-      // Older managed prompt versions still interpolate these slots.
-      // Keep them empty so they do not leak into the cached system prefix.
-      currentDate: "",
-      screenContext: "",
-      userContext: "",
     },
   });
   const instrumentation = createInAppAgentInstrumentation({
@@ -1059,8 +1056,9 @@ function withToolExecutionTiming<TTool>(params: {
   tools: Record<string, TTool>;
   onStart?: (toolCallId: string) => void;
   onEnd?: (toolCallId: string) => void;
+  assertActive?: () => Promise<void>;
 }): Record<string, TTool> {
-  if (!params.onStart && !params.onEnd) {
+  if (!params.onStart && !params.onEnd && !params.assertActive) {
     return params.tools;
   }
 
@@ -1080,6 +1078,7 @@ function withToolExecutionTiming<TTool>(params: {
         {
           ...tool,
           execute: async (inputData: unknown, context: unknown) => {
+            await params.assertActive?.();
             const toolCallId = getToolCallId(context);
             if (!toolCallId) {
               return execute(inputData, context);
@@ -1192,23 +1191,28 @@ async function createMastraAdapter(params: {
     // agent.stream(..., { toolsets }) call. Keep Mastra's per-request MCP
     // discovery, then prefix tool names for constructor-based tools so the
     // model sees the same names that later appear in AG-UI tool-call events.
-    const tools = withToolExecutionTiming({
+    const sandboxTools = params.options.sandbox
+      ? createSandboxTools(params.options.sandbox)
+      : {};
+    const discoveredTools = withToolExecutionTiming({
       tools: {
         ...withInAppAgentToolApproval(
           {
             ...withOptionalSilentMcpOutput({
-              tools: withLangfuseMcpRateLimitWait({
-                tools: prefixToolsetTools(
-                  "langfuse",
-                  filterInAppAgentAvailableLangfuseMcpTools({
-                    tools: toolsets.langfuse,
-                    policy: params.options.langfuseMcp.toolPolicy,
-                  }),
-                ),
-                signal: params.signal,
-                runId: params.input.runId,
-                threadId: params.input.threadId,
-              }),
+              tools: withModelHiddenMcpResultMeta(
+                withLangfuseMcpRateLimitWait({
+                  tools: prefixToolsetTools(
+                    "langfuse",
+                    filterInAppAgentAvailableLangfuseMcpTools({
+                      tools: toolsets.langfuse,
+                      policy: params.options.langfuseMcp.toolPolicy,
+                    }),
+                  ),
+                  signal: params.signal,
+                  runId: params.input.runId,
+                  threadId: params.input.threadId,
+                }),
+              ),
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
@@ -1217,14 +1221,12 @@ async function createMastraAdapter(params: {
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
-            [IN_APP_AGENT_REDIRECT_TOOL_NAME]: createRedirectActionTool({
-              projectId: params.options.redirectAction.projectId,
-              isV4Enabled: params.options.redirectAction.isV4Enabled,
+            [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
+              projectId: params.options.productUrl.projectId,
+              isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
-            ...(params.options.sandbox
-              ? createSandboxTools(params.options.sandbox)
-              : {}),
+            ...sandboxTools,
           },
           params.options.langfuseMcp.toolPolicy,
         ),
@@ -1236,7 +1238,7 @@ async function createMastraAdapter(params: {
           execute: async (_input, context) => {
             const snapshot = context?.requestContext?.get(RUN_CONTEXT_KEY);
             if (typeof snapshot !== "string") {
-              throw new Error("Current turn context is unavailable");
+              throw new TypeError("Current turn context is unavailable");
             }
             return JSON.parse(snapshot) as RequestSnapshot;
           },
@@ -1244,7 +1246,21 @@ async function createMastraAdapter(params: {
       },
       onStart: params.onToolExecutionStart,
       onEnd: params.onToolExecutionEnd,
+      assertActive: params.options.automation?.assertActive,
     });
+    const tools = params.options.automation
+      ? Object.fromEntries(
+          Object.entries(discoveredTools).filter(
+            ([name, tool]) =>
+              (getInAppAgentRegistryToolName(name) !== undefined ||
+                name === IN_APP_AGENT_PRODUCT_URL_TOOL_NAME ||
+                Object.hasOwn(sandboxTools, name)) &&
+              (!("requireApproval" in tool) ||
+                tool.requireApproval === undefined ||
+                tool.requireApproval === false),
+          ),
+        )
+      : discoveredTools;
     params.onToolsAvailable?.(tools);
 
     const reasoningProviderOptions = getInAppAgentReasoningProviderOptions(
@@ -1339,7 +1355,7 @@ async function createMastraAdapter(params: {
 
         if (!tool?.execute) {
           throw new Error(
-            `Approved in-app agent tool is not executable: ${approvalRequest.toolName}`,
+            "This action is no longer available. Your access or enabled features may have changed. The approved action was not run.",
           );
         }
 
@@ -1470,6 +1486,7 @@ type MastraApprovalStreamChunk = {
 // Preserve explicit failure markers for Halo persistence and instrumentation.
 // The adapter otherwise serializes tool errors as a string-valued error field,
 // which may also occur in successful tool output and is not a failure marker.
+/** @internal */
 export function patchMastraToolErrors(adapter: MastraAgent) {
   const patchableAdapter = adapter as unknown as PatchableMastraAgent;
   const createChunkProcessor = patchableAdapter.createChunkProcessor;
@@ -1553,11 +1570,8 @@ async function getSystemPromptInstructions(params: {
   langfuseClient?: LangfuseClient;
   useLocalPrompt: boolean;
   variables: {
-    currentDate: string;
-    redirectToolName: string;
+    productUrlToolName: string;
     sandboxFilesystem: string;
-    screenContext: string;
-    userContext: string;
     sidebarHiddenEnvironments: string;
   };
 }): Promise<{ instructions: string; prompt: InAppAgentPromptMetadata }> {

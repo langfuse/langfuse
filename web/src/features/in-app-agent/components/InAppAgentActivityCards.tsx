@@ -1,6 +1,6 @@
 import { X } from "@langfuse/icons";
 
-import { Button } from "@/src/components/ui/button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import type { InAppAgentActivityState } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 
@@ -75,18 +75,18 @@ export function InAppAgentActivityCards({
                 {conversationTitle}
               </p>
             </button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className="text-muted-foreground -mt-1 -mr-1 shrink-0"
-              aria-label="Dismiss"
-              onClick={() => {
-                onDismiss(card);
-              }}
-            >
-              <X size="sm" color="default" />
-            </Button>
+            <div className="-mt-1 -mr-1 shrink-0">
+              <IconButton
+                type="button"
+                variant="plain"
+                size="xs"
+                icon={X}
+                label="Dismiss"
+                onClick={() => {
+                  onDismiss(card);
+                }}
+              />
+            </div>
           </div>
         );
       })}

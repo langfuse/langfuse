@@ -7,23 +7,21 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockRateLimitRequest, mockSubmitFeedback, mockShadowAuth } = vi.hoisted(
-  () => ({
+const { mockRateLimitRequest, mockSubmitFeedback, mockEnforceAuth } =
+  vi.hoisted(() => ({
     mockRateLimitRequest: vi.fn(),
     mockSubmitFeedback: vi.fn(),
-    mockShadowAuth: vi.fn(),
-  }),
-);
+    mockEnforceAuth: vi.fn(),
+  }));
 
 vi.mock("@/src/features/feedback/server/FeedbackService", () => ({
   submitFeedback: mockSubmitFeedback,
 }));
 
-// Stub the auth seam the route actually uses so the test is independent of the
-// active API_AUTH_MIGRATION mode.
-vi.mock("@/src/features/public-api/server/shadowAuth", async () => ({
-  ...(await vi.importActual("@/src/features/public-api/server/shadowAuth")),
-  shadowAuth: mockShadowAuth,
+// Stub the auth seam the route uses so the test needs no stored API key.
+vi.mock("@/src/features/public-api/server/enforceAuth", async () => ({
+  ...(await vi.importActual("@/src/features/public-api/server/enforceAuth")),
+  enforceAuth: mockEnforceAuth,
 }));
 
 vi.mock("@/src/features/public-api/server/RateLimitService", () => ({
@@ -43,7 +41,6 @@ const validScope = {
   rateLimitOverrides: [],
   apiKeyId: "api-key-1",
   publicKey: "pk-test",
-  accessLevel: "project",
   isIngestionSuspended: false,
   isInAppAgentKey: false,
 };
@@ -75,13 +72,13 @@ describe("POST /api/public/feedback", () => {
   beforeEach(() => {
     mockRateLimitRequest.mockReset();
     mockSubmitFeedback.mockReset();
-    mockShadowAuth.mockReset();
+    mockEnforceAuth.mockReset();
 
     mockRateLimitRequest.mockResolvedValue(undefined);
     mockSubmitFeedback.mockResolvedValue({
       id: "11111111-1111-4111-8111-111111111111",
     });
-    mockShadowAuth.mockResolvedValue({
+    mockEnforceAuth.mockResolvedValue({
       success: true,
       scope: validScope,
     });

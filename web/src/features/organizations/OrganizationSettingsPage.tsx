@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import { type ComponentProps } from "react";
 import Header from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { ConnectedMembershipInvitesSettingsTable } from "@/src/features/rbac/components/MembershipInvitesSettingsTable/ConnectedMembershipInvitesSettingsTable";
 import { ConnectedMembersSettingsTable } from "@/src/features/rbac/components/MembersSettingsTable/ConnectedMembersSettingsTable";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
@@ -13,13 +15,17 @@ import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { BillingSettings } from "@/src/ee/features/billing/components/BillingSettings";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
+import { useLock } from "@/src/features/plan-locks/hooks";
+import { LockedPage } from "@/src/features/plan-locks/components/LockedPage/LockedPage";
 import { SSOSettings } from "@/src/ee/features/sso-settings/components/SSOSettings";
+import { GroupsSettings } from "@/src/features/groups/components/GroupsSettings";
 import { type CloudConfigSchema, isCloudPlan } from "@langfuse/shared";
 import { Building2 } from "@langfuse/icons";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { LlmConnectionEmptyState } from "@/src/features/public-api/components/LlmConnectionEmptyState/LlmConnectionEmptyState";
 import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
 import AIFeatureSwitch from "@/src/features/organizations/components/AIFeatureSwitch";
+import { PublicSharingSettings } from "@/src/ee/features/public-sharing/components/PublicSharingSettings";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { env } from "@/src/env.mjs";
 import { OrgAuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/OrgAuditLogsSettingsPage";
@@ -28,6 +34,7 @@ import { OrganizationFeaturePreviewsSettings } from "@/src/features/feature-flag
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
+import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
 
 type OrganizationSettingsPage = {
   title: string;
@@ -45,7 +52,12 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     organizationId: organization?.id,
     scope: "organization:CRUD_apiKeys",
   });
-  const showOrgApiKeySettings = hasAdminApiEntitlement && hasOrgApiKeyAccess;
+  const adminApiLock = useLock("admin-api", { hasAccess: true });
+  const canReadGroups = useHasOrganizationAccess({
+    organizationId: organization?.id,
+    scope: "groups:read",
+  });
+  const showGroups = canReadGroups;
   const hasAuditLogsEntitlement = useHasEntitlement("audit-logs");
   const canReadSettings = useHasOrganizationAccess({
     organizationId: organization?.id,
@@ -59,12 +71,19 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     organizationId: organization?.id,
     scope: "organizationLlmApiKeys:read",
   });
+  const canReadOrganizationModels = useHasOrganizationAccess({
+    organizationId: organization?.id,
+    scope: "organizationModels:read",
+  });
   const canReadUsage = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationUsage:read",
   });
   const plan = usePlan();
   const isLangfuseCloud = isCloudPlan(plan) ?? false;
+  // On Cloud, plan-gated settings are shown locked rather than hidden.
+  const showOrgApiKeySettings =
+    (hasAdminApiEntitlement || isLangfuseCloud) && hasOrgApiKeyAccess;
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const showV4Migration = useV4UpgradeUiFlag();
 
@@ -80,13 +99,17 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     // covers deployments without one (self-hosted).
     showUsageSettings: canReadUsage && !showBillingPage,
     showOrgApiKeySettings,
-    showAuditLogs: hasAuditLogsEntitlement && canReadSettings,
+    showGroups,
+    showAuditLogs:
+      (hasAuditLogsEntitlement || isLangfuseCloud) && canReadSettings,
+    adminApiLock: hasAdminApiEntitlement ? null : adminApiLock,
     showSsoSettings: isLangfuseCloud && canReadSettings,
     showV4Migration: showV4Migration && canReadSettings,
     showGeneralSettings: canReadSettings,
     showMembers: canReadSettings,
     showProjects: canReadSettings || organization.projects.length > 0,
     showOrganizationLlmConnections: canReadOrganizationLlmConnections,
+    showOrganizationModels: canReadOrganizationModels,
     showFeaturePreviews:
       canUpdateOrganization && organization.id !== env.NEXT_PUBLIC_DEMO_ORG_ID,
   });
@@ -97,6 +120,7 @@ const getOrganizationSettingsPages = ({
   showBillingSettings,
   showUsageSettings,
   showOrgApiKeySettings,
+  showGroups,
   showAuditLogs,
   showSsoSettings,
   showV4Migration,
@@ -104,7 +128,9 @@ const getOrganizationSettingsPages = ({
   showMembers,
   showProjects,
   showOrganizationLlmConnections,
+  showOrganizationModels,
   showFeaturePreviews,
+  adminApiLock,
 }: {
   organization: {
     id: string;
@@ -120,6 +146,7 @@ const getOrganizationSettingsPages = ({
   showBillingSettings: boolean;
   showUsageSettings: boolean;
   showOrgApiKeySettings: boolean;
+  showGroups: boolean;
   showAuditLogs: boolean;
   showSsoSettings: boolean;
   showV4Migration: boolean;
@@ -127,13 +154,16 @@ const getOrganizationSettingsPages = ({
   showMembers: boolean;
   showProjects: boolean;
   showOrganizationLlmConnections: boolean;
+  showOrganizationModels: boolean;
   showFeaturePreviews: boolean;
+  /** Set when the plan lacks the admin API: the API keys page shows its lock instead. */
+  adminApiLock: Omit<ComponentProps<typeof LockedPage>, "id"> | null;
 }): OrganizationSettingsPage[] => [
   {
     title: "General",
     slug: "index",
     section: "Organization",
-    cmdKKeywords: ["name", "id", "delete"],
+    cmdKKeywords: ["name", "id", "delete", "sharing", "public"],
     content: (
       <div className="flex flex-col gap-6">
         <RenameOrganization />
@@ -159,6 +189,7 @@ const getOrganizationSettingsPages = ({
           </Card>
         </div>
         <AIFeatureSwitch />
+        <PublicSharingSettings orgId={organization.id} />
         <SettingsDangerZone
           items={[
             {
@@ -167,15 +198,23 @@ const getOrganizationSettingsPages = ({
                 "Once you delete an organization, there is no going back. Please be certain.",
               button: (
                 <DeleteOrganizationDialogController>
-                  {({ disabled, openDialog }) => (
-                    <Button
-                      variant="destructive-secondary"
-                      disabled={disabled !== undefined}
-                      onClick={openDialog}
-                    >
-                      Delete Organization
-                    </Button>
-                  )}
+                  {({ disabled, openDialog }) => {
+                    const button = (
+                      <Button
+                        variant="destructive-secondary"
+                        disabled={disabled !== undefined}
+                        onClick={openDialog}
+                      >
+                        Delete Organization
+                      </Button>
+                    );
+                    if (!disabled) return button;
+                    return (
+                      <DisabledActionTooltip label={disabled.reason}>
+                        {button}
+                      </DisabledActionTooltip>
+                    );
+                  }}
                 </DeleteOrganizationDialogController>
               ),
             },
@@ -199,7 +238,20 @@ const getOrganizationSettingsPages = ({
     section: "Organization",
     content: (
       <div className="flex flex-col gap-6">
-        <ApiKeyList entityId={organization.id} scope="organization" />
+        {adminApiLock ? (
+          <>
+            <Header
+              title="Organization API Keys"
+              help={{
+                description: "Learn more about organization API keys",
+                href: "https://langfuse.com/docs/api#org-scoped-routes",
+              }}
+            />
+            <LockedPage id="admin-api" {...adminApiLock} />
+          </>
+        ) : (
+          <ApiKeyList entityId={organization.id} scope="organization" />
+        )}
       </div>
     ),
     show: showOrgApiKeySettings,
@@ -219,10 +271,10 @@ const getOrganizationSettingsPages = ({
           toolbarContent={
             <div className="flex items-center gap-1">
               <Header title="Organization LLM Connections" className="mb-0!" />
-              <InfoTooltip label="About organization connections">
-                Connections are available to all current and future projects.
-                Project connections with the same provider take precedence.
-              </InfoTooltip>
+              <InfoHint
+                label="About organization connections"
+                content="Connections are available to all current and future projects. Project connections with the same provider take precedence."
+              />
             </div>
           }
           emptyState={
@@ -238,12 +290,28 @@ const getOrganizationSettingsPages = ({
     show: showOrganizationLlmConnections,
   },
   {
+    title: "Models",
+    slug: "models",
+    section: "Organization",
+    cmdKKeywords: ["models", "pricing", "prices", "tokenizer"],
+    content: <OrganizationModelsSettings organizationId={organization.id} />,
+    show: showOrganizationModels,
+  },
+  {
     title: "Members",
     slug: "members",
     section: "Organization",
     cmdKKeywords: ["invite", "user", "rbac"],
     content: <OrganizationMembersSettings orgId={organization.id} />,
     show: showMembers,
+  },
+  {
+    title: "Groups",
+    slug: "groups",
+    section: "Organization",
+    cmdKKeywords: ["scim", "groups", "okta", "entra", "azure", "idp"],
+    content: <GroupsSettings orgId={organization.id} />,
+    show: showGroups,
   },
   {
     title: "Audit Logs",

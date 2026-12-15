@@ -110,6 +110,7 @@ export function useFilteredNavigation(
     refetchInterval: 5 * 60 * 1000,
     staleTime: 5 * 60 * 1000,
     enabled: isLangfuseCloud,
+    meta: { silentAllErrors: true },
   });
   const hasActiveCloudIncident =
     cloudStatus?.status === "degraded" || cloudStatus?.status === "downtime";
@@ -181,13 +182,14 @@ export function useFilteredNavigation(
         v4Enabled: session?.user?.v4BetaEnabled === true,
         forceV3Experience,
       });
-      const url = pathname
-        .replace("[projectId]", routerProjectId ?? "")
-        .replace("[organizationId]", routerOrganizationId ?? "")
-        .replace(
-          "[gatewayIngestionProjectId]",
-          gatewayIngestionProjectId ?? "",
-        );
+      const url =
+        pathname
+          .replace("[projectId]", routerProjectId ?? "")
+          .replace("[organizationId]", routerOrganizationId ?? "")
+          .replace(
+            "[gatewayIngestionProjectId]",
+            gatewayIngestionProjectId ?? "",
+          ) + (route.search ?? "");
 
       // Recursively map nested items (already filtered by applyNavigationFilters)
       const items: NavigationItem[] | undefined = route.items
@@ -198,11 +200,18 @@ export function useFilteredNavigation(
         ...route,
         menuNode:
           route.id === "v4-migration" && migrationProject
-            ? createElement(V4MigrationNavItem, { project: migrationProject })
+            ? ({ isCollapsed }) =>
+                createElement(V4MigrationNavItem, {
+                  project: migrationProject,
+                  isCollapsed,
+                })
             : route.menuNode,
         url: route.id === "ai-gateway" ? (gatewayEntryHref ?? "") : url,
         disabledReason:
           route.gatewayPage === GATEWAY_PAGE_SLUGS.models ||
+          route.gatewayPage === GATEWAY_PAGE_SLUGS.mcp ||
+          route.gatewayPage === GATEWAY_PAGE_SLUGS.budgets ||
+          route.gatewayPage === GATEWAY_PAGE_SLUGS.guardrails ||
           route.gatewayPage === GATEWAY_PAGE_SLUGS.apiKeys
             ? gatewaySetupRequiredReason
             : undefined,

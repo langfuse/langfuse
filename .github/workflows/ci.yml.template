@@ -18,7 +18,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
       SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/postgres
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
       - name: Checkout repo
@@ -33,10 +33,10 @@ jobs:
           install: false
           cache: false
 
-      - name: Setup Node 24
+      - name: Setup Node 26
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version: 26
 
       - name: Get pnpm store directory
         id: pnpm-cache

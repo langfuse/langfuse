@@ -1,4 +1,4 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { randomUUID } from "crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { Session } from "next-auth";
@@ -63,7 +63,8 @@ import {
   BatchExportQueue,
 } from "@langfuse/shared/src/server";
 import { handleGetScore } from "@/src/features/mcp/server/scores/tools/getScore";
-import type { ServerContext } from "@/src/features/mcp/types";
+import type { AuthorizedServerContext } from "@/src/features/mcp/types";
+import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 import getTraceHandler from "@/src/pages/api/public/traces/[traceId]";
 import getScoresV3Handler from "@/src/pages/api/public/v3/scores";
 import getObservationsV2Handler from "@/src/pages/api/public/v2/observations";
@@ -105,42 +106,35 @@ type SessionParams = {
 };
 
 function userSession(params: SessionParams): Session {
-  const membership: NonNullable<Session["user"]>["organizations"][number] = {
-    id: params.orgId,
-    name: "Access Audit Org",
-    role: params.supportAccess ? Role.VIEWER : Role.MEMBER,
-    supportAccess: params.supportAccess,
-    plan: "cloud:enterprise",
-    cloudConfig: undefined,
-    metadata: {},
-    aiFeaturesEnabled: false,
-    aiTelemetryEnabled: false,
-    accessAuditLogEnabled: params.accessAuditLogEnabled,
-    projects: [
-      {
-        id: params.projectId,
-        name: "Access Audit Project",
-        role: params.projectRole ?? Role.VIEWER,
-        retentionDays: null,
-        deletedAt: null,
-        hasTraces: true,
-        metadata: {},
-        createdAt: new Date().toISOString(),
-      },
-    ],
-  };
-  return {
-    expires: "1",
+  return createSession({
     user: {
       id: params.userId,
       name: "Access Audit Reader",
       email: "reader@example.com",
-      canCreateOrganizations: true,
-      organizations: params.member === false ? [] : [membership],
-      featureFlags: testFeatureFlags(),
     },
-    environment: {} as any,
-  };
+    organizations:
+      params.member === false
+        ? []
+        : [
+            {
+              id: params.orgId,
+              name: "Access Audit Org",
+              role: params.supportAccess ? Role.VIEWER : Role.MEMBER,
+              supportAccess: params.supportAccess,
+              plan: "cloud:enterprise",
+              accessAuditLogEnabled: params.accessAuditLogEnabled,
+              projects: [
+                {
+                  id: params.projectId,
+                  name: "Access Audit Project",
+                  role: params.projectRole ?? Role.VIEWER,
+                  retentionDays: null,
+                  hasTraces: true,
+                },
+              ],
+            },
+          ],
+  });
 }
 
 function trpcCaller(params: SessionParams) {
@@ -240,7 +234,7 @@ describe("access events on the MCP getScore tool", () => {
     orgId: string;
     projectId: string;
     publicKey: string;
-  }): Promise<ServerContext> {
+  }): Promise<AuthorizedServerContext> {
     const apiKey = await prisma.apiKey.findFirstOrThrow({
       where: { publicKey: fixture.publicKey },
       select: { id: true },
@@ -249,12 +243,16 @@ describe("access events on the MCP getScore tool", () => {
       projectId: fixture.projectId,
       orgId: fixture.orgId,
       apiKeyId: apiKey.id,
-      accessLevel: "project",
       publicKey: fixture.publicKey,
       plan: "cloud:enterprise",
       rateLimitOverrides: [],
       accessAuditLogEnabled: true,
       auditRequest: { ip: "203.0.113.7", userAgent: "mcp-client" },
+      auth: mockAuthContext({
+        orgId: fixture.orgId,
+        projectId: fixture.projectId,
+        actions: ["scores:read"],
+      }),
     };
   }
 
@@ -298,7 +296,7 @@ describe("access events on the MCP getScore tool", () => {
     });
     const score = createTraceScore({ project_id: fixture.projectId });
     await createScoresCh([score]);
-    const context: ServerContext = {
+    const context: AuthorizedServerContext = {
       ...(await mcpContext(fixture)),
       apiKeyId: apiKey.id,
       publicKey: apiKey.publicKey,
@@ -833,8 +831,8 @@ maybe("access events on tRPC events.byTraceId", () => {
         actor: expect.objectContaining({
           type: "USER",
           userId,
-          orgRole: Role.MEMBER,
-          projectRole: Role.VIEWER,
+          orgRole: "system/MEMBER",
+          projectRole: "system/VIEWER",
         }),
       }),
     ]);
@@ -883,7 +881,7 @@ maybe("access events on tRPC events.byTraceId", () => {
         actor: expect.objectContaining({
           type: "USER",
           userId,
-          orgRole: Role.VIEWER,
+          orgRole: "system/VIEWER",
           supportAccess: true,
         }),
       }),

@@ -1,0 +1,23 @@
+/* Patchy dot field behind Home's content. Decorative: the dot colours and the
+   mask have no token. */
+.dots {
+  --dot-mask:
+    radial-gradient(30% 26% at 9% 16%, #000, transparent 72%),
+    radial-gradient(22% 30% at 30% 58%, rgba(0, 0, 0, 0.55), transparent 70%),
+    radial-gradient(28% 22% at 86% 10%, rgba(0, 0, 0, 0.85), transparent 70%),
+    radial-gradient(24% 34% at 72% 52%, rgba(0, 0, 0, 0.7), transparent 72%),
+    radial-gradient(34% 24% at 14% 88%, #000, transparent 70%),
+    radial-gradient(18% 16% at 52% 30%, rgba(0, 0, 0, 0.3), transparent 70%),
+    radial-gradient(26% 20% at 94% 84%, rgba(0, 0, 0, 0.6), transparent 70%);
+  background-image: radial-gradient(#c6c7cf 1px, transparent 1.3px);
+  background-size: 16px 16px;
+  -webkit-mask-image: var(--dot-mask);
+  mask-image: var(--dot-mask);
+}
+
+:global(.dark) .dots {
+  background-image: radial-gradient(
+    rgba(255, 255, 255, 0.16) 1px,
+    transparent 1.3px
+  );
+}

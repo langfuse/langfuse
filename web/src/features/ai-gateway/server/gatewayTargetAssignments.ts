@@ -1,0 +1,198 @@
+import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
+import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
+
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { gatewayApiKeyWhere } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
+import type { GatewayTargetAssignmentInput } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
+import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
+import { assertUnreachable } from "@/src/utils/types";
+
+/** Rejects GROUP target assignments when the organization lacks the groups entitlement. */
+export function requireGroupsEntitlementIfAssigned(params: {
+  sessionUser: Parameters<typeof throwIfNoEntitlement>[0]["sessionUser"];
+  orgId: string;
+  assignments: readonly { scope: string }[];
+}) {
+  if (params.assignments.some((assignment) => assignment.scope === "GROUP")) {
+    throwIfNoEntitlement({
+      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+      sessionUser: params.sessionUser,
+      orgId: params.orgId,
+    });
+  }
+}
+
+/**
+ * Deduplicates target assignments, enforces Everyone mutual exclusivity, and
+ * validates newly added API key / user / group targets belong to `organizationId`.
+ */
+export async function normalizeAndValidateGatewayTargetAssignments(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  params: {
+    organizationId: string;
+    assignments: readonly GatewayTargetAssignmentInput[];
+    emptyMessage: string;
+    existing?: {
+      existingApiKeyIds: ReadonlySet<string>;
+      existingUserIds: ReadonlySet<string>;
+      existingGroupIds: ReadonlySet<string>;
+    };
+  },
+): Promise<GatewayTargetAssignmentInput[]> {
+  const deduped = deduplicateGatewayTargetAssignments(params.assignments);
+  if (deduped.length === 0) {
+    throw new InvalidRequestError(params.emptyMessage);
+  }
+  const hasOrgScope = deduped.some((a) => a.scope === "ORGANIZATION");
+  if (hasOrgScope && deduped.length > 1) {
+    throw new InvalidRequestError(
+      "Everyone cannot be combined with specific groups, users, or API keys",
+    );
+  }
+  if (hasOrgScope) return [{ scope: "ORGANIZATION" }];
+
+  // Only validate targets being newly added; existing assignments stay editable even if a member was removed.
+  const apiKeyIds = deduped.flatMap((a) =>
+    a.scope === "API_KEY" && !params.existing?.existingApiKeyIds.has(a.apiKeyId)
+      ? [a.apiKeyId]
+      : [],
+  );
+  const userIds = deduped.flatMap((a) =>
+    a.scope === "USER" && !params.existing?.existingUserIds.has(a.userId)
+      ? [a.userId]
+      : [],
+  );
+  const groupIds = deduped.flatMap((a) =>
+    a.scope === "GROUP" && !params.existing?.existingGroupIds.has(a.groupId)
+      ? [a.groupId]
+      : [],
+  );
+  if (apiKeyIds.length === 0 && userIds.length === 0 && groupIds.length === 0) {
+    return deduped;
+  }
+
+  const valid = await findValidGatewayTargetIds(prisma, {
+    organizationId: params.organizationId,
+    apiKeyIds,
+    userIds,
+    groupIds,
+  });
+  if (apiKeyIds.some((id) => !valid.apiKeyIds.has(id))) {
+    throw new LangfuseNotFoundError("Selected gateway key not found");
+  }
+  if (userIds.some((id) => !valid.userIds.has(id))) {
+    throw new LangfuseNotFoundError("Selected organization member not found");
+  }
+  if (groupIds.some((id) => !valid.groupIds.has(id))) {
+    throw new LangfuseNotFoundError("Selected group not found");
+  }
+  return deduped;
+}
+
+export function toGatewayTargetAssignmentCreateData(
+  organizationId: string,
+  assignment: GatewayTargetAssignmentInput,
+) {
+  switch (assignment.scope) {
+    case "ORGANIZATION":
+      return { organizationId, scope: "ORGANIZATION" as const };
+    case "API_KEY":
+      return {
+        organizationId,
+        scope: "API_KEY" as const,
+        apiKeyId: assignment.apiKeyId,
+      };
+    case "USER":
+      return {
+        organizationId,
+        scope: "USER" as const,
+        userId: assignment.userId,
+      };
+    case "GROUP":
+      return {
+        organizationId,
+        scope: "GROUP" as const,
+        groupId: assignment.groupId,
+      };
+    default:
+      return assertUnreachable(assignment);
+  }
+}
+
+async function findValidGatewayTargetIds(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  params: {
+    organizationId: string;
+    apiKeyIds: string[];
+    userIds: string[];
+    groupIds: string[];
+  },
+) {
+  const [apiKeys, memberships, groups] = await Promise.all([
+    params.apiKeyIds.length > 0
+      ? prisma.apiKey.findMany({
+          where: {
+            ...gatewayApiKeyWhere({ organizationId: params.organizationId }),
+            gatewayAssociation: { isNot: null },
+            id: { in: params.apiKeyIds },
+          },
+          select: { id: true },
+        })
+      : Promise.resolve([]),
+    params.userIds.length > 0
+      ? prisma.organizationMembership.findMany({
+          where: {
+            orgId: params.organizationId,
+            userId: { in: params.userIds },
+          },
+          select: { userId: true },
+        })
+      : Promise.resolve([]),
+    params.groupIds.length > 0
+      ? prisma.group.findMany({
+          where: {
+            orgId: params.organizationId,
+            id: { in: params.groupIds },
+          },
+          select: { id: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  return {
+    apiKeyIds: new Set(apiKeys.map(({ id }) => id)),
+    userIds: new Set(memberships.map(({ userId }) => userId)),
+    groupIds: new Set(groups.map(({ id }) => id)),
+  };
+}
+
+function deduplicateGatewayTargetAssignments(
+  assignments: readonly GatewayTargetAssignmentInput[],
+): GatewayTargetAssignmentInput[] {
+  const seen = new Set<string>();
+  const result: GatewayTargetAssignmentInput[] = [];
+  for (const assignment of assignments) {
+    const key = gatewayTargetAssignmentKey(assignment);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(assignment);
+  }
+  return result;
+}
+
+function gatewayTargetAssignmentKey(
+  assignment: GatewayTargetAssignmentInput,
+): string {
+  switch (assignment.scope) {
+    case "ORGANIZATION":
+      return "ORGANIZATION";
+    case "API_KEY":
+      return `API_KEY:${assignment.apiKeyId}`;
+    case "USER":
+      return `USER:${assignment.userId}`;
+    case "GROUP":
+      return `GROUP:${assignment.groupId}`;
+    default:
+      return assertUnreachable(assignment);
+  }
+}

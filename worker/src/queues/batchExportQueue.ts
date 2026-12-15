@@ -2,14 +2,18 @@
 import { DelayedError, Job, UnrecoverableError } from "bullmq";
 
 import {
-  BaseError,
   BatchExportStatus,
+  InvalidRequestError,
   LangfuseNotFoundError,
+  ServiceUnavailableError,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 
+import { SpanKind } from "@opentelemetry/api";
 import {
   ClickHouseResourceError,
+  getActiveTraceId,
+  instrumentAsync,
   traceException,
   logger,
 } from "@langfuse/shared/src/server";
@@ -21,6 +25,9 @@ import {
 import { findInCauseChain } from "../features/batchExport/findInCauseChain";
 
 const USER_BUSY_RETRY_DELAY_MS = 30_000;
+
+const BATCH_EXPORT_STORAGE_UNAVAILABLE_MESSAGE =
+  "The export storage is temporarily unavailable.";
 
 /**
  * Server-side kills of this query alone: TIMEOUT_EXCEEDED and the per-query
@@ -36,7 +43,19 @@ const QUERY_BOUND_RESOURCE_ERROR_PATTERNS: Partial<
     /memory limit \(for query\) exceeded|\(for query\) memory limit exceeded/i,
 };
 
-export const batchExportQueueProcessor = async (
+export const batchExportQueueProcessor = (
+  job: Job<TQueueJobTypes[QueueName.BatchExport]>,
+) =>
+  instrumentAsync(
+    {
+      name: "process batch-export",
+      startNewTrace: true,
+      spanKind: SpanKind.CONSUMER,
+    },
+    () => processBatchExportJob(job),
+  );
+
+const processBatchExportJob = async (
   job: Job<TQueueJobTypes[QueueName.BatchExport]>,
 ) => {
   try {
@@ -60,6 +79,9 @@ export const batchExportQueueProcessor = async (
     }
     // A retry reruns the identical query, so it would hit the same limit again.
     const isQueryBoundResourceError = hasQueryBoundResourceErrorCause(e);
+    // A retry resends the same invalid request, so it would fail the same way.
+    const isUnrecoverable =
+      isQueryBoundResourceError || e instanceof InvalidRequestError;
 
     await prisma.batchExport.update({
       where: {
@@ -69,7 +91,10 @@ export const batchExportQueueProcessor = async (
       data: {
         status: BatchExportStatus.FAILED,
         finishedAt: new Date(),
-        log: getDisplayError(e, isQueryBoundResourceError),
+        log: withTraceReference(
+          getDisplayError(e, isQueryBoundResourceError),
+          getActiveTraceId(),
+        ),
       },
     });
 
@@ -78,7 +103,7 @@ export const batchExportQueueProcessor = async (
       e,
     );
     traceException(e);
-    if (isQueryBoundResourceError) {
+    if (isUnrecoverable) {
       throw new UnrecoverableError(e instanceof Error ? e.message : String(e));
     }
     throw e;
@@ -97,11 +122,23 @@ const hasQueryBoundResourceErrorCause = (error: unknown): boolean =>
         false),
   ) !== undefined;
 
+/**
+ * Users see only messages they can act on; every other failure, including
+ * other BaseErrors whose messages describe internals, shows a generic line.
+ * Only the top-level error is matched, not its causes.
+ */
 const getDisplayError = (
   e: unknown,
   isQueryBoundResourceError: boolean,
 ): string => {
   if (isQueryBoundResourceError)
     return ClickHouseResourceError.ERROR_ADVICE_MESSAGE;
-  return e instanceof BaseError ? e.message : "An internal error occurred";
+  if (e instanceof InvalidRequestError) return e.message;
+  if (e instanceof ServiceUnavailableError)
+    return BATCH_EXPORT_STORAGE_UNAVAILABLE_MESSAGE;
+  return "An internal error occurred";
 };
+
+/** Appends the trace id an admin needs to find the failure in the tracing backend. */
+const withTraceReference = (message: string, traceId: string | undefined) =>
+  traceId ? `${message} (trace id: ${traceId})` : message;

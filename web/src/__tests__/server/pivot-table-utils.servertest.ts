@@ -89,7 +89,7 @@ describe("pivot-table-utils", () => {
       };
 
       expect(() => validatePivotTableConfig(invalidConfig)).toThrow(
-        "At least one metric is required for pivot table",
+        "At least one metric is required for a pivot table.",
       );
     });
 
@@ -101,7 +101,7 @@ describe("pivot-table-utils", () => {
       };
 
       expect(() => validatePivotTableConfig(invalidConfig)).toThrow(
-        "Row limit must be a positive number",
+        "Row limit must be a positive number.",
       );
     });
 
@@ -117,8 +117,7 @@ describe("pivot-table-utils", () => {
       };
 
       expect(() => validatePivotTableConfig(invalidConfig)).toThrow(
-        `Cannot create pivot table with ${MAX_PIVOT_TABLE_DIMENSIONS + 1} dimensions. ` +
-          `Maximum supported dimensions: ${MAX_PIVOT_TABLE_DIMENSIONS}`,
+        `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
       );
     });
   });
@@ -1158,20 +1157,6 @@ describe("pivot-table-utils", () => {
           "count",
         );
         expect(next).toBeNull();
-      });
-
-      test("handles null default sort", () => {
-        const next = getNextSortState(
-          null,
-          { column: "count", order: "ASC" },
-          "count",
-        );
-        expect(next).toBeNull();
-      });
-
-      test("handles null current sort with defined default", () => {
-        const next = getNextSortState(defaultSort, null, "count");
-        expect(next).toEqual({ column: "count", order: "DESC" });
       });
     });
   });

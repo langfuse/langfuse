@@ -60,8 +60,9 @@ const CONDITION_TYPES_BY_FIELD_TYPE: Record<
   positionInTrace: [],
 };
 
-const field = (
-  id: string,
+/** A source field; its literal `id` type feeds `EventsPredicateFieldId`. */
+const field = <Id extends string>(
+  id: Id,
   label: string,
   type: PredicateSourceFieldType,
   opts: {
@@ -71,7 +72,7 @@ const field = (
     /** Also accepts numeric comparisons on a key (`numberObject`). */
     numericKeys?: boolean;
   } = {},
-): PredicateSourceField => ({
+): PredicateSourceField & { id: Id } => ({
   id,
   label,
   aliases: opts.aliases ?? [],
@@ -91,7 +92,7 @@ const field = (
   ),
 });
 
-export const eventsPredicateSource: PredicateSource = {
+export const eventsPredicateSource = {
   id: "events",
   fields: [
     field("id", "ID", "stringOptions"),
@@ -197,7 +198,11 @@ export const eventsPredicateSource: PredicateSource = {
     input: ["input"],
     output: ["output"],
   },
-};
+} satisfies PredicateSource;
+
+/** Id of a field of {@link eventsPredicateSource}, e.g. `traceName`. */
+export type EventsPredicateFieldId =
+  (typeof eventsPredicateSource)["fields"][number]["id"];
 
 /** Resolves a column spelling (id, label, or legacy alias) to its field. */
 export const resolvePredicateSourceField = (

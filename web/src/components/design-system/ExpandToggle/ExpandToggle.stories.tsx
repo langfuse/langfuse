@@ -102,6 +102,27 @@ export const Overview = meta.story({
       <span>size sm (13px)</span>
       <ExpandToggle expanded={false} onExpandedChange={fn()} size="sm" />
       <ExpandToggle expanded onExpandedChange={fn()} size="sm" />
+      <span>emphasis strong</span>
+      <ExpandToggle
+        expanded={false}
+        onExpandedChange={fn()}
+        variant="icon"
+        iconPosition="right"
+        size="sm"
+        emphasis="strong"
+        label="Request options"
+        expandedLabel="Request options"
+      />
+      <ExpandToggle
+        expanded
+        onExpandedChange={fn()}
+        variant="icon"
+        iconPosition="right"
+        size="sm"
+        emphasis="strong"
+        label="Request options"
+        expandedLabel="Request options"
+      />
     </div>
   ),
 });

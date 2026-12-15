@@ -2,7 +2,10 @@
  * Adapters that transform data prepared for tremor-v4-chart to the recharts chart library data format.
  * This can be removed once we have converted all data API calls to the DataPoint format that recharts expects.
  */
-import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
+import type {
+  DataPoint,
+  MetricUnit,
+} from "@/src/features/widgets/chart-library/chart-props";
 import type { TimeSeriesChartDataPoint } from "@/src/features/dashboard/components/hooks";
 import type { ChartBin } from "@/src/features/scores/types";
 /** Histogram bin shape: binLabel plus numeric fields (e.g. count). Compatible with createHistogramData return type. */
@@ -44,22 +47,6 @@ export function timeSeriesToDataPoints(
 }
 
 /**
- * Converts bar list items (name, value) to widget Chart DataPoint[].
- */
-export function barListToDataPoints(
-  items: {
-    name: string;
-    value: number;
-  }[],
-): DataPoint[] {
-  return items.map(({ name, value }) => ({
-    dimension: name,
-    metric: value,
-    time_dimension: undefined,
-  }));
-}
-
-/**
  * Converts score histogram chartData (binLabel + numeric fields, e.g. from createHistogramData) to DataPoint[].
  * One row per bin: dimension = binLabel, metric = sum of values for chartLabels (or single count).
  */
@@ -68,13 +55,14 @@ export function scoreHistogramToDataPoints(
   chartLabels: string[],
 ): DataPoint[] {
   return chartData.map((bin) => {
-    const metric = chartLabels.length
-      ? chartLabels.reduce(
-          (sum, label) =>
-            sum + (Number((bin as Record<string, number>)[label]) || 0),
-          0,
-        )
-      : 0;
+    const metric =
+      chartLabels.length > 0
+        ? chartLabels.reduce(
+            (sum, label) =>
+              sum + (Number((bin as Record<string, number>)[label]) || 0),
+            0,
+          )
+        : 0;
     return {
       dimension: bin.binLabel,
       metric,
@@ -110,7 +98,9 @@ const compareViewMetricUnits = {
   latency: "milliseconds",
 } as const;
 
-export function getCompareViewChartUnit(metricKey: string): string | undefined {
+export function getCompareViewChartUnit(
+  metricKey: string,
+): MetricUnit | undefined {
   return compareViewMetricUnits[
     metricKey as keyof typeof compareViewMetricUnits
   ];
