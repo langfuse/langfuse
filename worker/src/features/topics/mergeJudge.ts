@@ -5,6 +5,9 @@
 //      each call with a catalog of the leaves (name, description, sampled member summaries) and a 1-5 score;
 //   3. leaves merge at score >= 4 and only as complete-linkage groups (every member pair approved, no chains);
 //   4. the merged leaf keeps the largest leaf's stable ID, gets the judge's name and its geometry from the union.
+// A leaf merged on an earlier refit is never a candidate again: under the claim rule it is carried with its union
+// geometry, so merging it again would widen it refit after refit. A merge never leaves its category with fewer than
+// MIN_LEAVES leaves or one leaf with more than MAX_SHARE of the category's members.
 // A failed judge call merges nothing; it never fails the run.
 import { z } from "zod";
 import {
@@ -25,6 +28,9 @@ const RETRY_PAIRS_PER_CALL = 10;
 const RETRY_ROUNDS = 3;
 const SAMPLES = 6;
 const SAMPLE_CHARS = 600;
+const MIN_LEAVES = 2;
+// Same share as the dominant-topic collapse rule: a merge must not build the catch-all that rule rejects.
+const MAX_SHARE = 0.75;
 
 /** Verdict per stable-ID pair, kept in the run config for the next refit. */
 export type MergeVerdict = {
@@ -161,12 +167,29 @@ export async function mergeDuplicateLeaves(input: {
       ? { key: `label:${label}`, name: `label ${label}` }
       : mapCategory;
   };
-  // A leaf whose naming failed has no name or description to judge; it waits for the next refit.
-  const leaves = input.topics.filter(
-    (topic) => topic.type !== "parent" && !topic.metadata.namingFailure,
-  );
   const size = (leaf: TopicDefinition) =>
     members.get(leaf.topicId)?.length ?? 0;
+  // Leaves and members per category, before merging: the floor and the share cap count every leaf.
+  const categoryLeaves = new Map<string, number>();
+  const categoryMembers = new Map<string, number>();
+  const categoryTopics: Record<string, number> = {};
+  for (const topic of input.topics) {
+    if (topic.type === "parent") continue;
+    const key = categoryOf(topic).key;
+    categoryLeaves.set(key, (categoryLeaves.get(key) ?? 0) + 1);
+    categoryMembers.set(key, (categoryMembers.get(key) ?? 0) + size(topic));
+    const label = primaryTopicLabel(topic.labels);
+    if (input.perLabel && label)
+      categoryTopics[label] = (categoryTopics[label] ?? 0) + 1;
+  }
+  // A leaf whose naming failed has no name or description to judge; it waits for the next refit.
+  // A leaf merged on an earlier refit stays as it is (see the header).
+  const leaves = input.topics.filter(
+    (topic) =>
+      topic.type !== "parent" &&
+      !topic.metadata.namingFailure &&
+      !topic.metadata.merge,
+  );
   const pairs: Pair[] = mutualNeighbourPairs(leaves, categoryOf).map(
     (pair, index) => ({
       ...pair,
@@ -308,6 +331,7 @@ export async function mergeDuplicateLeaves(input: {
   const takenNames = new Set(
     input.topics.map((topic) => topic.name.toLowerCase()),
   );
+  let held = 0;
   for (const group of groups) {
     const parts = group
       .map((id) => byId.get(id)!)
@@ -315,6 +339,16 @@ export async function mergeDuplicateLeaves(input: {
     const head = parts[0];
     const union = parts.flatMap((leaf) => members.get(leaf.topicId) ?? []);
     if (union.length === 0) continue;
+    const category = categoryOf(head).key;
+    const leavesLeft = categoryLeaves.get(category)! - (parts.length - 1);
+    if (
+      leavesLeft < MIN_LEAVES ||
+      union.length > MAX_SHARE * categoryMembers.get(category)!
+    ) {
+      held++;
+      continue;
+    }
+    categoryLeaves.set(category, leavesLeft);
     const [prototype] = await buildTopicPrototypes(
       union,
       union.map(() => 0),
@@ -408,8 +442,9 @@ export async function mergeDuplicateLeaves(input: {
     topics,
     verdicts: remembered,
     stats: {
-      // The claim rule compares the fresh fit with this count, not the merged map.
+      // The claim rule compares the fresh fit with this count, not the merged map; per label on per-label maps.
       topicsBefore: input.topics.length,
+      ...(input.perLabel && { topicsBeforeByLabel: categoryTopics }),
       candidates: pairs.length,
       reused,
       judged: toJudge.length,
@@ -419,6 +454,7 @@ export async function mergeDuplicateLeaves(input: {
       calls,
       failedCalls,
       groups: groups.map((group) => group.length),
+      held,
       absorbed: absorbed.size,
       costDetails: costs,
     },

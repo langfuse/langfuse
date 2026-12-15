@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { completeLinkageGroups } from "./mergeJudge";
+import { describe, expect, it, vi } from "vitest";
+import type { TopicDefinition, TopicSummary } from "@langfuse/shared/topics";
+import type { TopicsModels } from "@langfuse/shared/topics/server";
+import { completeLinkageGroups, mergeDuplicateLeaves } from "./mergeJudge";
 
 describe("completeLinkageGroups", () => {
   it("merges only groups whose every pair is approved, never a chain", () => {
@@ -17,5 +19,72 @@ describe("completeLinkageGroups", () => {
       ]),
     );
     expect(groups).toHaveLength(2);
+  });
+});
+
+vi.mock("./llm/models", () => ({
+  // Approves every pair it is asked about.
+  mergeJudgeCall: vi.fn(async (_m: unknown, _s: string, input: string) => ({
+    output: {
+      pairs: [...input.matchAll(/^(P\d+):/gm)].map(([, id]) => ({
+        id,
+        difference: "",
+        mergedName: `Merged ${id}`,
+        mergedDescription: "One topic.",
+        score: 5,
+      })),
+    },
+  })),
+}));
+
+const leaf = (id: string, x: number, labels: string[] = [], merge?: object) =>
+  ({
+    topicId: id,
+    topicVersionId: id,
+    createdByRunId: "prev",
+    name: `Leaf ${id}`,
+    description: "",
+    centroid: [x, 1],
+    radius: 0.1,
+    labels,
+    representativeSummaries: [],
+    metadata: merge ? { merge } : {},
+  }) as unknown as TopicDefinition;
+const members = (ids: string[]) =>
+  new Map(
+    ids.map((id, i) => [
+      id,
+      [0, 1, 2].map(
+        (j) => ({ summary: `${id} ${j}`, embedding: [i, 1] }) as TopicSummary,
+      ),
+    ]),
+  );
+const run = (topics: TopicDefinition[], perLabel: boolean) =>
+  mergeDuplicateLeaves({
+    models: {} as TopicsModels,
+    runId: "run",
+    createdAt: "2026-12-15T00:00:00.000Z",
+    topics,
+    perLabel,
+    members: members(topics.map((topic) => topic.topicId)),
+    previousVerdicts: {},
+  });
+
+describe("mergeDuplicateLeaves", () => {
+  it("never merges a leaf merged on an earlier refit again", async () => {
+    const head = leaf("H", 0, [], { from: ["old"], names: [], score: 5 });
+    const result = await run([head, leaf("X", 0.01), leaf("Y", 0.02)], false);
+    expect(result.topics.find((t) => t.topicId === "H")).toBe(head);
+    expect(result.topics).toHaveLength(2);
+    expect(result.stats.absorbed).toBe(1);
+  });
+
+  it("never merges a category down to a single leaf", async () => {
+    const result = await run(
+      [leaf("A1", 0, ["A"]), leaf("A2", 0.01, ["A"])],
+      true,
+    );
+    expect(result.topics).toHaveLength(2);
+    expect(result.stats).toMatchObject({ absorbed: 0, held: 1 });
   });
 });
