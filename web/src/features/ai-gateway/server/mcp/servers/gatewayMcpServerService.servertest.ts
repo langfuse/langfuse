@@ -130,20 +130,20 @@ describe("GatewayMcpServerService", () => {
     } as unknown as PrismaClient;
     const service = new GatewayMcpServerService(prisma);
 
-    await expect(
-      service.create({
-        organizationId: "org-1",
-        name: "self-loop",
-        url: "http://localhost:8080/mcp/docs",
-        session: testSession,
-      }),
-    ).rejects.toThrow("AI Gateway URL cannot be used as an MCP server URL");
-
     const mutableEnv = env as { LANGFUSE_AI_GATEWAY_PUBLIC_URL?: string };
     const originalPublicUrl = mutableEnv.LANGFUSE_AI_GATEWAY_PUBLIC_URL;
     mutableEnv.LANGFUSE_AI_GATEWAY_PUBLIC_URL =
-      "https://gateway.cloud.langfuse.com/v1";
+      "https://gateway.cloud.langfuse.com";
     try {
+      await expect(
+        service.create({
+          organizationId: "org-1",
+          name: "self-loop",
+          url: "https://gateway.cloud.langfuse.com/mcp/docs",
+          session: testSession,
+        }),
+      ).rejects.toThrow("AI Gateway URL cannot be used as an MCP server URL");
+
       await expect(
         service.update({
           organizationId: "org-1",

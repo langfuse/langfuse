@@ -8,6 +8,7 @@ import type {
   PrismaClient,
 } from "@langfuse/shared/src/db";
 import { encrypt } from "@langfuse/shared/encryption";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import type { Redis } from "ioredis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -571,6 +572,52 @@ describe("GatewayMcpToolCatalogService", () => {
       expect(dns.resolve4).toHaveBeenCalledWith(privateHostname);
       expect(upstreamRequests).toBe(0);
     } finally {
+      await new Promise((resolve) => upstream.close(resolve));
+    }
+  });
+
+  it("sends the deployment langfuse-gateway-hop header on upstream tools/list discovery", async () => {
+    let seenHopHeader: string | string[] | undefined;
+    const upstream = createServer((req, res) => {
+      seenHopHeader = req.headers["langfuse-gateway-hop"];
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [] } }));
+    });
+    await new Promise<void>((resolve) =>
+      upstream.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = upstream.address() as AddressInfo;
+
+    const mutableSharedEnv = sharedEnv as {
+      LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS?: string[];
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION?: string;
+    };
+    const originalIps =
+      mutableSharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS;
+    const originalCloudRegion =
+      mutableSharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    mutableSharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS = ["127.0.0.1"];
+    mutableSharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+
+    try {
+      const { prisma } = createFakePrisma({
+        ...BASE_SERVER,
+        url: `http://127.0.0.1:${port}/mcp`,
+      });
+      const { redis } = createFakeRedis();
+      const service = new GatewayMcpToolCatalogService(prisma, redis);
+
+      await expect(
+        service.listTools({
+          organizationId: "org-1",
+          serverId: "srv-1",
+          forceRefresh: true,
+        }),
+      ).resolves.toMatchObject({ tools: [], error: null });
+      expect(seenHopHeader).toMatch(/^[0-9a-f]{16}$/);
+    } finally {
+      mutableSharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS = originalIps;
+      mutableSharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
       await new Promise((resolve) => upstream.close(resolve));
     }
   });
