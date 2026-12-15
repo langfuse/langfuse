@@ -20,6 +20,25 @@ export function toEvalVariables(threads: unknown) {
     messages: [
       ...(thread.conversationHistory ?? []),
       ...(thread.currentTurn?.messages ?? []),
-    ].map(({ role, parts }): EvalVariableMessage => ({ role, parts })),
+    ].flatMap(
+      ({
+        role,
+        parts,
+        toolStatus,
+        pendingToolStatuses,
+      }): EvalVariableMessage[] => [
+        {
+          role,
+          parts:
+            toolStatus && parts.length === 0 ? [toolStatus.placeholder] : parts,
+        },
+        ...(pendingToolStatuses ?? []).map(
+          ({ placeholder }): EvalVariableMessage => ({
+            role: "tool",
+            parts: [placeholder],
+          }),
+        ),
+      ],
+    ),
   }));
 }

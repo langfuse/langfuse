@@ -118,7 +118,7 @@ export async function testEvaluatorOnTrace(params: {
     projectId: params.projectId,
     traceId: params.traceId,
     timestamp: trace?.timestamp ?? params.timestamp,
-    context: "other",
+    context: "evaluation",
     checkSizeLimit: { trace },
   });
   if (tooLarge) {
