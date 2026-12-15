@@ -82,11 +82,11 @@ Decided: 2026-11-16 · PRs: #18868, #20194
 
 **Context:** Function names were checked only while `events` was in scope. Rounds then found names carrying SQL: `eb.fn.agg("columns", …)`, a padded `"columns "`, `collate`. A function can also read a table or server state.
 
-**Decision:** The compiler checks every function, aggregate, CTE and identifier name against `[A-Za-z_][A-Za-z0-9_]*` in its visitor, whatever the query reads. Function calls must be on an allowlist. `collate` is rejected outright.
+**Decision:** The compiler checks every function, aggregate, CTE and identifier name against `[A-Za-z_][A-Za-z0-9_]*` in its visitor, whatever the query reads. Function calls must be on an allowlist. `collate` is rejected outright. The one exception is opt-in per compile: under `quotedOutputAliases`, an output alias of the root SELECT may be any non-empty, NUL-free text, written quoted and escaped; its only caller is the batch export (`buildEventsBatchExportFormattedQuery`), whose column names are score names.
 
 **Consequences:** A new ClickHouse function needs an allowlist entry ([Escape hatches](./README.md#escape-hatches-and-their-cost)).
 
-**Enforced in:** `compiler.ts:assertPlainName`, `compiler.ts:ClickHouseQueryCompiler.visitCollate`, `functionGuard.ts:FunctionAllowlistPlugin`; `nodes.test.ts` ("names the compiler writes verbatim"), `functions.test.ts` ("function allowlist").
+**Enforced in:** `compiler.ts:assertPlainName`, `compiler.ts:ClickHouseQueryCompiler.visitCollate`, `compiler.ts:ClickHouseQueryCompiler.visitAlias`, `functionGuard.ts:FunctionAllowlistPlugin`; `nodes.test.ts` ("names the compiler writes verbatim", "quotedOutputAliases"), `functions.test.ts` ("function allowlist").
 
 ## DR-008 · Caller values bind with the column's type; only code constants inline
 
