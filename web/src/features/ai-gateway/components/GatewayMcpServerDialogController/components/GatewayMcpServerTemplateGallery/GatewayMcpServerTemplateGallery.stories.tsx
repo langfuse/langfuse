@@ -50,9 +50,15 @@ const meta = preview.meta({
 
 export const Default = meta.story({});
 
-export const CloudAndDatabases = meta.story({
+export const CloudAndData = meta.story({
   args: {
     initialTab: "cloud",
+  },
+});
+
+export const Productivity = meta.story({
+  args: {
+    initialTab: "productivity",
   },
 });
 

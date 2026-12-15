@@ -23,10 +23,11 @@ const ALL_TABS: readonly GatewayMcpServerTemplateGalleryTab[] = [
 const VALID_TABS = new Set<string>(ALL_TABS);
 
 const CATEGORY_COUNTS: Record<GatewayMcpServerTemplateCategory, number> = {
-  developer_tools: countByCategory("developer_tools"),
+  developer: countByCategory("developer"),
   cloud: countByCategory("cloud"),
   observability: countByCategory("observability"),
-  knowledge: countByCategory("knowledge"),
+  productivity: countByCategory("productivity"),
+  business: countByCategory("business"),
 };
 
 /** Six cards (two rows on desktop) keep modal height stable when filtering or switching tabs. */
