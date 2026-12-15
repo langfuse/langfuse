@@ -840,6 +840,58 @@ describe("batch export test suite", () => {
     );
   });
 
+  it("should export traces with latency", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+
+    const now = Date.now();
+
+    const traces = [
+      createTrace({ project_id: projectId, id: randomUUID(), timestamp: now }),
+      createTrace({ project_id: projectId, id: randomUUID(), timestamp: now }),
+    ];
+
+    await createTracesCh(traces);
+
+    // Only the first trace has observations: 0ms..1000ms and 500ms..2123ms.
+    await createObservationsCh([
+      createObservation({
+        project_id: projectId,
+        trace_id: traces[0].id,
+        type: "GENERATION",
+        start_time: now,
+        end_time: now + 1000,
+      }),
+      createObservation({
+        project_id: projectId,
+        trace_id: traces[0].id,
+        type: "SPAN",
+        start_time: now + 500,
+        end_time: now + 2123,
+      }),
+    ]);
+
+    const stream = await getTraceStream({
+      projectId: projectId,
+      cutoffCreatedAt: new Date(now + 1000 * 60 * 60 * 24),
+      filter: [],
+    });
+
+    const rows: any[] = [];
+
+    for await (const chunk of stream) {
+      rows.push(chunk);
+    }
+
+    expect(rows).toHaveLength(2);
+
+    const withObservations = rows.find((row) => row.id === traces[0].id);
+    const withoutObservations = rows.find((row) => row.id === traces[1].id);
+
+    expect(withObservations.latency).toBeCloseTo(2.123, 3);
+    // The key is present on every row, because the CSV header comes from the first row.
+    expect(withoutObservations).toHaveProperty("latency", null);
+  });
+
   it("should export traces with categorical score names containing colons", async () => {
     const { projectId } = await createOrgProjectAndApiKey();
 

@@ -7,6 +7,7 @@ import {
 } from "@langfuse/shared";
 import {
   getDistinctScoreNames,
+  getLatencyAndTotalCostForObservationsByTraces,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   logger,
@@ -35,7 +36,16 @@ import {
 } from "./getDatabaseReadStream";
 import { fetchCommentsForExport } from "./fetchCommentsForExport";
 
-const BATCH_SIZE = 1000; // Fetch comments in batches for efficiency
+const BATCH_SIZE = 1000; // Fetch comments and latency in batches for efficiency
+
+// Same bound as TRACE_TO_OBSERVATIONS_INTERVAL: an observation starts at most
+// one hour before its trace's timestamp.
+const TRACE_TO_OBSERVATIONS_LOOKBACK_MS = 60 * 60 * 1000;
+
+const toDate = (timestamp: Date | string): Date =>
+  timestamp instanceof Date
+    ? timestamp
+    : parseClickhouseUTCDateTimeFormat(timestamp);
 
 export const getTraceStream = async (props: {
   projectId: string;
@@ -238,10 +248,34 @@ export const getTraceStream = async (props: {
     preferredClickhouseService: "ReadOnly",
   });
 
+  // Latency comes from the observations, which the streaming query does not
+  // join. Look it up once per batch instead, like the comments.
+  const fetchLatencyByTrace = async (
+    rows: { id: string; timestamp: Date | string }[],
+  ): Promise<Map<string, number>> => {
+    if (rows.length === 0) {
+      return new Map();
+    }
+
+    const earliestTimestamp = Math.min(
+      ...rows.map((row) => toDate(row.timestamp).getTime()),
+    );
+
+    const latencies = await getLatencyAndTotalCostForObservationsByTraces(
+      projectId,
+      rows.map((row) => row.id),
+      new Date(earliestTimestamp - TRACE_TO_OBSERVATIONS_LOOKBACK_MS),
+      "ReadOnly",
+    );
+
+    return new Map(latencies.map((row) => [row.traceId, row.latency]));
+  };
+
   // Helper function to process a single trace row
   const processTraceRow = (
     bufferedRow: Awaited<ReturnType<typeof asyncGenerator.next>>["value"],
     commentsByTrace: Map<string, any[]>,
+    latencyByTrace: Map<string, number>,
   ) => {
     // Process numeric/boolean scores (tuples from ClickHouse)
     const numericScores = (bufferedRow.scores_avg ?? []).map((score: any) => ({
@@ -271,10 +305,7 @@ export const getTraceStream = async (props: {
       [
         {
           id: bufferedRow.id,
-          timestamp:
-            bufferedRow.timestamp instanceof Date
-              ? bufferedRow.timestamp
-              : parseClickhouseUTCDateTimeFormat(bufferedRow.timestamp),
+          timestamp: toDate(bufferedRow.timestamp),
           name: bufferedRow.name ?? "",
           userId: bufferedRow.user_id,
           sessionId: bufferedRow.session_id,
@@ -287,6 +318,9 @@ export const getTraceStream = async (props: {
           input: bufferedRow.input,
           output: bufferedRow.output,
           metadata: bufferedRow.metadata,
+          // Seconds. Null for a trace without observations; the key stays so
+          // that the CSV header does not depend on the first row.
+          latency: latencyByTrace.get(bufferedRow.id) ?? null,
           scores: outputScores,
           comments: traceComments,
         },
@@ -311,12 +345,11 @@ export const getTraceStream = async (props: {
 
         // Process in batches
         if (rowBuffer.length >= BATCH_SIZE) {
-          // Fetch comments for this batch
-          const commentsByTrace = await fetchCommentsForExport(
-            projectId,
-            "TRACE",
-            traceIds,
-          );
+          // Fetch comments and latency for this batch
+          const [commentsByTrace, latencyByTrace] = await Promise.all([
+            fetchCommentsForExport(projectId, "TRACE", traceIds),
+            fetchLatencyByTrace(rowBuffer),
+          ]);
 
           // Process each row in the buffer
           for (const bufferedRow of rowBuffer) {
@@ -326,7 +359,7 @@ export const getTraceStream = async (props: {
                 `Streaming traces for project ${projectId}: processed ${recordsProcessed} rows`,
               );
 
-            yield processTraceRow(bufferedRow, commentsByTrace);
+            yield processTraceRow(bufferedRow, commentsByTrace, latencyByTrace);
           }
 
           // Reset buffers
@@ -337,11 +370,10 @@ export const getTraceStream = async (props: {
 
       // Process remaining rows in buffer
       if (rowBuffer.length > 0) {
-        const commentsByTrace = await fetchCommentsForExport(
-          projectId,
-          "TRACE",
-          traceIds,
-        );
+        const [commentsByTrace, latencyByTrace] = await Promise.all([
+          fetchCommentsForExport(projectId, "TRACE", traceIds),
+          fetchLatencyByTrace(rowBuffer),
+        ]);
 
         for (const bufferedRow of rowBuffer) {
           recordsProcessed++;
@@ -350,7 +382,7 @@ export const getTraceStream = async (props: {
               `Streaming traces for project ${projectId}: processed ${recordsProcessed} rows`,
             );
 
-          yield processTraceRow(bufferedRow, commentsByTrace);
+          yield processTraceRow(bufferedRow, commentsByTrace, latencyByTrace);
         }
       }
     })(),

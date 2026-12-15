@@ -1561,6 +1561,7 @@ export const getLatencyAndTotalCostForObservationsByTraces = async (
   projectId: string,
   traceIds: string[],
   timestamp?: Date,
+  preferredClickhouseService?: PreferredClickhouseService,
 ) => {
   const query = `
     SELECT
@@ -1587,6 +1588,7 @@ export const getLatencyAndTotalCostForObservationsByTraces = async (
         : {}),
     },
     tags: { projectId },
+    preferredClickhouseService,
   });
 
   return rows.map((r) => ({
