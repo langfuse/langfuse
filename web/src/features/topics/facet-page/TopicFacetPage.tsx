@@ -34,9 +34,6 @@ export const NEW_TOPIC_FACET_ID = "new";
 export const topicFacetHref = (projectId: string, facetId: string) =>
   `/project/${projectId}/topics/facets/${facetId}`;
 
-/** Query parameter that opens New live map with this facet preselected. */
-export const NEW_MAP_FACET_PARAM = "newMapFacet";
-
 /** Create or edit a custom facet, or view a built-in one and change its label display. */
 export default function TopicFacetPage() {
   const router = useRouter();
@@ -110,7 +107,7 @@ function facetKind(facet: TopicFacet) {
   const labeled = facet.versions.some(
     (version) => version.version === latest && version.outputDefinition?.labels,
   );
-  return `${facet.isBuiltIn ? "built-in" : "custom"} · ${labeled ? "labels" : "summary"}`;
+  return `${facet.isBuiltIn ? "built-in" : "custom"} · ${labeled ? "summary + labels" : "summary"}`;
 }
 
 function TopicFacetPageContent({
@@ -198,12 +195,6 @@ function TopicFacetPageContent({
     saved: { id: string; name: string },
     submit: TopicFacetSavedSubmit,
   ) => {
-    if (submit.scope === "new") {
-      await router.push(
-        `/project/${projectId}/topics?${NEW_MAP_FACET_PARAM}=${saved.id}`,
-      );
-      return;
-    }
     await addToMaps.mutateAsync({
       projectId,
       facetId: saved.id,

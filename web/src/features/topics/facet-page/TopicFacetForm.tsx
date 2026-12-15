@@ -97,7 +97,6 @@ export function TopicFacetForm({
               <div className="flex flex-1 justify-end">
                 <DropdownMenu
                   title="Copy from a facet"
-                  description="Seeds the instructions and output into this form. The source facet is unchanged."
                   width="wide"
                   items={copyFrom.facets.map((facet) => ({
                     type: "item" as const,

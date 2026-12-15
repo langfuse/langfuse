@@ -23,7 +23,7 @@ const escalation: FacetDraft = {
 
 const facets = [
   { id: "intent", name: "Intent", kind: "built-in · summary" },
-  { id: "sentiment", name: "Sentiment", kind: "built-in · labels" },
+  { id: "sentiment", name: "Sentiment", kind: "built-in · summary + labels" },
 ];
 
 function TopicFacetFormStory({

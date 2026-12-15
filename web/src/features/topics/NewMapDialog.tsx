@@ -28,15 +28,12 @@ type NewMapForm = {
 export function NewMapDialog({
   projectId,
   facets,
-  initialFacetIds,
   disabledReason,
   onCreated,
   closeDialog,
 }: {
   projectId: string;
   facets: TopicFacet[];
-  /** Preselected facets; all facets otherwise. */
-  initialFacetIds?: string[];
   disabledReason?: string;
   onCreated: (ruleId: string) => void;
   closeDialog: () => void;
@@ -45,7 +42,7 @@ export function NewMapDialog({
     defaultValues: {
       name: "",
       filter: [],
-      facetIds: initialFacetIds ?? facets.map(({ id }) => id),
+      facetIds: facets.map(({ id }) => id),
       samplingPercent: 100,
     },
   });

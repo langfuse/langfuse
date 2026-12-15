@@ -9,7 +9,7 @@ import { TopicRuleDialog } from "./TopicRuleDialog";
 import { type TopicRuleMap } from "./topic-maps";
 
 export type TopicSliceDialog =
-  | { kind: "map"; facetIds?: string[] }
+  | { kind: "map" }
   | { kind: "snapshot" }
   | { kind: "rule"; rule: TopicRule }
   | { kind: "refresh"; rule: TopicRuleMap }
@@ -25,7 +25,6 @@ export function TopicSliceDialogController({
   mapDisabledReason,
   onAnalysisStarted,
   onRuleCreated,
-  initialDialog,
   children,
 }: {
   projectId: string;
@@ -34,15 +33,12 @@ export function TopicSliceDialogController({
   mapDisabledReason?: string;
   onAnalysisStarted: (executionId: string) => void;
   onRuleCreated: (ruleId: string) => void;
-  /** Opens a dialog on mount, e.g. New live map for a just-saved facet. */
-  initialDialog?: TopicSliceDialog;
   children: (control: {
     openSliceDialog: (dialog: TopicSliceDialog) => void;
   }) => ReactNode;
 }) {
   return (
     <DialogController<TopicSliceDialog>
-      initialState={() => initialDialog}
       renderDialog={({ state, closeDialog }) => {
         if (state.kind === "facet-update")
           return (
@@ -56,7 +52,6 @@ export function TopicSliceDialogController({
             <NewMapDialog
               projectId={projectId}
               facets={facets}
-              initialFacetIds={state.facetIds}
               disabledReason={mapDisabledReason}
               onCreated={onRuleCreated}
               closeDialog={closeDialog}

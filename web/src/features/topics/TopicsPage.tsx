@@ -37,7 +37,6 @@ import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
 import {
-  NEW_MAP_FACET_PARAM,
   NEW_TOPIC_FACET_ID,
   topicFacetHref,
 } from "./facet-page/TopicFacetPage";
@@ -739,11 +738,6 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
-      initialDialog={
-        typeof router.query[NEW_MAP_FACET_PARAM] === "string"
-          ? { kind: "map", facetIds: [router.query[NEW_MAP_FACET_PARAM]] }
-          : undefined
-      }
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(
