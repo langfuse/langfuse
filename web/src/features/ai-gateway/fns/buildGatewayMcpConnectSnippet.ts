@@ -30,8 +30,7 @@ export function buildGatewayMcpConnectSnippet({
         language: "sh",
         code: [
           `claude mcp add --transport http ${serverName} ${endpointUrl} \\`,
-          '  --header "Authorization: Bearer $LANGFUSE_GATEWAY_KEY" \\',
-          `  --header "MCP-Protocol-Version: ${GATEWAY_MCP_PROTOCOL_VERSION}"`,
+          '  --header "Authorization: Bearer $LANGFUSE_GATEWAY_KEY"',
         ].join("\n"),
         note: "Add --scope project to share it with your repository via .mcp.json.",
       };
@@ -54,8 +53,6 @@ export function buildGatewayMcpConnectSnippet({
                   // arg contains spaces (Claude Desktop on Windows splits spaces
                   // in npx args).
                   "x-api-key:${LANGFUSE_GATEWAY_KEY}",
-                  "--header",
-                  `MCP-Protocol-Version:${GATEWAY_MCP_PROTOCOL_VERSION}`,
                 ],
                 env: {
                   LANGFUSE_GATEWAY_KEY: "<your-gateway-key>",
@@ -80,7 +77,6 @@ export function buildGatewayMcpConnectSnippet({
                 url: endpointUrl,
                 headers: {
                   Authorization: "Bearer ${env:LANGFUSE_GATEWAY_KEY}",
-                  "MCP-Protocol-Version": GATEWAY_MCP_PROTOCOL_VERSION,
                 },
               },
             },
@@ -99,7 +95,6 @@ export function buildGatewayMcpConnectSnippet({
           `[mcp_servers.${serverName}]`,
           `url = "${endpointUrl}"`,
           'bearer_token_env_var = "LANGFUSE_GATEWAY_KEY"',
-          `http_headers = { "MCP-Protocol-Version" = "${GATEWAY_MCP_PROTOCOL_VERSION}" }`,
         ].join("\n"),
         note: "Export LANGFUSE_GATEWAY_KEY in your shell before starting Codex.",
       };
@@ -116,7 +111,6 @@ export function buildGatewayMcpConnectSnippet({
                 url: endpointUrl,
                 headers: {
                   Authorization: "Bearer ${input:langfuse-gateway-key}",
-                  "MCP-Protocol-Version": GATEWAY_MCP_PROTOCOL_VERSION,
                 },
               },
             },

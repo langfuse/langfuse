@@ -15,6 +15,7 @@ import {
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
   isInAppAgentAutoModeTool,
   type InAppAgentLangfuseMcpToolName,
+  type InAppAgentMcpToolPolicy,
 } from "../toolPolicies";
 
 export type InAppAgentUserAccess = {
@@ -86,6 +87,15 @@ export function isMcpToolName(
 ): input is InAppAgentLangfuseMcpToolName {
   return IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES.has(
     input as InAppAgentLangfuseMcpToolName,
+  );
+}
+
+export function canCallWithoutWriteApproval(name: string): boolean {
+  if (!isMcpToolName(name)) return false;
+  const policy: InAppAgentMcpToolPolicy =
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[name];
+  return (
+    policy.approval === "none" && policy.allowWithoutWriteApproval === true
   );
 }
 

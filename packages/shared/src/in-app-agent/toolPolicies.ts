@@ -8,8 +8,10 @@ import type { ProjectScope } from "../features/rbac/projectAccessRights";
  */
 type InAppAgentToolApproval = "none" | "ask" | "always";
 
-type InAppAgentMcpToolPolicy = {
+export type InAppAgentMcpToolPolicy = {
   approval: InAppAgentToolApproval;
+  /** A mutating tool the in-app agent key may call without a write approval. */
+  allowWithoutWriteApproval?: true;
   scope: ProjectScope;
 };
 
@@ -20,6 +22,14 @@ type InAppAgentMcpToolPolicy = {
 // be classified before the in-app agent can offer them. Client-safe: the
 // approval card reads it to offer auto mode.
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
+  getReport: { approval: "none", scope: "reports:read" },
+  getReportDocument: { approval: "none", scope: "reports:read" },
+  patchReportDraft: {
+    approval: "none",
+    allowWithoutWriteApproval: true,
+    scope: "reports:CUD",
+  },
+  validateReport: { approval: "none", scope: "reports:read" },
   listAnnotationQueues: { approval: "none", scope: "annotationQueues:read" },
   createAnnotationQueue: { approval: "ask", scope: "annotationQueues:CUD" },
   getAnnotationQueue: { approval: "none", scope: "annotationQueues:read" },

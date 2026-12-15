@@ -11,11 +11,19 @@ import {
   type GatewayMcpConnectClient,
 } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { buildGatewayMcpConnectSnippet } from "@/src/features/ai-gateway/fns/buildGatewayMcpConnectSnippet";
+import {
+  GatewayMcpUserCredentialSection,
+  type GatewayMcpUserCredentialSectionProps,
+} from "./components/GatewayMcpUserCredentialSection/GatewayMcpUserCredentialSection";
+
+export type GatewayMcpUserCredentialControl =
+  GatewayMcpUserCredentialSectionProps;
 
 export type GatewayMcpConnectPanelProps = {
   serverName: string;
   endpointUrl: string;
   manageApiKeysHref?: string;
+  userCredential?: GatewayMcpUserCredentialControl;
 };
 
 const DEFAULT_CLIENT: GatewayMcpConnectClient = "claude-code";
@@ -28,6 +36,7 @@ export function GatewayMcpConnectPanel({
   serverName,
   endpointUrl,
   manageApiKeysHref,
+  userCredential,
 }: GatewayMcpConnectPanelProps) {
   const [selectedClient, setSelectedClient] =
     useState<GatewayMcpConnectClient>(DEFAULT_CLIENT);
@@ -40,14 +49,13 @@ export function GatewayMcpConnectPanel({
 
   const gatewayKeyDescription: RichDescription = manageApiKeysHref
     ? [
-        { type: "text", text: "Use an existing key as " },
+        { type: "link", text: "Create a new key", href: manageApiKeysHref },
+        { type: "text", text: " or use an existing one as " },
         { type: "code", text: "LANGFUSE_GATEWAY_KEY" },
-        { type: "text", text: ", or " },
-        { type: "link", text: "create a new key", href: manageApiKeysHref },
         { type: "text", text: "." },
       ]
     : [
-        { type: "text", text: "Use a gateway key as " },
+        { type: "text", text: "Create a new key or use an existing one as " },
         { type: "code", text: "LANGFUSE_GATEWAY_KEY" },
         { type: "text", text: "." },
       ];
@@ -59,11 +67,25 @@ export function GatewayMcpConnectPanel({
     if (matched) setSelectedClient(matched.id);
   };
 
+  const stepOffset = userCredential ? 1 : 0;
+
   return (
     <div className="flex flex-col">
+      {userCredential ? (
+        <Stepper
+          number={1}
+          title="Add your credentials"
+          isCollapsible={false}
+          variant="outline"
+          size="sm"
+        >
+          <GatewayMcpUserCredentialSection {...userCredential} />
+        </Stepper>
+      ) : null}
+
       <Stepper
-        number={1}
-        title="Gateway key"
+        number={1 + stepOffset}
+        title="Get a gateway key"
         description={gatewayKeyDescription}
         isCollapsible={false}
         variant="outline"
@@ -71,7 +93,7 @@ export function GatewayMcpConnectPanel({
       />
 
       <Stepper
-        number={2}
+        number={2 + stepOffset}
         title="Add it to your client"
         isCollapsible={false}
         variant="outline"
