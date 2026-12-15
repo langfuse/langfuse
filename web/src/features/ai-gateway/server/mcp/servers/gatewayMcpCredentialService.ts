@@ -394,15 +394,21 @@ async function invalidateUserCredentialCaches(
   server: { id: string; updatedAt: Date },
   userIds: readonly string[],
 ): Promise<void> {
+  const serverUpdatedAt = server.updatedAt.getTime();
   await Promise.all([
     invalidateGatewayMcpUserCredentialCache(
       organizationId,
       server.id,
-      server.updatedAt.getTime(),
+      serverUpdatedAt,
       userIds,
     ),
     ...userIds.map((userId) =>
-      invalidateGatewayMcpToolsCache(organizationId, server.id, { userId }),
+      invalidateGatewayMcpToolsCache(
+        organizationId,
+        server.id,
+        serverUpdatedAt,
+        { userId },
+      ),
     ),
   ]);
 }

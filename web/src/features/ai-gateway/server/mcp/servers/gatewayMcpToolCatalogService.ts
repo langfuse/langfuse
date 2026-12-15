@@ -57,8 +57,6 @@ const cachedToolsEntrySchema = z.object({
     }),
   ),
   syncedAt: z.string(),
-  serverUrl: z.string(),
-  authKey: z.string(),
 });
 
 type CachedToolsEntry = z.infer<typeof cachedToolsEntrySchema>;
@@ -66,40 +64,49 @@ type CachedToolsEntry = z.infer<typeof cachedToolsEntrySchema>;
 function toolsCacheScope(
   organizationId: string,
   serverId: string,
+  serverUpdatedAt: number,
   userId?: string,
 ): string {
   return userId
-    ? `${organizationId}:${serverId}:u:${userId}`
-    : `${organizationId}:${serverId}`;
+    ? `${organizationId}:${serverId}:${serverUpdatedAt}:u:${userId}`
+    : `${organizationId}:${serverId}:${serverUpdatedAt}`;
 }
 
 function toolsCacheKey(
   organizationId: string,
   serverId: string,
+  serverUpdatedAt: number,
   userId?: string,
 ): string {
-  return `${MCP_TOOLS_CACHE_PREFIX}:${toolsCacheScope(organizationId, serverId, userId)}`;
+  return `${MCP_TOOLS_CACHE_PREFIX}:${toolsCacheScope(organizationId, serverId, serverUpdatedAt, userId)}`;
 }
 
 function toolsRefreshLockKey(
   organizationId: string,
   serverId: string,
+  serverUpdatedAt: number,
   userId?: string,
 ): string {
-  return `${MCP_TOOLS_REFRESH_LOCK_PREFIX}:${toolsCacheScope(organizationId, serverId, userId)}`;
+  return `${MCP_TOOLS_REFRESH_LOCK_PREFIX}:${toolsCacheScope(organizationId, serverId, serverUpdatedAt, userId)}`;
 }
 
 export async function invalidateGatewayMcpToolsCache(
   organizationId: string,
   serverId: string,
+  serverUpdatedAt: number,
   options?: { userId?: string; redis?: Redis | Cluster | null },
 ): Promise<void> {
   const redis = options?.redis !== undefined ? options.redis : defaultRedis;
   if (!redis) return;
   try {
     await safeMultiDel(redis, [
-      toolsCacheKey(organizationId, serverId, options?.userId),
-      toolsRefreshLockKey(organizationId, serverId, options?.userId),
+      toolsCacheKey(organizationId, serverId, serverUpdatedAt, options?.userId),
+      toolsRefreshLockKey(
+        organizationId,
+        serverId,
+        serverUpdatedAt,
+        options?.userId,
+      ),
     ]);
   } catch (error) {
     logger.warn("Failed to invalidate AI Gateway MCP tools cache", {
@@ -130,6 +137,7 @@ export class GatewayMcpToolCatalogService {
     serverId: string;
     userId?: string;
     forceRefresh?: boolean;
+    authorize?: (server: GatewayMcpServerWithCredentialsRecord) => void;
   }): Promise<GatewayMcpToolsResult> {
     const server = await this.repo.findByIdWithCredentials({
       organizationId: params.organizationId,
@@ -138,6 +146,7 @@ export class GatewayMcpToolCatalogService {
     if (!server) {
       throw new LangfuseNotFoundError("MCP server not found");
     }
+    params.authorize?.(server);
 
     const authResolution = await this.resolveDiscoveryAuth(
       server,
@@ -152,14 +161,13 @@ export class GatewayMcpToolCatalogService {
       };
     }
 
+    const serverUpdatedAt = server.updatedAt.getTime();
     const cacheUserId =
       server.authType === "API_KEY_USER" ? params.userId : undefined;
-    const authKey = buildAuthFingerprint(server);
     const cached = await this.readCache(
       params.organizationId,
       server.id,
-      server.url,
-      authKey,
+      serverUpdatedAt,
       cacheUserId,
     );
 
@@ -175,6 +183,7 @@ export class GatewayMcpToolCatalogService {
       const claimed = await this.claimRefresh(
         params.organizationId,
         server.id,
+        serverUpdatedAt,
         cacheUserId,
       );
       if (!claimed) {
@@ -194,27 +203,13 @@ export class GatewayMcpToolCatalogService {
       );
       const syncedAt = new Date().toISOString();
 
-      const latest = await this.repo.findById({
-        organizationId: params.organizationId,
-        id: server.id,
-      });
-      if (
-        latest &&
-        latest.url === server.url &&
-        buildAuthFingerprint(latest) === authKey
-      ) {
-        await this.writeCache(
-          params.organizationId,
-          server.id,
-          {
-            tools,
-            syncedAt,
-            serverUrl: server.url,
-            authKey,
-          },
-          cacheUserId,
-        );
-      }
+      await this.writeCache(
+        params.organizationId,
+        server.id,
+        serverUpdatedAt,
+        { tools, syncedAt },
+        cacheUserId,
+      );
 
       return {
         tools,
@@ -233,7 +228,12 @@ export class GatewayMcpToolCatalogService {
         if (this.redis) {
           try {
             await this.redis.del(
-              toolsCacheKey(params.organizationId, server.id, cacheUserId),
+              toolsCacheKey(
+                params.organizationId,
+                server.id,
+                serverUpdatedAt,
+                cacheUserId,
+              ),
             );
           } catch {
             // Redis is optional; still surface the auth error.
@@ -395,25 +395,17 @@ export class GatewayMcpToolCatalogService {
   private async readCache(
     organizationId: string,
     serverId: string,
-    expectedServerUrl: string,
-    expectedAuthKey: string,
+    serverUpdatedAt: number,
     userId?: string,
   ): Promise<CachedToolsEntry | null> {
     if (!this.redis) return null;
     try {
       const raw = await this.redis.get(
-        toolsCacheKey(organizationId, serverId, userId),
+        toolsCacheKey(organizationId, serverId, serverUpdatedAt, userId),
       );
       if (!raw) return null;
       const parsed = cachedToolsEntrySchema.safeParse(JSON.parse(raw));
-      if (!parsed.success) return null;
-      if (
-        parsed.data.serverUrl !== expectedServerUrl ||
-        parsed.data.authKey !== expectedAuthKey
-      ) {
-        return null;
-      }
-      return parsed.data;
+      return parsed.success ? parsed.data : null;
     } catch {
       return null;
     }
@@ -422,13 +414,14 @@ export class GatewayMcpToolCatalogService {
   private async writeCache(
     organizationId: string,
     serverId: string,
+    serverUpdatedAt: number,
     entry: CachedToolsEntry,
     userId?: string,
   ): Promise<void> {
     if (!this.redis) return;
     try {
       await this.redis.setex(
-        toolsCacheKey(organizationId, serverId, userId),
+        toolsCacheKey(organizationId, serverId, serverUpdatedAt, userId),
         MCP_TOOLS_CACHE_TTL_SECONDS,
         JSON.stringify(entry),
       );
@@ -441,12 +434,13 @@ export class GatewayMcpToolCatalogService {
   private async claimRefresh(
     organizationId: string,
     serverId: string,
+    serverUpdatedAt: number,
     userId?: string,
   ): Promise<boolean> {
     if (!this.redis) return true;
     try {
       const claimed = await this.redis.set(
-        toolsRefreshLockKey(organizationId, serverId, userId),
+        toolsRefreshLockKey(organizationId, serverId, serverUpdatedAt, userId),
         "1",
         "EX",
         MCP_TOOLS_REFRESH_WINDOW_SECONDS,
@@ -457,14 +451,6 @@ export class GatewayMcpToolCatalogService {
       return true;
     }
   }
-}
-
-function buildAuthFingerprint(server: {
-  authType: string;
-  authHeaderName: string | null;
-  authHeaderPrefix: string | null;
-}): string {
-  return `${server.authType}:${server.authHeaderName ?? ""}:${server.authHeaderPrefix ?? ""}`;
 }
 
 class McpToolDiscoveryError extends Error {

@@ -2,6 +2,7 @@ import { useRouter } from "next/router";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { GatewayMcpConnectDialog } from "@/src/features/ai-gateway/components/GatewayMcpConnectDialog/GatewayMcpConnectDialog";
 import { GatewayMcpServersTable } from "@/src/features/ai-gateway/components/GatewayMcpPage/components/GatewayMcpServersTable/GatewayMcpServersTable";
 import { formatDeleteGatewayMcpServerText } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
@@ -11,7 +12,6 @@ import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewa
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
-import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import type { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
 import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
@@ -62,11 +62,18 @@ export function ConnectedGatewayMcpServersTable({
       ? getGatewayBaseUrl(new URL(window.location.origin))
       : "https://gateway.cloud.langfuse.com/v1");
 
-  const tableData = toAsyncTableData(
-    table.servers,
-    (data) => data.servers,
-    "Could not load MCP servers.",
-  );
+  const tableData = ((): AsyncTableData<GatewayMcpServerRow[]> => {
+    if (table.servers.isError) {
+      return {
+        status: "error",
+        error: table.servers.error?.message ?? "Could not load MCP servers.",
+      };
+    }
+    if (table.servers.isPending || !table.servers.data) {
+      return { status: "loading" };
+    }
+    return { status: "success", data: table.servers.data.servers };
+  })();
 
   const handleRowClick = (row: GatewayMcpServerRow) => {
     router.push(buildGatewayMcpServerPath(organizationId, row.id));

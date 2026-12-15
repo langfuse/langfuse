@@ -222,19 +222,19 @@ export const gatewayMcpServerRouter = createTRPCRouter({
     .input(mcpServerIdInput)
     .mutation(async ({ input, ctx }) => {
       requireGatewayMcpInvoke({ session: ctx.session, orgId: input.orgId });
-      const { server } = await new GatewayMcpServerService(ctx.prisma).getById({
-        organizationId: input.orgId,
-        id: input.id,
-        userId: ctx.session.user.id,
-      });
-      if (server.authType !== "API_KEY_USER") {
-        requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
-      }
       return new GatewayMcpToolCatalogService(ctx.prisma).listTools({
         organizationId: input.orgId,
         serverId: input.id,
         userId: ctx.session.user.id,
         forceRefresh: true,
+        authorize: (server) => {
+          if (server.authType !== "API_KEY_USER") {
+            requireGatewayMcpAdmin({
+              session: ctx.session,
+              orgId: input.orgId,
+            });
+          }
+        },
       });
     }),
 

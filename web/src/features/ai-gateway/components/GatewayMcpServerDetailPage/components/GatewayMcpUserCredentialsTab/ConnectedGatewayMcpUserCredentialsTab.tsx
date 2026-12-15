@@ -3,8 +3,8 @@ import { useStore } from "zustand";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
+import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createTableSelectionStore } from "@/src/components/table/table-selection-store";
-import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -113,6 +113,19 @@ export function ConnectedGatewayMcpUserCredentialsTab({
     if (revokeMutation.status !== "idle") revokeMutation.reset();
   };
 
+  const tableData = ((): AsyncTableData<GatewayMcpUserCredentialRow[]> => {
+    if (query.isError) {
+      return {
+        status: "error",
+        error: query.error?.message ?? "Could not load user credentials.",
+      };
+    }
+    if (query.isPending || !query.data) {
+      return { status: "loading" };
+    }
+    return { status: "success", data: query.data.credentials };
+  })();
+
   return (
     <ConfirmationDialogController<GatewayMcpUserCredentialRevokeTarget>
       title={(target) =>
@@ -139,11 +152,7 @@ export function ConnectedGatewayMcpUserCredentialsTab({
     >
       {({ openDialog }) => (
         <GatewayMcpUserCredentialsTab
-          data={toAsyncTableData(
-            query,
-            (data) => data.credentials,
-            "Could not load user credentials.",
-          )}
+          data={tableData}
           search={{ value: searchQuery, onChange: handleSearchChange }}
           pagination={{
             mode: "offset",

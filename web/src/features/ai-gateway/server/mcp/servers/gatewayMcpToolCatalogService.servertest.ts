@@ -354,18 +354,6 @@ describe("GatewayMcpToolCatalogService", () => {
     });
     expect(initial.tools.map((t) => t.name)).toEqual(["v1_tool"]);
 
-    // Non-URL edit (e.g. capability toggle) still hits cache without re-fetching.
-    setServer({
-      ...BASE_SERVER,
-      disabledCapabilities: ["PROMPTS"],
-      updatedAt: new Date("2026-12-10T12:00:00.000Z"),
-    });
-    const afterCapabilityEdit = await service.listTools({
-      organizationId: "org-1",
-      serverId: "srv-1",
-    });
-    expect(afterCapabilityEdit).toEqual(initial);
-
     // Force refresh fails -> returns error while keeping cached tools & syncedAt.
     const failedRefresh = await service.listTools({
       organizationId: "org-1",
@@ -376,9 +364,16 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(failedRefresh.tools.map((t) => t.name)).toEqual(["v1_tool"]);
     expect(failedRefresh.syncedAt).toBe(initial.syncedAt);
 
-    // Server URL updated -> cache and refresh lock invalidated & fresh tools fetched.
-    await invalidateGatewayMcpToolsCache("org-1", "srv-1", { redis });
+    // Explicit invalidation clears cache and refresh lock for the current generation.
+    await invalidateGatewayMcpToolsCache(
+      "org-1",
+      "srv-1",
+      BASE_SERVER.updatedAt.getTime(),
+      { redis },
+    );
     expect(store.size).toBe(0);
+
+    // Server updated (new updatedAt) -> rolls to a fresh cache key & fetches new tools.
     setServer({
       ...BASE_SERVER,
       url: "https://mcp-v2.example.com/v1",

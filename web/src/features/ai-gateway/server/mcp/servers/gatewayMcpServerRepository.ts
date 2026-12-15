@@ -222,35 +222,22 @@ export class GatewayMcpServerRepository {
         : {}),
     };
 
-    if (!params.clearUserCredentials) {
-      const row = await this.prisma.gatewayMcpServer.update({
-        where: {
-          id: params.id,
-          organizationId: params.organizationId,
-        },
-        data: updateData,
-        select: selectWithUserCredentialHint(params.userId),
-      });
-      return toSafeRecord(row);
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const row = await tx.gatewayMcpServer.update({
-        where: {
-          id: params.id,
-          organizationId: params.organizationId,
-        },
-        data: updateData,
-        select: mcpServerSelectWithCredentials,
-      });
-      await tx.gatewayMcpUserCredential.deleteMany({
-        where: {
-          organizationId: params.organizationId,
-          serverId: params.id,
-        },
-      });
-      return toSafeRecord(row);
+    const row = await this.prisma.gatewayMcpServer.update({
+      where: {
+        id: params.id,
+        organizationId: params.organizationId,
+      },
+      data: {
+        ...updateData,
+        ...(params.clearUserCredentials
+          ? { userCredentials: { deleteMany: {} } }
+          : {}),
+      },
+      select: params.clearUserCredentials
+        ? mcpServerSelectWithCredentials
+        : selectWithUserCredentialHint(params.userId),
     });
+    return toSafeRecord(row);
   }
 
   async delete(params: {
