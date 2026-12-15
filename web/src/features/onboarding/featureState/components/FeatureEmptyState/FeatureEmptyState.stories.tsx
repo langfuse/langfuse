@@ -156,6 +156,11 @@ export const TestNoTracesPointsToTracingSetup = meta.story({
     ).toBeVisible();
     await expect(canvas.getByText("No traces yet")).toBeVisible();
     await expect(
+      canvas.getByRole("heading", {
+        name: "Sessions appear here as soon as traces arrive with a session id",
+      }),
+    ).toBeVisible();
+    await expect(
       canvas.getByRole("link", { name: "Set up tracing" }),
     ).toHaveAttribute("href", "/project/demo/traces");
     await expect(

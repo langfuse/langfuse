@@ -1,3 +1,4 @@
+import type { ValueProposition } from "@/src/components/ui/SplashScreen";
 import type { PromptTemplate } from "@/src/features/open-in-agent/types";
 
 /** A feature page with an empty state of its own. */
@@ -53,6 +54,7 @@ export type FeatureEntry = {
   noTraces: {
     title: string;
     line: string;
+    valuePropositions: ValueProposition[];
   };
   title: string;
   line: string;
@@ -62,8 +64,10 @@ export type FeatureEntry = {
   addStepTitle: string;
   /** Under the add-id step: what the coding agent does with the prompt. */
   addStepLine: string;
-  /** Step 2 when traces exist without the id, e.g. "Sessions appear here as traces arrive with an id". */
+  /** Step 2, e.g. "Sessions appear here as soon as traces arrive with a session id". */
   appearStepTitle: string;
+  /** Under step 2: what the feature shows once matching traces arrive. */
+  appearStepLine: string;
   errorTitle: string;
   prompt: PromptTemplate<Record<string, never>>;
   /** The by-hand link under the prompt: the docs' setup section. */

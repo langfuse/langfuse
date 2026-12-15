@@ -82,6 +82,7 @@ export function FeatureEmptyState({ state, ...props }: FeatureEmptyStateProps) {
               },
           {
             title: props.entry.appearStepTitle,
+            description: props.entry.appearStepLine,
             badge: hasTraces ? (
               <StepBadge>
                 <StatusBadge type="waiting" />
@@ -89,6 +90,9 @@ export function FeatureEmptyState({ state, ...props }: FeatureEmptyStateProps) {
             ) : undefined,
           },
         ]}
+        valuePropositions={
+          hasTraces ? undefined : props.entry.noTraces.valuePropositions
+        }
       />
     </div>
   );
