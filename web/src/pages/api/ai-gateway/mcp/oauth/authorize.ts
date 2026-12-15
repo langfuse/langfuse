@@ -6,6 +6,7 @@ import {
 import { encrypt } from "@langfuse/shared/encryption";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
+import { TRPCError } from "@trpc/server";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 import type { GatewayMcpOAuthErrorCode } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
@@ -56,7 +57,7 @@ export default async function handler(
     requireGatewayMcpEnabledForOrganization(orgId);
     requireGatewayMcpInvoke({ session: orgSession, orgId });
   } catch (error) {
-    if (error instanceof ForbiddenError) {
+    if (isForbiddenError(error)) {
       res.status(403).json({ error: error.message });
       return;
     }
@@ -99,7 +100,7 @@ export default async function handler(
     );
     res.redirect(302, authorizationUrl);
   } catch (error) {
-    if (error instanceof ForbiddenError) {
+    if (isForbiddenError(error)) {
       res.status(403).json({ error: error.message });
       return;
     }
@@ -126,6 +127,13 @@ export default async function handler(
       ),
     );
   }
+}
+
+function isForbiddenError(error: unknown): error is Error {
+  return (
+    error instanceof ForbiddenError ||
+    (error instanceof TRPCError && error.code === "FORBIDDEN")
+  );
 }
 
 function firstQueryParam(value: string | string[] | undefined): string | null {

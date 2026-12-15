@@ -2,6 +2,7 @@ import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
+import { TRPCError } from "@trpc/server";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod/v4";
 
@@ -84,7 +85,10 @@ export default async function handler(
 
     res.redirect(302, getSafeRedirectPath(redirectPath));
   } catch (error) {
-    if (error instanceof ForbiddenError) {
+    if (
+      error instanceof ForbiddenError ||
+      (error instanceof TRPCError && error.code === "FORBIDDEN")
+    ) {
       res.status(403).json({ error: error.message });
       return;
     }
