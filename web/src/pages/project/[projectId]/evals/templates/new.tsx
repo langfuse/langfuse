@@ -1,1 +1,1 @@
-export { default as default } from "@/src/features/evals/pages/NewTemplatesPage";
+export { default } from "@/src/features/evals/pages/NewTemplatesPage";

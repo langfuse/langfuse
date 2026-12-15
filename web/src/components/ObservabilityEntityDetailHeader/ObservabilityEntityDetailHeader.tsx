@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type PageHeader from "@/src/components/layouts/page-header";
 import {
   DropdownMenu,
@@ -19,21 +19,23 @@ import {
   Loader2,
 } from "@langfuse/icons";
 import { assertUnreachable } from "@/src/utils/types";
-import { Badge, BadgeShell } from "@/src/components/design-system/Badge/Badge";
-import { LinkBadge } from "@/src/components/design-system/LinkBadge/LinkBadge";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Metric } from "@/src/components/design-system/Metric/Metric";
+import Link from "next/link";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ScoreBadge } from "@/src/components/ScoreBadge/ScoreBadge";
+import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { SingleLineOverflowList } from "@/src/components/SingleLineOverflowList";
+import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import { OverflowCountBadge } from "@/src/components/OverflowCountBadge";
 import { Input } from "@/src/components/ui/input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { CollapsibleBadgeRow } from "@/src/features/traces/components/CollapsibleBadgeRow";
 import { CostBadge } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
+import { UsageCostWarningBadge } from "@/src/features/traces/components/UsageCostWarningBadge";
 
 export type HeaderMetric = {
   id: string;
@@ -49,16 +51,23 @@ export type HeaderMetric = {
   | ({ searchText: string; overflowOnly?: boolean } & (
       | ({ type: "value" } & Pick<
           React.ComponentProps<typeof Badge>,
-          "text" | "label" | "title" | "color" | "font" | "leadingIcon"
-        >)
-      | ({ type: "link" } & Pick<
-          React.ComponentProps<typeof LinkBadge>,
-          "href" | "text" | "label" | "newTab"
-        >)
+          "text" | "label" | "title" | "leadingIcon"
+        > & {
+            /** Renders a coloured `Badge` (tags, topics) instead of a `Metric`. */
+            color?: React.ComponentProps<typeof Badge>["color"];
+          })
+      | {
+          type: "link";
+          href: NonNullable<React.ComponentProps<typeof Metric>["href"]>;
+          text: string;
+          label?: string;
+          newTab?: boolean;
+        }
       | ({ type: "score" } & Pick<
           React.ComponentProps<typeof ScoreBadge>,
           "name" | "scores"
         >)
+      | { type: "correction" }
       | {
           type: "cost";
           text: string;
@@ -71,7 +80,8 @@ export type HeaderMetric = {
             typeof BreakdownTooltip
           >["priceSource"];
         }
-      | { type: "missing-cost"; projectId: string }
+      | { type: "missing-cost"; projectId: string; hasUsage: boolean }
+      | { type: "missing-usage"; projectId: string }
       | { type: "model"; model: string; onCreate: () => void }
       | {
           type: "tokens";
@@ -82,15 +92,21 @@ export type HeaderMetric = {
       | {
           type: "details";
           text: string;
+          /** Renders the trigger as a coloured `Badge` instead of a `Metric`. */
+          color?: React.ComponentProps<typeof Badge>["color"];
           title: string;
           href: string;
           linkText: string;
           rows: {
             id: string;
             label: string;
-            value: string;
+            /** One badge per value; a caption names its source when there are several. */
+            values: {
+              text: string;
+              caption?: string;
+              color?: React.ComponentProps<typeof Badge>["color"];
+            }[];
             description?: string;
-            color?: React.ComponentProps<typeof Badge>["color"];
           }[];
         }
     ))
@@ -101,6 +117,7 @@ type EntityDetailHeaderTitleProps = Pick<
   "title" | "itemType" | "titleTabs" | "titleTooltip" | "titleBadges"
 > & {
   titleLevel?: React.ComponentProps<typeof EntityTitle>["level"];
+  titleSize?: React.ComponentProps<typeof EntityTitle>["size"];
 };
 
 export type EntityDetailHeaderProps = EntityDetailHeaderTitleProps & {
@@ -172,19 +189,22 @@ export type ObservabilityEntityDetailHeaderProps =
     metrics: readonly HeaderMetric[];
     isPlaceholderData?: boolean;
     isLoading?: boolean;
+    /** A one-line status shown between the title and the metrics. */
+    notice?: React.ReactNode;
   };
 
 export function ObservabilityEntityDetailHeader({
   metrics,
   isPlaceholderData = false,
   isLoading = false,
+  notice,
   ...header
 }: ObservabilityEntityDetailHeaderProps) {
   const stale = staleProps(isPlaceholderData);
   const content = (
     <div
       className={cn(
-        "flex min-w-0 px-4 pt-0 pb-2",
+        "flex min-h-8 min-w-0 items-center px-4 pt-0 pb-2",
         !isLoading && stale.className,
       )}
       inert={!isLoading && stale.inert}
@@ -199,9 +219,19 @@ export function ObservabilityEntityDetailHeader({
       )}
     </div>
   );
+  const hasMetrics = isLoading || metrics.length > 0;
   return (
     <EntityDetailHeaderChrome {...header}>
-      {isLoading || metrics.length > 0 ? content : undefined}
+      {notice != null || hasMetrics ? (
+        <>
+          {notice != null && (
+            <div className={cn("px-4", hasMetrics ? "pb-1.5" : "pb-2")}>
+              {notice}
+            </div>
+          )}
+          {hasMetrics ? content : undefined}
+        </>
+      ) : undefined}
     </EntityDetailHeaderChrome>
   );
 }
@@ -210,9 +240,9 @@ function EntityMetricsSkeleton() {
   return (
     <CollapsibleBadgeRow>
       {["w-16", "w-14", "w-24", "w-20", "w-40"].map((width) => (
-        <BadgeShell key={width} color="ghost">
-          <Skeleton className={`h-3 ${width}`} />
-        </BadgeShell>
+        <Metric key={width}>
+          <div className={`bg-skeleton h-3 rounded-md ${width}`} />
+        </Metric>
       ))}
     </CollapsibleBadgeRow>
   );
@@ -237,9 +267,11 @@ function EntityDetailHeaderChrome({
     titleTooltip,
     titleBadges,
     titleLevel,
+    titleSize,
     actions = [],
   } = headerProps;
   const [isMenuOpen, setMenuOpen] = useState(false);
+  const [activeMenuItemId, setActiveMenuItemId] = useState<string | null>(null);
   const [headerRef, headerSize] = useElementSize<HTMLDivElement>();
   // Controls can resize as data loads without changing the available header width.
   const [clusterRef, clusterSize] = useElementSize<HTMLDivElement>();
@@ -484,10 +516,11 @@ function EntityDetailHeaderChrome({
             type={titleTabs ? undefined : itemType}
             title={title}
             level={titleLevel}
+            size={titleSize}
             tooltip={titleTooltip}
+            badges={titleBadges}
             isFocusable
           />
-          {titleBadges}
         </div>
         <div
           ref={clusterRef}
@@ -525,6 +558,8 @@ function EntityDetailHeaderChrome({
               items={overflowItems}
               open={isMenuOpen}
               onOpenChange={setMenuOpen}
+              activeItemId={activeMenuItemId}
+              onActiveItemChange={setActiveMenuItemId}
               placement="bottom-end"
               maxHeight="24rem"
             >
@@ -579,7 +614,21 @@ function MetricChip({ metric }: { metric: HeaderMetric }) {
 
 function MetricContent({ metric }: { metric: HeaderMetric }) {
   if (metric.type === "missing-cost")
-    return <CostBadge variant="missing" projectId={metric.projectId} />;
+    return (
+      <CostBadge
+        variant="missing"
+        projectId={metric.projectId}
+        hasUsage={metric.hasUsage}
+      />
+    );
+  if (metric.type === "missing-usage")
+    return (
+      <UsageCostWarningBadge
+        projectId={metric.projectId}
+        label="usage not submitted"
+        description="No token usage was submitted for this generation. Send token usage and a model name, or submit costs directly."
+      />
+    );
   if (metric.type === "model")
     return (
       <button
@@ -588,27 +637,31 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
         className="inline-flex cursor-pointer font-mono"
         onClick={metric.onCreate}
       >
-        <Badge color="ghost" font="mono" interactive text={metric.model} />
+        <Metric interactive value={metric.model} />
       </button>
     );
   if (metric.type === "value")
-    return (
+    return metric.color ? (
       <Badge
-        font="mono"
-        color="ghost"
+        color={metric.color}
         text={metric.text}
         label={metric.label}
         title={metric.title}
         leadingIcon={metric.leadingIcon}
-        {...(metric.color && { color: metric.color })}
-        {...(metric.font && { font: metric.font })}
+      />
+    ) : (
+      <Metric
+        value={metric.text}
+        label={metric.label}
+        title={metric.title}
+        icon={metric.leadingIcon}
       />
     );
   if (metric.type === "link")
     return (
-      <LinkBadge
+      <Metric
         href={metric.href}
-        text={metric.text}
+        value={metric.text}
         label={metric.label}
         newTab={metric.newTab}
         noCapture
@@ -616,6 +669,7 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
     );
   if (metric.type === "score")
     return <ScoreBadge name={metric.name} scores={metric.scores} />;
+  if (metric.type === "correction") return <CorrectionBadge />;
   if (metric.type === "cost" || metric.type === "tokens")
     return (
       <BreakdownTooltip
@@ -624,13 +678,7 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
         costSource={metric.type === "cost" ? metric.costSource : undefined}
         priceSource={metric.type === "cost" ? metric.priceSource : undefined}
       >
-        <Badge
-          font="mono"
-          color="ghost"
-          interactive
-          text={metric.text}
-          title={metric.title}
-        />
+        <Metric interactive value={metric.text} title={metric.title} />
       </BreakdownTooltip>
     );
   if (metric.type === "action")
@@ -655,32 +703,73 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
           <div className="ph-no-capture flex max-h-[70vh] w-120 flex-col overflow-y-auto px-4">
             <div className="flex items-center justify-between gap-2 border-b py-2.5">
               <span className="text-sm font-bold">{metric.title}</span>
-              <LinkBadge href={metric.href} text={metric.linkText} />
-            </div>
-            {metric.rows.map((row) => (
-              <div
-                key={row.id}
-                className="flex flex-col gap-1.5 border-b py-3 last:border-b-0"
+              <Link
+                className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+                href={metric.href}
+                title={metric.linkText}
+                prefetch={false}
               >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground text-sm">
-                    {row.label}
-                  </span>
-                  <Badge text={row.value} color={row.color} />
+                {metric.linkText}
+              </Link>
+            </div>
+            {metric.rows.map((row) => {
+              // Several or captioned values get a line each under the label.
+              const isGrouped =
+                row.values.length > 1 ||
+                row.values.some((value) => value.caption);
+              return (
+                <div
+                  key={row.id}
+                  className="flex flex-col gap-1.5 border-b py-3 last:border-b-0"
+                >
+                  <div className="grid grid-cols-[fit-content(45%)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
+                    <span
+                      className={cn(
+                        // `anywhere`, unlike `break-word`, lowers the min-content width the column sizes to.
+                        "text-muted-foreground text-sm wrap-anywhere",
+                        isGrouped && "col-span-2",
+                      )}
+                    >
+                      {row.label}
+                    </span>
+                    {row.values.map((value) => (
+                      <Fragment key={`${value.caption ?? ""}:${value.text}`}>
+                        {isGrouped && (
+                          <span className="text-muted-foreground text-xs wrap-anywhere">
+                            {value.caption}
+                          </span>
+                        )}
+                        <span className="flex min-w-0 justify-end">
+                          <Badge
+                            text={value.text}
+                            color={value.color}
+                            shouldWrap
+                          />
+                        </span>
+                      </Fragment>
+                    ))}
+                  </div>
+                  {row.description && (
+                    <p className="text-sm text-pretty">{row.description}</p>
+                  )}
                 </div>
-                {row.description && (
-                  <p className="text-sm text-pretty">{row.description}</p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         }
       >
-        {({ getTriggerProps }) => (
-          <span {...getTriggerProps()}>
-            <Badge font="mono" color="ghost" text={metric.text} interactive />
-          </span>
-        )}
+        {({ getTriggerProps }) =>
+          metric.color ? (
+            <Badge
+              {...getTriggerProps()}
+              interactive
+              text={metric.text}
+              color={metric.color}
+            />
+          ) : (
+            <Metric {...getTriggerProps()} interactive value={metric.text} />
+          )
+        }
       </HoverCard>
     );
   return assertUnreachable(metric);
@@ -701,17 +790,18 @@ function EntityMetrics({ metrics }: { metrics: readonly HeaderMetric[] }) {
     ...values.filter((metric) => metric.overflowOnly),
   ];
   return (
-    <SingleLineOverflowList
+    <OverflowList
       spacing="comfortable"
       items={inlineMetrics}
       additionalOverflowCount={remainingMetrics.length}
       getKey={(metric) => metric.id}
       isTightItem={(metric) =>
         metric.type === "score" ||
+        metric.type === "correction" ||
         (metric.type === "value" && metric.color === "filled")
       }
-      renderItem={(metric) => (
-        <span data-entity-metric="true" className="inline-flex min-w-0">
+      renderItem={(metric, { getItemProps }) => (
+        <span {...getItemProps()} data-entity-metric="true">
           <MetricChip metric={metric} />
         </span>
       )}

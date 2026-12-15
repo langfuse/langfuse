@@ -1,0 +1,30 @@
+{
+  "name": "@repo/mcp-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark agents answering questions about seeded Langfuse data through the Langfuse MCP server, run by Harbor.",
+  "license": "MIT",
+  "engines": {
+    "node": "24"
+  },
+  "scripts": {
+    "up": "tsx src/cli.ts up",
+    "down": "tsx src/cli.ts down",
+    "seed": "tsx src/cli.ts seed",
+    "bench": "tsx src/cli.ts bench",
+    "bench:check": "tsx src/cli.ts bench tau2-support --job nop --question count-max-steps --samples 1",
+    "report": "tsx src/cli.ts report",
+    "halo": "node src/halo/runHalo.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "tsx": "^4.20.5",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^24.3.0",
+    "typescript": "^5.7.2"
+  }
+}

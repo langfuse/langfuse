@@ -4,14 +4,16 @@ import {
   InAppAgentRunStatus,
   InAppAgentRunStatusSchema,
 } from "../../features/inAppAgent/types";
-import { Prisma } from "../../db";
-import type { InAppAgentRun, PrismaClient } from "../../db";
+import { Prisma, type InAppAgentRun, type PrismaClient } from "../../db";
 import { logger } from "../../server";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { buildInAppAgentApprovalDecisionEvent } from "../approvalEvents";
 import type { AgUiEvent } from "../schema";
 import type { InAppAgentToolInputs } from "../toolInputs";
-import type { InAppAgentPrefixedLangfuseMcpToolName } from "./mcpPolicy";
+import {
+  IN_APP_AGENT_AUTO_MODE_GRANT,
+  type InAppAgentPrefixedLangfuseMcpToolName,
+} from "./mcpPolicy";
 import {
   IN_APP_AGENT_UNSETTLED_RUN_STATUSES,
   InAppAgentRunRequestSchema,
@@ -33,6 +35,11 @@ import {
 
 /** Postgres-owned CAS transitions shared by web and worker execution. */
 
+// Legacy interactive runs can have neither a request nor a conversation owner.
+export const interactiveRunWhere = {
+  haloAutomationRun: { is: null },
+} satisfies Prisma.InAppAgentRunWhereInput;
+
 export async function claimQueuedRun(params: {
   prisma: PrismaClient;
   projectId: string;
@@ -45,6 +52,7 @@ export async function claimQueuedRun(params: {
       projectId: params.projectId,
       status: InAppAgentRunStatus.QUEUED,
       finishedAt: null,
+      ...interactiveRunWhere,
     },
     data: {
       status: InAppAgentRunStatus.RUNNING,
@@ -227,8 +235,13 @@ export async function decideToolApproval(params: {
   toolCallId: string;
   approved: boolean;
   decidedByUserId: string;
-  /** Prefixed tool resolved from the persisted interrupt, never client input. */
-  alwaysAllowToolName?: InAppAgentPrefixedLangfuseMcpToolName;
+  /**
+   * Prefixed tool resolved from the persisted interrupt, never client input,
+   * or the auto mode grant.
+   */
+  alwaysAllowGrant?:
+    | InAppAgentPrefixedLangfuseMcpToolName
+    | typeof IN_APP_AGENT_AUTO_MODE_GRANT;
   /** Tool input, already validated against the persisted interrupt. */
   toolInputs?: InAppAgentToolInputs;
   model?: string;
@@ -317,7 +330,7 @@ export async function decideToolApproval(params: {
         : (parentRun.claimedAt ?? parentRun.createdAt).toISOString();
 
     // Persist the grant in the same transaction as the exactly-once decision CAS.
-    if (params.alwaysAllowToolName) {
+    if (params.alwaysAllowGrant) {
       const conversation = await tx.inAppAgentConversation.findUnique({
         where: {
           id_projectId: {
@@ -328,9 +341,7 @@ export async function decideToolApproval(params: {
         select: { alwaysAllowedTools: true },
       });
 
-      if (
-        !conversation?.alwaysAllowedTools.includes(params.alwaysAllowToolName)
-      ) {
+      if (!conversation?.alwaysAllowedTools.includes(params.alwaysAllowGrant)) {
         await tx.inAppAgentConversation.update({
           where: {
             id_projectId: {
@@ -338,7 +349,7 @@ export async function decideToolApproval(params: {
               projectId: params.projectId,
             },
           },
-          data: { alwaysAllowedTools: { push: params.alwaysAllowToolName } },
+          data: { alwaysAllowedTools: { push: params.alwaysAllowGrant } },
         });
       }
     }
@@ -352,10 +363,10 @@ export async function decideToolApproval(params: {
         toolCallId: params.toolCallId,
         approved: params.approved,
         decidedByUserId: params.decidedByUserId,
-        ...(params.alwaysAllowToolName
+        ...(params.alwaysAllowGrant
           ? {
               alwaysAllow: true as const,
-              toolName: params.alwaysAllowToolName,
+              toolName: params.alwaysAllowGrant,
             }
           : {}),
       }),
@@ -650,6 +661,7 @@ async function reconcileConversationRunsInTransaction(params: {
     where: {
       projectId,
       conversationId,
+      ...interactiveRunWhere,
       status: {
         in: [...IN_APP_AGENT_UNSETTLED_RUN_STATUSES],
       },

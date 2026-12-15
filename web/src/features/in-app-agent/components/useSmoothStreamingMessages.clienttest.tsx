@@ -400,6 +400,36 @@ describe("useSmoothStreamingMessages", () => {
     runAllAnimationFrames();
   });
 
+  it("reveals a markdown link in one frame instead of pacing its URL", () => {
+    const { rerender } = render(
+      <TestConsumer liveMessageVersion={0} messages={[userMessage]} />,
+    );
+    const answer = "The newest dashboard is Cost per interaction.";
+    const link =
+      "[Open dashboard](/project/project-1/dashboards/cmxdu94u3000d1g7z1qss1s6p)";
+
+    rerender(
+      <TestConsumer
+        liveMessageVersion={1}
+        messages={[userMessage, assistantMessage(`${answer}\n\n${link}`)]}
+      />,
+    );
+
+    let frames = 0;
+    while (
+      !screen.getByTestId("content-assistant").textContent?.includes("[Open")
+    ) {
+      advanceAnimationFrames(1);
+      frames += 1;
+    }
+    // The frame that reaches the link reveals all of it.
+    expect(screen.getByTestId("content-assistant").textContent).toBe(
+      `${answer}\n\n${link}`,
+    );
+    expect(frames).toBeLessThan(Math.ceil(1_500 / 40));
+    runAllAnimationFrames();
+  });
+
   it("reveals reasoning and assistant text before later tools", () => {
     const reasoningContent = "r".repeat(40);
     const assistantContent = "a".repeat(40);

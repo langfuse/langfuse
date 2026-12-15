@@ -1,15 +1,16 @@
-/* eslint-disable no-nested-ternary */
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 import { useMemo, useState } from "react";
 import type * as React from "react";
 import { type FilterState, type QueryType } from "@langfuse/shared";
+import { type TypedQuery } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 import { useElementSize } from "@/src/hooks/useElementSize";
 import {
   MetricStripBand,
-  MetricStripHeaderRow,
   type MetricStripStatus,
 } from "@/src/components/metric-strip/MetricStripBand";
+import { MetricStripHeaderRow } from "@/src/components/metric-strip/MetricStripHeaderRow";
 import {
   MetricStripTrigger,
   usePointerSelectionFocusGuard,
@@ -20,6 +21,10 @@ import {
 } from "@/src/components/ui/dropdown-menu";
 import { toChartFilters } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import {
+  TopicStripe,
+  type TopicStripeProps,
+} from "@/src/features/topics/trace/TopicStripe";
 import {
   estimateYLabelWidthPx,
   OutlierBarStrip,
@@ -165,6 +170,7 @@ export function EventsOutlierStrip({
   toTimestamp,
   searchIgnored = false,
   onSelectRange,
+  topicStripe,
 }: {
   projectId: string;
   filterState: FilterState;
@@ -173,6 +179,8 @@ export function EventsOutlierStrip({
   /** The table has an active free-text search the strip cannot apply. */
   searchIgnored?: boolean;
   onSelectRange: (range: { from: Date; to: Date }) => void;
+  /** Topic shares shown at the end of the header row. */
+  topicStripe?: TopicStripeProps | null;
 }) {
   const capture = usePostHogClientCapture();
   const [wrapperRef, size] = useElementSize<HTMLDivElement>();
@@ -209,8 +217,8 @@ export function EventsOutlierStrip({
     searchIgnored,
   );
 
-  const query: QueryType = useMemo(
-    () => ({
+  const query = useMemo(
+    (): TypedQuery<"observations", "v2"> => ({
       view: "observations",
       dimensions: [],
       // Every registered aggregate in one scan (registry-derived), so metric
@@ -370,13 +378,18 @@ export function EventsOutlierStrip({
     width > 0 &&
     ((queryResult.isPending && !queryResult.isError) || placeholderMissesGrid);
 
-  const status: MetricStripStatus = !canApplyFilters
-    ? "ready"
-    : isLoading || width === 0
-      ? "loading"
-      : queryResult.isError
-        ? "empty"
-        : "ready";
+  const status: MetricStripStatus = ((): MetricStripStatus => {
+    if (!canApplyFilters) {
+      return "ready";
+    }
+    if (isLoading || width === 0) {
+      return "loading";
+    }
+    if (queryResult.isError) {
+      return "empty";
+    }
+    return "ready";
+  })();
 
   const header = (
     <div className="pt-0.5 pr-2 pl-1">
@@ -417,6 +430,11 @@ export function EventsOutlierStrip({
             )}
           </AggDropdownController>
         )}
+        {topicStripe && (
+          <div className="ml-auto w-80 min-w-0 -translate-y-px">
+            <TopicStripe {...topicStripe} />
+          </div>
+        )}
       </MetricStripHeaderRow>
     </div>
   );
@@ -439,11 +457,11 @@ export function EventsOutlierStrip({
       stale={queryResult.isPlaceholderData && queryResult.isFetching}
       header={header}
       // Ready height (header + plot + time labels), so loading doesn't jump.
-      contentHeightClass="h-22.25"
+      contentHeightClass="h-22.75"
     >
       {!canApplyFilters ? (
         <OutlierBarStrip
-          className="mt-2 mr-2 ml-6"
+          className="mt-2.5 mr-2 ml-6"
           dense={[]}
           maxValue={0}
           ticks={[]}
@@ -454,7 +472,7 @@ export function EventsOutlierStrip({
         />
       ) : (
         <OutlierBarStrip
-          className={cn("mt-2 mr-2", yGutter.className)}
+          className={cn("mt-2.5 mr-2", yGutter.className)}
           dense={series.dense}
           maxValue={series.maxValue}
           ticks={series.ticks}

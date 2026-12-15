@@ -1,4 +1,5 @@
-/* eslint-disable no-nested-ternary, @repo/component-file-structure, @typescript-eslint/no-use-before-define */
+/* eslint-disable @repo/no-length-as-boolean */
+/* eslint-disable @repo/component-file-structure, @typescript-eslint/no-use-before-define */
 /* eslint-disable @repo/no-style-props */
 "use client";
 import { type OrderByState } from "@langfuse/shared";
@@ -12,7 +13,7 @@ import React, {
   type CSSProperties,
   type UIEventHandler,
 } from "react";
-import DocPopup from "@/src/components/layouts/doc-popup";
+import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import { DataTablePagination } from "@/src/components/table/DataTablePagination";
 import { shouldIgnoreRowClickTarget } from "@/src/components/table/shouldIgnoreRowClickTarget";
 import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
@@ -20,7 +21,6 @@ import {
   type CustomHeights,
   type RowHeight,
   MAX_CUSTOM_ROW_HEIGHT_PX,
-  RowHeightRenderingProvider,
   anchoredScrollTop,
   clampCustomRowHeightPx,
   getRowHeightTailwindClass,
@@ -29,8 +29,9 @@ import {
   resolveRowHeightRendering,
   rowHeightPresetForPx,
 } from "@/src/components/table/data-table-row-height-switch";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { RowHeightRenderingProvider } from "./RowHeightRenderingProvider";
 import {
+  type AsyncTableData,
   type DataTableCellBackground,
   type DataTableCellPadding,
   type LangfuseColumnDef,
@@ -67,6 +68,7 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { useRouter } from "next/router";
 import { useColumnSizing } from "@/src/components/table/hooks/useColumnSizing";
+import { registerSelectAllBannerSlot } from "@/src/components/table/selectAllBannerSlot";
 
 import { useAnimatedBusy } from "@/src/hooks/useAnimatedBusy";
 import {
@@ -74,6 +76,7 @@ import {
   useTableRowIsSelected,
   useTableSelectAll,
 } from "@/src/components/table/table-selection-store";
+import { ErrorBanner } from "@/src/components/design-system/ErrorBanner/ErrorBanner";
 
 interface DataTableProps<TData, TValue> {
   columns: LangfuseColumnDef<TData, TValue>[];
@@ -130,6 +133,12 @@ interface DataTableProps<TData, TValue> {
   setOrderBy?: (s: OrderByState) => void;
   help?: { description: string; href: string };
   noResultsMessage?: React.ReactNode;
+  /** Neutral sentence-case headline shown when `data.isError` is true. */
+  errorMessage?: string;
+  /** Optional supporting context shown below `errorMessage` when `data.isError` is true. */
+  errorDescription?: string;
+  /** Renders a Retry button inside the inline error state when `data.isError` is true. */
+  onRetry?: () => void;
   rowHeight?: RowHeight;
   customRowHeights?: CustomHeights;
   /**
@@ -165,13 +174,6 @@ interface DataTableProps<TData, TValue> {
   cellPadding?: DataTableCellPadding;
 }
 
-export interface AsyncTableData<T> {
-  isLoading: boolean;
-  isError: boolean;
-  data?: T;
-  error?: string;
-}
-
 function insertArrayAfterKey(array: string[], toInsert: Map<string, string[]>) {
   return array.reduce<string[]>((acc, key) => {
     if (toInsert.has(key)) {
@@ -195,6 +197,22 @@ function isValidCssVariableName({
     ? /^--(?![0-9])([a-zA-Z][a-zA-Z0-9-_]*)$/
     : /^(?![0-9])([a-zA-Z][a-zA-Z0-9-_]*)$/;
   return regex.test(name);
+}
+
+function fixedTableColumnWidth(
+  columnDef: LangfuseColumnDef<unknown>,
+  headerId: string,
+): CSSProperties["width"] {
+  if (columnDef.isFlexWidth) return "auto";
+  if (
+    isValidCssVariableName({
+      name: headerId,
+      includesHyphens: false,
+    })
+  ) {
+    return `calc(var(--header-${headerId}-size) * 1px)`;
+  }
+  return 150;
 }
 
 // These are the important styles to make sticky column pinning work!
@@ -250,8 +268,8 @@ const getCellPaddingClassName = (padding: DataTableCellPadding) => {
 };
 
 const cellBackgroundClassNames = {
-  gray: "bg-muted/50 [&_[data-slot=skeleton]]:bg-muted-foreground/20",
-  green: "bg-surface-section [&_[data-slot=skeleton]]:bg-muted-foreground/20",
+  gray: "bg-muted/50 [&_.bg-skeleton]:bg-muted-foreground/20",
+  green: "bg-surface-section [&_.bg-skeleton]:bg-muted-foreground/20",
 } satisfies Record<DataTableCellBackground, string>;
 
 const getCellBackgroundClassName = (background?: DataTableCellBackground) =>
@@ -272,6 +290,9 @@ export function DataTable<TData extends object, TValue>({
   onColumnOrderChange,
   help,
   noResultsMessage,
+  errorMessage,
+  errorDescription,
+  onRetry,
   orderBy,
   setOrderBy,
   rowHeight,
@@ -504,6 +525,32 @@ export function DataTable<TData extends object, TValue>({
   // otherwise flash a single frame.
   // Cycle length matches the sweep, so a held refresh ends on a whole sweep.
   const refetchBar = useAnimatedBusy(isFetching, REFETCH_SWEEP_MS);
+  const selectAllBannerSlotRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const slot = selectAllBannerSlotRef.current;
+    if (!slot) return;
+    return registerSelectAllBannerSlot(slot);
+  }, []);
+
+  // Width of the visible table, so a banner portaled into the header stays
+  // centered in the viewport when the columns scroll horizontally.
+  useLayoutEffect(() => {
+    const el = rowHeightScrollRef.current;
+    if (!el) return;
+    const apply = () => {
+      const style = getComputedStyle(el);
+      const paddingLeft = Number.parseFloat(style.paddingLeft) || 0;
+      const paddingRight = Number.parseFloat(style.paddingRight) || 0;
+      const width = Math.max(el.clientWidth - paddingLeft - paddingRight, 0);
+      el.style.setProperty("--select-all-banner-viewport", `${width}px`);
+    };
+    apply();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(apply);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const tableHeaders = shouldRenderGroupHeaders
     ? table.getHeaderGroups()
@@ -540,33 +587,75 @@ export function DataTable<TData extends object, TValue>({
           <div className="sticky top-0 left-0 z-30 h-0">
             <TableRefetchBar
               key={refetchBar.epoch}
-              active={refetchBar.active && !data.isLoading}
+              active={refetchBar.active && !data.isLoading && !data.isError}
             />
           </div>
           <Table>
             <TableHeader className="sticky top-0 z-20">
+              {/* First row owns the fixed-layout column widths. The banner
+                  row below is one spanning cell and must not be first, or the
+                  browser divides that cell across every column. */}
+              <tr
+                aria-hidden="true"
+                className="h-0 border-0"
+                style={{ height: 0, borderBottom: "none" }}
+              >
+                {table
+                  .getHeaderGroups()
+                  .at(-1)
+                  ?.headers.filter((header) => header.column.getIsVisible())
+                  .map((header) => {
+                    const columnDef = header.column
+                      .columnDef as LangfuseColumnDef<unknown>;
+                    return (
+                      <td
+                        key={header.id}
+                        className={cn(
+                          "h-0 border-0 p-0",
+                          columnDef.hideBelowMd && "hidden md:table-cell",
+                        )}
+                        style={{
+                          width: fixedTableColumnWidth(columnDef, header.id),
+                          height: 0,
+                          padding: 0,
+                          borderWidth: 0,
+                          lineHeight: 0,
+                          fontSize: 0,
+                        }}
+                      />
+                    );
+                  })}
+              </tr>
+              {/* The select-all banner portals into this row so it sticks with
+                  the header, under any metric strip rendered above the table.
+                  An empty slot collapses the row. */}
+              <tr className="[&:has([data-select-all-banner-slot]:empty)]:hidden">
+                <td
+                  colSpan={Math.max(table.getVisibleLeafColumns().length, 1)}
+                  className="bg-surface p-0"
+                >
+                  <div
+                    className="sticky left-0 max-w-full px-2"
+                    style={{
+                      width: "var(--select-all-banner-viewport, 100%)",
+                    }}
+                  >
+                    <div
+                      ref={selectAllBannerSlotRef}
+                      data-select-all-banner-slot=""
+                    />
+                  </div>
+                </td>
+              </tr>
               {tableHeaders.map((headerGroup) => (
                 <TableRow key={headerGroup.id}>
                   {headerGroup.headers.map((header) => {
                     const columnDef = header.column
                       .columnDef as LangfuseColumnDef<unknown>;
                     const sortingEnabled = columnDef.enableSorting;
-                    // if the header id does not translate to a valid css variable name, default to 150px as width
-                    // may only happen for dynamic columns, as column names are user defined
-                    const width = (() => {
-                      if (columnDef.isFlexWidth) {
-                        return "auto";
-                      }
-                      if (
-                        isValidCssVariableName({
-                          name: header.id,
-                          includesHyphens: false,
-                        })
-                      ) {
-                        return `calc(var(--header-${header.id}-size) * 1px)`;
-                      }
-                      return 150;
-                    })();
+                    // Dynamic column names are user defined and may not be a
+                    // valid CSS variable. Those fall back to 150px.
+                    const width = fixedTableColumnWidth(columnDef, header.id);
 
                     return header.column.getIsVisible() ? (
                       <TableHead
@@ -576,6 +665,7 @@ export function DataTable<TData extends object, TValue>({
                           sortingEnabled && "cursor-pointer",
                           getPinningClasses(header.column),
                           columnDef.headerClassName,
+                          columnDef.sensitive && "ph-no-capture",
                           columnDef.hideBelowMd && "hidden md:table-cell",
                         )}
                         style={{
@@ -669,7 +759,13 @@ export function DataTable<TData extends object, TValue>({
                                   columnDef.headerTooltip.description
                                 }
                                 href={columnDef.headerTooltip.href}
-                              />
+                              >
+                                {({ getTriggerProps }) => (
+                                  <DocPopupTrigger
+                                    triggerProps={getTriggerProps()}
+                                  />
+                                )}
+                              </DocPopup>
                             )}
                             {sortingEnabled && orderBy?.column === columnDef.id
                               ? renderOrderingIndicator(orderBy)
@@ -718,6 +814,10 @@ export function DataTable<TData extends object, TValue>({
                 data={data}
                 help={help}
                 noResultsMessage={noResultsMessage}
+                errorMessage={errorMessage}
+                errorDescription={errorDescription}
+                onRetry={onRetry}
+                isRetrying={data.isError && Boolean(isFetching)}
                 onRowClick={hasRowClickAction ? handleOnRowClick : undefined}
                 renderRow={renderRow}
                 getRowClassName={getRowClassName}
@@ -745,6 +845,10 @@ export function DataTable<TData extends object, TValue>({
                 data={data}
                 help={help}
                 noResultsMessage={noResultsMessage}
+                errorMessage={errorMessage}
+                errorDescription={errorDescription}
+                onRetry={onRetry}
+                isRetrying={data.isError && Boolean(isFetching)}
                 onRowClick={hasRowClickAction ? handleOnRowClick : undefined}
                 renderRow={renderRow}
                 getRowClassName={getRowClassName}
@@ -889,6 +993,10 @@ interface TableBodyComponentProps<TData> {
   data: AsyncTableData<TData[]>;
   help?: { description: string; href: string };
   noResultsMessage?: React.ReactNode;
+  errorMessage?: string;
+  errorDescription?: string;
+  onRetry?: () => void;
+  isRetrying?: boolean;
   onRowClick?: (row: TData, event?: React.MouseEvent) => void;
   renderRow?: (props: {
     row: Row<TData>;
@@ -1044,6 +1152,10 @@ function TableBodyComponent<TData>({
   data,
   help,
   noResultsMessage,
+  errorMessage,
+  errorDescription,
+  onRetry,
+  isRetrying = false,
   onRowClick,
   renderRow,
   getRowClassName,
@@ -1507,9 +1619,14 @@ function TableBodyComponent<TData>({
       clipContent: rowResizeEnabled,
     });
 
+  const isLoading = data.isLoading || (!data.isError && !data.data);
+  const isError = !data.isLoading && data.isError;
+  const hasRows = !isLoading && !isError && rowModelRows.length > 0;
+  const isEmpty = !isLoading && !isError && rowModelRows.length === 0;
+
   return (
     <TableBody ref={tableBodyRef}>
-      {data.isLoading || !data.data ? (
+      {isLoading && (
         <RowHeightRenderingProvider
           compact={committedRendering.compact}
           expandedRead={committedRendering.expandedRead}
@@ -1531,6 +1648,7 @@ function TableBodyComponent<TData>({
                       getPinningClasses(column),
                       getCellBackgroundClassName(columnDef.cellBackground),
                       columnDef.cellClassName,
+                      columnDef.sensitive && "ph-no-capture",
                       columnDef.hideBelowMd && "hidden md:table-cell",
                     )}
                     style={{
@@ -1553,9 +1671,9 @@ function TableBodyComponent<TData>({
                         }
 
                         return (
-                          <Skeleton
+                          <div
                             className={cn(
-                              "h-4 w-1/2",
+                              "bg-skeleton rounded-md h-4 w-1/2",
                               "min-w-[3rem]",
                               (rowIndex + columnIndex) % 4 === 0 && "w-3/4",
                               (rowIndex + columnIndex) % 4 === 1 && "w-1/2",
@@ -1572,7 +1690,39 @@ function TableBodyComponent<TData>({
             </TableRow>
           ))}
         </RowHeightRenderingProvider>
-      ) : rowModelRows.length ? (
+      )}
+      {isError && (
+        <TableRow className="hover:bg-transparent">
+          <TableCell
+            colSpan={Math.max(visibleColumns.length, 1)}
+            className="p-0"
+          >
+            <div
+              className="sticky left-0 flex max-w-full justify-center px-4 py-8"
+              style={{
+                width: "var(--select-all-banner-viewport, 100%)",
+              }}
+            >
+              <div className="w-full max-w-lg">
+                {onRetry ? (
+                  <ErrorBanner
+                    message={errorMessage}
+                    description={errorDescription}
+                    onRetry={onRetry}
+                    isRetrying={isRetrying}
+                  />
+                ) : (
+                  <ErrorBanner
+                    message={errorMessage}
+                    description={errorDescription}
+                  />
+                )}
+              </div>
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
+      {hasRows &&
         rowModelRows.map((row) => (
           <TableDataRow
             key={row.id}
@@ -1600,8 +1750,8 @@ function TableBodyComponent<TData>({
             highlightAllRows={highlightAllRows}
             selectionStore={selectionStore}
           />
-        ))
-      ) : (
+        ))}
+      {isEmpty && (
         <TableRow className="hover:bg-transparent">
           <TableCell colSpan={columns.length} className="h-24">
             <div className="text-muted-foreground pointer-events-none absolute left-[50%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center text-center text-sm">
@@ -1609,7 +1759,11 @@ function TableBodyComponent<TData>({
                 <>
                   No results.{" "}
                   {help && (
-                    <DocPopup description={help.description} href={help.href} />
+                    <DocPopup description={help.description} href={help.href}>
+                      {({ getTriggerProps }) => (
+                        <DocPopupTrigger triggerProps={getTriggerProps()} />
+                      )}
+                    </DocPopup>
                   )}
                 </>
               )}
@@ -1665,11 +1819,10 @@ function TableDataRow<TData>({
     if (rowResizeEnabled && row.index > 0) resizeEdges.push("below");
     if (rowResizeEnabled && isLastRow) resizeEdges.push("last");
     else if (rowResizeEnabled) resizeEdges.push("above");
-    const primaryEdge: RowResizeEdge | null = isPrimaryHandle
-      ? isLastRow
-        ? "last"
-        : "above"
-      : null;
+    const primaryEdge: RowResizeEdge | null = (() => {
+      if (!isPrimaryHandle) return null;
+      return isLastRow ? "last" : "above";
+    })();
 
     return (
       <TableCell
@@ -1683,6 +1836,7 @@ function TableDataRow<TData>({
           getPinningClasses(cell.column),
           getCellBackgroundClassName(columnDef.cellBackground),
           columnDef.cellClassName,
+          columnDef.sensitive && "ph-no-capture",
           columnDef.hideBelowMd && "hidden md:table-cell",
         )}
         style={{
@@ -1706,17 +1860,21 @@ function TableDataRow<TData>({
             clipContent: rowResizeEnabled,
           })}
         >
-          {isStringCell && isSmallRowHeight ? (
+          {isStringCell ? (
             <div
-              className="min-w-0 truncate leading-normal"
-              title={getPlainTextFromReactNode(
-                flexRender(cell.column.columnDef.cell, cell.getContext()),
-              )}
+              className={
+                isSmallRowHeight
+                  ? "min-w-0 truncate leading-normal"
+                  : "flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-ellipsis"
+              }
+              title={
+                isSmallRowHeight
+                  ? getPlainTextFromReactNode(
+                      flexRender(cell.column.columnDef.cell, cell.getContext()),
+                    )
+                  : undefined
+              }
             >
-              {flexRender(cell.column.columnDef.cell, cell.getContext())}
-            </div>
-          ) : isStringCell && !isSmallRowHeight ? (
-            <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-ellipsis">
               {flexRender(cell.column.columnDef.cell, cell.getContext())}
             </div>
           ) : (
@@ -1824,6 +1982,12 @@ const MemoizedTableBody = React.memo(TableBodyComponent, (prev, next) => {
     !next.data.isLoading && !next.data.isError ? next.data.data : undefined;
   if (prevDataArr !== nextDataArr) return false;
   if (prev.data.isLoading !== next.data.isLoading) return false;
+  if (prev.data.isError !== next.data.isError) return false;
+  if (prev.data.error !== next.data.error) return false;
+  if (prev.errorMessage !== next.errorMessage) return false;
+  if (prev.errorDescription !== next.errorDescription) return false;
+  if (prev.onRetry !== next.onRetry) return false;
+  if (prev.isRetrying !== next.isRetrying) return false;
   if (prev.rowheighttw !== next.rowheighttw) return false;
   if (prev.rowHeight !== next.rowHeight) return false;
   if (prev.rowHeightPx !== next.rowHeightPx) return false;

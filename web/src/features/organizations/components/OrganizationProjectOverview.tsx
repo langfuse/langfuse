@@ -1,8 +1,6 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import {
-  BookOpen,
+  ArrowDownAz,
   LockIcon,
-  MessageSquareText,
   Settings,
   Users,
   PlusIcon,
@@ -16,48 +14,106 @@ import {
   CardHeader,
   CardTitle,
 } from "@/src/components/ui/card";
-import { Separator } from "@/src/components/ui/separator";
-import Header from "@/src/components/layouts/header";
+import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
 import Link from "next/link";
 import { StringParam, useQueryParams } from "use-query-params";
-import { Input } from "@/src/components/ui/input";
 import {
   hasOrganizationAccess,
   useHasOrganizationAccess,
 } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { env } from "@/src/env.mjs";
-import { Fragment, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
-import {
-  createOrganizationRoute,
-  createProjectRoute,
-} from "@/src/features/setup/setupRoutes";
-import { isCloudPlan, planLabels } from "@langfuse/shared";
+import { createProjectRoute } from "@/src/features/setup/setupRoutes";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { type Session } from "next-auth";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { AgentToolsBanner } from "@/src/features/developer-tools/components/AgentToolsBanner";
-import {
-  V4MigrationBanner,
-  useV4MigrationBannerState,
-} from "@/src/features/v4-migration/V4MigrationBanner";
 import { V4MigrationProjectChip } from "@/src/features/v4-migration/V4MigrationProjectChip";
 import { api } from "@/src/utils/api";
 import { formatCompactRelativeTime } from "@/src/utils/dates";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useAccountV4MigrationData } from "@/src/features/v4-migration/hooks/useV4MigrationData";
 import { getProjectMigrationReadiness } from "@/src/features/v4-migration/migrationData";
-import { ErrorPage } from "@/src/components/error-page";
+import { ErrorPage } from "@/src/components/ErrorPage";
 import { GatewayLaunchBanner } from "@/src/features/ai-gateway/components/GatewayLaunch/GatewayLaunchBanner";
-import { useGatewayKeyReminder } from "@/src/features/ai-gateway/hooks/useGatewayKeyReminder";
 import { useGatewayLaunchTarget } from "@/src/features/ai-gateway/hooks/useGatewayLaunchEligibility";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { useRequestFeatureFromAdmins } from "@/src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins";
 import { getContextualFeatureFlags } from "@/src/features/feature-flags/utils";
 import { gatewayOnlyLanding } from "@/src/features/organizations/utils/gatewayOnlyLanding";
 import { OrganizationSettingsTile } from "@/src/features/organizations/components/OrganizationSettingsTile/OrganizationSettingsTile";
 import { useGatewayMemberStatus } from "@/src/features/organizations/hooks/useGatewayMemberStatus";
+import { DemoOrganizationTile } from "@/src/features/organizations/components/DemoOrganizationTile";
+import {
+  getSortedOrganizationProjects,
+  type ProjectSortOrder,
+} from "@/src/features/organizations/fns/getSortedOrganizationProjects";
+
+type Organization = NonNullable<Session["user"]>["organizations"][number];
+
+const SORT_OPTIONS: { label: string; value: ProjectSortOrder }[] = [
+  { label: "A-Z", value: "asc" },
+  { label: "Z-A", value: "desc" },
+];
+
+function sortLabel(sort: ProjectSortOrder | undefined): string {
+  if (sort === "asc") return "A-Z";
+  if (sort === "desc") return "Z-A";
+  return "Sort";
+}
+
+function parseProjectSortOrder(
+  value: string | null | undefined,
+): ProjectSortOrder | undefined {
+  if (value === "asc" || value === "desc") return value;
+  return undefined;
+}
+
+function ProjectSortDropdown({
+  value,
+  onSortChange,
+}: {
+  value: ProjectSortOrder | undefined;
+  onSortChange: (sort: ProjectSortOrder | undefined) => void;
+}) {
+  return (
+    <DropdownMenu
+      ariaLabel="Sort projects"
+      placement="bottom-end"
+      items={[
+        {
+          type: "checkbox",
+          id: "default",
+          title: "Default order",
+          checked: value === undefined,
+          closeOnCheckedChange: true,
+          onCheckedChange: () => onSortChange(undefined),
+        },
+        ...SORT_OPTIONS.map((option) => ({
+          type: "checkbox" as const,
+          id: option.value,
+          title: option.label,
+          checked: value === option.value,
+          closeOnCheckedChange: true,
+          onCheckedChange: () => onSortChange(option.value),
+        })),
+      ]}
+    >
+      {({ getTriggerProps }) => (
+        <DesignSystemButton
+          variant="outline"
+          icon={ArrowDownAz}
+          text={sortLabel(value)}
+          type="button"
+          {...getTriggerProps()}
+        />
+      )}
+    </DropdownMenu>
+  );
+}
 
 const lastTraceLabel = (lastTraceAt: Date | string | null | undefined) =>
   lastTraceAt
@@ -74,9 +130,11 @@ const GatewayProjectMark = () => (
 const OrganizationProjectTiles = ({
   org,
   search,
+  sort,
 }: {
   org: NonNullable<Session["user"]>["organizations"][number];
   search?: string;
+  sort?: ProjectSortOrder;
 }) => {
   const v4UpgradeUiEnabled = useV4UpgradeUiEnabled();
   const gatewayAccess = useGatewaySettingsAccess(org.id);
@@ -108,11 +166,8 @@ const OrganizationProjectTiles = ({
   });
   return (
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      {org.projects
-        .filter(
-          (p) => !search || p.name.toLowerCase().includes(search.toLowerCase()),
-        )
-        .map((project) => {
+      {getSortedOrganizationProjects(org.projects, { search, sort }).map(
+        (project) => {
           const migrationStatus = migrationStatusByProjectId.get(project.id);
           const migrationReadiness = migrationStatus
             ? getProjectMigrationReadiness(migrationStatus)
@@ -205,48 +260,15 @@ const OrganizationProjectTiles = ({
               )}
             </Card>
           );
-        })}
+        },
+      )}
     </div>
   );
 };
 
-const DemoOrganizationTile = () => {
-  const capture = usePostHogClientCapture();
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Try Langfuse Demo</CardTitle>
-      </CardHeader>
-      <CardContent>
-        We have built a Q&A chatbot that answers questions based on the Langfuse
-        Docs. Interact with it to see traces in Langfuse.
-      </CardContent>
-      <CardFooter>
-        <Button asChild variant="secondary">
-          <Link
-            href={`/project/${env.NEXT_PUBLIC_DEMO_PROJECT_ID}/traces`}
-            onClick={() =>
-              capture("organizations:demo_project_button_click", {
-                location: "project_overview_demo_tile",
-              })
-            }
-          >
-            View Demo Project
-          </Link>
-        </Button>
-      </CardFooter>
-    </Card>
-  );
-};
-
-const OrganizationActionButtons = ({
-  orgId,
-  primaryButtonVariant = "default",
-}: {
-  orgId: string;
-  primaryButtonVariant?: "default" | "secondary";
-}) => {
+const OrganizationActionButtons = ({ orgId }: { orgId: string }) => {
+  const session = useSession();
+  const gatewayOnly = gatewayOnlyLanding(session.data, orgId) !== undefined;
   const membersViewAccess = useHasOrganizationAccess({
     organizationId: orgId,
     scope: "organizationMembers:read",
@@ -255,44 +277,27 @@ const OrganizationActionButtons = ({
     organizationId: orgId,
     scope: "projects:create",
   });
-  const gatewayKeyReminder = useGatewayKeyReminder(orgId);
 
   return (
     <>
-      <Button asChild variant="ghost" className="relative">
-        <Link
-          href={`/organization/${orgId}/settings`}
-          aria-label={
-            gatewayKeyReminder
-              ? "Organization settings: get your AI Gateway API key"
-              : "Organization settings"
-          }
-        >
-          <Settings size="base" color="default" />
-          {gatewayKeyReminder && (
-            <span
-              aria-hidden="true"
-              className="absolute top-1.5 right-1.5 size-1.75 rounded-full bg-orange-400"
-            />
-          )}
-        </Link>
-      </Button>
       {membersViewAccess && (
-        <Button asChild variant="ghost">
-          <Link href={`/organization/${orgId}/settings/members`}>
-            <Users size="base" color="default" />
-          </Link>
-        </Button>
+        <DesignSystemButton
+          href={`/organization/${orgId}/settings/members`}
+          variant="outline"
+          icon={Users}
+          text="Members"
+        />
       )}
-      {createProjectAccess ? (
-        <Button asChild variant={primaryButtonVariant}>
+      {createProjectAccess && (
+        <Button asChild>
           <Link href={createProjectRoute(orgId)}>
             <PlusIcon size="base" __rawClassName="mr-2" aria-hidden="true" />
             New project
           </Link>
         </Button>
-      ) : (
-        <Button disabled variant={primaryButtonVariant}>
+      )}
+      {!createProjectAccess && !gatewayOnly && (
+        <Button disabled>
           <LockIcon size="base" __rawClassName="mr-2" aria-hidden="true" />
           New project
         </Button>
@@ -301,13 +306,82 @@ const OrganizationActionButtons = ({
   );
 };
 
+/** ConnectedGatewayMemberTile loads the member's gateway status into the tile */
+const ConnectedGatewayMemberTile = ({ org }: { org: Organization }) => {
+  const state = useGatewayMemberStatus(org.id);
+  return (
+    <OrganizationSettingsTile orgId={org.id} orgName={org.name} state={state} />
+  );
+};
+
+/** OrganizationProjects lists the org's projects, or points to its settings (gateway-only members: the gateway) when the user has none */
+const OrganizationProjects = ({
+  org,
+  search,
+  sort,
+}: {
+  org: Organization;
+  search?: string;
+  sort?: ProjectSortOrder;
+}) => {
+  const session = useSession();
+  const canCreateProject = useHasOrganizationAccess({
+    organizationId: org.id,
+    scope: "projects:create",
+  });
+
+  if (org.projects.length > 0) {
+    return <OrganizationProjectTiles org={org} search={search} sort={sort} />;
+  }
+  if (gatewayOnlyLanding(session.data, org.id)?.canUseGateway === true) {
+    return <ConnectedGatewayMemberTile org={org} />;
+  }
+  return (
+    <OrganizationSettingsTile
+      orgId={org.id}
+      orgName={org.name}
+      state={canCreateProject ? "noProjects" : "noProjectAccess"}
+    />
+  );
+};
+
+/** One banner at a time: the gateway launch, else the agent-tools pitch. */
+const pageBanner = ({
+  v4UpgradeUiEnabled,
+  gatewayBanner,
+}: {
+  v4UpgradeUiEnabled: boolean;
+  gatewayBanner: ReactNode;
+}): ReactNode => {
+  if (gatewayBanner) return gatewayBanner;
+  return v4UpgradeUiEnabled ? null : <AgentToolsBanner />;
+};
+
 const SingleOrganizationPage = ({
   org,
   search,
+  sort,
+  onSortChange,
+  banner,
 }: {
-  org: NonNullable<Session["user"]>["organizations"][number];
+  org: Organization;
   search?: string;
+  sort?: ProjectSortOrder;
+  onSortChange: (sort: ProjectSortOrder | undefined) => void;
+  banner: ReactNode;
 }) => {
+  const session = useSession();
+  const gatewayOnly = gatewayOnlyLanding(session.data, org.id) !== undefined;
+  const membersViewAccess = useHasOrganizationAccess({
+    organizationId: org.id,
+    scope: "organizationMembers:read",
+  });
+  const createProjectAccess = useHasOrganizationAccess({
+    organizationId: org.id,
+    scope: "projects:create",
+  });
+  const hasHeaderActions =
+    membersViewAccess || createProjectAccess || !gatewayOnly;
   const isDemoOrg =
     env.NEXT_PUBLIC_DEMO_ORG_ID === org.id &&
     org.projects.some((p) => p.id === env.NEXT_PUBLIC_DEMO_PROJECT_ID);
@@ -324,99 +398,33 @@ const SingleOrganizationPage = ({
     );
   }
 
+  const sortControl =
+    org.projects.length > 0 ? (
+      <ProjectSortDropdown value={sort} onSortChange={onSortChange} />
+    ) : null;
+
   return (
     <ContainerPage
       headerProps={{
-        title: org.name,
-        actionButtonsRight: <OrganizationActionButtons orgId={org.id} />,
+        title: "Projects",
+        actionButtonsRight: (
+          <>
+            {sortControl}
+            <OrganizationActionButtons orgId={org.id} />
+          </>
+        ),
+        // The sort menu portals outside the mobile overflow popover. Keeping it
+        // in that popover unmounts the menu on the choice press, so the sort
+        // never reaches the URL. The other actions stay in the overflow.
+        mobileActionButtons: sortControl,
+        actionButtonsMenu: hasHeaderActions ? (
+          <OrganizationActionButtons orgId={org.id} />
+        ) : undefined,
       }}
     >
-      <OrganizationProjects org={org} search={search} />
+      {banner}
+      <OrganizationProjects org={org} search={search} sort={sort} />
     </ContainerPage>
-  );
-};
-
-const SingleOrganizationProjectOverviewTile = ({
-  org,
-  search,
-}: {
-  org: NonNullable<Session["user"]>["organizations"][number];
-  search?: string;
-}) => {
-  const isDemoOrg =
-    env.NEXT_PUBLIC_DEMO_ORG_ID === org.id &&
-    org.projects.some((p) => p.id === env.NEXT_PUBLIC_DEMO_PROJECT_ID);
-
-  if (isDemoOrg) {
-    return (
-      <div key={org.id}>
-        <DemoOrganizationTile />
-      </div>
-    );
-  }
-
-  return (
-    <div key={org.id}>
-      <Header
-        title={org.name}
-        className="truncate"
-        labelBadge={
-          org.id === env.NEXT_PUBLIC_DEMO_ORG_ID ? "Demo Org" : undefined
-        }
-        label={
-          isCloudPlan(org.plan)
-            ? {
-                text: planLabels[org.plan],
-                href: `/organization/${org.id}/settings/billing`,
-              }
-            : undefined
-        }
-        actionButtons={
-          <OrganizationActionButtons
-            orgId={org.id}
-            primaryButtonVariant="secondary"
-          />
-        }
-      />
-      <OrganizationProjects org={org} search={search} />
-    </div>
-  );
-};
-
-/** OrganizationProjects lists the org's projects, or points to its settings (gateway-only members: the gateway) when the user has none */
-const OrganizationProjects = ({
-  org,
-  search,
-}: {
-  org: Organization;
-  search?: string;
-}) => {
-  const session = useSession();
-  const canCreateProject = useHasOrganizationAccess({
-    organizationId: org.id,
-    scope: "projects:create",
-  });
-
-  if (org.projects.length > 0) {
-    return <OrganizationProjectTiles org={org} search={search} />;
-  }
-  if (gatewayOnlyLanding(session.data, org.id)?.canUseGateway === true) {
-    return <ConnectedGatewayMemberTile org={org} />;
-  }
-  return (
-    <OrganizationSettingsTile
-      orgId={org.id}
-      orgName={org.name}
-      state={canCreateProject ? "noProjects" : "noProjectAccess"}
-    />
-  );
-};
-
-/** ConnectedGatewayMemberTile loads the member's gateway status into the tile */
-const ConnectedGatewayMemberTile = ({ org }: { org: Organization }) => {
-  const state = useGatewayMemberStatus(org.id);
-  return (
-    <OrganizationSettingsTile orgId={org.id} orgName={org.name} state={state} />
   );
 };
 
@@ -425,34 +433,45 @@ export const OrganizationProjectOverview = () => {
   const queryOrgId = router.query.organizationId;
   const session = useSession();
   const v4UpgradeUiEnabled = useV4UpgradeUiEnabled();
-  const canCreateOrg = session.data?.user?.canCreateOrganizations;
   const organizations = session.data?.user?.organizations;
-  const [{ search }, setQueryParams] = useQueryParams({ search: StringParam });
-  const v4MigrationBannerState = useV4MigrationBannerState(v4UpgradeUiEnabled);
+  const [{ search, projectSort }, setQueryParams] = useQueryParams({
+    search: StringParam,
+    projectSort: StringParam,
+  });
+  const sort = parseProjectSortOrder(projectSort);
   const landing = gatewayOnlyLanding(session.data, queryOrgId);
-  const gatewayLaunchCandidates = (organizations ?? [])
-    .filter(
-      (org) =>
-        org.id !== env.NEXT_PUBLIC_DEMO_ORG_ID &&
-        getContextualFeatureFlags(session.data?.user, {
-          organizationId: org.id,
-        })?.aiGateway === true &&
-        hasOrganizationAccess({
-          session: session.data,
-          organizationId: org.id,
-          scope: "gateway:invoke",
-        }),
-    )
-    .map((org) => ({
+  const org = organizations?.find((item) => item.id === queryOrgId);
+  const gatewayLaunchCandidates =
+    org &&
+    org.id !== env.NEXT_PUBLIC_DEMO_ORG_ID &&
+    getContextualFeatureFlags(session.data?.user, {
       organizationId: org.id,
-      organizationName: org.name,
-      canManage: hasOrganizationAccess({
-        session: session.data,
-        organizationId: org.id,
-        scope: "gateway:manage",
-      }),
-    }));
+    })?.aiGateway === true &&
+    hasOrganizationAccess({
+      session: session.data,
+      organizationId: org.id,
+      scope: "gateway:invoke",
+    })
+      ? [
+          {
+            organizationId: org.id,
+            organizationName: org.name,
+            canManage: hasOrganizationAccess({
+              session: session.data,
+              organizationId: org.id,
+              scope: "gateway:manage",
+            }),
+          },
+        ]
+      : [];
   const gatewayLaunchTarget = useGatewayLaunchTarget(gatewayLaunchCandidates);
+  const gatewaySetupRequest = useRequestFeatureFromAdmins({
+    organizationId:
+      gatewayLaunchTarget?.state === "ask-admin"
+        ? gatewayLaunchTarget.organizationId
+        : undefined,
+    feature: "aiGateway",
+  });
   const userId = session.data?.user?.id;
 
   if (landing && !landing.canUseGateway) {
@@ -468,180 +487,38 @@ export const OrganizationProjectOverview = () => {
     return "loading...";
   }
 
-  const showOnboarding =
-    organizations.filter((org) => org.id !== env.NEXT_PUBLIC_DEMO_ORG_ID)
-      .length === 0 && !queryOrgId;
-
-  if (queryOrgId) {
-    const org = organizations.find((org) => org.id === queryOrgId);
-
-    if (!org) {
-      return (
-        <ErrorPage
-          title="Organization not found"
-          message="This organization does not exist or you do not have access to it."
-        />
-      );
-    }
-
-    return <SingleOrganizationPage org={org} search={search ?? undefined} />;
-  }
-
-  return (
-    <ContainerPage
-      headerProps={{
-        title: "Organizations",
-        help: {
-          description:
-            "Organizations help you manage access to projects. Each organization can have multiple projects and team members with different roles.",
-          href: "https://langfuse.com/docs/rbac",
-        },
-        breadcrumb: [
-          {
-            name: "Organizations",
-            href: "/",
-          },
-        ],
-        actionButtonsRight: (
-          <>
-            <Input
-              className="mr-1 w-36 lg:w-56"
-              placeholder="Search projects"
-              onChange={(e) => setQueryParams({ search: e.target.value })}
-            />
-            {canCreateOrg && (
-              <Button
-                data-testid="create-organization-btn"
-                variant="secondary"
-                asChild
-              >
-                <Link href={createOrganizationRoute}>
-                  <PlusIcon
-                    size="base"
-                    color="default"
-                    __rawClassName="mr-1.5"
-                    aria-hidden="true"
-                  />
-                  New Organization
-                </Link>
-              </Button>
-            )}
-          </>
-        ),
-      }}
-    >
-      {pageBanner({
-        v4UpgradeUiEnabled,
-        v4MigrationBannerState,
-        gatewayBanner:
-          gatewayLaunchTarget && userId ? (
-            <GatewayLaunchBanner target={gatewayLaunchTarget} userId={userId} />
-          ) : null,
-      })}
-      {showOnboarding && <Onboarding />}
-      {organizations
-        .map((org) => {
-          const isDemo = env.NEXT_PUBLIC_DEMO_ORG_ID === org.id;
-          return [org, isDemo] as const;
-        })
-        .sort(([, isDemoA], [, isDemoB]) => {
-          if (isDemoA) return 1;
-          if (isDemoB) return -1;
-          return 0;
-        })
-        .map(([org, isDemo], index) => {
-          return (
-            <Fragment key={org.id}>
-              {!queryOrgId && isDemo && <Separator className="my-8" />}
-              <div key={org.id} className={index > 0 && !isDemo ? "mt-8" : ""}>
-                <SingleOrganizationProjectOverviewTile
-                  org={org}
-                  search={search ?? undefined}
-                />
-              </div>
-            </Fragment>
-          );
-        })}
-    </ContainerPage>
-  );
-};
-
-/** One banner at a time: v4 migration work first, then the gateway launch. */
-const pageBanner = ({
-  v4UpgradeUiEnabled,
-  v4MigrationBannerState,
-  gatewayBanner,
-}: {
-  v4UpgradeUiEnabled: boolean;
-  v4MigrationBannerState: ReturnType<typeof useV4MigrationBannerState>;
-  gatewayBanner: ReactNode;
-}): ReactNode => {
-  if (
-    v4UpgradeUiEnabled &&
-    v4MigrationBannerState.projectsNeedingMigration > 0 &&
-    !v4MigrationBannerState.isDismissed
-  ) {
+  if (!org) {
     return (
-      <V4MigrationBanner
-        projectsNeedingMigration={
-          v4MigrationBannerState.projectsNeedingMigration
-        }
-        totalProjects={v4MigrationBannerState.totalProjects}
+      <ErrorPage
+        title="Organization not found"
+        message="This organization does not exist or you do not have access to it."
       />
     );
   }
-  // The v4 banner takes precedence once its checks finish, so showing the
-  // gateway banner before then would flash it and swap it out.
-  if (v4UpgradeUiEnabled && v4MigrationBannerState.isChecking) return null;
-  if (gatewayBanner) return gatewayBanner;
-  return v4UpgradeUiEnabled ? null : <AgentToolsBanner />;
-};
 
-const Onboarding = () => {
-  const session = useSession();
-  const canCreateOrgs = session.data?.user?.canCreateOrganizations;
   return (
-    <Card className="mt-5">
-      <CardHeader>
-        <CardTitle data-testid="create-new-project-title">
-          Get Started
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <CardDescription>
-          {canCreateOrgs
-            ? "Create an organization to get started. Alternatively, ask your organization admin to invite you."
-            : "You need to get invited to an organization to get started with Langfuse."}
-        </CardDescription>
-      </CardContent>
-      <CardFooter className="flex gap-4">
-        {canCreateOrgs && (
-          <Button data-testid="create-project-btn" asChild>
-            <Link href={createOrganizationRoute}>
-              <PlusIcon size="base" __rawClassName="mr-2" aria-hidden="true" />
-              New Organization
-            </Link>
-          </Button>
-        )}
-        <Button variant="secondary" asChild>
-          <Link href="https://langfuse.com/docs" target="_blank">
-            <BookOpen size="base" __rawClassName="mr-2" aria-hidden="true" />
-            Docs
-          </Link>
-        </Button>
-        <Button variant="secondary" asChild>
-          <Link href="https://langfuse.com/docs/ask-ai" target="_blank">
-            <MessageSquareText
-              size="base"
-              __rawClassName="mr-2"
-              aria-hidden="true"
+    <SingleOrganizationPage
+      org={org}
+      search={search ?? undefined}
+      sort={sort}
+      onSortChange={(nextSort) =>
+        setQueryParams({ projectSort: nextSort ?? undefined })
+      }
+      banner={pageBanner({
+        v4UpgradeUiEnabled,
+        gatewayBanner:
+          gatewayLaunchTarget && userId ? (
+            <GatewayLaunchBanner
+              target={gatewayLaunchTarget}
+              userId={userId}
+              requestSetup={
+                gatewayLaunchTarget.state === "ask-admin"
+                  ? gatewaySetupRequest
+                  : undefined
+              }
             />
-            Ask AI
-          </Link>
-        </Button>
-      </CardFooter>
-    </Card>
+          ) : null,
+      })}
+    />
   );
 };
-
-type Organization = NonNullable<Session["user"]>["organizations"][number];

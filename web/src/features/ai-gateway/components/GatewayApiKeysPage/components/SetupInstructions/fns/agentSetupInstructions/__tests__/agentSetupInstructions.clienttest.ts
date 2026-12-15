@@ -7,6 +7,7 @@ import { formatAgentSetupMarkdown } from "../formatAgentSetupMarkdown";
 const context = {
   gatewayOrigin: "https://gateway.example.com",
   providers: ["ANTHROPIC" as const],
+  apiProviders: ["ANTHROPIC" as const],
 };
 
 describe("agent setup instructions", () => {
@@ -24,10 +25,15 @@ describe("agent setup instructions", () => {
   });
 
   it("falls back to every provider and warns when none is enabled", () => {
-    const api = buildApiInstructions({ ...context, providers: [] });
+    const api = buildApiInstructions({
+      ...context,
+      providers: [],
+      apiProviders: [],
+    });
     const openCodeConfig = buildOpenCodeInstructions({
       ...context,
       providers: [],
+      apiProviders: [],
     }).steps.find((step) => step.language === "json")?.code;
 
     expect(api.warning).toBeDefined();
@@ -39,12 +45,29 @@ describe("agent setup instructions", () => {
     );
   });
 
-  it("puts the key placeholder into the commands of every terminal setup", () => {
+  it("lists OpenAI models without a warning when only a Chat Completions provider is enabled", () => {
+    const setups = buildAgentSetupInstructions({
+      ...context,
+      providers: [],
+      apiProviders: ["OPENAI"],
+    });
+    const api = setups.find((s) => s.id === "api");
+    const codex = setups.find((s) => s.id === "codex");
+
+    expect(api?.warning).toBeUndefined();
+    expect(api?.steps.map((s) => s.code).join("\n")).toContain(
+      "/openai/v1/models",
+    );
+    expect(codex?.warning).toBeDefined();
+  });
+
+  it("puts the key placeholder into the commands of every env-based setup", () => {
     for (const instructions of buildAgentSetupInstructions(context)) {
-      // Desktop apps take the key in a settings field, not a command.
+      // Desktop apps and OpenCode prompt for the key in their UI or CLI instead of a command.
       if (
         instructions.id === "claude-desktop" ||
-        instructions.id === "copilot-desktop"
+        instructions.id === "copilot-desktop" ||
+        instructions.id === "opencode"
       )
         continue;
       const code = instructions.steps.flatMap((s) => s.code ?? []).join("\n");
@@ -74,9 +97,15 @@ describe("agent setup instructions", () => {
   it("copies markdown with a heading and docs link", () => {
     for (const instructions of buildAgentSetupInstructions(context)) {
       const markdown = formatAgentSetupMarkdown(instructions);
+      const hasCodePlaceholder = instructions.steps.some((step) =>
+        step.code?.includes(GATEWAY_KEY_PLACEHOLDER),
+      );
 
       expect(markdown).toMatch(/^# /);
       expect(markdown).not.toContain("undefined");
+      expect(markdown.includes(GATEWAY_KEY_PLACEHOLDER)).toBe(
+        hasCodePlaceholder,
+      );
       expect(markdown.trimEnd().endsWith(`Docs: ${instructions.docsUrl}`)).toBe(
         true,
       );

@@ -71,8 +71,9 @@ export const PositiveBaseline = meta.story({
   play: async ({ canvasElement }) => {
     const bars = within(canvasElement).getAllByRole("graphics-symbol");
     const smallestBar = bars[0];
-    if (!smallestBar) throw new Error("Bar not found");
-    await expect(Number(smallestBar.getAttribute("height"))).toBeGreaterThan(1);
+    if (!(smallestBar instanceof SVGGraphicsElement))
+      throw new Error("Bar not found");
+    await expect(smallestBar.getBBox().height).toBeGreaterThan(1);
   },
 });
 
@@ -87,9 +88,7 @@ export const KeyboardFocus = meta.story({
     );
     await expect(tooltip).toHaveTextContent("Alpha");
     await expect(tooltip).toHaveTextContent("12");
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy");
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
       await userEvent.click(firstBar);
@@ -198,6 +197,21 @@ export const LongLabels = meta.story({
       label: `production-evaluation-run-${index + 1}-with-a-long-name`,
       value: 12 + index,
     })),
+  },
+});
+
+export const UnicodeLabelTruncation = meta.story({
+  name: "(Test) Unicode Label Truncation",
+  args: { data: [{ label: "A🚀 long category", value: 10 }] },
+  decorators: [
+    (Story) => (
+      <div className="h-40 w-[62px]">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText("A🚀…")).toBeVisible();
   },
 });
 

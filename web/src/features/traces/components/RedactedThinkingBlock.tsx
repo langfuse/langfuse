@@ -2,14 +2,8 @@ import { useState } from "react";
 import { ChevronRight } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
-export function RedactedThinkingBlock({
-  data,
-  defaultExpanded = false,
-}: {
-  data: string;
-  defaultExpanded?: boolean;
-}) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+export function RedactedThinkingBlock({ data }: { data: string }) {
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <div className="my-2">

@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
@@ -70,10 +69,11 @@ type RowData = {
 
 export function UsersTable({
   isV4,
-  showControlsInPageHeader = false,
+  showControlsInPageHeader,
 }: {
   isV4: boolean;
-  showControlsInPageHeader?: boolean;
+  /** false while the page hides the table, so its controls don't show in the page header before it */
+  showControlsInPageHeader: boolean;
 }) {
   const router = useRouter();
   const projectId = router.query.projectId as string;
@@ -381,8 +381,7 @@ export function UsersTable({
         users.data.users.map((u) => ({ id: encodeURIComponent(u.userId) })),
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [users.isSuccess, users.data]);
+  }, [setDetailPageList, users.data, users.isSuccess]);
 
   const userDetailPath = (userId: string) =>
     `/project/${projectId}/users/${encodeURIComponent(userId)}`;
@@ -427,7 +426,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The earliest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -437,7 +436,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The latest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -537,6 +536,37 @@ export function UsersTable({
     setColumnVisibility(next);
   };
 
+  const usersTableData = (() => {
+    if (users.isLoading || isViewLoading) {
+      return { isLoading: true, isError: false } as const;
+    }
+    if (users.isError) {
+      return {
+        isLoading: false,
+        isError: true,
+        error: users.error.message,
+      } as const;
+    }
+    return {
+      isLoading: false,
+      isError: false,
+      data: userRowData.rows?.map((t) => ({
+        userId: t.id,
+        environment: t.environment ?? undefined,
+        totalTraces: compactNumberFormatter(Number(t.traceCount)),
+        firstEvent: t.firstTrace?.toLocaleString() ?? "No event yet",
+        lastEvent: t.lastTrace?.toLocaleString() ?? "No event yet",
+        totalEvents: compactNumberFormatter(
+          isV4
+            ? Number(t.totalObservations ?? 0)
+            : Number(t.totalTraces ?? 0) + Number(t.totalObservations ?? 0),
+        ),
+        totalTokens: compactNumberFormatter(t.totalTokens ?? 0),
+        totalCost: usdFormatter(t.sumCalculatedTotalCost ?? 0, 2, 2),
+      })),
+    } as const;
+  })();
+
   return (
     <DataTableControlsProvider tableName={usersFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
@@ -549,10 +579,14 @@ export function UsersTable({
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
-              size={showControlsInPageHeader ? "large" : "default"}
+              spacing="page"
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={isV4}
               filterState={queryFilter.searchBarFilterState}
+              managedEnvironmentPolicy={
+                queryFilter.managedEnvironmentPolicyConfig
+              }
               setFilterState={setFiltersWrapper}
               search={{ query: searchQuery, setQuery: handleSearchChange }}
               projectId={projectId}
@@ -567,13 +601,12 @@ export function UsersTable({
           }
           toolbar={
             <DataTableToolbar
+              className="px-3"
               tableName={usersFilterConfig.tableName}
               isV4={isV4}
               rowClassName="my-1"
               filterState={queryFilter.explicitFilterState}
               columns={columns}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               currentSearchQuery={searchQuery ?? ""}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}
@@ -595,47 +628,7 @@ export function UsersTable({
             <DataTable
               tableName="users"
               columns={columns}
-              data={
-                users.isLoading || isViewLoading
-                  ? { isLoading: true, isError: false }
-                  : users.isError
-                    ? {
-                        isLoading: false,
-                        isError: true,
-                        error: users.error.message,
-                      }
-                    : {
-                        isLoading: false,
-                        isError: false,
-                        data: userRowData.rows?.map((t) => {
-                          return {
-                            userId: t.id,
-                            environment: t.environment ?? undefined,
-                            totalTraces: compactNumberFormatter(
-                              Number(t.traceCount),
-                            ),
-                            firstEvent:
-                              t.firstTrace?.toLocaleString() ?? "No event yet",
-                            lastEvent:
-                              t.lastTrace?.toLocaleString() ?? "No event yet",
-                            totalEvents: compactNumberFormatter(
-                              isV4
-                                ? Number(t.totalObservations ?? 0)
-                                : Number(t.totalTraces ?? 0) +
-                                    Number(t.totalObservations ?? 0),
-                            ),
-                            totalTokens: compactNumberFormatter(
-                              t.totalTokens ?? 0,
-                            ),
-                            totalCost: usdFormatter(
-                              t.sumCalculatedTotalCost ?? 0,
-                              2,
-                              2,
-                            ),
-                          };
-                        }),
-                      }
-              }
+              data={usersTableData}
               pagination={{
                 totalCount,
                 onChange: setPaginationState,

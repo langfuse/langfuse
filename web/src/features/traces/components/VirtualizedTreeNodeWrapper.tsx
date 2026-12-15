@@ -20,7 +20,6 @@ import {
   ItemTypeIcon,
   type LangfuseItemType,
 } from "@/src/components/ItemBadge";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { ChevronRight } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
@@ -47,15 +46,16 @@ interface TreeNodeWrapperProps {
 
   // Selection/interaction
   isSelected: boolean;
-  onSelect: () => void;
-  /** Mirrors the row's `hover:` surface so content can restyle with it. */
-  onHoverChange?: (isHovered: boolean) => void;
+  /** Absent for a read-only row: no pointer and no hover wash. */
+  onSelect?: () => void;
 
   // Content to render (fully decoupled from tree structure)
   children: ReactNode;
 
   // Optional customization
   className?: string;
+  /** Replaces the default selected and hover wash. */
+  surfaceClassName?: string;
 }
 
 /** Placeholder row: same geometry, a skeleton in the icon slot, no actions. */
@@ -74,6 +74,7 @@ export function VirtualizedTreeNodeWrapper(
   const hasChildren = props.hasChildren ?? false;
   const isCollapsed = loaded?.isCollapsed ?? false;
   const isSelected = loaded?.isSelected ?? false;
+  const onSelect = loaded?.onSelect;
   const { depth, treeLines, isLastSibling } = metadata;
   const maxVisualDepth = metadata.maxVisualDepth ?? Infinity;
   // Visual depth: real depth, capped so indentation never exceeds the
@@ -86,31 +87,29 @@ export function VirtualizedTreeNodeWrapper(
   return (
     <div
       className={cn(
-        "group relative flex w-full px-0",
-        loaded && "cursor-pointer",
+        "group relative flex w-full px-0 py-0",
+        onSelect && "cursor-pointer",
         // Dim unselected rows in dark only — in light the gray read as washed
         // out, an accepted light/dark inconsistency.
         loaded &&
-          (isSelected
-            ? "bg-muted text-foreground"
-            : "hover:bg-accent dark:text-muted-foreground"),
+          (loaded.surfaceClassName ??
+            (isSelected
+              ? "bg-muted text-foreground"
+              : cn(
+                  onSelect && "hover:bg-accent",
+                  "dark:text-muted-foreground",
+                ))),
         loaded?.className,
       )}
-      style={{
-        paddingTop: 0,
-        paddingBottom: 0,
-      }}
       onClick={
-        loaded
+        onSelect
           ? (e) => {
               if (!e.currentTarget?.closest("[data-expand-button]")) {
-                loaded.onSelect();
+                onSelect();
               }
             }
           : undefined
       }
-      onMouseEnter={loaded ? () => loaded.onHoverChange?.(true) : undefined}
-      onMouseLeave={loaded ? () => loaded.onHoverChange?.(false) : undefined}
     >
       <div className="flex w-full pl-2">
         {/* 1. Indents: ancestor level indicators (capped at visualDepth) */}
@@ -146,7 +145,7 @@ export function VirtualizedTreeNodeWrapper(
             {loaded ? (
               <ItemTypeIcon type={loaded.nodeType} size="base" />
             ) : (
-              <Skeleton className="size-4 rounded-sm" />
+              <div className="bg-skeleton size-4 rounded-sm" />
             )}
           </div>
           {/* Vertical bar downwards if there are expanded children (skipped

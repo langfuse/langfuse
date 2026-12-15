@@ -5,14 +5,15 @@
   "license": "MIT",
   "private": true,
   "main": "index.js",
-  "types": "index.d.ts",
+  "types": "public.d.ts",
   "files": [
     "index.js",
     "index.d.ts",
+    "public.d.ts",
     "*.node"
   ],
   "engines": {
-    "node": "24"
+    "node": "26"
   },
   "scripts": {
     "build": "pnpm run rust:build",

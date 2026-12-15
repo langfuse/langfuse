@@ -5,7 +5,12 @@ import {
 } from "@langfuse/shared/topics";
 import { EvaluatorBlockReason } from "@prisma/client";
 import { z } from "zod";
-import { getLLMErrorInfo, logger } from "@langfuse/shared/src/server";
+import {
+  classifyEvaluatorLlmError,
+  getLLMErrorInfo,
+  logger,
+  recordIncrement,
+} from "@langfuse/shared/src/server";
 import {
   getTopicTextResponseMetadata,
   pauseTopicsModels,
@@ -20,6 +25,7 @@ type TopicsProviderErrorReason =
   | "timeout"
   | "invalid_output"
   | "content_filter"
+  | "context_length_exceeded"
   | "invalid_input"
   | "provider_error";
 
@@ -29,13 +35,22 @@ export type TopicProviderErrorDetails = {
 };
 
 export class TopicsProviderUnavailable extends Error {
+  /** Set when the connection or model cannot work until a user fixes it. */
+  readonly blockReason: EvaluatorBlockReason | null;
+
   constructor(
     message: string,
     readonly reason: TopicsProviderErrorReason = "provider_error",
     readonly slot?: TopicsModelSlotName,
     readonly details: TopicProviderErrorDetails = {},
+    blockReason?: EvaluatorBlockReason | null,
   ) {
     super(message);
+    this.blockReason =
+      blockReason ??
+      (reason === "authentication"
+        ? EvaluatorBlockReason.LLM_CONNECTION_AUTH_INVALID
+        : null);
   }
 }
 
@@ -77,8 +92,11 @@ export function topicProviderError(
       record.name === "ZodError"
     )
       reason = "invalid_output";
-    current = record.cause;
+    // AI_RetryError keeps the final provider error in lastError, not cause.
+    current = record.cause ?? record.lastError;
   }
+  // Same pause policy as evaluators; any other authentication failure (e.g. missing AWS credentials) still pauses.
+  const blockReason = classifyEvaluatorLlmError(error)?.blockReason;
   const subject = `The ${TOPICS_MODEL_SLOT_DETAILS[model.slot].label.toLowerCase()} model ${model.model} on LLM connection "${model.provider}"`;
   if (
     contentFilterErrorSchema.safeParse(
@@ -93,11 +111,19 @@ export function topicProviderError(
       "content_filter",
       model.slot,
       providerErrorDetails(error, status),
+      blockReason,
     );
+  if (
+    reason === "invalid_input" &&
+    !blockReason &&
+    isContextLengthExceededError(error)
+  )
+    reason = "context_length_exceeded";
   const failed = `${subject} failed${status ? ` (HTTP ${status})` : ""}.`;
   // The message names the actual failure; a generic credentials hint misleads for output or rate-limit errors.
   const message = {
     authentication: `${failed} Check the connection's credentials and billing.`,
+    context_length_exceeded: `${subject} rejected the request because the input exceeded its context window. Choose a model with a larger context window.`,
     invalid_input: `${failed} The provider rejected the request; check that the model ID supports it.`,
     rate_limit: `${failed} The provider rate-limited the request. Try again later.`,
     timeout: `${failed} The request timed out. Try again later.`,
@@ -110,12 +136,62 @@ export function topicProviderError(
     reason,
     model.slot,
     providerErrorDetails(error, status),
+    blockReason,
   );
 }
 
 const contentFilterErrorSchema = z.object({
   error: z.object({ code: z.literal("content_filter") }),
 });
+
+const providerErrorDataSchema = z.object({
+  error: z
+    .object({
+      code: z.unknown().optional(),
+      message: z.string().optional(),
+    })
+    .optional(),
+  message: z.string().optional(),
+});
+
+const CONTEXT_LENGTH_ERROR_CODES = new Set([
+  "context_length_exceeded",
+  "context_window_exceeded",
+  "prompt_too_long",
+  "input_too_long",
+]);
+
+const CONTEXT_LENGTH_ERROR_PATTERNS = [
+  /\bcontext[_\s-]?(?:length|window)[_\s-]?exceeded\b/i,
+  /\bmaximum (?:context|prompt) length (?:is|of) \d+/i,
+  /\bexceeds? (?:the )?(?:(?:model|endpoint)'?s )?(?:maximum )?context (?:length|window|limit)\b/i,
+  /\binput length and [`'"]?max_tokens[`'"]? exceed context limit\b/i,
+  /\b(?:prompt is too long:\s*\d+\s+tokens|input is too long for requested model|too many input tokens)\b/i,
+  /\b(?:input|prompt) token(?:s| count)[^.\n]{0,30}exceeds?[^.\n]{0,30}(?:max(?:imum)?|limit)\b/i,
+];
+
+function isContextLengthExceededError(error: unknown): boolean {
+  const providerError = getLLMErrorInfo(error)?.providerError;
+  const parsed = providerErrorDataSchema.safeParse(providerError?.data);
+  const data = parsed.success ? parsed.data : undefined;
+  const code = data?.error?.code;
+  if (
+    typeof code === "string" &&
+    CONTEXT_LENGTH_ERROR_CODES.has(code.toLowerCase())
+  )
+    return true;
+  const messages = [
+    providerError?.message,
+    data?.error?.message,
+    data?.message,
+    error instanceof Error ? error.message : undefined,
+  ];
+  return messages.some(
+    (text) =>
+      typeof text === "string" &&
+      CONTEXT_LENGTH_ERROR_PATTERNS.some((pattern) => pattern.test(text)),
+  );
+}
 
 /** Provider error strings can echo request/response content; retain only status. */
 function providerErrorDetails(
@@ -127,30 +203,35 @@ function providerErrorDetails(
   return httpStatus ? { httpStatus } : {};
 }
 
-/** The provider rejected the connection's credentials or billing. */
+/** The provider rejected the connection or model until a user fixes it, e.g. credentials, billing, or a missing model. */
 export function isRejectedConnection(
   error: unknown,
-): error is TopicsProviderUnavailable {
+): error is TopicsProviderUnavailable & { blockReason: EvaluatorBlockReason } {
   return (
-    error instanceof TopicsProviderUnavailable &&
-    error.reason === "authentication"
+    error instanceof TopicsProviderUnavailable && error.blockReason !== null
   );
 }
 
-function rejectedConnectionBlock(error: TopicsProviderUnavailable) {
+function rejectedConnectionBlock(
+  error: TopicsProviderUnavailable & { blockReason: EvaluatorBlockReason },
+) {
   return {
-    blockReason: EvaluatorBlockReason.LLM_CONNECTION_AUTH_INVALID,
-    blockMessage: `${error.message} Automatic processing was paused. Fix the connection, then turn automatic processing back on.`,
+    blockReason: error.blockReason,
+    blockMessage: `${error.message} Automatic processing was paused. Fix the connection or model, then turn automatic processing back on.`,
   };
 }
 
 /** Turns automatic processing off; a failed write is logged, not rethrown. */
 export async function pauseForRejectedConnection(
   projectId: string,
-  error: TopicsProviderUnavailable,
+  error: TopicsProviderUnavailable & { blockReason: EvaluatorBlockReason },
 ): Promise<void> {
   try {
-    await pauseTopicsModels(projectId, rejectedConnectionBlock(error));
+    // Concurrent failing jobs reach here too; count only the one that paused.
+    if (await pauseTopicsModels(projectId, rejectedConnectionBlock(error)))
+      recordIncrement("langfuse.topics.paused", 1, {
+        reason: error.blockReason,
+      });
   } catch (pauseError) {
     logger.error("Failed to pause Topics after a rejected connection", {
       projectId,

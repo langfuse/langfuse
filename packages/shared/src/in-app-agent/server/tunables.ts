@@ -13,6 +13,8 @@ export const IN_APP_AGENT_QUEUE_TIMEOUT_MS = 5 * 60_000;
  */
 export const IN_APP_AGENT_RUN_MAX_DURATION_MS = 15 * 60_000;
 
+export const HALO_AUTOMATION_RUN_MAX_DURATION_MS = 10 * 60_000;
+
 /** AWAITING_APPROVAL parked longer than this expires (approval_expired) on read. */
 export const IN_APP_AGENT_APPROVAL_TTL_MS = 24 * 60 * 60_000;
 

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { Info, Pencil, Plus, X } from "@langfuse/icons";
 import { arrayMove } from "@dnd-kit/sortable";
 import { type ScoreConfigDomain } from "@langfuse/shared";
@@ -9,12 +8,13 @@ import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/Dropdo
 import { Button } from "@/src/components/ui/button";
 import { SortableList } from "@/src/components/design-system/SortableList/SortableList";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Textarea } from "@/src/components/ui/textarea";
 import { shouldUseCombobox } from "@/src/features/scores/components/CategoricalScoreInput";
 import { ScoreConfigDescription } from "@/src/features/scores/components/ScoreConfigDescription";
+import { ScoreConfigRowTooltip } from "@/src/features/scores/components/ScoreConfigRowTooltip";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 
 export function AnnotationQueueScoreConfigEditor({
@@ -63,7 +63,8 @@ export function AnnotationQueueScoreConfigEditor({
                   ...availableConfigs.map((config) => ({
                     type: "item" as const,
                     id: config.id,
-                    title: `${config.name} (${scoreDataTypeLabels[config.dataType]})`,
+                    title: config.name,
+                    badge: <ScoreConfigRowTooltip config={config} />,
                     onClick: () => {
                       if (!disabled) onChange([...value, config.id]);
                     },
@@ -266,10 +267,3 @@ function ScoreConfigFieldPreview({
     </div>
   );
 }
-
-const scoreDataTypeLabels = {
-  NUMERIC: "Numeric",
-  CATEGORICAL: "Categorical",
-  BOOLEAN: "Boolean",
-  TEXT: "Text",
-};

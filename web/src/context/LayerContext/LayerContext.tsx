@@ -2,12 +2,7 @@
 import * as React from "react";
 
 import { LAYER_ORDER, type LayerName } from "./layers";
-import { PopoverLayerContext } from "./PopoverLayerProvider";
-
-const LayerContext = React.createContext<Map<
-  LayerName,
-  HTMLElement | null
-> | null>(null);
+import { LayerContext } from "./useLayerContainer.pure";
 
 /** Keeps nested overlays within the accessibility subtree of their parent. */
 export function LayerContainerProvider({
@@ -90,7 +85,10 @@ export function LayerProvider({ children }: { children: React.ReactNode }) {
       retained.current = true;
       retainOverlayRoot();
     }
-    if (layers == null) {
+    if (
+      layers == null ||
+      [...layers.values()].some((layer) => !layer.isConnected)
+    ) {
       setLayers(ensureLayerContainers());
     }
   }
@@ -108,34 +106,4 @@ export function LayerProvider({ children }: { children: React.ReactNode }) {
   return (
     <LayerContext.Provider value={layers}>{children}</LayerContext.Provider>
   );
-}
-
-function connectedLayer(
-  name: LayerName,
-  layers: Map<LayerName, HTMLElement | null> | null,
-): HTMLElement | null {
-  const fromContext = layers?.get(name);
-  if (fromContext?.isConnected) {
-    return fromContext;
-  }
-  // A nested provider may set this layer to `null` until its local container
-  // mounts. Do not hop to the document-level node in that case.
-  if (layers?.has(name) && fromContext == null) {
-    return null;
-  }
-  if (typeof document === "undefined") {
-    return null;
-  }
-  const created = ensureLayerContainers().get(name) ?? null;
-  return created?.isConnected ? created : null;
-}
-
-/** Returns the scoped layer container used by Radix/Vaul portals. */
-export function useLayerContainer(name: LayerName) {
-  const layers = React.useContext(LayerContext);
-  const popoverContainer = React.useContext(PopoverLayerContext);
-  if (name === "popover" && popoverContainer !== undefined) {
-    return popoverContainer;
-  }
-  return connectedLayer(name, layers);
 }

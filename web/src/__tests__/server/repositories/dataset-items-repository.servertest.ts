@@ -8,6 +8,7 @@ import crypto from "crypto";
 import { LangfuseConflictError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  createOrgProjectAndApiKey,
   createDatasetItem,
   upsertDatasetItem,
   deleteDatasetItem,
@@ -548,6 +549,94 @@ describe("Dataset Items Repository - Versioning Tests", () => {
         projectId,
         datasetItemId: "any-id",
         version: veryOldTimestamp,
+      });
+
+      expect(item).toBeNull();
+    });
+
+    it("should return the newest open row when several rows have valid_to IS NULL", async () => {
+      const datasetId = v4();
+      const itemId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+
+      const olderValidFrom = new Date("2020-01-01T00:00:00.000Z");
+      const newerValidFrom = new Date("2024-06-01T00:00:00.000Z");
+
+      // Two open rows for one id. Upsert only closes the newest, so an older
+      // open row can remain. The by-id read must still return the newest.
+      await prisma.datasetItem.create({
+        data: {
+          id: itemId,
+          projectId,
+          datasetId,
+          input: { version: "stale" },
+          validFrom: olderValidFrom,
+          validTo: null,
+          isDeleted: false,
+        },
+      });
+      await prisma.datasetItem.create({
+        data: {
+          id: itemId,
+          projectId,
+          datasetId,
+          input: { version: "current" },
+          validFrom: newerValidFrom,
+          validTo: null,
+          isDeleted: false,
+        },
+      });
+
+      const item = await getDatasetItemById({
+        projectId,
+        datasetItemId: itemId,
+      });
+
+      expect(item?.input).toEqual({ version: "current" });
+      expect(item?.validFrom).toEqual(newerValidFrom);
+    });
+
+    it("should return null after delete when an older open row remains", async () => {
+      const datasetId = v4();
+      const itemId = v4();
+      await prisma.dataset.create({
+        data: { id: datasetId, name: v4(), projectId },
+      });
+
+      await prisma.datasetItem.create({
+        data: {
+          id: itemId,
+          projectId,
+          datasetId,
+          input: { version: "stale" },
+          validFrom: new Date("2020-01-01T00:00:00.000Z"),
+          validTo: null,
+          isDeleted: false,
+        },
+      });
+      await prisma.datasetItem.create({
+        data: {
+          id: itemId,
+          projectId,
+          datasetId,
+          input: { version: "current" },
+          validFrom: new Date("2024-06-01T00:00:00.000Z"),
+          validTo: null,
+          isDeleted: false,
+        },
+      });
+
+      await deleteDatasetItem({
+        projectId,
+        datasetItemId: itemId,
+        datasetId,
+      });
+
+      const item = await getDatasetItemById({
+        projectId,
+        datasetItemId: itemId,
       });
 
       expect(item).toBeNull();
@@ -1152,6 +1241,46 @@ describe("Dataset Items Repository - Versioning Tests", () => {
   });
 
   describe("createManyDatasetItems()", () => {
+    it("keeps valid rows when a batch item has a NUL in a metadata key", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      const dataset = await prisma.dataset.create({
+        data: { name: v4(), projectId },
+      });
+      const validId = v4();
+
+      const result = await createManyDatasetItems({
+        projectId,
+        items: [
+          {
+            datasetId: dataset.id,
+            input: { question: "ping" },
+            metadata: { entries: [{ "bad\u0000key": true }] },
+          },
+          { datasetId: dataset.id, id: validId, input: { question: "pong" } },
+        ],
+        normalizeOpts: { sanitizeControlChars: true },
+        allowPartialSuccess: true,
+      });
+
+      expect(result).toMatchObject({
+        success: true,
+        successCount: 1,
+        failedCount: 1,
+        validationErrors: [
+          {
+            itemIndex: 0,
+            field: "metadata",
+            errors: [{ message: expect.stringContaining("NUL") }],
+          },
+        ],
+      });
+      const items = await prisma.datasetItem.findMany({
+        where: { datasetId: dataset.id, projectId },
+        select: { id: true },
+      });
+      expect(items).toEqual([{ id: validId }]);
+    });
+
     it("should create multiple items with same version timestamp", async () => {
       const datasetId = v4();
       await prisma.dataset.create({

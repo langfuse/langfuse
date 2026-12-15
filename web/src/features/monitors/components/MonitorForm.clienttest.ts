@@ -14,7 +14,6 @@ import { __test } from "./MonitorForm";
 
 const {
   createDefaults,
-  thresholdUnit,
   monitorToDefaults,
   nameOrPlaceholder,
   monitorCreateAnalyticsProperties,
@@ -79,28 +78,6 @@ describe("createDefaults", () => {
   });
 });
 
-describe("thresholdUnit", () => {
-  it("uses the counted rows' unit for a count", () => {
-    expect(thresholdUnit("observations", "count", "count")).toBe(
-      "observations",
-    );
-    expect(thresholdUnit("observations", "latency", "count")).toBe(
-      "observations",
-    );
-  });
-
-  it("uses the measure's spelled-out unit for a value aggregation", () => {
-    expect(thresholdUnit("observations", "latency", "p95")).toBe(
-      "milliseconds",
-    );
-    expect(thresholdUnit("observations", "totalCost", "sum")).toBe("USD");
-  });
-
-  it("names the score value unit, which the view leaves undeclared", () => {
-    expect(thresholdUnit("scores-numeric", "value", "avg")).toBe("score value");
-  });
-});
-
 describe("monitorCreateAnalyticsProperties", () => {
   it("tracks the selected score window", () => {
     expect(
@@ -153,6 +130,7 @@ describe("monitorToDefaults", () => {
       warningThreshold: null,
       noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
       renotify: { mode: "OFF" },
+      notifyOnRecovery: true,
       name: "My Monitor",
       tags: [],
       triggerIds: ["t-a", "t-b"],

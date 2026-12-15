@@ -4,7 +4,6 @@ import {
   createTableColumn,
   type TableColumnOptions,
 } from "@/src/components/design-system/table/columns/utils/createTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { NotRecordedMetric } from "./NotRecordedMetric";
 
 type ExperimentMetric = "cost" | "latency";
@@ -35,7 +34,7 @@ export function createExperimentMetricColumn<TData extends RowData>({
   metric: ExperimentMetric;
   metricsLoading: boolean;
 }) {
-  const loadingCell = <Skeleton className="h-4 w-1/2" />;
+  const loadingCell = <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
 
   return createTableColumn<TData, number>({
     ...options,

@@ -59,7 +59,9 @@ export function splitOnUnescapedPipe(str: string): string[] {
 // Generic helpers for reusable encoding/decoding across feature areas
 export type GenericFilterOptions = Record<
   string,
-  string[] | (string | SingleValueOption)[] | Record<string, string[]>
+  | string[]
+  | (string | SingleValueOption)[]
+  | Record<string, (string | SingleValueOption)[]>
 >;
 
 // Pure helper: compute UI-selected values from a filter entry and available values
@@ -113,7 +115,7 @@ export function encodeFiltersGeneric(filters: FilterState): string {
             f.type === "booleanObject" ||
             f.type === "categoryOptions" ||
             f.type === "positionInTrace"
-              ? (f as any).key || ""
+              ? encodeURIComponent((f as any).key || "")
               : "";
 
           // Encode the value

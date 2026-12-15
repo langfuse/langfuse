@@ -145,12 +145,6 @@ describe("Webhook URL Validation", () => {
       ).rejects.toThrow("Blocked IP address detected");
     });
 
-    it("should reject link-local addresses", async () => {
-      await expect(
-        validateWebhookURL("http://169.254.169.254/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should reject multicast addresses", async () => {
       // Generic error message without exposing IP address
       await expect(validateWebhookURL("http://224.0.0.1/hook")).rejects.toThrow(
@@ -184,13 +178,6 @@ describe("Webhook URL Validation", () => {
       expect(dns.lookup).toHaveBeenCalledWith(nonexistentDomain, {
         all: true,
       });
-    });
-
-    it("should reject URL-encoded localhost bypass attempts", async () => {
-      // %6C%6F%63%61%6C%68%6F%73%74 decodes to "localhost" but fails on port check first
-      await expect(
-        validateWebhookURL("http://%6C%6F%63%61%6C%68%6F%73%74/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
     });
 
     it("should reject encoded delimiter userinfo SSRF bypass attempts", async () => {

@@ -1,5 +1,5 @@
 import React from "react";
-import { Button, type ButtonProps } from "@/src/components/ui/button";
+import { Button } from "@/src/components/ui/button";
 import { SiSlack } from "@langfuse/icons/si";
 import { useSlackConnect } from "@/src/features/slack/hooks/useSlackConnect";
 
@@ -11,18 +11,10 @@ interface SlackConnectButtonProps {
   projectId: string;
   /** Whether the button should be disabled */
   disabled?: boolean;
-  /** Button variant */
-  variant?: ButtonProps["variant"];
-  /** Button size */
-  size?: ButtonProps["size"];
-  /** Custom button text */
-  buttonText?: string;
   /** Callback when connection is successful */
   onSuccess?: () => void;
   /** Callback when connection fails */
   onError?: (error: Error) => void;
-  /** Whether to show the button text */
-  showText?: boolean;
 }
 
 /**
@@ -34,12 +26,8 @@ interface SlackConnectButtonProps {
 export const SlackConnectButton: React.FC<SlackConnectButtonProps> = ({
   projectId,
   disabled = false,
-  variant = "default",
-  size = "default",
-  buttonText = "Connect Slack",
   onSuccess,
   onError,
-  showText = true,
 }) => {
   const { connect, isConnecting, canConnect } = useSlackConnect({
     projectId,
@@ -51,12 +39,12 @@ export const SlackConnectButton: React.FC<SlackConnectButtonProps> = ({
     <Button
       onClick={connect}
       disabled={disabled || isConnecting || !canConnect}
-      variant={variant}
-      size={size}
+      variant="default"
+      size="default"
       className="flex items-center gap-2"
     >
       <SiSlack size="base" />
-      {showText && <span>{isConnecting ? "Connecting..." : buttonText}</span>}
+      <span>{isConnecting ? "Connecting..." : "Connect Slack"}</span>
     </Button>
   );
 };

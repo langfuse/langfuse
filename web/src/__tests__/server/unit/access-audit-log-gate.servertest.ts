@@ -1,4 +1,3 @@
-import type { Session } from "next-auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -33,6 +32,23 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
   };
 });
 
+// The plan resolver in @langfuse/shared reads shared's own env.
+vi.mock("@langfuse/shared/src/env", async (importOriginal) => {
+  const original = (await importOriginal()) as { env: Record<string, unknown> };
+  return {
+    ...original,
+    env: new Proxy(original.env, {
+      get: (target, prop) => {
+        if (prop === "NEXT_PUBLIC_LANGFUSE_CLOUD_REGION")
+          return mocks.cloudRegion;
+        if (prop === "LANGFUSE_EE_LICENSE_KEY") return mocks.licenseKey;
+        return Reflect.get(target, prop);
+      },
+    }),
+  };
+});
+
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { isAccessAuditLogEnabled } from "@/src/features/audit-logs/isAccessAuditLogEnabled";
 import { recordTrpcAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
 
@@ -141,9 +157,7 @@ describe("recordTrpcAccess", () => {
   // Admins and viewers of public resources read projects their session does
   // not list, so the gate has to load the org.
   const nonMember = {
-    session: {
-      user: { id: "user", organizations: [] } as unknown as Session["user"],
-    },
+    session: createSession({ user: { id: "user" } }),
     headers: {},
   };
   const read = {

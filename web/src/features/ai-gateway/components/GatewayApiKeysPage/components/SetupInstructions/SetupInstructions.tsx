@@ -1,5 +1,4 @@
-import { Alert } from "@/src/components/design-system/Alert/Alert";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { SetupInstructionsTabs } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/components/SetupInstructionsTabs/SetupInstructionsTabs";
 import {
   type GatewaySecretKey,
@@ -23,16 +22,13 @@ export function SetupInstructions({
     useAgentSetupInstructions(organizationId);
 
   if (isPending) {
-    return <Skeleton className="h-48 w-full" />;
+    return <div className="bg-skeleton h-48 w-full rounded-md" />;
   }
   if (isError || !instructions) {
     return (
-      <Alert variant="destructive">
-        <Alert.Title>Setup instructions could not be loaded</Alert.Title>
-        <Alert.Description>
-          Your key works. Follow the docs to connect your tools.
-        </Alert.Description>
-      </Alert>
+      <Banner variant="error" title="Setup instructions could not be loaded">
+        Your key works. Follow the docs to connect your tools.
+      </Banner>
     );
   }
 

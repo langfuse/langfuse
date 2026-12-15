@@ -60,10 +60,8 @@ import { ObservationDetailViewHeader } from "@/src/features/traces/components/Ob
 import { TraceLogView } from "../TraceLogView/TraceLogView";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { TRACE_VIEW_CONFIG } from "@/src/features/traces/constants/traceViewConfig";
-import {
-  aggregateTraceMetrics,
-  getDescendantIds,
-} from "@/src/features/traces/fns/traceAggregation";
+import { aggregateTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
+import { getDescendantIds } from "@/src/features/traces/fns/getDescendantIds";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useSession } from "next-auth/react";
 import { ObservationPreview } from "./ObservationPreview";
@@ -273,8 +271,18 @@ export function ConnectedObservationDetailView({
       ),
     [corrections, traceId, observation.id],
   );
+  // Trace-level CORRECTIONs (null observationId) — do not merge into obs list.
+  const traceCorrections = useMemo(
+    () => corrections.filter((c) => !c.observationId),
+    [corrections],
+  );
 
   const outputCorrection = getMostRecentCorrection(observationCorrections);
+  // Null-obs CORRECTIONs CRUD/view only on the root observation (pass-through).
+  // Child spans keep obs-scoped corrections + tree presence badges only.
+  const traceOutputCorrection = isRoot
+    ? getMostRecentCorrection(traceCorrections)
+    : undefined;
 
   // Fetch and parse observation input/output in background (Web Worker)
   // This combines tRPC fetch + non-blocking JSON parsing
@@ -505,6 +513,7 @@ export function ConnectedObservationDetailView({
                       }
                     : undefined,
                   outputCorrection,
+                  traceOutputCorrection,
                   metadata: observationWithIOCompat.data?.metadata ?? undefined,
                   parsedInput,
                   parsedOutput,

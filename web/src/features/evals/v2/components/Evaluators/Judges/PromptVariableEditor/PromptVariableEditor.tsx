@@ -170,10 +170,10 @@ export function PromptVariableEditor({
   validateVariableMappings = true,
   renderPreviewText = (value) => value,
   toolbarStart,
-  toolbarActionsBeforePreview,
   toolbarActions,
   onToolbarClick,
   collapsed = false,
+  maxHeight = "50dvh",
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -201,14 +201,13 @@ export function PromptVariableEditor({
   renderPreviewText?: (value: string) => ReactNode;
   /** Controls rendered on the left side of the prompt header. */
   toolbarStart?: ReactNode;
-  /** Controls rendered before the preview toggle on the right side. */
-  toolbarActionsBeforePreview?: ReactNode;
   /** Controls rendered after the preview toggle on the right side. */
   toolbarActions?: ReactNode;
   /** Makes non-interactive areas of the prompt header toggle the message. */
   onToolbarClick?: () => void;
   /** Hides the editor/preview while preserving the prompt header. */
   collapsed?: boolean;
+  maxHeight?: number | string;
 }) {
   // Statuses and labels travel as serialized keys and are parsed back inside
   // the memo, so the memo depends on their content rather than their identity.
@@ -235,10 +234,7 @@ export function PromptVariableEditor({
 
   const hasToolbar =
     Boolean(toolbarStart) ||
-    (!readOnly &&
-      Boolean(
-        showPreviewToggle || toolbarActionsBeforePreview || toolbarActions,
-      ));
+    (!readOnly && Boolean(showPreviewToggle || toolbarActions));
   const activePreview = previewEnabled ? preview : undefined;
 
   return (
@@ -268,7 +264,6 @@ export function PromptVariableEditor({
             {toolbarStart}
           </div>
           <div className="flex h-6 shrink-0 items-center gap-1">
-            {toolbarActionsBeforePreview}
             {showPreviewToggle ? (
               <label
                 className={cn(
@@ -309,7 +304,7 @@ export function PromptVariableEditor({
               // Keep the editor mounted while previewing so it remains the
               // stable height anchor for both surfaces.
               minHeight={48}
-              maxHeight="50dvh"
+              maxHeight={maxHeight}
               lineNumbers={false}
               extensions={extensions}
               className={cn(hasToolbar && "rounded-t-none", "text-sm")}

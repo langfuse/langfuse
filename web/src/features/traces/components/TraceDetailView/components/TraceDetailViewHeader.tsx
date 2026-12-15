@@ -24,10 +24,9 @@ import { type WithStringifiedMetadata } from "@/src/utils/clientSideDomainTypes"
 import { EntityTitle } from "@/src/components/EntityTitle";
 import { DetailViewHeaderShell } from "@/src/features/traces/components/DetailViewHeaderShell";
 import { DetailViewHeaderTitleRow } from "@/src/features/traces/components/DetailViewHeaderTitleRow";
-import { Badge, BadgeShell } from "@/src/components/design-system/Badge/Badge";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { Metric } from "@/src/components/design-system/Metric/Metric";
 import { cn } from "@/src/utils/tailwind";
-import { ConnectedDetailHeaderActionsMenuController } from "@/src/features/traces/components/DetailHeaderActionsMenuController";
+import { ConnectedDetailHeaderActionsMenuController } from "@/src/features/traces/components/ConnectedDetailHeaderActionsMenuController";
 import { AnnotateDrawerController } from "@/src/features/scores/components/AnnotateDrawerController";
 import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
 import { ConnectedTraceObservationAddToDropdownMenuController } from "@/src/features/traces/components/ConnectedTraceObservationAddToDropdownMenuController";
@@ -39,6 +38,7 @@ import {
 } from "../../TraceMetadataBadges";
 import { resolveEvalExecutionMetadata } from "@/src/features/traces/fns/resolveMetadata";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { CollapsibleBadgeRow } from "@/src/features/traces/components/CollapsibleBadgeRow";
 import { useIsMobile } from "@/src/hooks/use-mobile";
 import { Button } from "@/src/components/ui/button";
@@ -88,29 +88,31 @@ function TraceDetailViewHeaderLoading() {
         alwaysFold={isMobile}
         title={
           <>
-            <Skeleton className="size-6 rounded-sm" />
-            <Skeleton className="h-4 w-48" />
+            <div className="bg-skeleton size-6 rounded-sm" />
+            <div className="bg-skeleton h-4 w-48 rounded-md" />
           </>
         }
         options={null}
-        foldedActions={<Skeleton className="ml-auto size-8 rounded-md" />}
+        foldedActions={
+          <div className="bg-skeleton ml-auto size-8 rounded-md" />
+        }
         actionsKey="loading"
         actions={
           // Sized to the loaded cluster (Add to · Annotate · Comment), so the
           // header does not change its row count when the data lands.
           <>
-            <Skeleton className="h-6 w-24 rounded-md" />
-            <Skeleton className="h-6 w-28 rounded-md" />
-            <Skeleton className="h-6 w-24 rounded-md" />
+            <div className="bg-skeleton h-6 w-24 rounded-md" />
+            <div className="bg-skeleton h-6 w-28 rounded-md" />
+            <div className="bg-skeleton h-6 w-24 rounded-md" />
           </>
         }
       />
       <div className="flex flex-col gap-2">
         <CollapsibleBadgeRow>
           {LOADING_BADGE_WIDTHS.map((width, index) => (
-            <BadgeShell key={index} color="ghost">
-              <Skeleton className={cn("h-3", width)} />
-            </BadgeShell>
+            <Metric key={index}>
+              <div className={cn("bg-skeleton rounded-md h-3", width)} />
+            </Metric>
           ))}
         </CollapsibleBadgeRow>
       </div>
@@ -127,6 +129,7 @@ function LoadedTraceDetailViewHeader({
   commentDrawerControl,
 }: TraceDetailViewHeaderProps) {
   const { isAnnotationMode } = useViewPreferences();
+  const { isEmbedded } = useTracePresentation();
   const { isV4 } = useReadPath();
   const isMobile = useIsMobile();
   const mobileActionsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -146,12 +149,7 @@ function LoadedTraceDetailViewHeader({
   });
 
   const timestampBadge = preparedDate && (
-    <Badge
-      font="mono"
-      color="ghost"
-      text={preparedDate.display}
-      title={preparedDate.title}
-    />
+    <Metric value={preparedDate.display} title={preparedDate.title} />
   );
 
   return (
@@ -423,26 +421,28 @@ function LoadedTraceDetailViewHeader({
       />
 
       {/* Metadata badges */}
-      <div className="flex flex-col gap-2">
-        {/* Timestamp alone in annotation mode; otherwise first in the badge row */}
-        {isAnnotationMode && timestampBadge}
-        {!isAnnotationMode && (
-          <CollapsibleBadgeRow>
-            {timestampBadge}
-            {targetTraceId && (
-              <TargetTraceBadge
-                targetTraceId={targetTraceId}
-                projectId={projectId}
-              />
-            )}
-            {trace.environment && (
-              <EnvironmentBadge environment={trace.environment} />
-            )}
-            {trace.release && <ReleaseBadge release={trace.release} />}
-            {trace.version && <VersionBadge version={trace.version} />}
-          </CollapsibleBadgeRow>
-        )}
-      </div>
+      {!isEmbedded && (
+        <div className="flex flex-col gap-2">
+          {/* Timestamp alone in annotation mode; otherwise first in the badge row */}
+          {isAnnotationMode && timestampBadge}
+          {!isAnnotationMode && (
+            <CollapsibleBadgeRow>
+              {timestampBadge}
+              {targetTraceId && (
+                <TargetTraceBadge
+                  targetTraceId={targetTraceId}
+                  projectId={projectId}
+                />
+              )}
+              {trace.environment && (
+                <EnvironmentBadge environment={trace.environment} />
+              )}
+              {trace.release && <ReleaseBadge release={trace.release} />}
+              {trace.version && <VersionBadge version={trace.version} />}
+            </CollapsibleBadgeRow>
+          )}
+        </div>
+      )}
     </DetailViewHeaderShell>
   );
 }

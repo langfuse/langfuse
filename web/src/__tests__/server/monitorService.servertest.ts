@@ -3,6 +3,7 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import {
   MonitorService,
   type SessionContext,
+  UpdateMonitorSchema,
 } from "@langfuse/shared/monitors/server";
 import {
   MonitorNoDataModeSchema,
@@ -24,6 +25,7 @@ const baseMonitorInput = (projectId: string) => ({
   warningThreshold: null,
   noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
   renotify: { mode: "OFF" as const },
+  notifyOnRecovery: true,
   status: MonitorStatusSchema.enum.ACTIVE,
   name: "High error rate",
   tags: [],
@@ -256,6 +258,29 @@ describe("MonitorService (integration)", () => {
 
       expect(updated.status).toBe(MonitorStatusSchema.enum.PAUSED);
       expect(updated.severity).toBe(MonitorSeveritySchema.enum.PAUSED);
+    });
+
+    it("keeps recovery notifications off when an update omits the setting", async () => {
+      const created = await MonitorService.create(creator, {
+        ...baseMonitorInput(projectId),
+        notifyOnRecovery: false,
+      });
+
+      await MonitorService.update(
+        editor,
+        UpdateMonitorSchema.parse({
+          ...baseMonitorInput(projectId),
+          id: created.id,
+          triggerIds: ["trigger_1"],
+          notifyOnRecovery: undefined,
+        }),
+      );
+
+      const reloaded = await MonitorService.getById(editor, {
+        projectId,
+        id: created.id,
+      });
+      expect(reloaded.notifyOnRecovery).toBe(false);
     });
 
     it("preserves worker-owned severity when status does not change", async () => {
