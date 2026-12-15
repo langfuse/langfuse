@@ -40,7 +40,7 @@ export const FEATURE_ENTRIES = {
     },
     title: "Find the users who cost the most",
     line: "A user id on each trace adds up tokens, cost and scores per person, so you can spot heavy users and check what one was told.",
-    firstTraceLine: "Users are counted from traces, so tracing comes first.",
+    firstTraceLine: "User ids are attached to traces, so tracing comes first.",
     addStepTitle: "Add a user id to your traces",
     addStepLine:
       "Your coding agent passes the signed-in user's id to every trace.",
