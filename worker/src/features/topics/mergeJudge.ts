@@ -66,8 +66,7 @@ type Pair = {
   category: Category;
 };
 
-export const pairKey = (a: string, b: string) =>
-  a < b ? `${a}|${b}` : `${b}|${a}`;
+const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 const similarity = (a: number[], b: number[]) => {
   const left = normalizeVector(a);
@@ -117,6 +116,7 @@ function mutualNeighbourPairs(
 }
 
 /**
+ * @internal
  * Groups of approved pairs, strongest first; a group joins another only if every cross pair is approved,
  * so A~B and B~C never merge A with C unless A~C was approved too.
  */
