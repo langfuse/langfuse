@@ -8,11 +8,13 @@ import {
   planInputCompletions,
 } from "@/src/features/search-bar/lib/completions";
 import {
+  agentChartSearchFieldReason,
   projectAgentSearchFilters,
   splitAgentSearchFilters,
   withAgentSearchField,
   withAgentRunSearchField,
 } from "./agentSearch";
+import { toChartFilters } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { agentScopeFromSelection } from "./agentScope";
 import { MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
 
@@ -215,4 +217,28 @@ it("does not promote legacy virtual filters into scope when the pilot is unavail
     agentName: "Researcher",
     requireRun: true,
   });
+});
+
+it("marks both scope tokens as applied while only forwarding supported ordinary chart filters", () => {
+  const registry = withAgentSearchField(EVENTS_FIELD_REGISTRY);
+  const result = planCommit(
+    "agentName:Researcher isAgentRun:true level:ERROR latency:>2",
+    undefined,
+    registry,
+  );
+  if (result.status !== "committed") throw new Error("Expected valid scope");
+  const { agentName, requireRun, filters } = splitAgentSearchFilters(
+    result.filters,
+  );
+  expect(agentScopeFromSelection(agentName, requireRun)).toEqual({
+    name: "Researcher",
+    requireRun: true,
+  });
+  for (const field of ["agentName", "agent", "isAgentRun", "level"]) {
+    expect(agentChartSearchFieldReason(field, registry), field).toBeNull();
+  }
+  expect(agentChartSearchFieldReason("latency", registry)).not.toBeNull();
+  expect(toChartFilters(filters).map((filter) => filter.column)).toEqual([
+    "level",
+  ]);
 });

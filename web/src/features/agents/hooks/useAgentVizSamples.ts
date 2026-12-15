@@ -31,14 +31,14 @@ type AgentVizSample = z.infer<typeof Samples>[number];
 const NO_SAMPLES: AgentVizSample[] = [];
 
 /** Saved agent graphs for trying the map views on other data. Development only; the file is local and never committed. */
-export function useAgentVizSamples(): AgentVizSample[] {
+export function useAgentVizSamples(requested: boolean): AgentVizSample[] {
   const query = useQuery({
     queryKey: ["agents.viz-samples"],
     queryFn: async () => {
       const response = await fetch("/agent-viz-samples.local.json");
       return response.ok ? Samples.parse(await response.json()) : NO_SAMPLES;
     },
-    enabled: process.env.NODE_ENV === "development",
+    enabled: requested && process.env.NODE_ENV === "development",
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,

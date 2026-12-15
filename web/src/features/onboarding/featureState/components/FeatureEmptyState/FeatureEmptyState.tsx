@@ -11,7 +11,7 @@ import { ManualSetupLine } from "@/src/features/onboarding/tracingSetup/componen
 import { PromptActions } from "@/src/features/open-in-agent/components/PromptActions/PromptActions";
 import { PromptStep } from "@/src/features/open-in-agent/components/PromptStep/PromptStep";
 import type { AgentTool } from "@/src/features/open-in-agent/types";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import type { EmptyFeatureState, FeatureEntry } from "../../types";
 
 type FeatureEmptyStateProps = {

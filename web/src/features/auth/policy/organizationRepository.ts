@@ -51,6 +51,26 @@ export class OrganizationRepository {
       );
     }
   }
+
+  /** getOrganizationsByUserId loads every org the user is a member of, each with all its live project ids. */
+  async getOrganizationsByUserId(
+    userId: string,
+  ): Promise<GetOrganizationsResult> {
+    try {
+      const organizations = await this.prisma.organization.findMany({
+        where: { organizationMemberships: { some: { userId } } },
+        include: {
+          projects: { where: { deletedAt: null }, select: { id: true } },
+        },
+      });
+      return { success: true, organizations };
+    } catch (error) {
+      return infrastructureError(
+        `failed to load orgs of user ${userId}`,
+        error,
+      );
+    }
+  }
 }
 
 /** OrganizationWithProjects is the raw org row plus its live project ids. */
@@ -61,4 +81,9 @@ export type OrganizationWithProjects = Organization & {
 /** GetOrganizationResult is the loaded org or a null miss, or an infra failure. */
 export type GetOrganizationResult =
   | (Success & { organization: OrganizationWithProjects | null })
+  | ErrorResult<InternalServerError | ServiceUnavailableError>;
+
+/** GetOrganizationsResult is the loaded orgs, or an infra failure. */
+export type GetOrganizationsResult =
+  | (Success & { organizations: OrganizationWithProjects[] })
   | ErrorResult<InternalServerError | ServiceUnavailableError>;

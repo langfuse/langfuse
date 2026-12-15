@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { ChartMarkTooltip } from "@/src/components/design-system/charts/ChartMarkTooltip/ChartMarkTooltip";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { identityOfAgent } from "../../marks/agentMarks";
 import { type FanOutMeasure } from "./fanOutFlows";
 import {
@@ -172,14 +172,16 @@ export function AgentFanOut({
         node.id,
         Math.max(
           measure(node.name, NAME_TEXT),
-          measure(formatCount(node.value), MONO_TEXT),
+          measure(formatCount(node.sampleCount ?? node.value), MONO_TEXT),
         ),
       ]),
     );
-    const sums = data.steps.map((_, column) =>
-      data.nodes
-        .filter((node) => node.column === column)
-        .reduce((sum, node) => sum + node.value, 0),
+    const sums = data.steps.map(
+      (_, column) =>
+        data.nodes.find((node) => node.column === column)?.columnCount ??
+        data.nodes
+          .filter((node) => node.column === column)
+          .reduce((sum, node) => sum + node.value, 0),
     );
     const textWidths = data.steps.map((step, column) =>
       Math.max(
@@ -473,7 +475,7 @@ export function AgentFanOut({
                     style={{ textShadow: HALO }}
                   >
                     <tspan className="fill-foreground/75">
-                      {formatCount(node.value)}
+                      {formatCount(node.sampleCount ?? node.value)}
                     </tspan>
                   </text>
                 </g>

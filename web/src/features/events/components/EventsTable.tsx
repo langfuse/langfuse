@@ -7,6 +7,7 @@ import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
 import { AgentSearchBarRow } from "@/src/features/agents/components/AgentSearchBarRow";
 import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
 import {
+  agentChartSearchFieldReason,
   projectAgentSearchFilters,
   splitAgentSearchFilters,
   withAgentSearchField,
@@ -81,11 +82,9 @@ import { type LangfuseColumnDef } from "@/src/components/table/types";
 
 import { cn } from "@/src/utils/tailwind";
 import { ObservationLevelTag } from "@/src/components/ObservationLevelTag";
-import {
-  compactNumberFormatter,
-  numberFormatter,
-  usdFormatter,
-} from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import {
   formatObservationCost,
   isObservationCostDisplayable,
@@ -206,7 +205,6 @@ import { EventsOutlierStrip } from "@/src/features/events/components/outlier-str
 import { canApplyOutlierStripFilters } from "@/src/features/events/components/outlier-strip/lib/filterCompatibility";
 import {
   chartFacetExclusionReason,
-  chartSearchFieldReason,
   CHART_SEARCH_QUERY_REASON,
 } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { getEventsTableStatePolicy } from "@/src/features/events/lib/eventsTableStatePolicy";
@@ -330,6 +328,8 @@ export type EventsTableProps = {
   isolateTableState?: boolean;
   /** showAllEnvironments skips the default exclusion of internal environments */
   showAllEnvironments?: boolean;
+  /** Inline error heading shown when the table query fails */
+  errorMessage?: string;
 };
 
 // Build the start-time filters for an absolute date range (lower bound
@@ -380,6 +380,7 @@ export default function ObservationsEventsTable({
   enableAppRootDefault = false,
   isolateTableState = false,
   showAllEnvironments = false,
+  errorMessage = "Couldn't load observations",
 }: EventsTableProps) {
   const peekContext = usePeekTableState();
   const hasBatchExportAccess = useHasProjectAccess({
@@ -903,7 +904,7 @@ export default function ObservationsEventsTable({
     agentSearchEnabled,
   ]);
   const sidebarAiFiltersEnabled =
-    !canViewAgents && (!searchBarMode || !searchRegistry.aiFilterPrompt);
+    !agentSearchEnabled && (!searchBarMode || !searchRegistry.aiFilterPrompt);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -1124,7 +1125,8 @@ export default function ObservationsEventsTable({
     isFetching,
     isIoPending,
     error: observationsError,
-    isSilencedError,
+    errorHttpStatus,
+    refetch: refetchObservations,
     usedAppRootFallback,
   } = useEventsTableData({
     projectId,
@@ -2194,20 +2196,10 @@ export default function ObservationsEventsTable({
     (agentSearchEnabled && effectiveAgentScope ? 1 : 0);
 
   const noResultsMessage = useMemo(() => {
-    if (isSilencedError)
-      return (
-        <span className="text-muted-foreground">
-          {observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE}
-        </span>
-      );
     if (effectiveAgentScope?.requireRun === true)
       return <strong>No data</strong>;
     return undefined;
-  }, [
-    effectiveAgentScope?.requireRun,
-    isSilencedError,
-    observationsError?.message,
-  ]);
+  }, [effectiveAgentScope?.requireRun]);
 
   return (
     <DataTableControlsProvider tableName={eventsFilterConfig.tableName}>
@@ -2266,17 +2258,12 @@ export default function ObservationsEventsTable({
                       erroredColumns={erroredColumns}
                       fieldReason={
                         chartActive
-                          ? (name, filter) => {
-                              const field = searchRegistry.resolveField(name);
-                              return field?.type === "field" &&
-                                field.field.id === "agentName"
-                                ? null
-                                : chartSearchFieldReason(
-                                    name,
-                                    searchRegistry,
-                                    filter,
-                                  );
-                            }
+                          ? (name, filter) =>
+                              agentChartSearchFieldReason(
+                                name,
+                                searchRegistry,
+                                filter,
+                              )
                           : undefined
                       }
                       freeTextReason={
@@ -2427,17 +2414,12 @@ export default function ObservationsEventsTable({
                     erroredColumns={erroredColumns}
                     fieldReason={
                       chartActive
-                        ? (name, filter) => {
-                            const field = searchRegistry.resolveField(name);
-                            return field?.type === "field" &&
-                              field.field.id === "agentName"
-                              ? null
-                              : chartSearchFieldReason(
-                                  name,
-                                  searchRegistry,
-                                  filter,
-                                );
-                          }
+                        ? (name, filter) =>
+                            agentChartSearchFieldReason(
+                              name,
+                              searchRegistry,
+                              filter,
+                            )
                         : undefined
                     }
                     freeTextReason={
@@ -2711,28 +2693,37 @@ export default function ObservationsEventsTable({
                 columns={columns}
                 peekView={peekConfig}
                 isFetching={isFetching}
-                data={
-                  observations.status === "loading" || isViewLoading
-                    ? { isLoading: true, isError: false }
-                    : observations.status === "error"
-                      ? isSilencedError
-                        ? {
-                            isLoading: false,
-                            isError: false,
-                            data: [],
-                          }
-                        : {
-                            isLoading: false,
-                            isError: true,
-                            error: "",
-                          }
-                      : {
-                          isLoading: false,
-                          isError: false,
-                          data: visibleRows,
-                        }
-                }
                 noResultsMessage={noResultsMessage}
+                errorMessage={errorMessage}
+                errorDescription={(() => {
+                  if (errorHttpStatus === 422) {
+                    return (
+                      observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE
+                    );
+                  }
+                  if (
+                    errorHttpStatus &&
+                    errorHttpStatus >= 400 &&
+                    errorHttpStatus < 500
+                  ) {
+                    return observationsError?.message || undefined;
+                  }
+                  return undefined;
+                })()}
+                onRetry={refetchObservations}
+                data={(() => {
+                  if (observations.status === "loading" || isViewLoading) {
+                    return { isLoading: true, isError: false };
+                  }
+                  if (observations.status === "error") {
+                    return { isLoading: false, isError: true };
+                  }
+                  return {
+                    isLoading: false,
+                    isError: false,
+                    data: visibleRows,
+                  };
+                })()}
                 pagination={
                   limitRows
                     ? undefined

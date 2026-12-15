@@ -18,7 +18,8 @@ import { TableCard } from "@/src/components/TableCard/TableCard";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { api } from "@/src/utils/api";
-import { costFormatter, latencyFormatter } from "@/src/utils/numbers";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
 import { formatDistanceToNow } from "date-fns";
 import { Card } from "@/src/components/design-system/Card/Card";
 import {

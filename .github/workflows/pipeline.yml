@@ -750,8 +750,7 @@ jobs:
         # the equivalence snapshots. Its output is version-specific, so pin the
         # exact version and regenerate snapshots on any bump; keep in sync with
         # scripts/codex/cloud_services.sh and docker-compose.dev.yml.
-        # Fails the job if the install fails: without the binary the
-        # SQL-equivalence suites skip and would pass silently.
+        # Fails the job if the install fails.
         timeout-minutes: 5
         env:
           CLICKHOUSE_VERSION: 26.8.36.3
@@ -770,6 +769,10 @@ jobs:
       - name: run SQL-equivalence tests
         # A snapshot drift fails the job. After an intentional SQL change,
         # regenerate with: pnpm --filter @langfuse/shared run test .golden.test -u
+        # REQUIRE_CLICKHOUSE_BIN fails the run instead of skipping the suites
+        # if the binary above is unusable.
+        env:
+          REQUIRE_CLICKHOUSE_BIN: "1"
         run: pnpm --filter @langfuse/shared run test .golden.test
 
   test-docker-build:

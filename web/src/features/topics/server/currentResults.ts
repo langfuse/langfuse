@@ -451,6 +451,8 @@ async function currentTopicRows(
             return {
               traceId: summary.traceId,
               summary: summary.summary,
+              // A labelled facet's answer; per-label topic names leave it out.
+              label: summary.labels[0] ?? null,
               outcome,
               topicId: assignment?.topicId ?? null,
               topicName: assignment?.topicVersionId
@@ -494,6 +496,7 @@ export async function traceFacetResults(
           ? facet.ruleName
           : null,
       summary: row?.summary ?? null,
+      label: row?.label ?? null,
       outcome: row?.outcome ?? null,
       topicId: row?.topicId ?? null,
       topicName: row?.topicName ?? null,

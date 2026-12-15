@@ -314,7 +314,41 @@ function entriesFromNativeTrace(nodes: AgentCallNode[]) {
   });
 }
 
-/** Opt-in browser inspection through existing native reads, with no inferred-run edges. */
+/** Follow execution IDs before grouping names. Sibling runs may share a label. */
+function pathsFromTrace(nodes: AgentCallNode[], range: AbsoluteTimeRange) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const parents = new Set<string>();
+  const paths = [];
+  for (const leaf of nodes) {
+    if (!leaf.recognized || !leaf.agentName) continue;
+    const agents = [leaf.agentName];
+    let valid = leaf.startTime >= range.from && leaf.startTime <= range.to;
+    let parentId = leaf.parentObservationId;
+    while (parentId) {
+      // The caller has already checked that every chain is complete and acyclic.
+      const parent = byId.get(parentId)!;
+      if (parent.recognized && parent.agentName) {
+        parents.add(parent.id);
+        if (parent.startTime < range.from || parent.startTime > range.to)
+          valid = false;
+        if (agents.at(-1) !== parent.agentName) agents.push(parent.agentName);
+      } else if (parent.barrier) {
+        valid = false;
+        break;
+      }
+      parentId = parent.parentObservationId;
+    }
+    if (valid)
+      paths.push({
+        agents: agents.reverse(),
+        observationId: leaf.id,
+        startTime: leaf.startTime.toISOString(),
+      });
+  }
+  return paths.filter((path) => !parents.has(path.observationId));
+}
+
+/** Browser inspection through existing native reads, with no inferred-run edges. */
 export async function readRecentAgentCalls(
   reader: NativeAgentReader,
   projectId: string,
@@ -355,6 +389,7 @@ async function readCallSample(
   const calls = new Map<string, AgentCall>();
   const traces: Array<{
     traceId: string;
+    paths: ReturnType<typeof pathsFromTrace>;
     entries: Array<{ name: string; runs: number }>;
     pairs: Array<{ from: string; to: string; runs: number }>;
   }> = [];
@@ -484,6 +519,7 @@ async function readCallSample(
       }
       traces.push({
         traceId,
+        paths: pathsFromTrace(evidence, range),
         entries: [...entryRuns].map(([name, runs]) => ({ name, runs })),
         pairs: traceCalls.map((call) => ({
           from: call.from,

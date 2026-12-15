@@ -7,7 +7,7 @@ import { SearchInput } from "@/src/components/design-system/fields/SearchInput/S
 import { Button } from "@/src/components/design-system/Button/Button";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { rangeToString } from "@/src/utils/date-range-utils";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
 import {

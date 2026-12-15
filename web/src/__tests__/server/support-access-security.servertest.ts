@@ -20,6 +20,7 @@ import {
   assignRole,
   getRoleAssignmentsForPrincipal,
 } from "@langfuse/shared/rbac/server";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
 import { C1_PROVISION_EVENT } from "@/src/ee/features/support-access/server/conductorOnePayload";
 import { conductorOneWebhookHandler } from "@/src/ee/features/support-access/server/conductorOneWebhook";
@@ -160,7 +161,7 @@ async function sessionFor(email: string): Promise<Session> {
     select: { id: true },
   });
   return sessionCallback({
-    session: { expires: "1", user: null } as unknown as Session,
+    session: { ...createSession(), user: null },
     token: { email, sub: id, loginAt: Date.now() },
   });
 }

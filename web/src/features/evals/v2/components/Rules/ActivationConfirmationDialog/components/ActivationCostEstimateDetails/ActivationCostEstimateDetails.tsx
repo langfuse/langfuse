@@ -5,7 +5,7 @@ import {
   SAMPLING_SLIDER_STEP,
 } from "@/src/features/evals/v2/constants/ruleSampling";
 import type { ActivationEstimate } from "@/src/features/evals/v2/fns/requestRuleActivation";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { ActivationCostEstimateView } from "../ActivationCostEstimateView/ActivationCostEstimateView";
 
 export function ActivationCostEstimateDetails({

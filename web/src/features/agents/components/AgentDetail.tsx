@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { chartConditionExclusionReason } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { useQueryParams } from "use-query-params";
 import { type AbsoluteTimeRange, type AgentScope } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -55,15 +56,20 @@ export function AgentDetail({
   /** The agent's picture in its card. */
   mark?: "avatar" | "mark" | null;
 }) {
-  const [rows, setRows] = useState<Rows>("runs");
-  const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
+  const [{ tab }, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
+  const rows = tab === "observations" ? "observations" : "runs";
+  const setRows = (next: Rows) =>
+    setNavigation({ ...CLEAR_AGENT_SELECTION, tab: next });
   // Kept in the address only, so filters set on the Tracing table never follow the user back here.
   const core = useSidebarFilterStateCore(FILTER_CONFIG, {
     stateLocation: "url",
   });
   const search = useFullTextSearch();
   const scope = scopeOf(rows, name);
-  const filters = core.filterState;
+  const filters = useMemo(
+    () => splitAgentSearchFilters(core.filterState, false).filters,
+    [core.filterState],
+  );
   const listFilters = useMemo(
     () => [...filters, ...(rows === "runs" ? AGENT_TRACE_ID_FILTER : [])],
     [filters, rows],
@@ -112,13 +118,22 @@ export function AgentDetail({
     );
     // Models and tools are observations, not recorded starts.
     setRows("observations");
-    restart();
   };
   return (
     <AgentDetailSplit
-      projectId={projectId}
-      name={name}
-      range={range}
+      context={{
+        projectId,
+        name,
+        range,
+        filters,
+        searchQuery: search.searchQuery,
+        searchType: search.searchType,
+        unsupported:
+          Boolean(search.searchQuery?.trim()) ||
+          filters.some(
+            (filter) => chartConditionExclusionReason(filter) !== null,
+          ),
+      }}
       mark={mark}
       picked={{
         model: pickedOf(PICK_COLUMNS.model),
@@ -131,7 +146,6 @@ export function AgentDetail({
           value={rows}
           onValueChange={(value) => {
             setRows(value === "observations" ? "observations" : "runs");
-            restart();
           }}
         >
           <Tabs.List variant="inset" size="md" aria-label="Rows">
@@ -150,7 +164,6 @@ export function AgentDetail({
               const split = splitAgentSearchFilters(next);
               core.setFilterState(split.filters);
               setRows(split.requireRun ? "runs" : "observations");
-              restart();
             }}
             observed={toObservedOptions(
               options.filterOptions,
@@ -179,7 +192,7 @@ export function AgentDetail({
         <Button
           text="Open Tracing"
           variant="outline"
-          href={agentRowsHref(projectId, scope, range, filters)}
+          href={agentRowsHref(projectId, scope, range, filters, search)}
         />
       </div>
       <div className="grid flex-1 grid-cols-1">

@@ -7,7 +7,7 @@ import {
   useInitialScrollPlacement,
   type InitialScrollPlacement,
 } from "@/src/features/sessions/hooks/useInitialScrollPlacement";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { STABLE_VIRTUAL_ROW_MEASUREMENT_CONFIG } from "@/src/features/sessions/stableVirtualRowMeasurementState";
 import {
   getScrollOffsetForScrollSpyAnchor,

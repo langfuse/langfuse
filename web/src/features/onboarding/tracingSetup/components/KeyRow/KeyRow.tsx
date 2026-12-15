@@ -1,7 +1,7 @@
 import { Check, Copy } from "@langfuse/icons";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { cn } from "@/src/utils/tailwind";
 
 export type KeyRowValue = {

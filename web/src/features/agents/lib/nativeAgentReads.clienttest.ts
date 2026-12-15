@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { topAgentPaths } from "./agentPaths";
 import { agentScopeSchema, paginationZod } from "@langfuse/shared";
 import { AGENT_NAME_KEYS } from "./discovery";
 import {
@@ -77,6 +78,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
     node("bridge", "planner", "EVENT"),
     node("researcher", "bridge", "AGENT"),
     node("sibling", "root", "AGENT"),
+    node("judge", "sibling", "AGENT"),
   ];
   const traces: Record<string, NativeAgentObservation[]> = {
     complete,
@@ -87,6 +89,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
     planner: "Planner",
     researcher: "Researcher",
     sibling: "Researcher",
+    judge: "Judge",
   };
   const reader: NativeAgentReader = {
     list: async (_projectId, filter, limit, _signal, agentScope) => {
@@ -133,6 +136,11 @@ it("links only a child execution through complete unlabeled parent chains and sk
     },
     new AbortController().signal,
   );
+  // A second Researcher at the root cannot extend the Planner's child path.
+  expect(topAgentPaths(result.traces, 7).map((path) => path.agents)).toEqual([
+    ["Planner", "Researcher"],
+    ["Researcher", "Judge"],
+  ]);
   expect(result).toMatchObject({
     inspectedTraceCount: 1,
     skippedTraceCount: 2,
@@ -149,6 +157,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
           },
         ],
       },
+      { from: "Researcher", to: "Judge", count: 1 },
     ],
   });
 });
@@ -209,7 +218,7 @@ it("reports each inspected trace's entry agents and caller and callee pairs, wit
     },
     new AbortController().signal,
   );
-  expect(result.traces).toEqual([
+  expect(result.traces).toMatchObject([
     {
       traceId: "trace",
       entries: [

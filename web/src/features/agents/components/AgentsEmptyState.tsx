@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 const SETUP_PROMPT =
   "Inspect this project's existing Langfuse tracing integration. Trace one named agent using gen_ai.agent.name, or its existing agent.name or lc_agent_name convention. Carry the current agent name onto its model calls and tools, changing it when delegating. Run a small example and verify that Langfuse stores the name under attributes.gen_ai.agent.name, attributes.agent.name or lc_agent_name. If the name is missing, suggest the smallest change for this framework.";

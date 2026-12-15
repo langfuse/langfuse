@@ -3,7 +3,7 @@ import { useState } from "react";
 import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { formatDateRange, rangeToString } from "@/src/utils/date-range-utils";
 import { withAgentFilter } from "../../lib/agentLinks";
 import { identityOfAgent } from "../../marks/agentMarks";
@@ -34,6 +34,7 @@ const CHART_PADDING = 40;
 export function AgentFanOutPanel({
   projectId,
   range,
+  skipped,
   traces,
   sample,
   hrefOf,
@@ -43,6 +44,7 @@ export function AgentFanOutPanel({
 }: {
   projectId: string;
   range: AbsoluteTimeRange;
+  skipped: number;
   /** Opens one trace behind a call between two agents; null when none is known. */
   openTraceOf?: (target: string, source: string) => (() => void) | null;
   /** Stretches the card to the height of a sized parent; the chart is drawn to fit it. */
@@ -82,8 +84,10 @@ export function AgentFanOutPanel({
       }
     : countFanOutTraces(traces, null, measure);
   const flows = fanOutFlows(counts, {
+    traceSample: sample ? undefined : traces,
+    measure,
     foldBelow: sample?.foldBelow,
-    entryName: measure === "runs" ? "All runs" : "All traces",
+    entryName: measure === "runs" ? "Entry runs" : "Entry traces",
     order: sample?.keepOrder
       ? sample.agents.map((agent) => agent.name)
       : undefined,
@@ -97,7 +101,11 @@ export function AgentFanOutPanel({
       ? TIME_RANGES[timeRange.range as keyof typeof TIME_RANGES].label
       : formatDateRange(timeRange.from, timeRange.to);
   const traceCount = counts.traces ?? flows.total;
-  const subtitle = sample?.window ?? period;
+  const subtitle =
+    sample?.window ??
+    [period, traceCount + " inspected", skipped ? skipped + " skipped" : null]
+      .filter(Boolean)
+      .join(" · ");
   const sampleColors = new Map(
     (sample?.agents ?? []).flatMap((agent) =>
       agent.color === undefined ? [] : [[agent.name, agent.color] as const],

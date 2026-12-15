@@ -11,6 +11,8 @@ import {
   type IconComponent,
 } from "@langfuse/icons";
 
+import { Spinner } from "../Spinner/Spinner.pure";
+
 type BannerVariant = "neutral" | "info" | "success" | "warning" | "error";
 
 const bannerVariants = cva(
@@ -70,8 +72,13 @@ export type BannerAction = {
   text: string;
   icon?: IconComponent;
 } & (
-  | { onClick: () => void; disabled?: boolean; href?: never }
-  | { href: string; onClick?: never; disabled?: never }
+  | {
+      onClick: () => void;
+      disabled?: boolean;
+      isLoading?: boolean;
+      href?: never;
+    }
+  | { href: string; onClick?: never; disabled?: never; isLoading?: never }
 );
 
 type BannerProps = {
@@ -94,14 +101,16 @@ function BannerActionItem({ action }: { action: BannerAction }) {
   ) : null;
 
   if (action.href === undefined) {
+    const isLoading = Boolean(action.isLoading);
     return (
       <button
         type="button"
         className={actionClassName}
-        disabled={action.disabled}
-        onClick={action.onClick}
+        disabled={action.disabled || isLoading}
+        aria-busy={isLoading || undefined}
+        onClick={isLoading ? undefined : action.onClick}
       >
-        {icon}
+        {isLoading ? <Spinner size="xs" /> : icon}
         {action.text}
       </button>
     );

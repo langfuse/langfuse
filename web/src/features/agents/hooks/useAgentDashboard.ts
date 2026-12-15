@@ -5,11 +5,9 @@ import {
   type TracingSearchType,
 } from "@langfuse/shared";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import {
-  compactNumberFormatter,
-  costFormatter,
-  latencyFormatter,
-} from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
 import {
   AGENT_RUN_RECIPES,
   type AgentRecipe,
@@ -67,7 +65,11 @@ export function useAgentWidget(
       trpc: { context: { skipBatch: true } },
     },
   );
-  return { ...query, retry: () => setAttempt(attempt + 1) };
+  return {
+    ...query,
+    data: props.unsupported ? undefined : query.data,
+    retry: () => setAttempt(attempt + 1),
+  };
 }
 
 export function agentQueryContent(
@@ -177,7 +179,11 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     "percent",
   );
   const p95 = latency.data?.[0]?.p95_latency;
-  const timed = p95 !== null && p95 !== undefined;
+  const timed =
+    summary.data !== undefined &&
+    summary.data.total > 0 &&
+    p95 !== null &&
+    p95 !== undefined;
   const rated = runs.isSuccess && runCount > 0;
   const stats: AgentStatTab[] = [
     {
@@ -247,6 +253,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     cost: {
       data: costs.data,
       models: costs.models,
+      recordedModelCalls,
       total: priced ? spend : null,
       busy: cost.isPending,
       content:

@@ -52,7 +52,7 @@ export function AgentCalls({
   };
   // Saved graphs stand in for the project's traces: `data=1`, `data=2`, ...
   const router = useRouter();
-  const samples = useAgentVizSamples();
+  const samples = useAgentVizSamples(typeof router.query.data === "string");
   const sample =
     typeof router.query.data === "string"
       ? (samples[Number(router.query.data) - 1] ?? null)
@@ -64,7 +64,12 @@ export function AgentCalls({
       </SkeletonGroup>
     );
   }
-  if (!sample && query.isError) {
+  if (
+    !sample &&
+    (query.isError ||
+      (query.data?.inspectedTraceCount === 0 &&
+        query.data.skippedTraceCount > 0))
+  ) {
     return (
       <div role="status" className="flex items-center gap-3 text-sm">
         Recent trace inspection failed.
@@ -88,6 +93,7 @@ export function AgentCalls({
         fill={fill}
         projectId={projectId}
         range={range}
+        skipped={query.data?.skippedTraceCount ?? 0}
         traces={query.data?.traces ?? []}
         sample={sample}
         hrefOf={hrefOf}

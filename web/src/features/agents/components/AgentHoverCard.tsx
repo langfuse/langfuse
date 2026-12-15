@@ -1,11 +1,9 @@
 import { Fragment, useState, type ComponentProps } from "react";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
-import {
-  compactNumberFormatter,
-  costFormatter,
-  latencyFormatter,
-} from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
 import { useAgentCostTotal } from "../hooks/useAgentCostTotal";
 import { useAgentLatencyP95 } from "../hooks/useAgentLatencyP95";
 import { useAgentListCounts } from "../hooks/useAgentListCounts";

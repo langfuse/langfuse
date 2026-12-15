@@ -171,6 +171,35 @@ describe("countFanOutTraces", () => {
     });
   });
 
+  it("keeps unique trace labels separate from the space needed by parallel calls", () => {
+    const sample = [
+      {
+        entries: [
+          { name: "Router", runs: 1 },
+          { name: "Cron", runs: 1 },
+        ],
+        pairs: [
+          { from: "Router", to: "Writer", runs: 1 },
+          { from: "Router", to: "Judge", runs: 2 },
+        ],
+      },
+    ];
+    const flows = fanOutFlows(countFanOutTraces(sample, null), {
+      traceSample: sample,
+    });
+    expect(flows.nodes.find((node) => node.kind === "entry")).toMatchObject({
+      value: 2,
+      sampleCount: 1,
+    });
+    expect(flows.nodes.find((node) => node.name === "Router")).toMatchObject({
+      value: 2,
+      sampleCount: 1,
+    });
+    expect(
+      flows.nodes.find((node) => node.name === "Writer")?.columnCount,
+    ).toBe(1);
+  });
+
   it("counts runs instead when asked", () => {
     expect(countFanOutTraces(traces, null, "runs")).toEqual({
       entries: [

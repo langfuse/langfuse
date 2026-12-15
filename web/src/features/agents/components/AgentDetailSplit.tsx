@@ -1,48 +1,28 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode } from "react";
 import {
-  type AbsoluteTimeRange,
-  type FilterState,
-  type TracingSearchType,
-} from "@langfuse/shared";
-import { useAgentDashboard } from "../hooks/useAgentDashboard";
+  useAgentDashboard,
+  type AgentDashboardContext,
+} from "../hooks/useAgentDashboard";
 import { AgentStatChart } from "./AgentStatChart";
 import { type AgentCardPick, AgentSummaryCard } from "./AgentSummaryCard";
 import { AgentPanel } from "./AgentPanel";
 
-const NO_FILTERS: FilterState = [];
-const NO_SEARCH_TYPES: TracingSearchType[] = [];
-
 /** One agent: its card is a side pane on the left; numbers with a chart, then its rows, scroll on the right. */
 export function AgentDetailSplit({
-  projectId,
-  name,
-  range,
+  context,
   mark,
   picked,
   onPick,
   children,
 }: {
-  projectId: string;
-  name: string;
-  range: AbsoluteTimeRange;
+  context: AgentDashboardContext;
   mark: "avatar" | "mark" | null;
   picked: AgentCardPick;
   onPick: (kind: keyof AgentCardPick, value: string) => void;
   /** The agent's rows: their switch, search and table. */
   children: ReactNode;
 }) {
-  const context = useMemo(
-    () => ({
-      projectId,
-      name,
-      range,
-      filters: NO_FILTERS,
-      searchQuery: null,
-      searchType: NO_SEARCH_TYPES,
-      unsupported: false,
-    }),
-    [projectId, name, range],
-  );
+  const { projectId, name, range } = context;
   const dashboard = useAgentDashboard(context);
   return (
     <div className="bg-surface-sunken @container flex min-h-0 flex-1 flex-col">
