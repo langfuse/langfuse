@@ -1006,6 +1006,7 @@ function isUnexpired(token: GatewayMcpOAuthTokenPayload): boolean {
 }
 
 function isTokenFresh(token: GatewayMcpOAuthTokenPayload): boolean {
+  if (!isUnexpired(token)) return false;
   if (typeof token.refreshAt === "number") {
     return token.refreshAt > Date.now();
   }
