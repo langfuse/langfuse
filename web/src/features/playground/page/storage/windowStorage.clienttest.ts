@@ -5,7 +5,11 @@ import {
   getModelProviderKey,
   WINDOW_IDS_KEY,
 } from "./keys";
-import { clearAllPlaygroundData, removeWindowState } from "./windowStorage";
+import {
+  clearAllPlaygroundData,
+  cloneWindowState,
+  removeWindowState,
+} from "./windowStorage";
 
 const seedWindow = (windowId: string) => {
   sessionStorage.setItem(
@@ -53,5 +57,14 @@ describe("playground window storage", () => {
     removeWindowState("a");
 
     expect(windowKeysLeft("a")).toEqual([]);
+  });
+
+  it("copies the persisted model selection when cloning a window", () => {
+    seedWindow("source");
+
+    cloneWindowState("source", "copy");
+
+    expect(localStorage.getItem(getModelNameKey("copy"))).toBe('"gpt-4o"');
+    expect(localStorage.getItem(getModelProviderKey("copy"))).toBe('"openai"');
   });
 });
