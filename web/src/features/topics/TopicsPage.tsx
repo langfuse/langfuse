@@ -116,6 +116,7 @@ import { TopicSliceDialogController } from "./TopicSliceDialogController";
 import { type TopicsPageState } from "./topicsAnalytics";
 import { useTopicsCapture } from "./useTopicsCapture";
 import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
+import { useHasTracingData } from "@/src/features/onboarding/featureState/hooks/useHasTracingData";
 
 const COST_POLL_INTERVAL_MS = 30_000;
 const COST_STALE_TIME_MS = 5 * 60_000;
@@ -326,6 +327,7 @@ function TopicsWorkspaceContent({
 }: TopicsWorkspaceContentProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const openFeedback = useOpenTopicsFeedback();
+  const tracing = useHasTracingData(projectId);
   const [resultsView, setResultsView] = useTopicsResultsView();
   const isHandheld = useIsHandheld();
   const facetUpdates = useTopicFacetUpdates(projectId);
@@ -1059,6 +1061,8 @@ function TopicsWorkspaceContent({
                   onKeepOff={automaticProcessing.clearPause}
                   onTurnBackOn={openConfigure}
                   showOnboarding={landingShown}
+                  hasTraces={tracing.answer !== false}
+                  tracingHref={`/project/${projectId}/traces`}
                 />
                 {waitingForTraces ? (
                   <TopicSetupProgressView
