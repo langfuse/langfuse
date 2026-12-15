@@ -624,7 +624,7 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
   }),
   outputTokensPerSecond: templateMeasure({
     aggs: { agg1: "any" },
-    // output tokens / nullIf(seconds from completion start to end, 0)
+    // output tokens / nullIf(milliseconds from completion start to end / 1000, 0)
     expression: (eb, agg) =>
       eb(
         sumMapValuesWhereKeyContains(
@@ -633,23 +633,34 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
         ),
         "/",
         nullIf(
-          aggregatedDiff(eb, agg, "agg1", "second", [
-            "completion_start_time",
-            "end_time",
-          ]),
+          eb(
+            aggregatedDiff(eb, agg, "agg1", "millisecond", [
+              "completion_start_time",
+              "end_time",
+            ]),
+            "/",
+            literal(1000),
+          ),
           literal(0),
         ),
       ),
   }),
   tokensPerSecond: templateMeasure({
     aggs: { agg1: "sumMap", agg2: "any" },
-    // total tokens / nullIf(seconds from start to end, 0)
+    // total tokens / nullIf(milliseconds from start to end / 1000, 0)
     expression: (eb, agg) =>
       eb(
         mapValue(agg("agg1", eb.ref("e.usage_details")), literal("total")),
         "/",
         nullIf(
-          aggregatedDiff(eb, agg, "agg2", "second", ["start_time", "end_time"]),
+          eb(
+            aggregatedDiff(eb, agg, "agg2", "millisecond", [
+              "start_time",
+              "end_time",
+            ]),
+            "/",
+            literal(1000),
+          ),
           literal(0),
         ),
       ),
