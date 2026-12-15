@@ -16,6 +16,14 @@ import { deactivationReason } from "../../components/presentation";
 type QueryToken = ComponentProps<typeof QueryTokens>["tokens"][number];
 type TokenGroup = NonNullable<QueryToken["groups"]>[number];
 type TokenPart = TokenGroup["parts"][number];
+/** Applied keyed options that still filter results but need the user's attention. */
+export type FilterValueWarning = {
+  column: string;
+  key: string;
+  value: string;
+  subject: string;
+  predicate: string;
+};
 type FilterPresentation = Omit<FilterSegment, "kind">;
 type FilterLayout = {
   fieldGroup: TokenGroup;
@@ -28,6 +36,7 @@ type ProjectionOptions = {
   scoreTypes: ScoreTypeContext | undefined;
   registry: FieldRegistry;
   showDiagnostics: boolean;
+  valueWarnings?: readonly FilterValueWarning[];
   fieldReason:
     | ((
         field: string,
@@ -46,8 +55,30 @@ export function deriveQueryTokens(options: ProjectionOptions) {
     const layout = filterLayoutOf(filter);
     const subject = token.explanation?.subject ?? filter.displayField;
     const collection = valueCollection(filter, subject, layout);
+    const field =
+      (options.valueWarnings?.length ?? 0) > 0 && source.kind === "filter"
+        ? registry.resolveField(filter.displayField)
+        : null;
+    const warning =
+      field?.type === "keyedOptions"
+        ? options.valueWarnings?.find(
+            (item) =>
+              item.column === field.column &&
+              item.key === field.key &&
+              filter.values.includes(item.value),
+          )
+        : undefined;
     return {
       ...token,
+      ...(warning && {
+        warningValue: warning.value,
+        explanation: {
+          subject: warning.subject,
+          predicate: collection
+            ? `“${warning.value}” — ${warning.predicate}`
+            : warning.predicate,
+        },
+      }),
       groups: [layout.fieldGroup, layout.valueGroup],
       ...(collection ? { collection } : {}),
     };

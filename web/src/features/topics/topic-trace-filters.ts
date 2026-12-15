@@ -171,30 +171,31 @@ function splitTopicTraceFilters(
   ];
 }
 
-/** Offer one removal at a time: a missing ID and a typed value can look identical. */
-export function findUnavailableTopic(
+/** Only applied values can warn. A draft may still be an incomplete topic name. */
+export function unavailableTopicValues(
   filters: FilterState,
   facets: readonly TopicFilterFacet[],
 ) {
-  for (const [index, filter] of filters.entries()) {
+  const warnings = [];
+  for (const filter of filters) {
     if (filter.column !== "topics" || filter.type !== "categoryOptions")
       continue;
     const facet = findTopicFilterFacet(facets, filter.key);
     // Without a published map we don't know which topics are still available.
     if (!facet?.map) continue;
     const lookup = topicFilterLookup(facetAllTopics(facet));
-    const value = filter.value.find(
-      (item) => resolveTopicFilterValue(item, lookup).length === 0,
-    );
-    if (value === undefined) continue;
-
-    const remaining = filter.value.filter((item) => item !== value);
-    const remainingFilters = filters.slice();
-    if (remaining.length === 0) remainingFilters.splice(index, 1);
-    else remainingFilters[index] = { ...filter, value: remaining };
-    return { facetName: facet.name, value, remainingFilters };
+    for (const value of filter.value) {
+      if (resolveTopicFilterValue(value, lookup).length > 0) continue;
+      warnings.push({
+        column: filter.column,
+        key: filter.key,
+        value,
+        subject: `No matching topic in ${facet.name}.`,
+        predicate: "Edit or remove this value to update your results.",
+      });
+    }
   }
-  return null;
+  return warnings;
 }
 
 /**

@@ -1,7 +1,6 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
 import {
-  findUnavailableTopic,
   partitionTopicTraceFilters,
   pickedTopicId,
 } from "./topic-trace-filters";
@@ -47,7 +46,6 @@ import {
   TopicsResultsViewSelect,
   useTopicsResultsView,
 } from "./TopicsResultsViewSelect";
-import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
@@ -654,15 +652,6 @@ function TopicsWorkspaceContent({
   const hasCurrentMap = analysisId
     ? analysisResults.data?.execution.status === "completed"
     : !results.isPlaceholderData;
-  // Handheld only applies the active facet; desktop treemaps don't use trace filters.
-  const filteredFacets = isHandheld && groupFacet ? [groupFacet] : shownFacets;
-  const unavailableTopic =
-    hasCurrentMap &&
-    (isHandheld || resultsView === "scatter") &&
-    !shownResults.isLoading &&
-    !shownResults.error
-      ? findUnavailableTopic(traceFilters.filters, filteredFacets)
-      : null;
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
@@ -1116,39 +1105,19 @@ function TopicsWorkspaceContent({
                     !setupInline &&
                     !analysisState && (
                       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                        {unavailableTopic && (
-                          <Banner
-                            variant="warning"
-                            role="status"
-                            actions={[
-                              {
-                                text: "Remove unavailable topic",
-                                onClick: () =>
-                                  traceFilters.setFilters(
-                                    unavailableTopic.remainingFilters,
-                                  ),
-                              },
-                            ]}
-                          >
-                            <p className="ph-no-capture break-words">
-                              No topic in {unavailableTopic.facetName} matches “
-                              <span
-                                className="inline-block max-w-48 truncate align-bottom"
-                                title={unavailableTopic.value}
-                              >
-                                {unavailableTopic.value}
-                              </span>
-                              ” on this map.
-                            </p>
-                          </Banner>
-                        )}
                         <CurrentTopics
                           projectId={projectId}
                           scope={scope}
                           result={shownResults}
                           selectedFacetId={selectedFacetId}
                           view={resultsView}
-                          traceFilters={traceFilters}
+                          traceFilters={{
+                            ...traceFilters,
+                            checkTopicValues:
+                              hasCurrentMap &&
+                              !shownResults.isLoading &&
+                              !shownResults.error,
+                          }}
                           tracePanelRef={setTracePanel}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
                           showUnassigned={

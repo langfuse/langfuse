@@ -114,7 +114,7 @@ function positionTokenTooltip({
   viewport,
   preferAbove,
 }: {
-  anchor: DOMRect;
+  anchor: Pick<DOMRect, "left" | "top" | "bottom">;
   size: { width: number; height: number };
   viewport: { left: number; top: number; width: number; height: number };
   preferAbove: boolean;
@@ -989,8 +989,9 @@ function QueryInputEditor({
   })();
   const explainTargetId = explainTarget?.id ?? null;
   const explanation = (() => {
-    // A collection opens its value picker on click. It only needs a tooltip
-    // to say why it is not applied.
+    if (explainTarget?.warningValue !== undefined)
+      return explainTarget.explanation;
+    // Collections without warnings open their value picker on click.
     if (onEditToken !== undefined && explainTarget?.collection !== undefined) {
       return explainTarget.inactiveReason === null
         ? null
@@ -1377,7 +1378,10 @@ function QueryInputEditor({
       setSelectionSnapshot(selectionOffsets(root));
       scrollCaretIntoView(root);
     }
-    setAutocompleteOpen(true);
+    // Let keyboard focus announce an existing warning before offering edits.
+    setAutocompleteOpen(
+      !segments.some((segment) => segment.warningValue !== undefined),
+    );
   };
 
   const onBlur = (event: React.FocusEvent<HTMLElement>) => {
@@ -1399,6 +1403,14 @@ function QueryInputEditor({
   const onRootClick = (event: React.MouseEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest("button"))
       return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-warning] svg")
+    ) {
+      setTooltipDismissed(false);
+      setAutocompleteOpen(false);
+      return;
+    }
     const root = rootRef.current;
     if (root === null) return;
     const { start, end } = selectionOffsets(root);
@@ -1474,6 +1486,8 @@ function QueryInputEditor({
   // description regardless of the popover — including the "not applied" note,
   // which the visible tooltip also carries.
   const caretExplanation = (() => {
+    if (caretSegment?.warningValue !== undefined)
+      return caretSegment.explanation;
     if (onEditToken !== undefined && caretSegment?.collection !== undefined) {
       return { subject: caretSegment.collection.label, predicate: "" };
     }
@@ -1551,14 +1565,20 @@ function QueryInputEditor({
       );
     }
 
-    const tooltipRect = rectsOf(tooltipTargetId)[0] ?? null;
+    // Keep the tooltip below the remove button even when a long ID wraps.
+    const tooltipRects = rectsOf(tooltipTargetId);
+    const tooltipRect = tooltipRects[0] ?? null;
     if (tooltipRect === null) {
       setTooltipPosition(null);
       return;
     }
     const viewport = window.visualViewport;
     const next = positionTokenTooltip({
-      anchor: tooltipRect,
+      anchor: {
+        left: tooltipRect.left,
+        top: tooltipRect.top,
+        bottom: tooltipRects.at(-1)!.bottom,
+      },
       size: tooltipRef.current?.getBoundingClientRect() ?? {
         width: 0,
         height: 0,
@@ -2060,7 +2080,7 @@ function RemoveTokenButton({
   position: { left: number; top: number };
   onRemove: (segment: QueryToken) => void;
 }) {
-  const label = `Remove ${segment.collection?.label ?? segment.raw}`;
+  const label = `Remove ${segment.warningValue ?? segment.collection?.label ?? segment.raw}`;
   return (
     <button
       type="button"

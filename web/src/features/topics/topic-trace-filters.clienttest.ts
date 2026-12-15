@@ -11,7 +11,7 @@ import { runSearchBarInvariants } from "@/src/features/search-bar/__tests__/sear
 import {
   createTopicTraceRegistry,
   filterTopicTraces,
-  findUnavailableTopic,
+  unavailableTopicValues,
   partitionTopicTraceFilters,
   topicTraceQuery,
   topicTracingFilters,
@@ -85,7 +85,7 @@ const ids = (result: readonly { traceId: string }[]) =>
   result.map((row) => row.traceId);
 
 describe("topic trace filtering", () => {
-  it("recovers from an unavailable sibling topic without clearing other selections", () => {
+  it("flags only unresolved values on published maps, including sibling exclusions", () => {
     const issues = {
       facetId: "issues",
       name: "Issues",
@@ -101,28 +101,13 @@ describe("topic trace filtering", () => {
     expect(
       topicTraceQuery(filters, null, facet, { allFacets: facets }),
     ).toBeNull();
-    const first = findUnavailableTopic(filters, facets);
-    expect(first).toMatchObject({
-      facetName: "Issues",
-      value: "retired",
-      remainingFilters: [filters[0], filters[2]],
-    });
-    expect(
-      topicTraceQuery(first!.remainingFilters, null, facet, {
-        allFacets: facets,
-      }),
-    ).toMatchObject({
-      topicIds: { values: ["billing"] },
-    });
-    const second = findUnavailableTopic(first!.remainingFilters, facets);
-    expect(second!.remainingFilters).toEqual([
-      filters[0],
-      topicFilter("none of", ["delivery"], "Issues"),
+    expect(unavailableTopicValues(filters, facets)).toMatchObject([
+      { key: "Issues", value: "retired" },
+      { key: "Issues", value: "missing" },
     ]);
-    expect(findUnavailableTopic(second!.remainingFilters, facets)).toBeNull();
     expect(
-      findUnavailableTopic(filters, [facet, { ...issues, map: null }]),
-    ).toBeNull();
+      unavailableTopicValues(filters, [facet, { ...issues, map: null }]),
+    ).toEqual([]);
   });
 
   it("turns map and card selections into canonical stable-ID filters and back", () => {
