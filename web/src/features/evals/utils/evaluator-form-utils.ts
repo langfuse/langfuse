@@ -98,6 +98,8 @@ export const getTargetDisplayName = (target: string): string => {
     case "trace":
     case EvalTargetObject.TRACE_TRANSCRIPT:
       return "traces";
+    case EvalTargetObject.SESSION_TRANSCRIPT:
+      return "sessions";
     case "event":
       return "observations";
     case "dataset":
