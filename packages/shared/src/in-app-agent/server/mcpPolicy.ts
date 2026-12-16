@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import type { ProjectScope } from "../../features/rbac/projectAccessRights";
 import { hasProjectAccessByRole } from "../../features/rbac/projectAccessRights";
-import { Role } from "../../db";
+import type { Role } from "../../db";
 import { IN_APP_AGENT_PRODUCT_URL_TOOL_NAME } from "../constants";
 import {
   getInAppAgentBatchStepToolNames,
@@ -23,9 +23,7 @@ import {
 } from "../toolPolicies";
 
 export type InAppAgentUserAccess = {
-  projectRole?: Role;
-  // Topics visibility from canViewTopics (`topics:read`).
-  topicsAvailable?: boolean;
+  projectRole: Role;
 };
 
 /** Durable grants retain the MCP surface prefix to avoid cross-surface collisions. */
@@ -144,7 +142,8 @@ function isInAppAgentLangfuseMcpToolAvailable(params: {
   toolName: InAppAgentLangfuseMcpToolName;
   userAccess?: InAppAgentUserAccess;
 }): boolean {
-  if (!params.userAccess) {
+  const role = params.userAccess?.projectRole;
+  if (!role) {
     return false;
   }
 
@@ -154,15 +153,8 @@ function isInAppAgentLangfuseMcpToolAvailable(params: {
     return false;
   }
 
-  if (
-    policy.scope === "topics:read" &&
-    params.userAccess.topicsAvailable !== true
-  ) {
-    return false;
-  }
-
   return hasProjectAccessByRole({
-    role: params.userAccess.projectRole ?? Role.MEMBER,
+    role,
     scope: policy.scope,
   });
 }
