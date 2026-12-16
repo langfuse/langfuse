@@ -9,6 +9,7 @@ import {
 } from "@langfuse/shared/src/server";
 import {
   getEnabledTopicsModels,
+  getTopicsModels,
   readTopicExecution,
   isValidTopicSummary,
   listTopicFacets,
@@ -105,7 +106,8 @@ async function snapshotFacetIds(
   facets: TopicFacet[],
 ): Promise<string[] | null> {
   const execution = await readTopicExecution(projectId, executionId);
-  if (!execution || execution.status === "failed") return null;
+  if (!execution?.input.analysis.summarize || execution.status === "failed")
+    return null;
   return execution.input.facets.flatMap(({ facetId, version }) =>
     facets.some(
       (facet) => facet.id === facetId && facet.versions[0]?.version === version,
@@ -257,9 +259,13 @@ async function processEvent(
 ): Promise<TopicsTraceOutcome> {
   const { projectId, traceId } = event;
   const settings = await projectSettings(projectId);
-  const models = settings.models;
-  if (!models) return { outcome: "disabled" };
-  const rules = matchedRules(event, settings);
+  // A snapshot can spend during a user pause, never on behalf of live rules.
+  // Resolve its models afresh so a provider block stops the remaining traces.
+  const models = event.batchActionId
+    ? await getTopicsModels(projectId)
+    : settings.models;
+  if (!models || models.blockedAt) return { outcome: "disabled" };
+  const rules = event.batchActionId ? [] : matchedRules(event, settings);
   const snapshotFacets = event.batchActionId
     ? await snapshotFacetIds(projectId, event.batchActionId, settings.facets)
     : [];
