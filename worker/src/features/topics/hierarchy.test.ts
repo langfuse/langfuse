@@ -146,14 +146,14 @@ describe("buildTopicHierarchy", () => {
 
   it("creates a parent between rebases only for at least 3 new leaves, else uses the model's closest parent", async () => {
     const previousLeaves = fourClusters();
-    // n1 and n2 sit by P3 but the model finds P4 closest; m1 gets no closest answer.
+    // n1 and n2 sit by P3 but the model finds P4 closest; m1's closest answer names no parent.
     const fresh = [leaf("n1", 3.05), leaf("n2", 3.06), leaf("m1", 0.02)];
     answers.push(
       {
         assign: [
           { id: 0, parent: "new", closest: 3 },
           { id: 1, parent: "new", closest: 3 },
-          { id: 2, parent: "new" },
+          { id: 2, parent: "new", closest: 9 },
         ],
       },
       {

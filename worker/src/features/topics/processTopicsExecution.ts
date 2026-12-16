@@ -1380,11 +1380,14 @@ async function clusterFacet(
         previousLeaves: previous?.topics ?? [],
         previousParents: previous ? previousParents : [],
         rebuild: !claimPrevious,
-        size: (leaf) =>
-          counts.get(leaf.topicVersionId) ??
-          (typeof leaf.metadata.effectiveMemberCount === "number"
-            ? leaf.metadata.effectiveMemberCount
-            : 1),
+        // A leaf of this run carries its own count, the union after a merge; a carried one is counted in this window.
+        size: (leaf) => {
+          const own = leaf.metadata.effectiveMemberCount;
+          const counted = counts.get(leaf.topicVersionId);
+          if (leaf.createdByRunId === run.id && typeof own === "number")
+            return own;
+          return counted ?? (typeof own === "number" ? own : 1);
+        },
       });
       topics = built.topics;
       if (built.stats)
