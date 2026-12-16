@@ -18,11 +18,8 @@ export const SESSION_IDLE_MS_MAX = 7_140_000;
 // Cache fills do not replace saved values. A failed cache write can leave a
 // previous value until it expires.
 const CACHE_TTL_SECONDS = 300;
-// Bump the version when the cached shape changes, so pods on the previous
-// release fill their own entries during a rolling deploy.
-const CACHE_KEY_PREFIX = "langfuse:tracing-readiness-settings:v2";
+const CACHE_KEY_PREFIX = "langfuse:tracing-readiness-settings";
 
-// Every key is required, so cache entries written before a field existed miss.
 export const tracingReadinessSettingsSchema = z.object({
   traceIdleMs: z
     .number()
@@ -41,6 +38,13 @@ export const tracingReadinessSettingsSchema = z.object({
 export type TracingReadinessSettings = z.infer<
   typeof tracingReadinessSettingsSchema
 >;
+
+// Entries are shared across releases: unknown fields are stripped and a missing
+// sessionIdleMs reads as null. Writes skip it, since .partial() keeps defaults.
+const cachedSettingsSchema = tracingReadinessSettingsSchema.extend({
+  sessionIdleMs:
+    tracingReadinessSettingsSchema.shape.sessionIdleMs.default(null),
+});
 
 const settingsSelect = { traceIdleMs: true, sessionIdleMs: true } as const;
 
@@ -158,7 +162,7 @@ async function readCache(
   try {
     const cached = await redis?.get(cacheKey(projectId));
     if (!cached) return null;
-    const parsed = tracingReadinessSettingsSchema.safeParse(JSON.parse(cached));
+    const parsed = cachedSettingsSchema.safeParse(JSON.parse(cached));
     return parsed.success ? parsed.data : null;
   } catch (error) {
     logger.warn("Failed to read cached tracing readiness settings", {

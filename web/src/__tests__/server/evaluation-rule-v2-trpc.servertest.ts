@@ -521,23 +521,20 @@ describe("evaluation rule v2 tRPC", () => {
     const sessionEvalsCaller = callerFor(
       sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
     );
-    const legacyCacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
-    const cacheKey = `langfuse:tracing-readiness-settings:v2:${projectId}`;
+    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    const cachedSettings = async () =>
+      JSON.parse((await redis?.get(cacheKey)) ?? "null");
     try {
-      await redis?.del(cacheKey);
+      // No row exists yet, so this value can only come from the cache.
       await redis?.set(
-        legacyCacheKey,
+        cacheKey,
         JSON.stringify({ traceIdleMs: 600_000 }),
         "EX",
         300,
       );
       await expect(
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
-      ).resolves.toEqual({ traceIdleMs: null, sessionIdleMs: null });
-      expect(JSON.parse((await redis?.get(cacheKey)) ?? "null")).toEqual({
-        traceIdleMs: null,
-        sessionIdleMs: null,
-      });
+      ).resolves.toEqual({ traceIdleMs: 600_000, sessionIdleMs: null });
 
       for (const sessionIdleMs of [59_999, 7_140_001]) {
         await expect(
@@ -554,17 +551,24 @@ describe("evaluation rule v2 tRPC", () => {
           sessionIdleMs: 7_140_000,
         }),
       ).resolves.toEqual({ traceIdleMs: null, sessionIdleMs: 7_140_000 });
+      expect(await cachedSettings()).toEqual({
+        traceIdleMs: null,
+        sessionIdleMs: 7_140_000,
+      });
       await expect(
         sessionEvalsCaller.evalsV2.rules.saveTracingReadinessSettings({
           projectId,
           traceIdleMs: 300_000,
         }),
       ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
+      expect(await cachedSettings()).toEqual({
+        traceIdleMs: 300_000,
+        sessionIdleMs: 7_140_000,
+      });
       await expect(
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
       ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
     } finally {
-      await redis?.del(legacyCacheKey);
       await redis?.del(cacheKey);
       await prisma.tracingReadinessSettings.deleteMany({
         where: { projectId },
@@ -572,6 +576,27 @@ describe("evaluation rule v2 tRPC", () => {
       await prisma.auditLog.deleteMany({
         where: { projectId, resourceType: "project", resourceId: projectId },
       });
+    }
+  });
+
+  it("reads cached settings that carry a field from a newer release", async () => {
+    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    try {
+      await redis?.set(
+        cacheKey,
+        JSON.stringify({
+          traceIdleMs: 600_000,
+          sessionIdleMs: 2_700_000,
+          futureIdleMs: 900_000,
+        }),
+        "EX",
+        300,
+      );
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 600_000, sessionIdleMs: 2_700_000 });
+    } finally {
+      await redis?.del(cacheKey);
     }
   });
 
