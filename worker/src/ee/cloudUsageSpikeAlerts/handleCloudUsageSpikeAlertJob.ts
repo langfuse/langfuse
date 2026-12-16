@@ -20,8 +20,8 @@ import {
   computeUsageSpikeWindows,
   evaluateUsageSpike,
   includedUnitsForPlan,
+  showsDollarEstimates,
   SPIKE_FROZEN_BASELINE_MS,
-  sumDailyUnitsBetween,
   usageOverageUsd,
   utcDayKey,
   type UsageSpikeState,
@@ -304,10 +304,6 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
       );
       const remainingCycleDays =
         Math.max(0, cycleEnd.getTime() - now.getTime()) / DAY_MS;
-      const previousCycleStart = getBillingCycleStart(
-        parsedOrg,
-        new Date(cycleStart.getTime() - 1),
-      );
 
       const topProjects: UsageSpikeProjectContributor[] = [...projectUnits]
         .sort((a, b) => b.units - a.units)
@@ -347,22 +343,13 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
               ? rollingUnits / decision.baselineDailyAvg
               : null,
           cycleEndDateUtc: utcDayKey(cycleEnd.getTime() - 1),
-          cycleUnitsSoFar,
-          cycleUsageUsd: usageOverageUsd(cycleUnitsSoFar, includedUnits),
           projectedCycleUsageUsd: usageOverageUsd(
             cycleUnitsSoFar + rollingUnits * remainingCycleDays,
             includedUnits,
           ),
-          previousCycleUsageUsd: usageOverageUsd(
-            sumDailyUnitsBetween(
-              dailyUnits,
-              previousCycleStart.getTime(),
-              cycleStart.getTime(),
-            ),
-            includedUnits,
-          ),
           includedUnits,
           topProjects,
+          showDollarEstimates: showsDollarEstimates(parsedOrg.cloudConfig),
         },
         recipients,
       });

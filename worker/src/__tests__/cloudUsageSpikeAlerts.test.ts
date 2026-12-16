@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeBaselineDailyAvg,
   evaluateUsageSpike,
+  showsDollarEstimates,
   SPIKE_FROZEN_BASELINE_MS,
   usageOverageUsd,
 } from "../ee/cloudUsageSpikeAlerts/detectUsageSpikes";
@@ -118,5 +119,14 @@ describe("usageOverageUsd", () => {
   it("charges $8 per 100k units above the included units", () => {
     expect(usageOverageUsd(150_000, 100_000)).toBe(4);
     expect(usageOverageUsd(80_000, 100_000)).toBe(0);
+  });
+});
+
+describe("showsDollarEstimates", () => {
+  it("hides dollar estimates for manually billed orgs only", () => {
+    expect(showsDollarEstimates({ plan: "Enterprise" })).toBe(false);
+    expect(showsDollarEstimates({ plan: "Team" })).toBe(false);
+    expect(showsDollarEstimates(null)).toBe(true);
+    expect(showsDollarEstimates({})).toBe(true);
   });
 });

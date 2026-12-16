@@ -33,12 +33,10 @@ export interface CloudUsageSpikeAlertEmailData {
   baselineFrozen: boolean;
   spikeMultiple: number | null;
   cycleEndDateUtc: string;
-  cycleUnitsSoFar: number;
-  cycleUsageUsd: number;
   projectedCycleUsageUsd: number;
-  previousCycleUsageUsd: number;
   includedUnits: number;
   topProjects: UsageSpikeProjectContributor[];
+  showDollarEstimates: boolean;
 }
 
 export interface CloudUsageSpikeAlertEmailTemplateProps extends CloudUsageSpikeAlertEmailData {
@@ -64,12 +62,10 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
   baselineFrozen,
   spikeMultiple,
   cycleEndDateUtc,
-  cycleUnitsSoFar,
-  cycleUsageUsd,
   projectedCycleUsageUsd,
-  previousCycleUsageUsd,
   includedUnits,
   topProjects,
+  showDollarEstimates,
   billingUrl,
   usageByProjectUrl,
   receiverEmail,
@@ -87,16 +83,8 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
       value: `${formatUsd(last24hUsageUsd)} (est.)`,
     },
     {
-      label: "This billing cycle so far",
-      value: `${formatUsd(cycleUsageUsd)} (est., ${formatUnits(cycleUnitsSoFar)} units)`,
-    },
-    {
       label: `Projected at ${cycleEndDateUtc} if the last 24 hours repeat`,
       value: `${formatUsd(projectedCycleUsageUsd)} (est.)`,
-    },
-    {
-      label: "Previous billing cycle",
-      value: `${formatUsd(previousCycleUsageUsd)} (est.)`,
     },
   ];
 
@@ -104,7 +92,7 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
     <Html>
       <Head />
       <Preview>
-        {`Usage spike · ${organizationName} ingested ${formatUnits(last24hUnits)} units in the last 24 hours (about ${formatUsd(last24hUsageUsd)})`}
+        {`Usage spike · ${organizationName} ingested ${formatUnits(last24hUnits)} units in the last 24 hours${showDollarEstimates ? ` (about ${formatUsd(last24hUsageUsd)})` : ""}`}
       </Preview>
       <Tailwind>
         <Body className="bg-background my-auto mx-auto font-sans">
@@ -176,38 +164,40 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
               </div>
             </Section>
 
-            <Section className="mt-6">
-              <Heading className="text-black text-[16px] font-bold mb-2">
-                Estimated cost (not an invoice)
-              </Heading>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
-                {billingRows.map((row, index) => (
-                  <Row
-                    key={row.label}
-                    className={`px-3 py-2 ${index > 0 ? "border-t border-gray-200" : ""}`}
-                  >
-                    <Column className="text-left">
-                      <Text className="text-sm text-gray-700 m-0">
-                        {row.label}
-                      </Text>
-                    </Column>
-                    <Column className="text-right">
-                      <Text className="text-sm font-medium text-gray-900 m-0">
-                        {row.value}
-                      </Text>
-                    </Column>
-                  </Row>
-                ))}
-              </div>
-              <Text className="text-gray-500 text-xs leading-5 mt-2">
-                Estimated at list price, $8 per 100k units above the{" "}
-                {formatUnits(includedUnits)} units included in your plan.
-                Excludes plan fees, credits, discounts and tax.
-                {baselineFrozen
-                  ? " The baseline is frozen at the level before this spike."
-                  : ""}
-              </Text>
-            </Section>
+            {showDollarEstimates ? (
+              <Section className="mt-6">
+                <Heading className="text-black text-[16px] font-bold mb-2">
+                  Estimated cost (not an invoice)
+                </Heading>
+                <div className="border border-gray-200 rounded-lg overflow-hidden">
+                  {billingRows.map((row, index) => (
+                    <Row
+                      key={row.label}
+                      className={`px-3 py-2 ${index > 0 ? "border-t border-gray-200" : ""}`}
+                    >
+                      <Column className="text-left">
+                        <Text className="text-sm text-gray-700 m-0">
+                          {row.label}
+                        </Text>
+                      </Column>
+                      <Column className="text-right">
+                        <Text className="text-sm font-medium text-gray-900 m-0">
+                          {row.value}
+                        </Text>
+                      </Column>
+                    </Row>
+                  ))}
+                </div>
+                <Text className="text-gray-500 text-xs leading-5 mt-2">
+                  Estimated at list price, $8 per 100k units above the{" "}
+                  {formatUnits(includedUnits)} units included in your plan.
+                  Excludes plan fees, credits, discounts and tax.
+                  {baselineFrozen
+                    ? " The baseline is frozen at the level before this spike."
+                    : ""}
+                </Text>
+              </Section>
+            ) : null}
 
             {topProjects.length > 0 ? (
               <Section className="mt-6">

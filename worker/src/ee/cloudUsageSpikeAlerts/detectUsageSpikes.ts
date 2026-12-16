@@ -88,16 +88,14 @@ export function computeBaselineDailyAvg({
   return { baselineDailyAvg: total / baselineDays, baselineDays };
 }
 
-export function sumDailyUnitsBetween(
-  dailyUnits: Record<string, number>,
-  fromMs: number,
-  toMs: number,
-): number {
-  let total = 0;
-  for (let dayMs = startOfUtcDayMs(fromMs); dayMs < toMs; dayMs += DAY_MS) {
-    total += dailyUnits[utcDayKey(dayMs)] ?? 0;
-  }
-  return total;
+/**
+ * Manually billed orgs (AWS Marketplace or committed contracts) set
+ * `cloudConfig.plan`; their spike emails show units only.
+ */
+export function showsDollarEstimates(
+  cloudConfig: { plan?: string } | null | undefined,
+): boolean {
+  return !cloudConfig?.plan;
 }
 
 /**
