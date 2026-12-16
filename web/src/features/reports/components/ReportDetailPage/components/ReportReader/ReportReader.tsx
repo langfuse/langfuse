@@ -8,11 +8,15 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
-import { ReportDocument } from "./components/ReportDocument/ReportDocument";
+import {
+  ReportDocument,
+  type ReportPeekTarget,
+} from "./components/ReportDocument/ReportDocument";
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { getReportProperties } from "./fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
+import { type ReportLinkContext } from "../../../../fns/parseReportLink";
 
 const propertyBadgeColors = {
   danger: "error",
@@ -45,6 +49,9 @@ export function ReportReader({
   renderBlock,
   reportsPath,
   search,
+  linkContext,
+  resolvedEntities,
+  onPeekEntity,
 }: {
   reportPath: string;
   revision?: number;
@@ -52,6 +59,9 @@ export function ReportReader({
   renderBlock: ComponentProps<typeof ReportDocument>["renderBlock"];
   reportsPath?: string;
   search?: string;
+  linkContext?: ReportLinkContext;
+  resolvedEntities?: RouterOutputs["reports"]["resolveEntityLinks"];
+  onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
   const headerActions = state.type === "ready" && state.history.length > 0 && (
     <Sheet>
@@ -86,6 +96,15 @@ export function ReportReader({
         )?.properties
       : undefined;
   const properties = getReportProperties(documentProperties, propertyDisplay);
+  const documentTitles: Record<string, string> =
+    state.type === "ready"
+      ? Object.fromEntries(
+          state.report.documents.map(({ documentId, title: docTitle }) => [
+            documentId,
+            docTitle,
+          ]),
+        )
+      : {};
   const content = (
     <>
       {state.type === "loading" && (
@@ -168,6 +187,15 @@ export function ReportReader({
                     key={`${state.report.number}:${state.document.id}`}
                     jsonl={state.document.jsonl}
                     renderBlock={renderBlock}
+                    links={{
+                      context: linkContext,
+                      reportPath,
+                      revision,
+                      search,
+                      documentTitles,
+                      resolvedEntities,
+                      onPeekEntity,
+                    }}
                   />
                 </div>
               </article>
