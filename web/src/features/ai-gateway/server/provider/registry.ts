@@ -22,6 +22,7 @@ import {
   getVertexAccessToken,
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
+import { GatewayResolveRateLimitsSchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
@@ -74,21 +75,6 @@ const gatewayProviderIds = [
   "alibaba_cloud",
 ] as const;
 export type GatewayProviderId = (typeof gatewayProviderIds)[number];
-
-/** Wire shape sent from `/resolve` to `ai-gateway` for enforced rate-limit counters. */
-const GatewayResolveRateLimitsSchema = z.array(
-  z
-    .object({
-      // Counter key unique within the organization (`<policyId>:<caller>:<model>:<metric>:<window>`).
-      key: z.string(),
-      policy_id: z.string(),
-      name: z.string(),
-      metric: z.literal("requests"),
-      window: z.literal("minute"),
-      limit: z.number().int().positive(),
-    })
-    .strict(),
-);
 
 /** Also the cached shape, so resolve passes the request's limits through unchanged. */
 export const GatewayResolveSpendLimitsSchema = z.array(

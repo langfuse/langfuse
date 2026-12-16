@@ -56,7 +56,6 @@ export type GatewayPolicyTypeSpec<TConfig extends Prisma.InputJsonValue> = {
   maxPerOrganization: number;
   maxBulkCount: number;
   messages: {
-    singular: string;
     plural: string;
     emptyAssignments: string;
     duplicateName: string;
@@ -225,23 +224,13 @@ export class GatewayPolicyService {
       throw new LangfuseNotFoundError(spec.messages.notFound);
     }
 
-    const existingApiKeyIds = new Set(
-      existing.assignments.flatMap((a) => (a.apiKeyId ? [a.apiKeyId] : [])),
-    );
-    const existingUserIds = new Set(
-      existing.assignments.flatMap((a) => (a.userId ? [a.userId] : [])),
-    );
-    const existingGroupIds = new Set(
-      existing.assignments.flatMap((a) => (a.groupId ? [a.groupId] : [])),
-    );
-
     const assignments = await normalizeAndValidateGatewayTargetAssignments(
       this.prisma,
       {
         organizationId: params.organizationId,
         assignments: params.assignments,
         emptyMessage: spec.messages.emptyAssignments,
-        existing: { existingApiKeyIds, existingUserIds, existingGroupIds },
+        existingAssignments: existing.assignments,
       },
     );
 

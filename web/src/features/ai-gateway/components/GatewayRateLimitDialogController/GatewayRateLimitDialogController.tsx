@@ -7,11 +7,12 @@ import {
   GatewayRateLimitFormDialog,
   type GatewayRateLimitFormValues,
 } from "@/src/features/ai-gateway/components/GatewayRateLimitDialogController/components/GatewayRateLimitFormDialog/GatewayRateLimitFormDialog";
+import { GATEWAY_RATE_LIMIT_DEFAULT_RPM } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
 import {
-  GATEWAY_RATE_LIMIT_DEFAULT_RPM,
-  GATEWAY_RATE_LIMIT_EVERYONE_LABEL,
-} from "@/src/features/ai-gateway/constants/gatewayRateLimits";
-import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
+  GATEWAY_DEFAULT_EVERYONE_LABEL,
+  GATEWAY_DEFAULT_EVERYONE_OPTION,
+  GATEWAY_DEFAULT_EVERYONE_TARGET,
+} from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
 import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGatewayEnabledModels";
@@ -24,13 +25,6 @@ import {
   reportTrpcErrorWithoutToast,
   type RouterInputs,
 } from "@/src/utils/api";
-
-const DEFAULT_EVERYONE_TARGET: AsyncAutocompleteOption = {
-  ...EVERYONE_TARGET_OPTION,
-  label: GATEWAY_RATE_LIMIT_EVERYONE_LABEL,
-};
-
-const EVERYONE_OPTION = { label: GATEWAY_RATE_LIMIT_EVERYONE_LABEL };
 
 type BulkTargetsInput =
   RouterInputs["aiGateway"]["rateLimits"]["setAssignments"]["target"];
@@ -160,12 +154,12 @@ function RateLimitDialogContent({
         initialTargets={
           state.initialAssignments
             ? assignmentsToTargetOptions(state.initialAssignments, {
-                everyoneLabel: GATEWAY_RATE_LIMIT_EVERYONE_LABEL,
+                everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
               })
             : []
         }
         targetPicker={targetPicker}
-        everyoneOption={EVERYONE_OPTION}
+        everyoneOption={GATEWAY_DEFAULT_EVERYONE_OPTION}
         subjectSingular="rate limit"
         subjectPlural="rate limits"
         isSubmitting={bulkTargetsMutation.isPending}
@@ -216,7 +210,7 @@ function RateLimitDialogContent({
           modelPatterns: [],
           callerScope: "per_api_key",
           modelScope: "per_model",
-          targets: [DEFAULT_EVERYONE_TARGET],
+          targets: [GATEWAY_DEFAULT_EVERYONE_TARGET],
         }
       : {
           name: state.rateLimit.name,
@@ -225,7 +219,7 @@ function RateLimitDialogContent({
           callerScope: state.rateLimit.callerScope,
           modelScope: state.rateLimit.modelScope,
           targets: assignmentsToTargetOptions(state.rateLimit.assignments, {
-            everyoneLabel: GATEWAY_RATE_LIMIT_EVERYONE_LABEL,
+            everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
           }),
         };
 

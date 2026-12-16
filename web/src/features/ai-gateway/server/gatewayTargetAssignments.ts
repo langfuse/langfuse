@@ -136,6 +136,44 @@ export function requireGroupsEntitlementIfAssigned(params: {
   }
 }
 
+export function buildGatewayTargetAssignmentMatchWhere(params: {
+  organizationId: string;
+  apiKeyId?: string | null;
+  userId: string | null;
+  includeGroups?: boolean;
+}) {
+  const includeGroups = params.includeGroups ?? true;
+  return {
+    OR: [
+      { scope: "ORGANIZATION" as const },
+      ...(params.apiKeyId ? [{ apiKeyId: params.apiKeyId }] : []),
+      ...(params.userId
+        ? [
+            { userId: params.userId },
+            ...(includeGroups
+              ? [
+                  {
+                    scope: "GROUP" as const,
+                    group: {
+                      orgId: params.organizationId,
+                      members: {
+                        some: {
+                          organizationMembership: {
+                            orgId: params.organizationId,
+                            userId: params.userId,
+                          },
+                        },
+                      },
+                    },
+                  },
+                ]
+              : []),
+          ]
+        : []),
+    ],
+  };
+}
+
 /**
  * Deduplicates target assignments, enforces Everyone mutual exclusivity, and
  * validates newly added API key / user / group targets belong to `organizationId`.
@@ -146,6 +184,11 @@ export async function normalizeAndValidateGatewayTargetAssignments(
     organizationId: string;
     assignments: readonly GatewayTargetAssignmentInput[];
     emptyMessage: string;
+    existingAssignments?: readonly {
+      apiKeyId: string | null;
+      userId: string | null;
+      groupId: string | null;
+    }[];
     existing?: {
       existingApiKeyIds: ReadonlySet<string>;
       existingUserIds: ReadonlySet<string>;
@@ -165,19 +208,39 @@ export async function normalizeAndValidateGatewayTargetAssignments(
   }
   if (hasOrgScope) return [{ scope: "ORGANIZATION" }];
 
+  const existing = params.existingAssignments
+    ? {
+        existingApiKeyIds: new Set(
+          params.existingAssignments.flatMap((a) =>
+            a.apiKeyId ? [a.apiKeyId] : [],
+          ),
+        ),
+        existingUserIds: new Set(
+          params.existingAssignments.flatMap((a) =>
+            a.userId ? [a.userId] : [],
+          ),
+        ),
+        existingGroupIds: new Set(
+          params.existingAssignments.flatMap((a) =>
+            a.groupId ? [a.groupId] : [],
+          ),
+        ),
+      }
+    : params.existing;
+
   // Only validate targets being newly added; existing assignments stay editable even if a member was removed.
   const apiKeyIds = deduped.flatMap((a) =>
-    a.scope === "API_KEY" && !params.existing?.existingApiKeyIds.has(a.apiKeyId)
+    a.scope === "API_KEY" && !existing?.existingApiKeyIds.has(a.apiKeyId)
       ? [a.apiKeyId]
       : [],
   );
   const userIds = deduped.flatMap((a) =>
-    a.scope === "USER" && !params.existing?.existingUserIds.has(a.userId)
+    a.scope === "USER" && !existing?.existingUserIds.has(a.userId)
       ? [a.userId]
       : [],
   );
   const groupIds = deduped.flatMap((a) =>
-    a.scope === "GROUP" && !params.existing?.existingGroupIds.has(a.groupId)
+    a.scope === "GROUP" && !existing?.existingGroupIds.has(a.groupId)
       ? [a.groupId]
       : [],
   );

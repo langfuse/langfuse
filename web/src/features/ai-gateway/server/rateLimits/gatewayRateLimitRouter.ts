@@ -1,18 +1,16 @@
 import { z } from "zod/v4";
 
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
-import {
-  GATEWAY_RATE_LIMIT_MAX_BULK_DELETE,
-  GATEWAY_RATE_LIMIT_MAX_NAME_LENGTH,
-} from "@/src/features/ai-gateway/constants/gatewayRateLimits";
+import { GATEWAY_RATE_LIMIT_MAX_BULK_DELETE } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
 import { requireGatewayAdmin } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { requireGroupsEntitlementIfAssigned } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { GatewayRateLimitService } from "@/src/features/ai-gateway/server/rateLimits/gatewayRateLimitService";
+import { GatewayModelPatternsSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
 import {
   GatewayRateLimitAssignmentsInputSchema,
   GatewayRateLimitCallerScopeSchema,
   GatewayRateLimitModelScopeSchema,
-  GatewayRateLimitPatternsSchema,
+  GatewayRateLimitNameSchema,
   GatewayRateLimitRpmSchema,
 } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
@@ -22,17 +20,15 @@ import {
 } from "@/src/server/api/trpc";
 
 const organizationInput = z.object({ orgId: z.string() });
-const policyIdInput = organizationInput.extend({ id: z.string() });
-const offsetPaginatedOrganizationInput = organizationInput.extend({
-  page: z.number().int().min(0).default(0),
-  limit: z.number().int().min(1).max(100).default(50),
-});
 
-const policyNameSchema = z
-  .string()
-  .trim()
-  .min(1, "Rate limits need a name")
-  .max(GATEWAY_RATE_LIMIT_MAX_NAME_LENGTH);
+const rateLimitWriteFields = {
+  name: GatewayRateLimitNameSchema,
+  requestsPerMinute: GatewayRateLimitRpmSchema,
+  modelPatterns: GatewayModelPatternsSchema.default([]),
+  callerScope: GatewayRateLimitCallerScopeSchema,
+  modelScope: GatewayRateLimitModelScopeSchema,
+  assignments: GatewayRateLimitAssignmentsInputSchema,
+};
 
 const bulkTargetInput = z.discriminatedUnion("type", [
   z.object({
@@ -54,11 +50,7 @@ function requireRateLimitGroupsEntitlement(params: {
   callerScope: z.infer<typeof GatewayRateLimitCallerScopeSchema>;
   assignments: readonly { scope: string }[];
 }) {
-  requireGroupsEntitlementIfAssigned({
-    sessionUser: params.sessionUser,
-    orgId: params.orgId,
-    assignments: params.assignments,
-  });
+  requireGroupsEntitlementIfAssigned(params);
   if (params.callerScope === "per_group") {
     throwIfNoEntitlement({
       entitlement: GATEWAY_GROUPS_ENTITLEMENT,
@@ -71,11 +63,13 @@ function requireRateLimitGroupsEntitlement(params: {
 export const gatewayRateLimitRouter = createTRPCRouter({
   list: protectedOrganizationProcedure
     .input(
-      offsetPaginatedOrganizationInput.extend({
+      organizationInput.extend({
+        page: z.number().int().min(0).default(0),
+        limit: z.number().int().min(1).max(100).default(50),
         searchQuery: z.string().trim().optional(),
       }),
     )
-    .query(async ({ input, ctx }) => {
+    .query(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return new GatewayRateLimitService(ctx.prisma).list({
         organizationId: input.orgId,
@@ -87,17 +81,8 @@ export const gatewayRateLimitRouter = createTRPCRouter({
     }),
 
   create: protectedOrganizationProcedure
-    .input(
-      organizationInput.extend({
-        name: policyNameSchema,
-        requestsPerMinute: GatewayRateLimitRpmSchema,
-        modelPatterns: GatewayRateLimitPatternsSchema.default([]),
-        callerScope: GatewayRateLimitCallerScopeSchema,
-        modelScope: GatewayRateLimitModelScopeSchema,
-        assignments: GatewayRateLimitAssignmentsInputSchema,
-      }),
-    )
-    .mutation(async ({ input, ctx }) => {
+    .input(organizationInput.extend(rateLimitWriteFields))
+    .mutation(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       requireRateLimitGroupsEntitlement({
         sessionUser: ctx.session.user,
@@ -106,30 +91,21 @@ export const gatewayRateLimitRouter = createTRPCRouter({
         assignments: input.assignments,
       });
       return new GatewayRateLimitService(ctx.prisma).create({
+        ...input,
         organizationId: input.orgId,
-        name: input.name,
-        requestsPerMinute: input.requestsPerMinute,
-        modelPatterns: input.modelPatterns,
-        callerScope: input.callerScope,
-        modelScope: input.modelScope,
-        assignments: input.assignments,
         session: ctx.session,
       });
     }),
 
   update: protectedOrganizationProcedure
     .input(
-      policyIdInput.extend({
-        name: policyNameSchema,
-        requestsPerMinute: GatewayRateLimitRpmSchema,
-        modelPatterns: GatewayRateLimitPatternsSchema.default([]),
-        callerScope: GatewayRateLimitCallerScopeSchema,
-        modelScope: GatewayRateLimitModelScopeSchema,
+      organizationInput.extend({
+        id: z.string(),
+        ...rateLimitWriteFields,
         expectedUpdatedAt: z.date().optional(),
-        assignments: GatewayRateLimitAssignmentsInputSchema,
       }),
     )
-    .mutation(async ({ input, ctx }) => {
+    .mutation(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       requireRateLimitGroupsEntitlement({
         sessionUser: ctx.session.user,
@@ -138,15 +114,8 @@ export const gatewayRateLimitRouter = createTRPCRouter({
         assignments: input.assignments,
       });
       return new GatewayRateLimitService(ctx.prisma).update({
+        ...input,
         organizationId: input.orgId,
-        id: input.id,
-        name: input.name,
-        requestsPerMinute: input.requestsPerMinute,
-        modelPatterns: input.modelPatterns,
-        callerScope: input.callerScope,
-        modelScope: input.modelScope,
-        expectedUpdatedAt: input.expectedUpdatedAt,
-        assignments: input.assignments,
         session: ctx.session,
       });
     }),
@@ -158,7 +127,7 @@ export const gatewayRateLimitRouter = createTRPCRouter({
         assignments: GatewayRateLimitAssignmentsInputSchema,
       }),
     )
-    .mutation(async ({ input, ctx }) => {
+    .mutation(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       requireGroupsEntitlementIfAssigned({
         sessionUser: ctx.session.user,
@@ -174,12 +143,8 @@ export const gatewayRateLimitRouter = createTRPCRouter({
     }),
 
   delete: protectedOrganizationProcedure
-    .input(
-      organizationInput.extend({
-        target: bulkTargetInput,
-      }),
-    )
-    .mutation(async ({ input, ctx }) => {
+    .input(organizationInput.extend({ target: bulkTargetInput }))
+    .mutation(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return new GatewayRateLimitService(ctx.prisma).deleteMany({
         organizationId: input.orgId,

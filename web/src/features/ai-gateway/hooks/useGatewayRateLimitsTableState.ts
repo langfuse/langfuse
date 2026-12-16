@@ -1,4 +1,7 @@
-import { useGatewayOrgTableControls } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableControls";
+import {
+  keepPreviousOrgTableData,
+  useGatewayOrgTableControls,
+} from "@/src/features/ai-gateway/hooks/useGatewayOrgTableControls";
 import { getGatewayRateLimitsTableStore } from "@/src/features/ai-gateway/stores/gatewayRateLimitsTableStores";
 import { api } from "@/src/utils/api";
 
@@ -13,16 +16,7 @@ export function useGatewayRateLimitsTableState(organizationId: string) {
       page: controls.pagination.state.pageIndex,
       limit: controls.pagination.state.pageSize,
     },
-    {
-      placeholderData: (previousData, previousQuery) => {
-        const previousInput = previousQuery?.queryKey[1] as
-          | { input?: { orgId?: string } }
-          | undefined;
-        return previousInput?.input?.orgId === organizationId
-          ? previousData
-          : undefined;
-      },
-    },
+    { placeholderData: keepPreviousOrgTableData(organizationId) },
   );
 
   return {

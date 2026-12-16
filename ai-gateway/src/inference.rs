@@ -472,12 +472,8 @@ impl InferenceService {
             }
             let context = resolved?;
             correlation.record_resolution(&context);
-            self.enforce_policy_limits(&context, route, headers, request, reservation, correlation)
-                .await?;
-            self.check_rate_limits(&context, route, headers, request, reservation, correlation)
-                .await?;
             let spend_limits = self
-                .check_spend_limits(
+                .check_admission_limits(
                     &context,
                     gateway_key,
                     route,
@@ -526,9 +522,9 @@ impl InferenceService {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "forwards request context from resolve_and_admit to spend checks and refusal capture"
+        reason = "forwards request context from resolve_and_admit to limit checks and refusal capture"
     )]
-    async fn check_spend_limits(
+    async fn check_admission_limits(
         &self,
         context: &ResolvedRequestContext,
         gateway_key: &str,
@@ -538,42 +534,19 @@ impl InferenceService {
         reservation: &mut Option<MemoryReservation>,
         correlation: &mut RequestCorrelation,
     ) -> Result<Option<crate::spend::SpendRecording>, ResolutionError> {
-        if !route.captures_generation() {
-            return Ok(None);
-        }
-        match self
-            .spend_limits
-            .check(context, gateway_key, correlation.id())
-            .await
-        {
-            Ok(spend_limits) => Ok(spend_limits),
-            Err(error) => {
-                self.refuse(
-                    context,
-                    route,
-                    headers,
-                    request,
-                    reservation.take(),
-                    correlation,
-                    &error,
-                    &[],
-                )
-                .await;
-                Err(error)
+        let outcome = async {
+            crate::policy_limits::check_request(route, context.request_limits(), request.body())?;
+            self.rate_limits.check(context).await?;
+            if route.captures_generation() {
+                self.spend_limits
+                    .check(context, gateway_key, correlation.id())
+                    .await
+            } else {
+                Ok(None)
             }
         }
-    }
-
-    async fn check_rate_limits(
-        &self,
-        context: &ResolvedRequestContext,
-        route: Route,
-        headers: &HeaderMap,
-        request: &ParsedRequest,
-        reservation: &mut Option<MemoryReservation>,
-        correlation: &mut RequestCorrelation,
-    ) -> Result<(), ResolutionError> {
-        if let Err(error) = self.rate_limits.check(context).await {
+        .await;
+        if let Err(error) = &outcome {
             self.refuse(
                 context,
                 route,
@@ -581,41 +554,12 @@ impl InferenceService {
                 request,
                 reservation.take(),
                 correlation,
-                &error,
+                error,
                 &[],
             )
             .await;
-            return Err(error);
         }
-        Ok(())
-    }
-
-    async fn enforce_policy_limits(
-        &self,
-        context: &ResolvedRequestContext,
-        route: Route,
-        headers: &HeaderMap,
-        request: &ParsedRequest,
-        reservation: &mut Option<MemoryReservation>,
-        correlation: &mut RequestCorrelation,
-    ) -> Result<(), ResolutionError> {
-        if let Err(error) =
-            crate::policy_limits::check_request(route, context.request_limits(), request.body())
-        {
-            self.refuse(
-                context,
-                route,
-                headers,
-                request,
-                reservation.take(),
-                correlation,
-                &error,
-                &[],
-            )
-            .await;
-            return Err(error);
-        }
-        Ok(())
+        outcome
     }
 
     /// Records a refusal on the resolution span and, for a generation, as a

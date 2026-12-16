@@ -6,6 +6,7 @@ import type {
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
 import {
+  buildGatewayTargetAssignmentMatchWhere,
   GATEWAY_TARGET_ASSIGNMENT_SELECT,
   toGatewayTargetAssignmentCreateData,
 } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
@@ -51,40 +52,11 @@ export class GatewayModelAccessPolicyRepository {
     userId: string | null;
     includeGroups?: boolean;
   }) {
-    const includeGroups = params.includeGroups ?? true;
     return this.prisma.gatewayModelAccessPolicy.findMany({
       where: {
         organizationId: params.organizationId,
         assignments: {
-          some: {
-            OR: [
-              { scope: "ORGANIZATION" },
-              ...(params.apiKeyId ? [{ apiKeyId: params.apiKeyId }] : []),
-              ...(params.userId
-                ? [
-                    { userId: params.userId },
-                    ...(includeGroups
-                      ? [
-                          {
-                            scope: "GROUP" as const,
-                            group: {
-                              orgId: params.organizationId,
-                              members: {
-                                some: {
-                                  organizationMembership: {
-                                    orgId: params.organizationId,
-                                    userId: params.userId,
-                                  },
-                                },
-                              },
-                            },
-                          },
-                        ]
-                      : []),
-                  ]
-                : []),
-            ],
-          },
+          some: buildGatewayTargetAssignmentMatchWhere(params),
         },
       },
       orderBy: [{ name: "asc" }, { id: "asc" }],

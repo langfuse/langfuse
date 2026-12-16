@@ -7,9 +7,6 @@ import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocomplete
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { FormCompositeField } from "@/src/components/design-system/FormCompositeField/FormCompositeField";
-import { FormError } from "@/src/components/design-system/FormError/FormError";
-import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
@@ -18,19 +15,24 @@ import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPa
 import {
   GATEWAY_RATE_LIMIT_CALLER_SCOPE_LABELS,
   GATEWAY_RATE_LIMIT_CALLER_SCOPES,
-  GATEWAY_RATE_LIMIT_EVERYONE_LABEL,
-  GATEWAY_RATE_LIMIT_MAX_NAME_LENGTH,
   GATEWAY_RATE_LIMIT_MAX_RPM,
-  GATEWAY_RATE_LIMIT_MAX_TARGETS,
   GATEWAY_RATE_LIMIT_MODEL_SCOPE_LABELS,
   GATEWAY_RATE_LIMIT_MODEL_SCOPES,
   GATEWAY_RATE_LIMIT_PATTERN_HELP,
 } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
+import {
+  GATEWAY_DEFAULT_EVERYONE_OPTION,
+  GATEWAY_TARGET_MAX_ASSIGNMENTS,
+} from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 import { GatewayModelPatternsFormSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
-import type {
-  GatewayRateLimitCallerScope,
-  GatewayRateLimitModelScope,
+import {
+  type GatewayRateLimitCallerScope,
+  GatewayRateLimitCallerScopeSchema,
+  type GatewayRateLimitModelScope,
+  GatewayRateLimitModelScopeSchema,
+  GatewayRateLimitNameSchema,
+  GatewayRateLimitRpmSchema,
 } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
@@ -49,35 +51,34 @@ const MODEL_SCOPE_OPTIONS = GATEWAY_RATE_LIMIT_MODEL_SCOPES.map((scope) => ({
   label: GATEWAY_RATE_LIMIT_MODEL_SCOPE_LABELS[scope],
 }));
 
-const EVERYONE_OPTION = { label: GATEWAY_RATE_LIMIT_EVERYONE_LABEL };
+const noop = () => {};
 
 const formSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, "Rate limits need a name")
-    .max(GATEWAY_RATE_LIMIT_MAX_NAME_LENGTH),
+  name: GatewayRateLimitNameSchema,
   requestsPerMinute: z
     .string()
     .trim()
     .min(1, "Enter a request limit")
-    .refine(
-      (value) => parsePositiveInteger(value) !== null,
-      "Enter a whole number of at least 1",
-    )
-    .refine(
-      (value) => {
-        const parsed = parsePositiveInteger(value);
-        return parsed === null || parsed <= GATEWAY_RATE_LIMIT_MAX_RPM;
-      },
-      `Limit must be at most ${GATEWAY_RATE_LIMIT_MAX_RPM.toLocaleString("en-US")}`,
-    ),
+    .superRefine((value, ctx) => {
+      const parsed = /^\d+$/.test(value)
+        ? Number.parseInt(value, 10)
+        : Number.NaN;
+      const checked = GatewayRateLimitRpmSchema.safeParse(parsed);
+      if (!checked.success) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            checked.error.issues[0]?.message ??
+            "Enter a whole number of at least 1",
+        });
+      }
+    }),
   modelPatterns: GatewayModelPatternsFormSchema,
-  callerScope: z.enum(GATEWAY_RATE_LIMIT_CALLER_SCOPES),
-  modelScope: z.enum(GATEWAY_RATE_LIMIT_MODEL_SCOPES),
+  callerScope: GatewayRateLimitCallerScopeSchema,
+  modelScope: GatewayRateLimitModelScopeSchema,
   targets: createGatewayTargetsFormSchema({
     emptyMessage: "Select who this rate limit applies to",
-    maxTargets: GATEWAY_RATE_LIMIT_MAX_TARGETS,
+    maxTargets: GATEWAY_TARGET_MAX_ASSIGNMENTS,
   }),
 });
 
@@ -113,8 +114,6 @@ export function GatewayRateLimitFormDialog({
 }: GatewayRateLimitFormDialogProps) {
   const formId = useId();
   const limitErrorId = useId();
-  const callersSelectId = useId();
-  const modelsSelectId = useId();
 
   const form = useForm<RateLimitFormInput>({
     resolver: zodResolver(formSchema),
@@ -141,23 +140,6 @@ export function GatewayRateLimitFormDialog({
     label: GATEWAY_RATE_LIMIT_CALLER_SCOPE_LABELS[scope],
   }));
 
-  const handleLimitTypeChange = () => {
-    // Only request limits are selectable while token limits are disabled.
-  };
-
-  const handleValidSubmit = (values: RateLimitFormInput) => {
-    const requestsPerMinute = parsePositiveInteger(values.requestsPerMinute);
-    if (requestsPerMinute === null) return;
-    onSubmit({
-      name: values.name,
-      requestsPerMinute,
-      modelPatterns: values.modelPatterns,
-      callerScope: values.callerScope,
-      modelScope: values.modelScope,
-      targets: values.targets,
-    });
-  };
-
   return (
     <Dialog
       title={mode === "create" ? "Add rate limit" : "Edit rate limit"}
@@ -178,7 +160,15 @@ export function GatewayRateLimitFormDialog({
           id={formId}
           density="compact"
           actions={[]}
-          onSubmit={form.handleSubmit(handleValidSubmit)}
+          onSubmit={form.handleSubmit((values) =>
+            onSubmit({
+              ...values,
+              requestsPerMinute: Number.parseInt(
+                values.requestsPerMinute.trim(),
+                10,
+              ),
+            }),
+          )}
         >
           <p className="text-muted-foreground text-sm">
             Rate limits work next to access policies: a policy says which models
@@ -186,21 +176,15 @@ export function GatewayRateLimitFormDialog({
             every rate limit that matches it.
           </p>
 
-          <FormField control={form.control} name="name" label="Name" required>
-            {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-              <Input
-                id={id}
-                aria-describedby={inputDescribedById}
-                placeholder="e.g. Default per key"
-                value={value}
-                onChange={onChange}
-                onBlur={onBlur}
-                error={Boolean(error)}
-              />
-            )}
-          </FormField>
+          <Form.InputField
+            control={form.control}
+            name="name"
+            label="Name"
+            required
+            placeholder="e.g. Default per key"
+          />
 
-          <FormCompositeField
+          <Form.CompositeField
             label="Limit"
             required
             description="Token limits (TPM) are coming soon."
@@ -212,7 +196,7 @@ export function GatewayRateLimitFormDialog({
                     aria-label="Limit type"
                     value="requests"
                     options={LIMIT_TYPE_OPTIONS}
-                    onValueChange={handleLimitTypeChange}
+                    onValueChange={noop}
                     placeholder="Requests"
                   />
                 </div>
@@ -244,14 +228,14 @@ export function GatewayRateLimitFormDialog({
                   per minute
                 </span>
               </div>
-              <FormError
+              <Form.Error
                 id={limitErrorId}
                 message={form.formState.errors.requestsPerMinute?.message}
               />
             </div>
-          </FormCompositeField>
+          </Form.CompositeField>
 
-          <FormField
+          <Form.Field
             control={form.control}
             name="modelPatterns"
             label="Models"
@@ -269,67 +253,35 @@ export function GatewayRateLimitFormDialog({
                 inputRef={ref}
               />
             )}
-          </FormField>
+          </Form.Field>
 
-          <FormCompositeField
+          <Form.CompositeField
             label="Counted for"
             description="Each … gets its own counter; together means one shared counter."
           >
             <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor={callersSelectId}
-                  className="text-muted-foreground text-xs"
-                >
-                  Callers
-                </label>
-                <Controller
-                  control={form.control}
-                  name="callerScope"
-                  render={({ field }) => (
-                    <SelectInput
-                      id={callersSelectId}
-                      aria-label="Callers"
-                      value={field.value}
-                      options={callerScopeOptions}
-                      onValueChange={field.onChange}
-                      onBlur={field.onBlur}
-                      placeholder="Each API key"
-                    />
-                  )}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor={modelsSelectId}
-                  className="text-muted-foreground text-xs"
-                >
-                  Models
-                </label>
-                <Controller
-                  control={form.control}
-                  name="modelScope"
-                  render={({ field }) => (
-                    <SelectInput
-                      id={modelsSelectId}
-                      aria-label="Models"
-                      value={field.value}
-                      options={MODEL_SCOPE_OPTIONS}
-                      onValueChange={field.onChange}
-                      onBlur={field.onBlur}
-                      placeholder="Each model"
-                    />
-                  )}
-                />
-              </div>
+              <Form.SelectInputField
+                control={form.control}
+                name="callerScope"
+                label="Callers"
+                options={callerScopeOptions}
+                placeholder="Each API key"
+              />
+              <Form.SelectInputField
+                control={form.control}
+                name="modelScope"
+                label="Models"
+                options={MODEL_SCOPE_OPTIONS}
+                placeholder="Each model"
+              />
             </div>
-          </FormCompositeField>
+          </Form.CompositeField>
 
           <GatewayAppliesToField
             control={form.control}
             name="targets"
             picker={targetPicker}
-            everyoneOption={EVERYONE_OPTION}
+            everyoneOption={GATEWAY_DEFAULT_EVERYONE_OPTION}
             required
           />
 
@@ -342,11 +294,4 @@ export function GatewayRateLimitFormDialog({
       </Dialog.Body>
     </Dialog>
   );
-}
-
-function parsePositiveInteger(value: string): number | null {
-  const trimmed = value.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null;
 }

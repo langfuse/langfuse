@@ -12,14 +12,14 @@ import type {
   GatewayEveryoneOptionOverride,
   GatewayTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
-import { GATEWAY_GUARDRAIL_MAX_TARGETS } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
+import { GATEWAY_TARGET_MAX_ASSIGNMENTS } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
 function createBulkTargetsFormSchema(subjectPlural: string) {
   return z.object({
     targets: createGatewayTargetsFormSchema({
       emptyMessage: `Select who these ${subjectPlural} apply to`,
-      maxTargets: GATEWAY_GUARDRAIL_MAX_TARGETS,
+      maxTargets: GATEWAY_TARGET_MAX_ASSIGNMENTS,
     }),
   });
 }

@@ -9,7 +9,6 @@ import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/Expand
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
 import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
 import { PolicyToggleRow } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/components/PolicyToggleRow/PolicyToggleRow";
@@ -191,19 +190,12 @@ export function GatewayModelAccessPolicyFormDialog({
             matches multiple policies, their allowed models are combined.
           </p>
 
-          <FormField control={form.control} name="name" label="Name">
-            {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
-              <Input
-                id={id}
-                aria-describedby={inputDescribedById}
-                placeholder="e.g. Frontier models"
-                value={value}
-                onChange={onChange}
-                onBlur={onBlur}
-                error={Boolean(error)}
-              />
-            )}
-          </FormField>
+          <Form.InputField
+            control={form.control}
+            name="name"
+            label="Name"
+            placeholder="e.g. Frontier models"
+          />
 
           <div className="flex flex-col gap-2">
             <FormField

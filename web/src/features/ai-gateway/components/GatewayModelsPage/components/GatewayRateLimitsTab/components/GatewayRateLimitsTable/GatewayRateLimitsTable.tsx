@@ -1,10 +1,10 @@
 import { Pencil, Trash2 } from "@langfuse/icons";
 
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
-import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
-import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
+import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import {
   TableCard,
   type TableCardProps,
@@ -33,34 +33,24 @@ type RateLimitBadge = {
   value: string;
 };
 
-const nameColumn = createTableColumn<GatewayRateLimitRow, string>({
+const nameColumn = createTextTableColumn<GatewayRateLimitRow>({
   accessorFn: (row) => row.name,
   id: "name",
   header: "Rule",
   size: 220,
   minSize: 150,
+  sensitive: true,
   enableResizing: false,
-  loadingCell: <SkeletonText length={16} />,
-  renderCell: (_name, { row }) => (
-    <span className="ph-no-capture block truncate" title={row.original.name}>
-      {row.original.name}
-    </span>
-  ),
 });
 
-const limitColumn = createTableColumn<GatewayRateLimitRow, number>({
+const limitColumn = createNumberTableColumn<GatewayRateLimitRow>({
   accessorFn: (row) => row.requestsPerMinute,
   id: "limit",
   header: "Limit",
   size: 150,
   minSize: 120,
   enableResizing: false,
-  loadingCell: <SkeletonText length={10} />,
-  renderCell: (_rpm, { row }) => (
-    <span className="tabular-nums">
-      {row.original.requestsPerMinute.toLocaleString("en-US")} req/min
-    </span>
-  ),
+  formatter: (rpm) => `${rpm.toLocaleString("en-US")} req/min`,
 });
 
 const countedForColumn = createBadgeListTableColumn<
@@ -124,14 +114,6 @@ export function GatewayRateLimitsTable({
 }: GatewayRateLimitsTableProps) {
   const isFiltered = search.value.trim().length > 0;
 
-  const sizedSelectColumn: LangfuseColumnDef<GatewayRateLimitRow> = {
-    ...selectColumn,
-    size: 40,
-    minSize: 40,
-    maxSize: 40,
-    enableResizing: false,
-  };
-
   const getRowActions = (row: GatewayRateLimitRow) => [
     {
       id: "edit",
@@ -155,7 +137,7 @@ export function GatewayRateLimitsTable({
       tableName="gateway-rate-limits"
       height="fill"
       columns={[
-        sizedSelectColumn,
+        selectColumn,
         nameColumn,
         limitColumn,
         countedForColumn,

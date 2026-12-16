@@ -236,20 +236,10 @@ export class GatewayModelAccessPolicyService {
       throw new LangfuseNotFoundError("Model access policy not found");
     }
 
-    const existingApiKeyIds = new Set(
-      existing.assignments.flatMap((a) => (a.apiKeyId ? [a.apiKeyId] : [])),
-    );
-    const existingUserIds = new Set(
-      existing.assignments.flatMap((a) => (a.userId ? [a.userId] : [])),
-    );
-    const existingGroupIds = new Set(
-      existing.assignments.flatMap((a) => (a.groupId ? [a.groupId] : [])),
-    );
-
     const assignments = await this.normalizeAndValidateAssignments(
       params.organizationId,
       params.assignments,
-      { existingApiKeyIds, existingUserIds, existingGroupIds },
+      existing.assignments,
     );
 
     const updated = await this.writePolicy(async (tx) => {
@@ -449,17 +439,17 @@ export class GatewayModelAccessPolicyService {
   private normalizeAndValidateAssignments(
     organizationId: string,
     assignments: GatewayModelAccessPolicyAssignmentInput[],
-    existing?: {
-      existingApiKeyIds: ReadonlySet<string>;
-      existingUserIds: ReadonlySet<string>;
-      existingGroupIds: ReadonlySet<string>;
-    },
+    existingAssignments?: readonly {
+      apiKeyId: string | null;
+      userId: string | null;
+      groupId: string | null;
+    }[],
   ): Promise<GatewayModelAccessPolicyAssignmentInput[]> {
     return normalizeAndValidateGatewayTargetAssignments(this.prisma, {
       organizationId,
       assignments,
       emptyMessage: "Select who this policy applies to",
-      existing,
+      existingAssignments,
     });
   }
 

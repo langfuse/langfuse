@@ -1,32 +1,28 @@
-import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { GatewayConnectedTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayConnectedTargetsSelectionBar/GatewayConnectedTargetsSelectionBar";
 import { GatewayModelAccessPolicyDialogController } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/GatewayModelAccessPolicyDialogController";
 import { GatewayModelAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/components/GatewayModelAccessPoliciesTable/GatewayModelAccessPoliciesTable";
+import { GatewayTargetsTableTabShell } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayTargetsTableTabShell/GatewayTargetsTableTabShell";
 import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import { useGatewayModelAccessPoliciesTableState } from "@/src/features/ai-gateway/hooks/useGatewayModelAccessPoliciesTableState";
-import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
-import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import {
-  api,
-  reportNonTrpcError,
-  reportTrpcErrorWithoutToast,
-  type RouterInputs,
-} from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 export type GatewayModelAccessPoliciesTabProps = {
   organizationId: string;
 };
 
-type DeleteTarget =
-  RouterInputs["aiGateway"]["modelAccessPolicies"]["delete"]["target"];
+const DELETE_COPY = {
+  singular: "policy",
+  plural: "policies",
+  deleteSingleText:
+    "Callers covered only by this policy will lose access to the models it granted unless another policy applies to them.",
+  deleteManyText:
+    "Callers covered only by these policies will lose access to the models they granted unless another policy applies to them.",
+};
 
-type DeleteConfirmationState = {
-  target: DeleteTarget;
-  title: string;
-  text: string;
-  clearAfterDelete: boolean;
+const NO_DEFAULT_BANNER = {
+  title: "No default policy",
+  message:
+    "Callers without a matching policy have no model access. Assign a policy to Everyone (default) to set a fallback.",
 };
 
 export function GatewayModelAccessPoliciesTab({
@@ -50,126 +46,60 @@ export function GatewayModelAccessPoliciesTab({
     policies.data !== undefined &&
     defaultPolicyId === null;
 
-  const { selectColumn, multiSelect } =
-    useGatewayOrgTableMultiSelect<GatewayModelAccessPolicyRow>({
-      tableName: "gateway-model-access-policies",
-      rows,
-      totalCount,
-      pagination: table.pagination.state,
-      selectionStore,
-    });
-
-  const handleRowClick = (row: GatewayModelAccessPolicyRow) =>
-    table.toggleRow(row.id);
-
   return (
     <GatewayModelAccessPolicyDialogController
       organizationId={organizationId}
       defaultPolicyId={defaultPolicyId}
     >
       {({ openDialog }) => (
-        <ConfirmationDialogController<DeleteConfirmationState>
-          title={(state) => state.title}
-          text={(state) => state.text}
-          confirmLabel="Delete"
-          variant="destructive"
-          loading={deleteMutation.isPending}
-          error={deleteMutation.error?.message}
-          onAfterDismiss={() => deleteMutation.reset()}
-          onConfirm={async (state) => {
-            try {
-              const result = await deleteMutation.mutateAsync({
-                orgId: organizationId,
-                target: state.target,
-              });
-              table.clampPageAfterDelete(result.deletedCount);
-              if (state.clearAfterDelete) clearSelection();
-            } catch (error) {
-              reportNonTrpcError(error, "ai-gateway-model-access-policies");
-              throw error;
-            } finally {
-              await invalidatePolicies();
-            }
+        <GatewayTargetsTableTabShell
+          tableName="gateway-model-access-policies"
+          rows={rows}
+          totalCount={totalCount}
+          pagination={table.pagination.state}
+          selectionStore={selectionStore}
+          matching={table.matching}
+          clearSelection={clearSelection}
+          clampPageAfterDelete={table.clampPageAfterDelete}
+          invalidate={invalidatePolicies}
+          deleteMutation={{
+            isPending: deleteMutation.isPending,
+            error: deleteMutation.error,
+            reset: deleteMutation.reset,
+            deleteTarget: (target) =>
+              deleteMutation.mutateAsync({ orgId: organizationId, target }),
           }}
+          errorReportScope="ai-gateway-model-access-policies"
+          copy={DELETE_COPY}
+          infoBanner={showNoDefaultBanner ? NO_DEFAULT_BANNER : null}
+          onSetAppliesTo={({ target, selectedCount, singleSelectedRow }) =>
+            openDialog({
+              mode: "bulkTargets",
+              target,
+              selectedCount,
+              singleSelectedPolicyId: singleSelectedRow?.id,
+              initialAssignments: singleSelectedRow?.assignments,
+              onAfterSave: clearSelection,
+            })
+          }
         >
-          {({ openDialog: openDeleteDialog }) => {
-            const handleEditPolicy = (row: GatewayModelAccessPolicyRow) => {
-              openDialog({ mode: "edit", policy: row });
-            };
-
-            const handleDeletePolicy = (row: GatewayModelAccessPolicyRow) => {
-              openDeleteDialog({
-                target: { type: "ids", ids: [row.id] },
-                title: `Delete "${row.name}"?`,
-                text: "Callers covered only by this policy will lose access to the models it granted unless another policy applies to them.",
-                clearAfterDelete: Boolean(
-                  selectionStore.getState().rowSelection[row.id],
-                ),
-              });
-            };
-
-            return (
-              <div className="flex h-full min-h-0 flex-col gap-3">
-                {showNoDefaultBanner ? (
-                  <Banner variant="info" title="No default policy">
-                    Callers without a matching policy have no model access.
-                    Assign a policy to Everyone (default) to set a fallback.
-                  </Banner>
-                ) : null}
-                <div className="min-h-0 flex-1">
-                  <GatewayModelAccessPoliciesTable
-                    data={toAsyncTableData(policies, rows)}
-                    selectColumn={selectColumn}
-                    multiSelect={multiSelect}
-                    search={table.search}
-                    pagination={{
-                      mode: "offset",
-                      totalCount,
-                      ...table.pagination,
-                    }}
-                    onRowClick={handleRowClick}
-                    onEditPolicy={handleEditPolicy}
-                    onDeletePolicy={handleDeletePolicy}
-                  />
-                </div>
-                <GatewayConnectedTargetsSelectionBar
-                  rows={rows}
-                  totalCount={totalCount}
-                  selectionStore={selectionStore}
-                  matching={table.matching}
-                  isBusy={deleteMutation.isPending}
-                  onClear={clearSelection}
-                  onSetAppliesTo={({
-                    target,
-                    selectedCount,
-                    singleSelectedRow,
-                  }) =>
-                    openDialog({
-                      mode: "bulkTargets",
-                      target,
-                      selectedCount,
-                      singleSelectedPolicyId: singleSelectedRow?.id,
-                      initialAssignments: singleSelectedRow?.assignments,
-                      onAfterSave: clearSelection,
-                    })
-                  }
-                  onDelete={({ target, selectedCount }) => {
-                    const label =
-                      selectedCount === 1
-                        ? "1 selected policy"
-                        : `${selectedCount} selected policies`;
-                    openDeleteDialog({
-                      target,
-                      title: `Delete ${label}?`,
-                      text: "Callers covered only by these policies will lose access to the models they granted unless another policy applies to them.",
-                      clearAfterDelete: true,
-                    });
-                  }}
-                />
-              </div>
-            );
-          }}
-        </ConfirmationDialogController>
+          {({ selectColumn, multiSelect, onDeleteRow }) => (
+            <GatewayModelAccessPoliciesTable
+              data={toAsyncTableData(policies, rows)}
+              selectColumn={selectColumn}
+              multiSelect={multiSelect}
+              search={table.search}
+              pagination={{
+                mode: "offset",
+                totalCount,
+                ...table.pagination,
+              }}
+              onRowClick={(row) => table.toggleRow(row.id)}
+              onEditPolicy={(policy) => openDialog({ mode: "edit", policy })}
+              onDeletePolicy={onDeleteRow}
+            />
+          )}
+        </GatewayTargetsTableTabShell>
       )}
     </GatewayModelAccessPolicyDialogController>
   );

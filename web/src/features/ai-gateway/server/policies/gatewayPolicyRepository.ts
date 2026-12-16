@@ -6,6 +6,7 @@ import type {
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
 import {
+  buildGatewayTargetAssignmentMatchWhere,
   GATEWAY_TARGET_ASSIGNMENT_SELECT,
   toGatewayTargetAssignmentCreateData,
 } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
@@ -51,36 +52,8 @@ export class GatewayPolicyRepository {
     includeGroups?: boolean;
     types?: readonly GatewayPolicyType[];
   }) {
-    const includeGroups = params.includeGroups ?? true;
-    const matchingAssignmentWhere: Prisma.GatewayPolicyAssignmentWhereInput = {
-      OR: [
-        { scope: "ORGANIZATION" },
-        { apiKeyId: params.apiKeyId },
-        ...(params.userId
-          ? [
-              { userId: params.userId },
-              ...(includeGroups
-                ? [
-                    {
-                      scope: "GROUP" as const,
-                      group: {
-                        orgId: params.organizationId,
-                        members: {
-                          some: {
-                            organizationMembership: {
-                              orgId: params.organizationId,
-                              userId: params.userId,
-                            },
-                          },
-                        },
-                      },
-                    },
-                  ]
-                : []),
-            ]
-          : []),
-      ],
-    };
+    const matchingAssignmentWhere: Prisma.GatewayPolicyAssignmentWhereInput =
+      buildGatewayTargetAssignmentMatchWhere(params);
 
     return this.prisma.gatewayPolicy.findMany({
       where: {
@@ -334,8 +307,7 @@ export class GatewayPolicyRepository {
 
   /**
    * Rewrites explicit `previousName:` / `-previousName:` prefixes inside
-   * `config->'modelPatterns'` (used by `MODEL_RATE_LIMIT`) and
-   * `config->'allowedModels'` (for `MODEL_ACCESS`) when a connection is renamed.
+   * `config->'modelPatterns'` when a provider connection is renamed.
    */
   async renameConnectionInModelPatterns(
     tx: Prisma.TransactionClient,
@@ -343,38 +315,36 @@ export class GatewayPolicyRepository {
   ) {
     const include = `${params.previousName}:`;
     const exclude = `-${include}`;
-    for (const field of ["modelPatterns", "allowedModels"] as const) {
-      await tx.$executeRaw`
-        UPDATE gateway_policies AS p
-        SET
-          config = jsonb_set(
-            p.config,
-            ARRAY[${field}::text],
-            (
-              SELECT jsonb_agg(
-                CASE
-                  WHEN lower(left(e.pattern, char_length(${include}::text))) = lower(${include}::text)
-                    THEN ${`${params.name}:`}::text || substr(e.pattern, char_length(${include}::text) + 1)
-                  WHEN lower(left(e.pattern, char_length(${exclude}::text))) = lower(${exclude}::text)
-                    THEN ${`-${params.name}:`}::text || substr(e.pattern, char_length(${exclude}::text) + 1)
-                  ELSE e.pattern
-                END
-                ORDER BY e.position
-              )
-              FROM jsonb_array_elements_text(p.config -> ${field}::text) WITH ORDINALITY AS e(pattern, position)
+    await tx.$executeRaw`
+      UPDATE gateway_policies AS p
+      SET
+        config = jsonb_set(
+          p.config,
+          ARRAY['modelPatterns'::text],
+          (
+            SELECT jsonb_agg(
+              CASE
+                WHEN lower(left(e.pattern, char_length(${include}::text))) = lower(${include}::text)
+                  THEN ${`${params.name}:`}::text || substr(e.pattern, char_length(${include}::text) + 1)
+                WHEN lower(left(e.pattern, char_length(${exclude}::text))) = lower(${exclude}::text)
+                  THEN ${`-${params.name}:`}::text || substr(e.pattern, char_length(${exclude}::text) + 1)
+                ELSE e.pattern
+              END
+              ORDER BY e.position
             )
-          ),
-          updated_at = CURRENT_TIMESTAMP
-        WHERE p.organization_id = ${params.organizationId}
-          AND jsonb_typeof(p.config -> ${field}::text) = 'array'
-          AND EXISTS (
-            SELECT 1
-            FROM jsonb_array_elements_text(p.config -> ${field}::text) AS pat(pattern)
-            WHERE lower(left(pat.pattern, char_length(${include}::text))) = lower(${include}::text)
-              OR lower(left(pat.pattern, char_length(${exclude}::text))) = lower(${exclude}::text)
+            FROM jsonb_array_elements_text(p.config -> 'modelPatterns') WITH ORDINALITY AS e(pattern, position)
           )
-      `;
-    }
+        ),
+        updated_at = CURRENT_TIMESTAMP
+      WHERE p.organization_id = ${params.organizationId}
+        AND jsonb_typeof(p.config -> 'modelPatterns') = 'array'
+        AND EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements_text(p.config -> 'modelPatterns') AS pat(pattern)
+          WHERE lower(left(pat.pattern, char_length(${include}::text))) = lower(${include}::text)
+            OR lower(left(pat.pattern, char_length(${exclude}::text))) = lower(${exclude}::text)
+        )
+    `;
   }
 }
 
