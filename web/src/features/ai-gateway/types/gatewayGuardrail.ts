@@ -187,8 +187,8 @@ export const GATEWAY_GUARDRAIL_PRESETS = {
     group: "pii",
     patterns: [
       // UIDAI Aadhaar number (12 digits) in the printed 4-4-4 form. The 2-9
-      // leading digit is a false-positive filter: UIDAI's 2010 numbering-scheme
-      // paper proposed holding back 0 and 1. Neighbouring digit groups are
+      // leading digit is a false-positive filter, not a validated rule; use
+      // [0-9] instead to match any leading digit. Neighbouring digit groups are
       // rejected so 16-digit card numbers and longer digit runs do not match.
       // The check digit is not validated: the engine has no lookaround or
       // arithmetic. ASCII digits only, so non-ASCII (e.g. Devanagari) digits
