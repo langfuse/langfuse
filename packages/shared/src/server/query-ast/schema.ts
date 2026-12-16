@@ -215,9 +215,9 @@ export type LatestKeyItem<Col extends string = string> =
  *
  * `latest` is what `"latest"` collapses on, the engine's own key and
  * version, so that it keeps the row FINAL keeps except on a version tie (two
- * versions with one `version` value: FINAL keeps the last inserted,
- * `"latest"` either) and on `is_deleted = 1`, which `"latest"` ignores and
- * nothing writes:
+ * versions of one key with the same `version` value: FINAL keeps the row
+ * inserted last, `"latest"` either one) and on `is_deleted = 1`, which
+ * `"latest"` ignores and nothing writes:
  *  - `key` — the engine `ORDER BY` without `project_id`, which tenancy pins;
  *  - `version` — the first `ReplacingMergeTree(<version>, …)` argument.
  *

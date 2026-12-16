@@ -7,29 +7,37 @@
  *
  * `withoutDedup` needs no lowering.
  *
- * `from scores as s … where s.value > {p}` becomes (tenancy scopes both
- * generated selects afterwards; the key and version are the registry's
- * `latest`, `schema.ts`):
+ * `"latest"` on `from scores as s … where s.value > {p}` emits three steps
+ * (key and version are the registry's `latest` in `schema.ts`; tenancy adds
+ * `project_id` to both generated selects afterwards):
  *
- *     from (select * from scores as s
- *           where (toDate(s.timestamp), s.name, s.id) in (
- *             select distinct toDate(s.timestamp) as key_1, s.name, s.id
- *             from scores as s
- *             where s.value > {p})
- *           order by s.event_ts desc
- *           limit 1 by toDate(s.timestamp), s.name, s.id) as s
+ *     from (
+ *       select *
+ *       from scores as s
+ *       -- 1. seek: the keys with some version passing the copied conjuncts
+ *       where (toDate(s.timestamp), s.name, s.id) in (
+ *         select distinct toDate(s.timestamp) as key_1, s.name, s.id
+ *         from scores as s
+ *         where s.value > {p}
+ *       )
+ *       -- 2. collapse: the newest version of each of those keys
+ *       order by s.event_ts desc
+ *       limit 1 by toDate(s.timestamp), s.name, s.id
+ *     ) as s
+ *     -- 3. filter: the caller's WHERE, unchanged
  *     where s.value > {p}
  *
- * The seek (`in (select distinct …)`) keeps the keys with some version that
- * passes the copied conjuncts, a superset of the keys whose latest version
- * passes them, so the result is collapse-then-filter's while the indexes
- * still prune, except that a version tie keeps either row and `is_deleted` is
- * ignored (nothing writes `is_deleted = 1`). The seek runs a
- * copied conjunct on every version, so one that throws on an old version
- * throws here; an item with no conjunct of its own seeks every key of the
- * project. Only conjuncts that cannot change that are copied
- * ({@link seekCandidates}, {@link readsOnly}); the caller's WHERE and ON stay
- * where they are, unchanged.
+ * Why this returns FINAL's rows: the seek keeps a superset of the keys whose
+ * newest version passes the filter, step 2 collapses them, and step 3
+ * filters the collapsed rows, so the result is collapse-then-filter's while
+ * the indexes still prune the seek. Only conjuncts that cannot break that
+ * are copied ({@link seekCandidates}, {@link readsOnly}). Where it still
+ * differs from FINAL:
+ * - a version tie (two versions of one key with the same version value):
+ *   FINAL keeps the row inserted last, `"latest"` either one;
+ * - `is_deleted = 1` is ignored (nothing writes it);
+ * - a copied conjunct that throws on an old version throws here;
+ * - an item with no conjunct of its own seeks every key of the project.
  *
  * Runs after `dedupChoice.ts`, which rejects an entry on a table the select
  * does not read or names in two modes, and `"latest"` on one that declares no
@@ -88,15 +96,27 @@ import {
 type LatestSpec = { key: readonly LatestKeyItem[]; version: string };
 
 /**
- * Join types that keep every row on their left side matched, never
- * null-extended: a WHERE conjunct on a left item filters real rows there.
+ * Which side of a join can be null-extended (an unmatched row filled with
+ * column defaults). In `a <join> b`, `b` is the item the join call adds
+ * (`.leftJoin("scores as s", …)`), so the joined item is always the right
+ * side, and the FROM item and every earlier join item are its left side:
+ *
+ *     join type   left side         right side (the joined item)
+ *     inner       real rows only    real rows only
+ *     left        real rows only    null-extended when unmatched
+ *     right       null-extended     real rows only
+ *     full        null-extended     null-extended
+ *
+ * `KEEPS_LEFT_ROWS` holds the types whose left column reads "real rows
+ * only", `KEEPS_JOINED_ROWS` those whose right column does. A type in
+ * neither (cross, the lateral and apply joins) counts as null-extending,
+ * which only costs the seek some pruning.
  */
 const KEEPS_LEFT_ROWS: ReadonlySet<JoinType> = new Set([
   "InnerJoin",
   "LeftJoin",
 ]);
 
-/** Join types that never null-extend the item they join. */
 const KEEPS_JOINED_ROWS: ReadonlySet<JoinType> = new Set([
   "InnerJoin",
   "RightJoin",
@@ -172,10 +192,13 @@ function lowerSelect(
 
 /**
  * The conjuncts that may narrow an item's seek:
- * - the WHERE's, unless an outer join can null-extend the item (it is a
- *   left or full join item, or a later join is a right or full join): a
- *   conjunct can hold on the default values a missing match fills in, so
- *   narrowing would turn a filtered row into a null-extended one that passes;
+ * - the WHERE's, only if no join can null-extend the item: its own join is
+ *   inner or right (it is that join's right side) and every later join is
+ *   inner or left (it is on their left side). A WHERE conjunct can hold on
+ *   the defaults of a null-extended row: in `traces as t left join scores as
+ *   s … where s.value < 1`, a narrowed seek drops every score of a trace
+ *   whose scores are all ≥ 1, the trace comes back null-extended with
+ *   `s.value` 0, and passes, where FINAL drops it;
  * - its own ON's, for an inner or left join.
  *
  * `later` is the joins after the item; `join` the item's own join, absent
