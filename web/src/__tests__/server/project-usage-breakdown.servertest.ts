@@ -291,6 +291,42 @@ describe("getProjectUsageBreakdown", () => {
     ]);
   });
 
+  it("counts observations that share a span id across different traces separately", async () => {
+    const { projectId } = await createOrgAndProject("shared-span-id-project");
+    const from = new Date("2026-08-08T00:00:00.000Z");
+    const to = new Date("2026-08-15T00:00:00.000Z");
+    const observationInTrace = (traceId: string) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: traceId,
+        span_id: "o-shared",
+        type: "GENERATION",
+        name: "openai.chat",
+        scope_name: "openai.instrumentation",
+        environment: "production",
+        start_time: new Date("2026-08-09T09:01:00Z").getTime() * 1000,
+        created_at: new Date("2026-08-01T00:00:00Z").getTime() * 1000,
+      });
+    await createEventsCh([
+      observationInTrace("t-shared-a"),
+      observationInTrace("t-shared-b"),
+    ]);
+
+    const result = await getProjectUsageBreakdown({
+      projectId,
+      from,
+      to,
+      writeMode: "events_only",
+    });
+
+    expect(result.byObservationName).toEqual([
+      expect.objectContaining({ label: "openai.chat", count: 2 }),
+    ]);
+    expect(result.byInstrumentationScope).toEqual([
+      expect.objectContaining({ key: "openai.instrumentation", count: 2 }),
+    ]);
+  });
+
   it("returns an empty breakdown for a future time range instead of throwing", async () => {
     const { projectId } = await createOrgAndProject("future-range-project");
     const futureFrom = new Date(Date.now() + 24 * 60 * 60 * 1000);

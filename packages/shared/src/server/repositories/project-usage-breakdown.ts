@@ -1,7 +1,15 @@
+import type { Expression } from "kysely";
 import { env } from "../../env";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { aliasRef, concat, literal, uniqExact } from "../query-ast/extensions";
+import {
+  aliasRef,
+  byteLength,
+  concat,
+  literal,
+  toStringValue,
+  uniqExact,
+} from "../query-ast/extensions";
 import {
   type BillableEventType,
   type BillableUnitBucketGranularity,
@@ -83,6 +91,25 @@ function buildBreakdownItem(params: {
 }
 
 /**
+ * Counts distinct observations. A span id is only unique within its trace, so
+ * the key is the same length-prefixed `(trace_id, span_id)` string the billing
+ * ledger uses for observation `event_id`s.
+ */
+const countDistinctObservations = (
+  traceId: Expression<string>,
+  spanId: Expression<string>,
+) =>
+  uniqExact(
+    concat(
+      toStringValue(byteLength(traceId)),
+      literal(":"),
+      traceId,
+      literal(":"),
+      spanId,
+    ),
+  );
+
+/**
  * Builds the ClickHouse query ASTs for top-20 observation name and
  * instrumentation scope drill-downs on `events_truncated` (routed to
  * `events_core` by `queryClickhouseAst`, never `FINAL`).
@@ -121,7 +148,9 @@ function buildEventsObservationBreakdownQueries(params: {
     .select((eb) => [
       eb.ref("name").as("name"),
       eb.ref("type").as("type"),
-      uniqExact(eb.ref("span_id")).as("count"),
+      countDistinctObservations(eb.ref("trace_id"), eb.ref("span_id")).as(
+        "count",
+      ),
     ])
     .groupBy(["name", "type"])
     .orderBy(aliasRef("count"), "desc")
@@ -130,7 +159,9 @@ function buildEventsObservationBreakdownQueries(params: {
   const byScopeQuery = applyBaseFilters(db.selectFrom("events_truncated"))
     .select((eb) => [
       eb.ref("scope_name").as("scope"),
-      uniqExact(eb.ref("span_id")).as("count"),
+      countDistinctObservations(eb.ref("trace_id"), eb.ref("span_id")).as(
+        "count",
+      ),
     ])
     .groupBy("scope")
     .orderBy(aliasRef("count"), "desc")
