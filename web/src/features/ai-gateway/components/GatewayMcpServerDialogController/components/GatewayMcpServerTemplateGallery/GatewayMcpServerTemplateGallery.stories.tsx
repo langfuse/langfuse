@@ -26,7 +26,7 @@ function StoryMcpServerTemplateGallery({
   const [search, setSearch] = useState(initialSearch);
 
   return (
-    <Dialog title="Add MCP server" size="lg" closeOnInteractionOutside>
+    <Dialog title="Add MCP server" size="xl" closeOnInteractionOutside>
       <GatewayMcpServerTemplateGallery
         activeTab={activeTab}
         onActiveTabChange={setActiveTab}

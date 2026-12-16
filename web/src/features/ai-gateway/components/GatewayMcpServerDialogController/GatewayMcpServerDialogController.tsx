@@ -180,7 +180,7 @@ function McpServerDialogContent({
       title={dialogHeader.title}
       description={dialogHeader.description}
       icon={dialogHeader.icon}
-      size="lg"
+      size="xl"
       closeOnInteractionOutside={selection === null}
       noCapture={selection !== null}
       back={

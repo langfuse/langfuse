@@ -61,7 +61,7 @@ function StoryMcpServerFormDialog({
       title={title}
       description={description}
       icon={icon}
-      size="lg"
+      size="xl"
       noCapture
       back={
         onBack
