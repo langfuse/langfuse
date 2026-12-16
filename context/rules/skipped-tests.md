@@ -12,7 +12,7 @@ keywords:
 
 ## Rule
 
-Flag skipped or commented-out tests being added unless a TODO next to them names the ticket or the condition for bringing them back. The ticket is a public issue, not an internal id.
+Every skipped or commented-out test needs an adjacent TODO that states the condition for restoring it or links to a public issue. An internal ticket ID is insufficient.
 
 ## Guidance
 

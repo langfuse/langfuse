@@ -9,11 +9,11 @@ keywords:
 
 ## Rule
 
-Remove regression tests when types, schemas, or deleted paths prevent the bug. Check that runtime inputs cannot bypass those protections.
+Regression tests cover reachable failures. A test is obsolete when types, schemas or a deleted path make the failure impossible for all runtime inputs.
 
 ## Guidance
 
-A test forces `status: "archived"` through a cast after that status is removed. Check whether an HTTP payload or persisted row can still supply it. If every input is validated before reaching the formatter, remove the impossible formatter case. If old rows bypass validation, keep coverage at that boundary.
+A cast can force `status: "archived"` into a formatter after that status is removed. The formatter needs no such test if all HTTP payloads and persisted rows are validated first. If old rows bypass validation, the regression remains reachable and belongs in a test at that boundary.
 
 ## When this does not apply
 

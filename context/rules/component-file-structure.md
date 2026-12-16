@@ -10,7 +10,7 @@ lint: {"@repo/component-file-structure": "partial", "check-file/filename-naming-
 
 ## Rule
 
-Export one component per file. Match the filename to the component. If a component has a named props type, name it `<ComponentName>Props`. Inline props types are allowed; do not require extracting a named type.
+Export one component per file and match the filename to the component. Props types can be inline or named `<ComponentName>Props`.
 
 ## Guidance
 

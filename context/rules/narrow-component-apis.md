@@ -16,7 +16,7 @@ Expose only options callers are encouraged to use. Encode which props belong tog
 
 Only entity rows in a switcher can be selected. Putting `selected` on every menu item invites callers to use it on ordinary actions. Restrict it to the entity branch.
 
-Before adding a flag to preserve an old appearance, check whether the difference was intentional. If every caller should use the new default, update the default and migrate affected callers.
+An appearance flag represents an intentional, supported variation. When all callers should share the new appearance, the component and its callers use the new default without a compatibility flag.
 
 ## Example
 

@@ -18,7 +18,7 @@ Keep tests fast, use few or no mocks and verify behavior that fails without the 
 
 ## Guidance
 
-A retry sends a receipt to the wrong address. `expect(send).toHaveBeenCalledOnce()` passes both before and after the fix. Check the recipient and receipt instead.
+A retry sends a receipt to the wrong address. `expect(send).toHaveBeenCalledOnce()` passes both before and after the fix. An assertion on the recipient and receipt catches the wrong address.
 
 Use distinct buyer and billing addresses in the fixture so the old behavior fails. Checking that the old address helper disappeared would not catch the bug.
 

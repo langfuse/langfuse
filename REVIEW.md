@@ -11,6 +11,9 @@ Follow the [context guide](context/README.md) to select and apply all relevant [
 - Flag unrelated side fixes bundled into the PR.
 - When flagging complexity, show a simpler alternative that meets the same requirements.
 - Ask for additional tests only when a specific behavior change is untested. Request one focused test of that behavior.
+- When flagging duplicate tests, identify which case to keep.
+- Before flagging avoidable effects or state synchronization, name the action, selector or function that preserves timing, updates and cleanup.
+- New raw-SQL ClickHouse reads or legacy query-builder imports require explicit human approval.
 
 ### Performance verification
 

@@ -9,11 +9,11 @@ lint: {"@repo/example-rule": "partial"}
 
 ## Rule
 
-State the requirement briefly.
+State the expected behavior or structure of the finished work, not the process for checking it.
 
 ## Guidance
 
-Explain how to apply the rule, including any decision criteria or reference tables.
+Explain the expected outcome and why it matters, including any relevant constraints or reference tables.
 
 ## Example
 

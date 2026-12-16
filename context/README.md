@@ -1,6 +1,6 @@
 # Team rules
 
-Each file in [rules](rules/) describes one team convention.
+Each file in [rules](rules/) describes one team convention. State what must be true of the finished code, tests or documentation. Keep process instructions out of every section. For example, write “Every project query is scoped to the authorized tenant” rather than “Check tenant isolation.”
 
 Use the frontmatter to find relevant rules:
 

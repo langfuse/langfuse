@@ -12,7 +12,7 @@ lint: {"@repo/no-restricted-clickhouse-imports": "partial"}
 
 ## Rule
 
-Build new ClickHouse reads with the query AST inside a shared repository function, run them with `queryClickhouseAst` (no lint disable), and call that function from web and worker. A new raw-SQL read or legacy query-builder import needs explicit human approval.
+New ClickHouse reads use the query AST inside a shared repository function and run through `queryClickhouseAst` without lint suppressions. Web and worker callers use that function rather than raw SQL or legacy query builders.
 
 ## Guidance
 
@@ -20,4 +20,4 @@ A dashboard and an export worker both need daily trace counts. Instead of adding
 
 ## When this does not apply
 
-Raw SQL or legacy builders require explicit human approval.
+Existing reads outside the change need no migration. A new read added to a legacy module still uses the AST.

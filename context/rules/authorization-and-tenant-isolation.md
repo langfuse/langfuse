@@ -12,12 +12,12 @@ keywords:
 
 ## Rule
 
-Verify auth and RBAC on every changed read/write path. Check for bypasses and privilege escalation through roles, resource IDs, and tenant context. Upstream checks must cover every entry point.
+Every protected read and write requires authentication and role-based authorization for the requested action, resource and tenant. Caller-supplied roles, resource IDs or tenant identifiers must never expand access.
 
 ## Guidance
 
-A user can edit project A but submits the ID of a trace in project B. Checking edit rights on A and then updating by trace ID alone crosses the project boundary. Scope the update to both the authorized project and trace ID. Verify the trace in B is unchanged through every entry point that calls the update.
+A user can edit project A but submits the ID of a trace in project B. An update by trace ID alone would cross the project boundary. The update must match both the authorized project and the trace ID, so the trace in B remains unchanged regardless of which entry point receives the request.
 
 ## When this does not apply
 
-A shared guard suffices if every entry point passes through it.
+Individual handlers need no duplicate checks when a shared guard enforces the same permissions for every entry point.

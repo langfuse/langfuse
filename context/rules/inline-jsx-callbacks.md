@@ -10,7 +10,7 @@ keywords:
 
 ## Rule
 
-Allow short inline functions in JSX, including action handlers; prefer them when contextual type inference avoids restating complex parameter or return types. Discourage large inline functions that obscure the JSX structure; extract those into named functions.
+Prefer short inline JSX callbacks when contextual inference avoids restating complex parameter or return types. Extract callbacks that obscure the JSX structure into named functions.
 
 ## Guidance
 

@@ -15,7 +15,7 @@ Keep API access in a connected wrapper. Pass data and callbacks into a presentat
 
 ## Guidance
 
-Fetching a user inside each row can turn one table render into a request per user. Fetch the collection in `ConnectedUserList` and render `UserList` with fixture-friendly props. Its Storybook stories can then exercise selection without mocking the network. Verify API integration separately.
+Fetching a user inside each row can turn one table render into a request per user. `ConnectedUserList` fetches the collection and passes it to `UserList`. Its Storybook stories use fixture props without network mocks. API integration has separate coverage.
 
 ## Example
 

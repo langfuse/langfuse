@@ -10,7 +10,7 @@ Reuse and extend existing functionality. Keep solutions simple.
 
 ## Guidance
 
-A second export format uses tabs instead of commas but has identical quoting and escaping rules. Rather than copying the CSV writer or introducing a registry, give the existing writer a delimiter option. Verify that a field containing a tab is quoted in the tab-separated output.
+A second export format uses tabs instead of commas but has identical quoting and escaping rules. A delimiter option on the existing writer supports both formats without a second writer or registry. The tab-separated output quotes fields containing tabs.
 
 ## When this does not apply
 

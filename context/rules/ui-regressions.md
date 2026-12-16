@@ -1,7 +1,7 @@
 ---
 area: Tests
 globs: ["web/**/*.ts{,x}"]
-applies_when: A story or interaction test is offered as evidence of a UI fix.
+applies_when: A Storybook story covers a UI regression.
 keywords:
   - "play:"
   - "userEvent"
@@ -12,7 +12,7 @@ lint: {"@repo/storybook-play-no-implementation-detail-assertions": "related", "s
 
 ## Rule
 
-Flag brittle, mock-heavy UI click-through tests and Storybook stories that only render the fixed state, with no interaction or assertion, to prove a fix. Do not flag a focused Storybook test of the changed behavior.
+A UI regression story reproduces the triggering interaction and asserts the observable result. Keep it focused on the affected component rather than a mock-heavy application walkthrough.
 
 ## Guidance
 

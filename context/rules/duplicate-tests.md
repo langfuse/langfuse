@@ -10,7 +10,7 @@ keywords:
 
 ## Rule
 
-Flag duplicates of existing coverage, and multiple tests where one meaningful test is enough. Suggest which one to keep. One representative input per distinct contract or path, plus each boundary.
+Cover each distinct contract or path with one representative input plus its boundaries. Each test should add coverage beyond existing cases.
 
 ## Guidance
 

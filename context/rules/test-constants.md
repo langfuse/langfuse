@@ -10,7 +10,7 @@ keywords:
 
 ## Rule
 
-Flag tests that hardcode limits, timeouts, or plan values copied from code when the test is not checking that value. Ask to import the constant instead. When the test pins a limit or boundary, keep an explicit expected value.
+Import production constants for limits, timeouts and plan values used in test setup. Use an explicit expected value when the limit or boundary itself is the contract under test.
 
 ## Guidance
 
