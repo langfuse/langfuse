@@ -126,6 +126,7 @@ type ApprovalContinuation = {
   rootRunId: string;
   toolCallId: string;
   toolName: string;
+  modelObservationId?: string;
   traceStartedAt?: Date;
   approvalRequestedAt?: Date;
   approvalDecidedAt?: Date;
@@ -216,6 +217,14 @@ export class InAppAgentInstrumentation {
     model?: string;
   }) {
     this.approvalContinuation = getApprovalContinuation(params.input);
+    // The approved tool runs in this continuation, but the generation that
+    // requested it was emitted by the parent run.
+    if (this.approvalContinuation?.modelObservationId) {
+      this.toolCallToModelObservationId.set(
+        this.approvalContinuation.toolCallId,
+        this.approvalContinuation.modelObservationId,
+      );
+    }
     this.metadata = {
       ...params.metadata,
       ...(params.userEmail ? { langfuse_user_email: params.userEmail } : {}),
@@ -301,6 +310,10 @@ export class InAppAgentInstrumentation {
       this.agentRunInput,
       availableTools,
     );
+  }
+
+  getModelObservationIdForToolCall(toolCallId: string): string | undefined {
+    return this.toolCallToModelObservationId.get(toolCallId);
   }
 
   recordToolCallApproval(approval?: {
@@ -1154,6 +1167,9 @@ function getApprovalContinuation(
     rootRunId,
     toolCallId: approvalRequest.toolCallId,
     toolName: approvalRequest.toolName,
+    ...(approvalRequest.modelObservationId
+      ? { modelObservationId: approvalRequest.modelObservationId }
+      : {}),
     ...(traceStartedAt ? { traceStartedAt: new Date(traceStartedAt) } : {}),
     ...(approvalRequestedAt
       ? { approvalRequestedAt: new Date(approvalRequestedAt) }
