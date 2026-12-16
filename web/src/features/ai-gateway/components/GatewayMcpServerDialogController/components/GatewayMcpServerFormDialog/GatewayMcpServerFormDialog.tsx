@@ -1,6 +1,7 @@
 import { ArrowUpRight } from "@langfuse/icons";
 import type { UseFormReturn } from "react-hook-form";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { GatewayMcpServerFormFields } from "@/src/features/ai-gateway/components/GatewayMcpServerFormFields/GatewayMcpServerFormFields";
@@ -12,6 +13,7 @@ export type GatewayMcpServerFormDialogProps = {
   endpointUrl: string;
   oauthCallbackUrl?: string;
   requiresSharedApiKey: boolean;
+  description?: string;
   setupNote?: string;
   docsUrl?: string;
   errorMessage: string | null;
@@ -25,6 +27,7 @@ export function GatewayMcpServerFormDialog({
   endpointUrl,
   oauthCallbackUrl,
   requiresSharedApiKey,
+  description,
   setupNote,
   docsUrl,
   errorMessage,
@@ -33,32 +36,40 @@ export function GatewayMcpServerFormDialog({
   const handleSubmit = form.handleSubmit(onSubmit);
 
   return (
-    <Dialog.Body separators="both">
-      {setupNote || docsUrl ? (
-        <TemplateIntro setupNote={setupNote} docsUrl={docsUrl} />
+    <>
+      {description || docsUrl ? (
+        <HeaderDescription description={description} docsUrl={docsUrl} />
       ) : null}
-      <Form id={formId} density="compact" actions={[]} onSubmit={handleSubmit}>
-        <GatewayMcpServerFormFields
-          form={form}
-          endpointUrl={endpointUrl}
-          oauthCallbackUrl={oauthCallbackUrl}
-          requiresSharedApiKey={requiresSharedApiKey}
-          errorMessage={errorMessage}
-        />
-      </Form>
-    </Dialog.Body>
+      <Dialog.Body separators="both">
+        {setupNote ? <Banner variant="info">{setupNote}</Banner> : null}
+        <Form
+          id={formId}
+          density="compact"
+          actions={[]}
+          onSubmit={handleSubmit}
+        >
+          <GatewayMcpServerFormFields
+            form={form}
+            endpointUrl={endpointUrl}
+            oauthCallbackUrl={oauthCallbackUrl}
+            requiresSharedApiKey={requiresSharedApiKey}
+            errorMessage={errorMessage}
+          />
+        </Form>
+      </Dialog.Body>
+    </>
   );
 }
 
-type TemplateIntroProps = {
-  setupNote?: string;
+type HeaderDescriptionProps = {
+  description?: string;
   docsUrl?: string;
 };
 
-function TemplateIntro({ setupNote, docsUrl }: TemplateIntroProps) {
+function HeaderDescription({ description, docsUrl }: HeaderDescriptionProps) {
   return (
-    <p className="text-muted-foreground text-xs leading-relaxed">
-      {setupNote ? `${setupNote} ` : null}
+    <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 px-4 pb-3 text-sm">
+      {description ? `${description} ` : null}
       {docsUrl ? (
         <a
           href={docsUrl}

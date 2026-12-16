@@ -219,6 +219,11 @@ function McpServerDialogContent({
           endpointUrl={endpointUrl}
           oauthCallbackUrl={oauthCallbackUrl}
           requiresSharedApiKey={requiresSharedApiKey}
+          description={
+            selection.kind === "template"
+              ? selection.template.description
+              : undefined
+          }
           setupNote={
             selection.kind === "template"
               ? selection.template.setupNote
@@ -252,6 +257,6 @@ function getDialogHeader(selection: TemplateSelection | null) {
   }
   return {
     title: selection.template.name,
-    description: selection.template.description,
+    description: undefined,
   };
 }

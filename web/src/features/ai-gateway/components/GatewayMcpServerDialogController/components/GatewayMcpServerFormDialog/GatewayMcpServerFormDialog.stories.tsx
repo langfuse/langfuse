@@ -56,7 +56,7 @@ function StoryMcpServerFormDialog({
   return (
     <Dialog
       title={title}
-      description={description}
+      description={docsUrl ? undefined : description}
       size="xl"
       noCapture
       back={
@@ -81,6 +81,7 @@ function StoryMcpServerFormDialog({
         endpointUrl={endpointUrl}
         oauthCallbackUrl={oauthCallbackUrl}
         requiresSharedApiKey={requiresSharedApiKey}
+        description={docsUrl ? description : undefined}
         setupNote={setupNote}
         docsUrl={docsUrl}
         errorMessage={errorMessage}
