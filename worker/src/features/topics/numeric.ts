@@ -213,6 +213,9 @@ export async function runTopicClustering(
 export const isSmallPartition = (size: number, exploratory: boolean) =>
   exploratory || size < 100;
 
+/** A smaller label partition is one topic: it cannot hold two standard clusters, and its fits fragment. */
+export const SINGLE_TOPIC_PARTITION_SIZE = 30;
+
 export const partitionClusterSettings = (
   partitionSize: number,
   exploratory: boolean,

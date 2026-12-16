@@ -337,14 +337,17 @@ export async function carryClaimedTopics(
   const members = new Map<string, number>();
   for (const id of [...claims.map(({ topicId }) => topicId), ...fitIds])
     if (id !== null) members.set(id, (members.get(id) ?? 0) + 1);
-  const shareOf = (id: string) => (members.get(id) ?? 0) / claims.length;
+  // No rows, as for a label that left the window: every topic counts a miss at share 0.
+  const shareOf = (id: string) =>
+    claims.length > 0 ? (members.get(id) ?? 0) / claims.length : 0;
   const state: Record<string, ClaimTopicState> = {};
   for (const { topicVersionId, topicId } of previousTopics) {
     const successor = successors.get(topicVersionId);
     const share = shareOf(successor?.id ?? topicVersionId);
     const before = previousState[topicId];
     const found =
-      !!successor || support(topicVersionId) >= 0.001 * claims.length;
+      !!successor ||
+      (claims.length > 0 && support(topicVersionId) >= 0.001 * claims.length);
     const next = {
       misses: found ? 0 : (before?.misses ?? 0) + 1,
       peakShare: Math.max(before?.peakShare ?? share, share),
@@ -542,22 +545,46 @@ function quantile(values: number[], q: number) {
   );
 }
 
+export type CollapsedFit = {
+  rule: "few_topics" | "dominant_share";
+  topics: number;
+  largestShare: number;
+};
+
 /**
- * A fit that collapsed: at least 500 summaries, at most 5 topics, the largest holding at least half of the
- * clustered summaries. Seen in small fits, where excess of mass picks parents over real topics; such a map is
- * not carried by the claim rule, so the next refit fits fresh.
+ * A fit that collapsed, by the rule that fired:
+ * - few_topics: at least 500 summaries, at most 5 topics, the largest holding at least half of the clustered
+ *   summaries. Seen in small fits, where excess of mass picks parents over real topics.
+ * - dominant_share: one topic holds at least 75% of the clustered summaries at any topic count, from 500 summaries
+ *   (100 in a label partition). Under the claim rule such a catch-all would be locked in: its sub-groups count as
+ *   claimed, and the map has too many topics for the granularity rebase.
+ * A collapsed map is not carried by the claim rule, so the next refit fits fresh.
  */
-export function isCollapsedFit(labels: readonly number[]) {
+export function collapsedFit(
+  labels: readonly number[],
+  partition = false,
+): CollapsedFit | null {
   const sizes = new Map<number, number>();
   for (const label of labels)
     if (label >= 0) sizes.set(label, (sizes.get(label) ?? 0) + 1);
+  if (sizes.size === 0) return null;
   const clustered = [...sizes.values()].reduce((sum, size) => sum + size, 0);
-  return (
+  const largestShare = Math.max(...sizes.values()) / clustered;
+  const flagged = (rule: CollapsedFit["rule"]) => ({
+    rule,
+    topics: sizes.size,
+    largestShare,
+  });
+  if (
+    !partition &&
     labels.length >= 500 &&
-    sizes.size > 0 &&
     sizes.size <= 5 &&
-    Math.max(...sizes.values()) >= clustered / 2
-  );
+    largestShare >= 0.5
+  )
+    return flagged("few_topics");
+  if (labels.length >= (partition ? 100 : 500) && largestShare >= 0.75)
+    return flagged("dominant_share");
+  return null;
 }
 
 const CLAIM_REBASE_GROWTH_FACTOR = 2;

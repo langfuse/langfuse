@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import type {
@@ -372,10 +372,14 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
   };
 });
 vi.mock("./llm/models", () => ({
-  prepareTopicNamingGroup: async (group: {
-    members: { summary: string }[];
-    contrasts: { id: string; summary: string }[];
-  }) => {
+  prepareTopicNamingGroup: async (
+    group: {
+      members: { summary: string }[];
+      contrasts: { id: string; summary: string }[];
+    },
+    _seed: string,
+    shorterEvidence: boolean,
+  ) => {
     const members = state.sampleNaming
       ? group.members
           .toReversed()
@@ -390,6 +394,7 @@ vi.mock("./llm/models", () => ({
       })),
       totalMemberCount: group.members.length,
       sampled: state.sampleNaming,
+      shorterEvidence,
     };
   },
   nameTopicGroup: (_models: unknown, ...args: unknown[]) => state.name(...args),
@@ -1025,11 +1030,13 @@ describe("Topics execution", () => {
         },
       },
     };
-    // Negative is a small label: 16 traces, two topics of 8 members each.
+    // Negative is a small label: 32 traces, two topics of 16 members each.
     seedSummaries(150, undefined, [labeled]);
     for (const summary of state.summaries.values()) {
       const i = Number(summary.traceId!.replace("trace", ""));
-      summary.labels = [i < 8 || (i >= 50 && i < 58) ? "Negative" : "Positive"];
+      summary.labels = [
+        i < 16 || (i >= 50 && i < 66) ? "Negative" : "Positive",
+      ];
     }
     const byLabel = (run: TopicRun, label: string) =>
       run.topics
@@ -1425,6 +1432,249 @@ describe("Topics execution", () => {
     }
   });
 
+  it("with the claim rule, marks a fit of many topics collapsed when one holds 75% of at least 500 summaries", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // 7 topics: the second group keeps about 85% in one topic and sheds 5 small ones.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5
+            ? 0
+            : 1 + Math.max(0, Math.ceil((vector[3] / 0.03 - 0.9) / 0.02)),
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      seedSummaries(400);
+      await updateSelection("small");
+      expect([...state.runs.values()].at(-1)!.config.collapsed).toBe(false);
+
+      seedSummaries(600);
+      await updateSelection("large");
+      const large = [...state.runs.values()].at(-1)!;
+      expect(large.topics).toHaveLength(7);
+      expect(large.config.collapsed).toBe(true);
+
+      await refitContinuing("second");
+      const second = state.runs.get("second")!;
+      expect(second.config.claimState).toBeUndefined();
+      expect(recordIncrement).toHaveBeenCalledWith(
+        "langfuse.topics.refit_collapsed",
+        1,
+        { rule: "dominant_share", published: "true", per_label: "false" },
+      );
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, rebases a carried map onto a due fresh fit with a dominant topic and marks it collapsed", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5
+            ? 0
+            : 1 + Math.max(0, Math.ceil((vector[3] / 0.03 - 0.9) / 0.02)),
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      // Under 500 summaries the dominant topic is not flagged, so the map is carried.
+      seedSummaries(300);
+      await updateSelection("first");
+      await refitContinuing("carried");
+      expect(state.runs.get("carried")!.config.claimState).toBeDefined();
+
+      // The cohort doubled: the rebase is due, and a dominant topic that stays in the data must not defer it.
+      seedSummaries(700);
+      await refitContinuing("grown");
+      const grown = state.runs.get("grown")!;
+      expect(grown.config.claimBase).toMatchObject({ runId: "grown" });
+      expect(grown.config.claimState).toBeUndefined();
+      expect(grown.config.collapsed).toBe(true);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  describe("with the claim rule on a per-label map", () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    const index = (summary: TopicSummary) =>
+      Number(summary.traceId!.replace("trace", ""));
+    const label = (isNegative: (i: number) => boolean) => {
+      for (const summary of state.summaries.values())
+        summary.labels = [isNegative(index(summary)) ? "Negative" : "Positive"];
+    };
+    const firstMap = async () => {
+      state.executions.set("first", execution("first", 0, [labeled]));
+      await processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "first",
+      });
+      return structuredClone([...state.runs.values()].at(-1)!);
+    };
+    const refit = async (id: string) => {
+      await refitContinuing(id, [labeled]);
+      return structuredClone(state.runs.get(id)!);
+    };
+    const of = (run: TopicRun, name: string) =>
+      run.topics.filter((topic) => topic.labels[0] === name);
+    const entry = (run: TopicRun, key: string, name: string) =>
+      (run.config[key] as Record<string, unknown> | undefined)?.[name];
+    // The second group split into 5 topics by its fourth dimension.
+    const splitSecondGroup = async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[0] > 0.5
+          ? 0
+          : 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5)),
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    });
+
+    beforeEach(() => {
+      topicFacetLabels.enabled = true;
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    });
+    afterEach(() => {
+      topicFacetLabels.enabled = false;
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    });
+
+    it("carries each label's topics and adds a novel group to its label only", async () => {
+      seedSummaries(100, undefined, [labeled]);
+      label((i) => i % 2 === 1);
+      const first = await firstMap();
+      expect(of(first, "Negative")).toHaveLength(2);
+      expect(of(first, "Positive")).toHaveLength(2);
+
+      state.name.mockClear();
+      const same = await refit("same");
+      expect(same.topics).toEqual(first.topics);
+      expect(state.name).not.toHaveBeenCalled();
+
+      // A new, separate group appears among the Negative summaries.
+      seedSummaries(
+        20,
+        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+        [labeled],
+      );
+      for (const summary of state.summaries.values())
+        if (index(summary) >= 102) {
+          summary.embedding.fill(0);
+          summary.embedding[2] = 1;
+          summary.embedding[3] = Math.sin(index(summary)) * 0.03;
+          summary.labels = ["Negative"];
+        }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[2] > 0.5 ? 2 : vector[0] > 0.5 ? 0 : 1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      const grown = await refit("grown");
+      expect(of(grown, "Positive")).toEqual(of(first, "Positive"));
+      expect(of(grown, "Negative")).toHaveLength(3);
+      for (const topic of of(first, "Negative"))
+        expect(grown.topics).toContainEqual(topic);
+    });
+
+    it("rebases one label whose fresh fit finds far more topics and keeps carrying the other", async () => {
+      // Negative: 150 summaries in 2 topics. Positive: 50 summaries in 1 topic.
+      seedSummaries(200, undefined, [labeled]);
+      label((i) => i < 150);
+      const first = await firstMap();
+      expect(of(first, "Negative")).toHaveLength(2);
+
+      state.numeric.mockImplementation(splitSecondGroup);
+      const lagging = await refit("lagging");
+      expect(of(lagging, "Negative").length).toBeGreaterThan(2);
+      expect(entry(lagging, "claimBase", "Negative")).toMatchObject({
+        runId: "lagging",
+      });
+      expect(entry(lagging, "claimState", "Negative")).toBeUndefined();
+      expect(of(lagging, "Positive")).toEqual(of(first, "Positive"));
+      expect(entry(lagging, "claimBase", "Positive")).toMatchObject({
+        runId: first.id,
+      });
+      expect(entry(lagging, "claimState", "Positive")).toBeDefined();
+    });
+
+    it("keeps a label under 30 summaries as one topic that continues across refits", async () => {
+      // Negative: 10 summaries from both groups, enough for two small-sample topics.
+      seedSummaries(100, undefined, [labeled]);
+      label((i) => i < 5 || (i >= 50 && i < 55));
+      const first = await firstMap();
+      expect(state.numeric).toHaveBeenCalledTimes(1);
+      expect(of(first, "Negative")).toHaveLength(1);
+
+      const again = await refit("again");
+      expect(of(again, "Negative").map((topic) => topic.topicId)).toEqual(
+        of(first, "Negative").map((topic) => topic.topicId),
+      );
+    });
+
+    it("does not carry a label whose partition collapsed", async () => {
+      // Negative: 110 summaries, 91% in one of 2 topics. Positive: 40 summaries in 1 topic.
+      seedSummaries(150, undefined, [labeled]);
+      label((i) => i < 10 || i >= 50);
+      const first = await firstMap();
+      expect(first.config.collapsedPartitions).toEqual({
+        Negative: true,
+        Positive: false,
+      });
+
+      // The refit splits the large topic; carried, the halves would count as claimed and be dropped.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      const second = await refit("second");
+      expect(of(second, "Negative")).toHaveLength(3);
+      expect(entry(second, "claimState", "Negative")).toBeUndefined();
+      expect(of(second, "Positive")).toEqual(of(first, "Positive"));
+    });
+
+    it("counts a miss for a label whose summaries left the window and retires its topics after three", async () => {
+      // Negative: 40 summaries. Positive: 120, enough for the refit on their own.
+      seedSummaries(160, undefined, [labeled]);
+      label((i) => i % 4 === 1);
+      const first = await firstMap();
+      expect(of(first, "Negative")).toHaveLength(2);
+      for (const [key, summary] of state.summaries)
+        if (summary.labels![0] === "Negative") state.summaries.delete(key);
+
+      for (const misses of [1, 2]) {
+        const absent = await refit(`absent-${misses}`);
+        expect(of(absent, "Negative")).toEqual(of(first, "Negative"));
+        expect(
+          Object.values(
+            entry(absent, "claimState", "Negative") as Record<
+              string,
+              { misses: number }
+            >,
+          ).map((topic) => topic.misses),
+        ).toEqual([misses, misses]);
+      }
+      const retired = await refit("retired");
+      expect(of(retired, "Negative")).toEqual([]);
+      expect(of(retired, "Positive")).toEqual(of(first, "Positive"));
+    });
+  });
+
   it("with the claim rule, keeps the carried map and its state through a collapsed fit and an empty fit", async () => {
     env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
     try {
@@ -1594,6 +1844,10 @@ describe("Topics execution", () => {
       expect(renamed.metadata.namingFailure).toBeUndefined();
       expect(renamed.name).not.toBe(failed.name);
       expect(state.name).toHaveBeenCalledTimes(3);
+      // Only the topic whose naming failed is named on shorter evidence.
+      expect(
+        state.name.mock.calls.map(([group]) => group.shorterEvidence),
+      ).toEqual([false, false, true]);
     } finally {
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
     }
