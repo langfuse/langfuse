@@ -912,6 +912,11 @@ export const env = createEnv({
     LANGFUSE_OBSERVATIONS_V2_ADAPTIVE_SCAN_ENABLED: z
       .enum(["true", "false"])
       .default("true"),
+    // Gates the project usage breakdown tab, tRPC endpoint, and org-level
+    // "Usage by project" table.
+    LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED: z
+      .enum(["true", "false"])
+      .default("false"),
 
     // Blocked users for chat completion API (userId:reason format)
     LANGFUSE_BLOCKED_USERIDS_CHATCOMPLETION: z
@@ -1507,6 +1512,8 @@ export const env = createEnv({
       process.env.LANGFUSE_DISABLE_LEGACY_TRACING_IO_SEARCH,
     LANGFUSE_OBSERVATIONS_V2_ADAPTIVE_SCAN_ENABLED:
       process.env.LANGFUSE_OBSERVATIONS_V2_ADAPTIVE_SCAN_ENABLED,
+    LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED:
+      process.env.LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED,
     LANGFUSE_BLOCKED_USERIDS_CHATCOMPLETION:
       process.env.LANGFUSE_BLOCKED_USERIDS_CHATCOMPLETION,
   },

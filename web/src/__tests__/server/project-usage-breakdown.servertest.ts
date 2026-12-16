@@ -79,7 +79,7 @@ const insertBillableEvents = (
   });
 
 describe("getProjectUsageBreakdown", () => {
-  it("matches billing ledger totals across all 4 unit types and returns type, name, and environment drill-downs", async () => {
+  it("matches billing ledger totals across all 4 unit types and returns name and scope drill-downs", async () => {
     const { orgId, projectId } = await createOrgAndProject("ledger-project");
     const { projectId: otherProjectId } =
       await createOrgAndProject("other-project");
@@ -221,7 +221,6 @@ describe("getProjectUsageBreakdown", () => {
         projectId,
         from,
         to,
-        topNamesLimit: 20,
         writeMode: "events_only",
       }),
       getOrgUsageBreakdown({
@@ -265,56 +264,19 @@ describe("getProjectUsageBreakdown", () => {
       new Set(["trace", "observation", "score", "topic_facet_summary"]),
     );
 
-    // 2. By event / observation type
-    const byTypeMap = new Map(result.byType.map((item) => [item.key, item]));
-    expect(byTypeMap.get("observation:GENERATION")).toMatchObject({
-      label: "Generation",
-      count: 3,
-    });
-    expect(byTypeMap.get("observation:SPAN")).toMatchObject({
-      label: "Span",
-      count: 1,
-    });
-    expect(byTypeMap.get("trace")).toMatchObject({
-      label: "Trace",
-      count: 2,
-    });
-    expect(byTypeMap.get("score")).toMatchObject({
-      label: "Score",
-      count: 1,
-    });
-    expect(byTypeMap.get("topic_facet_summary")).toMatchObject({
-      label: "Facet result",
-      count: 1,
-    });
-
-    // 3. Top observation names (synthetic dual-write span excluded)
-    expect(result.byObservationName.items.map((i) => i.label)).toEqual([
+    // 2. Top observation names (synthetic dual-write span excluded)
+    expect(result.byObservationName.map((i) => i.label)).toEqual([
       "openai.chat",
       "retrieve-docs",
     ]);
-    expect(result.byObservationName.items[0]).toMatchObject({
+    expect(result.byObservationName[0]).toMatchObject({
       label: "openai.chat",
       category: "GENERATION",
       count: 3,
     });
-    expect(result.byObservationName.items[0].share).toBeCloseTo(3 / 8);
+    expect(result.byObservationName[0].share).toBeCloseTo(3 / 8);
 
-    // 4. By environment (by event start time from events_core)
-    expect(result.byEnvironment).toEqual([
-      expect.objectContaining({
-        key: "production",
-        count: 3,
-        share: 3 / 8,
-      }),
-      expect.objectContaining({
-        key: "staging",
-        count: 1,
-        share: 1 / 8,
-      }),
-    ]);
-
-    // 5. By instrumentation scope (same events_core rows and billed-total denominator)
+    // 3. By instrumentation scope (same events_core rows and billed-total denominator)
     expect(result.byInstrumentationScope).toEqual([
       expect.objectContaining({
         key: "openai.instrumentation",
@@ -343,13 +305,36 @@ describe("getProjectUsageBreakdown", () => {
 
     expect(result.total.count).toBe(0);
     expect(result.timeSeries.rows).toEqual([]);
-    expect(result.byType).toEqual([]);
-    expect(result.byObservationName.items).toEqual([]);
-    expect(result.byEnvironment).toEqual([]);
+    expect(result.byObservationName).toEqual([]);
+    expect(result.byInstrumentationScope).toEqual([]);
   });
 });
 
-describe("projectUsage.breakdown tRPC RBAC, default billing period, and validation", () => {
+describe("projectUsage.breakdown tRPC feature flag, RBAC, default billing period, and validation", () => {
+  const originalFlag = env.LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED;
+
+  beforeEach(() => {
+    Object.assign(env, { LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED: "true" });
+  });
+
+  afterEach(() => {
+    Object.assign(env, {
+      LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED: originalFlag,
+    });
+  });
+
+  it("rejects requests when LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED is false", async () => {
+    const { orgId, projectId } = await createOrgAndProject("flag-off-project");
+    Object.assign(env, { LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED: "false" });
+
+    await expect(
+      callerWithProjectRole(orgId, projectId, "VIEWER").projectUsage.breakdown({
+        projectId,
+        from: new Date("2026-08-01T00:00:00Z"),
+        to: new Date("2026-08-02T00:00:00Z"),
+      }),
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  });
   it("defaults to the org's current UTC billing period when from/to are omitted", async () => {
     const anchor = new Date("2025-01-05T00:00:00.000Z");
     const { org, orgId, projectId } = await createOrgAndProject(

@@ -19,7 +19,6 @@ export const projectUsageRouter = createTRPCRouter({
         projectId: z.string(),
         from: z.date().optional(),
         to: z.date().optional(),
-        topNamesLimit: z.number().int().min(1).max(50).optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -28,6 +27,13 @@ export const projectUsageRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "metrics:read",
       });
+
+      if (env.LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED !== "true") {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Project usage breakdown is not enabled",
+        });
+      }
 
       if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
         throw new TRPCError({
@@ -74,7 +80,6 @@ export const projectUsageRouter = createTRPCRouter({
         projectId: input.projectId,
         from,
         to,
-        topNamesLimit: input.topNamesLimit,
         writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
       });
     }),

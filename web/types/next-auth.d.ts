@@ -102,6 +102,9 @@ declare module "next-auth" {
       // license. Optional so existing session mocks need not set it.
       publicSharingDisabledByInstance?: boolean;
       batchExportsDisabledByInstance?: boolean;
+      // Mirrors LANGFUSE_PROJECT_USAGE_BREAKDOWN_ENABLED. Optional so existing
+      // session mocks need not set it; absent = off.
+      projectUsageBreakdownEnabled?: boolean;
     };
   }
 

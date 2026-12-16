@@ -1,12 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/router";
 import { type ColumnDef } from "@tanstack/react-table";
 import { ArrowUpRight, DownloadIcon } from "@langfuse/icons";
-import {
-  USAGE_BREAKDOWN_PROJECT_PARAM,
-  USAGE_BY_PROJECT_SECTION_ID,
-} from "@langfuse/shared";
 
 import { Card } from "@/src/components/ui/card";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -28,7 +23,10 @@ import {
 } from "@/src/features/widgets/chart-library/useLargeDatasetGuard";
 import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { USAGE_BREAKDOWN_MAX_RANGE_MS } from "@/src/features/organization-usage/constants/usageBreakdown";
-import { useLangfuseV4WriteMode } from "@/src/features/organizations/hooks";
+import {
+  useLangfuseV4WriteMode,
+  useProjectUsageBreakdownEnabled,
+} from "@/src/features/organizations/hooks";
 import { api } from "@/src/utils/api";
 import { formatLocalIsoDate } from "@/src/utils/dates";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
@@ -226,13 +224,11 @@ const toCsvFileName = (breakdown: UsageBreakdown, from: Date, to: Date) => {
 
 export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
   const v4WriteMode = useLangfuseV4WriteMode();
-  const canLinkProjectUsage = v4WriteMode !== null && v4WriteMode !== "legacy";
-  const router = useRouter();
-  const projectQueryParam = router.query[USAGE_BREAKDOWN_PROJECT_PARAM];
-  const highlightedProjectId =
-    typeof projectQueryParam === "string" ? projectQueryParam : null;
-  const sectionRef = useRef<HTMLDivElement>(null);
-  const hasScrolledToProject = useRef(false);
+  const projectUsageBreakdownEnabled = useProjectUsageBreakdownEnabled();
+  const canLinkProjectUsage =
+    projectUsageBreakdownEnabled &&
+    v4WriteMode !== null &&
+    v4WriteMode !== "legacy";
 
   const [selectedTimeRange, setSelectedTimeRange] = useState<TimeRange | null>(
     null,
@@ -339,14 +335,6 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
 
   const projectUsageColumns = buildProjectUsageColumns(projectLinkQuery);
 
-  const projectUsageReady = canLinkProjectUsage && projectTotals.length > 0;
-  useEffect(() => {
-    if (!highlightedProjectId || !projectUsageReady) return;
-    if (hasScrolledToProject.current) return;
-    hasScrolledToProject.current = true;
-    sectionRef.current?.scrollIntoView({ block: "start" });
-  }, [highlightedProjectId, projectUsageReady]);
-
   return (
     <Card className="flex flex-col gap-3 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -401,16 +389,12 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
       <div className="h-80">
         <VisualizationFrame content={content} />
       </div>
-      {projectUsageReady && (
-        <div
-          id={USAGE_BY_PROJECT_SECTION_ID}
-          ref={sectionRef}
-          className="scroll-mt-4 border-t pt-3"
-        >
+      {canLinkProjectUsage && projectTotals.length > 0 && (
+        <div id="usage-by-project" className="scroll-mt-4 border-t pt-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h4 className="text-xs font-bold">Usage by project</h4>
             <span className="text-muted-foreground text-xs">
-              Select a project for unit type, observation name, and environment
+              Select a project for observation name and instrumentation scope
               breakdown
             </span>
           </div>
@@ -418,7 +402,6 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
             tableName="Usage by project"
             columns={projectUsageColumns}
             data={{ status: "success", data: projectTotals }}
-            selectedRowId={highlightedProjectId}
             topBorder={false}
           />
         </div>

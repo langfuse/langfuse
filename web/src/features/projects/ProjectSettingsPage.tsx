@@ -52,7 +52,10 @@ import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
-import { useLangfuseV4WriteMode } from "@/src/features/organizations/hooks";
+import {
+  useLangfuseV4WriteMode,
+  useProjectUsageBreakdownEnabled,
+} from "@/src/features/organizations/hooks";
 import { ProjectUsageBreakdown } from "@/src/features/project-usage/components/ProjectUsageBreakdown";
 import { useSession } from "next-auth/react";
 
@@ -83,12 +86,16 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "scoreConfigs:read",
   });
   const v4WriteMode = useLangfuseV4WriteMode();
+  const projectUsageBreakdownEnabled = useProjectUsageBreakdownEnabled();
   const hasMetricsRead = useHasProjectAccess({
     projectId: project?.id,
     scope: "metrics:read",
   });
   const showUsageSettings =
-    hasMetricsRead && v4WriteMode !== null && v4WriteMode !== "legacy";
+    projectUsageBreakdownEnabled &&
+    hasMetricsRead &&
+    v4WriteMode !== null &&
+    v4WriteMode !== "legacy";
   const showV4Migration = useV4UpgradeUiFlag();
   const canReadGroups = useHasProjectAccess({
     projectId: project?.id,

@@ -11,10 +11,8 @@ import {
 
 import { Card } from "@/src/components/ui/card";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
-import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Table } from "@/src/components/design-system/table/Table";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import {
@@ -23,11 +21,6 @@ import {
 } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { useVerticalBarChartTimeSeries } from "@/src/features/widgets/chart-library/useVerticalBarChartTimeSeries";
-import { DEFAULT_MAX_RENDERED_SERIES } from "@/src/features/widgets/chart-library/prepareVisibleSeries";
-import {
-  useLargeDatasetGuard,
-  LARGE_DATASET_CONFIRMATION,
-} from "@/src/features/widgets/chart-library/useLargeDatasetGuard";
 import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { USAGE_BREAKDOWN_MAX_RANGE_MS } from "@/src/features/organization-usage/constants/usageBreakdown";
 import { api } from "@/src/utils/api";
@@ -40,7 +33,7 @@ import {
 import type { RouterOutput } from "@/src/utils/types";
 
 type ProjectBreakdown = RouterOutput["projectUsage"]["breakdown"];
-type BreakdownItem = ProjectBreakdown["byType"][number];
+type BreakdownItem = ProjectBreakdown["byObservationName"][number];
 type UnitType = ProjectBreakdown["timeSeries"]["rows"][number]["unitType"];
 
 const TIME_RANGE_PRESETS = [
@@ -75,8 +68,6 @@ const GRANULARITY_LABELS: Record<
   month: "monthly",
 };
 
-const SAMPLING_DOCS_URL =
-  "https://langfuse.com/docs/observability/features/sampling";
 const REDUCE_BILLABLE_UNITS_DOCS_URL =
   "https://langfuse.com/faq/all/unwanted-http-database-spans#reduce-billable-units";
 
@@ -118,7 +109,7 @@ const buildObservationsFilterHref = ({
   range,
 }: {
   projectId: string;
-  column: "name" | "environment" | "instrumentationScope";
+  column: "name" | "instrumentationScope";
   value: string;
   range: { from: Date; to: Date } | undefined;
 }): string => {
@@ -314,7 +305,6 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
             to: selectedAbsoluteRange.to,
           }
         : {}),
-      topNamesLimit: 20,
     },
     {
       trpc: { context: { skipBatch: true } },
@@ -348,19 +338,8 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
     [breakdown.data],
   );
 
-  const { shouldWarn, proceed } = useLargeDatasetGuard(
-    breakdown.data
-      ? breakdown.data.timeSeries.buckets.length *
-          Math.min(
-            Object.keys(chart?.config ?? {}).length,
-            DEFAULT_MAX_RENDERED_SERIES,
-          )
-      : 0,
-    false,
-  );
-
   const prepared = useVerticalBarChartTimeSeries({
-    data: !breakdown.isError && !shouldWarn ? (chart?.data ?? []) : [],
+    data: !breakdown.isError ? (chart?.data ?? []) : [],
     config: chart?.config,
     legendPosition: "below",
     legendSummary: "sum",
@@ -370,19 +349,13 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
   const chartContent: Visualization = (() => {
     if (breakdown.isError)
       return { type: "error", message: "Failed to load usage breakdown" };
-    if (chart && chart.stackTotal > 0) {
-      if (shouldWarn)
-        return { ...LARGE_DATASET_CONFIRMATION, onConfirm: proceed };
-      return prepared.visualization;
-    }
+    if (chart && chart.stackTotal > 0) return prepared.visualization;
     if (breakdown.isLoading)
       return { type: "loading", progress: { type: "spinner" } };
     return { type: "empty" };
   })();
 
   const data = breakdown.data;
-  const topType = data?.byType[0];
-  const topObsName = data?.byObservationName.items[0];
 
   return (
     <div className="flex flex-col gap-4">
@@ -392,15 +365,11 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
           <p className="text-muted-foreground text-sm">
             See where billable units come from across traces, observations,
             scores, and facet results.{" "}
-            <span>
-              Reduce usage by{" "}
-              <InlineButton href={SAMPLING_DOCS_URL} text="sampling" /> or{" "}
-              <InlineButton
-                href={REDUCE_BILLABLE_UNITS_DOCS_URL}
-                text="filtering noisy spans"
-              />{" "}
-              in your SDK.
-            </span>
+            <InlineButton
+              href={REDUCE_BILLABLE_UNITS_DOCS_URL}
+              text="Learn how to reduce billable units"
+            />
+            .
           </p>
         </div>
         <TimeRangePicker
@@ -416,87 +385,6 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
           {breakdown.error.message}
         </Banner>
       )}
-
-      {/* Summary KPI strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Card className="flex flex-col gap-1 p-4">
-          <div className="text-muted-foreground flex items-center gap-1 text-xs">
-            <span>Total billable units</span>
-            <InfoHint
-              label="How billable units are counted"
-              content="Billable units count each trace, observation, score, and facet result ingested in the selected window, matching the Usage & Billing dashboard."
-            />
-          </div>
-          {breakdown.isLoading ? (
-            <SkeletonText length={12} />
-          ) : (
-            <span className="font-mono text-xl font-bold tabular-nums">
-              {formatUnits(data?.total.count ?? 0)}
-            </span>
-          )}
-          <span className="text-muted-foreground text-xs">
-            {selectedTimeRange
-              ? "Selected UTC range"
-              : "Current billing period (UTC)"}
-          </span>
-        </Card>
-
-        <Card className="flex flex-col gap-1 p-4">
-          <span className="text-muted-foreground text-xs">Top unit type</span>
-          {breakdown.isLoading && <SkeletonText length={14} />}
-          {!breakdown.isLoading && topType && (
-            <>
-              <div className="flex items-baseline justify-between gap-2">
-                <span
-                  className="truncate text-base font-bold"
-                  title={topType.label}
-                >
-                  {topType.label}
-                </span>
-                <span className="text-muted-foreground font-mono text-xs tabular-nums">
-                  {formatSharePercent(topType.share)}
-                </span>
-              </div>
-              <span className="text-muted-foreground font-mono text-xs tabular-nums">
-                {formatUnits(topType.count)} units
-              </span>
-            </>
-          )}
-          {!breakdown.isLoading && !topType && (
-            <span className="text-muted-foreground text-sm">No usage yet</span>
-          )}
-        </Card>
-
-        <Card className="flex flex-col gap-1 p-4">
-          <span className="text-muted-foreground text-xs">
-            Top observation name
-          </span>
-          {breakdown.isLoading && <SkeletonText length={16} />}
-          {!breakdown.isLoading && topObsName && (
-            <>
-              <div className="flex items-baseline justify-between gap-2">
-                <span
-                  className="ph-no-capture truncate font-mono text-sm font-bold"
-                  title={topObsName.label}
-                >
-                  {topObsName.label}
-                </span>
-                <span className="text-muted-foreground font-mono text-xs tabular-nums">
-                  {formatSharePercent(topObsName.share)}
-                </span>
-              </div>
-              <span className="text-muted-foreground font-mono text-xs tabular-nums">
-                {formatUnits(topObsName.count)} units
-              </span>
-            </>
-          )}
-          {!breakdown.isLoading && !topObsName && (
-            <span className="text-muted-foreground text-sm">
-              No observations yet
-            </span>
-          )}
-        </Card>
-      </div>
 
       {/* Stacked time-series of ALL billable unit types */}
       <Card className="flex flex-col gap-3 p-4">
@@ -528,42 +416,13 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
           )}
       </Card>
 
-      {/* Drill-down tables: Type and Environment side by side */}
+      {/* Drill-down tables: Top 20 observation names and instrumentation scopes */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <BreakdownTableCard
-          title="By event and observation type"
-          description="Traces, scores, facet results, and observation sub-types (span, generation, event, etc.)."
-          emptyLabel="No billable units in this time range."
-          items={data?.byType ?? []}
-          isLoading={breakdown.isLoading}
-        />
-
-        <BreakdownTableCard
-          title="By environment"
-          description="Observation counts grouped by environment tag. Click an environment to inspect matching observations."
-          emptyLabel="No environments recorded in this time range."
-          items={data?.byEnvironment ?? []}
-          isLoading={breakdown.isLoading}
-          getRowHref={(item) =>
-            item.key.trim()
-              ? buildObservationsFilterHref({
-                  projectId,
-                  column: "environment",
-                  value: item.key,
-                  range: effectiveAbsoluteRange,
-                })
-              : null
-          }
-        />
-      </div>
-
-      {/* Drill-down tables: Top N observation names and instrumentation scopes */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <BreakdownTableCard
-          title={`Top ${data?.byObservationName.limit ?? 20} observation names`}
+          title="Top 20 observation names"
           description="Highest-volume observation names in this project. Click a name to inspect matching observations."
           emptyLabel="No observations recorded in this time range."
-          items={data?.byObservationName.items ?? []}
+          items={data?.byObservationName ?? []}
           isLoading={breakdown.isLoading}
           showCategoryBadge
           getRowHref={(item) => {
@@ -580,7 +439,7 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
         />
 
         <BreakdownTableCard
-          title={`Top ${data?.byObservationName.limit ?? 20} instrumentation scopes`}
+          title="Top 20 instrumentation scopes"
           description="Observation counts per instrumentation scope, the SDK or integration that emitted them. Click a scope to inspect matching observations."
           emptyLabel="No instrumentation scopes recorded in this time range."
           items={data?.byInstrumentationScope ?? []}
@@ -597,14 +456,6 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
           }
         />
       </div>
-
-      <p className="text-muted-foreground text-xs">
-        Observation counts by type, name, scope, and environment are grouped by
-        event start time and may not sum exactly to the billed (ledger) total,
-        which is metered by ingestion time across traces, observations, scores,
-        and facet results. Environment counts cover observations only, so their
-        shares sum to less than 100%.
-      </p>
     </div>
   );
 };

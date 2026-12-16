@@ -46,3 +46,8 @@ export const useLangfuseV4WriteMode = () => {
   const session = useSession();
   return session.data?.environment.v4WriteMode ?? null;
 };
+
+export const useProjectUsageBreakdownEnabled = () => {
+  const session = useSession();
+  return session.data?.environment.projectUsageBreakdownEnabled === true;
+};
