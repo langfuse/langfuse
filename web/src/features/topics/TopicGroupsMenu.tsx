@@ -40,8 +40,6 @@ export function TopicGroupsMenu({
   const value = (count: number) => topicValue(count, total).primary;
   const noun = groupNoun(groups);
   const title = noun === "labels" ? "Labels" : "Groups";
-  // Generated groups can be switched off for a flat topic list; labels always group.
-  const canUngroup = noun === "groups";
   const { grouped } = controls;
   const hasLayout = showLayout && grouped;
   const shownCount = groups.filter((group) =>
@@ -65,60 +63,46 @@ export function TopicGroupsMenu({
             aria-label={`${title} shown in the map`}
             className="ph-no-capture bg-popover text-popover-foreground z-50 flex max-h-[min(32rem,var(--available-height,32rem))] w-90 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-lg border p-3 text-sm shadow-md"
           >
-            {(canUngroup || hasLayout) && (
-              <div className="flex flex-col gap-2 border-b pb-3">
-                {canUngroup && (
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Topics</span>
-                    <Tabs
-                      value={grouped ? "grouped" : "flat"}
-                      onValueChange={(value) =>
-                        controls.setGrouped(value === "grouped")
-                      }
-                    >
-                      <Tabs.List
-                        variant="inset"
-                        size="sm"
-                        aria-label="Topic grouping"
-                      >
-                        <Tabs.Trigger value="grouped" label="Grouped" />
-                        <Tabs.Trigger value="flat" label="Flat" />
-                      </Tabs.List>
-                    </Tabs>
-                  </div>
-                )}
-                {hasLayout && (
-                  <div className="flex items-center justify-between gap-3">
-                    <span>Treemap layout</span>
-                    <Tabs
-                      value={controls.layout}
-                      onValueChange={(value) =>
-                        controls.setLayout(value as TopicGroupLayout)
-                      }
-                    >
-                      <Tabs.List
-                        variant="inset"
-                        size="sm"
-                        aria-label="Treemap layout"
-                      >
-                        <Tabs.Trigger value="groups" label={`${title} first`} />
-                        <Tabs.Trigger value="topics" label="All topics" />
-                      </Tabs.List>
-                    </Tabs>
-                  </div>
-                )}
+            <div className="flex flex-col gap-2 border-b pb-3">
+              <div className="flex items-center justify-between gap-3">
+                <span>Topics</span>
+                <Tabs
+                  value={grouped ? "grouped" : "flat"}
+                  onValueChange={(value) =>
+                    controls.setGrouped(value === "grouped")
+                  }
+                >
+                  <Tabs.List
+                    variant="inset"
+                    size="sm"
+                    aria-label="Topic grouping"
+                  >
+                    <Tabs.Trigger value="grouped" label="Grouped" />
+                    <Tabs.Trigger value="flat" label="Flat" />
+                  </Tabs.List>
+                </Tabs>
               </div>
-            )}
-            {grouped && (
-              <div
-                className={cn(
-                  "text-muted-foreground pb-1 text-xs",
-                  (canUngroup || hasLayout) && "pt-3",
-                )}
-              >
-                <span>{title} · click a name to open it</span>
-              </div>
-            )}
+              {hasLayout && (
+                <div className="flex items-center justify-between gap-3">
+                  <span>Treemap shows</span>
+                  <Tabs
+                    value={controls.layout}
+                    onValueChange={(value) =>
+                      controls.setLayout(value as TopicGroupLayout)
+                    }
+                  >
+                    <Tabs.List
+                      variant="inset"
+                      size="sm"
+                      aria-label="Treemap layout"
+                    >
+                      <Tabs.Trigger value="groups" label={title} />
+                      <Tabs.Trigger value="topics" label="Topics" />
+                    </Tabs.List>
+                  </Tabs>
+                </div>
+              )}
+            </div>
             {openGroup && (
               <button
                 type="button"
@@ -133,7 +117,7 @@ export function TopicGroupsMenu({
               </button>
             )}
             {grouped && (
-              <ul className="flex flex-col">
+              <ul className="flex flex-col pt-2">
                 {groups.map((group) => {
                   const shown = controls.shownGroupIds.has(group.id);
                   return (

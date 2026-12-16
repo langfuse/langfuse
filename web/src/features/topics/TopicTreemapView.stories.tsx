@@ -557,7 +557,7 @@ export const AllTopicsLayout = meta.story({
       await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
     );
     const body = within(document.body);
-    await userEvent.click(await body.findByRole("tab", { name: "All topics" }));
+    await userEvent.click(await body.findByRole("tab", { name: "Topics" }));
     await expect(
       await canvas.findByRole("group", {
         name: "Interrupted before a response",

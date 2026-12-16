@@ -120,7 +120,7 @@ export type TopicGroupControls = {
   /** The group shown full size; null shows every shown group. */
   openGroupId: string | null;
   layout: TopicGroupLayout;
-  /** False lists generated groups' topics flat; labels always group. */
+  /** False lists the topics flat, without their groups. */
   grouped: boolean;
   /** Unassigned drawn on the map; otherwise it waits in the rail. */
   showUnassigned: boolean;
@@ -204,9 +204,7 @@ export function useTopicGroupView({
     shownGroupIds,
     openGroupId,
     layout: layout === "topics" ? "topics" : "groups",
-    grouped:
-      groupByParent !== false ||
-      groups.every((group) => group.kind === "label"),
+    grouped: groupByParent !== false,
     showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? false,
     setGroupShown,
     openGroup,
