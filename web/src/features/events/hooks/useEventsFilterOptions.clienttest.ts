@@ -243,6 +243,30 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(result.current.loadingColumns?.has("environment")).toBe(false);
   });
 
+  it("never fills a facet from another surface's cached options", () => {
+    mocks.perColumnData.release = { release: [{ value: "181", count: 2 }] };
+    const props = {
+      projectId: "p",
+      startTimeFilter: [START_TIME],
+      lazy: true,
+    };
+    const otherSurface = renderHook(
+      () => useEventsFilterOptions({ ...props, refiningFilter: [ENV_PROD] }),
+      { wrapper },
+    );
+    act(() => otherSurface.result.current.requestColumns(["release"]));
+
+    mocks.perColumnPending = true;
+    const { result } = renderHook(
+      () => useEventsFilterOptions({ ...props, refiningFilter: [LEVEL_ERROR] }),
+      { wrapper },
+    );
+    act(() => result.current.requestColumns(["release"]));
+
+    expect(result.current.filterOptions.release).toBeUndefined();
+    expect(result.current.loadingColumns?.has("release")).toBe(true);
+  });
+
   it("sends only the start-time scope and no refining filter when idle", () => {
     const { bulk, perColumn } = run([]);
     expect(bulk.startTimeFilter).toEqual([START_TIME]);

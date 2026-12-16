@@ -262,8 +262,11 @@ export function useEventsFilterOptions({
   // A filter edit moves a facet between the bulk query and its own per-column
   // query, so neither query's previous data holds that facet's options: it
   // would blank and shift the list under the cursor. Placeholders fall back to
-  // the column's most recently loaded options anywhere in the cache.
+  // the column's most recently loaded options among this hook's own queries:
+  // other surfaces cache the same columns under their own baseline filter, and
+  // a facet's first load must still show a skeleton.
   const queryClient = useQueryClient();
+  const [cacheOwner] = useState(() => Symbol("events-filter-options"));
   const lastLoadedOptions = <C extends EventFilterOptionColumn>(
     column: C,
   ): FilterOptionsData[C] | undefined => {
@@ -272,6 +275,7 @@ export function useEventsFilterOptions({
       | undefined;
     for (const query of queryClient.getQueryCache().findAll({
       queryKey: getQueryKey(api.events.filterOptions, { projectId }, "query"),
+      predicate: (query) => query.meta?.cacheOwner === cacheOwner,
     })) {
       const options = (query.state.data as FilterOptionsData | undefined)?.[
         column
@@ -298,7 +302,7 @@ export function useEventsFilterOptions({
       enabled,
       trpc: { context: { skipBatch: true } },
       ...FILTER_OPTION_QUERY_OPTIONS,
-      meta: countPlaceholderOptions.meta,
+      meta: { ...countPlaceholderOptions.meta, cacheOwner },
       // Facets remain visible across scopes; counts also require matching scope.
       placeholderData: (previousData, previousQuery) => {
         if (!previousData) return undefined;
@@ -371,6 +375,7 @@ export function useEventsFilterOptions({
           {
             enabled,
             ...FILTER_OPTION_QUERY_OPTIONS,
+            meta: { cacheOwner },
             // useQueries starts a fresh observer whenever a key changes, so
             // previousData is only set when the key did not change.
             placeholderData: (previousData) => {
