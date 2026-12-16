@@ -3,15 +3,12 @@ import { prisma } from "@langfuse/shared/src/db";
 import Stripe from "stripe";
 import { env } from "../../env";
 import {
-  BILLING_SETTLE_MS,
-  getBillableUnitCountsByProjectInWindow,
   getBillingCycleEnd,
   getBillingCycleStart,
   logger,
   recordIncrement,
   sendCloudSpendAlertEmail,
   traceException,
-  type CloudSpendAlertProjectBreakdownItem,
 } from "@langfuse/shared/src/server";
 import {
   CHB_USAGE_CURRENCY,
@@ -23,9 +20,6 @@ import { Job } from "bullmq";
 import { backOff } from "exponential-backoff";
 
 import { getChbApiClient } from "./chbApiClient";
-
-const HOUR_MS = 60 * 60 * 1000;
-const UNIT_WINDOW_BATCH_SIZE = 8;
 
 /**
  * Why a spend reading was unavailable. Every reason is a configuration or
@@ -275,7 +269,8 @@ const evaluateUnitAlerts = async ({
   orgId: string;
   orgData: Parameters<typeof getBillingCycleStart>[0] & {
     name: string;
-    projects?: Array<{ id: string; name: string }>;
+    cloudCurrentCycleUsage: number | null;
+    cloudBillingCycleUpdatedAt: Date | null;
   };
   unitAlerts: Array<{
     id: string;
@@ -306,60 +301,22 @@ const evaluateUnitAlerts = async ({
     currentPeriodStart,
     currentPeriodEnd,
   );
-  const projects = orgData.projects ?? [];
-  const byProjectId = new Map<string, number>();
-  let orgTotal = 0;
 
-  // Sums the same hourly window query metering bills, one settled hour at a
-  // time, so the alert total equals the billed total. Summing daily buckets
-  // would count a unit once per day it appears, which overstates billing.
-  const settledEnd =
-    Math.floor((now.getTime() - BILLING_SETTLE_MS) / HOUR_MS) * HOUR_MS;
-  const rangeEnd = Math.min(currentPeriodEnd.getTime(), settledEnd);
-  const orgProjectIds = new Set(projects.map((p) => p.id));
-  if (orgProjectIds.size > 0 && currentPeriodStart.getTime() < rangeEnd) {
-    const hourStarts: number[] = [];
-    for (
-      let hourStart = currentPeriodStart.getTime();
-      hourStart < rangeEnd;
-      hourStart += HOUR_MS
-    ) {
-      hourStarts.push(hourStart);
-    }
-    for (let i = 0; i < hourStarts.length; i += UNIT_WINDOW_BATCH_SIZE) {
-      const batch = hourStarts.slice(i, i + UNIT_WINDOW_BATCH_SIZE);
-      const windows = await Promise.all(
-        batch.map((hourStart) =>
-          getBillableUnitCountsByProjectInWindow({
-            windowFrom: new Date(hourStart),
-            windowTo: new Date(hourStart + HOUR_MS),
-          }),
-        ),
-      );
-      for (const rows of windows) {
-        for (const row of rows) {
-          if (!orgProjectIds.has(row.projectId)) continue;
-          orgTotal += row.count;
-          byProjectId.set(
-            row.projectId,
-            (byProjectId.get(row.projectId) ?? 0) + row.count,
-          );
-        }
-      }
-    }
+  // Read the cached cycle total populated hourly by CloudFreeTierUsageThresholdJob
+  // rather than querying ClickHouse from the alert job.
+  if (
+    orgData.cloudCurrentCycleUsage === null ||
+    orgData.cloudCurrentCycleUsage === undefined ||
+    !orgData.cloudBillingCycleUpdatedAt ||
+    orgData.cloudBillingCycleUpdatedAt < currentPeriodStart
+  ) {
+    logger.info(
+      `[CLOUD SPEND ALERTS] Skipping unit alerts for org ${orgId}: cached cycle usage is missing or from a previous billing cycle`,
+    );
+    return;
   }
 
-  const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
-  const projectBreakdown: CloudSpendAlertProjectBreakdownItem[] = Array.from(
-    byProjectId.entries(),
-  )
-    .filter(([, usage]) => usage > 0)
-    .map(([projectId, usage]) => ({
-      projectId,
-      projectName: projectNameById.get(projectId) ?? projectId,
-      usage,
-    }))
-    .sort((a, b) => b.usage - a.usage);
+  const orgTotal = orgData.cloudCurrentCycleUsage;
 
   logger.info(
     `[CLOUD SPEND ALERTS] Org ${orgId} current billable units: ${orgTotal} (period ${periodLabel})`,
@@ -424,7 +381,6 @@ const evaluateUnitAlerts = async ({
           currentSpend: orgTotal,
           threshold: thresholdUnits,
           periodLabel,
-          projectBreakdown,
           detectedAtUtc,
           recipients: adminEmails,
         });
@@ -469,18 +425,13 @@ export const handleCloudSpendAlertJob = async (
 
   logger.info(`[CLOUD SPEND ALERTS] Processing org ${orgId}`);
 
-  // Fetch organization with spend alerts and active projects (for unit breakdown)
+  // Fetch organization with spend alerts
   const orgData = await prisma.organization.findFirst({
     where: {
       id: orgId,
     },
     include: {
       cloudSpendAlerts: true,
-      projects: {
-        where: { deletedAt: null },
-        select: { id: true, name: true },
-        orderBy: { name: "asc" },
-      },
     },
   });
 

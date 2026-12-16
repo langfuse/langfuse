@@ -6,7 +6,6 @@ const {
   mockMembershipFindMany,
   mockSpendAlertUpdate,
   mockSpendAlertUpdateMany,
-  mockGetBillableUnitCountsByProjectInWindow,
   mockEnv,
   mockLoggerInfo,
   mockLoggerWarn,
@@ -22,7 +21,6 @@ const {
   mockMembershipFindMany: vi.fn(),
   mockSpendAlertUpdate: vi.fn(),
   mockSpendAlertUpdateMany: vi.fn(),
-  mockGetBillableUnitCountsByProjectInWindow: vi.fn(),
   mockEnv: {
     STRIPE_SECRET_KEY: "sk_test",
     LANGFUSE_CLOUD_BILLING_CHB_CUTOFF_DATE: null,
@@ -88,9 +86,6 @@ vi.mock("@langfuse/shared/src/server", async () => {
   return {
     getBillingCycleStart,
     getBillingCycleEnd,
-    BILLING_SETTLE_MS: 60 * 1000,
-    getBillableUnitCountsByProjectInWindow:
-      mockGetBillableUnitCountsByProjectInWindow,
     logger: {
       info: mockLoggerInfo,
       warn: mockLoggerWarn,
@@ -463,16 +458,22 @@ describe("handleCloudSpendAlertJob", () => {
   });
 
   describe("billable unit alerts (manual / marketplace orgs)", () => {
-    const manualOrg = (triggeredAt: Date | null = null) => ({
+    const manualOrg = ({
+      triggeredAt = null,
+      cloudCurrentCycleUsage = 1200,
+      cloudBillingCycleUpdatedAt = new Date("2026-12-16T11:00:00.000Z"),
+    }: {
+      triggeredAt?: Date | null;
+      cloudCurrentCycleUsage?: number | null;
+      cloudBillingCycleUpdatedAt?: Date | null;
+    } = {}) => ({
       id: "org-aws",
       name: "Acme Marketplace",
       createdAt: new Date("2026-01-03T00:00:00.000Z"),
       cloudBillingCycleAnchor: null,
+      cloudCurrentCycleUsage,
+      cloudBillingCycleUpdatedAt,
       cloudConfig: { plan: "Enterprise" },
-      projects: [
-        { id: "proj-a", name: "Prod API" },
-        { id: "proj-b", name: "Staging" },
-      ],
       cloudSpendAlerts: [
         {
           id: "unit-alert-1",
@@ -499,38 +500,47 @@ describe("handleCloudSpendAlertJob", () => {
         new Date("2026-12-16T12:00:00.000Z"),
       );
 
-      expect(mockGetBillableUnitCountsByProjectInWindow).not.toHaveBeenCalled();
       expect(mockSendCloudSpendAlertEmail).not.toHaveBeenCalled();
     });
 
-    it("triggers once per billing cycle with per-project breakdown when enabled", async () => {
+    it("skips and logs when cached cycle usage is missing or from a previous billing cycle", async () => {
+      mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "true";
+
+      mockOrganizationFindFirst.mockResolvedValue(
+        manualOrg({ cloudCurrentCycleUsage: null }),
+      );
+      await handleCloudSpendAlertJob(
+        createJob("org-aws"),
+        new Date("2026-12-16T12:00:00.000Z"),
+      );
+
+      mockOrganizationFindFirst.mockResolvedValue(
+        manualOrg({
+          cloudBillingCycleUpdatedAt: new Date("2026-12-02T23:00:00.000Z"),
+        }),
+      );
+      await handleCloudSpendAlertJob(
+        createJob("org-aws"),
+        new Date("2026-12-16T12:00:00.000Z"),
+      );
+
+      expect(mockSendCloudSpendAlertEmail).not.toHaveBeenCalled();
+      expect(mockSpendAlertUpdateMany).not.toHaveBeenCalled();
+      expect(mockLoggerInfo).toHaveBeenCalledWith(
+        expect.stringContaining("Skipping unit alerts for org org-aws"),
+      );
+    });
+
+    it("fires when cloudCurrentCycleUsage >= thresholdUnits and dedups within the period", async () => {
       mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "true";
       mockOrganizationFindFirst.mockResolvedValue(manualOrg());
-      mockGetBillableUnitCountsByProjectInWindow.mockImplementation(
-        async ({ windowFrom }: { windowFrom: Date }) =>
-          windowFrom.getTime() ===
-          new Date("2026-12-03T00:00:00.000Z").getTime()
-            ? [
-                { projectId: "proj-a", eventType: "observation", count: 800 },
-                { projectId: "proj-b", eventType: "trace", count: 400 },
-              ]
-            : [],
-      );
 
       await handleCloudSpendAlertJob(
         createJob("org-aws"),
         new Date("2026-12-16T12:00:00.000Z"),
       );
 
-      expect(mockGetBillableUnitCountsByProjectInWindow).toHaveBeenCalledTimes(
-        323,
-      );
-      expect(
-        mockGetBillableUnitCountsByProjectInWindow,
-      ).toHaveBeenLastCalledWith({
-        windowFrom: new Date("2026-12-16T10:00:00.000Z"),
-        windowTo: new Date("2026-12-16T11:00:00.000Z"),
-      });
+      expect(mockSendCloudSpendAlertEmail).toHaveBeenCalledTimes(1);
       expect(mockSendCloudSpendAlertEmail).toHaveBeenCalledWith(
         expect.objectContaining({
           orgId: "org-aws",
@@ -538,23 +548,25 @@ describe("handleCloudSpendAlertJob", () => {
           currentSpend: 1200,
           threshold: 1000,
           periodLabel: "Dec 3 – Jan 2, UTC",
-          projectBreakdown: [
-            { projectId: "proj-a", projectName: "Prod API", usage: 800 },
-            { projectId: "proj-b", projectName: "Staging", usage: 400 },
-          ],
         }),
       );
+
+      // Re-run in the same period after triggeredAt was recorded: must not re-send.
+      mockOrganizationFindFirst.mockResolvedValue(
+        manualOrg({ triggeredAt: new Date("2026-12-16T12:00:00.000Z") }),
+      );
+      await handleCloudSpendAlertJob(
+        createJob("org-aws"),
+        new Date("2026-12-16T13:00:00.000Z"),
+      );
+
+      expect(mockSendCloudSpendAlertEmail).toHaveBeenCalledTimes(1);
     });
 
     it("rolls back the period claim if sending email returns false", async () => {
       mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "true";
-      mockOrganizationFindFirst.mockResolvedValue(manualOrg(null));
-      mockGetBillableUnitCountsByProjectInWindow.mockImplementation(
-        async ({ windowFrom }: { windowFrom: Date }) =>
-          windowFrom.getTime() ===
-          new Date("2026-12-03T00:00:00.000Z").getTime()
-            ? [{ projectId: "proj-a", eventType: "trace", count: 1500 }]
-            : [],
+      mockOrganizationFindFirst.mockResolvedValue(
+        manualOrg({ cloudCurrentCycleUsage: 1500 }),
       );
       mockSendCloudSpendAlertEmail.mockResolvedValue(false);
 
