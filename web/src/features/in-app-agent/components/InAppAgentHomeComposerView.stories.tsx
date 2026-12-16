@@ -1,4 +1,11 @@
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import {
+  expect,
+  fireEvent,
+  fn,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import {
@@ -77,5 +84,21 @@ export const TestEnterAsksAndShiftEnterBreaksTheLine = meta.story({
 
     await userEvent.keyboard("{Enter}");
     await expect(args.onAsk).toHaveBeenCalledOnce();
+  },
+});
+
+export const TestEnterThatConfirmsAnImeConversionDoesNotAsk = meta.story({
+  name: "(Test) Enter that confirms an IME conversion does not ask",
+  args: {
+    request: "遅延の原因",
+  },
+  play: async ({ args, canvasElement }) => {
+    const field = within(canvasElement).getByRole("textbox", {
+      name: "Question for Langfuse",
+    });
+
+    // Safari's confirming Enter: keyCode 229 with isComposing already false.
+    await fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    await expect(args.onAsk).not.toHaveBeenCalled();
   },
 });
