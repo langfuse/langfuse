@@ -64,16 +64,23 @@ export function GatewayMcpServerDialogController({
       ? `${window.location.origin}${(env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "")}${GATEWAY_MCP_OAUTH_CALLBACK_PATH}`
       : undefined);
 
-  const resetMutation = () => {
-    if (createMutation.status !== "idle") createMutation.reset();
+  const clearMutationError = () => {
+    if (createMutation.isError) createMutation.reset();
+  };
+
+  const resetMutationOnDismiss = () => {
+    if (!createMutation.isPending && createMutation.status !== "idle") {
+      createMutation.reset();
+    }
   };
 
   return (
     <DialogController
       onBeforeClose={() => !createMutation.isPending}
-      onDismiss={resetMutation}
+      onDismiss={resetMutationOnDismiss}
       renderDialog={({ closeDialog }) => {
         const handleSubmit = async (values: GatewayMcpServerFormValues) => {
+          if (createMutation.isPending) return;
           try {
             const created = await createMutation.mutateAsync({
               orgId: organizationId,
@@ -84,7 +91,7 @@ export function GatewayMcpServerDialogController({
             });
             await invalidateMcpServers({ updatedServerId: created.id });
             closeDialog();
-            resetMutation();
+            createMutation.reset();
             await router.push(
               buildGatewayMcpServerPath(organizationId, created.id),
             );
@@ -103,7 +110,7 @@ export function GatewayMcpServerDialogController({
                 ? (createMutation.error?.message ?? "Try again.")
                 : null
             }
-            onClearError={resetMutation}
+            onClearError={clearMutationError}
             onCancel={closeDialog}
             onSubmit={handleSubmit}
           />
@@ -150,6 +157,7 @@ function McpServerDialogContent({
   };
 
   const handleBack = () => {
+    if (isSubmitting) return;
     onClearError();
     setSelection(null);
   };
@@ -165,7 +173,7 @@ function McpServerDialogContent({
       closeOnInteractionOutside={selection === null}
       noCapture={selection !== null}
       back={
-        selection !== null
+        selection !== null && !isSubmitting
           ? { onClick: handleBack, label: "Back to MCP server templates" }
           : undefined
       }
