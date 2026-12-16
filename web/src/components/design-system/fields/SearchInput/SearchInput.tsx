@@ -29,6 +29,15 @@ const searchInputVariants = cva(
 const edgeActionClassName =
   "text-foreground-tertiary hover:bg-accent hover:text-accent-foreground flex aspect-square shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50";
 
+function commitsImeComposition(event: {
+  isComposing: boolean;
+  keyCode?: number;
+}) {
+  // Safari reports the Enter that confirms an IME composition with
+  // isComposing already false and keyCode 229.
+  return event.isComposing || event.keyCode === 229;
+}
+
 type SearchInputProps = {
   value: string;
   onChange: (value: string) => void;
@@ -87,17 +96,14 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           onChange={(event) => onChange(event.currentTarget.value)}
           onBlur={() => onBlur?.(value)}
           onKeyDown={(event) => {
+            if (commitsImeComposition(event.nativeEvent)) return;
             if (event.key === "Enter") {
               onSubmit(value);
             }
             // A typed query takes the first Escape, so handlers around the
             // field only see the key once it is empty. Layers that dismiss
             // from a document capture listener still close on that keystroke.
-            if (
-              event.key === "Escape" &&
-              value !== "" &&
-              !event.nativeEvent.isComposing
-            ) {
+            if (event.key === "Escape" && value !== "") {
               event.preventDefault();
               event.stopPropagation();
               onChange("");
