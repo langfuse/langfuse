@@ -11,6 +11,7 @@ import { encrypt } from "@langfuse/shared/encryption";
 import type { Redis } from "ioredis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { GatewayMcpCredentialService } from "./gatewayMcpCredentialService";
 import {
   GatewayMcpToolCatalogService,
   invalidateGatewayMcpToolsCache,
@@ -723,49 +724,6 @@ describe("GatewayMcpToolCatalogService", () => {
     });
     expect(authFail.error).toContain("HTTP 403");
     expect(fetchMock).toHaveBeenCalledTimes(7);
-
-    // HTTP 200 JSON-RPC error on initialize must abort without notifications/initialized or tools/list.
-    const rpcErrMethods: string[] = [];
-    const rpcErrFetch = vi.fn<typeof fetch>(async (_input, init) => {
-      const httpMethod = init?.method ?? "GET";
-      const parsedBody =
-        typeof init?.body === "string"
-          ? (JSON.parse(init.body) as { method?: string })
-          : null;
-      rpcErrMethods.push(parsedBody?.method ?? httpMethod);
-      if (httpMethod === "DELETE") {
-        return new Response(null, { status: 204 });
-      }
-      if (parsedBody?.method === "initialize") {
-        return new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: "init",
-            error: { code: -32602, message: "Unsupported protocol version" },
-          }),
-          {
-            status: 200,
-            headers: {
-              "content-type": "application/json",
-              "mcp-session-id": "sess-failed-init",
-            },
-          },
-        );
-      }
-      return new Response("Unsupported protocol version", { status: 400 });
-    });
-    const rpcErrService = new GatewayMcpToolCatalogService(
-      prisma,
-      redis,
-      rpcErrFetch,
-    );
-    const initErr = await rpcErrService.listTools({
-      organizationId: "org-1",
-      serverId: "srv-1",
-      forceRefresh: true,
-    });
-    expect(initErr.error).toContain("HTTP 400");
-    expect(rpcErrMethods).toEqual(["tools/list", "initialize", "DELETE"]);
   });
 
   it("sends the deployment langfuse-gateway-hop header on upstream tools/list discovery", async () => {
@@ -877,6 +835,21 @@ describe("GatewayMcpToolCatalogService", () => {
       expect(redirectResult.error).toContain("returned a redirect");
       expect(redirectFetchSpy).toHaveBeenCalledTimes(1);
       expect(redirectFetchSpy.mock.calls[0]?.[1]?.redirect).toBe("manual");
+
+      // verifyHeader also refuses redirects and blocks private-IP SSRF directly.
+      const credService = new GatewayMcpCredentialService(prisma);
+      await expect(
+        credService.verifyHeader({
+          url: BASE_SERVER.url,
+          header: { name: "Authorization", value: "Bearer k" },
+        }),
+      ).rejects.toThrow("returned a redirect");
+      await expect(
+        credService.verifyHeader({
+          url: "http://169.254.169.254/latest/meta-data",
+          header: { name: "Authorization", value: "Bearer k" },
+        }),
+      ).rejects.toThrow("blocked or unreachable");
     } finally {
       redirectFetchSpy.mockRestore();
       resolve4Spy.mockRestore();
@@ -923,38 +896,44 @@ describe("GatewayMcpToolCatalogService", () => {
       expect(noFallbackFetch).toHaveBeenCalledTimes(1);
     }
 
-    // 3. Invalid/duplicate Mcp-Session-Id or unsupported negotiated protocolVersion on initialize fails closed.
-    for (const initResFactory of [
-      () =>
-        new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: "init",
-            result: { protocolVersion: "2025-11-25", capabilities: {} },
-          }),
-          {
-            status: 200,
-            headers: {
-              "content-type": "application/json",
-              "mcp-session-id": "sid-1, sid-2",
+    // 3. Failed/invalid/downgraded initialize responses fail closed without notifications/initialized or tools/list.
+    for (const { initResFactory, expectedMethods } of [
+      {
+        initResFactory: () =>
+          Response.json(
+            {
+              jsonrpc: "2.0",
+              id: "init",
+              error: { code: -32602, message: "Unsupported protocol version" },
             },
-          },
-        ),
-      () =>
-        new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: "init",
-            result: { protocolVersion: "2025-06-18", capabilities: {} },
-          }),
-          {
-            status: 200,
-            headers: {
-              "content-type": "application/json",
-              "mcp-session-id": "sess-old-ver",
+            { headers: { "mcp-session-id": "sess-failed-init" } },
+          ),
+        expectedMethods: ["tools/list", "initialize", "DELETE"],
+      },
+      {
+        initResFactory: () =>
+          Response.json(
+            {
+              jsonrpc: "2.0",
+              id: "init",
+              result: { protocolVersion: "2025-11-25", capabilities: {} },
             },
-          },
-        ),
+            { headers: { "mcp-session-id": "sid-1, sid-2" } },
+          ),
+        expectedMethods: ["tools/list", "initialize"],
+      },
+      {
+        initResFactory: () =>
+          Response.json(
+            {
+              jsonrpc: "2.0",
+              id: "init",
+              result: { protocolVersion: "2025-06-18", capabilities: {} },
+            },
+            { headers: { "mcp-session-id": "sess-old-ver" } },
+          ),
+        expectedMethods: ["tools/list", "initialize", "DELETE"],
+      },
     ]) {
       const methods: string[] = [];
       const badInitFetch = vi.fn<typeof fetch>(async (_input, init) => {
@@ -975,7 +954,7 @@ describe("GatewayMcpToolCatalogService", () => {
         forceRefresh: true,
       });
       expect(res.error).toContain("HTTP 400");
-      expect(methods).not.toContain("notifications/initialized");
+      expect(methods).toEqual(expectedMethods);
     }
   });
 });

@@ -153,16 +153,11 @@ pub(super) fn method_not_allowed_response(
     correlation
         .observation()
         .record_error(ErrorOrigin::Client, "method_not_allowed");
-    let mut response = (
+    let mut response = json_http_error(
         StatusCode::METHOD_NOT_ALLOWED,
-        Json(json!({
-            "error": {
-                "code": "method_not_allowed",
-                "message": message,
-            }
-        })),
-    )
-        .into_response();
+        "method_not_allowed",
+        message,
+    );
     response
         .headers_mut()
         .insert(header::ALLOW, HeaderValue::from_static(allow));
@@ -452,22 +447,17 @@ fn build_upstream_credential_body(
     }
 
     if ctx.method == "tools/call" {
-        let mut result = serde_json::Map::new();
-        if ctx.era == McpProtocolEra::Modern {
-            result.insert("resultType".into(), json!("complete"));
+        let mut result = json!({
+            "content": [{ "type": "text", "text": full_message }],
+            "isError": true,
+            "_meta": { "langfuse.gateway.auth": auth_data },
+        });
+        if ctx.era == McpProtocolEra::Modern
+            && let Some(obj) = result.as_object_mut()
+        {
+            obj.insert("resultType".into(), json!("complete"));
         }
-        result.insert(
-            "content".into(),
-            json!([{ "type": "text", "text": full_message }]),
-        );
-        result.insert("isError".into(), json!(true));
-        result.insert(
-            "_meta".into(),
-            json!({
-                "langfuse.gateway.auth": auth_data,
-            }),
-        );
-        return jsonrpc_result(ctx.request_id, &Value::Object(result));
+        return jsonrpc_result(ctx.request_id, &result);
     }
 
     jsonrpc_error(

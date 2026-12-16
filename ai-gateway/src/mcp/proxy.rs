@@ -35,8 +35,8 @@ use super::{
         MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX, MCP_PROTOCOL_VERSION_HEADER,
         MCP_SESSION_ID_HEADER, McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest,
         check_request_capabilities, extract_response_outcome, extract_response_session_id,
-        filter_upstream_json_response, jsonrpc_error, needs_response_filtering, parse_mcp_request,
-        validate_delete_headers, validate_http_headers,
+        filter_upstream_json_response, jsonrpc_error, jsonrpc_has_error, needs_response_filtering,
+        parse_mcp_request, validate_delete_headers, validate_http_headers,
     },
     sse::{SseRelayConfig, SseResponseFilter, relay_sse_response},
     telemetry::McpTelemetrySession,
@@ -46,32 +46,32 @@ const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const FORWARDED_TRACE_HEADERS: &[&str] = &["traceparent", "tracestate", "baggage"];
 const JSONRPC_SESSION_NOT_FOUND: i64 = -32000;
 
-struct McpSessionBinding {
-    key: [u8; 32],
-    organization_id: String,
-    server_id: String,
+struct McpSessionBinding<'a> {
+    key: &'a [u8; 32],
+    organization_id: &'a str,
+    server_id: &'a str,
     principal: String,
 }
 
-impl McpSessionBinding {
-    fn new(key: &[u8; 32], resolved: &McpResolvedContext) -> Self {
+impl<'a> McpSessionBinding<'a> {
+    fn new(key: &'a [u8; 32], resolved: &'a McpResolvedContext) -> Self {
         let attribution = resolved.attribution();
         let principal = match attribution.user_id() {
             Some(user_id) => format!("user:{user_id}"),
             None => format!("key:{}", attribution.key_id()),
         };
         Self {
-            key: *key,
-            organization_id: attribution.organization_id().as_str().to_owned(),
-            server_id: resolved.server().id().to_owned(),
+            key,
+            organization_id: attribution.organization_id().as_str(),
+            server_id: resolved.server().id(),
             principal,
         }
     }
 
     fn scope(&self) -> McpSessionScope<'_> {
         McpSessionScope {
-            organization_id: &self.organization_id,
-            server_id: &self.server_id,
+            organization_id: self.organization_id,
+            server_id: self.server_id,
             principal: &self.principal,
         }
     }
@@ -88,8 +88,8 @@ impl McpSessionBinding {
         true
     }
 
-    fn unwrap<'a>(&self, client_sid: &'a str) -> Option<&'a str> {
-        unwrap_mcp_session_id(&self.key, &self.scope(), client_sid)
+    fn unwrap<'b>(&self, client_sid: &'b str) -> Option<&'b str> {
+        unwrap_mcp_session_id(self.key, &self.scope(), client_sid)
     }
 
     fn wrap_from_headers(
@@ -97,9 +97,17 @@ impl McpSessionBinding {
         headers: &HeaderMap,
         era: McpProtocolEra,
         is_success: bool,
+        allow_new_session: bool,
+        verified_inbound_sid: Option<&str>,
     ) -> Option<HeaderValue> {
         let raw_sid = extract_response_session_id(headers, era, is_success)?;
-        let wrapped = wrap_mcp_session_id(&self.key, &self.scope(), raw_sid);
+        // Only `initialize` mints a new session; on subsequent calls, echo a
+        // wrapped session ID only when upstream confirms the already-verified ID
+        // so a reflecting upstream cannot act as an HMAC signing oracle.
+        if !allow_new_session && verified_inbound_sid != Some(raw_sid) {
+            return None;
+        }
+        let wrapped = wrap_mcp_session_id(self.key, &self.scope(), raw_sid);
         HeaderValue::from_str(&wrapped).ok()
     }
 }
@@ -338,10 +346,12 @@ pub(crate) async fn handle_mcp_delete(
         resolved.server(),
         inference.hop_token(),
     );
-    let upstream_response = match send_upstream_delete(
+    let upstream_response = match send_upstream(
         inference,
+        reqwest::Method::DELETE,
         upstream_url,
         upstream_headers,
+        None,
         execution_limits.max_execution_time,
     )
     .await
@@ -354,7 +364,7 @@ pub(crate) async fn handle_mcp_delete(
         upstream_response,
         resolved.server(),
         &session_binding,
-        parsed.protocol_version,
+        &parsed,
         started,
         execution_limits,
         reservation,
@@ -370,8 +380,8 @@ pub(crate) async fn handle_mcp_delete(
 async fn finalize_delete_response(
     upstream_response: reqwest::Response,
     server: &McpServerTarget,
-    session_binding: &McpSessionBinding,
-    protocol_version: Option<&'static str>,
+    session_binding: &McpSessionBinding<'_>,
+    parsed: &ParsedDeleteRequest,
     started: Instant,
     execution_limits: crate::config::ExecutionLimits,
     mut reservation: MemoryReservation,
@@ -395,7 +405,7 @@ async fn finalize_delete_response(
                 request_id: &Value::Null,
                 method: "",
                 era: McpProtocolEra::Legacy,
-                protocol_version,
+                protocol_version: parsed.protocol_version,
                 reason: CredentialErrorReason::UpstreamRejected(status),
             },
             correlation,
@@ -413,11 +423,16 @@ async fn finalize_delete_response(
             .get(header::RETRY_AFTER)
             .cloned(),
         allow: upstream_response.headers().get(header::ALLOW).cloned(),
-        protocol_version: status.is_success().then_some(protocol_version).flatten(),
+        protocol_version: status
+            .is_success()
+            .then_some(parsed.protocol_version)
+            .flatten(),
         session_id: session_binding.wrap_from_headers(
             upstream_response.headers(),
             McpProtocolEra::Legacy,
             status.is_success(),
+            false,
+            Some(&parsed.session_id),
         ),
     };
 
@@ -449,20 +464,6 @@ async fn finalize_delete_response(
         execution_limits.stall_timeout,
         reservation,
     )
-}
-
-struct ForwardRequestInfo {
-    id: Option<Value>,
-    method: String,
-    is_client_response: bool,
-    era: McpProtocolEra,
-    protocol_version: Option<&'static str>,
-}
-
-impl ForwardRequestInfo {
-    fn is_notification(&self) -> bool {
-        self.id.is_none() || self.is_client_response
-    }
 }
 
 fn missing_credential_response(
@@ -537,31 +538,23 @@ async fn forward_mcp_request(
         }
     };
 
-    let (telemetry_session, upstream_headers, req_info) = {
-        let telemetry_session =
-            McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
-        let upstream_headers = build_upstream_headers(
-            incoming_headers,
-            &parsed,
-            resolved.server(),
-            inference.hop_token(),
-        );
-        let req_info = ForwardRequestInfo {
-            id: parsed.id,
-            method: parsed.method,
-            is_client_response: parsed.is_client_response,
-            era: parsed.era,
-            protocol_version: parsed.protocol_version,
-        };
-        (telemetry_session, upstream_headers, req_info)
-    };
+    let telemetry_session =
+        McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
+    let upstream_headers = build_upstream_headers(
+        incoming_headers,
+        &parsed,
+        resolved.server(),
+        inference.hop_token(),
+    );
+    parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let upstream_response = match send_upstream_request(
+    let upstream_response = match send_upstream(
         inference,
+        reqwest::Method::POST,
         upstream_url,
         upstream_headers,
-        forward_body,
+        Some(forward_body),
         execution_limits.max_execution_time,
     )
     .await
@@ -582,7 +575,7 @@ async fn forward_mcp_request(
         upstream_response.status(),
         upstream_response.headers(),
         resolved.server(),
-        &req_info,
+        &parsed,
         &session_binding,
         correlation,
     ) {
@@ -595,7 +588,7 @@ async fn forward_mcp_request(
         let config = build_sse_relay_config(
             &upstream_response,
             resolved.server(),
-            &req_info,
+            &parsed,
             &session_binding,
             execution_limits,
         );
@@ -606,7 +599,7 @@ async fn forward_mcp_request(
         inference,
         upstream_response,
         resolved.server(),
-        &req_info,
+        &parsed,
         &session_binding,
         reservation,
         telemetry_session,
@@ -619,8 +612,8 @@ async fn forward_mcp_request(
 fn build_sse_relay_config(
     upstream_response: &reqwest::Response,
     server: &McpServerTarget,
-    req_info: &ForwardRequestInfo,
-    session_binding: &McpSessionBinding,
+    req_info: &ParsedMcpRequest,
+    session_binding: &McpSessionBinding<'_>,
     execution_limits: crate::config::ExecutionLimits,
 ) -> SseRelayConfig {
     let is_success = upstream_response.status().is_success();
@@ -637,6 +630,8 @@ fn build_sse_relay_config(
             upstream_response.headers(),
             req_info.era,
             is_success,
+            req_info.method == "initialize",
+            req_info.session_id.as_deref(),
         ),
         filter,
         max_execution_time: execution_limits.max_execution_time,
@@ -648,8 +643,8 @@ fn handle_upstream_short_circuit(
     status: StatusCode,
     upstream_headers: &HeaderMap,
     server: &McpServerTarget,
-    req_info: &ForwardRequestInfo,
-    session_binding: &McpSessionBinding,
+    req_info: &ParsedMcpRequest,
+    session_binding: &McpSessionBinding<'_>,
     correlation: &RequestCorrelation,
 ) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
     if status.is_redirection() {
@@ -695,7 +690,13 @@ fn handle_upstream_short_circuit(
         ));
     }
     if req_info.is_notification() && status == StatusCode::ACCEPTED {
-        let session_id = session_binding.wrap_from_headers(upstream_headers, req_info.era, true);
+        let session_id = session_binding.wrap_from_headers(
+            upstream_headers,
+            req_info.era,
+            true,
+            false,
+            req_info.session_id.as_deref(),
+        );
         return Some((
             StatusCode::ACCEPTED.as_u16(),
             McpObservationLevel::Default,
@@ -728,40 +729,22 @@ fn validate_upstream_url(
     Ok(url)
 }
 
-async fn send_upstream_request(
+async fn send_upstream(
     inference: &InferenceService,
+    method: reqwest::Method,
     upstream_url: Url,
     upstream_headers: HeaderMap,
-    forward_body: Bytes,
+    body: Option<Bytes>,
     timeout: Duration,
 ) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
-    let upstream_request = inference
+    let mut upstream_request = inference
         .mcp_client()
-        .post(upstream_url)
-        .with_extension(DisableOtelPropagation)
-        .headers(upstream_headers)
-        .body(forward_body);
-    await_upstream_send(upstream_request, timeout).await
-}
-
-async fn send_upstream_delete(
-    inference: &InferenceService,
-    upstream_url: Url,
-    upstream_headers: HeaderMap,
-    timeout: Duration,
-) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
-    let upstream_request = inference
-        .mcp_client()
-        .delete(upstream_url)
+        .request(method, upstream_url)
         .with_extension(DisableOtelPropagation)
         .headers(upstream_headers);
-    await_upstream_send(upstream_request, timeout).await
-}
-
-async fn await_upstream_send(
-    upstream_request: reqwest_middleware::RequestBuilder,
-    timeout: Duration,
-) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
+    if let Some(body) = body {
+        upstream_request = upstream_request.body(body);
+    }
     match tokio::time::timeout(timeout, upstream_request.send()).await {
         Ok(Ok(response)) => Ok(response),
         Ok(Err(error)) if error.is_timeout() => Err((
@@ -790,8 +773,8 @@ async fn handle_buffered_upstream_response(
     inference: &InferenceService,
     upstream_response: reqwest::Response,
     server: &McpServerTarget,
-    req_info: &ForwardRequestInfo,
-    session_binding: &McpSessionBinding,
+    req_info: &ParsedMcpRequest,
+    session_binding: &McpSessionBinding<'_>,
     mut reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
@@ -814,6 +797,8 @@ async fn handle_buffered_upstream_response(
             upstream_response.headers(),
             req_info.era,
             is_success,
+            req_info.method == "initialize",
+            req_info.session_id.as_deref(),
         ),
     };
     let remaining_budget = execution_limits
@@ -1027,13 +1012,55 @@ fn process_buffered_response(
             .flatten();
         (is_error, error_message, bounded_output)
     } else {
-        (json_value.get("error").is_some(), None, None)
+        (jsonrpc_has_error(&json_value), None, None)
     };
     ProcessedUpstreamBody::Json {
         bytes: output_bytes,
         rpc_is_error,
         rpc_error_message,
         output,
+    }
+}
+
+fn apply_common_upstream_headers(
+    headers: &mut HeaderMap,
+    incoming: &HeaderMap,
+    protocol_version: Option<&'static str>,
+    session_id: Option<&str>,
+    forward_mcp_params: bool,
+    server: &McpServerTarget,
+    own_hop_token: &str,
+) {
+    headers.insert(
+        HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
+        crate::http::next_gateway_hop_header(incoming, own_hop_token),
+    );
+    if let Some(version) = protocol_version {
+        headers.insert(
+            HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
+            HeaderValue::from_static(version),
+        );
+    }
+    if let Some(session_id) = session_id
+        && let Ok(session_value) = HeaderValue::from_str(session_id)
+    {
+        headers.insert(
+            HeaderName::from_static(MCP_SESSION_ID_HEADER),
+            session_value,
+        );
+    }
+    for (name, value) in incoming {
+        let lower = name.as_str();
+        if (forward_mcp_params && lower.starts_with(MCP_PARAM_HEADER_PREFIX))
+            || FORWARDED_TRACE_HEADERS.contains(&lower)
+        {
+            headers.append(name.clone(), value.clone());
+        }
+    }
+    if let Some(auth_header) = server.auth_header()
+        && let Some((name, value)) = auth_header.to_header_pair()
+    {
+        headers.insert(name, value);
     }
 }
 
@@ -1045,10 +1072,6 @@ fn build_upstream_headers(
 ) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
-        HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
-        crate::http::next_gateway_hop_header(incoming, own_hop_token),
-    );
-    headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );
@@ -1057,13 +1080,8 @@ fn build_upstream_headers(
         .cloned()
         .unwrap_or_else(|| HeaderValue::from_static("application/json, text/event-stream"));
     headers.insert(header::ACCEPT, accept);
-    if let Some(version) = parsed.protocol_version {
-        headers.insert(
-            HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-            HeaderValue::from_static(version),
-        );
-    }
-    if parsed.era == McpProtocolEra::Modern {
+    let is_modern = parsed.era == McpProtocolEra::Modern;
+    if is_modern {
         if let Ok(method_value) = HeaderValue::from_str(&parsed.method) {
             headers.insert(HeaderName::from_static(MCP_METHOD_HEADER), method_value);
         }
@@ -1072,30 +1090,18 @@ fn build_upstream_headers(
         {
             headers.insert(HeaderName::from_static(MCP_NAME_HEADER), name_value);
         }
-    } else if let Some(session_id) = &parsed.session_id
-        && let Ok(session_value) = HeaderValue::from_str(session_id)
-    {
-        headers.insert(
-            HeaderName::from_static(MCP_SESSION_ID_HEADER),
-            session_value,
-        );
     }
-
-    for (name, value) in incoming {
-        let lower = name.as_str();
-        let forward_param =
-            parsed.era == McpProtocolEra::Modern && lower.starts_with(MCP_PARAM_HEADER_PREFIX);
-        if forward_param || FORWARDED_TRACE_HEADERS.contains(&lower) {
-            headers.append(name.clone(), value.clone());
-        }
-    }
-
-    if let Some(auth_header) = server.auth_header()
-        && let Some((name, value)) = auth_header.to_header_pair()
-    {
-        headers.insert(name, value);
-    }
-
+    apply_common_upstream_headers(
+        &mut headers,
+        incoming,
+        parsed.protocol_version,
+        (!is_modern)
+            .then_some(parsed.session_id.as_deref())
+            .flatten(),
+        is_modern,
+        server,
+        own_hop_token,
+    );
     headers
 }
 
@@ -1106,35 +1112,18 @@ fn build_upstream_delete_headers(
     own_hop_token: &str,
 ) -> HeaderMap {
     let mut headers = HeaderMap::new();
-    headers.insert(
-        HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
-        crate::http::next_gateway_hop_header(incoming, own_hop_token),
-    );
     if let Some(accept) = incoming.get(header::ACCEPT) {
         headers.insert(header::ACCEPT, accept.clone());
     }
-    if let Some(version) = parsed.protocol_version {
-        headers.insert(
-            HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-            HeaderValue::from_static(version),
-        );
-    }
-    if let Ok(session_value) = HeaderValue::from_str(&parsed.session_id) {
-        headers.insert(
-            HeaderName::from_static(MCP_SESSION_ID_HEADER),
-            session_value,
-        );
-    }
-    for (name, value) in incoming {
-        if FORWARDED_TRACE_HEADERS.contains(&name.as_str()) {
-            headers.append(name.clone(), value.clone());
-        }
-    }
-    if let Some(auth_header) = server.auth_header()
-        && let Some((name, value)) = auth_header.to_header_pair()
-    {
-        headers.insert(name, value);
-    }
+    apply_common_upstream_headers(
+        &mut headers,
+        incoming,
+        parsed.protocol_version,
+        Some(&parsed.session_id),
+        false,
+        server,
+        own_hop_token,
+    );
     headers
 }
 

@@ -46,8 +46,10 @@ pub(crate) fn wrap_mcp_session_id(
     scope: &McpSessionScope<'_>,
     upstream_sid: &str,
 ) -> String {
-    let tag = compute_mcp_session_mac(key, scope, upstream_sid);
-    let hex_tag = lowercase_hex(&tag);
+    let digest = build_mcp_session_mac(key, scope, upstream_sid)
+        .finalize()
+        .into_bytes();
+    let hex_tag = lowercase_hex(digest.get(..MCP_SESSION_MAC_BYTES).unwrap_or(&digest));
     format!("{MCP_SESSION_PREFIX}{hex_tag}.{upstream_sid}")
 }
 
@@ -56,14 +58,16 @@ pub(crate) fn unwrap_mcp_session_id<'a>(
     scope: &McpSessionScope<'_>,
     client_sid: &'a str,
 ) -> Option<&'a str> {
-    let rest = client_sid.strip_prefix(MCP_SESSION_PREFIX)?;
-    let (hex_tag, upstream_sid) = rest.split_once('.')?;
-    if upstream_sid.is_empty() || hex_tag.len() != MCP_SESSION_MAC_BYTES * 2 {
+    let (hex_tag, upstream_sid) = client_sid
+        .strip_prefix(MCP_SESSION_PREFIX)?
+        .split_once('.')?;
+    if upstream_sid.is_empty() {
         return None;
     }
     let tag = decode_hex_16(hex_tag)?;
-    let mac = build_mcp_session_mac(key, scope, upstream_sid);
-    mac.verify_truncated_left(&tag).ok()?;
+    build_mcp_session_mac(key, scope, upstream_sid)
+        .verify_truncated_left(&tag)
+        .ok()?;
     Some(upstream_sid)
 }
 
@@ -80,8 +84,7 @@ fn build_mcp_session_mac(
         scope.principal,
         upstream_sid,
     ] {
-        let len = field.len().to_string();
-        mac.update(len.as_bytes());
+        mac.update(field.len().to_string().as_bytes());
         mac.update(b":");
         mac.update(field.as_bytes());
         mac.update(b"\n");
@@ -89,42 +92,22 @@ fn build_mcp_session_mac(
     mac
 }
 
-fn compute_mcp_session_mac(
-    key: &[u8; 32],
-    scope: &McpSessionScope<'_>,
-    upstream_sid: &str,
-) -> [u8; MCP_SESSION_MAC_BYTES] {
-    let digest = build_mcp_session_mac(key, scope, upstream_sid)
-        .finalize()
-        .into_bytes();
-    let mut tag = [0u8; MCP_SESSION_MAC_BYTES];
-    if let Some(prefix) = digest.get(..MCP_SESSION_MAC_BYTES) {
-        tag.copy_from_slice(prefix);
-    }
-    tag
-}
-
 fn decode_hex_16(hex: &str) -> Option<[u8; MCP_SESSION_MAC_BYTES]> {
     let bytes = hex.as_bytes();
     if bytes.len() != MCP_SESSION_MAC_BYTES * 2 {
         return None;
     }
-    let (pairs, _) = bytes.as_chunks::<2>();
-    let mut out = [0u8; MCP_SESSION_MAC_BYTES];
-    for (dst, &[hi_byte, lo_byte]) in out.iter_mut().zip(pairs.iter()) {
-        let hi = hex_nibble(hi_byte)?;
-        let lo = hex_nibble(lo_byte)?;
-        *dst = (hi << 4) | lo;
-    }
-    Some(out)
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
+    let nibble = |byte: u8| match byte {
         b'0'..=b'9' => Some(byte - b'0'),
         b'a'..=b'f' => Some(byte - b'a' + 10),
         _ => None,
+    };
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let mut out = [0u8; MCP_SESSION_MAC_BYTES];
+    for (dst, &[hi, lo]) in out.iter_mut().zip(pairs.iter()) {
+        *dst = (nibble(hi)? << 4) | nibble(lo)?;
     }
+    Some(out)
 }
 
 fn lowercase_hex(bytes: &[u8]) -> String {
@@ -171,9 +154,34 @@ mod tests {
             unwrap_mcp_session_id(&key, &scope_a, &wrapped),
             Some("up-sess.123")
         );
-        assert_eq!(unwrap_mcp_session_id(&key, &scope_b, &wrapped), None);
-        assert_eq!(unwrap_mcp_session_id(&key, &scope_a, "up-sess.123"), None);
-        let tampered = format!("{wrapped}x");
-        assert_eq!(unwrap_mcp_session_id(&key, &scope_a, &tampered), None);
+        for bad_scope in [
+            scope_b,
+            McpSessionScope {
+                organization_id: "org-2",
+                ..scope_a
+            },
+            McpSessionScope {
+                server_id: "srv-2",
+                ..scope_a
+            },
+            McpSessionScope {
+                principal: "key:alice",
+                ..scope_a
+            },
+        ] {
+            assert_eq!(unwrap_mcp_session_id(&key, &bad_scope, &wrapped), None);
+        }
+        let empty_sid = format!(
+            "{}.",
+            wrapped.split('.').take(2).collect::<Vec<_>>().join(".")
+        );
+        for bad_sid in [
+            "up-sess.123".to_owned(),
+            wrapped.to_uppercase(),
+            empty_sid,
+            format!("{wrapped}x"),
+        ] {
+            assert_eq!(unwrap_mcp_session_id(&key, &scope_a, &bad_sid), None);
+        }
     }
 }

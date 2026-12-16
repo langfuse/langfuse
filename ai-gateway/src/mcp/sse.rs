@@ -14,7 +14,10 @@ use futures_util::{Stream, StreamExt, future::Either};
 use serde_json::Value;
 
 use crate::{
-    capture::{MAX_OUTPUT_CAPTURE_BYTES, RelayOutcome, sse::SseDecoder},
+    capture::{
+        MAX_OUTPUT_CAPTURE_BYTES, RelayOutcome,
+        sse::{BomStripper, SseDecoder, sse_data_value},
+    },
     inference::MemoryReservation,
     resolution::McpServerTarget,
     telemetry::McpObservationLevel,
@@ -23,15 +26,20 @@ use crate::{
 
 use super::{
     errors::apply_mcp_response_headers,
-    protocol::{FilterOutcome, extract_response_outcome, filter_upstream_json_response},
+    protocol::{
+        FilterOutcome, extract_response_outcome, filter_upstream_json_response, jsonrpc_has_error,
+        jsonrpc_has_result,
+    },
     telemetry::McpTelemetrySession,
 };
 
 // Handshake (`initialize`) and capability discovery (`server/discover`) SSE
-// events carry small capability metadata; capping each buffered event to
-// 512 KiB keeps flat-buffer memory well within the per-request reservation
-// and avoids blocking Tokio async workers on huge JSON parses.
-const MAX_FILTERED_SSE_EVENT_BYTES: usize = 512 * 1024;
+// streams carry small capability metadata; per-event, total-stream, and event
+// count caps keep memory within the per-request reservation and prevent
+// sustained synchronous JSON parsing on Tokio workers.
+const MAX_FILTERED_SSE_EVENT_BYTES: usize = 256 * 1024;
+const MAX_FILTERED_SSE_TOTAL_BYTES: usize = 512 * 1024;
+const MAX_FILTERED_SSE_EVENTS: usize = 64;
 
 pub(super) struct SseResponseFilter {
     pub(super) method: String,
@@ -193,7 +201,10 @@ enum FirstEventState {
 struct FilteredSseStream<S> {
     inner: Pin<Box<S>>,
     filter: SseResponseFilter,
+    bom: BomStripper,
     event_buf: Vec<u8>,
+    total_bytes: usize,
+    total_events: usize,
     line_has_bytes: bool,
     skip_lf: bool,
     first_event: FirstEventState,
@@ -206,7 +217,10 @@ impl<S> FilteredSseStream<S> {
         Self {
             inner: Box::pin(inner),
             filter,
+            bom: BomStripper::default(),
             event_buf: Vec::new(),
+            total_bytes: 0,
+            total_events: 0,
             line_has_bytes: false,
             skip_lf: false,
             first_event: FirstEventState::Pending,
@@ -224,7 +238,23 @@ impl<S> FilteredSseStream<S> {
     }
 
     fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), ProviderError> {
+        self.total_bytes = self.total_bytes.saturating_add(bytes.len());
+        if self.total_bytes > MAX_FILTERED_SSE_TOTAL_BYTES {
+            return Err(ProviderError::Transport);
+        }
         let mut out = Vec::new();
+        let (prefix, rest) = self.bom.strip(bytes);
+        if !prefix.is_empty() {
+            self.push_decoded(prefix, &mut out)?;
+        }
+        self.push_decoded(rest, &mut out)?;
+        if !out.is_empty() {
+            self.pending.push_back(Ok(Bytes::from(out)));
+        }
+        Ok(())
+    }
+
+    fn push_decoded(&mut self, bytes: &[u8], out: &mut Vec<u8>) -> Result<(), ProviderError> {
         for &byte in bytes {
             if self.skip_lf {
                 self.skip_lf = false;
@@ -238,30 +268,31 @@ impl<S> FilteredSseStream<S> {
                     self.push_event_byte(b'\n')?;
                     self.line_has_bytes = false;
                 } else {
-                    self.flush_event(&mut out)?;
+                    self.flush_event(out)?;
                 }
             } else {
                 self.push_event_byte(byte)?;
                 self.line_has_bytes = true;
             }
         }
-        if !out.is_empty() {
-            self.pending.push_back(Ok(Bytes::from(out)));
-        }
         Ok(())
     }
 
     fn finish_eof(&mut self) -> Result<(), ProviderError> {
+        let mut out = Vec::new();
+        let prefix = self.bom.finish();
+        if !prefix.is_empty() {
+            self.push_decoded(prefix, &mut out)?;
+        }
         if self.line_has_bytes {
             self.push_event_byte(b'\n')?;
             self.line_has_bytes = false;
         }
         if !self.event_buf.is_empty() {
-            let mut out = Vec::new();
             self.flush_event(&mut out)?;
-            if !out.is_empty() {
-                self.pending.push_back(Ok(Bytes::from(out)));
-            }
+        }
+        if !out.is_empty() {
+            self.pending.push_back(Ok(Bytes::from(out)));
         }
         Ok(())
     }
@@ -272,24 +303,20 @@ impl<S> FilteredSseStream<S> {
             out.push(b'\n');
             return Ok(());
         }
+        self.total_events = self.total_events.saturating_add(1);
+        if self.total_events > MAX_FILTERED_SSE_EVENTS {
+            return Err(ProviderError::Transport);
+        }
 
         let trimmed = raw_event.strip_suffix(b"\n").unwrap_or(&raw_event);
         let mut data_payload = Vec::new();
         let mut has_data = false;
         for line in trimmed.split(|&byte| byte == b'\n') {
-            if let Some(value) = line
-                .strip_prefix(b"data:")
-                .map(|value| value.strip_prefix(b" ").unwrap_or(value))
-            {
+            if let Some(value) = sse_data_value(line) {
                 if has_data {
                     data_payload.push(b'\n');
                 }
                 data_payload.extend_from_slice(value);
-                has_data = true;
-            } else if line == b"data" {
-                if has_data {
-                    data_payload.push(b'\n');
-                }
                 has_data = true;
             }
         }
@@ -317,9 +344,9 @@ impl<S> FilteredSseStream<S> {
             None => true,
         };
         if self.first_event == FirstEventState::Pending && id_matches {
-            if value.get("error").is_some() {
+            if jsonrpc_has_error(&value) {
                 self.first_event = FirstEventState::Error;
-            } else if value.get("result").is_some() {
+            } else if jsonrpc_has_result(&value) {
                 self.first_event = FirstEventState::Result;
             }
         }
@@ -332,7 +359,7 @@ impl<S> FilteredSseStream<S> {
             return Err(ProviderError::Transport);
         };
         for line in trimmed.split(|&byte| byte == b'\n') {
-            if line.starts_with(b"data:") || line == b"data" {
+            if sse_data_value(line).is_some() {
                 continue;
             }
             out.extend_from_slice(line);
@@ -346,7 +373,7 @@ impl<S> FilteredSseStream<S> {
 }
 
 fn is_non_response_object(value: &Value) -> bool {
-    value.is_object() && value.get("result").is_none() && value.get("error").is_none()
+    value.is_object() && !jsonrpc_has_result(value) && !jsonrpc_has_error(value)
 }
 
 fn emit_raw_event(raw_event: &[u8], out: &mut Vec<u8>) {
@@ -358,51 +385,43 @@ impl<S> FilteredSseStream<S>
 where
     S: Stream<Item = Result<Bytes, ProviderError>>,
 {
+    fn fail(&mut self, err: ProviderError) {
+        self.finished = true;
+        self.pending.push_back(Err(err));
+    }
+
+    fn handle_upstream_item(&mut self, item: Option<Result<Bytes, ProviderError>>) {
+        match item {
+            Some(Ok(chunk)) => {
+                if let Err(err) = self.push_bytes(&chunk) {
+                    self.fail(err);
+                }
+            }
+            Some(Err(err)) => self.fail(err),
+            None => {
+                self.finished = true;
+                if let Err(err) = self.finish_eof() {
+                    self.pending.push_back(Err(err));
+                }
+            }
+        }
+    }
+
     async fn peek_until_first_json_event(
         &mut self,
         deadline: tokio::time::Instant,
         stall_timeout: Duration,
     ) {
-        let mut peeked_bytes = 0usize;
         while self.first_event == FirstEventState::Pending && !self.finished {
             let now = tokio::time::Instant::now();
             if now >= deadline {
-                self.finished = true;
-                self.pending.push_back(Err(ProviderError::Timeout));
+                self.fail(ProviderError::Timeout);
                 return;
             }
             let wait_until = (now + stall_timeout).min(deadline);
             match tokio::time::timeout_at(wait_until, self.inner.as_mut().next()).await {
-                Err(_) => {
-                    self.finished = true;
-                    self.pending.push_back(Err(ProviderError::Timeout));
-                    return;
-                }
-                Ok(Some(Ok(chunk))) => {
-                    peeked_bytes = peeked_bytes.saturating_add(chunk.len());
-                    if peeked_bytes > MAX_FILTERED_SSE_EVENT_BYTES {
-                        self.finished = true;
-                        self.pending.push_back(Err(ProviderError::Transport));
-                        return;
-                    }
-                    if let Err(err) = self.push_bytes(&chunk) {
-                        self.finished = true;
-                        self.pending.push_back(Err(err));
-                        return;
-                    }
-                }
-                Ok(Some(Err(err))) => {
-                    self.finished = true;
-                    self.pending.push_back(Err(err));
-                    return;
-                }
-                Ok(None) => {
-                    self.finished = true;
-                    if let Err(err) = self.finish_eof() {
-                        self.pending.push_back(Err(err));
-                    }
-                    return;
-                }
+                Err(_) => self.fail(ProviderError::Timeout),
+                Ok(item) => self.handle_upstream_item(item),
             }
         }
     }
@@ -424,22 +443,7 @@ where
             }
             match self.inner.as_mut().poll_next(cx) {
                 Poll::Pending => return Poll::Pending,
-                Poll::Ready(Some(Ok(chunk))) => {
-                    if let Err(err) = self.push_bytes(&chunk) {
-                        self.finished = true;
-                        return Poll::Ready(Some(Err(err)));
-                    }
-                }
-                Poll::Ready(Some(Err(err))) => {
-                    self.finished = true;
-                    return Poll::Ready(Some(Err(err)));
-                }
-                Poll::Ready(None) => {
-                    self.finished = true;
-                    if let Err(err) = self.finish_eof() {
-                        return Poll::Ready(Some(Err(err)));
-                    }
-                }
+                Poll::Ready(item) => self.handle_upstream_item(item),
             }
         }
     }

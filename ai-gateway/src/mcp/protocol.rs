@@ -57,19 +57,25 @@ impl ProtocolRejection {
     }
 
     fn unsupported_version(id: &Value, message: &str, requested: Option<&str>) -> Self {
-        let mut data = Map::new();
-        data.insert("supported".into(), json!(SUPPORTED_MCP_PROTOCOL_VERSIONS));
-        if let Some(requested) = requested {
-            data.insert("requested".into(), json!(requested));
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            body: unsupported_version_error(id, message, requested),
         }
-        Self::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            id,
-            JSONRPC_UNSUPPORTED_PROTOCOL_VERSION,
-            message,
-            Some(Value::Object(data)),
-        )
     }
+}
+
+fn unsupported_version_error(id: &Value, message: &str, requested: Option<&str>) -> Value {
+    let mut data = Map::new();
+    data.insert("supported".into(), json!(SUPPORTED_MCP_PROTOCOL_VERSIONS));
+    if let Some(requested) = requested {
+        data.insert("requested".into(), json!(requested));
+    }
+    jsonrpc_error(
+        id,
+        JSONRPC_UNSUPPORTED_PROTOCOL_VERSION,
+        message,
+        Some(Value::Object(data)),
+    )
 }
 
 pub(crate) struct ParsedDeleteRequest {
@@ -165,12 +171,7 @@ pub(crate) fn extract_response_session_id(
     if era != McpProtocolEra::Legacy || !is_success {
         return None;
     }
-    let mut values = headers.get_all(MCP_SESSION_ID_HEADER).iter();
-    let first = values.next()?;
-    if values.next().is_some() {
-        return None;
-    }
-    let raw = first.to_str().ok()?.trim();
+    let raw = single_optional_header(headers, MCP_SESSION_ID_HEADER).ok()??;
     is_valid_session_id(raw).then_some(raw)
 }
 
@@ -284,6 +285,21 @@ pub(crate) fn parse_mcp_request(
             None,
         ));
     };
+
+    if method == "initialize"
+        && !matches!(
+            envelope.id.as_ref(),
+            Some(Value::String(_) | Value::Number(_))
+        )
+    {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_REQUEST,
+            "MCP initialize request must include a string or numeric id",
+            None,
+        ));
+    }
 
     let params_head = match envelope.params.as_deref() {
         Some(raw) => serde_json::from_str::<McpParamsHead>(raw.get()).map_err(|_| {
@@ -621,6 +637,14 @@ pub(crate) enum FilterOutcome {
     Invalid,
 }
 
+pub(crate) fn jsonrpc_has_error(value: &Value) -> bool {
+    value.get("error").is_some_and(|v| !v.is_null())
+}
+
+pub(crate) fn jsonrpc_has_result(value: &Value) -> bool {
+    value.get("result").is_some_and(|v| !v.is_null())
+}
+
 /// Validates negotiated `initialize` protocol versions and strips disabled
 /// server capabilities from an upstream `server/discover` or `initialize`
 /// response in place. Returns `FilterOutcome::Modified` only when the payload
@@ -635,23 +659,23 @@ pub(crate) fn filter_upstream_json_response(
         return FilterOutcome::Invalid;
     }
 
-    if method == "initialize" && value.get("error").is_none() {
+    let has_error = jsonrpc_has_error(value);
+    let has_result = jsonrpc_has_result(value);
+    if has_error && (has_result || !value.get("error").is_some_and(Value::is_object)) {
+        return FilterOutcome::Invalid;
+    }
+
+    if method == "initialize" && !has_error {
         let Some(result) = value.get("result").and_then(Value::as_object) else {
             return FilterOutcome::Invalid;
         };
         let negotiated = result.get("protocolVersion").and_then(Value::as_str);
         if negotiated != Some(MCP_LEGACY_PROTOCOL_VERSION) {
             let id = value.get("id").cloned().unwrap_or(Value::Null);
-            let mut data = Map::new();
-            data.insert("supported".into(), json!(SUPPORTED_MCP_PROTOCOL_VERSIONS));
-            if let Some(requested) = negotiated {
-                data.insert("requested".into(), json!(requested));
-            }
-            *value = jsonrpc_error(
+            *value = unsupported_version_error(
                 &id,
-                JSONRPC_UNSUPPORTED_PROTOCOL_VERSION,
                 "Upstream MCP server negotiated an unsupported protocol version",
-                Some(Value::Object(data)),
+                negotiated,
             );
             return FilterOutcome::Modified;
         }
@@ -684,7 +708,9 @@ pub(crate) fn extract_response_outcome(
     value: &mut Value,
     include_content: bool,
 ) -> (bool, Option<String>, Option<Value>) {
-    if let Some(error) = value.get_mut("error") {
+    if jsonrpc_has_error(value)
+        && let Some(error) = value.get_mut("error")
+    {
         let message = if include_content {
             error
                 .get("message")
@@ -703,7 +729,9 @@ pub(crate) fn extract_response_outcome(
         return (true, message, output);
     }
 
-    if let Some(result) = value.get_mut("result") {
+    if jsonrpc_has_result(value)
+        && let Some(result) = value.get_mut("result")
+    {
         let is_tool_error = result
             .get("isError")
             .and_then(Value::as_bool)

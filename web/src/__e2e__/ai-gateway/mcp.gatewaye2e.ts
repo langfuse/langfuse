@@ -1450,14 +1450,27 @@ async function startStateful2025McpServer(expectedApiKey: string) {
     res: ServerResponse,
     status: number,
     payload: Record<string, unknown>,
-    extraHeaders?: Record<string, string>,
+    sid?: string,
   ) => {
     res.writeHead(status, {
       "Content-Type": "application/json",
-      ...extraHeaders,
+      ...(sid ? { "Mcp-Session-Id": sid } : {}),
     });
     res.end(JSON.stringify(payload));
   };
+  const rpcError = (
+    res: ServerResponse,
+    status: number,
+    id: unknown,
+    code: number,
+    message: string,
+  ) => sendJson(res, status, { jsonrpc: "2.0", id, error: { code, message } });
+  const rpcOk = (
+    res: ServerResponse,
+    id: unknown,
+    result: Record<string, unknown>,
+    sid: string,
+  ) => sendJson(res, 200, { jsonrpc: "2.0", id, result }, sid);
 
   const readJsonBody = async (
     req: IncomingMessage,
@@ -1472,27 +1485,22 @@ async function startStateful2025McpServer(expectedApiKey: string) {
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     if (req.headers["x-api-key"] !== expectedApiKey) {
-      sendJson(res, 401, { error: "unauthorized" });
-      return;
+      return sendJson(res, 401, { error: "unauthorized" });
     }
-
     const protocolVersion = req.headers["mcp-protocol-version"];
-    const sessionIdHeader = req.headers["mcp-session-id"];
     const sessionId =
-      typeof sessionIdHeader === "string" ? sessionIdHeader : undefined;
+      typeof req.headers["mcp-session-id"] === "string"
+        ? req.headers["mcp-session-id"]
+        : undefined;
 
     if (req.method === "DELETE") {
       if (protocolVersion && protocolVersion !== "2025-11-25") {
-        sendJson(res, 400, { error: "unsupported protocol version" });
-        return;
+        return sendJson(res, 400, { error: "unsupported protocol version" });
       }
-      if (!sessionId) {
-        sendJson(res, 400, { error: "missing Mcp-Session-Id" });
-        return;
-      }
+      if (!sessionId)
+        return sendJson(res, 400, { error: "missing Mcp-Session-Id" });
       if (!activeSessions.delete(sessionId)) {
-        sendJson(res, 404, { error: "session not found" });
-        return;
+        return sendJson(res, 404, { error: "session not found" });
       }
       deletedSessionIds.push(sessionId);
       res.writeHead(204);
@@ -1510,64 +1518,36 @@ async function startStateful2025McpServer(expectedApiKey: string) {
     const id = body.id ?? null;
 
     if (protocolVersion === "2026-07-28") {
-      sendJson(res, 400, {
-        jsonrpc: "2.0",
-        id,
-        error: {
-          code: -32600,
-          message: "Bad Request: Server not initialized",
-        },
-      });
-      return;
-    }
-
-    if (body.method === "initialize") {
-      const newSessionId = `sess-${randomBytes(4).toString("hex")}`;
-      activeSessions.set(newSessionId, { initialized: false });
-      sendJson(
+      return rpcError(
         res,
-        200,
-        {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            protocolVersion: "2025-11-25",
-            capabilities: { tools: {}, prompts: {} },
-            serverInfo: { name: "stateful-2025-e2e", version: "1.0.0" },
-          },
-        },
-        { "Mcp-Session-Id": newSessionId },
+        400,
+        id,
+        -32600,
+        "Bad Request: Server not initialized",
       );
-      return;
     }
-
+    if (body.method === "initialize") {
+      const newSid = `sess-${randomBytes(4).toString("hex")}`;
+      activeSessions.set(newSid, { initialized: false });
+      return rpcOk(
+        res,
+        id,
+        {
+          protocolVersion: "2025-11-25",
+          capabilities: { tools: {}, prompts: {} },
+          serverInfo: { name: "stateful-2025-e2e", version: "1.0.0" },
+        },
+        newSid,
+      );
+    }
     if (protocolVersion !== "2025-11-25") {
-      sendJson(res, 400, {
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32600, message: "Unsupported MCP-Protocol-Version" },
-      });
-      return;
+      return rpcError(res, 400, id, -32600, "Unsupported MCP-Protocol-Version");
     }
-
-    if (!sessionId) {
-      sendJson(res, 400, {
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32600, message: "Missing Mcp-Session-Id" },
-      });
-      return;
-    }
+    if (!sessionId)
+      return rpcError(res, 400, id, -32600, "Missing Mcp-Session-Id");
 
     const session = activeSessions.get(sessionId);
-    if (!session) {
-      sendJson(res, 404, {
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32000, message: "Session not found" },
-      });
-      return;
-    }
+    if (!session) return rpcError(res, 404, id, -32000, "Session not found");
 
     if (body.method === "notifications/initialized") {
       session.initialized = true;
@@ -1575,38 +1555,25 @@ async function startStateful2025McpServer(expectedApiKey: string) {
       res.end();
       return;
     }
-
     if (!session.initialized) {
-      sendJson(res, 400, {
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32600, message: "Session not initialized" },
-      });
-      return;
+      return rpcError(res, 400, id, -32600, "Session not initialized");
     }
-
     if (body.method === "tools/list") {
-      sendJson(
+      return rpcOk(
         res,
-        200,
+        id,
         {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            tools: [
-              {
-                name: "echo_stateful",
-                description: "Echo over a stateful 2025-11-25 MCP session",
-                inputSchema: { type: "object" },
-              },
-            ],
-          },
+          tools: [
+            {
+              name: "echo_stateful",
+              description: "Echo over a stateful 2025-11-25 MCP session",
+              inputSchema: { type: "object" },
+            },
+          ],
         },
-        { "Mcp-Session-Id": sessionId },
+        sessionId,
       );
-      return;
     }
-
     if (body.method === "tools/call") {
       const params =
         typeof body.params === "object" && body.params !== null
@@ -1614,28 +1581,16 @@ async function startStateful2025McpServer(expectedApiKey: string) {
           : {};
       const msg =
         typeof params.arguments?.msg === "string" ? params.arguments.msg : "";
-      sendJson(
+      return rpcOk(
         res,
-        200,
+        id,
         {
-          jsonrpc: "2.0",
-          id,
-          result: {
-            content: [
-              { type: "text", text: `session=${sessionId} msg=${msg}` },
-            ],
-          },
+          content: [{ type: "text", text: `session=${sessionId} msg=${msg}` }],
         },
-        { "Mcp-Session-Id": sessionId },
+        sessionId,
       );
-      return;
     }
-
-    sendJson(res, 200, {
-      jsonrpc: "2.0",
-      id,
-      error: { code: -32601, message: "Method not found" },
-    });
+    return rpcError(res, 200, id, -32601, "Method not found");
   };
 
   const server = createServer((req, res) => {

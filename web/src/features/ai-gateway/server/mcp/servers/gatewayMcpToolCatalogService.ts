@@ -477,7 +477,7 @@ export class GatewayMcpToolCatalogService {
         const payload = isMcpSseContentType(contentType)
           ? await readSseJsonRpcPayload(response, MAX_RESPONSE_BYTES, page)
           : parseJsonPayload(
-              await readBoundedText(response, MAX_RESPONSE_BYTES),
+              await readBoundedMcpText(response, MAX_RESPONSE_BYTES),
             );
 
         if (payload.error !== undefined) {
@@ -606,20 +606,6 @@ class McpToolDiscoveryError extends Error {
 const RESPONSE_TOO_LARGE_ERROR =
   "Upstream MCP server response exceeded the 2 MB size limit";
 
-async function readBoundedText(
-  response: Response,
-  maxBytes: number,
-): Promise<string> {
-  try {
-    return await readBoundedMcpText(response, maxBytes);
-  } catch (error) {
-    if (error instanceof McpResponseTooLargeError) {
-      throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
-    }
-    throw error;
-  }
-}
-
 function parseJsonPayload(rawText: string): Record<string, unknown> {
   let parsed: unknown;
   try {
@@ -642,15 +628,11 @@ async function readSseJsonRpcPayload(
   maxBytes: number,
   expectedId: number,
 ): Promise<Record<string, unknown>> {
-  let payload: Record<string, unknown> | null;
-  try {
-    payload = await readMcpSseJsonRpcPayload(response, maxBytes, expectedId);
-  } catch (error) {
-    if (error instanceof McpResponseTooLargeError) {
-      throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
-    }
-    throw error;
-  }
+  const payload = await readMcpSseJsonRpcPayload(
+    response,
+    maxBytes,
+    expectedId,
+  );
   if (!payload) {
     throw new McpToolDiscoveryError(
       "Upstream MCP SSE stream ended without a tools/list response",
@@ -771,6 +753,9 @@ function extractJsonRpcErrorMessage(error: unknown): string | null {
 function formatDiscoveryError(error: unknown): string {
   if (error instanceof McpToolDiscoveryError) {
     return error.message;
+  }
+  if (error instanceof McpResponseTooLargeError) {
+    return RESPONSE_TOO_LARGE_ERROR;
   }
   if (error instanceof LLMValidationError) {
     return "Configured MCP server URL is blocked or unreachable";
