@@ -34,6 +34,9 @@ export function ConnectedReportReader({
   }
   const search = rawSearch.toString();
   const ref = { projectId, reportId };
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : undefined;
+  const linkContext = { projectId, reportId, origin };
   const { view, history } = useReportReader(ref, documentId, revision);
   const reportsPath = `/project/${encodeURIComponent(projectId)}/reports`;
   const reportPath = `${reportsPath}/${encodeURIComponent(reportId)}`;
@@ -70,9 +73,13 @@ export function ConnectedReportReader({
   const entityRefs = useMemo(
     () =>
       activeJsonl
-        ? extractDocumentEntityRefs(activeJsonl, { projectId, reportId })
+        ? extractDocumentEntityRefs(activeJsonl, {
+            projectId,
+            reportId,
+            origin,
+          })
         : { traceIds: [], observations: [], skillRefs: [] },
-    [activeJsonl, projectId, reportId],
+    [activeJsonl, projectId, reportId, origin],
   );
   const hasEntityRefs =
     entityRefs.traceIds.length > 0 ||
@@ -99,7 +106,7 @@ export function ConnectedReportReader({
         search={search}
         reportPath={reportPath}
         revision={revision}
-        linkContext={ref}
+        linkContext={linkContext}
         resolvedEntities={resolvedEntities.data}
         onPeekEntity={peek.openPeekEntity}
         state={state}

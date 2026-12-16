@@ -208,15 +208,51 @@ function renderLink(
   return assertUnreachable(parsed);
 }
 
+function getEntityLinkMark(
+  node: ReportTextNode,
+  links: ReportDocumentLinksConfig,
+): { href: string; title: string | null } | null {
+  if (node.type !== "text" || !node.marks) return null;
+  const linkMark = node.marks.find((mark) => mark.type === "link");
+  if (!linkMark) return null;
+  const parsed = parseReportLink(linkMark.attrs.href, links.context);
+  if (parsed.kind === "external" || parsed.kind === "unsafe") return null;
+  return {
+    href: linkMark.attrs.href,
+    title: linkMark.attrs.title ?? null,
+  };
+}
+
+function renderContent(
+  content: ReportTextNode[] | undefined,
+  links: ReportDocumentLinksConfig,
+): ReactNode {
+  if (!content) return null;
+  const elements: ReactNode[] = [];
+  for (let index = 0; index < content.length; index++) {
+    const child = content[index];
+    const entityLink = getEntityLinkMark(child, links);
+    if (entityLink && index > 0) {
+      const previous = getEntityLinkMark(content[index - 1], links);
+      if (
+        previous &&
+        previous.href === entityLink.href &&
+        previous.title === entityLink.title
+      ) {
+        continue;
+      }
+    }
+    elements.push(<Fragment key={index}>{renderText(child, links)}</Fragment>);
+  }
+  return elements;
+}
+
 function renderText(
   node: ReportTextNode,
   links: ReportDocumentLinksConfig,
 ): ReactNode {
   const children =
-    "content" in node &&
-    node.content?.map((child, index) => (
-      <Fragment key={index}>{renderText(child, links)}</Fragment>
-    ));
+    "content" in node ? renderContent(node.content, links) : undefined;
   switch (node.type) {
     case "text":
       return (

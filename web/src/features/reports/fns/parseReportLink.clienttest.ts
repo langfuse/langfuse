@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parseReportLink } from "./parseReportLink";
 
-const context = { projectId: "proj-1", reportId: "rep-1" };
+const context = {
+  projectId: "proj-1",
+  reportId: "rep-1",
+  origin: "https://cloud.langfuse.com",
+};
 
 describe("parseReportLink", () => {
   it("parses cross-document link formats", () => {
@@ -48,7 +52,7 @@ describe("parseReportLink", () => {
       projectId: "proj-1",
       traceId: "trace-123",
       observationId: "obs-456",
-      href: "https://cloud.langfuse.com/project/proj-1/traces/trace-123?observation=obs-456",
+      href: "/project/proj-1/traces/trace-123?observation=obs-456",
     });
     expect(
       parseReportLink(
@@ -102,6 +106,15 @@ describe("parseReportLink", () => {
     expect(parseReportLink("https://example.com/docs", context)).toEqual({
       kind: "external",
       href: "https://example.com/docs",
+    });
+    expect(
+      parseReportLink(
+        "https://attacker.example/project/proj-1/prompts/support",
+        context,
+      ),
+    ).toEqual({
+      kind: "external",
+      href: "https://attacker.example/project/proj-1/prompts/support",
     });
     expect(parseReportLink("javascript:alert(1)", context)).toEqual({
       kind: "unsafe",

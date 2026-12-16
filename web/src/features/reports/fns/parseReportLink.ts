@@ -1,6 +1,7 @@
 export type ReportLinkContext = {
   projectId?: string;
   reportId?: string;
+  origin?: string;
 };
 
 export type ParsedReportLink =
@@ -169,8 +170,14 @@ export function parseReportLink(
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       return { kind: "unsafe" };
     }
-    const entity = parseProjectEntityPath(url, trimmed, context);
-    if (entity) return entity;
+    const isRelative = url.origin === "https://report.invalid";
+    const isSameOrigin =
+      context?.origin !== undefined && url.origin === context.origin;
+    if (isRelative || isSameOrigin) {
+      const normalizedHref = `${url.pathname}${url.search}${url.hash}`;
+      const entity = parseProjectEntityPath(url, normalizedHref, context);
+      if (entity) return entity;
+    }
     return { kind: "external", href: trimmed };
   } catch {
     return { kind: "unsafe" };
