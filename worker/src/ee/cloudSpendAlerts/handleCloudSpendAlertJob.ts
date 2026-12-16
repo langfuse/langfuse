@@ -3,7 +3,8 @@ import { prisma } from "@langfuse/shared/src/db";
 import Stripe from "stripe";
 import { env } from "../../env";
 import {
-  getBillableUnitCountsByProjectAndBucket,
+  BILLING_SETTLE_MS,
+  getBillableUnitCountsByProjectInWindow,
   getBillingCycleEnd,
   getBillingCycleStart,
   logger,
@@ -22,6 +23,9 @@ import { Job } from "bullmq";
 import { backOff } from "exponential-backoff";
 
 import { getChbApiClient } from "./chbApiClient";
+
+const HOUR_MS = 60 * 60 * 1000;
+const UNIT_WINDOW_BATCH_SIZE = 8;
 
 /**
  * Why a spend reading was unavailable. Every reason is a configuration or
@@ -306,21 +310,42 @@ const evaluateUnitAlerts = async ({
   const byProjectId = new Map<string, number>();
   let orgTotal = 0;
 
-  // Uses the same daily-bucket helper as the billing usage chart; can reuse #22308's resolver after merge.
-  const rangeEnd = Math.min(currentPeriodEnd.getTime(), now.getTime());
-  if (projects.length > 0 && currentPeriodStart.getTime() < rangeEnd) {
-    const rows = await getBillableUnitCountsByProjectAndBucket({
-      projectIds: projects.map((p) => p.id),
-      from: currentPeriodStart,
-      to: new Date(rangeEnd),
-      granularity: "day",
-    });
-    for (const row of rows) {
-      orgTotal += row.count;
-      byProjectId.set(
-        row.projectId,
-        (byProjectId.get(row.projectId) ?? 0) + row.count,
+  // Sums the same hourly window query metering bills, one settled hour at a
+  // time, so the alert total equals the billed total. Summing daily buckets
+  // would count a unit once per day it appears, which overstates billing.
+  const settledEnd =
+    Math.floor((now.getTime() - BILLING_SETTLE_MS) / HOUR_MS) * HOUR_MS;
+  const rangeEnd = Math.min(currentPeriodEnd.getTime(), settledEnd);
+  const orgProjectIds = new Set(projects.map((p) => p.id));
+  if (orgProjectIds.size > 0 && currentPeriodStart.getTime() < rangeEnd) {
+    const hourStarts: number[] = [];
+    for (
+      let hourStart = currentPeriodStart.getTime();
+      hourStart < rangeEnd;
+      hourStart += HOUR_MS
+    ) {
+      hourStarts.push(hourStart);
+    }
+    for (let i = 0; i < hourStarts.length; i += UNIT_WINDOW_BATCH_SIZE) {
+      const batch = hourStarts.slice(i, i + UNIT_WINDOW_BATCH_SIZE);
+      const windows = await Promise.all(
+        batch.map((hourStart) =>
+          getBillableUnitCountsByProjectInWindow({
+            windowFrom: new Date(hourStart),
+            windowTo: new Date(hourStart + HOUR_MS),
+          }),
+        ),
       );
+      for (const rows of windows) {
+        for (const row of rows) {
+          if (!orgProjectIds.has(row.projectId)) continue;
+          orgTotal += row.count;
+          byProjectId.set(
+            row.projectId,
+            (byProjectId.get(row.projectId) ?? 0) + row.count,
+          );
+        }
+      }
     }
   }
 
