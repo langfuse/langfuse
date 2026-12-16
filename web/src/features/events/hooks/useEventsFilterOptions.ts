@@ -286,11 +286,13 @@ export function useEventsFilterOptions({
   // other surfaces cache the same columns under their own baseline filter, and
   // a facet's first load must still show a skeleton.
   const queryClient = useQueryClient();
-  // A change of agent or run scope starts a new set of facet placeholders.
-  const cacheOwner = useMemo(
-    () => Symbol("events-filter-options"),
-    [agentScope?.name, agentScope?.requireRun],
-  );
+  // A change of project, agent or run scope starts a new set of facet placeholders.
+  const scopeKey = JSON.stringify([
+    projectId,
+    agentScope?.name,
+    agentScope?.requireRun,
+  ]);
+  const cacheOwner = useMemo(() => Symbol(scopeKey), [scopeKey]);
   const lastLoadedOptions = <C extends EventFilterOptionColumn>(
     column: C,
   ): FilterOptionsData[C] | undefined => {
