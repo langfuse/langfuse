@@ -26,6 +26,7 @@ import {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { GatewayCachedRateLimitPolicySchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
+import { GatewayVirtualModelStoredConfigSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import { GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
   GatewayMcpAuthTypeSchema,
@@ -53,6 +54,7 @@ const CachedVirtualModelStepSchema = z.object({
       connectionId: z.string(),
       model: z.string(),
       weight: z.number(),
+      config: GatewayVirtualModelStoredConfigSchema.optional(),
     }),
   ),
 });

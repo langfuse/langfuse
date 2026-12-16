@@ -14,7 +14,6 @@ import type {
   TableProps,
 } from "@/src/components/design-system/table/Table";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
 import { GATEWAY_API_KEY_LAST_USED_WINDOW_DAYS } from "@/src/features/ai-gateway/constants/gatewayApiKeyLastUsed";
 import {
   GATEWAY_ADMIN_SET_BUDGET_RESET_REASON,
@@ -27,6 +26,7 @@ import {
   GatewaySubjectFilterDropdown,
   type GatewaySubjectFilterDropdownProps,
 } from "@/src/features/ai-gateway/components/GatewaySubjectFilterDropdown/GatewaySubjectFilterDropdown";
+import { GatewayApiKeyExpirationCell } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeyExpirationCell/GatewayApiKeyExpirationCell";
 import { GatewayApiKeyNameCell } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeyNameCell/GatewayApiKeyNameCell";
 import { GatewayApiKeyModelsCell } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeyModelsCell/GatewayApiKeyModelsCell";
 import { buildGatewayTracesHref } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
@@ -133,7 +133,6 @@ export function GatewayApiKeysTable({
         <GatewayApiKeyNameCell
           name={note}
           displaySecretKey={row.original.apiKey.displaySecretKey}
-          isExpired={isApiKeyExpired(row.original.apiKey.expiresAt)}
         />
       ),
     }),
@@ -146,16 +145,16 @@ export function GatewayApiKeysTable({
       hideBelowMd: true,
       enableResizing: false,
     }),
-    createDateTableColumn<GatewayApiKey>({
+    createTableColumn<GatewayApiKey, Date>({
       accessorFn: (row) => row.apiKey.expiresAt,
       id: "expiresAt",
       header: "Expiration",
-      hideBelowMd: true,
       enableResizing: false,
       enableSorting: true,
-      emptyValue: "No expiration",
-      getPrefix: (expiresAt) =>
-        isApiKeyExpired(expiresAt) ? "Expired on " : null,
+      loadingCell: <SkeletonText length={16} />,
+      renderCell: (expiresAt) => (
+        <GatewayApiKeyExpirationCell expiresAt={expiresAt} />
+      ),
     }),
     createTableColumn<GatewayApiKey, GatewayApiKey["spendLimit"]>({
       accessorFn: (row) => row.spendLimit,

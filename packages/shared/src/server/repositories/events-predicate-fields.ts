@@ -24,6 +24,7 @@ import {
   arraySum,
   concat,
   dateDiff,
+  greatest,
   ifElse,
   literal,
   mapExists,
@@ -31,6 +32,7 @@ import {
   mapKeys,
   mapValue,
   mapValues,
+  nullIf,
   positionCaseInsensitive,
   sumMapValuesWhereKeyContains,
   toStringValue,
@@ -324,6 +326,7 @@ export const EVENTS_FIELD_LOWERINGS = {
     (eb) => secondsSinceStart(eb, "e.completion_start_time"),
     { numberBindType: SECONDS_BIND_TYPE },
   ),
+  // Output tokens per second; NULL when the duration is zero or negative.
   tokensPerSecond: scalar((eb) =>
     eb.parens(
       sumMapValuesWhereKeyContains(
@@ -332,7 +335,17 @@ export const EVENTS_FIELD_LOWERINGS = {
       ),
       "/",
       eb.parens(
-        dateDiff("millisecond", eb.ref("e.start_time"), eb.ref("e.end_time")),
+        nullIf(
+          greatest(
+            dateDiff(
+              "millisecond",
+              eb.ref("e.start_time"),
+              eb.ref("e.end_time"),
+            ),
+            literal(0),
+          ),
+          literal(0),
+        ),
         "/",
         literal(1000),
       ),

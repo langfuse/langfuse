@@ -7,6 +7,8 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
 import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { belongsToSessionEvalsProject } from "@/src/features/evals/sessionEvalsAccess";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
@@ -27,6 +29,7 @@ export function ControlledFeaturePreviewModal({
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
   const { isV4 } = useReadPath();
+  const internalViewEnabled = useInternalFeaturesEnabled();
   const capture = usePostHogClientCapture();
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
@@ -71,6 +74,9 @@ export function ControlledFeaturePreviewModal({
     }
     return undefined;
   })();
+  const sessionEvalsWarningReason = internalViewEnabled
+    ? "Session evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
+    : undefined;
 
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
     reports: isInternalViewEnabled(authSession.data)
@@ -80,6 +86,18 @@ export function ControlledFeaturePreviewModal({
           isToggling:
             setFeaturePreviewEnabled.isPending &&
             setFeaturePreviewEnabled.variables?.flag === "reports",
+        }
+      : undefined,
+    sessionTranscriptEvals: belongsToSessionEvalsProject(authSession.data?.user)
+      ? {
+          enabled:
+            internalViewEnabled ||
+            authSession.data?.user?.featureFlags.sessionTranscriptEvals ===
+              true,
+          disabled: internalViewEnabled,
+          warningReason: sessionEvalsWarningReason,
+          onToggle: onToggle("sessionTranscriptEvals"),
+          isToggling: setFeaturePreviewEnabled.isPending,
         }
       : undefined,
     unifiedTraceSessionView: {

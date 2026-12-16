@@ -81,6 +81,18 @@ pub(crate) fn should_fallback_status(status: StatusCode) -> bool {
         )
 }
 
+/// Whether an upstream HTTP response status is transient and worth retrying on
+/// the same target (`408`, `429`, `5xx`). Non-transient fallback codes such as
+/// `401`/`402`/`403` skip same-target retries and immediately advance to the
+/// next step.
+pub(crate) fn should_retry_same_target_status(status: StatusCode) -> bool {
+    status.is_server_error()
+        || matches!(
+            status,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+        )
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "step weights are small integers so u64 to f64 is exact"

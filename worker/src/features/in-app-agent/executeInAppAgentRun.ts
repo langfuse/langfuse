@@ -54,8 +54,8 @@ import {
   buildInAppAgentToolApprovalSidecar,
   createInAppAgentMcpRunOverride,
   createInAppAgentToolPolicy,
+  getInAppAgentApprovedMcpToolNames,
   getInAppAgentMcpAllowedToolNames,
-  getInAppAgentRegistryToolName,
   type InAppAgentUserAccess,
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
@@ -435,9 +435,9 @@ export async function executeInAppAgentRun(
 
     isApprovedContinuation =
       request.kind === "approvalDecision" && request.approved;
-    const approvedRegistryToolName = isApprovedContinuation
-      ? getInAppAgentRegistryToolName(approvalRequest?.toolName)
-      : undefined;
+    const approvedMcpToolNames = isApprovedContinuation
+      ? getInAppAgentApprovedMcpToolNames(approvalRequest)
+      : [];
 
     const userAccess: InAppAgentUserAccess = {
       projectRole: access.projectRole,
@@ -454,7 +454,7 @@ export async function executeInAppAgentRun(
 
     const allowedToolNames = getInAppAgentMcpAllowedToolNames(
       toolPolicy,
-      approvedRegistryToolName,
+      approvedMcpToolNames,
     );
     const runOverride =
       allowedToolNames.length > 0

@@ -3,6 +3,7 @@ import {
   DashboardWidgetChartType,
   InvalidRequestError,
 } from "@langfuse/shared";
+import { chartThresholdListSchema } from "@langfuse/shared/dashboards";
 import { metricAggregations } from "@langfuse/shared/query";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
@@ -34,6 +35,11 @@ const DashboardWidgetChartConfigBaseSchema = z.object({
   row_limit: z.number().int().positive().max(1000).optional(),
   show_value_labels: z.boolean().optional(),
   bins: z.number().int().min(1).max(100).optional(),
+  thresholds: chartThresholdListSchema
+    .optional()
+    .describe(
+      "NUMBER tile thresholds in the chart threshold shape: value, operator (GT, GTE, LT, LTE, EQ, NEQ), Tailwind colour, and optional label. Compared with the raw metric. A strict operator leaves an equal value in the less severe band.",
+    ),
   defaultSort: z
     .object({
       column: z.string(),

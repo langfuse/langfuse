@@ -4,6 +4,7 @@
 export * from "./schema";
 export * from "./approvalEvents";
 export * from "./toolPolicies";
+export * from "./batch";
 export * from "./constants";
 export * from "./interrupts";
 export * from "./messages";

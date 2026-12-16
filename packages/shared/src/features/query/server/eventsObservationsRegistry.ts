@@ -30,6 +30,7 @@ import {
   arrayLength,
   dateDiff,
   formatDateTime,
+  greatest,
   ifElse,
   isNull,
   literal,
@@ -274,9 +275,10 @@ const aggregatedDiff = <A extends Record<string, TemplateAggregate>>(
   );
 
 /**
- * `start` to `end` in fractional seconds, NULL when zero:
- * `(nullIf(date_diff('millisecond', ...), 0) / 1000)`. Whole-second
- * `date_diff` counts crossed boundaries, which drops or distorts
+ * `start` to `end` in fractional seconds, NULL when zero or negative (end
+ * before start, e.g. clock skew):
+ * `(nullIf(greatest(date_diff('millisecond', ...), 0), 0) / 1000)`.
+ * Whole-second `date_diff` counts crossed boundaries, which drops or distorts
  * sub-second intervals.
  */
 const aggregatedSecondsOrNull = <A extends Record<string, TemplateAggregate>>(
@@ -286,7 +288,13 @@ const aggregatedSecondsOrNull = <A extends Record<string, TemplateAggregate>>(
   interval: Interval,
 ) =>
   eb.parens(
-    nullIf(aggregatedDiff(eb, agg, slot, "millisecond", interval), literal(0)),
+    nullIf(
+      greatest(
+        aggregatedDiff(eb, agg, slot, "millisecond", interval),
+        literal(0),
+      ),
+      literal(0),
+    ),
     "/",
     literal(1000),
   );
@@ -640,6 +648,19 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
     expression: (eb, agg) =>
       mapValue(agg("agg1", eb.ref("e.usage_details")), literal("total")),
   }),
+  inputTokensPerSecond: templateMeasure({
+    aggs: { agg1: "any" },
+    // input tokens / seconds from start to end
+    expression: (eb, agg) =>
+      eb(
+        sumMapValuesWhereKeyContains(
+          agg("agg1", eb.ref("e.usage_details")),
+          literal("input"),
+        ),
+        "/",
+        aggregatedSecondsOrNull(eb, agg, "agg1", ["start_time", "end_time"]),
+      ),
+  }),
   outputTokensPerSecond: templateMeasure({
     aggs: { agg1: "any" },
     // output tokens / seconds from completion start to end
@@ -658,7 +679,7 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
   }),
   tokensPerSecond: templateMeasure({
     aggs: { agg1: "sumMap", agg2: "any" },
-    // total tokens / seconds from start to end
+    // total (input + output) tokens / seconds from start to end
     expression: (eb, agg) =>
       eb(
         mapValue(agg("agg1", eb.ref("e.usage_details")), literal("total")),

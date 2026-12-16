@@ -1905,6 +1905,10 @@ model TracingReadinessSettings {
   // default idle time. Bounds are enforced on write, not in the DB.
   traceIdleMs Int? @map("trace_idle_ms")
 
+  // A session is due this long after its latest event. Null uses the default
+  // session idle time.
+  sessionIdleMs Int? @map("session_idle_ms")
+
   @@map("tracing_readiness_settings")
 }
 

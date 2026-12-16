@@ -26,7 +26,6 @@ import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/se
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 import { GatewayPolicyRepository } from "@/src/features/ai-gateway/server/policies/gatewayPolicyRepository";
 
-import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
@@ -34,10 +33,9 @@ import {
   getAzureResource,
   getAzureResourceEndpoint,
 } from "@/src/features/ai-gateway/fns/azureResource";
-import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
+import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
-import { getProductBaseUrl } from "@/src/utils/base-url";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import {
   type GatewayProviderConfig,
@@ -750,7 +748,10 @@ async function parseConnectionEndpoint(
     );
   }
   if (baseURL && params.validateBaseURL) {
-    assertNotGatewayOrigin(baseURL);
+    assertNotGatewayOrigin(
+      baseURL,
+      `${INVALID_LLM_BASE_URL_PREFIX}AI Gateway URL cannot be used as a provider base URL`,
+    );
     try {
       await validateLlmConnectionBaseURL(baseURL);
     } catch (error) {
@@ -760,27 +761,6 @@ async function parseConnectionEndpoint(
     }
   }
   return { baseURL, extraHeaders };
-}
-
-function assertNotGatewayOrigin(baseURL: string) {
-  let targetOrigin: string;
-  let gatewayOrigin: string;
-  try {
-    targetOrigin = new URL(baseURL).origin;
-    gatewayOrigin = new URL(
-      getGatewayBaseUrl(
-        getProductBaseUrl(),
-        env.LANGFUSE_AI_GATEWAY_PUBLIC_URL,
-      ),
-    ).origin;
-  } catch {
-    return;
-  }
-  if (targetOrigin === gatewayOrigin) {
-    throw new InvalidRequestError(
-      `${INVALID_LLM_BASE_URL_PREFIX}AI Gateway URL cannot be used as a provider base URL`,
-    );
-  }
 }
 
 /**

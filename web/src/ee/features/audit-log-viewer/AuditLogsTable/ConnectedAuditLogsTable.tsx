@@ -14,6 +14,7 @@ import {
   classifyOrgAuditLogDownloadError,
   downloadOrgAuditLogs,
 } from "@/src/ee/features/audit-log-viewer/AuditLogsTable/downloadOrgAuditLogs";
+import { useBatchExportDisabledReason } from "@/src/features/batch-exports/useBatchExportDisabledReason";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showToast } from "@/src/features/notifications/showToast";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -29,10 +30,12 @@ const usePaginationState = () =>
   });
 
 function exportAction(props: {
+  disabledReason?: string;
   description: string;
   loading: boolean;
   onExport: (format: BatchExportFileFormat) => unknown;
 }): TableCardToolbarAction {
+  const formats = props.disabledReason ? [] : Object.keys(exportOptions);
   return {
     id: "export",
     label: "Export",
@@ -41,16 +44,15 @@ function exportAction(props: {
     loading: props.loading,
     dropdown: {
       title: "Export",
-      description: props.description,
+      description: props.disabledReason ? undefined : props.description,
+      emptyText: props.disabledReason,
       disabled: props.loading,
-      items: (Object.keys(exportOptions) as BatchExportFileFormat[]).map(
-        (format) => ({
-          type: "item" as const,
-          id: `export-${format}`,
-          title: `as ${exportOptions[format].label}`,
-          onClick: () => props.onExport(format),
-        }),
-      ),
+      items: (formats as BatchExportFileFormat[]).map((format) => ({
+        type: "item" as const,
+        id: `export-${format}`,
+        title: `as ${exportOptions[format].label}`,
+        onClick: () => props.onExport(format),
+      })),
     },
   };
 }
@@ -106,6 +108,7 @@ function ConnectedTable(props: {
 
 /** A project's audit log, exported through a batch export. */
 function ProjectAuditLogsTable({ projectId }: { projectId: string }) {
+  const disabledReason = useBatchExportDisabledReason();
   const hasBatchExportAccess = useHasProjectAccess({
     projectId,
     scope: "batchExports:create",
@@ -135,6 +138,7 @@ function ProjectAuditLogsTable({ projectId }: { projectId: string }) {
   const toolbarActions = hasBatchExportAccess
     ? [
         exportAction({
+          disabledReason,
           description:
             "Note: Filters are not applied to audit log exports. All audit logs for this project will be exported.",
           loading: createExport.isPending,

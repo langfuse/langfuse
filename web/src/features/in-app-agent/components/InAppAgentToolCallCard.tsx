@@ -7,12 +7,14 @@ import { cn } from "@/src/utils/tailwind";
 import { InAppAgentToolCallDetails } from "./InAppAgentToolCallDetails";
 import {
   isInAppAgentAutoModeTool,
+  isInAppAgentBatchToolName,
   type InAppAgentApprovalMode,
 } from "@langfuse/shared/in-app-agent";
 import {
   getInAppAgentToolDisplayName,
   type InAppAgentToolCallContent,
 } from "@/src/features/in-app-agent/components/utils/utils";
+import { parseInAppAgentBatchArgs } from "./InAppAgentBatchToolCallDetails";
 
 export function InAppAgentToolCallCard({
   tool,
@@ -42,12 +44,26 @@ export function InAppAgentToolCallCard({
   const isApprovalSubmitting = approval?.status === "submitting";
   const isDecisionSubmitting = isApprovalSubmitting || activeDecision !== null;
   const displayName = getInAppAgentToolDisplayName(tool.name);
-  const approveLabel = `Approve ${displayName}?`;
-  const usedLabel = `Used ${displayName}`;
+  const batchStepCount = isInAppAgentBatchToolName(tool.name)
+    ? parseInAppAgentBatchArgs(tool.args)?.steps.length
+    : undefined;
+  const approveLabel =
+    batchStepCount !== undefined
+      ? `Approve ${batchStepCount} ${batchStepCount === 1 ? "step" : "steps"}?`
+      : `Approve ${displayName}?`;
+  const usedLabel =
+    batchStepCount !== undefined
+      ? `Ran ${batchStepCount} ${batchStepCount === 1 ? "step" : "steps"}`
+      : `Used ${displayName}`;
   const isAutoModeTool = isInAppAgentAutoModeTool(tool.name);
   const canTurnOnAutoMode =
     approvalMode === "ask" && isAutoModeTool && onApproveWithAutoMode;
-  const showAlwaysAllow = onAlwaysAllowToolCall && approvalMode === undefined;
+  // A batch grant would cover arbitrary future steps, so batches are approved
+  // one at a time.
+  const showAlwaysAllow =
+    onAlwaysAllowToolCall &&
+    approvalMode === undefined &&
+    batchStepCount === undefined;
 
   const decide = async (
     decision: NonNullable<typeof activeDecision>,
