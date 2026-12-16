@@ -125,6 +125,8 @@ export function toSfdcPlan(plan: Plan): SfdcPlan | null {
  * Hobby→paid conversion date. It is only trusted for orgs currently paid via
  * Stripe; manual cloudConfig.plan orgs carry the row default (org creation),
  * and sales owns their conversion dates in SFDC.
+ *
+ * @knipignore Also used by the SFDC backfill script, which production analysis excludes.
  */
 export function toSfdcOrgInput(
   org: Pick<
