@@ -81,6 +81,7 @@ export function MultiQueryTabSources({
         <MultiQuerySourceEditor
           key={source.id}
           source={source}
+          chartType={tab.display.chartType}
           index={index}
           context={context}
           lastRow={

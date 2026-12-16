@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props -- Legacy UI usage retained during migration to design-system components. */
 /**
  * JsonKey - Renders a JSON property key or array index
  *
@@ -16,13 +15,11 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 export function JsonKey({
   keyName,
   theme,
-  isArrayIndex: isArrayIndexProp,
   highlightStart,
   highlightEnd,
   commentRanges,
-  className,
 }: JsonKeyProps) {
-  const isIndex = isArrayIndexProp ?? isArrayIndex(keyName);
+  const isIndex = isArrayIndex(keyName);
   const keyString = String(keyName);
 
   // Filter comment ranges to only those that overlap with the key
@@ -45,7 +42,6 @@ export function JsonKey({
 
   return (
     <span
-      className={className}
       style={{
         color: isIndex ? theme.punctuationColor : theme.keyColor,
         opacity: isIndex ? 0.5 : 1,

@@ -230,18 +230,12 @@ export interface JsonKeyProps {
   /** Theme */
   theme: JSONTheme;
 
-  /** Whether this is an array index */
-  isArrayIndex?: boolean;
-
   /** Search highlight positions */
   highlightStart?: number;
   highlightEnd?: number;
 
   /** Comment ranges (row-relative offsets, will be clipped to key boundaries) */
   commentRanges?: CommentRange[];
-
-  /** Custom CSS class */
-  className?: string;
 }
 
 // ============================================================================

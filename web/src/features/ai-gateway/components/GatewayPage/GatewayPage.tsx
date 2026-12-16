@@ -13,16 +13,22 @@ import { cn } from "@/src/utils/tailwind";
 
 const GATEWAY_TITLE = "AI Gateway";
 
+export type GatewayPageProps = {
+  /** Overrides `router.query.page` for static sub-page routes such as `/ai-gateway/mcp`. */
+  slug?: GatewayPageSlug;
+};
+
 /** An AI Gateway sub-page; the sidebar lists the sub-pages. */
-export function GatewayPage() {
+export function GatewayPage({ slug }: GatewayPageProps = {}) {
   const router = useRouter();
   const organization = useQueryOrganization();
   const pages = useGatewayPages();
 
   const requestedSlug =
-    typeof router.query.page === "string"
+    slug ??
+    (typeof router.query.page === "string"
       ? router.query.page
-      : GATEWAY_PAGE_SLUGS.overview;
+      : GATEWAY_PAGE_SLUGS.overview);
 
   const visiblePages = pages.filter((page) => page.show);
   const page =

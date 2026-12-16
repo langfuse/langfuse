@@ -1,8 +1,8 @@
 use super::*;
 use crate::capture::{
-    ExecutionCapture, InferenceFacts, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
-    MAX_RESPONSE_PARSE_BYTES, ProtocolCapture, RawRequest, RelayOutcome, RequestInput,
-    sse::SseDecoder,
+    ExecutionCapture, InferenceFacts, InputOmission, InputOmissionReason, MAX_FACT_STRING,
+    MAX_INPUT_CAPTURE_BYTES, MAX_RESPONSE_PARSE_BYTES, ProtocolCapture, RawRequest, RelayOutcome,
+    RequestInput, sse::SseDecoder,
 };
 use crate::config::ExecutionLimits;
 use crate::resolution::ApiFormat;

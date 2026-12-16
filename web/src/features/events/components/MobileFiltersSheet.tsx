@@ -14,7 +14,7 @@ import {
   SheetTrigger,
 } from "@/src/components/ui/sheet";
 import { useDataTableControls } from "@/src/components/table/data-table-controls";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 
 interface MobileFiltersSheetProps {
   /** Count shown on the trigger badge — active facet columns (+ free-text

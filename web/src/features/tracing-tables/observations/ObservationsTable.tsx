@@ -59,7 +59,8 @@ import { default as useColumnVisibility } from "@/src/features/column-visibility
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { ObservationLevelTag } from "@/src/components/ObservationLevelTag";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import {
   formatObservationCost,
   isObservationCostDisplayable,
@@ -1145,10 +1146,11 @@ export default function ObservationsTable({
         createNumberTableColumn<ObservationsTableRow>({
           id: "tokensPerSecond",
           accessorFn: (row) => {
-            if (!row.latency || !row.usage.outputUsage) return null;
+            if (!row.latency || row.latency <= 0 || !row.usage.outputUsage)
+              return null;
             return row.usage.outputUsage / row.latency;
           },
-          header: "Tokens per second",
+          header: "Output tokens per second",
           size: 200,
           formatter: (value) => numberFormatter(value, 0, 1),
           defaultHidden: true,

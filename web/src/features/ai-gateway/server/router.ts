@@ -4,7 +4,12 @@ import { z as zodV3 } from "zod";
 import type { Session } from "next-auth";
 
 import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
+import {
+  GATEWAY_FEEDBACK_MAX_MESSAGE_LENGTH,
+  GATEWAY_FEEDBACK_TOPIC_IDS,
+} from "@/src/features/ai-gateway/constants/gatewayFeedback";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
 import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import {
   hasEntitlement,
@@ -46,6 +51,7 @@ import {
 import { GatewayAnalyticsLabelsRepository } from "./analytics/gatewayAnalyticsLabelsRepository";
 import { GatewayAnalyticsService } from "./analytics/gatewayAnalyticsService";
 import { GatewayConfigService } from "./config/gatewayConfigService";
+import { GatewayFeedbackService } from "./feedback/gatewayFeedbackService";
 import { getKeyOwnerFilter } from "./gatewayUsageScope";
 import {
   getGatewayUsageScope,
@@ -54,6 +60,7 @@ import {
   requireGatewayRead,
 } from "./gatewayAccess";
 import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
+import { gatewayMcpServerRouter } from "./mcp/servers/gatewayMcpServerRouter";
 import { gatewayModelAccessPolicyRouter } from "./modelAccess/gatewayModelAccessPolicyRouter";
 import { gatewayVirtualModelRouter } from "./virtualModels/gatewayVirtualModelRouter";
 import {
@@ -206,6 +213,22 @@ function assertCanUseEntityFilters(
   }
 }
 
+function queryUsesGroupDimension(query: {
+  filters: { column: string }[];
+  dimensions?: { field: string }[];
+  orderBy?: { field: string }[] | null;
+  entityDimension?: { field: string } | null;
+}) {
+  return (
+    query.filters.some((f) => f.column === GATEWAY_GROUP_SPEND_DIMENSION) ||
+    (query.dimensions?.some((d) => d.field === GATEWAY_GROUP_SPEND_DIMENSION) ??
+      false) ||
+    (query.orderBy?.some((o) => o.field === GATEWAY_GROUP_SPEND_DIMENSION) ??
+      false) ||
+    query.entityDimension?.field === GATEWAY_GROUP_SPEND_DIMENSION
+  );
+}
+
 function hasGroupsEntitlement(session: AuthedSession, orgId: string) {
   return Boolean(
     hasEntitlement({
@@ -236,6 +259,7 @@ function requireGroupScopeEntitlement(
 
 export const aiGatewayRouter = createTRPCRouter({
   guardrails: gatewayGuardrailRouter,
+  mcp: gatewayMcpServerRouter,
   modelAccessPolicies: gatewayModelAccessPolicyRouter,
   virtualModels: gatewayVirtualModelRouter,
   getConfig: protectedOrganizationProcedure
@@ -264,7 +288,7 @@ export const aiGatewayRouter = createTRPCRouter({
       return new GatewayConfigService(ctx.prisma).getSetupStatus(input.orgId);
     }),
 
-  /** Names for the API key and user IDs that gateway analytics break down by. */
+  /** Names for the API key, user, and group IDs that gateway analytics filter or break down by. */
   getAnalyticsLabels: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
@@ -276,6 +300,7 @@ export const aiGatewayRouter = createTRPCRouter({
       return new GatewayAnalyticsLabelsRepository(ctx.prisma).getLabels({
         organizationId: input.orgId,
         usageScope,
+        includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
       });
     }),
 
@@ -288,6 +313,11 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      if (queryUsesGroupDimension(input.query)) {
+        assertCanUseEntityFilters(ctx.session, input.orgId, usageScope, {
+          groupIds: [GATEWAY_GROUP_SPEND_DIMENSION],
+        });
+      }
       return new GatewayAnalyticsService(
         new GatewayConfigService(ctx.prisma),
         ctx.prisma,
@@ -322,6 +352,18 @@ export const aiGatewayRouter = createTRPCRouter({
         fromTimestamp: input.fromTimestamp,
         toTimestamp: input.toTimestamp,
         granularity: input.granularity,
+      });
+    }),
+
+  /** Spend-limited requests on unpriced models cancelled mid-stream in the last 7 days. */
+  getUnpricedCancelledCount: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayAnalyticsService(
+        new GatewayConfigService(ctx.prisma),
+      ).getUnpricedCancelledCount({
+        organizationId: input.orgId,
       });
     }),
 
@@ -1210,5 +1252,44 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
       });
       return { success: true };
+    }),
+
+  submitFeedback: protectedOrganizationProcedure
+    .input(
+      organizationInput
+        .extend({
+          topics: z
+            .array(z.enum(GATEWAY_FEEDBACK_TOPIC_IDS))
+            .max(GATEWAY_FEEDBACK_TOPIC_IDS.length),
+          message: z
+            .string()
+            .trim()
+            .max(GATEWAY_FEEDBACK_MAX_MESSAGE_LENGTH)
+            .optional(),
+          pageSlug: z.string().trim().max(100).optional(),
+        })
+        .refine(
+          (value) =>
+            value.topics.length > 0 || (value.message?.length ?? 0) > 0,
+          "Select at least one topic or write a note before sending feedback.",
+        ),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const canInvokeGateway = hasOrganizationAccess({
+        session: ctx.session,
+        organizationId: input.orgId,
+        scope: "gateway:invoke",
+      });
+      if (canInvokeGateway)
+        requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      else requireGatewayRead({ session: ctx.session, orgId: input.orgId });
+
+      return new GatewayFeedbackService().submit({
+        organizationId: input.orgId,
+        session: ctx.session,
+        topics: input.topics,
+        message: input.message,
+        pageSlug: input.pageSlug,
+      });
     }),
 });

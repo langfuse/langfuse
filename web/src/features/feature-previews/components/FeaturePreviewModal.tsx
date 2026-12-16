@@ -58,6 +58,14 @@ export type PreviewState = {
 // Previews may include separate light/dark illustrations.
 const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
   {
+    flag: "sessionTranscriptEvals",
+    description:
+      "Evaluate a whole session from its conversation transcript instead of a single trace or observation.",
+    details:
+      "Set an evaluation rule to session scope, map evaluator variables to the session's messages, and test it on sample sessions. Rules run once a session has been idle.",
+    feedbackUrl: "https://github.com/orgs/langfuse/discussions",
+  },
+  {
     flag: "sessionViewV2",
     description:
       "Navigate every trace in a session from one continuous conversation feed, with tools and structured data available on demand.",
@@ -75,6 +83,13 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
     description: "Explore traces and their full session in one unified view.",
     details:
       "Switch between Trace and Session scope without leaving the trace UI. Requires the events-backed read path and a trace belonging to a session.",
+  },
+  {
+    flag: "reports",
+    description:
+      "Show Reports in the project sidebar and enable Halo report tools.",
+    details:
+      "Requires Internal view. Halo can read, edit, and validate your reports where you have permission.",
   },
 ];
 

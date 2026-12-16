@@ -96,7 +96,12 @@ import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { ScoreCacheProvider } from "@/src/features/scores/contexts/ScoreCacheProvider";
 import { CorrectionCacheProvider } from "@/src/features/corrections/contexts/CorrectionCacheProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { V4_BETA_ENABLED_POSTHOG_PROPERTY } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import {
+  analyticsScope,
+  setAnalyticsProjects,
+} from "@/src/features/posthog-analytics/analyticsScope";
 import {
   getPostHogClientConfig,
   isPostHogClientEnabled,
@@ -157,7 +162,7 @@ const MyApp: AppType<{ session: Session | null }> = ({
     // PostHog (cloud.langfuse.com)
     if (isPostHogClientEnabled()) {
       const handleRouteChange = () => {
-        posthog.capture("$pageview");
+        posthog.capture("$pageview", analyticsScope());
       };
       router.events.on("routeChangeComplete", handleRouteChange);
 
@@ -170,8 +175,9 @@ const MyApp: AppType<{ session: Session | null }> = ({
 
   const page = (
     <>
-      <Component {...pageProps} />
+      {/* Before the page: its effects run first, so the page's first events already carry the organization. */}
       <UserTracking />
+      <Component {...pageProps} />
     </>
   );
 
@@ -192,49 +198,51 @@ const MyApp: AppType<{ session: Session | null }> = ({
       </Head>
       <DefaultHead />
       <LayerProvider>
-        <QueryParamProvider
-          adapter={NextAdapterPagesWithReadyGuard}
-          options={{ enableBatching: true }}
-        >
-          <CommandMenuProvider>
-            <PostHogProvider client={posthog}>
-              <SessionProvider
-                session={session}
-                refetchOnWindowFocus={true}
-                refetchInterval={5 * 60} // 5 minutes
-                basePath={authBasePath}
-              >
-                <ResilientSessionProvider basePath={authBasePath}>
-                  <DetailPageListsProvider>
-                    <MarkdownRenderCharacterLimitProvider>
-                      <ThemeProvider
-                        attribute="class"
-                        enableSystem
-                        disableTransitionOnChange
-                      >
-                        <ScoreCacheProvider>
-                          <CorrectionCacheProvider>
-                            <SupportDrawerProvider defaultOpen={false}>
-                              <V4MigrationPanelProvider defaultOpen={false}>
-                                <InAppAiAgentProvider defaultOpen={false}>
-                                  {skipAppLayout ? (
-                                    page
-                                  ) : (
-                                    <AppLayout>{page}</AppLayout>
-                                  )}
-                                </InAppAiAgentProvider>
-                              </V4MigrationPanelProvider>
-                            </SupportDrawerProvider>
-                          </CorrectionCacheProvider>
-                        </ScoreCacheProvider>
-                      </ThemeProvider>
-                    </MarkdownRenderCharacterLimitProvider>
-                  </DetailPageListsProvider>
-                </ResilientSessionProvider>
-              </SessionProvider>
-            </PostHogProvider>
-          </CommandMenuProvider>
-        </QueryParamProvider>
+        <ClipboardProvider>
+          <QueryParamProvider
+            adapter={NextAdapterPagesWithReadyGuard}
+            options={{ enableBatching: true }}
+          >
+            <CommandMenuProvider>
+              <PostHogProvider client={posthog}>
+                <SessionProvider
+                  session={session}
+                  refetchOnWindowFocus={true}
+                  refetchInterval={5 * 60} // 5 minutes
+                  basePath={authBasePath}
+                >
+                  <ResilientSessionProvider basePath={authBasePath}>
+                    <DetailPageListsProvider>
+                      <MarkdownRenderCharacterLimitProvider>
+                        <ThemeProvider
+                          attribute="class"
+                          enableSystem
+                          disableTransitionOnChange
+                        >
+                          <ScoreCacheProvider>
+                            <CorrectionCacheProvider>
+                              <SupportDrawerProvider>
+                                <V4MigrationPanelProvider>
+                                  <InAppAiAgentProvider defaultOpen={false}>
+                                    {skipAppLayout ? (
+                                      page
+                                    ) : (
+                                      <AppLayout>{page}</AppLayout>
+                                    )}
+                                  </InAppAiAgentProvider>
+                                </V4MigrationPanelProvider>
+                              </SupportDrawerProvider>
+                            </CorrectionCacheProvider>
+                          </ScoreCacheProvider>
+                        </ThemeProvider>
+                      </MarkdownRenderCharacterLimitProvider>
+                    </DetailPageListsProvider>
+                  </ResilientSessionProvider>
+                </SessionProvider>
+              </PostHogProvider>
+            </CommandMenuProvider>
+          </QueryParamProvider>
+        </ClipboardProvider>
       </LayerProvider>
     </div>
   );
@@ -246,6 +254,10 @@ function UserTracking() {
   const session = useSession();
   const { region } = useLangfuseCloudRegion();
   const sessionUser = session.data?.user;
+  // Keeps the analytics module's project-to-organization map in step with the session.
+  useEffect(() => {
+    setAnalyticsProjects(sessionUser?.organizations ?? []);
+  }, [sessionUser]);
 
   // Track user identity and properties
   const lastIdentifiedUser = useRef<string | null>(null);

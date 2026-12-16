@@ -11,6 +11,9 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { tracingPageView } from "@/src/features/traces/fns/tracingPageView";
+import { ConnectedFirstTraceNextStep } from "@/src/features/onboarding/tracingSetup/components/ConnectedFirstTraceNextStep/ConnectedFirstTraceNextStep";
+import { FirstTraceBadge } from "@/src/features/onboarding/tracingSetup/components/FirstTraceBadge/FirstTraceBadge";
+import { useFirstTraceReceived } from "@/src/features/onboarding/tracingSetup/hooks/useFirstTraceReceived";
 import { V4MigrationDelayBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
 
 export default function ObservationsPage() {
@@ -38,6 +41,10 @@ export default function ObservationsPage() {
     );
 
   const view = tracingPageView({ isPending, hasTracingConfigured });
+  const { isFirstTraceReceived, isNextStepOffered } = useFirstTraceReceived(
+    projectId,
+    view === "table",
+  );
 
   return (
     <Page
@@ -48,8 +55,14 @@ export default function ObservationsPage() {
         // user to set up tracing for the first time.
         titleBadges:
           view === "table" ? (
-            <V4MigrationDelayBadge page="observations" />
+            <>
+              <V4MigrationDelayBadge page="observations" />
+              {isFirstTraceReceived && <FirstTraceBadge />}
+            </>
           ) : undefined,
+        actionButtonsRight: isNextStepOffered ? (
+          <ConnectedFirstTraceNextStep projectId={projectId} />
+        ) : undefined,
         help: {
           description:
             "An observation captures a single function call in an application. See docs to learn more.",
@@ -65,7 +78,9 @@ export default function ObservationsPage() {
       }}
       scrollable={view !== "table"}
     >
-      {view === "onboarding" && <TracesOnboarding projectId={projectId} />}
+      {view === "onboarding" && (
+        <TracesOnboarding projectId={projectId} pageName="observations" />
+      )}
       {/* Wait for the beta flag before mounting either table. Otherwise the
           legacy table can briefly mount, restore a v3 saved view, and
           promote its viewId into the URL before the correct mode

@@ -51,7 +51,8 @@ import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFil
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { api } from "@/src/utils/api";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import type Decimal from "decimal.js";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
@@ -119,6 +120,8 @@ export type SessionTableProps = {
    * of a `Page`.
    */
   showControlsInPageHeader?: boolean;
+  /** Holds back the session peek, which renders outside the table, while the table is out of sight. */
+  isPeekHeld?: boolean;
 };
 
 function SessionTraceTags({
@@ -142,6 +145,7 @@ export default function SessionsTable({
   omittedFilter = [],
   isV4 = false,
   showControlsInPageHeader = false,
+  isPeekHeld = false,
 }: SessionTableProps) {
   const router = useRouter();
   const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
@@ -1088,7 +1092,7 @@ export default function SessionsTable({
           </div>
         </StickySearchableTableFilterLayout>
       </div>
-      {useSessionPeek && (
+      {useSessionPeek && !isPeekHeld && (
         <TablePeekViewSessionDetail
           projectId={projectId}
           tableName="sessions"

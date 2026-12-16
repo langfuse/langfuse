@@ -20,7 +20,7 @@ import {
   testModelCall,
   validateLlmConnectionBaseURL,
 } from "@langfuse/shared/src/server";
-import { getDisplaySecretKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
 import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyRepository";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
@@ -33,6 +33,7 @@ import {
   getAzureResourceEndpoint,
 } from "@/src/features/ai-gateway/fns/azureResource";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
+import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import {
@@ -738,6 +739,10 @@ async function parseConnectionEndpoint(
     );
   }
   if (baseURL && params.validateBaseURL) {
+    assertNotGatewayOrigin(
+      baseURL,
+      `${INVALID_LLM_BASE_URL_PREFIX}AI Gateway URL cannot be used as a provider base URL`,
+    );
     try {
       await validateLlmConnectionBaseURL(baseURL);
     } catch (error) {
@@ -818,7 +823,7 @@ function toDisplaySecret(provider: GatewayProvider, credential: string) {
   }
   return provider === "VERTEX"
     ? parseVertexServiceAccountKey(credential).client_email
-    : getDisplaySecretKey(credential);
+    : redactApiKey(credential);
 }
 
 function resolveConnectionBedrockExternalId(params: {

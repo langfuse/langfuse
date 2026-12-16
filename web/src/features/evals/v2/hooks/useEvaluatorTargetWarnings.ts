@@ -1,4 +1,4 @@
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import { useShallow } from "zustand/react/shallow";
 
 import { findUnreadableAssignments } from "@/src/features/evals/v2/stores/createRuleSetupStore";
@@ -11,7 +11,10 @@ export function useEvaluatorTargetWarnings(): Record<string, string> {
       Object.fromEntries(
         findUnreadableAssignments(state).map(({ evaluatorId, variables }) => [
           evaluatorId,
-          mappingWarning(variables, state.targetObject === TopicsTargetObject),
+          mappingWarning(
+            variables,
+            state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
+          ),
         ]),
       ),
     ),

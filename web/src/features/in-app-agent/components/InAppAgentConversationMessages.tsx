@@ -1,7 +1,7 @@
 import { InAppAgentWidgetCard } from "./InAppAgentWidgetCard/InAppAgentWidgetCard";
 import { useState } from "react";
 import { ChevronRight } from "@langfuse/icons";
-import textShimmerStyles from "@/src/components/ui/text-shimmer.module.css";
+import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { cn } from "@/src/utils/tailwind";
 import { InAppAgentMessage } from "./InAppAgentMessage";
 import { InAppAgentQuestionnaireSummary } from "./InAppAgentQuestionnaireSummary/InAppAgentQuestionnaireSummary";
@@ -39,9 +39,11 @@ function formatWorkedDuration(totalSeconds: number) {
 function getSettledActivityGroupLabel({
   durationSeconds,
   outcome,
+  stepCount,
 }: {
   durationSeconds: number | null;
   outcome: SettledActivityOutcome;
+  stepCount: number;
 }) {
   const duration =
     durationSeconds === null ? null : formatWorkedDuration(durationSeconds);
@@ -54,26 +56,35 @@ function getSettledActivityGroupLabel({
     return duration ? `Failed after ${duration}` : "Failed";
   }
 
+  if (stepCount > 0) {
+    const steps = `${stepCount} ${stepCount === 1 ? "step" : "steps"}`;
+    return duration ? `${steps} · ${duration}` : steps;
+  }
+
   return duration ? `Worked for ${duration}` : "Activity";
 }
 
 function getActivityGroupLabel({
   durationSeconds,
-  hasDetails,
   isAwaitingApproval,
   isInProgress,
   outcome,
+  stepCount,
   toolNames,
 }: {
   durationSeconds: number | null;
-  hasDetails: boolean;
   isAwaitingApproval: boolean;
   isInProgress: boolean;
   outcome: SettledActivityOutcome;
+  stepCount: number;
   toolNames: string[];
 }) {
   if (!isInProgress) {
-    return getSettledActivityGroupLabel({ durationSeconds, outcome });
+    return getSettledActivityGroupLabel({
+      durationSeconds,
+      outcome,
+      stepCount,
+    });
   }
 
   // The run has stopped and owes the user a decision, so it must not keep
@@ -82,9 +93,10 @@ function getActivityGroupLabel({
     return "Waiting for your approval…";
   }
 
-  return hasDetails
+  // Names the step in hand where the run has one to name.
+  return toolNames.length > 0
     ? getInAppAgentActivityProgressLabel(toolNames)
-    : "There for you in a second…";
+    : "Working on it";
 }
 
 function AssistantActivityGroup({
@@ -115,14 +127,29 @@ function AssistantActivityGroup({
       ? message.content.tools.map((tool) => tool.name)
       : [],
   );
+  // One step per row the open drawer lists.
+  const stepCount = messages.reduce(
+    (count, message) =>
+      count +
+      (message.content.type === "toolGroup" ? message.content.tools.length : 1),
+    0,
+  );
   const label = getActivityGroupLabel({
     durationSeconds,
-    hasDetails,
     isAwaitingApproval,
     isInProgress,
     outcome,
+    stepCount,
     toolNames,
   });
+  const chevron = (
+    <ChevronRight
+      aria-hidden="true"
+      size="sm"
+      color="tertiary"
+      __rawClassName={cn("transition-transform", isOpen && "rotate-90")}
+    />
+  );
 
   return (
     <div className="w-full">
@@ -131,35 +158,31 @@ function AssistantActivityGroup({
         aria-expanded={isOpen}
         aria-label={label}
         className={cn(
-          "text-muted-foreground focus-visible:ring-ring flex w-full items-center gap-1 py-1 text-left outline-none focus-visible:ring-2",
-          isCompact ? "text-[0.775rem]" : "text-sm",
+          "focus-visible:ring-ring flex w-full items-center py-1 text-left outline-none focus-visible:ring-2",
+          isInProgress
+            ? "text-foreground-secondary gap-2 text-sm"
+            : "text-muted-foreground gap-1.5 text-xs",
         )}
         onClick={() => {
           setIsOpen((open) => !open);
         }}
       >
-        {/* Nothing is happening while we wait on the user, so hold the shimmer. */}
-        <span
-          className={cn(
-            isInProgress &&
-              !isAwaitingApproval &&
-              textShimmerStyles.textShimmer,
-          )}
-        >
-          {label}
-        </span>
-        <ChevronRight
-          aria-hidden="true"
-          size="base"
-          color="tertiary"
-          __rawClassName={cn(
-            "translate-y-px transition-transform",
-            isOpen && "rotate-90",
-          )}
-        />
+        {isInProgress ? null : chevron}
+        {/* Nothing is happening while we wait on the user, so no spinner. */}
+        {isInProgress && !isAwaitingApproval ? (
+          <Spinner size="xxs" variant="primary" />
+        ) : null}
+        <span>{label}</span>
+        {isInProgress ? chevron : null}
       </button>
       {isOpen && hasDetails ? (
-        <div className="flex flex-col gap-1 pt-2 pb-1">
+        // One row per step along a guide line: what finished, then what runs.
+        <div
+          className={cn(
+            "border-border mt-1 mb-1 ml-1.5 flex flex-col gap-2.5 border-l py-0.5 pl-4",
+            isCompact && "pl-3.5",
+          )}
+        >
           {messages.map((message) => (
             <InAppAgentMessage
               key={message.id}
@@ -201,15 +224,20 @@ export function InAppAgentConversationMessages({
       item.type === "activity" && !item.isInProgress && index > lastUserIndex,
   );
   return (
-    <ol className="flex w-full flex-col gap-1 pb-4">
+    <ol
+      className={cn(
+        "flex w-full flex-col gap-2",
+        displayItems.length > 0 && "pb-4",
+      )}
+    >
       {displayItems.map((item, index) => {
         if (item.type === "user") {
           return (
             <li
               key={item.message.id}
               className={cn(
-                "ml-auto w-fit max-w-[92%]",
-                item.hasPreviousMessage && "mt-3",
+                "ml-auto w-fit max-w-5/6",
+                item.hasPreviousMessage && "mt-5",
               )}
             >
               <InAppAgentMessage
@@ -225,7 +253,7 @@ export function InAppAgentConversationMessages({
           return (
             <li
               key={item.key}
-              className={cn("w-full", item.followsUser && "mt-3")}
+              className={cn("w-full", item.followsUser && "mt-4")}
             >
               <AssistantActivityGroup
                 messages={item.messages}
@@ -269,7 +297,7 @@ export function InAppAgentConversationMessages({
         return (
           <li
             key={message.id}
-            className={cn("w-full", item.followsUser && "mt-3")}
+            className={cn("w-full", item.followsUser && "mt-4")}
           >
             <InAppAgentMessage
               role={message.role}

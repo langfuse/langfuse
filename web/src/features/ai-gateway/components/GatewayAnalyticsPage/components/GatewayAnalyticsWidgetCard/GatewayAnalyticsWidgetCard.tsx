@@ -13,7 +13,7 @@ import { cn } from "@/src/utils/tailwind";
 
 type GatewayAnalyticsWidgetCardProps = Pick<
   ComponentProps<typeof ConnectedWidgetChartCard>,
-  "filter" | "tabs" | "actions" | "displayError"
+  "filter" | "tabs" | "displayError"
 > & {
   fetchQuery: GatewayAnalyticsFetchQuery;
   widget: GatewayAnalyticsWidget;
@@ -35,7 +35,6 @@ export function GatewayAnalyticsWidgetCard({
   isWaitingForLabels = false,
   filter,
   tabs,
-  actions,
   displayError,
 }: GatewayAnalyticsWidgetCardProps) {
   const query = useMemo(
@@ -56,7 +55,6 @@ export function GatewayAnalyticsWidgetCard({
         description={widget.description}
         filter={filter}
         tabs={tabs}
-        actions={actions}
         isDisplayLoading={isWaitingForLabels}
         displayError={displayError}
         fetchQuery={fetchQuery}

@@ -17,13 +17,13 @@ import {
 } from "@langfuse/shared/rbac";
 import { assignRole } from "@langfuse/shared/rbac/server";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
-import * as auth from "@/src/features/public-api/server/enforceAuth";
+import { authenticator } from "@/src/features/apiKey/authenticator";
 import mcpHandler from "@/src/pages/api/public/mcp";
 
 it("rejects a revoked automation credential even when authentication is stale", async () => {
   const { orgId, projectId } = await createOrgProjectAndApiKey();
   const userId = randomUUID();
-  const authSpy = vi.spyOn(auth, "enforceAuth");
+  const authSpy = vi.spyOn(authenticator, "authenticate");
   try {
     await prisma.organization.update({
       where: { id: orgId },

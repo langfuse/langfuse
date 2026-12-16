@@ -126,6 +126,8 @@ export const useDashboardQueryScheduler = ({
 type DashboardQuerySchedulerContextValue = {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange: boolean;
+  /** Every query reads only the plan's data history (Home and dashboards). */
+  keepsToPlanHistory: boolean;
 };
 
 const DashboardQuerySchedulerContext =
@@ -134,15 +136,17 @@ const DashboardQuerySchedulerContext =
 export const DashboardQuerySchedulerProvider = ({
   store,
   shouldBucketQueriesByTimeRange = false,
+  keepsToPlanHistory = false,
   children,
 }: {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange?: boolean;
+  keepsToPlanHistory?: boolean;
   children: ReactNode;
 }) => {
   const contextValue = useMemo(
-    () => ({ store, shouldBucketQueriesByTimeRange }),
-    [store, shouldBucketQueriesByTimeRange],
+    () => ({ store, shouldBucketQueriesByTimeRange, keepsToPlanHistory }),
+    [store, shouldBucketQueriesByTimeRange, keepsToPlanHistory],
   );
 
   return (
@@ -295,7 +299,7 @@ const normalizeDashboardExecuteQueryInputForCache = (
 };
 
 export const useScheduledDashboardExecuteQuery = (
-  input: DashboardExecuteQueryInput,
+  requestedInput: DashboardExecuteQueryInput,
   {
     enabled = true,
     meta,
@@ -318,6 +322,14 @@ export const useScheduledDashboardExecuteQuery = (
 } => {
   const useSSE = requestedSSE && !fetchQuery;
   const context = useContext(DashboardQuerySchedulerContext);
+  const keepsToPlanHistory = context?.keepsToPlanHistory ?? false;
+  const input = useMemo(
+    () =>
+      keepsToPlanHistory
+        ? { ...requestedInput, planHistory: true }
+        : requestedInput,
+    [keepsToPlanHistory, requestedInput],
+  );
   const utils = api.useUtils();
   const queryClient = useQueryClient();
   const store = context?.store ?? unmanagedSchedulerStore;
@@ -425,12 +437,22 @@ export const useScheduledDashboardExecuteQuery = (
   // Release the scheduler slot whenever this query stops fetching for ANY
   // reason — success, error, stall timeout, or abort. Holding a slot on a
   // failed stream would freeze the whole dashboard at low concurrency.
+  // Defer the store write: markDone promotes the next queued widget, and a
+  // cache hit there is also idle+settled, so doing it in this flush would
+  // recurse through the whole dashboard and hit React's nested-update limit.
   useEffect(() => {
     if (!enabled || !canFetch) return;
     if (activeResult.fetchStatus !== "idle") return;
     if (activeResult.isPending) return;
 
-    actions.markDone(queryId, effectiveRunKey);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      actions.markDone(queryId, effectiveRunKey);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [
     canFetch,
     enabled,

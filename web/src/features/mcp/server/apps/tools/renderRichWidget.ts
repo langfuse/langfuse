@@ -14,7 +14,7 @@ import {
   homeScoreInput,
   homeScoreRows,
 } from "@/src/features/dashboard-blocks/multi-query/homeScoreAggregate";
-import { getScoreAggregateV2 } from "@/src/features/dashboard/server/dashboard-router";
+import { getScoreAggregateV2 } from "@/src/features/dashboard/server/getScoreAggregateV2";
 import {
   convertSelectedEnvironmentsToFilter,
   isEnvironmentVisibleByDefault,

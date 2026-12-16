@@ -43,7 +43,8 @@ import { useTableViewFilterChange } from "@/src/components/table/table-view-pres
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import {
   DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -69,10 +70,11 @@ type RowData = {
 
 export function UsersTable({
   isV4,
-  showControlsInPageHeader = false,
+  showControlsInPageHeader,
 }: {
   isV4: boolean;
-  showControlsInPageHeader?: boolean;
+  /** false while the page hides the table, so its controls don't show in the page header before it */
+  showControlsInPageHeader: boolean;
 }) {
   const router = useRouter();
   const projectId = router.query.projectId as string;
@@ -579,7 +581,7 @@ export function UsersTable({
           search={
             <TableSearchBar
               spacing="page"
-              size={showControlsInPageHeader ? "large" : "default"}
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={isV4}
               filterState={queryFilter.searchBarFilterState}
@@ -606,8 +608,6 @@ export function UsersTable({
               rowClassName="my-1"
               filterState={queryFilter.explicitFilterState}
               columns={columns}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               currentSearchQuery={searchQuery ?? ""}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}

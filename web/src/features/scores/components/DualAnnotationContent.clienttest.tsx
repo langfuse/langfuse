@@ -776,13 +776,18 @@ describe("unified annotation targets", () => {
       within(traceRow).getByRole("button", { name: /Score actions/ }),
       { key: "ArrowDown" },
     );
+    // ControlledDropdownMenu opens after the keydown, so the menu role is not
+    // available on the same turn.
+    const menu = await screen.findByRole("menu");
     expect(
-      await screen.findByRole("menuitem", {
+      within(menu).getByRole("menuitem", {
         name: "Also score observation (already selected)",
       }),
     ).toHaveAttribute("aria-disabled", "true");
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    await waitFor(() => expect(traceRow).toHaveFocus());
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
+    );
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.remove).not.toHaveBeenCalled();
@@ -1598,7 +1603,7 @@ describe("unified annotation targets", () => {
     badInput.mockRestore();
   });
 
-  it("saves on another row's actions and when dismissing its own actions without clearing", async () => {
+  it("saves on another row's actions and leaves its own draft on dismissal", async () => {
     const text = {
       ...defaultConfig,
       id: "feedback",
@@ -1654,13 +1659,10 @@ describe("unified annotation targets", () => {
     expect(mocks.update).not.toHaveBeenCalled();
     fireEvent.keyDown(clearItem, { key: "Escape" });
     await waitFor(() =>
-      expect(mocks.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          configId: "feedback",
-          stringValue: "Keep this edit",
-        }),
-      ),
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
     );
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(input).toHaveValue("Keep this edit");
     expect(mocks.remove).not.toHaveBeenCalled();
     expect(otherInput).toHaveValue("Other draft");
   });

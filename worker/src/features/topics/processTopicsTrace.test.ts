@@ -336,7 +336,7 @@ describe("processTopicsTrace", () => {
     vi.mocked(summarizeAssembledTrace).mockResolvedValueOnce({
       outcome: "summarized",
       rows: [row("intent", "input_too_large")],
-      failure: new TopicInputTooLarge(600_000, 500_000),
+      failure: new TopicInputTooLarge(900_000, 800_000),
       failedStage: "summary",
     });
     await processTopicsTrace(event, { scheduleRetry });
@@ -351,8 +351,40 @@ describe("processTopicsTrace", () => {
     );
     expect(warn).toHaveBeenCalledWith(
       "Topics summary failed for trace",
-      expect.objectContaining({ projectId: "project", characters: 600_000 }),
+      expect.objectContaining({ projectId: "project", characters: 900_000 }),
     );
+
+    // The provider rejected the trace as exceeding the model's context window.
+    vi.mocked(recordIncrement).mockClear();
+    scheduleRetry.mockClear();
+    vi.mocked(pauseForRejectedConnection).mockClear();
+    vi.mocked(summarizeAssembledTrace).mockRejectedValueOnce(
+      new TopicsProviderUnavailable(
+        "context window exceeded",
+        "context_length_exceeded",
+        "summary",
+        { httpStatus: 400 },
+      ),
+    );
+    await expect(processTopicsTrace(event, { scheduleRetry })).resolves.toEqual(
+      {
+        outcome: "failed",
+        reason: "context_length_exceeded",
+        failedStage: "summary",
+      },
+    );
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.trace_outcomes",
+      1,
+      expect.objectContaining({
+        outcome: "failed",
+        reason: "context_length_exceeded",
+        owner: "customer",
+        failed_stage: "summary",
+      }),
+    );
+    expect(scheduleRetry).not.toHaveBeenCalled();
+    expect(pauseForRejectedConnection).not.toHaveBeenCalled();
   });
 
   it("drops invalid stored input but rethrows a failed read", async () => {

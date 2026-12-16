@@ -22,7 +22,7 @@ import { fetchEvalRules } from "../../features/evaluation/fetchEvalRules";
 import { scheduleObservationEvals } from "../../features/evaluation/observationEval/scheduleObservationEvals";
 import { createObservationEvalSchedulerDeps } from "../../features/evaluation/observationEval/createSchedulerDeps";
 import { Prisma } from "@langfuse/shared/src/db";
-import { observationForEvalSchema, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, observationForEvalSchema } from "@langfuse/shared";
 import {
   getTraceEvalsProcessingSampling,
   isTraceEvalsProcessingActive,
@@ -168,6 +168,8 @@ describe("Rust OTEL events-only queue path", () => {
         } as unknown as ReturnType<typeof getS3EventStorageClient>);
         vi.mocked(prepareOtelBatch).mockResolvedValue({
           batch: batch as never,
+          sourceUnchanged: false,
+          postMaskingBytes: 2,
         });
         vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
           {} as ClickhouseWriter,
@@ -385,11 +387,11 @@ describe("native Rust trace activity", () => {
     );
     const overflowRequests = Array.from({ length: 6 }, (_, index) => ({
       index,
-      eventIndex: index,
-      traceId: `trace-${index}`,
-      observationId: `span-${index}`,
-      field: "output",
-      metadataIndex: undefined,
+      eventIndex: index < 5 ? 0 : 1,
+      traceId: "trace",
+      observationId: index < 5 ? "span-a" : "span-b",
+      field: "metadata",
+      metadataIndex: index,
       byteLength: 2048,
       sha256Hash: `hash-${index}`,
     }));
@@ -406,6 +408,8 @@ describe("native Rust trace activity", () => {
       dispose: vi.fn().mockResolvedValue(undefined),
     };
 
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
       const processBatch = vi.fn().mockResolvedValue({
         batch: processing,
@@ -431,8 +435,10 @@ describe("native Rust trace activity", () => {
 
       await vi.waitFor(() => expect(started).toHaveLength(5));
       expect(peak).toBe(5);
+      now = 4;
       uploads[1]!.resolve({ mediaId: "media-1", outcome: "uploaded" });
       await vi.waitFor(() => expect(started).toHaveLength(6));
+      now = 7;
       for (const index of [4, 0, 5, 3, 2]) {
         uploads[index]!.resolve({
           mediaId: `media-${index}`,
@@ -441,6 +447,19 @@ describe("native Rust trace activity", () => {
       }
 
       await replay;
+      expect(
+        vi
+          .mocked(recordDistribution)
+          .mock.calls.filter(
+            ([name]) =>
+              name ===
+              "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
+          )
+          .map(([, duration, tags]) => [duration, tags]),
+      ).toEqual([
+        [7, { implementation: "rust" }],
+        [3, { implementation: "rust" }],
+      ]);
       expect(peak).toBe(5);
       expect(finalize).toHaveBeenCalledWith(
         overflowRequests.map(({ index }) => ({
@@ -454,6 +473,7 @@ describe("native Rust trace activity", () => {
       for (const upload of uploads) {
         upload.resolve({ mediaId: "cleanup", outcome: "uploaded" });
       }
+      clock.mockRestore();
       Object.assign(env, original);
       vi.mocked(uploadMediaForTrace).mockReset();
       vi.clearAllMocks();
@@ -689,7 +709,7 @@ describe("trace-rule recording at the evaluation stage", () => {
               id: "trace-rule",
               ruleId: "trace-rule",
               projectId,
-              targetObject: TopicsTargetObject,
+              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               status: "ACTIVE",
               sampling: new Prisma.Decimal(1),
               filter: [
@@ -987,7 +1007,11 @@ describe("early media extraction rollout", () => {
             }
             return parse(text, reviver);
           });
-          return { batch: nativeBatch, sourceUnchanged: true };
+          return {
+            batch: nativeBatch,
+            sourceUnchanged: true,
+            postMaskingBytes: bytes.byteLength,
+          };
         },
       );
       vi.spyOn(

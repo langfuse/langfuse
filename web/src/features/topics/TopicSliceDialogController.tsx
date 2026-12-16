@@ -25,6 +25,7 @@ export function TopicSliceDialogController({
   mapDisabledReason,
   onAnalysisStarted,
   onRuleCreated,
+  onCreateFacet,
   children,
 }: {
   projectId: string;
@@ -33,6 +34,8 @@ export function TopicSliceDialogController({
   mapDisabledReason?: string;
   onAnalysisStarted: (executionId: string) => void;
   onRuleCreated: (ruleId: string) => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
   children: (control: {
     openSliceDialog: (dialog: TopicSliceDialog) => void;
   }) => ReactNode;
@@ -54,6 +57,7 @@ export function TopicSliceDialogController({
               facets={facets}
               disabledReason={mapDisabledReason}
               onCreated={onRuleCreated}
+              onCreateFacet={onCreateFacet}
               closeDialog={closeDialog}
             />
           );
@@ -63,6 +67,7 @@ export function TopicSliceDialogController({
               projectId={projectId}
               facets={facets}
               onStarted={onAnalysisStarted}
+              onCreateFacet={onCreateFacet}
               closeDialog={closeDialog}
             />
           );
@@ -79,6 +84,7 @@ export function TopicSliceDialogController({
             projectId={projectId}
             facets={facets}
             rule={state.rule}
+            onCreateFacet={onCreateFacet}
             closeDialog={closeDialog}
           />
         );

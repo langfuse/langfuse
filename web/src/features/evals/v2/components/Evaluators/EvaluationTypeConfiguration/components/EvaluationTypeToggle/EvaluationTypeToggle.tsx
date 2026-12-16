@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/src/components/ui/select";
 import { getEvaluatorMethodIcon } from "@/src/features/evals/v2/fns/templateGallery/evaluatorMethodPresentation";
-import { useResizeObserver } from "@/src/hooks/useResizeObserver";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver.pure";
 
 const evaluationTypes = [
   {

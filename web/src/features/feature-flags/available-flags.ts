@@ -18,7 +18,10 @@ export const featurePreviewFlags = [...userFeaturePreviewFlags] as const;
 
 export type FeaturePreviewFlag = (typeof featurePreviewFlags)[number];
 
-const internalFeaturePreviewFlags = [] as const;
+const internalFeaturePreviewFlags = [
+  "reports",
+  "sessionTranscriptEvals",
+] as const;
 
 export const personalFeaturePreviewFlags = [
   ...userFeaturePreviewFlags,
@@ -64,9 +67,11 @@ export const filterFeaturePreviewFlags = (
 ): FeaturePreviewFlag[] => flags.filter(isFeaturePreviewFlag);
 
 export const featurePreviewLabels = {
+  reports: "Reports",
   sessionViewV2: "Redesigned Session View",
   sessionViewV2Timeline: "Session Timeline",
   unifiedTraceSessionView: "Unified Trace and Session View",
+  sessionTranscriptEvals: "Session evals",
 } satisfies Record<FeaturePreviewFlag | PersonalFeaturePreviewFlag, string>;
 
 export type FeaturePreviewAvailabilityContext = {

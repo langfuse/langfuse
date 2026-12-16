@@ -1,7 +1,7 @@
 import preview from "../../../../../.storybook/preview";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { chartFillColors } from "../constants";
-import { PieChart } from "./PieChart";
+import { chartFillColors } from "../constants.pure";
+import { PieChart } from "./PieChart.pure";
 
 const data = [
   { label: "GPT-5", value: 46 },

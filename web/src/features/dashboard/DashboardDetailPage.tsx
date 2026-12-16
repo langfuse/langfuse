@@ -13,6 +13,7 @@ import {
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import Page from "@/src/components/layouts/Page";
 import { TimeRangePicker } from "@/src/components/date-picker";
+import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
@@ -60,12 +61,7 @@ import { useClipboardWidgetProbe } from "@/src/features/widgets/hooks/useClipboa
 
 import { ConnectedCloneDashboardDialogController } from "@/src/features/dashboard/components/ConnectedCloneDashboardDialogController";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { EditDialogDashboardContent } from "@/src/features/dashboard/components/EditDialogDashboardContent";
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
@@ -74,6 +70,12 @@ import {
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import {
+  usePresetLockedOn,
+  usePresetsFooterLock,
+  useDataHistoryLock,
+} from "@/src/features/plan-locks/hooks";
+import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -195,6 +197,8 @@ function DashboardDetailView({
   }, []);
 
   const lookbackLimit = useEntitlementLimit("data-access-days");
+  const presetLockedOn = usePresetLockedOn();
+  const presetsFooterLock = usePresetsFooterLock();
   const isV4 = readPath === "v4";
 
   // Fetch dashboard data
@@ -244,6 +248,7 @@ function DashboardDetailView({
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
   );
+  const dataHistoryLock = useDataHistoryLock(absoluteTimeRange?.from);
 
   const environmentOptionsState = useEnvironmentFilterOptionsCache({
     projectId,
@@ -903,6 +908,9 @@ function DashboardDetailView({
   // Gate the dashboard-menu "Paste widget" item on the clipboard actually
   // holding a pasteable payload, where the browser lets us check silently.
   const [isDashboardMenuOpen, setIsDashboardMenuOpen] = useState(false);
+  const [activeDashboardMenuItemId, setActiveDashboardMenuItemId] = useState<
+    string | null
+  >(null);
   const isPasteablePayload = useCallback(
     (text: string) => isPasteablePlacementPayload(text, { isV4 }),
     [isV4],
@@ -1485,6 +1493,7 @@ function DashboardDetailView({
             {({ openDialog: openEditDialog }) => (
               <DashboardQuerySchedulerProvider
                 store={schedulerStore}
+                keepsToPlanHistory
                 shouldBucketQueriesByTimeRange={!("from" in timeRange)}
               >
                 <DashboardBlocksProvider
@@ -1599,37 +1608,43 @@ function DashboardDetailView({
                             </Button>
                           )}
                           {hasRbacCUDAccess && (
-                            <DropdownMenu onOpenChange={setIsDashboardMenuOpen}>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label="More actions"
-                                >
-                                  <MoreVertical size="base" color="default" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                {hasCUDAccess && (
-                                  <DropdownMenuItem
-                                    disabled={clipboardProbe === "no-widget"}
-                                    onClick={() =>
-                                      pasteWidgetFromClipboard("dashboard_menu")
-                                    }
-                                  >
-                                    <ClipboardPasteIcon
-                                      size="base"
-                                      color="default"
-                                      __rawClassName="mr-2"
-                                    />
-                                    Paste widget
-                                  </DropdownMenuItem>
-                                )}
-                                <DropdownMenuItem
-                                  disabled={
+                            <ControlledDropdownMenu
+                              open={isDashboardMenuOpen}
+                              onOpenChange={setIsDashboardMenuOpen}
+                              activeItemId={activeDashboardMenuItemId}
+                              onActiveItemChange={setActiveDashboardMenuItemId}
+                              placement="bottom-end"
+                              items={[
+                                ...(hasCUDAccess
+                                  ? [
+                                      {
+                                        type: "item" as const,
+                                        id: "paste-widget",
+                                        title: "Paste widget",
+                                        icon: ClipboardPasteIcon,
+                                        disabled:
+                                          clipboardProbe === "no-widget"
+                                            ? { reason: "" }
+                                            : undefined,
+                                        onClick: () =>
+                                          pasteWidgetFromClipboard(
+                                            "dashboard_menu",
+                                          ),
+                                      },
+                                    ]
+                                  : []),
+                                {
+                                  type: "item",
+                                  id: "home-dashboard",
+                                  title: isCurrentHome
+                                    ? "Shown on Home"
+                                    : "Use as Home",
+                                  icon: HomeIcon,
+                                  disabled:
                                     isCurrentHome || setHomeDashboard.isPending
-                                  }
-                                  onClick={() => {
+                                      ? { reason: "" }
+                                      : undefined,
+                                  onClick: () => {
                                     capture(
                                       "dashboard:home_dashboard_set_default",
                                       {
@@ -1645,29 +1660,32 @@ function DashboardDetailView({
                                           ? null
                                           : dashboardId,
                                     });
-                                  }}
+                                  },
+                                },
+                                ...(hasCUDAccess
+                                  ? [
+                                      {
+                                        type: "item" as const,
+                                        id: "edit-dashboard",
+                                        title: "Edit name & description",
+                                        icon: PencilIcon,
+                                        onClick: openEditDialog,
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            >
+                              {({ getTriggerProps }) => (
+                                <Button
+                                  {...getTriggerProps()}
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="More actions"
                                 >
-                                  <HomeIcon
-                                    size="base"
-                                    color="default"
-                                    __rawClassName="mr-2"
-                                  />
-                                  {isCurrentHome
-                                    ? "Shown on Home"
-                                    : "Use as Home"}
-                                </DropdownMenuItem>
-                                {hasCUDAccess && (
-                                  <DropdownMenuItem onSelect={openEditDialog}>
-                                    <PencilIcon
-                                      size="base"
-                                      color="default"
-                                      __rawClassName="mr-2"
-                                    />
-                                    Edit name & description
-                                  </DropdownMenuItem>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
+                                  <MoreVertical size="base" color="default" />
+                                </Button>
+                              )}
+                            </ControlledDropdownMenu>
                           )}
                         </>
                       ),
@@ -1675,6 +1693,12 @@ function DashboardDetailView({
                   >
                     <PageHeaderControlsPortal>
                       <TimeRangePicker
+                        presetLockedOn={presetLockedOn}
+                        presetsFooter={
+                          presetsFooterLock && (
+                            <PresetLockFooter {...presetsFooterLock} />
+                          )
+                        }
                         timeRange={timeRange}
                         onTimeRangeChange={setTimeRange}
                         timeRangePresets={dashboardTimeRangePresets}
@@ -1692,6 +1716,9 @@ function DashboardDetailView({
                         }
                       />
                     </PageHeaderControlsPortal>
+                    {dataHistoryLock && (
+                      <DataHistoryNote {...dataHistoryLock} />
+                    )}
                     {isDraggingFile && (
                       <Layer name="modal">
                         <div className="bg-background/80 pointer-events-none fixed inset-0 flex items-center justify-center backdrop-blur-xs">

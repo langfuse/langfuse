@@ -538,6 +538,76 @@ describe("transcript fixtures", () => {
     }
   });
 
+  it("prefers exact matches over replaced-media fallback and guards unanchored tail media", () => {
+    const screenshot = (url: string) => ({
+      type: "image_url",
+      image_url: { url },
+    });
+    const step = (id: string, input: unknown[], output: unknown[]) => ({
+      ...convertObservation(
+        createObservation({
+          id,
+          trace_id: traceId,
+          type: "GENERATION",
+          start_time: `2026-01-01T12:00:0${id}.000Z`,
+          input: JSON.stringify(input),
+          output: JSON.stringify(output),
+        }),
+      ),
+      nestingLevel: 0,
+    });
+    const ok = { role: "assistant", content: "OK." };
+
+    // Exact match on branch 1 takes precedence over newer branch 2 sharing the same reply.
+    const exactWins = assembleTranscript([
+      step(
+        "1",
+        [{ role: "user", content: [screenshot("https://example.com/a.png")] }],
+        [ok],
+      ),
+      step(
+        "2",
+        [{ role: "user", content: [screenshot("https://example.com/b.png")] }],
+        [ok],
+      ),
+      step(
+        "3",
+        [
+          { role: "user", content: [screenshot("https://example.com/a.png")] },
+          ok,
+          { role: "user", content: "More" },
+        ],
+        [{ role: "assistant", content: "Continued." }],
+      ),
+    ]);
+    expect(exactWins?.threads).toHaveLength(2);
+    expect(exactWins?.threads[0]?.currentTurn.observations).toEqual([
+      { id: "1", traceId },
+      { id: "3", traceId },
+    ]);
+
+    // Tail media without a following non-media anchor must not merge distinct inputs.
+    const unanchoredTail = assembleTranscript([
+      step(
+        "1",
+        [
+          { role: "user", content: "Analyze this" },
+          { role: "user", content: [screenshot("https://example.com/a.png")] },
+        ],
+        [],
+      ),
+      step(
+        "2",
+        [
+          { role: "user", content: "Analyze this" },
+          { role: "user", content: [screenshot("https://example.com/b.png")] },
+        ],
+        [ok],
+      ),
+    ]);
+    expect(unanchoredTail?.threads).toHaveLength(2);
+  });
+
   it.each(transcriptFixtures)("$name", (fixture) => {
     const observations = fixture.observations.map((observation) =>
       convertObservation(createObservation(observation)),

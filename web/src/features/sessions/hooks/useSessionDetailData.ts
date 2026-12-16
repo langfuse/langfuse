@@ -1,0 +1,94 @@
+import { useLatched } from "@/src/hooks/useLatched";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
+
+const SESSION_NOT_FOUND_META = { silentHttpCodes: [404] };
+
+function useLatchedSessionNotFound({
+  projectId,
+  sessionId,
+  rawIsNotFound,
+  isFetching,
+}: {
+  projectId: string;
+  sessionId: string;
+  rawIsNotFound: boolean;
+  isFetching: boolean;
+}) {
+  const sessionKey = `${projectId}:${sessionId}`;
+  // Hold the not-found state across an in-place retry of the same session id:
+  // refetching an errored query with no data resets TanStack Query v5 back to
+  // `pending` with `error: null` until the retry settles.
+  const notFoundSessionKey = useLatched(
+    rawIsNotFound ? sessionKey : null,
+    isFetching,
+  );
+  return rawIsNotFound || (isFetching && notFoundSessionKey === sessionKey);
+}
+
+export function useLegacySessionDetailData({
+  projectId,
+  sessionId,
+}: {
+  projectId: string;
+  sessionId: string;
+}) {
+  const enabled = Boolean(projectId) && Boolean(sessionId);
+  const query = api.sessions.byIdWithScores.useQuery(
+    {
+      sessionId,
+      projectId,
+    },
+    {
+      enabled,
+      retry: shouldRetryResourceQuery,
+      meta: SESSION_NOT_FOUND_META,
+    },
+  );
+  const isFetching = Boolean(query.isFetching);
+  const isNotFound = useLatchedSessionNotFound({
+    projectId,
+    sessionId,
+    rawIsNotFound: enabled && query.error?.data?.code === "NOT_FOUND",
+    isFetching,
+  });
+
+  return {
+    ...query,
+    isUnauthorized: query.error?.data?.code === "UNAUTHORIZED",
+    isNotFound,
+  };
+}
+
+export function useEventsSessionDetailData({
+  projectId,
+  sessionId,
+}: {
+  projectId: string;
+  sessionId: string;
+}) {
+  const enabled = Boolean(projectId) && Boolean(sessionId);
+  const query = api.sessions.byIdWithScoresFromEvents.useQuery(
+    {
+      sessionId,
+      projectId,
+    },
+    {
+      enabled,
+      retry: shouldRetryResourceQuery,
+      meta: SESSION_NOT_FOUND_META,
+    },
+  );
+  const isFetching = Boolean(query.isFetching);
+  const isNotFound = useLatchedSessionNotFound({
+    projectId,
+    sessionId,
+    rawIsNotFound: enabled && query.error?.data?.code === "NOT_FOUND",
+    isFetching,
+  });
+
+  return {
+    ...query,
+    isUnauthorized: query.error?.data?.code === "UNAUTHORIZED",
+    isNotFound,
+  };
+}

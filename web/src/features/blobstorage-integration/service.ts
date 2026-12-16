@@ -29,7 +29,6 @@ import {
 import { assertPersistedExportSourceAllowed } from "@/src/features/analytics-integrations/server/exportSource";
 import { isSameStorageDestination } from "@/src/features/automations/destinationUrl";
 import { encrypt } from "@langfuse/shared/encryption";
-import { env } from "@/src/env.mjs";
 import {
   assertGcsBlobStorageBucketAllowed,
   validateBlobStorageBucketHost,
@@ -44,6 +43,10 @@ import {
   STORAGE_SESSION_POLICY_MAX_LENGTH,
   buildStorageWriteSessionPolicy,
 } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageSessionPolicy";
+import {
+  canUseHostCredentials,
+  secretFamily,
+} from "@/src/features/blobstorage-integration/testUpload";
 
 type UpsertBlobStorageIntegrationInput = {
   type: BlobStorageIntegrationType;
@@ -81,25 +84,6 @@ function assertValidGcsServiceAccountKey(secret: string): void {
   }
   if (!GCPServiceAccountKeySchema.safeParse(parsed).success) {
     throw new InvalidRequestError("Invalid GCP service account JSON key");
-  }
-}
-
-// Which providers can read each other's stored secret. S3 and S3-compatible
-// share the access key shape; an Azure account key and a GCS JSON key do not.
-function secretFamily(type: BlobStorageIntegrationType) {
-  switch (type) {
-    case BlobStorageIntegrationType.S3:
-    case BlobStorageIntegrationType.S3_COMPATIBLE:
-      return "s3";
-    case BlobStorageIntegrationType.AZURE_BLOB_STORAGE:
-      return "azure";
-    case BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE:
-      return "gcs";
-    default: {
-      const _exhaustive: never = type;
-      _exhaustive;
-      return null;
-    }
   }
 }
 
@@ -192,11 +176,9 @@ export async function upsertBlobStorageIntegration(params: {
 }) {
   const { prisma, projectId, data } = params;
 
-  const isSelfHosted = !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
   const isGcs = data.type === BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE;
   const usesRole = data.authType === StorageIntegrationAuthType.ROLE_ARN;
-  const canUseHostCredentials =
-    isSelfHosted && data.type === BlobStorageIntegrationType.S3;
+  const hostCredentialsAllowed = canUseHostCredentials(data.type);
 
   // GCS, like the Vertex AI LLM connection, takes either a service account JSON
   // key (stored encrypted, in secretAccessKey) or the default-credentials
@@ -261,7 +243,7 @@ export async function upsertBlobStorageIntegration(params: {
     }
   }
 
-  if (!isGcs && !usesRole && !canUseHostCredentials && !accessKeyId) {
+  if (!isGcs && !usesRole && !hostCredentialsAllowed && !accessKeyId) {
     throw new InvalidRequestError(
       "Access Key ID and Secret Access Key are required",
     );
@@ -325,7 +307,7 @@ export async function upsertBlobStorageIntegration(params: {
       });
     // Switching a self-hosted S3 integration to host credentials drops the
     // stored secret instead of asking for it again.
-    const isSwitchingToHostCredentials = canUseHostCredentials && !accessKeyId;
+    const isSwitchingToHostCredentials = hostCredentialsAllowed && !accessKeyId;
     if (
       !usesRole &&
       hasStoredSecretOfFamily &&
@@ -362,7 +344,7 @@ export async function upsertBlobStorageIntegration(params: {
     // S3/Azure need a secret (new, or a reusable stored one) unless using host
     // credentials.
     const isUsingHostCredentials =
-      canUseHostCredentials && (!accessKeyId || !secretAccessKey);
+      hostCredentialsAllowed && (!accessKeyId || !secretAccessKey);
     if (
       !isGcs &&
       !usesRole &&

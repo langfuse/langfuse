@@ -8,6 +8,21 @@ describe("defaultPickedPlan", () => {
     expect(defaultPickedPlan("cloud:pro", null)).toBe("cloud:team");
   });
 
+  it("opens on a linked plan above the current one", () => {
+    expect(defaultPickedPlan("cloud:hobby", null, "cloud:team")).toBe(
+      "cloud:team",
+    );
+  });
+
+  it("ignores a linked plan at or below the current one, and under a pending change", () => {
+    expect(defaultPickedPlan("cloud:pro", null, "cloud:core")).toBe(
+      "cloud:team",
+    );
+    expect(
+      defaultPickedPlan("cloud:pro", { kind: "cancel" }, "cloud:team"),
+    ).toBe("cloud:pro");
+  });
+
   it("opens on the current plan on the top plan or with a change pending", () => {
     expect(defaultPickedPlan("cloud:enterprise", null)).toBe(
       "cloud:enterprise",

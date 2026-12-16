@@ -31,6 +31,7 @@ export * from "./services/BufferedStreamUploader";
 export * from "./services/S3ChunkedUploadStrategy";
 export * from "./services/email/transport";
 export * from "./services/email/organizationInvitation/sendMembershipInvitationEmail";
+export * from "./services/email/featureEnablementRequest/sendFeatureEnablementRequestEmail";
 export * from "./services/email/getEmailAppBaseUrl";
 export * from "./services/email/batchExportSuccess/sendBatchExportSuccessEmail";
 export * from "./services/email/passwordReset/sendResetPasswordVerificationRequest";
@@ -41,6 +42,7 @@ export type { UsageThresholdPlan } from "./services/email/usageThresholdPlan";
 export * from "./services/email/commentMention/sendCommentMentionEmail";
 export * from "./services/email/blobStorageExportFailed/sendBlobStorageExportFailedEmail";
 export * from "./services/email/posthogExportFailed/sendPostHogExportFailedEmail";
+export * from "./services/email/mixpanelExportFailed/sendMixpanelExportFailedEmail";
 export * from "./services/PromptService";
 export * from "./services/SkillCacheService";
 export * from "./services/PromptService/types";
@@ -68,6 +70,7 @@ export * from "./evals/classifyEvaluatorLlmError";
 export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
 export * from "./evals/traceEvalsProcessingGate";
+export * from "./evals/sessionEvalsConfig";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
 export * from "./utils/traceId";
@@ -265,6 +268,8 @@ export { type ClickhouseOperator } from "./clickhouse/clickhouseOperator";
 export { metadataFilterIsEventsCoreSafe } from "./clickhouse/eventsCoreTruncation";
 export { FTS_MATCH_OPERATOR } from "../interfaces/filters";
 export { hasFtsSearchToken } from "./utils/searchText";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- Reports validate against the same filter contract as the public observations API.
+export { validatePublicApiObservationsFilters } from "./queries/clickhouse-sql/events-public-api-observation-filter";
 export { postgresSearchCondition } from "./queries/postgres-sql/search";
 export { OBSERVATION_FIELD_GROUP_FIELD_NAMES } from "./repositories/events-field-sets";
 export { type SessionEventsField } from "./repositories/events-selects";
@@ -276,6 +281,7 @@ export {
   lowerEventsSearch,
   type CompiledEventsCondition,
 } from "./repositories/events-predicate";
+export { agentScopeConditions } from "../features/agentScope/server/agentScopeConditions";
 export * from "./clickhouse/queryOptions";
 export { searchExistingAnnotationScore } from "./repositories/scores";
 export { getScoreById } from "./repositories/scores";
@@ -480,6 +486,7 @@ export {
   getGatewayApiKeysLastUsedAtFromEvents,
   getGatewayGuardrailFlaggedCountsFromEvents,
   getGatewayGuardrailFlaggedTimeSeriesFromEvents,
+  getGatewayMcpCallsTimeSeriesFromEvents,
   type GatewayGuardrailTimeBucket,
 } from "./repositories/events";
 export { getEvaluatorExecutionSummaries } from "./repositories/events";
@@ -844,6 +851,10 @@ export * from "./deletionGuard";
 export * from "./forceV3Experience";
 export * from "./v4/legacyApiUsage";
 export * from "./analytics-integrations/types";
+export {
+  classifyCustomerFault,
+  type CustomerFaultReason,
+} from "./analytics-integrations/customerFaultClassification";
 
 // Re-annotate these deprecated routing wrappers at the public server barrel.
 // They are otherwise exposed through multiple `export *` hops, where consumers

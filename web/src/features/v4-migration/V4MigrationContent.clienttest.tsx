@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 
 import {
   V4MigrationAgentUpgradeSection,
@@ -1309,7 +1310,9 @@ describe("V4MigrationDetailsContent", () => {
     mocks.canUpdateOrgSettings = false;
     mocks.aiFeaturesEnabled = false;
 
-    render(<V4MigrationDetailsContent projectId="project-1" />);
+    render(<V4MigrationDetailsContent projectId="project-1" />, {
+      wrapper: ClipboardProvider,
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Update evals" }));
     const migrationDialog = screen.getByRole("dialog");
@@ -1525,7 +1528,7 @@ describe("V4MigrationHeaderContent", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
       ).toBeInTheDocument(),
     );
     expect(
@@ -1567,7 +1570,7 @@ describe("V4MigrationHeaderContent", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
       ).toBeInTheDocument(),
     );
 
@@ -1576,12 +1579,12 @@ describe("V4MigrationHeaderContent", () => {
     );
 
     expect(
-      screen.queryByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-1/),
+      screen.queryByText(/LANGFUSE_PUBLIC_KEY=project-1\b/),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create API keys" }));
     await waitFor(() =>
       expect(
-        screen.getByText(/LANGFUSE_PUBLIC_KEY=pk-lf-project-2/),
+        screen.getByText(/LANGFUSE_PUBLIC_KEY=project-2\b/),
       ).toBeInTheDocument(),
     );
     expect(mocks.createProjectApiKey).toHaveBeenLastCalledWith({

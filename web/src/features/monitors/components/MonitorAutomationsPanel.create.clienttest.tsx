@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 
 vi.stubGlobal(
@@ -130,7 +131,13 @@ describe("MonitorAutomationsPanel automation creation", () => {
         onTriggerIdsChange={onTriggerIdsChange}
       />
     );
-    const { rerender } = render(panel(), { wrapper: LayerProvider });
+    const { rerender } = render(panel(), {
+      wrapper: ({ children }) => (
+        <ClipboardProvider>
+          <LayerProvider>{children}</LayerProvider>
+        </ClipboardProvider>
+      ),
+    });
 
     await openCreateDialog(/^webhook$/i);
     // The create invalidates the list, so the first automation lands while the
