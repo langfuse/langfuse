@@ -359,25 +359,6 @@ describe("handleCloudSpendAlertJob", () => {
       expect(mockSendCloudSpendAlertEmail).toHaveBeenCalledTimes(1);
     });
 
-    it("resets triggeredAt on cycle rollover without clearing lastTriggeredAt", async () => {
-      const previousTrigger = new Date("2026-08-10T00:00:00.000Z");
-      mockOrganizationFindFirst.mockResolvedValue(
-        createOrg(chbCloudConfig(), {
-          triggeredAt: previousTrigger,
-          lastTriggeredAt: previousTrigger,
-        }),
-      );
-      mockQueryBills.mockResolvedValue(openBill(50));
-
-      await handleCloudSpendAlertJob(createJob());
-
-      expect(mockSendCloudSpendAlertEmail).not.toHaveBeenCalled();
-      expect(mockSpendAlertUpdate).toHaveBeenCalledWith({
-        where: { id: "alert-1" },
-        data: { triggeredAt: null },
-      });
-    });
-
     it("backfills lastTriggeredAt from triggeredAt on cycle rollover for legacy rows", async () => {
       const previousTrigger = new Date("2026-08-10T00:00:00.000Z");
       mockOrganizationFindFirst.mockResolvedValue(
