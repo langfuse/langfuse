@@ -1,5 +1,6 @@
 import { TRPCError, type TRPC_ERROR_CODE_KEY } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
+import superjson, { type SuperJSONResult } from "superjson";
 import { logger, traceException } from "@langfuse/shared/src/server";
 
 // Note: copied from official documentation: https://trpc.io/docs/server/error-handling#error-codes
@@ -34,6 +35,34 @@ export const getTRPCErrorCodeFromHTTPStatusCode = (
   httpStatus: number,
 ): TRPC_ERROR_CODE_KEY => {
   return HTTP_STATUS_CODE_TO_TRPC_ERROR_CODE[httpStatus] ?? DEFAULT_ERROR_CODE;
+};
+
+// Superjson's prototype-pollution guards: `walker` (serialize) and
+// `validatePath` (deserialize).
+const SUPERJSON_RESERVED_KEY_ERROR =
+  /^(?:Detected property (__proto__|constructor|prototype)\.|(__proto__|constructor|prototype) is not allowed as a property)/;
+
+/**
+ * Deserializes tRPC request input. The payload is client-controlled, so any
+ * failure is a 400 whose message says what was rejected; superjson's own
+ * messages (`__proto__ is not allowed as a property`) do not read as an input
+ * error.
+ */
+export const deserializeTRPCInput = (input: unknown): unknown => {
+  try {
+    return superjson.deserialize(input as SuperJSONResult);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    const match = SUPERJSON_RESERVED_KEY_ERROR.exec(reason);
+    const reservedKey = match?.[1] ?? match?.[2];
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: reservedKey
+        ? `Invalid input: property "${reservedKey}" is not allowed (reserved key)`
+        : `Invalid input: request payload could not be deserialized (${reason})`,
+      cause,
+    });
+  }
 };
 
 const SIGN_IN_REQUIRED_MESSAGE = "Sign in required";
