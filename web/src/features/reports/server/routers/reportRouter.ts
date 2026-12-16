@@ -26,8 +26,10 @@ import {
   queryReportTable,
 } from "../services/reportBlockService";
 import {
+  EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
+  extractReportBlockEntityRefs,
+  getReportAppOrigin,
   resolveReportEntityLinks,
-  ResolveReportEntityLinksInputSchema,
 } from "../services/reportEntityLinksService";
 
 import {
@@ -41,6 +43,8 @@ const ref = projectInput.extend({ reportId: ReportDocumentIdSchema });
 const viewInput = ref.extend({
   documentId: ReportDocumentIdSchema.optional(),
   revision: ReportVersionSchema.optional(),
+  // Keeps client caches separate across read paths; the session selects the source.
+  readPath: z.enum(["v3", "v4"]).optional(),
 });
 
 const project = protectedProjectProcedureWithoutTracing
@@ -125,11 +129,53 @@ export const reportRouter = createTRPCRouter({
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     }),
   ),
-  view: read
-    .input(viewInput)
-    .query(({ ctx, input }) =>
-      readReport(ctx.prisma, { ...input, ownerId: ctx.session.user.id }),
-    ),
+  view: read.input(viewInput).query(async ({ ctx, input }) => {
+    const { documentBlocks, ...report } = await readReport(ctx.prisma, {
+      ...input,
+      ownerId: ctx.session.user.id,
+    });
+    if (!documentBlocks) {
+      return {
+        ...report,
+        resolvedEntities: EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
+      };
+    }
+
+    const refs = extractReportBlockEntityRefs(documentBlocks, {
+      projectId: input.projectId,
+      reportId: input.reportId,
+      origin: getReportAppOrigin(),
+    });
+    const canReadTraces = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "traces:read",
+    });
+    const canReadSkills = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "skills:read",
+    });
+    const useV4 =
+      input.readPath === "v4" ||
+      (input.readPath === undefined &&
+        ctx.session.user.v4BetaEnabled === true &&
+        env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy");
+    const resolvedEntities = await resolveReportEntityLinks({
+      projectId: input.projectId,
+      useV4,
+      canReadTraces,
+      canReadSkills,
+      traceIds: refs.traceIds,
+      observations: refs.observations,
+      skillRefs: refs.skillRefs,
+    });
+
+    return {
+      ...report,
+      resolvedEntities,
+    };
+  }),
   history: read
     .input(ref)
     .query(({ ctx, input }) =>
@@ -198,32 +244,4 @@ export const reportRouter = createTRPCRouter({
       });
     },
   ),
-  resolveEntityLinks: read
-    .input(ResolveReportEntityLinksInputSchema)
-    .query(({ ctx, input }) => {
-      const canReadTraces = hasProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "traces:read",
-      });
-      const canReadSkills = hasProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "skills:read",
-      });
-      const useV4 =
-        input.readPath === "v4" ||
-        (input.readPath === undefined &&
-          ctx.session.user.v4BetaEnabled === true &&
-          env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy");
-      return resolveReportEntityLinks({
-        projectId: input.projectId,
-        useV4,
-        canReadTraces,
-        canReadSkills,
-        traceIds: input.traceIds,
-        observations: input.observations,
-        skillRefs: input.skillRefs,
-      });
-    }),
 });

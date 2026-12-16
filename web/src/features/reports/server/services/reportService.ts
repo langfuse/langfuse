@@ -28,6 +28,7 @@ import {
   ReportLayoutSchema,
   StoredReportBlockSchema,
 } from "../../schema";
+import { getReportAppOrigin } from "./reportEntityLinksService";
 import { readRevisionDocuments } from "./reportDocuments";
 
 type Draft = z.output<typeof ReportDraftSchema>;
@@ -158,7 +159,11 @@ async function validateRevision(
   const documentIds = new Set(
     revision.documents.map(({ documentId }) => documentId),
   );
-  const linkContext = { projectId, reportId: revision.reportId };
+  const linkContext = {
+    projectId,
+    reportId: revision.reportId,
+    origin: getReportAppOrigin(),
+  };
   for (const { documentId, blocks } of revision.documents) {
     if (!Array.isArray(blocks)) throw new InternalServerError();
     const validatedBlocks = await validateDocument(blocks, projectId);

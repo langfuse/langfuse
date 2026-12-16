@@ -41,7 +41,7 @@ export type ReportDocumentLinksConfig = {
   revision?: number;
   search?: string;
   documentTitles: Record<string, string>;
-  resolvedEntities?: RouterOutputs["reports"]["resolveEntityLinks"];
+  resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
   onPeekEntity?: (target: ReportPeekTarget) => void;
 };
 

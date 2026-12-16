@@ -60,7 +60,7 @@ export function ReportReader({
   reportsPath?: string;
   search?: string;
   linkContext?: ReportLinkContext;
-  resolvedEntities?: RouterOutputs["reports"]["resolveEntityLinks"];
+  resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
   onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
   const headerActions = state.type === "ready" && state.history.length > 0 && (

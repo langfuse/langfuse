@@ -1,7 +1,6 @@
 import { useRouter } from "next/router";
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
-import { api } from "@/src/utils/api";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
 import { ConnectedReportEntityPeek } from "./components/ConnectedReportEntityPeek/ConnectedReportEntityPeek";
 import { useReportReader } from "./hooks/useReportReader";
@@ -10,7 +9,6 @@ import {
   useReportEntityPeek,
 } from "./hooks/useReportEntityPeek";
 import { ReportReader } from "./ReportReader";
-import { extractDocumentEntityRefs } from "./fns/extractDocumentEntityRefs";
 import { reportSearch } from "../../../../fns/reportSearch";
 import { withReportSearch } from "../../../../fns/withReportSearch";
 
@@ -37,7 +35,12 @@ export function ConnectedReportReader({
   const origin =
     typeof window !== "undefined" ? window.location.origin : undefined;
   const linkContext = { projectId, reportId, origin };
-  const { view, history } = useReportReader(ref, documentId, revision);
+  const { view, history } = useReportReader(
+    ref,
+    documentId,
+    revision,
+    readPath,
+  );
   const reportsPath = `/project/${encodeURIComponent(projectId)}/reports`;
   const reportPath = `${reportsPath}/${encodeURIComponent(reportId)}`;
   const listSearch = new URLSearchParams(search);
@@ -68,36 +71,10 @@ export function ConnectedReportReader({
     };
   })();
 
-  const activeJsonl =
-    state.type === "ready" ? state.document?.jsonl : undefined;
-  const entityRefs = useMemo(
-    () =>
-      activeJsonl
-        ? extractDocumentEntityRefs(activeJsonl, {
-            projectId,
-            reportId,
-            origin,
-          })
-        : { traceIds: [], observations: [], skillRefs: [] },
-    [activeJsonl, projectId, reportId, origin],
-  );
-  const hasEntityRefs =
-    entityRefs.traceIds.length > 0 ||
-    entityRefs.observations.length > 0 ||
-    entityRefs.skillRefs.length > 0;
-  const resolvedEntities = api.reports.resolveEntityLinks.useQuery(
-    {
-      projectId,
-      readPath,
-      traceIds: entityRefs.traceIds,
-      observations: entityRefs.observations,
-      skillRefs: entityRefs.skillRefs,
-    },
-    {
-      enabled: hasEntityRefs,
-      staleTime: 60_000,
-    },
-  );
+  const resolvedEntities =
+    state.type === "ready" && !view.isPlaceholderData
+      ? view.data?.resolvedEntities
+      : undefined;
 
   return (
     <>
@@ -107,7 +84,7 @@ export function ConnectedReportReader({
         reportPath={reportPath}
         revision={revision}
         linkContext={linkContext}
-        resolvedEntities={resolvedEntities.data}
+        resolvedEntities={resolvedEntities}
         onPeekEntity={peek.openPeekEntity}
         state={state}
         renderBlock={(block) =>

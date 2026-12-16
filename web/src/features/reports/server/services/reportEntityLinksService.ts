@@ -7,23 +7,16 @@ import {
   getTraceNamesByIds,
   logger,
 } from "@langfuse/shared/src/server";
-import { z } from "zod";
+import { env } from "@/src/env.mjs";
+import { collectReportBlockLinkHrefs } from "../../fns/collectReportBlockLinkHrefs";
+import {
+  parseReportLink,
+  type ReportLinkContext,
+} from "../../fns/parseReportLink";
+import { StoredReportBlockSchema } from "../../schema";
 
-export const ResolveReportEntityLinksInputSchema = z.strictObject({
-  projectId: z.string(),
-  readPath: z.enum(["v3", "v4"]).optional(),
-  traceIds: z.array(z.string().min(1).max(256)).max(50).default([]),
-  observations: z
-    .array(
-      z.strictObject({
-        observationId: z.string().min(1).max(256),
-        traceId: z.string().min(1).max(256),
-      }),
-    )
-    .max(50)
-    .default([]),
-  skillRefs: z.array(z.string().min(1).max(256)).max(50).default([]),
-});
+const MAX_ENTITY_LINKS_PER_TYPE = 50;
+const DEFAULT_ENTITY_LINK_TIMEOUT_MS = 1_500;
 
 export type ResolvedReportEntityLinks = {
   traces: Record<string, string>;
@@ -34,6 +27,94 @@ export type ResolvedReportEntityLinks = {
   skills: Record<string, string>;
 };
 
+export const EMPTY_RESOLVED_REPORT_ENTITY_LINKS: ResolvedReportEntityLinks = {
+  traces: {},
+  observations: {},
+  skills: {},
+};
+
+export function getReportAppOrigin(): string | undefined {
+  const nextAuthUrl = env.NEXTAUTH_URL;
+  if (!nextAuthUrl) return undefined;
+  try {
+    return new URL(nextAuthUrl).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+export function extractReportBlockEntityRefs(
+  blocks: unknown,
+  context: ReportLinkContext,
+): {
+  traceIds: string[];
+  observations: Array<{ observationId: string; traceId: string }>;
+  skillRefs: string[];
+} {
+  if (!Array.isArray(blocks)) {
+    return { traceIds: [], observations: [], skillRefs: [] };
+  }
+
+  const traceIds = new Set<string>();
+  const observations = new Map<
+    string,
+    { observationId: string; traceId: string }
+  >();
+  const skillRefs = new Set<string>();
+
+  for (const rawBlock of blocks) {
+    const parsed = StoredReportBlockSchema.safeParse(rawBlock);
+    if (!parsed.success) continue;
+    for (const { href } of collectReportBlockLinkHrefs([parsed.data])) {
+      const link = parseReportLink(href, context);
+      if (link.kind === "trace" && traceIds.size < MAX_ENTITY_LINKS_PER_TYPE) {
+        traceIds.add(link.traceId);
+      } else if (
+        link.kind === "observation" &&
+        observations.size < MAX_ENTITY_LINKS_PER_TYPE
+      ) {
+        observations.set(link.observationId, {
+          observationId: link.observationId,
+          traceId: link.traceId,
+        });
+      } else if (
+        link.kind === "skill" &&
+        skillRefs.size < MAX_ENTITY_LINKS_PER_TYPE
+      ) {
+        skillRefs.add(link.skillRef);
+      }
+    }
+  }
+
+  return {
+    traceIds: Array.from(traceIds),
+    observations: Array.from(observations.values()),
+    skillRefs: Array.from(skillRefs),
+  };
+}
+
+async function withTimeoutFallback<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  fallback: T,
+  onTimeout: () => void,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => {
+          onTimeout();
+          resolve(fallback);
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function resolveReportEntityLinks(params: {
   projectId: string;
   useV4: boolean;
@@ -42,6 +123,7 @@ export async function resolveReportEntityLinks(params: {
   traceIds: string[];
   observations: Array<{ observationId: string; traceId: string }>;
   skillRefs: string[];
+  timeoutMs?: number;
 }): Promise<ResolvedReportEntityLinks> {
   const {
     projectId,
@@ -51,6 +133,7 @@ export async function resolveReportEntityLinks(params: {
     traceIds,
     observations,
     skillRefs,
+    timeoutMs = DEFAULT_ENTITY_LINK_TIMEOUT_MS,
   } = params;
 
   const uniqueTraceIds = Array.from(new Set(traceIds));
@@ -61,37 +144,75 @@ export async function resolveReportEntityLinks(params: {
   );
   const uniqueSkillRefs = Array.from(new Set(skillRefs));
 
+  if (
+    (!canReadTraces ||
+      (uniqueTraceIds.length === 0 && uniqueObservations.length === 0)) &&
+    (!canReadSkills || uniqueSkillRefs.length === 0)
+  ) {
+    return EMPTY_RESOLVED_REPORT_ENTITY_LINKS;
+  }
+
   const [traces, resolvedObservations, skills] = await Promise.all([
     canReadTraces && uniqueTraceIds.length > 0
-      ? resolveTraceNames(projectId, uniqueTraceIds, useV4).catch((error) => {
-          logger.warn("Failed to resolve report trace link titles", {
-            projectId,
-            error,
-          });
-          return {};
-        })
-      : Promise.resolve<Record<string, string>>({}),
-    canReadTraces && uniqueObservations.length > 0
-      ? resolveObservations(projectId, uniqueObservations, useV4).catch(
-          (error) => {
-            logger.warn("Failed to resolve report observation link titles", {
+      ? withTimeoutFallback(
+          resolveTraceNames(projectId, uniqueTraceIds, useV4).catch((error) => {
+            logger.warn("Failed to resolve report trace link titles", {
               projectId,
               error,
             });
             return {};
+          }),
+          timeoutMs,
+          {},
+          () => {
+            logger.warn("Timed out resolving report trace link titles", {
+              projectId,
+              timeoutMs,
+            });
+          },
+        )
+      : Promise.resolve<Record<string, string>>({}),
+    canReadTraces && uniqueObservations.length > 0
+      ? withTimeoutFallback(
+          resolveObservations(projectId, uniqueObservations, useV4).catch(
+            (error) => {
+              logger.warn("Failed to resolve report observation link titles", {
+                projectId,
+                error,
+              });
+              return {};
+            },
+          ),
+          timeoutMs,
+          {},
+          () => {
+            logger.warn("Timed out resolving report observation link titles", {
+              projectId,
+              timeoutMs,
+            });
           },
         )
       : Promise.resolve<
           Record<string, { name: string | null; type: ObservationType | null }>
         >({}),
     canReadSkills && uniqueSkillRefs.length > 0
-      ? resolveSkillNames(projectId, uniqueSkillRefs).catch((error) => {
-          logger.warn("Failed to resolve report skill link titles", {
-            projectId,
-            error,
-          });
-          return {};
-        })
+      ? withTimeoutFallback(
+          resolveSkillNames(projectId, uniqueSkillRefs).catch((error) => {
+            logger.warn("Failed to resolve report skill link titles", {
+              projectId,
+              error,
+            });
+            return {};
+          }),
+          timeoutMs,
+          {},
+          () => {
+            logger.warn("Timed out resolving report skill link titles", {
+              projectId,
+              timeoutMs,
+            });
+          },
+        )
       : Promise.resolve<Record<string, string>>({}),
   ]);
 
