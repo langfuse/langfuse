@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { CornerDownLeft } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -25,12 +25,15 @@ export function InAppAgentHomeComposerView({
   onRequestChange,
   onAsk,
   askInputRef,
+  onFieldGrowthChange,
   onStarterPick,
 }: {
   request: string;
   onRequestChange: (request: string) => void;
   onAsk: () => void;
   askInputRef?: (input: HTMLTextAreaElement | null) => void;
+  /** Height the field has grown past its resting size, in px. */
+  onFieldGrowthChange?: (growthPx: number) => void;
   /** A picked starter replaces the request; the owner of the request does that. */
   onStarterPick: (
     starter: InAppAgentStarter,
@@ -38,6 +41,24 @@ export function InAppAgentHomeComposerView({
   ) => void;
 }) {
   const askFieldId = useId();
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field || !onFieldGrowthChange) {
+      return;
+    }
+
+    const restingHeight = parseFloat(getComputedStyle(field).minHeight);
+    const observer = new ResizeObserver(() => {
+      onFieldGrowthChange(Math.max(0, field.offsetHeight - restingHeight));
+    });
+    observer.observe(field);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [onFieldGrowthChange]);
   // The starter under the pointer or keyboard focus. Its prompt stands in for
   // the placeholder, so it only shows while the field is empty.
   const [activeStarter, setActiveStarter] = useState<{
@@ -98,7 +119,10 @@ export function InAppAgentHomeComposerView({
               ) : null}
               {/* Grows with the question up to eight lines, then scrolls. */}
               <textarea
-                ref={askInputRef}
+                ref={(field) => {
+                  fieldRef.current = field;
+                  askInputRef?.(field);
+                }}
                 id={askFieldId}
                 aria-label="Question for Langfuse"
                 autoComplete="off"

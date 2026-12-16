@@ -14,6 +14,7 @@ const meta = preview.meta({
     request: "",
     onRequestChange: fn(),
     onAsk: fn(),
+    onFieldGrowthChange: fn(),
     onStarterPick: fn(),
   },
 });
@@ -91,6 +92,11 @@ export const TestFieldGrowsToACapAndShrinksAfterAsking = meta.story({
     await userEvent.paste(line.repeat(4));
     await expect(field.clientHeight).toBeGreaterThan(restingHeight);
     await expect(field.scrollHeight).toBeLessThanOrEqual(field.clientHeight);
+    await waitFor(() =>
+      expect(args.onFieldGrowthChange).toHaveBeenLastCalledWith(
+        field.clientHeight - restingHeight,
+      ),
+    );
 
     await userEvent.paste(line.repeat(20));
     await expect(field.clientHeight).toBe(
@@ -101,5 +107,8 @@ export const TestFieldGrowsToACapAndShrinksAfterAsking = meta.story({
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
     await expect(args.onAsk).toHaveBeenCalledOnce();
     await waitFor(() => expect(field.clientHeight).toBe(restingHeight));
+    await waitFor(() =>
+      expect(args.onFieldGrowthChange).toHaveBeenLastCalledWith(0),
+    );
   },
 });
