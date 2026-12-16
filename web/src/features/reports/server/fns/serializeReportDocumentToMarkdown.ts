@@ -123,11 +123,22 @@ function escapeMarkdownLinkDestination(href: string): string {
   return href.replace(/\\/g, "\\\\").replace(/[()]/g, "\\$&");
 }
 
+function longestBacktickRun(text: string, minimum: number): number {
+  let maxRun = minimum;
+  let currentRun = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "`") {
+      currentRun += 1;
+      if (currentRun > maxRun) maxRun = currentRun;
+    } else {
+      currentRun = 0;
+    }
+  }
+  return maxRun;
+}
+
 function formatCodeSpan(text: string): string {
-  const longestRun = Math.max(
-    0,
-    ...(text.match(/`+/g)?.map((match) => match.length) ?? []),
-  );
+  const longestRun = longestBacktickRun(text, 0);
   const fence = "`".repeat(longestRun + 1);
   const needsPadding =
     text.startsWith("`") ||
@@ -137,10 +148,7 @@ function formatCodeSpan(text: string): string {
 }
 
 function formatCodeBlock(text: string): string {
-  const longestRun = Math.max(
-    2,
-    ...(text.match(/`+/g)?.map((match) => match.length) ?? []),
-  );
+  const longestRun = longestBacktickRun(text, 2);
   const fence = "`".repeat(longestRun + 1);
   return `${fence}\n${text}\n${fence}`;
 }
