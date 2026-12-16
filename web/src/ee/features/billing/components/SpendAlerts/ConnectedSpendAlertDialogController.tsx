@@ -317,10 +317,7 @@ function SpendAlertDialog({
                       (traces, observations, scores, and facet results).
                     </li>
                     <li>Triggers once per billing period.</li>
-                    <li>
-                      Emails organization owners and admins with a per-project
-                      breakdown.
-                    </li>
+                    <li>Emails organization owners and admins.</li>
                     <li>Evaluated hourly; ingestion is never interrupted.</li>
                   </>
                 ) : (

@@ -1,12 +1,7 @@
 import { render } from "@react-email/render";
 import { createMailTransport } from "../transport";
-import {
-  CloudSpendAlertEmailTemplate,
-  type CloudSpendAlertProjectBreakdownItem,
-} from "./CloudSpendAlertEmailTemplate";
+import { CloudSpendAlertEmailTemplate } from "./CloudSpendAlertEmailTemplate";
 import { logger } from "../../../logger";
-
-export type { CloudSpendAlertProjectBreakdownItem };
 
 export interface CloudSpendAlertEmailProps {
   env: Partial<
@@ -22,7 +17,6 @@ export interface CloudSpendAlertEmailProps {
   currentSpend: number;
   threshold: number;
   periodLabel?: string;
-  projectBreakdown?: CloudSpendAlertProjectBreakdownItem[];
   detectedAtUtc?: string;
   recipients: string[];
 }
@@ -36,7 +30,6 @@ export const sendCloudSpendAlertEmail = async ({
   currentSpend,
   threshold,
   periodLabel,
-  projectBreakdown,
   detectedAtUtc,
   recipients,
 }: CloudSpendAlertEmailProps): Promise<boolean> => {
@@ -75,7 +68,6 @@ export const sendCloudSpendAlertEmail = async ({
           billingUrl,
           usageByProjectUrl,
           periodLabel,
-          projectBreakdown,
           detectedAtUtc,
           receiverEmail: recipient,
         }),

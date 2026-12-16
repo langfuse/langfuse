@@ -17,12 +17,6 @@ import {
   Column,
 } from "@react-email/components";
 
-export interface CloudSpendAlertProjectBreakdownItem {
-  projectId: string;
-  projectName: string;
-  usage: number;
-}
-
 interface CloudSpendAlertEmailProps {
   organizationName: string;
   alertTitle: string;
@@ -32,7 +26,6 @@ interface CloudSpendAlertEmailProps {
   billingUrl: string;
   usageByProjectUrl: string;
   periodLabel?: string;
-  projectBreakdown?: CloudSpendAlertProjectBreakdownItem[];
   detectedAtUtc?: string;
   receiverEmail: string;
 }
@@ -48,7 +41,6 @@ export const CloudSpendAlertEmailTemplate = ({
   billingUrl,
   usageByProjectUrl,
   periodLabel,
-  projectBreakdown,
   detectedAtUtc,
   receiverEmail,
 }: CloudSpendAlertEmailProps) => {
@@ -59,11 +51,6 @@ export const CloudSpendAlertEmailTemplate = ({
   const formattedThreshold = isUnits
     ? formatUnits(threshold)
     : `$${threshold.toFixed(2)}`;
-  const topProjects = projectBreakdown?.slice(0, 10) ?? [];
-  const otherProjectsUsage = (projectBreakdown?.slice(10) ?? []).reduce(
-    (sum, item) => sum + item.usage,
-    0,
-  );
 
   return (
     <Html>
@@ -149,44 +136,6 @@ export const CloudSpendAlertEmailTemplate = ({
                 ) : null}
               </div>
             </Section>
-
-            {isUnits && topProjects.length > 0 ? (
-              <Section className="mt-6">
-                <Text className="text-gray-900 text-sm font-semibold m-0 mb-2">
-                  Usage by project
-                </Text>
-                <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                  {topProjects.map((item) => (
-                    <Row key={item.projectId} className="mb-1">
-                      <Column className="text-left">
-                        <Text className="text-gray-700 text-xs m-0">
-                          {item.projectName}
-                        </Text>
-                      </Column>
-                      <Column className="text-right">
-                        <Text className="text-gray-900 text-xs font-medium m-0">
-                          {formatUnits(item.usage)}
-                        </Text>
-                      </Column>
-                    </Row>
-                  ))}
-                  {otherProjectsUsage > 0 ? (
-                    <Row className="mt-1">
-                      <Column className="text-left">
-                        <Text className="text-gray-500 text-xs m-0">
-                          Other projects
-                        </Text>
-                      </Column>
-                      <Column className="text-right">
-                        <Text className="text-gray-700 text-xs font-medium m-0">
-                          {formatUnits(otherProjectsUsage)}
-                        </Text>
-                      </Column>
-                    </Row>
-                  ) : null}
-                </div>
-              </Section>
-            ) : null}
 
             {isUnits ? (
               <Section className="mt-6">
