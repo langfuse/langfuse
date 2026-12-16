@@ -9,6 +9,10 @@ import { cva } from "class-variance-authority";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import {
+  GatewayLogoMark,
+  type GatewayLogo,
+} from "@/src/features/ai-gateway/components/GatewayLogoMark/GatewayLogoMark";
+import {
   buildGatewayFeatureRequestUrl,
   type GatewayFeatureRequestKind,
 } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
@@ -78,8 +82,8 @@ type GatewayCatalogEmptyStateOption = {
   /** Makes the card a button that starts creation for this option. */
   onSelect?: () => void;
 } & (
-  | { icon: IconComponent; iconNode?: never }
-  | { icon?: never; iconNode: ReactNode }
+  | { icon: IconComponent; logo?: never }
+  | { icon?: never; logo: GatewayLogo }
 );
 
 export type GatewayCatalogEmptyStateProps = {
@@ -176,7 +180,7 @@ function ActionButton({ action }: { action: GatewayCatalogEmptyStateAction }) {
 
 function OptionIcon({ option }: { option: GatewayCatalogEmptyStateOption }) {
   if (option.icon === undefined) {
-    return option.iconNode;
+    return <GatewayLogoMark logo={option.logo} size="tile" />;
   }
   const Icon = option.icon;
   return <Icon size="lg" />;

@@ -6,16 +6,13 @@ import { SelectInput } from "@/src/components/design-system/fields/SelectInput/S
 import { GatewayDialogDescription } from "@/src/features/ai-gateway/components/GatewayDialogDescription/GatewayDialogDescription";
 import { GatewayTemplateCard } from "@/src/features/ai-gateway/components/GatewayTemplateCard/GatewayTemplateCard";
 import {
-  GATEWAY_MCP_ICON_COLOR_CLASSES,
-  GATEWAY_MCP_WIDE_ICON_IDS,
-} from "@/src/features/ai-gateway/constants/gatewayMcpServerLogos";
-import {
   GATEWAY_MCP_SERVER_TEMPLATES,
   GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES,
   type GatewayMcpServerTemplate,
   type GatewayMcpServerTemplateCategory,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
+import { toGatewayMcpServerLogo } from "@/src/features/ai-gateway/fns/toGatewayMcpServerLogo";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayMcpServerTemplateGallery.module.css";
@@ -359,28 +356,13 @@ type McpTemplateCardProps = {
 
 function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
   const handleSelect = () => onSelect(template);
-  const scale = GATEWAY_MCP_WIDE_ICON_IDS.has(template.id) ? "wide" : "default";
 
   return (
     <GatewayTemplateCard
       name={template.name}
       description={template.description}
       previewHue="neutral"
-      preview={
-        template.logo.kind === "image"
-          ? {
-              kind: "image",
-              src: template.logo.src,
-              darkSrc: template.logo.darkSrc,
-              scale,
-            }
-          : {
-              kind: "icon",
-              icon: template.logo.icon,
-              colorClassName: GATEWAY_MCP_ICON_COLOR_CLASSES[template.id],
-              scale,
-            }
-      }
+      preview={toGatewayMcpServerLogo(template)}
       onSelect={handleSelect}
     />
   );

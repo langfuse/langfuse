@@ -2,12 +2,12 @@ import { Plus } from "@langfuse/icons";
 
 import { GatewayCatalogEmptyState } from "@/src/features/ai-gateway/components/GatewayCatalogEmptyState/GatewayCatalogEmptyState";
 import { NoMcpServersDiagram } from "@/src/features/ai-gateway/components/GatewayMcpPage/components/GatewayMcpServersEmptyState/components/NoMcpServersDiagram";
-import { GatewayMcpServerLogo } from "@/src/features/ai-gateway/components/GatewayMcpServerLogo/GatewayMcpServerLogo";
 import { GATEWAY_SETUP_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import {
   GATEWAY_MCP_SERVER_TEMPLATES,
   type GatewayMcpServerTemplate,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
+import { toGatewayMcpServerLogo } from "@/src/features/ai-gateway/fns/toGatewayMcpServerLogo";
 
 const EMPTY_STATE_TEMPLATE_IDS = [
   "github",
@@ -100,7 +100,7 @@ function buildTemplateOptions(
     id: template.id,
     title: template.name,
     hint: template.description,
-    iconNode: <GatewayMcpServerLogo template={template} />,
+    logo: toGatewayMcpServerLogo(template),
     ...(onSelectTemplate
       ? {
           actionLabel: "Configure",
