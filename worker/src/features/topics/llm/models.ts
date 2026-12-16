@@ -35,6 +35,7 @@ import {
   recordTopicModelCall,
   recordTopicRequestBytes,
   recordTopicTokenUsage,
+  type TopicModelCallKind,
 } from "../metrics";
 import {
   llmRequestEgressBytes,
@@ -136,6 +137,7 @@ async function topicModelCall<T>(
   requestBytes: number,
   metadata: TopicCallMetadata | undefined,
   call: (maxRetries: number) => Promise<T>,
+  kind: TopicModelCallKind = stage,
 ): Promise<T> {
   // A summary 429 waits for the trace queue's backoff; other stages keep the SDK's retries.
   const ownRetries = stage === "summary";
@@ -144,6 +146,7 @@ async function topicModelCall<T>(
     async (span) => {
       const fields: Record<string, string | number | string[]> = {
         "langfuse.topics.stage": stage,
+        "langfuse.topics.call": kind,
         "langfuse.topics.model": model.model,
         "langfuse.topics.adapter": model.adapter,
         "langfuse.topics.request_bytes": requestBytes,
@@ -158,11 +161,11 @@ async function topicModelCall<T>(
       for (const [key, value] of Object.entries(identifiers))
         if (value != null) fields[`langfuse.topics.${key}`] = value;
       span.setAttributes(fields);
-      recordTopicRequestBytes(stage, model.adapter, requestBytes);
+      recordTopicRequestBytes(stage, model.adapter, requestBytes, kind);
       for (let attempt = 0; ; attempt++) {
         try {
           const result = await call(ownRetries ? 0 : 2);
-          recordTopicModelCall(stage, model.adapter, {});
+          recordTopicModelCall(stage, model.adapter, {}, kind);
           // Shared egress metric; like llmaj, counted after a successful send.
           recordExportVolume({
             integration: "topics",
@@ -173,10 +176,12 @@ async function topicModelCall<T>(
         } catch (error) {
           const failure = topicProviderError(error, model);
           const { httpStatus } = failure.details;
-          recordTopicModelCall(stage, model.adapter, {
-            httpStatus,
-            reason: failure.reason,
-          });
+          recordTopicModelCall(
+            stage,
+            model.adapter,
+            { httpStatus, reason: failure.reason },
+            kind,
+          );
           const responseMetadata = getTopicTextResponseMetadata(error);
           const failed = {
             ...fields,
@@ -244,6 +249,12 @@ async function structuredCall<T>(
     return priced;
   }
   const trace = await topicTraceSink(traceName, projectId, metadata);
+  const kind: TopicModelCallKind =
+    traceName === "topics-merge-judge"
+      ? "merge_judge"
+      : traceName === "topics-hierarchy"
+        ? "hierarchy"
+        : stage;
   const result = await topicModelCall(
     stage,
     model,
@@ -265,11 +276,13 @@ async function structuredCall<T>(
             }
           : undefined,
       }),
+    kind,
   );
-  recordTopicTokenUsage(stage, {
-    input: result.usage.inputTokens,
-    output: result.usage.outputTokens,
-  });
+  recordTopicTokenUsage(
+    stage,
+    { input: result.usage.inputTokens, output: result.usage.outputTokens },
+    kind,
+  );
   // A paid response can fail local validation during a naming retry.
   const priced = await priceResponse(result);
   return { output: schema.parse(result.output), ...priced };
