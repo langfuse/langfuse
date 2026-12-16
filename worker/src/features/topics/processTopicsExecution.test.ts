@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
   runs: new Map<string, TopicRun>(),
   assignments: new Map<string, TopicAssignment>(),
   facets: new Map<string, TopicFacetVersion>(),
+  shuttingDown: false,
   visible: true,
   hiddenSources: 0,
   resultReads: vi.fn(),
@@ -407,6 +408,7 @@ vi.mock("./llm/models", () => ({
   hierarchyCall: (_models: unknown, ...args: unknown[]) =>
     state.hierarchy(...args),
 }));
+vi.mock("../health", () => ({ isSigtermReceived: () => state.shuttingDown }));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
   // Stubs return only the fit; the profile is the runner's concern.
@@ -420,6 +422,7 @@ import {
   processTopicRuleRefit,
   processTopicUpdateExecution,
 } from "./processTopicsExecution";
+import { TopicsFitKilled } from "./numeric";
 
 function inTimeRange(
   row: Pick<TopicSummary, "unitStartTime">,
@@ -2600,6 +2603,44 @@ describe("Topics execution", () => {
       1,
       { outcome: "interrupted", trigger: "manual", owner: "platform" },
     );
+  });
+
+  it("keeps a refit whose fit process a deploy killed pending, so the replayed job completes it", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.numeric.mockImplementationOnce(async () => {
+      throw new TopicsFitKilled("signal SIGTERM");
+    });
+    state.shuttingDown = true;
+    try {
+      expect(
+        await processTopicRuleRefit({ projectId: "project", runId: "refit" }),
+      ).toBe("interrupted");
+    } finally {
+      state.shuttingDown = false;
+    }
+    expect(state.runs.get("refit")?.status).toBe("pending");
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    expect(state.runs.get("refit")?.status).toBe("completed");
   });
 
   it("counts a refit whose naming output fails validation as a customer failure", async () => {

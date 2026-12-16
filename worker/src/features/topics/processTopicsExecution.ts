@@ -79,11 +79,13 @@ import {
   partitionClusterSettings,
   runTopicClustering,
   SINGLE_TOPIC_PARTITION_SIZE,
+  TopicsFitKilled,
   TopicsFitTimeout,
   type TopicFitProfile,
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
+import { isSigtermReceived } from "../health";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   carryClaimedTopics,
@@ -134,6 +136,9 @@ const NAMING_CONCURRENCY = 4;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
+/** A deploy stops the worker and its fit process together; the fit saved nothing yet. */
+const interruptedByShutdown = (error: unknown) =>
+  error instanceof TopicsFitKilled && isSigtermReceived();
 const isExecutionFailure = (error: unknown) =>
   error instanceof TopicsProviderUnavailable;
 async function saveProgress(
@@ -1449,6 +1454,8 @@ async function clusterFacet(
     progress.error = run.error;
   } catch (error) {
     if (error instanceof LangfuseNotFoundError) throw error;
+    // The rule refit puts its run back to pending instead.
+    if (scope.ruleId !== null && interruptedByShutdown(error)) throw error;
     try {
       await saveTopicRun({
         ...run,
@@ -1915,7 +1922,7 @@ export async function processTopicRuleRefit({
 }: {
   projectId: string;
   runId: string;
-}): Promise<void> {
+}): Promise<"interrupted" | void> {
   const run = await getTopicRun(projectId, runId);
   // Rule and its runs may have been deleted while this job was queued.
   if (!run?.ruleId) return;
@@ -1941,6 +1948,7 @@ export async function processTopicRuleRefit({
   let failure: unknown;
   let deleted = false;
   let skipped = false;
+  let interrupted = false;
   const progress: TopicFacetProgress = {
     facetId: run.facetId,
     facetVersion: run.facetVersion,
@@ -2042,13 +2050,23 @@ export async function processTopicRuleRefit({
           deleted = true;
           return;
         }
+        const latest = await getTopicRun(projectId, runId);
+        if (interruptedByShutdown(error) && latest?.status === "running") {
+          await saveTopicRun({ ...latest, status: "pending" });
+          interrupted = true;
+          logger.warn("Topics rule refit interrupted by shutdown, retrying", {
+            projectId,
+            ruleId,
+            runId,
+          });
+          return;
+        }
         progress.outcome = "failed";
         failure = error;
         metrics.error("execution", error);
         if (isRejectedConnection(error))
           await pauseForRejectedConnection(projectId, error);
         // clusterFacet fails the run once fitting starts; earlier failures land here.
-        const latest = await getTopicRun(projectId, runId);
         if (latest?.status === "pending" || latest?.status === "running") {
           try {
             await saveTopicRun({
@@ -2081,6 +2099,7 @@ export async function processTopicRuleRefit({
       span.setAttribute("langfuse.topics.facet_outcome", progress.outcome);
     },
   );
+  if (interrupted) return "interrupted";
   if (deleted) return;
   metrics.ruleFit(
     skipped ? "skipped" : progress.outcome,
