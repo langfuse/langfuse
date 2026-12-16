@@ -244,6 +244,16 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
               <Text className="text-[#666666] text-[12px] leading-[20px] mt-3">
                 Only organization owners can change billing settings and caps.
               </Text>
+              <Text className="text-[#666666] text-[12px] leading-[20px] mt-2">
+                To cut volume from non-LLM spans, see{" "}
+                <a
+                  href="https://langfuse.com/docs/administration/drop-non-llm-spans"
+                  className="text-[#666666] underline"
+                >
+                  Find and drop non-LLM spans
+                </a>
+                .
+              </Text>
             </Section>
 
             <Hr className="border border-solid border-[#eaeaea] my-[26px] mx-0 w-full" />
