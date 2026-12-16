@@ -5,10 +5,10 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
-  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { GatewayPolicyRepository } from "@/src/features/ai-gateway/server/policies/gatewayPolicyRepository";
 import {
   type GatewayAssignedPolicyRecord,
@@ -21,17 +21,17 @@ import {
   type GatewayEffectiveModelAccessPolicy,
   type GatewayModelAccessConfig,
   GatewayModelAccessConfigSchema,
-  type GatewayModelAccessPolicyAssignmentInput,
   type GatewayModelAccessPolicyRow,
   type GatewayReasoningLevel,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import type { GatewayTargetAssignmentInput } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 const MODEL_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayModelAccessConfig> =
   {
     type: "MODEL_ACCESS",
     resourceType: "gatewayModelAccessPolicy",
-    everyoneLabel: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+    everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
     maxPerOrganization: GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
     maxBulkCount: GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
     singleDefaultPolicy: true,
@@ -193,7 +193,7 @@ export class GatewayModelAccessPolicyService {
     onlyPricedModels: boolean;
     allowFastMode: boolean;
     maxReasoningLevel: GatewayReasoningLevel | null;
-    assignments: GatewayModelAccessPolicyAssignmentInput[];
+    assignments: GatewayTargetAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
     const created = await this.policies.create(MODEL_ACCESS_POLICY_SPEC, {
@@ -220,7 +220,7 @@ export class GatewayModelAccessPolicyService {
     allowFastMode?: boolean;
     maxReasoningLevel?: GatewayReasoningLevel | null;
     expectedUpdatedAt?: Date;
-    assignments: GatewayModelAccessPolicyAssignmentInput[];
+    assignments: GatewayTargetAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
     const updated = await this.policies.update(MODEL_ACCESS_POLICY_SPEC, {
@@ -246,7 +246,7 @@ export class GatewayModelAccessPolicyService {
   setAssignmentsForMany(params: {
     organizationId: string;
     target: GatewayPolicyBulkTarget;
-    assignments: GatewayModelAccessPolicyAssignmentInput[];
+    assignments: GatewayTargetAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
     return this.policies.setAssignmentsForMany(

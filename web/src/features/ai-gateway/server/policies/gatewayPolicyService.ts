@@ -8,6 +8,7 @@ import {
   Prisma,
   type PrismaClient,
 } from "@langfuse/shared/src/db";
+import { z } from "zod/v4";
 
 import {
   mapGatewayTargetAssignments,
@@ -25,9 +26,22 @@ import {
   GatewayPolicyRepository,
 } from "./gatewayPolicyRepository";
 
-export type GatewayPolicyBulkTarget =
-  | { type: "ids"; ids: string[] }
-  | { type: "matching"; searchQuery?: string };
+export function createGatewayPolicyBulkTargetInput(maxIds: number) {
+  return z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("ids"),
+      ids: z.array(z.string().min(1)).min(1).max(maxIds),
+    }),
+    z.object({
+      type: z.literal("matching"),
+      searchQuery: z.string().trim().optional(),
+    }),
+  ]);
+}
+
+export type GatewayPolicyBulkTarget = z.infer<
+  ReturnType<typeof createGatewayPolicyBulkTargetInput>
+>;
 
 export type GatewayAssignedPolicyRecord = {
   id: string;
@@ -293,14 +307,7 @@ export class GatewayPolicyService {
 
     const updated = await this.writePolicy(spec, async (tx) => {
       const repo = new GatewayPolicyRepository(tx);
-      if (
-        spec.singleDefaultPolicy &&
-        assignments.some((assignment) => assignment.scope === "ORGANIZATION")
-      ) {
-        await repo.lockOrganizationForPolicyType(
-          params.organizationId,
-          spec.type,
-        );
+      if (spec.singleDefaultPolicy) {
         await this.assertSingleDefaultPolicy(
           repo,
           spec,
@@ -390,10 +397,6 @@ export class GatewayPolicyService {
               "Only one policy can apply to Everyone (default)",
           );
         }
-        await repo.lockOrganizationForPolicyType(
-          params.organizationId,
-          spec.type,
-        );
         await this.assertSingleDefaultPolicy(
           repo,
           spec,
@@ -526,6 +529,7 @@ export class GatewayPolicyService {
     ) {
       return;
     }
+    await repo.lockOrganizationForPolicyType(organizationId, spec.type);
     const existingDefaultId = await repo.findDefaultPolicyId({
       organizationId,
       type: spec.type,
