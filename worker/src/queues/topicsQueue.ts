@@ -16,7 +16,7 @@ const INTERRUPTED_REFIT_DELAY_MS = 30_000;
 /** Snapshot fits and rule refits share the update queue and its concurrency. */
 export const topicsUpdateQueueProcessor: Processor<
   TQueueJobTypes[QueueName.TopicsUpdate]
-> = async (job, token) => {
+> = async (job) => {
   const { data } = job;
   return withTopicsOrg(data.payload.projectId, async () => {
     switch (data.name) {
@@ -25,9 +25,10 @@ export const topicsUpdateQueueProcessor: Processor<
       case QueueJobs.TopicsRuleRefit:
         // A deploy ended the fit; the run is pending again, so another worker repeats it.
         if ((await processTopicRuleRefit(data.payload)) === "interrupted") {
+          // job.token: WorkerManager's wrapper does not forward the processor's token.
           await job.moveToDelayed(
             Date.now() + INTERRUPTED_REFIT_DELAY_MS,
-            token,
+            job.token,
           );
           throw new DelayedError();
         }

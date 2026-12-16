@@ -53,10 +53,11 @@ describe("Topics update queue", () => {
     mocks.refit.mockResolvedValue("interrupted");
     const moveToDelayed = vi.fn();
     await expect(
-      topicsUpdateQueueProcessor(
-        { ...refitJob, moveToDelayed } as unknown as UpdateJob,
-        "token",
-      ),
+      topicsUpdateQueueProcessor({
+        ...refitJob,
+        token: "token",
+        moveToDelayed,
+      } as unknown as UpdateJob),
     ).rejects.toBeInstanceOf(DelayedError);
     expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(
       expect.any(Number),

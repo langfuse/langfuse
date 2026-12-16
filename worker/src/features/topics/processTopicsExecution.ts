@@ -85,7 +85,7 @@ import {
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
-import { isSigtermReceived } from "../health";
+import { topicRefitsStopping } from "./refitShutdown";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   carryClaimedTopics,
@@ -139,13 +139,13 @@ const errorMessage = (error: unknown) =>
 class TopicsRefitStopped extends Error {}
 /** Ends a rule refit between steps once the worker shuts down; called only before its topics are saved. */
 function stopForShutdown(scope: Pick<FitScope, "ruleId">) {
-  if (scope.ruleId !== null && isSigtermReceived())
+  if (scope.ruleId !== null && topicRefitsStopping())
     throw new TopicsRefitStopped("Topics rule refit stopped for shutdown");
 }
 /** A deploy stops the worker and its fit process together; the run saved no topics yet. */
 const interruptedByShutdown = (error: unknown) =>
   error instanceof TopicsRefitStopped ||
-  (error instanceof TopicsFitKilled && isSigtermReceived());
+  (error instanceof TopicsFitKilled && topicRefitsStopping());
 const isExecutionFailure = (error: unknown) =>
   error instanceof TopicsProviderUnavailable;
 async function saveProgress(

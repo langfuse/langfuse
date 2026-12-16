@@ -408,7 +408,9 @@ vi.mock("./llm/models", () => ({
   hierarchyCall: (_models: unknown, ...args: unknown[]) =>
     state.hierarchy(...args),
 }));
-vi.mock("../health", () => ({ isSigtermReceived: () => state.shuttingDown }));
+vi.mock("./refitShutdown", () => ({
+  topicRefitsStopping: () => state.shuttingDown,
+}));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
   // Stubs return only the fit; the profile is the runner's concern.
