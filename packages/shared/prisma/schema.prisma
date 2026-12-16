@@ -85,7 +85,8 @@ model User {
   tracingReadinessCreated   TracingReadinessSettings[]  @relation("CreatedByUser")
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
-  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy") @ignore
+  gatewayPoliciesCreated            GatewayPolicy[]            @relation("GatewayPolicyCreatedBy")
   gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
   gatewayMcpServersCreated          GatewayMcpServer[]         @relation("GatewayMcpServerCreatedBy")
   gatewayMcpUserCredentials         GatewayMcpUserCredential[]
@@ -107,7 +108,8 @@ model User {
   haloAutomations                     HaloAutomation[]
   manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
-  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser") @ignore
+  gatewayPolicyAssignments            GatewayPolicyAssignment[]            @relation("GatewayPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
   reports                 Report[]
@@ -162,8 +164,10 @@ model Organization {
   gatewaySpendLimits               GatewaySpendLimit[]
   gatewayGuardrails                GatewayGuardrail[]
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
-  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
-  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]           @ignore
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
+  gatewayPolicies                  GatewayPolicy[]
+  gatewayPolicyAssignments         GatewayPolicyAssignment[]
   gatewayVirtualModels             GatewayVirtualModel[]
   gatewayMcpServers                GatewayMcpServer[]
   gatewayMcpUserCredentials        GatewayMcpUserCredential[]
@@ -296,7 +300,8 @@ model ApiKey {
   gatewayAssociation  GatewayApiKeyAssociation?
   gatewaySpendLimits  GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
-  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
+  gatewayPolicyAssignments            GatewayPolicyAssignment[]
   roleAssignments     RoleAssignment[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentApiKey") @ignore
@@ -624,6 +629,7 @@ model GatewayGuardrailAssignment {
   @@map("gateway_guardrail_assignments")
 }
 
+// Unused; kept until no deployed version selects from these legacy tables, then dropped.
 enum GatewayModelAccessAssignmentScope {
   ORGANIZATION
   GROUP
@@ -640,22 +646,14 @@ enum GatewayReasoningLevel {
   MAX
 }
 
-// A named set of allowed model patterns (glob `*` and `-` excludes) that grants
-// callers access to models. Policies assigned to a group, user, or API key
-// replace any ORGANIZATION ("Everyone") policy for that caller.
 model GatewayModelAccessPolicy {
   id                String                               @id @default(cuid())
   organizationId    String                               @map("organization_id")
   organization      Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name              String
-  // Model patterns granted by this policy; `[]` grants no models.
   allowedModels     Json                                 @default("[]") @map("allowed_models") @db.JsonB
-  // When true, models without an organization or Langfuse price are denied
-  // (unless the connection's provider reports billed cost directly).
   onlyPricedModels  Boolean                              @default(false) @map("only_priced_models")
-  // When false, requests asking for provider fast or priority tiers are denied.
   allowFastMode     Boolean                              @default(true) @map("allow_fast_mode")
-  // Null means no cap; when set, explicit reasoning levels above this are denied.
   maxReasoningLevel GatewayReasoningLevel?               @map("max_reasoning_level")
   createdBy         String?                              @map("created_by")
   createdByUser     User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
@@ -666,11 +664,9 @@ model GatewayModelAccessPolicy {
   @@unique([organizationId, name])
   @@index([organizationId])
   @@map("gateway_model_access_policies")
+  @@ignore
 }
 
-// Applies a model access policy to Everyone (ORGANIZATION), a Group, a User, or
-// one gateway API key. Each scope sets exactly its subject column (checked in
-// the database); each policy has at most one assignment per subject.
 model GatewayModelAccessPolicyAssignment {
   id             String                            @id @default(cuid())
   policyId       String                            @map("policy_id")
@@ -688,6 +684,68 @@ model GatewayModelAccessPolicyAssignment {
 
   @@index([organizationId, policyId], map: "gateway_model_access_policy_assignments_org_policy_idx")
   @@map("gateway_model_access_policy_assignments")
+  @@ignore
+}
+
+enum GatewayPolicyType {
+  MODEL_ACCESS
+  MODEL_RATE_LIMIT
+  MCP_ACCESS
+}
+
+enum GatewayPolicyAssignmentScope {
+  ORGANIZATION
+  GROUP
+  USER
+  API_KEY
+}
+
+// Stateless, reusable gateway governance rule (model access, model rate limits,
+// MCP access). `config` is validated per `type` via Zod on every write and read.
+model GatewayPolicy {
+  id             String                    @id @default(cuid())
+  organizationId String                    @map("organization_id")
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           GatewayPolicyType
+  name           String
+  config         Json                      @default("{}") @db.JsonB
+  createdBy      String?                   @map("created_by")
+  createdByUser  User?                     @relation("GatewayPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt      DateTime                  @default(now()) @map("created_at")
+  updatedAt      DateTime                  @default(now()) @updatedAt @map("updated_at")
+  assignments    GatewayPolicyAssignment[]
+
+  // Composite unique target so `gateway_policy_assignments` can FK `(policy_id, policy_type)`.
+  @@unique([id, type])
+  @@unique([organizationId, type, name])
+  @@map("gateway_policies")
+}
+
+// Applies a GatewayPolicy to Everyone (ORGANIZATION), a Group, a User, or one
+// gateway API key. Each scope sets exactly its subject column (checked in the
+// database); `policyType` is guarded by a composite FK to `gateway_policies`
+// so Postgres can enforce per-type ORGANIZATION uniqueness rules directly.
+model GatewayPolicyAssignment {
+  id             String                       @id @default(cuid())
+  policyId       String                       @map("policy_id")
+  policyType     GatewayPolicyType            @map("policy_type")
+  policy         GatewayPolicy                @relation(fields: [policyId, policyType], references: [id, type], onDelete: Cascade)
+  organizationId String                       @map("organization_id")
+  organization   Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scope          GatewayPolicyAssignmentScope
+  apiKeyId       String?                      @map("api_key_id")
+  apiKey         ApiKey?                      @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  userId         String?                      @map("user_id")
+  user           User?                        @relation("GatewayPolicyAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                      @map("group_id")
+  group          Group?                       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt      DateTime                     @default(now()) @map("created_at")
+
+  @@index([organizationId])
+  @@index([apiKeyId])
+  @@index([userId])
+  @@index([groupId])
+  @@map("gateway_policy_assignments")
 }
 
 // A virtual model (`route:<slug>`) that routes requests across ordered fallback
@@ -712,6 +770,8 @@ enum GatewayMcpAuthType {
   NONE
   API_KEY_SHARED
   API_KEY_USER
+  OAUTH_USER
+  OAUTH_CLIENT_CREDENTIALS
 }
 
 enum GatewayMcpCapability {
@@ -730,6 +790,7 @@ model GatewayMcpServer {
   authType             GatewayMcpAuthType         @default(NONE) @map("auth_type")
   authHeaderName       String?                    @map("auth_header_name")
   authHeaderPrefix     String?                    @map("auth_header_prefix")
+  oauthConfig          Json?                      @map("oauth_config")
   encryptedCredential  String?                    @map("encrypted_credential")
   disabledCapabilities GatewayMcpCapability[]     @default([]) @map("disabled_capabilities")
   createdBy            String?                    @map("created_by")
@@ -743,19 +804,20 @@ model GatewayMcpServer {
   @@map("gateway_mcp_servers")
 }
 
-// Encrypted per-user static credential for an API_KEY_USER MCP server.
+// Encrypted per-user credential (API key or OAuth token set) for an API_KEY_USER or OAUTH_USER MCP server.
 model GatewayMcpUserCredential {
-  id                   String           @id @default(cuid())
-  organizationId       String           @map("organization_id")
-  organization         Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  serverId             String           @map("server_id")
-  server               GatewayMcpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  id                  String           @id @default(cuid())
+  organizationId      String           @map("organization_id")
+  organization        Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serverId            String           @map("server_id")
+  server              GatewayMcpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
   userId              String           @map("user_id")
   user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   encryptedCredential String           @map("encrypted_credential")
   displaySecretKey    String?          @map("display_secret_key")
+  expiresAt           DateTime?        @map("expires_at")
   createdAt           DateTime         @default(now()) @map("created_at")
-  updatedAt            DateTime         @default(now()) @updatedAt @map("updated_at")
+  updatedAt           DateTime         @default(now()) @updatedAt @map("updated_at")
 
   @@unique([organizationId, serverId, userId], map: "gateway_mcp_user_credentials_org_server_user_key")
   @@index([organizationId, userId], map: "gateway_mcp_user_credentials_org_user_idx")
@@ -1013,7 +1075,8 @@ model Group {
   roleAssignments             RoleAssignment[]
   gatewaySpendLimits          GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
-  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
+  gatewayPolicyAssignments            GatewayPolicyAssignment[]
 
   @@index([orgId, displayName])
   @@map("groups")
@@ -1837,6 +1900,10 @@ model TracingReadinessSettings {
   // A trace is due this long after its latest event. Null uses the worker's
   // default idle time. Bounds are enforced on write, not in the DB.
   traceIdleMs Int? @map("trace_idle_ms")
+
+  // A session is due this long after its latest event. Null uses the default
+  // session idle time.
+  sessionIdleMs Int? @map("session_idle_ms")
 
   @@map("tracing_readiness_settings")
 }

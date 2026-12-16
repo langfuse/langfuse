@@ -1,3 +1,4 @@
+import { DelayedError } from "bullmq";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -46,5 +47,21 @@ describe("Topics update queue", () => {
       runId: "run",
     });
     expect(mocks.update).toHaveBeenCalledOnce();
+  });
+
+  it("delays the job of a refit interrupted by shutdown so it runs again", async () => {
+    mocks.refit.mockResolvedValue("interrupted");
+    const moveToDelayed = vi.fn();
+    await expect(
+      topicsUpdateQueueProcessor({
+        ...refitJob,
+        token: "token",
+        moveToDelayed,
+      } as unknown as UpdateJob),
+    ).rejects.toBeInstanceOf(DelayedError);
+    expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Number),
+      "token",
+    );
   });
 });

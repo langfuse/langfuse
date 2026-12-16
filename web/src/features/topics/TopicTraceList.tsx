@@ -33,6 +33,8 @@ import {
 import { FacetTraceSource } from "./useFacetTopicTraces";
 import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
 import { TopicsTraceToolbar } from "./TopicsTraceToolbar";
+import { TopicSummaryBadge } from "./TopicSummaryBadge";
+import { type LabelColors, topicSummary } from "./topic-status-badges";
 
 /** With the table's own 4px (8px on the first column), cells end up 16px from each edge. */
 const CELL = "block px-3";
@@ -93,6 +95,7 @@ export function TopicTraceList({
   tracePanelRef,
   search,
   topicColors,
+  labelColors,
   emptyMessage = "No trace summaries.",
 }: TopicTraceListProps) {
   const { rows } = traces;
@@ -170,12 +173,21 @@ export function TopicTraceList({
             size: topicWidth,
             minSize: TOPIC_MIN_WIDTH,
             cell: ({ row }) => {
-              // Outliers read Unassigned, as in the topic rows and on the map.
               const name =
                 row.original.topicName ??
-                (row.original.outcome === "outlier"
-                  ? "Unassigned"
-                  : row.original.outcome.replaceAll("_", " "));
+                (row.original.outcome === "outlier" ? "Unassigned" : null);
+              if (!name) {
+                return (
+                  <span
+                    className={cn(
+                      CELL,
+                      "text-muted-foreground font-mono text-xs",
+                    )}
+                  >
+                    —
+                  </span>
+                );
+              }
               return (
                 <span
                   className={cn(
@@ -222,17 +234,40 @@ export function TopicTraceList({
       size: summaryWidth,
       minSize: 180,
       cell: ({ row }) => {
-        const summary = row.original.summary || "No applicable summary.";
+        const { badge, summary } = topicSummary(row.original, labelColors);
+        const stackInSummary = wrapsSummary && summaryWidth < 420;
+        let summaryLayoutClass = "items-center gap-2";
+        if (stackInSummary) summaryLayoutClass = "flex-col items-start gap-1";
+        else if (wrapsSummary) summaryLayoutClass = "items-start gap-2";
+        let badgeWidthClass = "max-w-48";
+        if (stackInSummary) badgeWidthClass = "max-w-full";
+        else if (summary) badgeWidthClass = "max-w-[min(12rem,45%)]";
         return (
-          <p
-            className={cn(
-              wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
-              CELL,
+          <div className={cn("flex min-w-0 px-3", summaryLayoutClass)}>
+            {badge && (
+              <span
+                className={cn(
+                  "inline-flex min-w-0 shrink-0 items-center",
+                  badgeWidthClass,
+                  !stackInSummary && wrapsSummary && "mt-0.5",
+                )}
+              >
+                <TopicSummaryBadge badge={badge} />
+              </span>
             )}
-            title={summary}
-          >
-            {summary}
-          </p>
+            {summary && (
+              <p
+                className={cn(
+                  "min-w-0",
+                  !stackInSummary && "flex-1",
+                  wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
+                )}
+                title={summary}
+              >
+                {summary}
+              </p>
+            )}
+          </div>
         );
       },
     },
@@ -264,7 +299,7 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
-            {titleBadge && (
+            {titleBadge && !titleBadge.ownLine && (
               <span className="flex self-center">
                 <Badge
                   text={titleBadge.text}
@@ -307,6 +342,9 @@ export function TopicTraceList({
             )}
           </div>
         </div>
+        {titleBadge?.ownLine && (
+          <Badge text={titleBadge.text} color={titleBadge.color} size="sm" />
+        )}
         {description && (
           <p
             className="text-muted-foreground line-clamp-2 text-sm"
@@ -360,6 +398,8 @@ type TopicTraceListProps = {
   titleBadge?: {
     text: string;
     color: ComponentProps<typeof Badge>["color"];
+    /** Below the title: beside a map the list is narrow, and a long group name would shorten the topic name. */
+    ownLine?: boolean;
   };
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */
@@ -380,6 +420,8 @@ type TopicTraceListProps = {
   emptyMessage?: string;
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
+  /** Maps categorical facet label names to their group badge hues. */
+  labelColors?: LabelColors;
 };
 
 function countLabel(count: number, shareOf: number | undefined) {

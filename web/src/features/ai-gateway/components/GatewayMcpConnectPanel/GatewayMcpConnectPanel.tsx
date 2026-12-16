@@ -74,7 +74,11 @@ export function GatewayMcpConnectPanel({
       {userCredential ? (
         <Stepper
           number={1}
-          title="Add your credentials"
+          title={
+            userCredential.mode === "oauth"
+              ? "Sign in with your account"
+              : "Add your credentials"
+          }
           isCollapsible={false}
           variant="outline"
           size="sm"

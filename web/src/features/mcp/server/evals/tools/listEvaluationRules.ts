@@ -28,8 +28,7 @@ export const [listEvaluationRulesTool, handleListEvaluationRules] = defineTool({
         const { rules, totalItems } = await createMcpRuleService(context).list({
           projectId: context.projectId,
           ...listInput,
-          targetObjects:
-            target === undefined ? undefined : toRuleTargetObjects(target),
+          targetObjects: toRuleTargetObjects(target),
         });
         return EvaluationRulesResponseSchema.parse({
           data: rules.map(toMcpEvaluationRule),

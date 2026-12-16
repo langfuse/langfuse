@@ -658,9 +658,11 @@ export function SampleObservationSelectorBase(
             hiddenFilters={search.hiddenFilters}
             observed={observed}
             erroredColumns={options.erroredColumns}
+            retryingColumns={options.retryingColumns}
             registry={searchRegistry}
             onApplyFilters={search.applyFilters}
             onRequestColumns={options.requestColumns}
+            onRetryColumn={options.retryColumn}
             presetSections={reusableRuleFilters.sections}
             onQueryPresetPick={onQueryPresetPick}
             aiDataContext={aiDataContext}

@@ -19,6 +19,7 @@ export const PerUserCredentialNeeded = meta.story({
     serverName: "linear",
     endpointUrl: "https://gateway.cloud.langfuse.com/mcp/linear",
     userCredential: {
+      mode: "api_key",
       hasCredential: false,
       displaySecretKey: null,
       isSaving: false,
@@ -35,6 +36,7 @@ export const PerUserCredentialConfigured = meta.story({
     serverName: "linear",
     endpointUrl: "https://gateway.cloud.langfuse.com/mcp/linear",
     userCredential: {
+      mode: "api_key",
       hasCredential: true,
       displaySecretKey: "··sdas",
       isSaving: false,
@@ -51,12 +53,28 @@ export const PerUserCredentialError = meta.story({
     serverName: "linear",
     endpointUrl: "https://gateway.cloud.langfuse.com/mcp/linear",
     userCredential: {
+      mode: "api_key",
       hasCredential: false,
       displaySecretKey: null,
       isSaving: false,
       isDeleting: false,
       errorMessage: "Could not save API key. Try again.",
       onSave: fn(),
+      onDelete: fn(),
+    },
+  },
+});
+
+export const PerUserOAuthConnected = meta.story({
+  args: {
+    serverName: "github",
+    endpointUrl: "https://gateway.cloud.langfuse.com/mcp/github",
+    userCredential: {
+      mode: "oauth",
+      hasCredential: true,
+      isDeleting: false,
+      errorMessage: null,
+      onAuthorize: fn(),
       onDelete: fn(),
     },
   },

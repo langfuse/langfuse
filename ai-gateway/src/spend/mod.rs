@@ -26,8 +26,8 @@ use window::Window;
 
 use crate::{
     capture::{InferenceFacts, RelayOutcome},
-    config::SpendCountersConfig,
     providers::usage::{UsageDetails, provider_usage, reports_billed_cost},
+    redis_store::{GatewayRedis, Unavailable},
     resolution::{
         ControlPlaneClient, ModelPricing, Provider, ResolutionError, ResolvedRequestContext,
         SpendLimit, SpendLimitExceeded,
@@ -98,23 +98,14 @@ impl SpendTasks {
 
 impl SpendLimits {
     pub(crate) fn new(
-        config: Option<SpendCountersConfig>,
+        redis: Option<Arc<GatewayRedis>>,
         control_plane: Arc<ControlPlaneClient>,
     ) -> Self {
         Self {
-            counters: config.map(|config| Arc::new(RedisCounters::new(config))),
+            counters: redis.map(|redis| Arc::new(RedisCounters::new(redis))),
             control_plane: Some(control_plane),
             tasks: Arc::default(),
             restores: Arc::default(),
-        }
-    }
-
-    /// Connects to the counter Redis ahead of the first request. `None` when no Redis
-    /// is configured.
-    pub(crate) async fn open_connection(&self) -> Option<bool> {
-        match &self.counters {
-            Some(counters) => Some(counters.open_connection().await),
-            None => None,
         }
     }
 
@@ -203,7 +194,7 @@ async fn current_usage<'a>(
     limits: &'a [SpendLimit],
     organization_id: &str,
     now: DateTime<Utc>,
-) -> Result<Vec<LimitUsage<'a>>, store::Unavailable> {
+) -> Result<Vec<LimitUsage<'a>>, Unavailable> {
     let windows: Vec<Window> = limits
         .iter()
         .map(|limit| Window::current(organization_id, limit, now))

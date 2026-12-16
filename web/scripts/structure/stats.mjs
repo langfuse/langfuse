@@ -1,18 +1,15 @@
 #!/usr/bin/env node
 // Structure stats — violations per project-structure-RFC rule over web/src.
 //
-//   pnpm structure:stats                     per-rule counts (+ Δ vs baseline)
+//   pnpm structure:stats                     per-rule counts
 //   pnpm structure:stats --rule 8            drill down: list rule 8 violations
 //   pnpm structure:stats --scope src/features/traces
 //                                            count only violations touching a path
-//   pnpm structure:stats --diff              list new/fixed items vs the baseline
-//   pnpm structure:stats --baseline          (re)write .structure-baseline.json
 //   pnpm structure:stats --next [n]          top n work items to fix next (default 6)
 //   pnpm structure:stats --json              machine-readable output
 //
 // Import-shaped rules run on a dependency-cruiser graph (same options as
 // .dependency-cruiser.js); file-shaped rules run on a TS-parse census.
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +23,6 @@ import { computeNextItems, RULE_LABELS } from "./next.mjs";
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
-const BASELINE_PATH = `${webRoot}/.structure-baseline.json`;
 
 // --- args -------------------------------------------------------------------
 const args = process.argv.slice(2);
@@ -44,8 +40,6 @@ const useColor =
   process.stdout.isTTY && !process.env.NO_COLOR && !flag("no-color");
 /** @type {(code: string) => (s: string) => string} */
 const paint = (code) => (s) => (useColor ? `\x1b[${code}m${s}\x1b[0m` : `${s}`);
-const green = paint("32");
-const red = paint("31");
 const dim = paint("2");
 const bold = paint("1");
 
@@ -159,7 +153,7 @@ const RULES = [
   {
     id: 13,
     mech: "census",
-    title: "components/ui is frozen (file census — ratchet on adds)",
+    title: "components/ui is frozen (file census)",
     get: () => d.rule13(files),
   },
   {
@@ -180,8 +174,8 @@ const RULES = [
   },
   {
     id: 17,
-    mech: "ratchet",
-    title: "New code follows the rules; the baseline only shrinks",
+    mech: "review",
+    title: "New code follows the rules",
   },
   {
     id: 18,
@@ -228,42 +222,6 @@ const metrics = {
   "file-level eslint-disables (allowed, counted)": r16.fileLevel.length,
   "deep imports into features from non-feature code":
     outsideDeep.filter(inScope).length,
-};
-
-// --- baseline ----------------------------------------------------------------
-const baseline = existsSync(BASELINE_PATH)
-  ? JSON.parse(readFileSync(BASELINE_PATH, "utf8"))
-  : null;
-
-if (flag("baseline")) {
-  if (scope) {
-    console.error(
-      "--baseline cannot be combined with --scope (it must snapshot everything)",
-    );
-    process.exit(1);
-  }
-  const snapshot = {
-    rules: Object.fromEntries(
-      [...results].map(([id, v]) => [id, v.map((x) => x.key)]),
-    ),
-  };
-  writeFileSync(BASELINE_PATH, JSON.stringify(snapshot, null, 1) + "\n");
-  console.log(`baseline written: ${BASELINE_PATH.replace(webRoot + "/", "")}`);
-  process.exit(0);
-}
-
-// Scoped baseline counts: every violation key embeds its paths as
-// whitespace-delimited tokens, so token-prefix matching gives the same
-// semantics as inScope()'s path-prefix matching on current violations.
-/** @type {(key: string) => boolean} */
-const keyInScope = (key) =>
-  !scope || key.split(/\s+/).some((t) => t.startsWith(scope));
-/** @type {(id: number) => string[] | null} */
-const baselineKeys = (id) => {
-  /** @type {string[] | undefined} */
-  const keys = baseline?.rules?.[id];
-  if (!keys) return null;
-  return keys.filter(keyInScope);
 };
 
 // --- output ------------------------------------------------------------------
@@ -351,17 +309,6 @@ if (flag("json")) {
   process.exit(0);
 }
 
-/** @type {(delta: number) => string} */
-const fmtDelta = (delta) => {
-  if (delta === 0) {
-    return dim("±0");
-  }
-  if (delta < 0) {
-    return green(String(delta));
-  }
-  return red(`+${delta}`);
-};
-
 if (ruleFilter) {
   const id = Number(ruleFilter);
   const rule = RULES.find((r) => r.id === id);
@@ -384,33 +331,6 @@ if (ruleFilter) {
   process.exit(0);
 }
 
-if (flag("diff")) {
-  if (!baseline) {
-    console.error(
-      "no baseline — write one first: pnpm structure:stats --baseline",
-    );
-    process.exit(1);
-  }
-  let anything = false;
-  for (const r of RULES) {
-    if (!r.get) continue;
-    const now = new Set((results.get(r.id) ?? []).map((x) => x.key));
-    const base = new Set(baselineKeys(r.id) ?? []);
-    const fixed = [...base].filter((k) => !now.has(k));
-    const added = [...now].filter((k) => !base.has(k));
-    if (fixed.length === 0 && added.length === 0) continue;
-    anything = true;
-    console.log(
-      bold(`rule ${r.id} — ${r.title}  (${fmtDelta(now.size - base.size)})`),
-    );
-    for (const k of fixed) console.log(green("  − ") + dim(k));
-    for (const k of added) console.log(red("  + ") + k);
-    console.log();
-  }
-  if (!anything) console.log("no changes vs baseline");
-  process.exit(0);
-}
-
 console.log(
   bold(
     `Structure stats — web/src vs the project-structure RFC${scope ? `  (scope: ${scope})` : ""}`,
@@ -422,32 +342,18 @@ console.log(
   ),
 );
 console.log();
-console.log(dim(" rule  count      Δ  mechanism  title"));
+console.log(dim(" rule  count  mechanism  title"));
 let total = 0;
-let baseTotal = 0;
-let hasBaseline = false;
 for (const r of RULES) {
   const viols = r.get ? (results.get(r.id) ?? []) : null;
   const count = viols ? String(viols.length) : "—";
-  let delta = "";
-  if (viols) {
-    total += viols.length;
-    const bk = baselineKeys(r.id);
-    if (bk) {
-      hasBaseline = true;
-      baseTotal += bk.length;
-      delta = fmtDelta(viols.length - bk.length);
-    }
-  }
+  if (viols) total += viols.length;
   console.log(
-    `${String(r.id).padStart(5)}  ${count.padStart(5)}  ${delta.padStart(useColor && delta ? 14 : 5)}  ${r.mech.padEnd(9)}  ${r.title}`,
+    `${String(r.id).padStart(5)}  ${count.padStart(5)}  ${r.mech.padEnd(9)}  ${r.title}`,
   );
 }
 console.log();
-console.log(
-  bold(`total: ${total}`) +
-    (hasBaseline ? `  since baseline: ${fmtDelta(total - baseTotal)}` : ""),
-);
+console.log(bold(`total: ${total}`));
 console.log();
 for (const [k, val] of Object.entries(metrics))
   console.log(dim(`  ${String(val).padStart(5)}  ${k}`));
@@ -457,8 +363,3 @@ console.log(
     "drill down:  pnpm structure:stats --rule 8 [--scope src/features/traces]",
   ),
 );
-if (!baseline)
-  console.log(
-    dim("snapshot:    pnpm structure:stats --baseline   (enables Δ + --diff)"),
-  );
-else console.log(dim("what moved:  pnpm structure:stats --diff"));

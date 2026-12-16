@@ -3,28 +3,47 @@ import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 
 import type { Session } from "next-auth";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 import * as SharedServer from "@langfuse/shared/src/server";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
 import { z } from "zod/v4";
 import { PENDING_MEMBERSHIP_INVITE_MESSAGE } from "@/src/features/rbac/constants/membershipErrorMessages";
 
-const { addNotificationJobs, getNotificationJob } = vi.hoisted(() => ({
+const {
+  addNotificationJobs,
+  getNotificationJob,
+  defaultGatewayFetcher,
+  actualGetGatewayFetchRef,
+} = vi.hoisted(() => ({
   getNotificationJob: vi.fn<(jobId: string) => Promise<unknown>>(),
-  addNotificationJobs:
-    vi.fn<
-      (
-        jobs: Array<{ data: { payload: SharedServer.NotificationEventType } }>,
-      ) => Promise<unknown>
-    >(),
+  addNotificationJobs: vi.fn<
+    (
+      jobs: Array<{
+        data: { payload: SharedServer.NotificationEventType };
+      }>,
+    ) => Promise<unknown>
+  >(),
+  defaultGatewayFetcher: vi.fn<typeof fetch>(async () =>
+    Response.json({ data: [] }),
+  ),
+  actualGetGatewayFetchRef: {
+    current: undefined as unknown as typeof GatewayFetch.getGatewayFetch,
+  },
 }));
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   const actual = await importOriginal<typeof SharedServer>();
   return {
     ...actual,
-    testModelCall: vi.fn().mockResolvedValue(undefined),
     NotificationQueue: {
       getInstance: () => ({
         addBulk: addNotificationJobs,
@@ -38,7 +57,14 @@ vi.mock(
   "@/src/features/ai-gateway/server/provider/getGatewayFetch",
   async (importOriginal) => {
     const actual = await importOriginal<typeof GatewayFetch>();
-    return { getGatewayFetch: vi.fn(actual.getGatewayFetch) };
+    actualGetGatewayFetchRef.current = actual.getGatewayFetch;
+    return {
+      getGatewayFetch: vi.fn((params) =>
+        params.logContext === "AI Gateway credential validation"
+          ? defaultGatewayFetcher
+          : actual.getGatewayFetch(params),
+      ),
+    };
   },
 );
 
@@ -187,7 +213,16 @@ afterEach(async () => {
     EMAIL_FROM_ADDRESS: originalEmailConfig.emailFromAddress,
   });
   vi.clearAllMocks();
+  defaultGatewayFetcher.mockReset();
+  defaultGatewayFetcher.mockImplementation(async () =>
+    Response.json({ data: [] }),
+  );
   vi.mocked(getGatewayFetch).mockReset();
+  vi.mocked(getGatewayFetch).mockImplementation((params) =>
+    params.logContext === "AI Gateway credential validation"
+      ? defaultGatewayFetcher
+      : actualGetGatewayFetchRef.current(params),
+  );
 });
 
 async function authenticateRequest(
@@ -256,12 +291,17 @@ async function prepare(
     data: { name: "Gateway ingestion", orgId: org.id },
   });
   await createOrgMembership(prisma, { orgId: org.id, userId: user.id, role });
-  await prisma.gatewayModelAccessPolicy.create({
+  await prisma.gatewayPolicy.create({
     data: {
       organizationId: org.id,
+      type: "MODEL_ACCESS",
       name: "Default",
-      allowedModels: ["*"],
-      onlyPricedModels: false,
+      config: {
+        modelPatterns: ["*"],
+        onlyPricedModels: false,
+        allowFastMode: true,
+        maxReasoningLevel: null,
+      },
       assignments: {
         create: [{ organizationId: org.id, scope: "ORGANIZATION" }],
       },
@@ -1186,13 +1226,12 @@ describe("AI gateway control plane", () => {
       credential,
     });
 
-    expect(SharedServer.testModelCall).toHaveBeenCalledWith(
+    expect(defaultGatewayFetcher).toHaveBeenCalledWith(
+      new URL("https://api.openai.com/v1/models"),
       expect.objectContaining({
-        provider: "openai",
-        model: "gpt-4o-mini",
-        apiKey: expect.objectContaining({
-          baseURL: "https://api.openai.com/v1",
-          secretKey: expect.not.stringContaining(credential),
+        method: "GET",
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${credential}`,
         }),
       }),
     );
@@ -1230,11 +1269,12 @@ describe("AI gateway control plane", () => {
       credential,
     });
 
-    expect(SharedServer.testModelCall).toHaveBeenCalledWith(
+    expect(defaultGatewayFetcher).toHaveBeenCalledWith(
+      new URL("https://api.openai.com/v1/models"),
       expect.objectContaining({
-        provider: "openai",
-        apiKey: expect.objectContaining({
-          secretKey: expect.not.stringContaining(credential),
+        method: "GET",
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${credential}`,
         }),
       }),
     );
@@ -1245,7 +1285,7 @@ describe("AI gateway control plane", () => {
     ).resolves.toBe(0);
   });
 
-  it("validates new and updated Anthropic credentials with an active compatible model", async () => {
+  it("validates new and updated Anthropic credentials against /v1/models", async () => {
     const { caller, org } = await prepare();
 
     const connection = await caller.aiGateway.createConnection({
@@ -1260,15 +1300,15 @@ describe("AI gateway control plane", () => {
       credential: "sk-ant-test-gateway-updated",
     });
 
-    expect(SharedServer.testModelCall).toHaveBeenCalledTimes(2);
-    expect(SharedServer.testModelCall).toHaveBeenNthCalledWith(
+    expect(defaultGatewayFetcher).toHaveBeenCalledTimes(2);
+    expect(defaultGatewayFetcher).toHaveBeenNthCalledWith(
       2,
+      new URL("https://api.anthropic.com/v1/models"),
       expect.objectContaining({
-        provider: "anthropic",
-        model: "claude-haiku-4-5-20251001",
-        apiKey: expect.objectContaining({
-          adapter: "anthropic",
-          baseURL: "https://api.anthropic.com/v1",
+        method: "GET",
+        headers: expect.objectContaining({
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "sk-ant-test-gateway-updated",
         }),
       }),
     );
@@ -1299,11 +1339,14 @@ describe("AI gateway control plane", () => {
         extraHeaders: { "x-proxy-token": "" },
       });
 
-      const [{ apiKey }] = vi.mocked(SharedServer.testModelCall).mock.lastCall!;
-      expect(apiKey.baseURL).toBe("https://93.184.215.14/v1");
-      expect(
-        SharedServer.decryptAndParseExtraHeaders(apiKey.extraHeaders),
-      ).toEqual({ "x-proxy-token": "stored-proxy-token" });
+      const [url, init] = defaultGatewayFetcher.mock.lastCall!;
+      expect(String(url)).toBe("https://93.184.215.14/v1/models");
+      expect(new Headers(init?.headers).get("x-proxy-token")).toBe(
+        "stored-proxy-token",
+      );
+      expect(new Headers(init?.headers).get("authorization")).toBe(
+        "Bearer sk-new-openai",
+      );
     } finally {
       Object.assign(env, { NEXT_PUBLIC_PREVIEW_PR_URL: originalPreviewPrUrl });
     }
@@ -1469,6 +1512,89 @@ describe("AI gateway control plane", () => {
           orgId: setup.org.id,
         }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+  });
+
+  describe("feedback submissions", () => {
+    const feedbackWebhook = "https://hooks.slack.com/services/gateway-test";
+    const feedback = { topics: ["something_broken" as const] };
+    const originalFeedbackEnv = {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+      LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK:
+        env.LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK,
+    };
+    let sinkFetch: MockInstance<typeof fetch>;
+
+    beforeEach(() => {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+        LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK: feedbackWebhook,
+      });
+      sinkFetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response("ok"));
+    });
+
+    afterEach(() => {
+      sinkFetch.mockRestore();
+      Object.assign(env, originalFeedbackEnv);
+    });
+
+    const expectPostedFor = (orgId: string) =>
+      expect(sinkFetch).toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.objectContaining({
+          body: expect.stringContaining(`Org: ${orgId}`),
+        }),
+      );
+
+    it("rejects another organization's owner without posting feedback", async () => {
+      const tenantA = await prepare();
+      const tenantB = await prepare();
+
+      await expect(
+        tenantB.caller.aiGateway.submitFeedback({
+          orgId: tenantA.org.id,
+          ...feedback,
+        }),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      });
+      expect(sinkFetch).not.toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.anything(),
+      );
+
+      await expect(
+        tenantB.caller.aiGateway.submitFeedback({
+          orgId: tenantB.org.id,
+          ...feedback,
+        }),
+      ).resolves.toEqual({ id: expect.any(String) });
+      expectPostedFor(tenantB.org.id);
+    });
+
+    it("requires gateway:read or gateway:invoke within the organization", async () => {
+      const setup = await prepare();
+      const none = await createCallerForOrganizationRole(setup, Role.NONE);
+
+      await expect(
+        none.aiGateway.submitFeedback({ orgId: setup.org.id, ...feedback }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(sinkFetch).not.toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.anything(),
+      );
+
+      // VIEWER holds only gateway:read; MEMBER also holds gateway:invoke.
+      for (const role of [Role.VIEWER, Role.MEMBER]) {
+        const caller = await createCallerForOrganizationRole(setup, role);
+        await expect(
+          caller.aiGateway.submitFeedback({ orgId: setup.org.id, ...feedback }),
+        ).resolves.toEqual({ id: expect.any(String) });
+      }
+      expectPostedFor(setup.org.id);
     });
   });
 
@@ -1728,7 +1854,7 @@ describe("AI gateway control plane", () => {
         credential: "sk-test",
         extraHeaders: { "x-team": "research" },
       });
-      vi.mocked(SharedServer.testModelCall).mockClear();
+      defaultGatewayFetcher.mockClear();
 
       const routes = {
         testConnection: (extraHeaders: Record<string, string>) =>
@@ -1849,7 +1975,7 @@ describe("AI gateway control plane", () => {
       }
       expect(outcomes).toEqual([]);
 
-      expect(SharedServer.testModelCall).not.toHaveBeenCalled();
+      expect(defaultGatewayFetcher).not.toHaveBeenCalled();
       await expect(
         prisma.gatewayAiConnection.findMany({
           where: { organizationId: org.id },

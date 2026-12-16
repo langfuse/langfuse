@@ -466,12 +466,22 @@ export const useScheduledDashboardExecuteQuery = (
   // Release the scheduler slot whenever this query stops fetching for ANY
   // reason — success, error, stall timeout, or abort. Holding a slot on a
   // failed stream would freeze the whole dashboard at low concurrency.
+  // Defer the store write: markDone promotes the next queued widget, and a
+  // cache hit there is also idle+settled, so doing it in this flush would
+  // recurse through the whole dashboard and hit React's nested-update limit.
   useEffect(() => {
     if (!enabled || !canFetch) return;
     if (activeResult.fetchStatus !== "idle") return;
     if (activeResult.isPending) return;
 
-    actions.markDone(queryId, effectiveRunKey);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      actions.markDone(queryId, effectiveRunKey);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [
     canFetch,
     enabled,

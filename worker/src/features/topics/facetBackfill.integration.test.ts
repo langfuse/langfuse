@@ -205,5 +205,16 @@ describe("Topics facet backfill", () => {
       ].sort(),
     );
     expect(vi.mocked(enqueueTopicRuleRefit)).toHaveBeenCalledTimes(3);
+
+    const error = "Processing was paused before this fit started.";
+    await prisma.topicClusteringRun.updateMany({
+      where: { projectId, status: "pending" },
+      data: { status: "skipped", error },
+    });
+    expect(await tickTopicFacetBackfill(projectId, backfillId)).toBe(false);
+    expect(await readTopicFacetBackfill(projectId)).toMatchObject({
+      status: "failed",
+      error,
+    });
   });
 });

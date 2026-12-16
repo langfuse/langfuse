@@ -22,6 +22,7 @@
 export const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   // Scalar functions.
   "CAST",
+  "SHA256",
   "array",
   "arrayConcat",
   "arrayDistinct",
@@ -53,6 +54,7 @@ export const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   "hasAll",
   "hasAllTokens",
   "hasAny",
+  "hex",
   "if",
   "ifNull",
   "indexOf",

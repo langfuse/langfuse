@@ -5,7 +5,7 @@ import {
   type BannerAction,
 } from "@/src/components/design-system/Banner/Banner";
 import { GATEWAY_UNPRICED_CANCELLED_WINDOW_DAYS } from "@/src/features/ai-gateway/constants/gatewayUnpricedCancelled";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export type GatewayUnpricedCancelledBannerProps = {
   count: number;
@@ -36,5 +36,5 @@ function describeUnpricedCancelled(count: number) {
     return `1 spend-limited request on an unpriced model was cancelled mid-stream in the last ${GATEWAY_UNPRICED_CANCELLED_WINDOW_DAYS} days before the provider reported a cost, so it was estimated at $0.`;
   }
 
-  return `${numberFormatter(count, 0)} spend-limited requests on unpriced models were cancelled mid-stream in the last ${GATEWAY_UNPRICED_CANCELLED_WINDOW_DAYS} days before the provider reported a cost, so they were estimated at $0.`;
+  return `${formatNumber(count, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} spend-limited requests on unpriced models were cancelled mid-stream in the last ${GATEWAY_UNPRICED_CANCELLED_WINDOW_DAYS} days before the provider reported a cost, so they were estimated at $0.`;
 }

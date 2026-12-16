@@ -245,9 +245,12 @@ describe("Topics rule setup", () => {
     await redis?.del(...setupKeys(rule.id));
   });
 
-  it("ends done when fits were only skipped, and failed when one failed and none completed, recording that neither built a map", async () => {
-    const outcome = async (statuses: ("skipped" | "failed")[]) => {
-      const rule = await newRule();
+  it("accepts insufficient data but reports a pause or failure when no map was built", async () => {
+    const rule = await newRule();
+    const outcome = async (
+      statuses: ("skipped" | "failed")[],
+      skipError: string | null = null,
+    ) => {
       const facets = [];
       for (const status of statuses) {
         const run = await createTopicRun({
@@ -260,7 +263,7 @@ describe("Topics rule setup", () => {
         await saveTopicRun({
           ...run,
           status,
-          error: status === "failed" ? "Embedding failed." : null,
+          error: status === "failed" ? "Embedding failed." : skipError,
           finishedAt: new Date().toISOString(),
         });
         facets.push(setupFacet({ runId: run.id, runStatus: "pending" }));
@@ -282,6 +285,11 @@ describe("Topics rule setup", () => {
       phase: "failed",
       error: "Embedding failed.",
     });
+    const error = "Processing was paused before this fit started.";
+    expect(await outcome(["skipped"], error)).toEqual({
+      phase: "failed",
+      error,
+    });
     // A done setup is not a built map; the tags tell them apart.
     expect(
       vi
@@ -290,6 +298,7 @@ describe("Topics rule setup", () => {
         .map(([, , tags]) => tags),
     ).toEqual([
       { outcome: "done", maps: "none" },
+      { outcome: "failed", maps: "none", reason: "fit_failed" },
       { outcome: "failed", maps: "none", reason: "fit_failed" },
     ]);
   });

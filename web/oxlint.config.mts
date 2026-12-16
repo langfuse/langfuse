@@ -335,6 +335,24 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/fns/formatting/**/*"],
+      rules: {
+        "@repo/export-rules": [
+          "error",
+          {
+            allow: [
+              {
+                kind: "function",
+                max: 1,
+                name: ["^format[A-Z]", "matchesFilename"],
+              },
+              "type",
+            ],
+          },
+        ],
+      },
+    },
+    {
       files: [
         "**/fns/**/*.{test,spec,clienttest,servertest,stories,story}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
         "**/fns/**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
