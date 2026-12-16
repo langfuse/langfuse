@@ -311,7 +311,7 @@
       "src/features/traces/fns/timeline/viewTransform.ts: 8 exports: MAX_ZOOM_PRECISION_MS, clamp, traceSpaceOf, fitView, clampView, createViewTransform, zoomView, zoomToSpan (one per file, or a module folder here)",
       "src/features/traces/fns/traceAggregation.ts: 2 exports: aggregateTraceMetrics, getDescendantIds (one per file, or a module folder here)",
       "src/features/traces/fns/treeBuilding.ts: 5 exports: traceNodeId, getObservationLevels, dedupeObservationsById, buildTraceUiData, removeHiddenNodes (one per file, or a module folder here)",
-      "src/features/traces/fns/visualDepth.ts: 3 exports: TREE_VISUAL_DEPTH, GUTTER_VISUAL_DEPTH, computeMaxVisualDepth (one per file, or a module folder here)",
+      "src/features/traces/fns/visualDepth.ts: 3 exports: TREE_VISUAL_DEPTH, GUTTER_VISUAL_DEPTH, computeMaxVisualDepth (one per file, or a module folder here)"
     ],
     "5": [
       "src/ee/features/billing/utils: 'utils' is not a kind folder (components|hooks|contexts|stores|fns|server|constants|types)",
