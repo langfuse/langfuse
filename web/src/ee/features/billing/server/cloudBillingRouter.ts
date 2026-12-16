@@ -20,10 +20,15 @@ import {
 import { TRPCError } from "@trpc/server";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { logger } from "@langfuse/shared/src/server";
+import {
+  getBillingCycleEnd,
+  invalidateCachedOrgApiKeys,
+  logger,
+} from "@langfuse/shared/src/server";
 import {
   type BillingProvider,
   type Plan,
+  hasPaidBillingState,
   LangfuseNotFoundError,
   parseDbOrg,
 } from "@langfuse/shared";
@@ -726,5 +731,155 @@ export const cloudBillingRouter = createTRPCRouter({
       });
 
       return enterpriseTrial;
+    }),
+  getMonthlyIngestionLimit: protectedOrganizationProcedure
+    .input(z.object({ orgId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      throwIfNoEntitlement({
+        entitlement: "cloud-billing",
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+      });
+      throwIfNoOrganizationAccess({
+        organizationId: input.orgId,
+        scope: "langfuseCloudBilling:CRUD",
+        session: ctx.session,
+      });
+
+      if (!isCloudBillingEnabled()) {
+        return null;
+      }
+
+      const org = await ctx.prisma.organization.findUnique({
+        where: { id: input.orgId },
+      });
+      if (!org) {
+        throw new LangfuseNotFoundError("Organization not found");
+      }
+
+      const parsedOrg = parseDbOrg(org);
+      const resetDate = getBillingCycleEnd(parsedOrg, new Date());
+
+      return {
+        monthlyIngestionLimit: org.cloudMonthlyIngestionLimit,
+        monthlyIngestionLimitState: org.cloudMonthlyIngestionLimitState as
+          | "WARNING"
+          | "BLOCKED"
+          | null,
+        currentCycleUsage: org.cloudCurrentCycleUsage ?? 0,
+        billingCycleResetDate: resetDate.toISOString(),
+        enforcementEnabled:
+          env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true",
+      };
+    }),
+  setMonthlyIngestionLimit: protectedOrganizationProcedure
+    .input(
+      z.object({
+        orgId: z.string(),
+        monthlyIngestionLimit: z
+          .number()
+          .int()
+          .positive()
+          .max(2_147_483_647)
+          .nullable(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoEntitlement({
+        entitlement: "cloud-billing",
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+      });
+      throwIfNoOrganizationAccess({
+        organizationId: input.orgId,
+        scope: "langfuseCloudBilling:CRUD",
+        session: ctx.session,
+      });
+
+      if (!isCloudBillingEnabled()) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "Monthly ingestion limits are only available on Langfuse Cloud.",
+        });
+      }
+
+      const org = await ctx.prisma.organization.findUnique({
+        where: { id: input.orgId },
+      });
+      if (!org) {
+        throw new LangfuseNotFoundError("Organization not found");
+      }
+
+      const parsedOrg = parseDbOrg(org);
+      if (!hasPaidBillingState(parsedOrg)) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Monthly ingestion limits are only available on paid plans.",
+        });
+      }
+
+      const currentUsage = org.cloudCurrentCycleUsage ?? 0;
+      const enforcementEnabled =
+        env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true";
+      const previousState = org.cloudMonthlyIngestionLimitState;
+
+      let nextState: "WARNING" | "BLOCKED" | null = null;
+      if (input.monthlyIngestionLimit !== null) {
+        if (currentUsage >= input.monthlyIngestionLimit) {
+          nextState = enforcementEnabled ? "BLOCKED" : "WARNING";
+        } else if (currentUsage >= input.monthlyIngestionLimit * 0.8) {
+          nextState = "WARNING";
+        }
+      }
+
+      const after = await ctx.prisma.organization.update({
+        where: { id: input.orgId },
+        data: {
+          cloudMonthlyIngestionLimit: input.monthlyIngestionLimit,
+          cloudMonthlyIngestionLimitState: nextState,
+        },
+        select: {
+          cloudMonthlyIngestionLimit: true,
+          cloudMonthlyIngestionLimitState: true,
+          cloudCurrentCycleUsage: true,
+        },
+      });
+
+      await auditLog({
+        session: ctx.session,
+        orgId: input.orgId,
+        resourceType: "organization",
+        resourceId: input.orgId,
+        action: "update",
+        before: {
+          cloudMonthlyIngestionLimit: org.cloudMonthlyIngestionLimit,
+          cloudMonthlyIngestionLimitState: previousState,
+        },
+        after: {
+          cloudMonthlyIngestionLimit: after.cloudMonthlyIngestionLimit,
+          cloudMonthlyIngestionLimitState:
+            after.cloudMonthlyIngestionLimitState,
+        },
+      });
+
+      const blockingStateChanged =
+        (previousState === "BLOCKED") !== (nextState === "BLOCKED");
+      if (blockingStateChanged) {
+        await invalidateCachedOrgApiKeys(input.orgId);
+      }
+
+      const resetDate = getBillingCycleEnd(parsedOrg, new Date());
+
+      return {
+        monthlyIngestionLimit: after.cloudMonthlyIngestionLimit,
+        monthlyIngestionLimitState: after.cloudMonthlyIngestionLimitState as
+          | "WARNING"
+          | "BLOCKED"
+          | null,
+        currentCycleUsage: after.cloudCurrentCycleUsage ?? 0,
+        billingCycleResetDate: resetDate.toISOString(),
+        enforcementEnabled,
+      };
     }),
 });

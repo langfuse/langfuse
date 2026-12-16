@@ -32,6 +32,7 @@ import {
   getRolesForPrincipal,
 } from "@/src/features/rbac/getRolesForPrincipal";
 import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 import {
   OrganizationRepository,
   type GetOrganizationResult,
@@ -362,7 +363,10 @@ function toPrincipalOrganization(
     plan: getOrganizationPlanServerSide(cloudConfig),
     rateLimitOverrides: cloudConfig?.rateLimitOverrides ?? [],
     projectIds: org.projects.map((p) => p.id),
-    isIngestionSuspended: org.cloudFreeTierUsageThresholdState === "BLOCKED",
+    isIngestionSuspended:
+      org.cloudFreeTierUsageThresholdState === "BLOCKED" ||
+      (env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true" &&
+        org.cloudMonthlyIngestionLimitState === "BLOCKED"),
     accessAuditLogEnabled: org.accessAuditLogEnabled,
   };
 }

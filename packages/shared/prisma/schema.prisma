@@ -137,6 +137,8 @@ model Organization {
   cloudBillingCycleUpdatedAt       DateTime?                @map("cloud_billing_cycle_updated_at")
   cloudCurrentCycleUsage           Int?                     @map("cloud_current_cycle_usage")
   cloudFreeTierUsageThresholdState String?                  @map("cloud_free_tier_usage_threshold_state")
+  cloudMonthlyIngestionLimit       Int?                     @map("cloud_monthly_ingestion_limit")
+  cloudMonthlyIngestionLimitState  String?                  @map("cloud_monthly_ingestion_limit_state")
   aiFeaturesEnabled                Boolean                  @default(false) @map("ai_features_enabled")
   aiTelemetryEnabled               Boolean                  @default(true) @map("ai_telemetry_enabled")
   // Opt-in for read-access audit events (EE). Takes effect only when

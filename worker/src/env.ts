@@ -560,6 +560,12 @@ const EnvSchema = z.object({
   LANGFUSE_FREE_TIER_USAGE_THRESHOLD_ENFORCEMENT_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
+  // Opt-in organization-level monthly ingestion cap enforcement for paid Cloud orgs.
+  // When disabled: configured limits and 80% warnings are tracked, but ingestion is never blocked.
+  // When enabled: orgs reaching 100% of their configured monthly limit have ingestion suspended.
+  LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
 
   LANGFUSE_S3_CONCURRENT_READS: z.coerce.number().positive().default(50),
   LANGFUSE_CLICKHOUSE_PROJECT_DELETION_CONCURRENCY_DURATION_MS: z.coerce

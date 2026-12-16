@@ -45,6 +45,9 @@ declare module "next-auth" {
             accessAuditLogEnabled?: boolean;
             // Optional so existing session mocks need not set it.
             publicSharingDisabled?: boolean;
+            cloudMonthlyIngestionLimit?: number | null;
+            cloudMonthlyIngestionLimitState?: string | null;
+            cloudCurrentCycleUsage?: number | null;
             featureFlags?: Flags;
             projects: {
               id: PrismaProject["id"];
@@ -102,6 +105,7 @@ declare module "next-auth" {
       // license. Optional so existing session mocks need not set it.
       publicSharingDisabledByInstance?: boolean;
       batchExportsDisabledByInstance?: boolean;
+      cloudIngestionLimitEnforcementEnabled?: boolean;
     };
   }
 

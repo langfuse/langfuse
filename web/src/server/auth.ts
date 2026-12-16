@@ -1013,6 +1013,13 @@ export async function getAuthOptions(
                       orgMembership.organization.accessAuditLogEnabled,
                     publicSharingDisabled:
                       orgMembership.organization.publicSharingDisabled,
+                    cloudMonthlyIngestionLimit:
+                      orgMembership.organization.cloudMonthlyIngestionLimit,
+                    cloudMonthlyIngestionLimitState:
+                      orgMembership.organization
+                        .cloudMonthlyIngestionLimitState,
+                    cloudCurrentCycleUsage:
+                      orgMembership.organization.cloudCurrentCycleUsage,
                     featureFlags: parseFlagsWithOrganizationDefaults(
                       dbUser.featureFlags,
                       orgMembership.organization.featureFlagOrgDefaults,
@@ -1102,6 +1109,9 @@ export async function getAuthOptions(
                 env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false",
               publicSharingDisabledByInstance:
                 isPublicSharingDisabledByInstance(),
+              cloudIngestionLimitEnforcementEnabled:
+                env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED ===
+                "true",
             },
             user:
               dbUser !== null

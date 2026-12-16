@@ -38,6 +38,8 @@ const orgRow = (
     createdAt: ORGANIZATION_CREATED_AT,
     cloudConfig: null,
     cloudFreeTierUsageThresholdState: null,
+    cloudMonthlyIngestionLimit: null,
+    cloudMonthlyIngestionLimitState: null,
     projects: [{ id: PRJ }, { id: OTHER_PRJ }],
     ...over,
   }) as unknown as OrganizationWithProjects;
@@ -564,6 +566,41 @@ describe("org suspension rides as a boolean, not a policy", () => {
     expect(
       authorize(ctx, TENANT, "traces:create", ProjectId(PRJ)).success,
     ).toBe(true);
+  });
+
+  it("suspends ingestion for monthly limit BLOCKED only when enforcement flag is enabled", async () => {
+    const { env } = await import("@/src/env.mjs");
+    const mutableEnv = env as {
+      LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED: "true" | "false";
+    };
+    const original =
+      mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
+
+    try {
+      mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "false";
+      const disabledCtx = await contextFor(
+        { authorization: "privateKey", apiKey: apiKey() },
+        orgRow({ cloudMonthlyIngestionLimitState: "BLOCKED" }),
+      );
+      const disabledOrg =
+        disabledCtx.principal.kind === "apiKey"
+          ? disabledCtx.principal.organizations[0]
+          : null;
+      expect(disabledOrg?.isIngestionSuspended).toBe(false);
+
+      mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "true";
+      const enabledCtx = await contextFor(
+        { authorization: "privateKey", apiKey: apiKey() },
+        orgRow({ cloudMonthlyIngestionLimitState: "BLOCKED" }),
+      );
+      const enabledOrg =
+        enabledCtx.principal.kind === "apiKey"
+          ? enabledCtx.principal.organizations[0]
+          : null;
+      expect(enabledOrg?.isIngestionSuspended).toBe(true);
+    } finally {
+      mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = original;
+    }
   });
 });
 

@@ -42,6 +42,8 @@ const createMockOrg = (
   cloudBillingCycleUpdatedAt: null,
   cloudCurrentCycleUsage: null,
   cloudFreeTierUsageThresholdState: null,
+  cloudMonthlyIngestionLimit: null,
+  cloudMonthlyIngestionLimitState: null,
   aiFeaturesEnabled: false,
   aiTelemetryEnabled: false,
   createdAt: new Date("2024-01-01T00:00:00Z"),
@@ -71,6 +73,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 50_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: "WARNING",
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
     });
@@ -85,6 +88,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 250_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: "BLOCKED",
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: true, // Blocking state changed
       });
     });
@@ -99,6 +103,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 40_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
     });
@@ -117,6 +122,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 70_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: "WARNING",
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
     });
@@ -138,6 +144,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 260_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: "BLOCKED",
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
     });
@@ -154,6 +161,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 50_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: "WARNING",
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
     });
@@ -168,6 +176,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 50_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: "WARNING",
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
     });
@@ -187,6 +196,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 30_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
 
@@ -220,6 +230,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 250_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
 
@@ -259,6 +270,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 260_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
 
@@ -289,6 +301,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 250_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: "BLOCKED",
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: true,
       });
 
@@ -330,6 +343,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 250_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
 
@@ -360,6 +374,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 250_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
 
@@ -385,6 +400,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 260_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: true,
       });
 
@@ -413,6 +429,7 @@ describe("processThresholds", () => {
         cloudCurrentCycleUsage: 250_000,
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
+        cloudMonthlyIngestionLimitState: null,
         shouldInvalidateCache: false,
       });
 
@@ -448,5 +465,147 @@ describe("processThresholds", () => {
         );
       },
     );
+  });
+
+  describe("opt-in monthly ingestion cap (paid orgs)", () => {
+    const paidOrg = (overrides: Partial<ParsedOrganization> = {}) =>
+      createMockOrg({
+        cloudConfig: {
+          stripe: {
+            customerId: "cus_123",
+            activeSubscriptionId: "sub_123",
+            isLegacySubscription: false,
+          },
+        },
+        ...overrides,
+      });
+
+    it("leaves state null when paid org has no cap configured", async () => {
+      const org = paidOrg({ cloudMonthlyIngestionLimit: null });
+
+      const result = await processThresholds(org, 10_000_000);
+
+      expect(result.updateData.cloudMonthlyIngestionLimitState).toBeNull();
+      expect(result.updateData.shouldInvalidateCache).toBe(false);
+      expect(result.actionTaken).toBe("PAID_PLAN");
+    });
+
+    it("sets WARNING at 80% of configured monthly cap", async () => {
+      const org = paidOrg({
+        cloudMonthlyIngestionLimit: 1_000_000,
+        cloudMonthlyIngestionLimitState: null,
+      });
+
+      const result = await processThresholds(org, 800_000);
+
+      expect(result.updateData.cloudMonthlyIngestionLimitState).toBe("WARNING");
+      expect(result.updateData.shouldInvalidateCache).toBe(false);
+    });
+
+    it("does not block at 100% when LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED is false", async () => {
+      const originalEnv =
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
+      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "false";
+      vi.resetModules();
+
+      try {
+        const { processThresholds: processThresholdsDisabled } =
+          await import("../ee/usageThresholds/thresholdProcessing");
+        const org = paidOrg({
+          cloudMonthlyIngestionLimit: 1_000_000,
+          cloudMonthlyIngestionLimitState: null,
+        });
+
+        const result = await processThresholdsDisabled(org, 1_000_000);
+
+        expect(result.updateData.cloudMonthlyIngestionLimitState).toBe(
+          "WARNING",
+        );
+        expect(result.updateData.shouldInvalidateCache).toBe(false);
+      } finally {
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
+          originalEnv;
+        vi.resetModules();
+      }
+    });
+
+    it("sets BLOCKED and invalidates cache at 100% when LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED is true", async () => {
+      const originalEnv =
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
+      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "true";
+      vi.resetModules();
+
+      try {
+        const { processThresholds: processThresholdsEnabled } =
+          await import("../ee/usageThresholds/thresholdProcessing");
+        const org = paidOrg({
+          cloudMonthlyIngestionLimit: 1_000_000,
+          cloudMonthlyIngestionLimitState: "WARNING",
+        });
+
+        const result = await processThresholdsEnabled(org, 1_000_000);
+
+        expect(result.updateData.cloudMonthlyIngestionLimitState).toBe(
+          "BLOCKED",
+        );
+        expect(result.updateData.shouldInvalidateCache).toBe(true);
+      } finally {
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
+          originalEnv;
+        vi.resetModules();
+      }
+    });
+
+    it("unblocks and invalidates cache when billing cycle resets below 80%", async () => {
+      const originalEnv =
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
+      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "true";
+      vi.resetModules();
+
+      try {
+        const { processThresholds: processThresholdsEnabled } =
+          await import("../ee/usageThresholds/thresholdProcessing");
+        const org = paidOrg({
+          cloudMonthlyIngestionLimit: 1_000_000,
+          cloudMonthlyIngestionLimitState: "BLOCKED",
+        });
+
+        const result = await processThresholdsEnabled(org, 10_000);
+
+        expect(result.updateData.cloudMonthlyIngestionLimitState).toBeNull();
+        expect(result.updateData.shouldInvalidateCache).toBe(true);
+      } finally {
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
+          originalEnv;
+        vi.resetModules();
+      }
+    });
+
+    it("unblocks and invalidates cache if enforcement flag is disabled while org was BLOCKED", async () => {
+      const originalEnv =
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
+      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "false";
+      vi.resetModules();
+
+      try {
+        const { processThresholds: processThresholdsDisabled } =
+          await import("../ee/usageThresholds/thresholdProcessing");
+        const org = paidOrg({
+          cloudMonthlyIngestionLimit: 1_000_000,
+          cloudMonthlyIngestionLimitState: "BLOCKED",
+        });
+
+        const result = await processThresholdsDisabled(org, 1_100_000);
+
+        expect(result.updateData.cloudMonthlyIngestionLimitState).toBe(
+          "WARNING",
+        );
+        expect(result.updateData.shouldInvalidateCache).toBe(true);
+      } finally {
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
+          originalEnv;
+        vi.resetModules();
+      }
+    });
   });
 });

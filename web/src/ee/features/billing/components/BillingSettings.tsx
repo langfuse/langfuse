@@ -21,6 +21,7 @@ import { ChbPlanChangeBanner, useChbPlanChange } from "./ChbPlanChangeBanner";
 import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
+import { MonthlyIngestionLimitSection } from "./MonthlyIngestionLimitSection";
 import { useBillingInformation } from "./useBillingInformation";
 import { useOpenBillingSupport } from "./useOpenBillingSupport";
 import { api } from "@/src/utils/api";
@@ -153,6 +154,13 @@ export const BillingSettings = () => {
             organization.cloudConfig?.stripe?.customerId ??
             organization.cloudConfig?.clickhouse?.organizationId,
           ) && <ConnectedBillingInvoiceTable key={organization.id} />}
+        {isCloudBillingAvailable &&
+          orgId &&
+          organization &&
+          organization.plan !== "cloud:hobby" &&
+          organization.plan !== "cloud:enterprise-trial" && (
+            <MonthlyIngestionLimitSection orgId={orgId} />
+          )}
         {isSpendAlertEntitled && orgId && hasActiveSubscription && (
           <SpendAlertsSection orgId={orgId} />
         )}

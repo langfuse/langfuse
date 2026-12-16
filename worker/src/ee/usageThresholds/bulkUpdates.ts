@@ -70,6 +70,8 @@ export async function bulkUpdateOrganizations(
               cloudBillingCycleUpdatedAt: update.cloudBillingCycleUpdatedAt,
               cloudFreeTierUsageThresholdState:
                 update.cloudFreeTierUsageThresholdState,
+              cloudMonthlyIngestionLimitState:
+                update.cloudMonthlyIngestionLimitState,
             },
           }),
         ),
@@ -166,11 +168,11 @@ export async function bulkUpdateOrganizationsRawSQL(
     const totalChunks = Math.ceil(updates.length / chunkSize);
 
     try {
-      // Build VALUES clause: (id, usage, updated_at, state)
+      // Build VALUES clause: (id, usage, updated_at, free_tier_state, monthly_limit_state)
       const valuesClauses = chunk
         .map((_, idx) => {
-          const base = idx * 4; // 4 parameters per org
-          return `($${base + 1}, $${base + 2}::integer, $${base + 3}::timestamptz, $${base + 4})`;
+          const base = idx * 5; // 5 parameters per org
+          return `($${base + 1}, $${base + 2}::integer, $${base + 3}::timestamptz, $${base + 4}, $${base + 5})`;
         })
         .join(", ");
 
@@ -179,6 +181,7 @@ export async function bulkUpdateOrganizationsRawSQL(
         update.cloudCurrentCycleUsage,
         update.cloudBillingCycleUpdatedAt,
         update.cloudFreeTierUsageThresholdState,
+        update.cloudMonthlyIngestionLimitState,
       ]);
 
       // Execute single bulk UPDATE for entire chunk
@@ -186,8 +189,9 @@ export async function bulkUpdateOrganizationsRawSQL(
         `UPDATE organizations AS o SET
           cloud_current_cycle_usage = v.usage::integer,
           cloud_billing_cycle_updated_at = v.updated_at::timestamptz,
-          cloud_free_tier_usage_threshold_state = v.state
-        FROM (VALUES ${valuesClauses}) AS v(id, usage, updated_at, state)
+          cloud_free_tier_usage_threshold_state = v.free_tier_state,
+          cloud_monthly_ingestion_limit_state = v.monthly_limit_state
+        FROM (VALUES ${valuesClauses}) AS v(id, usage, updated_at, free_tier_state, monthly_limit_state)
         WHERE o.id::text = v.id::text`,
         ...params,
       );

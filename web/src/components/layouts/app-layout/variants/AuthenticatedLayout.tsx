@@ -48,6 +48,8 @@ import {
 } from "@/src/features/v4-migration/LegacyUiBanner";
 import { PaymentBannerView } from "@/src/features/payment-banner/PaymentBannerView";
 import { usePaymentBanner } from "@/src/features/payment-banner/PaymentBanner";
+import { MonthlyIngestionLimitBannerView } from "@/src/features/ingestion-limit-banner/MonthlyIngestionLimitBannerView";
+import { useMonthlyIngestionLimitBanner } from "@/src/features/ingestion-limit-banner/MonthlyIngestionLimitBanner";
 import { useTopBannerHeight } from "@/src/features/top-banner/useTopBannerHeight";
 import { useV4MigrationTopBanner } from "@/src/features/v4-migration/hooks/useV4MigrationTopBanner";
 import { V4MigrationTopBannerView } from "@/src/features/v4-migration/V4MigrationTopBannerView";
@@ -334,6 +336,7 @@ function AppFrame({
   const { isLangfuseCloud } = useLangfuseCloudRegion();
   const versionUpdatePrompt = useVersionUpdatePrompt();
   const paymentBanner = usePaymentBanner();
+  const monthlyIngestionLimitBanner = useMonthlyIngestionLimitBanner();
   const v4MigrationTopBanner = useV4MigrationTopBanner();
   const topBannerRef = useTopBannerHeight();
   const { organization: currentOrganization, project: currentProject } =
@@ -368,6 +371,17 @@ function AppFrame({
             organizationName={paymentBanner.organizationName}
             billingSettingsHref={paymentBanner.billingSettingsHref}
             severity={paymentBanner.severity}
+          />
+        )}
+        {monthlyIngestionLimitBanner && (
+          <MonthlyIngestionLimitBannerView
+            organizationName={monthlyIngestionLimitBanner.organizationName}
+            currentUsage={monthlyIngestionLimitBanner.currentUsage}
+            monthlyLimit={monthlyIngestionLimitBanner.monthlyLimit}
+            billingSettingsHref={
+              monthlyIngestionLimitBanner.billingSettingsHref
+            }
+            severity={monthlyIngestionLimitBanner.severity}
           />
         )}
         {v4MigrationTopBanner && (

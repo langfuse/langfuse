@@ -9,6 +9,8 @@ import {
 import {
   sendUsageThresholdWarningEmail,
   sendUsageThresholdSuspensionEmail,
+  sendCloudIngestionLimitWarningEmail,
+  sendCloudIngestionLimitSuspensionEmail,
   logger,
   recordIncrement,
   traceException,
@@ -260,6 +262,104 @@ async function sendBlockingNotificationEmail(
   return { emailSent, emailFailed };
 }
 
+const MONTHLY_INGESTION_LIMIT_WARNING_RATIO = 0.8;
+
+async function sendMonthlyIngestionLimitEmail(
+  org: Organization | ParsedOrganization,
+  kind: "warning" | "suspension",
+  limit: number,
+  cumulativeUsage: number,
+  resetDate: Date,
+): Promise<{ emailSent: boolean; emailFailed: boolean }> {
+  let emailSent = false;
+  let emailFailed = false;
+
+  try {
+    const adminEmails = await getOrgAdminEmails(org.id);
+
+    if (adminEmails.length === 0) {
+      logger.warn(
+        `[MONTHLY INGESTION LIMIT] No admin/owner emails found for org ${org.id}`,
+      );
+      return { emailSent: false, emailFailed: false };
+    }
+
+    if (!env.NEXTAUTH_URL) {
+      logger.error(
+        `[MONTHLY INGESTION LIMIT] NEXTAUTH_URL is not set, cannot send ${kind} email for org ${org.id}`,
+      );
+      traceException(
+        `[MONTHLY INGESTION LIMIT] NEXTAUTH_URL is not set, cannot send ${kind} email for org ${org.id}`,
+      );
+      return { emailSent: false, emailFailed: false };
+    }
+
+    const billingUrl = `${env.NEXTAUTH_URL}/organization/${org.id}/settings/billing`;
+    const sendFn =
+      kind === "suspension"
+        ? sendCloudIngestionLimitSuspensionEmail
+        : sendCloudIngestionLimitWarningEmail;
+
+    const emailResults = await Promise.allSettled(
+      adminEmails.map(async (email) => {
+        await sendFn({
+          env,
+          organizationName: org.name,
+          currentUsage: cumulativeUsage,
+          limit,
+          billingUrl,
+          receiverEmail: email,
+          resetDate: resetDate.toISOString(),
+        });
+
+        logger.info(
+          `[MONTHLY INGESTION LIMIT] ${kind} email sent to ${email} for org ${org.id}`,
+        );
+      }),
+    );
+
+    for (const result of emailResults) {
+      if (result.status === "fulfilled") {
+        emailSent = true;
+      } else {
+        emailFailed = true;
+        logger.error(
+          `[MONTHLY INGESTION LIMIT] Failed to send ${kind} email for org ${org.id}`,
+          result.reason,
+        );
+      }
+    }
+
+    if (emailSent) {
+      recordIncrement(
+        kind === "suspension"
+          ? "langfuse.queue.usage_threshold_queue.paid_cap_blocking_emails_sent"
+          : "langfuse.queue.usage_threshold_queue.paid_cap_warning_emails_sent",
+        1,
+        { unit: "emails" },
+      );
+    }
+    if (emailFailed) {
+      recordIncrement(
+        "langfuse.queue.usage_threshold_queue.email_failures",
+        1,
+        { unit: "emails" },
+      );
+    }
+  } catch (error) {
+    logger.error(
+      `[MONTHLY INGESTION LIMIT] Error sending ${kind} email for org ${org.id}`,
+      error,
+    );
+    emailFailed = true;
+    recordIncrement("langfuse.queue.usage_threshold_queue.email_failures", 1, {
+      unit: "emails",
+    });
+  }
+
+  return { emailSent, emailFailed };
+}
+
 /**
  * Data needed to update an organization's usage tracking fields
  */
@@ -268,6 +368,7 @@ export type OrgUpdateData = {
   cloudCurrentCycleUsage: number;
   cloudBillingCycleUpdatedAt: Date;
   cloudFreeTierUsageThresholdState: string | null;
+  cloudMonthlyIngestionLimitState: string | null;
   shouldInvalidateCache: boolean; // For API key cache invalidation
 };
 
@@ -309,29 +410,93 @@ export async function processThresholds(
   org: ParsedOrganization,
   cumulativeUsage: number,
 ): Promise<ThresholdProcessingResult> {
-  // 1. Skip notifications if org is on a paid plan (check this first, regardless of enforcement flag)
+  // 1. Paid plans: clear any free-tier threshold state and evaluate opt-in monthly ingestion cap
   // This includes Stripe subscriptions, manual plan overrides, and CHB bundles
   if (hasPaidBillingState(org)) {
-    // Build update data
+    const freeTierUnblocked =
+      org.cloudFreeTierUsageThresholdState === "BLOCKED";
+    const cap = org.cloudMonthlyIngestionLimit;
+    const previousCapState = org.cloudMonthlyIngestionLimitState;
+    const capEnforcementEnabled =
+      env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true";
+
+    let currentCapState: "WARNING" | "BLOCKED" | null = null;
+    if (cap !== null && cap > 0) {
+      if (cumulativeUsage >= cap) {
+        currentCapState = capEnforcementEnabled ? "BLOCKED" : "WARNING";
+      } else if (
+        cumulativeUsage >=
+        cap * MONTHLY_INGESTION_LIMIT_WARNING_RATIO
+      ) {
+        currentCapState = "WARNING";
+      }
+    }
+
+    let emailSent = false;
+    let emailFailed = false;
+    if (cap !== null && cap > 0) {
+      const resetDate = getBillingCycleEnd(org, new Date());
+      if (previousCapState !== "BLOCKED" && currentCapState === "BLOCKED") {
+        recordIncrement(
+          "langfuse.queue.usage_threshold_queue.paid_cap_blocked_orgs_total",
+          1,
+          { unit: "organizations" },
+        );
+        const emailResult = await sendMonthlyIngestionLimitEmail(
+          org,
+          "suspension",
+          cap,
+          cumulativeUsage,
+          resetDate,
+        );
+        emailSent = emailResult.emailSent;
+        emailFailed = emailResult.emailFailed;
+      } else if (previousCapState === null && currentCapState === "WARNING") {
+        recordIncrement(
+          "langfuse.queue.usage_threshold_queue.paid_cap_warning_orgs_total",
+          1,
+          { unit: "organizations" },
+        );
+        const emailResult = await sendMonthlyIngestionLimitEmail(
+          org,
+          "warning",
+          cap,
+          cumulativeUsage,
+          resetDate,
+        );
+        emailSent = emailResult.emailSent;
+        emailFailed = emailResult.emailFailed;
+      }
+    }
+
+    const capBlockingStateChanged =
+      (previousCapState === "BLOCKED") !== (currentCapState === "BLOCKED");
+    const shouldInvalidateCache = freeTierUnblocked || capBlockingStateChanged;
+
+    if (freeTierUnblocked) {
+      logger.info(
+        `[FREE TIER USAGE THRESHOLDS] Org ${org.id} moved to paid plan, was previously blocked, will invalidate API key cache`,
+      );
+    }
+    if (capBlockingStateChanged) {
+      logger.info(
+        `[MONTHLY INGESTION LIMIT] Blocking state changed (${previousCapState ?? "null"} -> ${currentCapState ?? "null"}) for org ${org.id}, will invalidate API key cache`,
+      );
+    }
+
     const updateData: OrgUpdateData = {
       orgId: org.id,
       cloudCurrentCycleUsage: cumulativeUsage,
       cloudBillingCycleUpdatedAt: new Date(),
       cloudFreeTierUsageThresholdState: null,
-      // If org was previously blocked, invalidate cache
-      shouldInvalidateCache: org.cloudFreeTierUsageThresholdState === "BLOCKED",
+      cloudMonthlyIngestionLimitState: currentCapState,
+      shouldInvalidateCache,
     };
-
-    if (updateData.shouldInvalidateCache) {
-      logger.info(
-        `[FREE TIER USAGE THRESHOLDS] Org ${org.id} moved to paid plan, was previously blocked, will invalidate API key cache`,
-      );
-    }
 
     return {
       actionTaken: "PAID_PLAN",
-      emailSent: false,
-      emailFailed: false,
+      emailSent,
+      emailFailed,
       updateData,
     };
   }
@@ -344,7 +509,8 @@ export async function processThresholds(
       cloudCurrentCycleUsage: cumulativeUsage,
       cloudBillingCycleUpdatedAt: new Date(),
       cloudFreeTierUsageThresholdState: null,
-      shouldInvalidateCache: false,
+      cloudMonthlyIngestionLimitState: null,
+      shouldInvalidateCache: org.cloudMonthlyIngestionLimitState === "BLOCKED",
     };
 
     return {
@@ -437,7 +603,9 @@ export async function processThresholds(
     cloudCurrentCycleUsage: cumulativeUsage,
     cloudBillingCycleUpdatedAt: new Date(), // Stored as UTC in timestamptz column
     cloudFreeTierUsageThresholdState: currentState,
-    shouldInvalidateCache: blockingStateChanged,
+    cloudMonthlyIngestionLimitState: null,
+    shouldInvalidateCache:
+      blockingStateChanged || org.cloudMonthlyIngestionLimitState === "BLOCKED",
   };
 
   // 8. Return result for metrics tracking
