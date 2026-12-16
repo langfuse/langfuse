@@ -1,6 +1,10 @@
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
-import { createMcpRuleService, toStoredAssignments } from "../rule-service";
+import {
+  createMcpRuleService,
+  getRuleChangeableViaMcp,
+  toStoredAssignments,
+} from "../rule-service";
 import {
   AttachEvaluatorToEvaluationRuleBaseSchema,
   DetachEvaluatorFromEvaluationRuleInputSchema,
@@ -30,7 +34,13 @@ export const [
       },
       fn: async () => {
         const [assignment] = toStoredAssignments([input]);
-        await createMcpRuleService(context).attach({
+        const service = createMcpRuleService(context);
+        await getRuleChangeableViaMcp(
+          service,
+          context.projectId,
+          input.evaluationRuleId,
+        );
+        await service.attach({
           projectId: context.projectId,
           ruleId: input.evaluationRuleId,
           assignment: assignment!,
@@ -63,7 +73,13 @@ export const [
         "mcp.evaluator_id": input.evaluatorId,
       },
       fn: async () => {
-        await createMcpRuleService(context).detach({
+        const service = createMcpRuleService(context);
+        await getRuleChangeableViaMcp(
+          service,
+          context.projectId,
+          input.evaluationRuleId,
+        );
+        await service.detach({
           projectId: context.projectId,
           ruleId: input.evaluationRuleId,
           evaluatorId: input.evaluatorId,

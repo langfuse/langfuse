@@ -47,6 +47,20 @@ const createLegacyRule = (projectId: string, name: string) =>
     },
   });
 
+const createSessionRule = (projectId: string) =>
+  prisma.evaluationRule.create({
+    data: {
+      projectId,
+      name: "session rule",
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      status: "INACTIVE",
+      filter: [],
+      sampling: 1,
+      delay: 0,
+      timeScope: ["NEW"],
+    },
+  });
+
 const createTraceRule = (projectId: string, evaluatorId: string) =>
   new RuleService(prisma, async () => undefined, {
     includeTraceTranscriptRules: true,
@@ -554,18 +568,7 @@ describe("stable evaluation rules public API", () => {
 
   it("skips session rules in lists and omits their target on reads", async () => {
     const { auth, projectId } = await createOrgProjectAndApiKey();
-    const sessionRule = await prisma.evaluationRule.create({
-      data: {
-        projectId,
-        name: "session rule",
-        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
-        status: "INACTIVE",
-        filter: [],
-        sampling: 1,
-        delay: 0,
-        timeScope: ["NEW"],
-      },
-    });
+    const sessionRule = await createSessionRule(projectId);
     const warn = vi.spyOn(logger, "warn");
 
     const list = createMocks<NextApiRequest, NextApiResponse>({
@@ -594,6 +597,32 @@ describe("stable evaluation rules public API", () => {
       "Unknown evaluation rule target object",
       expect.anything(),
     );
+  });
+
+  it("rejects PATCH on session rules and leaves them unchanged", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const sessionRule = await createSessionRule(projectId);
+
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "PATCH",
+      url: `/api/public/v2/evaluation-rules/${sessionRule.id}`,
+      query: { evaluationRuleId: sessionRule.id },
+      headers: { authorization: auth, "content-type": "application/json" },
+      body: { sampling: 0.5 },
+    });
+    await evaluationRuleApiHandler(req, res);
+
+    expect(res._getStatusCode()).toBe(400);
+    expect(PublicApiError.parse(res._getJSONData())).toMatchObject({
+      code: "invalid_request",
+      message:
+        "Session rules can't be changed through the public API or MCP yet. Use the Langfuse UI.",
+    });
+    await expect(
+      prisma.evaluationRule.findUniqueOrThrow({
+        where: { id: sessionRule.id },
+      }),
+    ).resolves.toEqual(sessionRule);
   });
 
   it("creates trace rules", async () => {
