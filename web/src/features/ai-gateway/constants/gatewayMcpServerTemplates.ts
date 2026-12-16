@@ -12,6 +12,7 @@ import {
 } from "@langfuse/icons";
 import {
   FigmaColorMark,
+  HuggingFaceColorMark,
   LangfuseMark,
   MicrosoftColorMark,
   SlackColorMark,
@@ -24,7 +25,6 @@ import {
   SiCloudflare,
   SiGithub,
   SiHubspot,
-  SiHuggingface,
   SiIntercom,
   SiLinear,
   SiMiro,
@@ -488,7 +488,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Hugging Face",
       description: "Models, datasets, Spaces and research papers.",
       category: "developer",
-      icon: SiHuggingface,
+      icon: HuggingFaceColorMark,
       docsUrl: "https://github.com/huggingface/hf-mcp-server",
       defaultName: "huggingface",
       url: "https://huggingface.co/mcp",

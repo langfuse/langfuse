@@ -171,13 +171,6 @@
   color: #38bdf8;
 }
 
-.huggingface {
-  color: #e88b00;
-}
-:global(.dark) .huggingface {
-  color: #ffd21e;
-}
-
 .tavily {
   color: #2563eb;
 }

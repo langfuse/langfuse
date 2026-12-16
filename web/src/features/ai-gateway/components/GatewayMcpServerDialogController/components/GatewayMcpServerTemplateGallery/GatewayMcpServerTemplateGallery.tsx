@@ -63,7 +63,6 @@ const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
   upstash: styles.upstash,
   context7: styles.context7,
   deepwiki: styles.deepwiki,
-  huggingface: styles.huggingface,
   tavily: styles.tavily,
   firecrawl: styles.firecrawl,
   apify: styles.apify,

@@ -12,6 +12,7 @@ import {
   GeminiColorMark,
   GoogleCloudColorMark,
   HaloMark,
+  HuggingFaceColorMark,
   LakeraMark,
   LangfuseMark,
   MicrosoftColorMark,
@@ -38,6 +39,7 @@ test("semantic sizes apply across icon libraries", () => {
     FigmaColorMark,
     SlackColorMark,
     MicrosoftColorMark,
+    HuggingFaceColorMark,
   ]) {
     for (const [size, pixels] of [
       ["sm", 12],
@@ -79,6 +81,7 @@ test("icons do not shrink in flex layouts by default", () => {
     FigmaColorMark,
     SlackColorMark,
     MicrosoftColorMark,
+    HuggingFaceColorMark,
   ]) {
     assert.match(renderToStaticMarkup(<Icon />), /flex-shrink:0/);
   }
