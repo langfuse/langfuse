@@ -37,7 +37,7 @@ export type TopicEstimateVolume =
 const approxUsd = (usd: number) =>
   `~${
     usd >= 0.01
-      ? formatUsd(usd, 2, 2)
+      ? formatUsd(usd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       : new Intl.NumberFormat("en-US", {
           style: "currency",
           currency: "USD",

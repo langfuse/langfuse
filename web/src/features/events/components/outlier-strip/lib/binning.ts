@@ -222,7 +222,11 @@ export const OUTLIER_STRIP_METRICS: Record<
     // values the precision they need ("$0.0042"). Deeper tiers keep
     // micro-dollar Y TICKS honest — a 6-digit cap would label a 2e-7
     // gridline "$0".
-    format: (value) => formatUsd(value, 0, usdMaxFractionDigits(value)),
+    format: (value) =>
+      formatUsd(value, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: usdMaxFractionDigits(value),
+      }),
   },
   latency: {
     shortLabel: "Latency",

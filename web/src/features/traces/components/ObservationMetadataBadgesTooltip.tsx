@@ -12,7 +12,8 @@ import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pu
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 /** Header cost: short, with the exact value on hover. */
-export const formatMetricCost = (cost: number) => formatUsd(cost, 2, 3);
+export const formatMetricCost = (cost: number) =>
+  formatUsd(cost, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
 /** Header tokens, e.g. "21k tokens". */
 export const formatMetricTokens = (tokens: number) =>

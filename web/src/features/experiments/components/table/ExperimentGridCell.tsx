@@ -97,7 +97,8 @@ type GridCellData = {
 };
 
 const formatLatency = (value: number) => `${(value / 1000).toFixed(4)}s`;
-const formatCost = (value: number) => formatUsd(value, 4, 4);
+const formatCost = (value: number) =>
+  formatUsd(value, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
 const valueColumnsClass = (showBaselineDelta: boolean) =>
   showBaselineDelta

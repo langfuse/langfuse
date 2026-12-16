@@ -6,7 +6,7 @@ import {
 } from "@/src/features/dashboard/components/hooks";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
 import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
-import { formatCost } from "@/src/fns/formatting/formatCost.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { api } from "@/src/utils/api";
 import {
   type DashboardDateRangeAggregationOption,
@@ -319,7 +319,7 @@ export const ModelUsageCard = ({
     {
       tabTitle: "Cost by model",
       data: costByModel,
-      totalMetric: formatCost(totalCost),
+      totalMetric: formatUsd(totalCost, { style: "adaptive" }),
       metricDescription: `Cost`,
       chartMetricLabel: "USD",
       chartUnit: "USD",
@@ -327,7 +327,7 @@ export const ModelUsageCard = ({
     {
       tabTitle: "Cost by type",
       data: costByType,
-      totalMetric: formatCost(totalCost),
+      totalMetric: formatUsd(totalCost, { style: "adaptive" }),
       metricDescription: `Cost`,
       chartMetricLabel: "USD",
       chartUnit: "USD",

@@ -1366,7 +1366,10 @@ export default function ExperimentItemsTable({
                 // value reads as data.
                 <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
                   {exp.totalCost ? (
-                    formatUsd(exp.totalCost, 2, 6)
+                    formatUsd(exp.totalCost, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 6,
+                    })
                   ) : (
                     <NotRecordedMetric metric="cost" />
                   )}
@@ -1374,7 +1377,11 @@ export default function ExperimentItemsTable({
                     exp,
                     value: exp.totalCost,
                     baselineValue: baselineCost,
-                    format: (value) => formatUsd(value, 2, 6),
+                    format: (value) =>
+                      formatUsd(value, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 6,
+                      }),
                     verb: "cost",
                   })}
                 </span>

@@ -133,7 +133,7 @@ export function EvaluatorSavedCostSummary({
                 <span className="font-mono text-lg font-bold tabular-nums">
                   {estimatedCostUsd === null
                     ? "Unavailable"
-                    : `≈ ${formatUsd(estimatedCostUsd, 2, 2)}`}
+                    : `≈ ${formatUsd(estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                 </span>
                 <CustomTooltip
                   content={
@@ -190,7 +190,7 @@ export function EvaluatorSavedCostSummary({
               <div className="flex items-center gap-1.5">
                 <span className="font-mono text-lg font-bold tabular-nums">
                   {backfillEstimatedCostUsd !== null
-                    ? `≈ ${formatUsd(backfillEstimatedCostUsd, 2, 2)}`
+                    ? `≈ ${formatUsd(backfillEstimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                     : "Unavailable"}
                 </span>
                 <CustomTooltip

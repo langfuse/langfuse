@@ -248,7 +248,12 @@ const DatasetAggregateCellContent = ({
                   <DiffLabel
                     diff={totalCostDiff}
                     preferNegativeDiff={true}
-                    formatValue={(value) => formatUsd(value, 2, 4)}
+                    formatValue={(value) =>
+                      formatUsd(value, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 4,
+                      })
+                    }
                   />
                 </span>
               ) : (

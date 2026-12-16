@@ -3,7 +3,7 @@ import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
-import { formatCost } from "@/src/fns/formatting/formatCost.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
@@ -157,7 +157,7 @@ export const UserConsumptionCard = ({
     {
       tabTitle: "Token cost",
       data: transformedCost,
-      totalMetric: formatCost(totalCost),
+      totalMetric: formatUsd(totalCost, { style: "adaptive" }),
       metricDescription: "Total cost",
       chartMetricLabel: "USD",
       chartUnit: "USD",

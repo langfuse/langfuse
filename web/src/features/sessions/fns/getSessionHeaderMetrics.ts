@@ -47,7 +47,7 @@ export function getSessionHeaderMetrics({
       type: "value",
       text:
         durationSeconds === undefined
-          ? formatUsd(totalCost, 2)
+          ? formatUsd(totalCost, { minimumFractionDigits: 2 })
           : formatMetricCost(totalCost),
       title: `exact $${totalCost.toFixed(6)}`,
       searchText: `cost ${totalCost}`,

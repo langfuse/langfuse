@@ -563,7 +563,10 @@ export function UsersTable({
             : Number(t.totalTraces ?? 0) + Number(t.totalObservations ?? 0),
         ),
         totalTokens: formatCompactNumber(t.totalTokens ?? 0),
-        totalCost: formatUsd(t.sumCalculatedTotalCost ?? 0, 2, 2),
+        totalCost: formatUsd(t.sumCalculatedTotalCost ?? 0, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }),
       })),
     } as const;
   })();

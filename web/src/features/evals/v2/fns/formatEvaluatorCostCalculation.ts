@@ -37,7 +37,7 @@ export function formatEvaluatorCostCalculation({
 
   if (matchingObservations === 0) {
     return {
-      calculation: `${observations} × ${samplingRate} ≈ ${formatUsd(0, 2, 2)} ${periodLabel}`,
+      calculation: `${observations} × ${samplingRate} ≈ ${formatUsd(0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${periodLabel}`,
       explanation: scope,
     };
   }
@@ -50,7 +50,7 @@ export function formatEvaluatorCostCalculation({
   }
 
   return {
-    calculation: `${observations} × ${samplingRate} × ${formatUsd(testRunCostUsd, 2, 6)} per evaluation ≈ ${formatUsd(estimatedCostUsd, 2, 2)} ${periodLabel}`,
+    calculation: `${observations} × ${samplingRate} × ${formatUsd(testRunCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} per evaluation ≈ ${formatUsd(estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${periodLabel}`,
     explanation: `${scope} Per-evaluation cost uses the latest cost-bearing evaluator trace from that period, or a fallback test call.`,
   };
 }

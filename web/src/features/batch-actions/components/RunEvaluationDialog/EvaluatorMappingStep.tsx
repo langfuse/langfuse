@@ -112,7 +112,11 @@ function EvaluatorMappingStepWithCosts({
         <div>
           <div className="flex items-center justify-end gap-1.5">
             <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
-              ≈ {formatUsd(totalCostUsd, 2, 2)}
+              ≈{" "}
+              {formatUsd(totalCostUsd, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </p>
             <InfoHint
               label="About total estimated LLM costs"

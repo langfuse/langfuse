@@ -2085,11 +2085,13 @@ const SessionEventsPageContent: React.FC<{
                                 className="text-muted-foreground min-w-0 truncate text-xs"
                                 title={`${session.countTraces} traces · ${formatUsd(
                                   session.totalCost ?? 0,
-                                  2,
+                                  { minimumFractionDigits: 2 },
                                 )}`}
                               >
                                 {session.countTraces} traces ·{" "}
-                                {formatUsd(session.totalCost ?? 0, 2)}
+                                {formatUsd(session.totalCost ?? 0, {
+                                  minimumFractionDigits: 2,
+                                })}
                               </span>
                             </>
                           }

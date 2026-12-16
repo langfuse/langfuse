@@ -11,7 +11,7 @@ type EstimatedCostRowProps = {
 
 function formatCostEstimate(cost: number): string {
   if (cost > 0 && cost < 0.005) return "< $0.01";
-  return `~${formatUsd(cost, 2, 2)}`;
+  return `~${formatUsd(cost, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function EstimatedCostRow(props: EstimatedCostRowProps) {

@@ -26,8 +26,8 @@ export function RuleEvaluatorCostEstimate({
           {estimate.estimatedCostUsd === null
             ? "Unavailable"
             : estimate.period === "selection"
-              ? `≈ ${formatUsd(estimate.estimatedCostUsd, 2, 2)}`
-              : `≈ ${formatUsd(estimate.estimatedCostUsd, 2, 2)} / week`}
+              ? `≈ ${formatUsd(estimate.estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+              : `≈ ${formatUsd(estimate.estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / week`}
         </span>
       )}
     </CustomTooltip>

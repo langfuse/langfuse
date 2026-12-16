@@ -232,7 +232,11 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       header: "Total Cost (7d)",
       enableSorting: false,
       size: 120,
-      formatter: (value) => formatUsd(value, 2, 4),
+      formatter: (value) =>
+        formatUsd(value, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 4,
+        }),
       getValue: (value, { row }) => {
         if (row.original.isCostLoading) return { type: "loading" };
         if (value === null || value === undefined) return undefined;

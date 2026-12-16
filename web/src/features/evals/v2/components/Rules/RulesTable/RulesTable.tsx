@@ -327,7 +327,11 @@ function RulesTableContent({
         header: "Cost (7d)",
         size: 110,
         enableHiding: true,
-        formatter: (value) => formatUsd(value, 2, 4),
+        formatter: (value) =>
+          formatUsd(value, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 4,
+          }),
         getValue: (value) => {
           if (costs.isPending) return { type: "loading" };
           if (value === null || value === undefined) return undefined;

@@ -17,7 +17,7 @@ export function GatewayUserBudgetIndicator({
 }: GatewayUserBudgetIndicatorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const remainingUsd = Math.max(0, limitUsd - spentUsd);
-  const pillText = `${formatUsd(remainingUsd, 2, 2)} left`;
+  const pillText = `${formatUsd(remainingUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} left`;
 
   return (
     <ControlledHoverCard
