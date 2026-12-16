@@ -1729,7 +1729,7 @@ describe("Topics execution", () => {
       }));
       await refitContinuing("empty");
       const empty = [...state.runs.values()].at(-1)!;
-      expect(leaves(empty)).toEqual(leaves(first));
+      expect(empty.topics).toEqual(first.topics);
       expect(
         Object.values(
           empty.config.claimState as Record<string, { misses: number }>,
@@ -2088,7 +2088,7 @@ describe("Topics execution", () => {
 
       await refitContinuing("caught-up");
       const carried = [...state.runs.values()].at(-1)!;
-      expect(leaves(carried)).toEqual(leaves(rebased));
+      expect(carried.topics).toEqual(rebased.topics);
       expect(carried.config.claimState).toBeDefined();
     } finally {
       sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];

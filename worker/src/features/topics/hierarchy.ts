@@ -1,6 +1,6 @@
 // Parent topics above the leaves of a global map. Parents are sticky: a leaf keeps its parent and the
 // model only places new leaves. They are regrouped (Ward, then named) only when there are none yet or
-// one grew too broad.
+// one grew too broad and a regroup is narrower.
 import { z } from "zod";
 import type { TopicDefinition } from "@langfuse/shared/topics";
 import type { TopicsModels } from "@langfuse/shared/topics/server";
@@ -19,7 +19,7 @@ const MIN_NEW_CHILDREN = 3;
 const KEEP_NAME_OVERLAP = 0.5;
 /** A refit leaf this close to a previous leaf (cosine) keeps that leaf's parent on a rebase. */
 const INHERIT_SIMILARITY = 0.9;
-/** Share of the map's summaries above which a parent is too broad and the parents are rebuilt. */
+/** Share of the map's summaries above which a parent is too broad; rebuilt if a regroup stays below it. */
 const MAX_PARENT_SHARE = 0.35;
 
 const line = (leaf: TopicDefinition) => `${leaf.name}: ${leaf.description}`;
@@ -257,10 +257,12 @@ export async function buildTopicHierarchy(input: {
         parentOf.set(leaf.topicId, parentId ?? nearest(leaf, choices).topicId);
       }
     // A kept parent left with a single leaf is retired; the leaf joins the nearest parent with more.
+    // As in a rebuild, the last two parents stay.
     const childCount = new Map<string, number>();
     for (const parentId of parentOf.values())
       childCount.set(parentId, (childCount.get(parentId) ?? 0) + 1);
     for (const leaf of leaves) {
+      if (childCount.size <= 2) break;
       const parentId = parentOf.get(leaf.topicId)!;
       if (childCount.get(parentId) !== 1) continue;
       const others = [...parents.values()].filter(
@@ -269,13 +271,13 @@ export async function buildTopicHierarchy(input: {
       if (others.length === 0) continue;
       const target = nearest(leaf, others).topicId;
       parentOf.set(leaf.topicId, target);
-      childCount.set(parentId, 0);
+      childCount.delete(parentId);
       childCount.set(target, childCount.get(target)! + 1);
       stats.folded++;
     }
   };
 
-  const rebuild = async () => {
+  const regroup = () => {
     const k = Math.min(
       MAX_PARENTS,
       Math.max(2, Math.round(leaves.length / LEAVES_PER_PARENT)),
@@ -290,6 +292,10 @@ export async function buildTopicHierarchy(input: {
       size,
     );
     stats.wardMs = Date.now() - started;
+    return groups;
+  };
+
+  const rebuild = async (groups: TopicDefinition[][]) => {
     // Dominant successor over the inherited parents: a group and an old parent that are each
     // other's largest share keep the old ID.
     const oldChildren = new Map<string, Set<string>>();
@@ -373,29 +379,42 @@ export async function buildTopicHierarchy(input: {
     });
   };
 
-  const largestShare = () => {
-    const sizes = new Map<string, number>();
-    let total = 0;
-    for (const leaf of leaves) {
-      const parentId = parentOf.get(leaf.topicId)!;
-      sizes.set(parentId, (sizes.get(parentId) ?? 0) + size(leaf));
-      total += size(leaf);
-    }
-    return Math.max(...sizes.values()) / total;
-  };
+  const total = leaves.reduce((sum, leaf) => sum + size(leaf), 0);
+  const largestShare = (groups: TopicDefinition[][]) =>
+    Math.max(
+      ...groups.map((group) =>
+        group.reduce((sum, leaf) => sum + size(leaf), 0),
+      ),
+    ) / total;
 
-  if (known.size > 0) {
+  let regrouped: TopicDefinition[][] | null = null;
+  if (known.size === 0) {
+    regrouped = regroup();
+    stats.rebuildReason = "no_parents";
+  } else {
     stats.method = input.rebuild ? "sticky" : "placement";
     await place();
+    // A too-broad parent is regrouped only when Ward can do better: it cannot split a dominant leaf
+    // or balance a small map.
+    const byParent = new Map<string, TopicDefinition[]>();
+    for (const leaf of leaves) {
+      const parentId = parentOf.get(leaf.topicId)!;
+      byParent.set(parentId, [...(byParent.get(parentId) ?? []), leaf]);
+    }
+    if (largestShare([...byParent.values()]) > MAX_PARENT_SHARE) {
+      const groups = regroup();
+      if (largestShare(groups) <= MAX_PARENT_SHARE) {
+        regrouped = groups;
+        stats.rebuildReason = "broad_parent";
+      }
+    }
   }
-  // Parents are rebuilt when there are none yet or one became too broad to browse.
-  if (known.size === 0 || largestShare() > MAX_PARENT_SHARE) {
-    stats.rebuildReason = known.size === 0 ? "no_parents" : "broad_parent";
+  if (regrouped) {
     stats.method = "rebuild";
     stats.created = 0;
     parentOf.clear();
     parents.clear();
-    await rebuild();
+    await rebuild(regrouped);
   }
 
   // A new parent on a carried version needs a new version of the same topic.

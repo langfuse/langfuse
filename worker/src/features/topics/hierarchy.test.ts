@@ -55,6 +55,7 @@ const build = (input: {
   previousLeaves: TopicDefinition[];
   previousParents: TopicDefinition[];
   rebuild: boolean;
+  size?: (leaf: TopicDefinition) => number;
 }) =>
   buildTopicHierarchy({
     models: {} as TopicsModels,
@@ -126,6 +127,21 @@ describe("buildTopicHierarchy", () => {
     const halves = [parentOf(topics, "a0"), parentOf(topics, "b0")];
     expect(halves).toContain("P1");
     expect(halves[0]).not.toBe(halves[1]);
+  });
+
+  it("keeps the parents when a single leaf makes its parent too broad, since a regroup cannot split a leaf", async () => {
+    const previousLeaves = fourClusters();
+    // a0 holds 10 of 25 summaries (40%), so P1 holds 52%.
+    const { topics, stats } = await build({
+      leaves: previousLeaves,
+      previousLeaves,
+      previousParents: fourParents(),
+      rebuild: false,
+      size: (leaf) => (leaf.topicId === "a0" ? 10 : 1),
+    });
+    expect(stats).toMatchObject({ method: "placement", calls: 0 });
+    expect(stats?.rebuildReason).toBeUndefined();
+    expect(topics).toEqual([...previousLeaves, ...fourParents()]);
   });
 
   it("creates a parent between rebases only for at least 3 new leaves, else uses the model's closest parent", async () => {
