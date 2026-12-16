@@ -194,9 +194,11 @@ export const GATEWAY_GUARDRAIL_PRESETS = {
       // arithmetic. ASCII digits only, so non-ASCII (e.g. Devanagari) digits
       // are not detected.
       String.raw`(?:^|[^0-9A-Za-z_ .+-]|(?:^|[^0-9.+-]) )(?<__lf_match>[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
-      // Bare 12 digits only after an Aadhaar keyword, so order IDs and
-      // timestamps never match; `__lf_match` isolates the number for redaction.
-      String.raw`\b(?:${escapeAsciiCaseInsensitive("aadhaar")}|${escapeAsciiCaseInsensitive("aadhar")})(?:[ _-]?(?:${escapeAsciiCaseInsensitive("number")}|${escapeAsciiCaseInsensitive("no")}\.?))?(?:[ \t]*[:=#-][ \t]*|[ \t]+(?:${escapeAsciiCaseInsensitive("is")}[ \t]+)?)(?<__lf_match>[2-9]\d{11})\b`,
+      // After an Aadhaar keyword (also as a quoted JSON key or value): bare
+      // 12 digits, so order IDs and timestamps never match unanchored, and the
+      // 4-4-4 forms after prefixes the first pattern rejects ("No. ", "- ").
+      // `__lf_match` isolates the number for redaction.
+      String.raw`\b(?:${escapeAsciiCaseInsensitive("aadhaar")}|${escapeAsciiCaseInsensitive("aadhar")})(?:[ _-]?(?:${escapeAsciiCaseInsensitive("number")}|${escapeAsciiCaseInsensitive("no")}\.?))?(?:["']?[ \t]*[:=#-][ \t]*["']?|[ \t]+(?:${escapeAsciiCaseInsensitive("is")}[ \t]+)?)(?<__lf_match>[2-9]\d{11}|[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
     ],
   },
   phone_number: {
