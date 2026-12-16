@@ -336,6 +336,15 @@ export function collectIO(
     const unparsedKeys = { ...parsedValue.record };
     accumulator.unparsedKeys[source] = unparsedKeys;
     collectRootToolDefinitions(unparsedKeys, accumulator);
+    // A fully consumed definitions carrier has no message content. Preserve
+    // an originally empty object as raw data.
+    if (
+      Object.keys(parsedValue.record).length > 0 &&
+      Object.keys(unparsedKeys).length === 0
+    ) {
+      delete accumulator.unparsedKeys[source];
+      return;
+    }
     collectRecordMessages(unparsedKeys, context, accumulator);
     return;
   }
