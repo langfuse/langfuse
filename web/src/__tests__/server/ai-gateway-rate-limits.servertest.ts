@@ -11,6 +11,7 @@ import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/aut
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GatewayResolveService } from "@/src/features/ai-gateway/server/resolve/resolveService";
+import { GatewayResolveResponseSchema } from "@/src/features/ai-gateway/server/provider/registry";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
@@ -261,14 +262,17 @@ describe("AI Gateway rate limits", () => {
       model: "openai-new:gpt-4o",
     });
     const resolveService = new GatewayResolveService();
-    const resolved = await resolveService.resolve({
-      context: authContext,
-      apiFormat: "openai.responses",
-      pricing: Promise.resolve(null),
-      resolveVersion: 2,
-    });
+    const resolved = GatewayResolveResponseSchema.parse(
+      await resolveService.resolve({
+        context: authContext,
+        apiFormat: "openai.responses",
+        pricing: Promise.resolve(null),
+        resolveVersion: 2,
+      }),
+    );
 
     expect(resolved.ingestion_mode).toBe("none");
+    expect(resolved.spend_limits).toEqual([]);
     expect(resolved.rate_limits).toEqual([
       {
         key: `${defaultPerKey.id}:key:${memberKey.id}:model:${connection.id}:gpt-4o:requests:minute`,

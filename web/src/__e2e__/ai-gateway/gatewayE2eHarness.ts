@@ -1346,8 +1346,8 @@ function resolveGatewayBinary() {
   );
 }
 
-/** The gateway keeps spend and rate-limit counters in the stack's Redis unless told otherwise. */
-export function gatewayRedisUrl() {
+/** The gateway keeps spend counters in the stack's Redis unless told otherwise. */
+function gatewayRedisUrl() {
   const configured =
     process.env.LANGFUSE_AI_GATEWAY_REDIS_URL ??
     process.env.REDIS_CONNECTION_STRING;
@@ -1378,7 +1378,7 @@ function reserveLoopbackPort() {
   });
 }
 
-export async function startGatewayProcess(extraEnv?: Record<string, string>) {
+async function startGatewayProcess(extraEnv?: Record<string, string>) {
   if (!env.LANGFUSE_AI_GATEWAY_SERVICE_KEY) {
     throw new Error(
       "Set LANGFUSE_AI_GATEWAY_SERVICE_KEY before starting the gateway process.",

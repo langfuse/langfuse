@@ -105,14 +105,11 @@ const serviceWith = (
   guardrails: unknown[] = [],
   guardrailConnections: unknown[] = [],
   groupMemberships: unknown[] = [],
-  rateLimitPolicies: unknown[] = [],
 ) => {
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
-    gatewayPolicy: {
-      findMany: () => Promise.resolve(rateLimitPolicies),
-    },
+    gatewayPolicy: { findMany: () => Promise.resolve([]) },
     gatewayModelAccessPolicy: {
       findMany: () =>
         Promise.resolve([
@@ -1634,83 +1631,5 @@ describe("GatewayResolveService", () => {
         "openai/text-embedding-3-small",
       );
     }
-  });
-
-  it("returns every matching rate limit counter in /resolve, including in NONE ingestion mode", async () => {
-    const rateLimitPolicies = [
-      {
-        id: "rl-default",
-        type: "MODEL_RATE_LIMIT",
-        name: "Default per key",
-        config: {
-          limits: [{ metric: "requests", window: "minute", value: 120 }],
-          modelPatterns: [],
-          callerScope: "per_api_key",
-          modelScope: "per_model",
-        },
-        assignments: [{ scope: "ORGANIZATION", groupId: null }],
-      },
-      {
-        id: "rl-other-model",
-        type: "MODEL_RATE_LIMIT",
-        name: "Anthropic only",
-        config: {
-          limits: [{ metric: "requests", window: "minute", value: 10 }],
-          modelPatterns: ["anthropic:*"],
-          callerScope: "shared",
-          modelScope: "shared",
-        },
-        assignments: [{ scope: "ORGANIZATION", groupId: null }],
-      },
-      {
-        id: "rl-org",
-        type: "MODEL_RATE_LIMIT",
-        name: "Org safety net",
-        config: {
-          limits: [{ metric: "requests", window: "minute", value: 5000 }],
-          modelPatterns: ["Production OpenAI:*"],
-          callerScope: "shared",
-          modelScope: "per_connection",
-        },
-        assignments: [{ scope: "ORGANIZATION", groupId: null }],
-      },
-    ];
-
-    const service = serviceWith(
-      () =>
-        Promise.resolve(row({ ingestionMode: "NONE", withoutProject: true })),
-      "org-1",
-      [],
-      [],
-      [],
-      rateLimitPolicies,
-    );
-    const response = GatewayResolveResponseSchema.parse(
-      await service.resolve({
-        fastHashedSecretKey: "hashed-secret-key",
-        apiFormat: "openai.responses",
-      }),
-    );
-
-    expect(response.ingestion_mode).toBe("none");
-    expect(response.spend_limits).toEqual([]);
-    expect(response.rate_limits).toEqual([
-      {
-        key: "rl-default:key:key-1:model:connection-1:gpt-4o:requests:minute",
-        policy_id: "rl-default",
-        name: "Default per key",
-        metric: "requests",
-        window: "minute",
-        limit: 120,
-      },
-      {
-        key: "rl-org:shared:conn:connection-1:requests:minute",
-        policy_id: "rl-org",
-        name: "Org safety net",
-        metric: "requests",
-        window: "minute",
-        limit: 5000,
-      },
-    ]);
   });
 });

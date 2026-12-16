@@ -4084,25 +4084,29 @@ async fn gateway_rate_limits_return_429_over_http_with_redis() {
         "rate-limited request must not reach upstream"
     );
 
-    // Clean up test Redis keys.
+    // Verify written keys carry short TTLs for noeviction Redis, then clean up.
     let redis = crate::redis_store::GatewayRedis::new(crate::config::SpendCountersConfig {
         nodes: vec![redis_url],
         cluster: false,
     });
+    let breaker = crate::redis_store::Breaker::new();
+    let fast_key =
+        crate::rate_limits::counter_key(&org_id, "rl-fast:key:key-1:all:requests:minute");
+    let slow_key =
+        crate::rate_limits::counter_key(&org_id, "rl-slow:key:key-1:all:requests:minute");
+    let mut ttl_pipe = redis::pipe();
+    ttl_pipe.cmd("TTL").arg(&fast_key).cmd("TTL").arg(&slow_key);
+    let (fast_ttl, slow_ttl): (i64, i64) = redis
+        .query_pipeline(&breaker, "test.ttl", &ttl_pipe)
+        .await
+        .unwrap();
+    assert!(fast_ttl > 0 && fast_ttl <= 120);
+    assert!(slow_ttl > 0 && slow_ttl <= 120);
+
     let mut del_pipe = redis::pipe();
-    del_pipe
-        .cmd("DEL")
-        .arg(crate::rate_limits::counter_key(
-            &org_id,
-            "rl-fast:key:key-1:all:requests:minute",
-        ))
-        .arg(crate::rate_limits::counter_key(
-            &org_id,
-            "rl-slow:key:key-1:all:requests:minute",
-        ))
-        .ignore();
+    del_pipe.cmd("DEL").arg(&fast_key).arg(&slow_key).ignore();
     let _: () = redis
-        .query_pipeline(&crate::redis_store::Breaker::new(), "test.del", &del_pipe)
+        .query_pipeline(&breaker, "test.del", &del_pipe)
         .await
         .unwrap();
 }
