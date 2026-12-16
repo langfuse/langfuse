@@ -52,6 +52,7 @@ const state = vi.hoisted(() => ({
   saveExecution: vi.fn(),
   name: vi.fn(),
   judge: vi.fn(),
+  hierarchy: vi.fn(),
   sampleNaming: false,
   numeric: vi.fn(),
   ruleDeleted: false,
@@ -401,6 +402,8 @@ vi.mock("./llm/models", () => ({
   nameTopicGroup: (_models: unknown, ...args: unknown[]) => state.name(...args),
   mergeJudgeCall: (_models: unknown, ...args: unknown[]) =>
     state.judge(...args),
+  hierarchyCall: (_models: unknown, ...args: unknown[]) =>
+    state.hierarchy(...args),
 }));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
@@ -2315,6 +2318,64 @@ describe("Topics execution", () => {
     } finally {
       sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
       topicFacetLabels.enabled = false;
+    }
+  });
+
+  it("with parent topics on, a refit keeps the previous parents above its leaves and assigns traces only to leaves", async () => {
+    env.LANGFUSE_TOPICS_HIERARCHY = "true";
+    state.hierarchy.mockImplementation(
+      async (_system: string, input: string) => ({
+        output: {
+          parents: [...input.matchAll(/^Group (\d+):/gm)].map(([, id]) => ({
+            id: Number(id),
+            name: `Parent ${id}`,
+            description: "",
+          })),
+        },
+      }),
+    );
+    // Six leaves: the first group, and the second group split in five.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => {
+        if (vector[0] > 0.5) return 0;
+        if (vector[1] > 0.5)
+          return 1 + Math.min(4, Math.floor(((vector[3] + 0.03) / 0.06) * 5));
+        return -1;
+      }),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    const split = (run: TopicRun) => ({
+      leaves: run.topics.filter((topic) => topic.type !== "parent"),
+      parentIds: run.topics
+        .filter((topic) => topic.type === "parent")
+        .map((topic) => topic.topicId)
+        .sort(),
+    });
+    try {
+      seedSummaries(300);
+      await updateSelection("first");
+      const first = split([...state.runs.values()].at(-1)!);
+      expect(first.leaves).toHaveLength(6);
+      expect(first.parentIds).toHaveLength(2);
+
+      await refitContinuing("refit");
+      const refit = split(state.runs.get("refit")!);
+      expect(refit.parentIds).toEqual(first.parentIds);
+      expect(refit.leaves.map((leaf) => leaf.topicId).sort()).toEqual(
+        first.leaves.map((leaf) => leaf.topicId).sort(),
+      );
+      for (const leaf of refit.leaves)
+        expect(refit.parentIds).toContain(leaf.parentTopicId);
+      const leafVersions = refit.leaves.map((leaf) => leaf.topicVersionId);
+      const assigned = [...state.assignments.values()].filter(
+        (row) => row.runId === "refit" && row.topicVersionId,
+      );
+      expect(assigned.length).toBeGreaterThan(0);
+      for (const row of assigned)
+        expect(leafVersions).toContain(row.topicVersionId);
+    } finally {
+      env.LANGFUSE_TOPICS_HIERARCHY = "false";
     }
   });
 

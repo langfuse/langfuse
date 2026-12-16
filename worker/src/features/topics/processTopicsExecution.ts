@@ -1442,7 +1442,8 @@ async function clusterFacet(
         ...refitMetrics,
         ...(claimPrevious || absent.labels > 0 ? { claimCounts } : {}),
         freshTopicCount: prototypes.length,
-        topicCount: run.topics.length,
+        topicCount: run.topics.filter((topic) => topic.type !== "parent")
+          .length,
         largestTopicShare: largestTopicShare(evidence),
       });
     progress.outcome = "published";

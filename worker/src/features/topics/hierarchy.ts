@@ -1,9 +1,6 @@
-// Prototype: parent topics above the leaves of a global (open-facet) map.
-// Parents are sticky: carried leaves keep their parent, and on a rebase a refit leaf keeps the parent
-// of its continued topic or of a near previous leaf. The model places the remaining leaves under a
-// parent or proposes new parents (at least 3 leaves each, else its closest parent).
-// Rebuild (no parents yet, or a parent holds too large a share): Ward on the leaves' centroids, named by
-// the model, with parents matched to the previous ones by dominant successor so their IDs survive.
+// Parent topics above the leaves of a global map. Parents are sticky: a leaf keeps its parent and the
+// model only places new leaves. They are regrouped (Ward, then named) only when there are none yet or
+// one grew too broad.
 import { z } from "zod";
 import type { TopicDefinition } from "@langfuse/shared/topics";
 import type { TopicsModels } from "@langfuse/shared/topics/server";
@@ -279,18 +276,15 @@ export async function buildTopicHierarchy(input: {
       Math.max(2, Math.round(leaves.length / LEAVES_PER_PARENT)),
     );
     const started = Date.now();
-    const grouped = foldSmallGroups(
+    const groups = foldSmallGroups(
       ward(
         leaves.map((leaf) => normalizeVector(leaf.centroid)),
         leaves.map(size),
         k,
-      ).map((members) => ({
-        members: members.map((index) => leaves[index]),
-      })),
+      ).map((members) => members.map((index) => leaves[index])),
       size,
     );
     stats.wardMs = Date.now() - started;
-    const groups = grouped.map((group) => group.members);
     // Dominant successor over the inherited parents: a group and an old parent that are each
     // other's largest share keep the old ID.
     const oldChildren = new Map<string, Set<string>>();
@@ -441,11 +435,7 @@ export async function buildTopicHierarchy(input: {
  * Ward agglomeration of unit centroids weighted by size, down to k groups. Lance–Williams updates on
  * D(i,j) = 2·ni·nj/(ni+nj)·|ci−cj|², so each merge costs O(n) after the O(n²·d) start.
  */
-export function ward(
-  centroids: number[][],
-  sizes: number[],
-  k: number,
-): number[][] {
+function ward(centroids: number[][], sizes: number[], k: number): number[][] {
   const n = centroids.length;
   const weight = [...sizes];
   const members = centroids.map((_, index) => [index]);
@@ -494,29 +484,23 @@ export function ward(
 }
 
 /** Groups below the minimum join the group whose centroid is nearest. */
-function foldSmallGroups<G extends { members: TopicDefinition[] }>(
-  groups: G[],
+function foldSmallGroups(
+  groups: TopicDefinition[][],
   size: (leaf: TopicDefinition) => number,
-): G[] {
-  let result = groups.filter((group) => group.members.length > 0);
+): TopicDefinition[][] {
+  const result = groups.filter((group) => group.length > 0);
   for (;;) {
-    const small = result.findIndex(
-      (group) => group.members.length < MIN_CHILDREN,
-    );
+    const small = result.findIndex((group) => group.length < MIN_CHILDREN);
     if (small < 0 || result.length <= 2) return result;
-    const centroid = weightedCentroid(result[small].members, size);
-    let best = -1;
+    const [members] = result.splice(small, 1);
+    const centroid = weightedCentroid(members, size);
+    let best = result[0];
     let score = -Infinity;
-    result.forEach((group, index) => {
-      if (index === small) return;
-      const similarity = dot(centroid, weightedCentroid(group.members, size));
-      if (similarity > score) [best, score] = [index, similarity];
-    });
-    result[best] = {
-      ...result[best],
-      members: [...result[best].members, ...result[small].members],
-    };
-    result = result.filter((_, index) => index !== small);
+    for (const group of result) {
+      const similarity = dot(centroid, weightedCentroid(group, size));
+      if (similarity > score) [best, score] = [group, similarity];
+    }
+    best.push(...members);
   }
 }
 

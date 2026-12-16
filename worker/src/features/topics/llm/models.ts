@@ -697,7 +697,7 @@ export async function mergeJudgeCall<T>(
   );
 }
 
-/** Prototype: a structured call on the project's clustering model for parent topics (names and placement). */
+/** A structured call on the project's clustering model for parent topics (names and placement). */
 export async function hierarchyCall<T>(
   models: TopicsModels,
   system: string,
