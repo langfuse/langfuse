@@ -539,8 +539,7 @@ if (
 // provider can be reached (Stripe / ClickHouse Billing) or unit alerts are
 // enabled for manual/marketplace orgs.
 const isCloudUnitAlertsConfigured =
-  env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true" ||
-  env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.length > 0;
+  env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true";
 
 if (
   env.QUEUE_CONSUMER_CLOUD_SPEND_ALERT_QUEUE_IS_ENABLED === "true" &&

@@ -20,13 +20,9 @@ import { isChbConfigured } from "./chbApiClient";
  */
 export const handleCloudSpendAlertFanOutJob = async () => {
   const chbEnabled = isChbConfigured();
-  const unitAlertsGloballyEnabled =
-    env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true";
-  const unitAlertsOptInOrgIds =
-    env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS ?? [];
   const unitAlertsEnabled =
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
-    (unitAlertsGloballyEnabled || unitAlertsOptInOrgIds.length > 0);
+    env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true";
 
   if (!chbEnabled && !unitAlertsEnabled) {
     logger.debug(
@@ -56,9 +52,6 @@ export const handleCloudSpendAlertFanOutJob = async () => {
   if (unitAlertsEnabled) {
     const unitOrgs = await prisma.organization.findMany({
       where: {
-        ...(unitAlertsGloballyEnabled
-          ? {}
-          : { id: { in: unitAlertsOptInOrgIds } }),
         cloudSpendAlerts: { some: { type: "UNITS" } },
       },
       select: { id: true },

@@ -31,7 +31,6 @@ const {
     NEXTAUTH_URL: "http://localhost:3000",
     LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
     LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: "false",
-    LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS: [] as string[],
   },
   mockLoggerInfo: vi.fn(),
   mockLoggerWarn: vi.fn(),
@@ -488,7 +487,6 @@ describe("handleCloudSpendAlertJob", () => {
 
     beforeEach(() => {
       mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "false";
-      mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS = [];
       mockSpendAlertUpdateMany.mockResolvedValue({ count: 1 });
       mockSendCloudSpendAlertEmail.mockResolvedValue(true);
     });
@@ -505,8 +503,8 @@ describe("handleCloudSpendAlertJob", () => {
       expect(mockSendCloudSpendAlertEmail).not.toHaveBeenCalled();
     });
 
-    it("triggers once per billing cycle with per-project breakdown when opted in", async () => {
-      mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS = ["org-aws"];
+    it("triggers once per billing cycle with per-project breakdown when enabled", async () => {
+      mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "true";
       mockOrganizationFindFirst.mockResolvedValue(manualOrg());
       mockGetBillableUnitCountsByProjectInPeriod.mockResolvedValue([
         { projectId: "proj-a", eventType: "observation", count: 800 },

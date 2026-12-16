@@ -18,10 +18,6 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 
 const MAX_UNIT_THRESHOLD = 1_000_000_000_000;
 
-const isUnitAlertsEnabledForOrg = (orgId: string) =>
-  env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true" ||
-  env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.includes(orgId);
-
 export const spendAlertRouter = createTRPCRouter({
   getAlertConfig: protectedOrganizationProcedure
     .input(z.object({ orgId: z.string() }))
@@ -60,7 +56,7 @@ export const spendAlertRouter = createTRPCRouter({
         };
       }
 
-      if (!isUnitAlertsEnabledForOrg(input.orgId)) {
+      if (env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED !== "true") {
         return {
           alertType: null,
           currentPeriod: null,
@@ -136,7 +132,7 @@ export const spendAlertRouter = createTRPCRouter({
       });
 
       if (input.type === "UNITS") {
-        if (!isUnitAlertsEnabledForOrg(input.orgId)) {
+        if (env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED !== "true") {
           throw new TRPCError({
             code: "FORBIDDEN",
             message: "Unit alerts are not enabled for this organization",
@@ -242,7 +238,7 @@ export const spendAlertRouter = createTRPCRouter({
 
       if (
         existingAlert.type === "UNITS" &&
-        !isUnitAlertsEnabledForOrg(input.orgId)
+        env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED !== "true"
       ) {
         throw new TRPCError({
           code: "FORBIDDEN",

@@ -251,10 +251,6 @@ const readClickhouseSpend = async (
   };
 };
 
-const isUnitAlertsEnabledForOrg = (orgId: string) =>
-  env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true" ||
-  (env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS ?? []).includes(orgId);
-
 const formatUtcDate = (date: Date) =>
   date.toLocaleDateString("en-US", {
     month: "short",
@@ -290,7 +286,7 @@ const evaluateUnitAlerts = async ({
   now: Date;
 }) => {
   if (
-    !isUnitAlertsEnabledForOrg(orgId) ||
+    env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED !== "true" ||
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
   ) {
     return;
@@ -441,11 +437,6 @@ const evaluateUnitAlerts = async ({
           billing_provider: "units",
         },
       );
-    } else if (alert.triggeredAt && alert.triggeredAt < currentPeriodStart) {
-      await prisma.cloudSpendAlert.update({
-        where: { id: alert.id },
-        data: { triggeredAt: null },
-      });
     }
   }
 };

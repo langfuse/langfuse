@@ -17,7 +17,6 @@ const {
   mockIsChbConfigured: vi.fn(),
   mockEnv: {
     LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: "false",
-    LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS: [] as string[],
     LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
   },
   mockLoggerInfo: vi.fn(),
@@ -59,7 +58,6 @@ describe("handleCloudSpendAlertFanOutJob", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "false";
-    mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS = [];
     mockEnv.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
     mockIsChbConfigured.mockReturnValue(true);
     mockGetQueueInstance.mockReturnValue({ add: mockQueueAdd });
@@ -141,16 +139,15 @@ describe("handleCloudSpendAlertFanOutJob", () => {
     expect(mockGetQueueInstance).not.toHaveBeenCalled();
   });
 
-  it("fans out opted-in unit-alert orgs even without CHB configured", async () => {
+  it("fans out unit-alert orgs even without CHB configured", async () => {
     mockIsChbConfigured.mockReturnValue(false);
-    mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS = ["org-aws"];
+    mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "true";
     mockOrganizationFindMany.mockResolvedValue([{ id: "org-aws" }]);
 
     await handleCloudSpendAlertFanOutJob();
 
     expect(mockOrganizationFindMany).toHaveBeenCalledWith({
       where: {
-        id: { in: ["org-aws"] },
         cloudSpendAlerts: { some: { type: "UNITS" } },
       },
       select: { id: true },

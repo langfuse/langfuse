@@ -190,9 +190,8 @@ describe("spend alerts trpc", () => {
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-    // Opt the org in via the per-org gate.
-    const prevOptIn = [...env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS];
-    env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.push(orgId);
+    const prevEnabled = env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED;
+    Object.assign(env, { LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: "true" });
     try {
       const config = await caller.spendAlerts.getAlertConfig({ orgId });
       expect(config.alertType).toBe("UNITS");
@@ -229,8 +228,7 @@ describe("spend alerts trpc", () => {
       await caller.spendAlerts.deleteSpendAlert({ orgId, id: created.id });
       expect(await prisma.cloudSpendAlert.count({ where: { orgId } })).toBe(0);
     } finally {
-      env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.length = 0;
-      env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.push(...prevOptIn);
+      Object.assign(env, { LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: prevEnabled });
     }
   });
 });

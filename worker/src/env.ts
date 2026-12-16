@@ -81,16 +81,6 @@ const EnvSchema = z.object({
   LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
-  LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS: z
-    .string()
-    .default("")
-    .transform((value) =>
-      value
-        .split(",")
-        .map((id) => id.trim())
-        .filter(Boolean),
-    ),
-
   // CHB REST credentials, mirroring web/src/env.mjs. The worker needs them for
   // one read: the spend-alert job asks for the open period's accrued usage.
   CLICKHOUSE_BILLING_BASE_URL: z.url().optional(),
