@@ -20,7 +20,6 @@ describe("parseGatewayMcpServerImportJson", () => {
 
     expect(result).toEqual({
       ok: true,
-      sourceName: "grafana",
       summary:
         'Imported "grafana" from JSON. The Authorization header became a shared credential.',
       setupNote: undefined,
