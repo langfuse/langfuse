@@ -247,7 +247,7 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
               <Text className="text-[#666666] text-[12px] leading-[20px] mt-2">
                 To cut volume from non-LLM spans, see{" "}
                 <a
-                  href="https://langfuse.com/docs/administration/drop-non-llm-spans"
+                  href="https://langfuse.com/faq/all/unwanted-http-database-spans#reduce-billable-units"
                   className="text-[#666666] underline"
                 >
                   Find and drop non-LLM spans
