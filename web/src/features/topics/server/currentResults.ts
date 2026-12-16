@@ -5,11 +5,13 @@ import {
   orderByFacetIds,
   sortTopicFacets,
   TOPICS_MAX_TIME_RANGE_MS,
+  topicLabelColor,
   topicTimeRangeSchema,
   type CrossFacetTopicFilter,
   type TopicAssignment,
   type TopicDefinition,
   type TopicFacet,
+  type TopicFacetOutputConfig,
   type TopicRun,
   type TopicSummary,
   type TopicTimeRange,
@@ -199,7 +201,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
     const grouping = topicGrouping(
       run?.topics ?? [],
       new Map(count.topics.map((topic) => [topic.topicId, topic.count])),
-      facet.outputConfig.display.hiddenLabels,
+      facet.outputConfig.display,
     );
     // Parents group topics and never get a tile, even if a trace was assigned to one.
     const current = new Map(
@@ -277,7 +279,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
 function topicGrouping(
   definitions: TopicDefinition[],
   counts: Map<string, number>,
-  hiddenLabels: string[],
+  display: TopicFacetOutputConfig["display"],
 ) {
   const leaves = definitions.filter((topic) => topic.type !== "parent");
   const parents = definitions.filter((topic) => topic.type === "parent");
@@ -308,7 +310,7 @@ function topicGrouping(
         (labelSizes.get(label) ?? 0) + (counts.get(topic.topicId) ?? 0),
       );
   }
-  const hidden = new Set(hiddenLabels);
+  const hidden = new Set(display.hiddenLabels);
   const labels = [...labelSizes.keys()].toSorted(
     (a, b) =>
       Number(hidden.has(a)) - Number(hidden.has(b)) ||
@@ -322,6 +324,7 @@ function topicGrouping(
       description: "",
       kind: "label",
       collapsedByDefault: hidden.has(label),
+      labelColor: topicLabelColor(display, label),
     })),
     groupOf: (topic: TopicDefinition) =>
       topic.labels[0] ? `label:${topic.labels[0]}` : null,

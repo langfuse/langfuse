@@ -1,10 +1,16 @@
-import { Eye, EyeOff, Plus, Trash2 } from "@langfuse/icons";
+import { Eye, EyeOff, Palette, Plus, Trash2 } from "@langfuse/icons";
+import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SortableList } from "@/src/components/design-system/SortableList/SortableList";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
+import {
+  TOPIC_LABEL_COLORS,
+  type TopicLabelColor,
+} from "@langfuse/shared/topics";
 import {
   duplicateLabelValues,
   MAX_LABEL_OPTIONS,
@@ -12,6 +18,15 @@ import {
   type FacetDraft,
   type LabelOptionDraft,
 } from "./topic-facet-draft";
+
+const SWATCHES: Record<TopicLabelColor, string> = {
+  violet: "bg-category-violet-highlight",
+  blue: "bg-category-blue-highlight",
+  amber: "bg-category-amber-highlight",
+  pink: "bg-category-pink-highlight",
+  green: "bg-category-green-highlight",
+  teal: "bg-category-teal-highlight",
+};
 
 /** A labeled facet's labels: name, when it applies, hidden by default, in model order. */
 export function TopicFacetLabelTable({
@@ -64,7 +79,7 @@ export function TopicFacetLabelTable({
         renderItem={(option, index) => (
           <div
             className={cn(
-              "grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto_auto] items-center gap-2",
+              "grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto_auto_auto] items-center gap-2",
               option.hidden && "opacity-55",
             )}
           >
@@ -115,6 +130,64 @@ export function TopicFacetLabelTable({
                 </span>
               )}
             </Tooltip>
+            <DropdownMenu
+              title="Label color"
+              maxHeight="20rem"
+              disabled={configLocked}
+              items={TOPIC_LABEL_COLORS.map((color) => ({
+                type: "item" as const,
+                id: color,
+                title: color[0].toUpperCase() + color.slice(1),
+                selected: option.color === color,
+                badge: (
+                  <span
+                    aria-hidden
+                    className={cn("block size-3 rounded-xs", SWATCHES[color])}
+                  />
+                ),
+                onClick: () => update(option.id, { color }),
+              }))}
+              footerItems={[
+                {
+                  type: "item",
+                  id: "auto",
+                  title: "Automatic",
+                  selected: !option.color,
+                  onClick: () => update(option.id, { color: undefined }),
+                },
+              ]}
+            >
+              {({ getTriggerProps }) => (
+                <div className="flex w-7 justify-center">
+                  {option.color ? (
+                    <BadgeShell
+                      asChild
+                      interactive
+                      color={option.color}
+                      size="sm"
+                    >
+                      <button
+                        type="button"
+                        {...getTriggerProps()}
+                        disabled={configLocked}
+                        aria-label={`Color of ${option.value || `label ${index + 1}`}: ${option.color}`}
+                      >
+                        <Palette aria-hidden size="sm" />
+                      </button>
+                    </BadgeShell>
+                  ) : (
+                    <IconButton
+                      {...getTriggerProps()}
+                      icon={Palette}
+                      label={`Pick a color for ${option.value || `label ${index + 1}`}`}
+                      size="sm"
+                      variant="ghost"
+                      disabled={configLocked}
+                    />
+                  )}
+                </div>
+              )}
+            </DropdownMenu>
             <IconButton
               icon={Trash2}
               label={`Remove ${option.value || `label ${index + 1}`}`}

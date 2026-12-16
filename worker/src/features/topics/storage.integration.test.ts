@@ -194,6 +194,41 @@ describe("Topics eval-backed configuration", () => {
     ).toEqual({ display: { hiddenLabels: ["Low", "Medium"] } });
   });
 
+  it("reads a stored label color it does not know as no color", async () => {
+    const facet = await createTopicFacet({
+      projectId,
+      name: "Urgency",
+      description: "",
+      prompt: "Describe how urgent the request is.",
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Low" }, { value: "High" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+      outputConfig: {
+        clustering: { mode: "global" },
+        display: { hiddenLabels: ["Low"], labelColors: { High: "pink" } },
+      },
+    });
+    await prisma.facetEvaluatorOutputConfig.update({
+      where: { evaluatorId: facet.id },
+      data: {
+        display: {
+          hiddenLabels: ["Low"],
+          labelColors: { High: "pink", Low: "magenta" },
+        },
+      },
+    });
+    const stored = (await listTopicFacets(projectId)).find(
+      ({ id }) => id === facet.id,
+    );
+    expect(stored?.outputConfig.display).toEqual({
+      hiddenLabels: ["Low"],
+      labelColors: { High: "pink" },
+    });
+  });
+
   it("keeps at most five Topics rules per project when creates race", async () => {
     const facets = await ensureDefaultTopicFacets(ruleProjectId);
     const facetIds = facets.slice(0, 2).map((facet) => facet.id);
