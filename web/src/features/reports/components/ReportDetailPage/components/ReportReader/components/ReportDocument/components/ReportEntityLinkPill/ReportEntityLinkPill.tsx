@@ -2,7 +2,6 @@ import { type MouseEvent } from "react";
 import Link from "next/link";
 import { type ObservationType } from "@langfuse/shared";
 import { FileText, FolderCode } from "@langfuse/icons";
-import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
 import { ItemTypeIcon } from "@/src/components/ItemBadge";
 import { assertUnreachable } from "@/src/utils/types";
 
@@ -50,22 +49,21 @@ export function ReportEntityLinkPill({
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
-    <span className="inline-flex max-w-full align-middle [&_a]:font-normal [&_a]:no-underline">
-      <BadgeShell asChild color="outline" size="md" interactive>
-        <Link
-          href={href}
-          title={title ?? label}
-          onClick={onClick}
-          data-report-entity-pill={onClick ? "" : undefined}
-        >
-          <span className="inline-flex shrink-0 items-center">
-            {renderPillIcon(icon)}
-          </span>
-          <span className="min-w-0 truncate py-0.5" title={title ?? label}>
-            {label}
-          </span>
-        </Link>
-      </BadgeShell>
+    <span className="[&_a]:text-foreground inline-flex max-w-full align-middle [&_a]:font-normal [&_a]:no-underline">
+      <Link
+        href={href}
+        title={title ?? label}
+        onClick={onClick}
+        data-report-entity-pill={onClick ? "" : undefined}
+        className="bg-muted border-border text-foreground hover:bg-tertiary hover:border-border-contrast ring-offset-background focus-visible:ring-ring inline-flex h-5 max-w-full min-w-0 shrink-0 cursor-pointer items-center gap-1 rounded-sm border px-1.5 font-mono text-xs leading-none font-normal transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+      >
+        <span className="inline-flex shrink-0 items-center">
+          {renderPillIcon(icon)}
+        </span>
+        <span className="min-w-0 truncate py-0.5" title={title ?? label}>
+          {label}
+        </span>
+      </Link>
     </span>
   );
 }
