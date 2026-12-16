@@ -515,6 +515,7 @@ export type RetryBaggage = z.infer<typeof RetryBaggage>;
 export enum QueueName {
   TopicsUpdate = "topics-update",
   TopicsSetup = "topics-setup",
+  TopicsWindowAssignment = "topics-window-assignment-queue",
   TraceUpsert = "trace-upsert", // Ingestion pipeline adds events on each Trace upsert
   TraceDelete = "trace-delete",
   ProjectDelete = "project-delete",
@@ -646,7 +647,7 @@ export const EventsDispatchEventSchema = z.object({
 });
 
 export type TQueueJobTypes = {
-  // A snapshot's fit (job name `topics`), a rule's refit, or a refit's window assignment.
+  // A snapshot's fit (job name `topics`) or a rule's refit.
   [QueueName.TopicsUpdate]:
     | {
         timestamp: Date;
@@ -659,19 +660,19 @@ export type TQueueJobTypes = {
         id: string;
         name: QueueJobs.TopicsRuleRefit;
         payload: { projectId: string; runId: string };
-      }
-    | {
-        timestamp: Date;
-        id: string;
-        name: QueueJobs.TopicsWindowAssignment;
-        // Progress is stored on the job: the stable cut and the time assigned through.
-        payload: {
-          projectId: string;
-          runId: string;
-          sampleBound?: string | null;
-          through?: string;
-        };
       };
+  [QueueName.TopicsWindowAssignment]: {
+    timestamp: Date;
+    id: string;
+    name: QueueJobs.TopicsWindowAssignment;
+    // Progress is stored on the job: the stable cut and the time assigned through.
+    payload: {
+      projectId: string;
+      runId: string;
+      sampleBound?: string | null;
+      through?: string;
+    };
+  };
   [QueueName.TopicsSetup]: {
     timestamp: Date;
     id: string;

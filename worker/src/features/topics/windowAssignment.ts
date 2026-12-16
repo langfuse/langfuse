@@ -3,7 +3,6 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   instrumentAsync,
   logger,
-  type QueueJobs,
   type QueueName,
   type TQueueJobTypes,
 } from "@langfuse/shared/src/server";
@@ -24,10 +23,8 @@ import {
 import { createTopicAssigner } from "./assignments";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 
-type WindowAssignmentPayload = Extract<
-  TQueueJobTypes[QueueName.TopicsUpdate],
-  { name: QueueJobs.TopicsWindowAssignment }
->["payload"];
+type WindowAssignmentPayload =
+  TQueueJobTypes[QueueName.TopicsWindowAssignment]["payload"];
 
 // One read and one resume step.
 const SLICE_MS = 6 * 3_600_000;

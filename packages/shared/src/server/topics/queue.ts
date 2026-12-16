@@ -13,9 +13,16 @@ const ownsExecution = (state: string) =>
   );
 type TopicsUpdateJob = TQueueJobTypes[QueueName.TopicsUpdate];
 type TopicsSetupJob = TQueueJobTypes[QueueName.TopicsSetup];
+type TopicsWindowAssignmentJob =
+  TQueueJobTypes[QueueName.TopicsWindowAssignment];
 
-function createTopicsQueue<Job extends TopicsUpdateJob | TopicsSetupJob>(
-  queueName: QueueName.TopicsUpdate | QueueName.TopicsSetup,
+function createTopicsQueue<
+  Job extends TopicsUpdateJob | TopicsSetupJob | TopicsWindowAssignmentJob,
+>(
+  queueName:
+    | QueueName.TopicsUpdate
+    | QueueName.TopicsSetup
+    | QueueName.TopicsWindowAssignment,
 ): Queue<Job> | null {
   const options = createBullMQQueueOptionsWithRedis(queueName);
   if (!options) return null;
@@ -47,6 +54,15 @@ export class TopicsSetupQueue {
     return this.instance;
   }
 }
+/** Its own queue, so only workers that opt in run it and it never holds up a fit. */
+export class TopicsWindowAssignmentQueue {
+  private static instance: Queue<TopicsWindowAssignmentJob> | null = null;
+  static getInstance(): Queue<TopicsWindowAssignmentJob> | null {
+    if (!this.instance)
+      this.instance = createTopicsQueue(QueueName.TopicsWindowAssignment);
+    return this.instance;
+  }
+}
 
 /** Idempotent per run: the job ID is the run ID. A priority runs after unprioritized jobs. */
 export async function enqueueTopicRuleRefit(
@@ -68,13 +84,13 @@ export async function enqueueTopicRuleRefit(
   );
 }
 
-/** Idempotent per run. Runs behind fits; a retry resumes from the progress on the job. */
+/** Idempotent per run. A retry resumes from the progress on the job. */
 export async function enqueueTopicWindowAssignment(
   projectId: string,
   runId: string,
 ): Promise<void> {
-  const queue = TopicsUpdateQueue.getInstance();
-  if (!queue) throw new Error("Topics window assignment requires the queue.");
+  const queue = TopicsWindowAssignmentQueue.getInstance();
+  if (!queue) throw new Error("Topics window assignment requires Redis.");
   const id = `${runId}-window-assignment`;
   await queue.add(
     QueueJobs.TopicsWindowAssignment,
@@ -86,7 +102,6 @@ export async function enqueueTopicWindowAssignment(
     },
     {
       jobId: id,
-      priority: 20,
       attempts: 3,
       backoff: { type: "exponential", delay: 30_000 },
     },

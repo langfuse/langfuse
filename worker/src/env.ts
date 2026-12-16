@@ -401,6 +401,10 @@ const EnvSchema = z.object({
   QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
+  // Temporary while window assignment is experimental: off unless a worker opts in.
+  QUEUE_CONSUMER_TOPICS_WINDOW_ASSIGNMENT_QUEUE_IS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
   QUEUE_CONSUMER_EVAL_EXECUTION_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
