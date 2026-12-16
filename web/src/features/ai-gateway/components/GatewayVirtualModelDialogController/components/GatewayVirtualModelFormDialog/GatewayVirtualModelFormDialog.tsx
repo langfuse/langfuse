@@ -150,6 +150,7 @@ export function GatewayVirtualModelFormDialog({
       title={mode === "create" ? "Add virtual model" : "Edit virtual model"}
       size="lg"
       noCapture
+      footerHint={submitDisabledReason}
       actions={[
         {
           label: mode === "create" ? "Create virtual model" : "Save changes",
@@ -266,7 +267,7 @@ export function GatewayVirtualModelFormDialog({
                     </p>
                   </div>
 
-                  <div className="flex flex-col">
+                  <div className="flex flex-col gap-3">
                     {steps.map((step, stepIndex) => {
                       const openTargetIndex = openTargetKey?.startsWith(
                         `${stepIndex}:`,
@@ -283,35 +284,23 @@ export function GatewayVirtualModelFormDialog({
                       };
 
                       return (
-                        <div key={stepIndex} className="flex flex-col">
-                          {stepIndex > 0 ? (
-                            <div className="border-border ml-4 border-l py-2 pl-3">
-                              <span className="text-muted-foreground text-xs">
-                                {`If step ${stepIndex} can't serve the request`}
-                              </span>
-                            </div>
-                          ) : null}
-                          <VirtualModelStepCard
-                            stepIndex={stepIndex}
-                            totalSteps={steps.length}
-                            step={step}
-                            modelOptions={modelOptions}
-                            targetErrors={targetApiErrors[stepIndex]}
-                            targetConfigStates={parsedTargetConfigs[stepIndex]}
-                            openTargetIndex={openTargetIndex}
-                            onChange={(nextStep) =>
-                              updateStep(stepIndex, nextStep)
-                            }
-                            onToggleTargetOverrides={
-                              handleToggleTargetOverrides
-                            }
-                            onMoveUp={() => moveStep(stepIndex, stepIndex - 1)}
-                            onMoveDown={() =>
-                              moveStep(stepIndex, stepIndex + 1)
-                            }
-                            onRemoveStep={() => removeStep(stepIndex)}
-                          />
-                        </div>
+                        <VirtualModelStepCard
+                          key={stepIndex}
+                          stepIndex={stepIndex}
+                          totalSteps={steps.length}
+                          step={step}
+                          modelOptions={modelOptions}
+                          targetErrors={targetApiErrors[stepIndex]}
+                          targetConfigStates={parsedTargetConfigs[stepIndex]}
+                          openTargetIndex={openTargetIndex}
+                          onChange={(nextStep) =>
+                            updateStep(stepIndex, nextStep)
+                          }
+                          onToggleTargetOverrides={handleToggleTargetOverrides}
+                          onMoveUp={() => moveStep(stepIndex, stepIndex - 1)}
+                          onMoveDown={() => moveStep(stepIndex, stepIndex + 1)}
+                          onRemoveStep={() => removeStep(stepIndex)}
+                        />
                       );
                     })}
                   </div>

@@ -1,31 +1,19 @@
 import { type ChangeEvent } from "react";
-import { clsx } from "clsx";
 import {
-  Braces,
-  Check,
-  ChevronUp,
-  Hash,
   Lock,
   LockOpen,
   Minus,
   Plus,
   RotateCcw,
-  ToggleLeft,
   Trash2,
-  Type,
-  type IconComponent,
 } from "@langfuse/icons";
 
-import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
+import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
-import {
-  DropdownMenu,
-  type DropdownMenuItemDefinition,
-} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -45,7 +33,7 @@ import {
 } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/emptyVirtualModelConfigDraft";
 import type { VirtualModelConfigDraftErrors } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/fns/parseVirtualModelConfigDraft";
 
-type SectionKey = "body" | "retries" | "headers";
+type TabKey = "body" | "headers" | "retries";
 
 const RULE_OP_OPTIONS: { value: VirtualModelRuleOp; label: string }[] = [
   { value: "set", label: "Set" },
@@ -57,54 +45,60 @@ const BOOLEAN_OPTIONS: { value: "true" | "false"; label: string }[] = [
   { value: "false", label: "false" },
 ];
 
-const BODY_VALUE_TYPES: Record<
-  VirtualModelBodyValueType,
-  { label: string; icon: IconComponent; placeholder: string }
-> = {
-  string: { label: "String", icon: Type, placeholder: "medium" },
-  number: { label: "Number", icon: Hash, placeholder: "4096" },
-  boolean: { label: "Boolean", icon: ToggleLeft, placeholder: "true" },
-  json: {
-    label: "JSON",
-    icon: Braces,
-    placeholder: '{"effort": "medium"}',
-  },
-};
-
-const BODY_VALUE_TYPE_ORDER: readonly VirtualModelBodyValueType[] = [
-  "string",
-  "number",
-  "boolean",
-  "json",
+const BODY_VALUE_TYPE_OPTIONS: {
+  value: VirtualModelBodyValueType;
+  label: string;
+}[] = [
+  { value: "string", label: "String" },
+  { value: "number", label: "Number" },
+  { value: "boolean", label: "Boolean" },
+  { value: "json", label: "JSON" },
 ];
+
+const BODY_VALUE_PLACEHOLDERS: Record<VirtualModelBodyValueType, string> = {
+  string: "medium",
+  number: "4096",
+  boolean: "true",
+  json: '{"effort": "medium"}',
+};
 
 const HEADER_NAME_PLACEHOLDERS: Record<VirtualModelRuleOp, string> = {
   set: "x-team",
   remove: "anthropic-beta",
 };
 
+export function countVirtualModelConfigOverrides(
+  draft: VirtualModelConfigDraft,
+): { body: number; headers: number; retries: number; total: number } {
+  const body = draft.bodyRules.filter(
+    (rule) => rule.key.trim().length > 0,
+  ).length;
+  const headers = draft.headerRules.filter(
+    (rule) => rule.name.trim().length > 0,
+  ).length;
+  const retries =
+    (draft.timeoutSecondsText.trim().length > 0 ? 1 : 0) +
+    (draft.retries > 0 ? 1 : 0);
+  return { body, headers, retries, total: body + headers + retries };
+}
+
 export type VirtualModelConfigEditorProps = {
   draft: VirtualModelConfigDraft;
   errors: VirtualModelConfigDraftErrors;
   hasOverrides: boolean;
-  attached?: boolean;
-  defaultOpenSection?: SectionKey | null;
+  defaultTab?: TabKey;
   onChange: (nextDraft: VirtualModelConfigDraft) => void;
-  onCollapse: () => void;
 };
 
 export function VirtualModelConfigEditor({
   draft,
   errors,
   hasOverrides,
-  attached = false,
-  defaultOpenSection = "body",
+  defaultTab = "body",
   onChange,
-  onCollapse,
 }: VirtualModelConfigEditorProps) {
-  const hasAnyError = Boolean(
-    errors.body || errors.timeoutMs || errors.retries || errors.headers,
-  );
+  const counts = countVirtualModelConfigOverrides(draft);
+  const hasRetriesError = Boolean(errors.timeoutMs || errors.retries);
 
   const handleReset = () => {
     onChange(emptyVirtualModelConfigDraft());
@@ -121,94 +115,93 @@ export function VirtualModelConfigEditor({
   };
 
   return (
-    <div
-      className={clsx(
-        "ph-no-capture border-input bg-background flex flex-col overflow-hidden border",
-        attached ? "rounded-b-md border-t-0" : "rounded-md",
-      )}
-    >
-      <div className="border-border flex items-center gap-1 border-b py-1 pr-1 pl-3">
-        <span className="text-muted-foreground flex-1 text-xs">
-          Overrides for this model only
-        </span>
-        {hasAnyError ? <Badge color="error" size="sm" text="Invalid" /> : null}
-        {hasOverrides ? (
+    <div className="ph-no-capture border-border bg-background flex flex-col overflow-hidden rounded-lg border">
+      <Tabs defaultValue={defaultTab}>
+        <div className="border-border flex items-center justify-between gap-2 border-b pr-2 pl-1">
+          <div className="min-w-0">
+            <Tabs.List
+              variant="underline"
+              divider="none"
+              aria-label="Override sections"
+            >
+              <Tabs.Trigger value="body">
+                <TabLabelWithCount
+                  label="Request body"
+                  count={counts.body}
+                  hasError={Boolean(errors.body)}
+                />
+              </Tabs.Trigger>
+              <Tabs.Trigger value="headers">
+                <TabLabelWithCount
+                  label="Headers"
+                  count={counts.headers}
+                  hasError={Boolean(errors.headers)}
+                />
+              </Tabs.Trigger>
+              <Tabs.Trigger value="retries">
+                <TabLabelWithCount
+                  label="Retries & timeouts"
+                  count={counts.retries}
+                  hasError={hasRetriesError}
+                />
+              </Tabs.Trigger>
+            </Tabs.List>
+          </div>
           <Button
             type="button"
-            text="Reset"
+            text="Reset all"
             icon={RotateCcw}
             variant="ghost"
             size="sm"
+            disabled={!hasOverrides}
             onClick={handleReset}
           />
-        ) : null}
-        <IconButton
-          type="button"
-          icon={ChevronUp}
-          label="Collapse overrides"
-          variant="ghost"
-          size="sm"
-          onClick={onCollapse}
-        />
-      </div>
+        </div>
 
-      <div className="px-3">
-        <Accordion
-          type="single"
-          collapsible
-          defaultValue={defaultOpenSection ?? undefined}
-        >
-          <Accordion.Item value="body">
-            <Accordion.Trigger size="sm">Request body</Accordion.Trigger>
-            <Accordion.Content>
-              <BodyRulesSection
-                rules={draft.bodyRules}
-                error={errors.body}
-                onChange={handleBodyRulesChange}
-              />
-            </Accordion.Content>
-          </Accordion.Item>
+        <Tabs.Content value="body">
+          <BodyRulesSection
+            rules={draft.bodyRules}
+            error={errors.body}
+            onChange={handleBodyRulesChange}
+          />
+        </Tabs.Content>
 
-          <Accordion.Item value="retries">
-            <Accordion.Trigger size="sm">
-              <span className="inline-flex items-center gap-1.5">
-                <span>Retries &amp; timeouts</span>
-                <InfoHint
-                  label="Retries & timeouts info"
-                  content={`Request timeout cannot exceed the gateway's configured limit (default 600 s). Up to ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} same-target retries on transient errors (408, 429, 5xx, timeouts) with exponential backoff honoring Retry-After up to 5 s.`}
-                />
-              </span>
-            </Accordion.Trigger>
-            <Accordion.Content>
-              <RetriesSection
-                draft={draft}
-                errors={errors}
-                onChange={onChange}
-              />
-            </Accordion.Content>
-          </Accordion.Item>
+        <Tabs.Content value="headers">
+          <HeaderRulesSection
+            rules={draft.headerRules}
+            error={errors.headers}
+            onChange={handleHeaderRulesChange}
+          />
+        </Tabs.Content>
 
-          <Accordion.Item value="headers">
-            <Accordion.Trigger size="sm">
-              <span className="inline-flex items-center gap-1.5">
-                <span>Headers</span>
-                <InfoHint
-                  label="Headers info"
-                  content="Lock a header to encrypt its value at rest. Auth, credential, framing, and Langfuse control headers are blocked."
-                />
-              </span>
-            </Accordion.Trigger>
-            <Accordion.Content>
-              <HeaderRulesSection
-                rules={draft.headerRules}
-                error={errors.headers}
-                onChange={handleHeaderRulesChange}
-              />
-            </Accordion.Content>
-          </Accordion.Item>
-        </Accordion>
-      </div>
+        <Tabs.Content value="retries">
+          <RetriesSection draft={draft} errors={errors} onChange={onChange} />
+        </Tabs.Content>
+      </Tabs>
     </div>
+  );
+}
+
+function TabLabelWithCount({
+  label,
+  count,
+  hasError,
+}: {
+  label: string;
+  count: number;
+  hasError: boolean;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span>{label}</span>
+      {count > 0 || hasError ? (
+        <Badge
+          color={hasError ? "error" : "filled"}
+          size="sm"
+          text={hasError && count === 0 ? "!" : String(count)}
+        />
+      ) : null}
+    </span>
   );
 }
 
@@ -251,26 +244,35 @@ function BodyRulesSection({
   };
 
   return (
-    <div className="flex flex-col gap-2 pt-1 pb-3">
-      {rules.map((rule) => (
-        <BodyRuleRow
-          key={rule.id}
-          rule={rule}
-          onPatch={handlePatch}
-          onDelete={handleDelete}
-        />
-      ))}
+    <div className="flex flex-col gap-3 p-3.5">
+      <p className="text-muted-foreground text-xs leading-5">
+        Changes top-level JSON parameters before the request reaches this model.
+      </p>
+
+      {rules.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <div className="text-muted-foreground grid grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)_6.5rem_1.75rem] items-center gap-2 text-xs">
+            <span>Action</span>
+            <span>Parameter</span>
+            <span className="col-span-2">Value</span>
+            <span />
+          </div>
+          {rules.map((rule) => (
+            <BodyRuleRow
+              key={rule.id}
+              rule={rule}
+              onPatch={handlePatch}
+              onDelete={handleDelete}
+            />
+          ))}
+        </div>
+      ) : null}
+
       {error ? <FormError message={error} /> : null}
+
       {canAdd ? (
-        <div className="flex">
-          <Button
-            type="button"
-            text="Add parameter"
-            icon={Plus}
-            variant="ghost"
-            size="sm"
-            onClick={handleAdd}
-          />
+        <div>
+          <TextActionButton text="Add parameter" onClick={handleAdd} />
         </div>
       ) : null}
     </div>
@@ -317,20 +319,22 @@ function BodyRuleRow({
     onDelete(rule.id);
   };
 
+  const booleanValue: "true" | "false" =
+    rule.value === "false" ? "false" : "true";
+
   return (
-    <div className="flex items-center gap-2">
-      <div className="w-28 shrink-0">
-        <SelectInput<VirtualModelRuleOp>
-          aria-label="Body action"
-          value={rule.op}
-          options={RULE_OP_OPTIONS}
-          placeholder="Action"
-          emptyMessage="No actions"
-          noCapture
-          onValueChange={handleOpChange}
-        />
-      </div>
-      <div className="min-w-0 flex-1">
+    <div className="grid grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)_6.5rem_1.75rem] items-center gap-2">
+      <SelectInput<VirtualModelRuleOp>
+        aria-label="Body action"
+        value={rule.op}
+        options={RULE_OP_OPTIONS}
+        placeholder="Action"
+        emptyMessage="No actions"
+        noCapture
+        onValueChange={handleOpChange}
+      />
+
+      <div className="min-w-0 [&_input]:font-mono">
         <Input
           aria-label="Parameter name"
           placeholder="max_tokens"
@@ -339,14 +343,45 @@ function BodyRuleRow({
           onChange={handleKeyChange}
         />
       </div>
+
       {rule.op === "set" ? (
-        <BodyRuleValueInput
-          rule={rule}
-          onValueChange={handleValueChange}
-          onBooleanChange={handleBooleanChange}
-          onValueTypeChange={handleValueTypeChange}
-        />
-      ) : null}
+        <>
+          <div className="min-w-0 [&_input]:font-mono">
+            {rule.valueType === "boolean" ? (
+              <SelectInput<"true" | "false">
+                aria-label="Boolean parameter value"
+                value={booleanValue}
+                options={BOOLEAN_OPTIONS}
+                placeholder="true"
+                emptyMessage="No values"
+                noCapture
+                onValueChange={handleBooleanChange}
+              />
+            ) : (
+              <Input
+                aria-label={`${rule.valueType} parameter value`}
+                inputMode={rule.valueType === "number" ? "decimal" : undefined}
+                placeholder={BODY_VALUE_PLACEHOLDERS[rule.valueType]}
+                value={rule.value}
+                noCapture
+                onChange={handleValueChange}
+              />
+            )}
+          </div>
+          <SelectInput<VirtualModelBodyValueType>
+            aria-label="Value type"
+            value={rule.valueType}
+            options={BODY_VALUE_TYPE_OPTIONS}
+            placeholder="Type"
+            emptyMessage="No types"
+            noCapture
+            onValueChange={handleValueTypeChange}
+          />
+        </>
+      ) : (
+        <div className="col-span-2" />
+      )}
+
       <IconButton
         type="button"
         icon={Trash2}
@@ -355,161 +390,6 @@ function BodyRuleRow({
         size="sm"
         onClick={handleRemove}
       />
-    </div>
-  );
-}
-
-function BodyRuleValueInput({
-  rule,
-  onValueChange,
-  onBooleanChange,
-  onValueTypeChange,
-}: {
-  rule: VirtualModelBodyRuleDraft;
-  onValueChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  onBooleanChange: (nextValue: "true" | "false") => void;
-  onValueTypeChange: (nextType: VirtualModelBodyValueType) => void;
-}) {
-  const activeTypeMeta = BODY_VALUE_TYPES[rule.valueType];
-  const booleanValue: "true" | "false" =
-    rule.value === "false" ? "false" : "true";
-
-  const typeMenuItems: DropdownMenuItemDefinition[] = BODY_VALUE_TYPE_ORDER.map(
-    (typeKey) => {
-      const meta = BODY_VALUE_TYPES[typeKey];
-      return {
-        type: "item",
-        id: typeKey,
-        title: meta.label,
-        icon: meta.icon,
-        badge:
-          rule.valueType === typeKey ? (
-            <Check size="sm" aria-label="Selected" />
-          ) : undefined,
-        onClick: () => onValueTypeChange(typeKey),
-      };
-    },
-  );
-
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1.5">
-      <div className="min-w-0 flex-1">
-        {rule.valueType === "boolean" ? (
-          <SelectInput<"true" | "false">
-            aria-label="Boolean parameter value"
-            value={booleanValue}
-            options={BOOLEAN_OPTIONS}
-            placeholder="true"
-            emptyMessage="No values"
-            noCapture
-            onValueChange={onBooleanChange}
-          />
-        ) : (
-          <Input
-            aria-label={`${activeTypeMeta.label} parameter value`}
-            inputMode={rule.valueType === "number" ? "decimal" : undefined}
-            placeholder={activeTypeMeta.placeholder}
-            value={rule.value}
-            noCapture
-            onChange={onValueChange}
-          />
-        )}
-      </div>
-      <DropdownMenu
-        ariaLabel="Value type"
-        items={typeMenuItems}
-        placement="bottom-end"
-      >
-        {({ getTriggerProps }) => (
-          <IconButton
-            {...getTriggerProps()}
-            type="button"
-            icon={activeTypeMeta.icon}
-            label={`Value type: ${activeTypeMeta.label}`}
-            variant="outline"
-            size="md"
-          />
-        )}
-      </DropdownMenu>
-    </div>
-  );
-}
-
-function RetriesSection({
-  draft,
-  errors,
-  onChange,
-}: {
-  draft: VirtualModelConfigDraft;
-  errors: VirtualModelConfigDraftErrors;
-  onChange: (nextDraft: VirtualModelConfigDraft) => void;
-}) {
-  const handleTimeoutChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onChange({
-      ...draft,
-      timeoutSecondsText: event.target.value.replace(/[^0-9]/g, ""),
-    });
-  };
-
-  const handleDecrementRetries = () => {
-    onChange({ ...draft, retries: Math.max(0, draft.retries - 1) });
-  };
-
-  const handleIncrementRetries = () => {
-    onChange({
-      ...draft,
-      retries: Math.min(GATEWAY_VIRTUAL_MODEL_MAX_RETRIES, draft.retries + 1),
-    });
-  };
-
-  const maxTimeoutSeconds = GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS / 1000;
-
-  return (
-    <div className="grid grid-cols-1 gap-3 pt-1 pb-3 sm:grid-cols-2">
-      <div className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">
-          Request timeout (s)
-        </span>
-        <Input
-          aria-label="Request timeout in seconds"
-          inputMode="numeric"
-          placeholder={`Default (max ${maxTimeoutSeconds} s)`}
-          value={draft.timeoutSecondsText}
-          error={Boolean(errors.timeoutMs)}
-          onChange={handleTimeoutChange}
-        />
-        {errors.timeoutMs ? <FormError message={errors.timeoutMs} /> : null}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">
-          Same-target retries
-        </span>
-        <div className="flex h-8 items-center gap-1">
-          <IconButton
-            type="button"
-            icon={Minus}
-            label="Fewer retries"
-            variant="outline"
-            size="sm"
-            disabled={draft.retries <= 0}
-            onClick={handleDecrementRetries}
-          />
-          <span className="w-7 text-center font-mono text-sm">
-            {draft.retries}
-          </span>
-          <IconButton
-            type="button"
-            icon={Plus}
-            label="More retries"
-            variant="outline"
-            size="sm"
-            disabled={draft.retries >= GATEWAY_VIRTUAL_MODEL_MAX_RETRIES}
-            onClick={handleIncrementRetries}
-          />
-        </div>
-        {errors.retries ? <FormError message={errors.retries} /> : null}
-      </div>
     </div>
   );
 }
@@ -554,30 +434,41 @@ function HeaderRulesSection({
   };
 
   return (
-    <div className="flex flex-col gap-2 pt-1 pb-3">
-      {rules.map((rule) => (
-        <HeaderRuleRow
-          key={rule.id}
-          rule={rule}
-          onPatch={handlePatch}
-          onDelete={handleDelete}
-        />
-      ))}
-      {error ? <FormError message={error} /> : null}
-      {canAdd ? (
-        <div className="flex">
-          <Button
-            type="button"
-            text="Add header"
-            icon={Plus}
-            variant="ghost"
-            size="sm"
-            onClick={handleAdd}
-          />
+    <div className="flex flex-col gap-3 p-3.5">
+      <p className="text-muted-foreground text-xs leading-5">
+        Sent with requests to this model only, on top of the gateway defaults.
+      </p>
+
+      {rules.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <div className="text-muted-foreground grid grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)_5.5rem_1.75rem] items-center gap-2 text-xs">
+            <span>Action</span>
+            <span>Header</span>
+            <span className="col-span-2">Value</span>
+            <span />
+          </div>
+          {rules.map((rule) => (
+            <HeaderRuleRow
+              key={rule.id}
+              rule={rule}
+              onPatch={handlePatch}
+              onDelete={handleDelete}
+            />
+          ))}
         </div>
       ) : null}
-      <p className="text-muted-foreground text-xs">
-        Lock a header to store its value encrypted; it cannot be read back.
+
+      {error ? <FormError message={error} /> : null}
+
+      {canAdd ? (
+        <div>
+          <TextActionButton text="Add header" onClick={handleAdd} />
+        </div>
+      ) : null}
+
+      <p className="text-muted-foreground text-xs leading-5">
+        Secret values are stored encrypted and can&apos;t be viewed again after
+        saving.
       </p>
     </div>
   );
@@ -627,19 +518,18 @@ function HeaderRuleRow({
   };
 
   return (
-    <div className="flex items-center gap-2">
-      <div className="w-28 shrink-0">
-        <SelectInput<VirtualModelRuleOp>
-          aria-label="Header action"
-          value={rule.op}
-          options={RULE_OP_OPTIONS}
-          placeholder="Action"
-          emptyMessage="No actions"
-          noCapture
-          onValueChange={handleOpChange}
-        />
-      </div>
-      <div className="min-w-0 flex-1">
+    <div className="grid grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)_5.5rem_1.75rem] items-center gap-2">
+      <SelectInput<VirtualModelRuleOp>
+        aria-label="Header action"
+        value={rule.op}
+        options={RULE_OP_OPTIONS}
+        placeholder="Action"
+        emptyMessage="No actions"
+        noCapture
+        onValueChange={handleOpChange}
+      />
+
+      <div className="min-w-0 [&_input]:font-mono">
         <Input
           aria-label="Header name"
           placeholder={HEADER_NAME_PLACEHOLDERS[rule.op]}
@@ -648,13 +538,41 @@ function HeaderRuleRow({
           onChange={handleNameChange}
         />
       </div>
+
       {rule.op === "set" ? (
-        <HeaderRuleValueInput
-          rule={rule}
-          onValueChange={handleValueChange}
-          onToggleSecret={handleToggleSecret}
-        />
-      ) : null}
+        <>
+          <div className="min-w-0 [&_input]:font-mono">
+            {rule.secret ? (
+              <PasswordInput
+                aria-label="Header value"
+                placeholder={headerValuePlaceholder(rule)}
+                value={rule.value}
+                onChange={handleValueChange}
+              />
+            ) : (
+              <Input
+                aria-label="Header value"
+                placeholder={headerValuePlaceholder(rule)}
+                value={rule.value}
+                noCapture
+                onChange={handleValueChange}
+              />
+            )}
+          </div>
+          <Button
+            type="button"
+            text="Secret"
+            icon={rule.secret ? Lock : LockOpen}
+            variant={rule.secret ? "secondary" : "ghost"}
+            size="default"
+            aria-pressed={rule.secret}
+            onClick={handleToggleSecret}
+          />
+        </>
+      ) : (
+        <div className="col-span-2" />
+      )}
+
       <IconButton
         type="button"
         icon={Trash2}
@@ -667,47 +585,88 @@ function HeaderRuleRow({
   );
 }
 
-function HeaderRuleValueInput({
-  rule,
-  onValueChange,
-  onToggleSecret,
+function RetriesSection({
+  draft,
+  errors,
+  onChange,
 }: {
-  rule: VirtualModelHeaderRuleDraft;
-  onValueChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  onToggleSecret: () => void;
+  draft: VirtualModelConfigDraft;
+  errors: VirtualModelConfigDraftErrors;
+  onChange: (nextDraft: VirtualModelConfigDraft) => void;
 }) {
+  const handleTimeoutChange = (event: ChangeEvent<HTMLInputElement>) => {
+    onChange({
+      ...draft,
+      timeoutSecondsText: event.target.value.replace(/[^0-9]/g, ""),
+    });
+  };
+
+  const handleDecrementRetries = () => {
+    onChange({ ...draft, retries: Math.max(0, draft.retries - 1) });
+  };
+
+  const handleIncrementRetries = () => {
+    onChange({
+      ...draft,
+      retries: Math.min(GATEWAY_VIRTUAL_MODEL_MAX_RETRIES, draft.retries + 1),
+    });
+  };
+
+  const maxTimeoutSeconds = GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS / 1000;
+
   return (
-    <>
-      <div className="min-w-0 flex-1">
-        {rule.secret ? (
-          <PasswordInput
-            aria-label="Header value"
-            placeholder={headerValuePlaceholder(rule)}
-            value={rule.value}
-            onChange={onValueChange}
-          />
-        ) : (
+    <div className="flex flex-col gap-3 p-3.5">
+      <p className="text-muted-foreground text-xs leading-5">
+        Bounds request wait time (clamped to the gateway limit) and retries
+        transient errors (408, 429, 5xx, timeouts) before falling back.
+      </p>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <span className="text-muted-foreground text-xs">
+            Request timeout (s)
+          </span>
           <Input
-            aria-label="Header value"
-            placeholder={headerValuePlaceholder(rule)}
-            value={rule.value}
-            noCapture
-            onChange={onValueChange}
+            aria-label="Request timeout in seconds"
+            inputMode="numeric"
+            placeholder={`Default (max ${maxTimeoutSeconds} s)`}
+            value={draft.timeoutSecondsText}
+            error={Boolean(errors.timeoutMs)}
+            onChange={handleTimeoutChange}
           />
-        )}
+          {errors.timeoutMs ? <FormError message={errors.timeoutMs} /> : null}
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <span className="text-muted-foreground text-xs">
+            Same-target retries
+          </span>
+          <div className="flex h-8 items-center gap-1">
+            <IconButton
+              type="button"
+              icon={Minus}
+              label="Fewer retries"
+              variant="outline"
+              size="sm"
+              disabled={draft.retries <= 0}
+              onClick={handleDecrementRetries}
+            />
+            <span className="w-7 text-center font-mono text-sm tabular-nums">
+              {draft.retries}
+            </span>
+            <IconButton
+              type="button"
+              icon={Plus}
+              label="More retries"
+              variant="outline"
+              size="sm"
+              disabled={draft.retries >= GATEWAY_VIRTUAL_MODEL_MAX_RETRIES}
+              onClick={handleIncrementRetries}
+            />
+          </div>
+          {errors.retries ? <FormError message={errors.retries} /> : null}
+        </div>
       </div>
-      <IconButton
-        type="button"
-        icon={rule.secret ? Lock : LockOpen}
-        label={
-          rule.secret
-            ? "Secret: stored encrypted. Click to make plain"
-            : "Mark as secret"
-        }
-        variant={rule.secret ? "subtle" : "ghost"}
-        size="sm"
-        onClick={onToggleSecret}
-      />
-    </>
+    </div>
   );
 }

@@ -8,7 +8,6 @@ const meta = preview.meta({
   component: VirtualModelConfigEditor,
   args: {
     onChange: fn(),
-    onCollapse: fn(),
   },
 });
 
@@ -56,7 +55,7 @@ export const RequestBodyOpen = meta.story({
     },
     errors: {},
     hasOverrides: true,
-    defaultOpenSection: "body",
+    defaultTab: "body",
   },
 });
 
@@ -69,7 +68,7 @@ export const RetriesAndTimeoutsOpen = meta.story({
     },
     errors: {},
     hasOverrides: true,
-    defaultOpenSection: "retries",
+    defaultTab: "retries",
   },
 });
 
@@ -106,7 +105,7 @@ export const HeadersOpen = meta.story({
     },
     errors: {},
     hasOverrides: true,
-    defaultOpenSection: "headers",
+    defaultTab: "headers",
   },
 });
 
@@ -141,6 +140,6 @@ export const WithValidationErrors = meta.story({
       headers: "The authorization header cannot be overridden",
     },
     hasOverrides: true,
-    defaultOpenSection: "body",
+    defaultTab: "body",
   },
 });
