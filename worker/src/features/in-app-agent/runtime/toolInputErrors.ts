@@ -7,6 +7,7 @@ type ModelStream = Awaited<
 type Part = ModelStream extends ReadableStream<infer T> ? T : never;
 
 export const TOOL_INPUT_PROCESSOR_RETRIES = 1;
+export const TOOL_INPUT_RETRY_PROCESSOR_ID = "halo-tool-input-retry";
 
 function isValidJson(input: string): boolean {
   try {
@@ -19,15 +20,18 @@ function isValidJson(input: string): boolean {
 
 export function createToolInputRetry() {
   let retryMessage: string | undefined;
-  let retries = 0;
 
   const processor = {
-    id: "halo-tool-input-retry",
-    async processOutputStep({ abort, messageList }) {
+    id: TOOL_INPUT_RETRY_PROCESSOR_ID,
+    async processOutputStep({ abort, messageList, retryCount }) {
       if (retryMessage) {
         const message = retryMessage;
         retryMessage = undefined;
-        retries++;
+        if (retryCount >= TOOL_INPUT_PROCESSOR_RETRIES) {
+          abort(
+            "I couldn't complete the tool call after retrying. Try asking for a smaller operation.",
+          );
+        }
         abort(message, { retry: true });
       }
       return messageList;
@@ -42,6 +46,7 @@ export function createToolInputRetry() {
       // A retry replaces the draft as well as its local tool calls.
       const heldParts: { part: Part; localTool: boolean }[] = [];
       let invalidInput = false;
+      let blankToolInput = false;
       let finished = false;
 
       function holdToolInput(part: Part): boolean {
@@ -62,7 +67,9 @@ export function createToolInputRetry() {
       }
 
       function acceptToolCall(part: Extract<Part, { type: "tool-call" }>) {
-        const input = part.input.trim() || "{}";
+        const rawInput = part.input.trim();
+        const input = rawInput || "{}";
+        blankToolInput ||= rawInput === "";
         // Some providers emit an empty object after streaming partial JSON.
         const streamedInput = /^\{\s*\}$/.test(input)
           ? pendingInputs.get(part.toolCallId)?.join("").trim()
@@ -91,32 +98,24 @@ export function createToolInputRetry() {
           controller.enqueue(part);
           return;
         }
-        if (!invalidInput && pendingInputs.size === 0) {
+        if (
+          !invalidInput &&
+          pendingInputs.size === 0 &&
+          !(reason === "length" && blankToolInput)
+        ) {
           for (const held of heldParts) controller.enqueue(held.part);
           controller.enqueue(part);
           return;
         }
-        if (retries < TOOL_INPUT_PROCESSOR_RETRIES) {
-          retryMessage =
-            reason === "length"
-              ? "Your tool arguments were cut off at the model output limit. Retry with a smaller payload or split the operation if the tool supports it."
-              : "Your tool arguments were incomplete or invalid JSON. Retry with a complete JSON object.";
-          controller.enqueue(part);
-          return;
-        }
-
-        const id = "halo-tool-input-failure";
-        controller.enqueue({ type: "text-start", id });
-        controller.enqueue({
-          type: "text-delta",
-          id,
-          delta:
-            "I couldn't complete the tool call after retrying. Try asking for a smaller operation.",
-        });
-        controller.enqueue({ type: "text-end", id });
+        retryMessage =
+          reason === "length"
+            ? "Your tool arguments were cut off at the model output limit. Retry with a smaller payload or split the operation if the tool supports it."
+            : "Your tool arguments were incomplete or invalid JSON. Retry with a complete JSON object.";
+        // The processor owns the retry decision. A length finish with no
+        // released output would also trigger Mastra's empty-output error.
         controller.enqueue({
           ...part,
-          finishReason: { unified: "stop", raw: part.finishReason.raw },
+          finishReason: { ...part.finishReason, unified: "stop" },
         });
       }
 

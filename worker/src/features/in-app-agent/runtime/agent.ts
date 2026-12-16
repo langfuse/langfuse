@@ -76,6 +76,7 @@ import { applyPromptCacheToCall } from "./promptCache";
 import {
   createToolInputRetry,
   TOOL_INPUT_PROCESSOR_RETRIES,
+  TOOL_INPUT_RETRY_PROCESSOR_ID,
 } from "./toolInputErrors";
 import {
   createInAppAgentLanguageModel,
@@ -1535,6 +1536,9 @@ type MastraApprovalStreamChunk = {
   type?: string;
   runId?: string;
   payload?: {
+    output?: {
+      steps?: { tripwire?: { processorId?: string; reason?: string } }[];
+    };
     toolCallId?: string;
     toolName?: string;
     args?: unknown;
@@ -1573,6 +1577,14 @@ export function patchMastraToolErrors(adapter: MastraAgent) {
       ...processor,
       handleChunk(chunk: unknown) {
         const mastraChunk = chunk as MastraApprovalStreamChunk;
+
+        if (mastraChunk?.type === "finish") {
+          const tripwire = mastraChunk.payload?.output?.steps?.at(-1)?.tripwire;
+          if (tripwire?.processorId === TOOL_INPUT_RETRY_PROCESSOR_ID) {
+            callbacks.onError(new Error(tripwire.reason));
+            return true;
+          }
+        }
 
         if (mastraChunk?.type === "tool-error") {
           const {

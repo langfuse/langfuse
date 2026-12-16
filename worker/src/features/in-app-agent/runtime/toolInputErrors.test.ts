@@ -136,14 +136,58 @@ describe("tool input retry", () => {
     ]);
     expect(doStream).toHaveBeenCalledTimes(2);
     expect(execute).not.toHaveBeenCalled();
-    expect(chunks).toContainEqual(
-      expect.objectContaining({
-        type: "text-delta",
-        payload: expect.objectContaining({
-          text: expect.stringContaining("couldn't complete the tool call"),
+    expect(chunks.find((chunk) => chunk.type === "finish")).toMatchObject({
+      payload: expect.objectContaining({
+        output: expect.objectContaining({
+          steps: expect.arrayContaining([
+            expect.objectContaining({
+              tripwire: expect.objectContaining({
+                reason: expect.stringContaining(
+                  "couldn't complete the tool call",
+                ),
+              }),
+            }),
+          ]),
         }),
       }),
+    });
+  });
+
+  it("retries a later step after an earlier retry succeeds", async () => {
+    const truncated = [{ ...call, input: '{"name":"' }, finish];
+    const { doStream, execute } = await runAgent(
+      truncated,
+      [call, stop],
+      truncated,
+      [{ ...call, toolCallId: "second", input: '{"name":"second"}' }, stop],
+      [stop],
     );
+    expect(JSON.stringify(doStream.mock.calls[3]?.[0].prompt)).toContain(
+      "cut off",
+    );
+    expect(execute.mock.calls.map(([input]) => input)).toEqual([
+      {},
+      { name: "second" },
+    ]);
+  });
+
+  it.each(["", " \t "])(
+    "retries blank arguments %j at the output limit without executing",
+    async (input) => {
+      const { doStream, execute } = await runAgent(
+        [{ ...call, input }, finish],
+        [stop],
+      );
+      expect(JSON.stringify(doStream.mock.calls[1]?.[0].prompt)).toContain(
+        "cut off",
+      );
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("accepts explicit empty JSON at the output limit", async () => {
+    const { execute } = await runAgent([call, finish], [stop]);
+    expect(execute).toHaveBeenCalledExactlyOnceWith({}, expect.anything());
   });
 
   it("only streams the successful attempt's text and reasoning", async () => {
