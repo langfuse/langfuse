@@ -3,7 +3,7 @@ import { decrypt } from "@langfuse/shared/encryption";
 import { decryptAndParseExtraHeaders } from "@langfuse/shared/src/server";
 import type { z } from "zod/v4";
 
-import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
 import {
   decodeBedrockStoredCredential,
   encodeBedrockCredential,

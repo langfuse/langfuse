@@ -21,7 +21,7 @@ import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props
 import { USAGE_BREAKDOWN_MAX_RANGE_MS } from "@/src/features/organization-usage/constants/usageBreakdown";
 import { api } from "@/src/utils/api";
 import { formatLocalIsoDate } from "@/src/utils/dates";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   toAbsoluteTimeRange,
   type TimeRange,
@@ -201,7 +201,7 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
           <h3 className="font-bold">Usage breakdown</h3>
           <p className="text-muted-foreground text-sm">
             {chart && breakdown.data
-              ? `${numberFormatter(chart.total, 0)} units, ${GRANULARITY_LABELS[breakdown.data.granularity]} buckets (UTC)`
+              ? `${formatNumber(chart.total, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} units, ${GRANULARITY_LABELS[breakdown.data.granularity]} buckets (UTC)`
               : "Units (traces, observations, scores)"}
           </p>
         </div>
