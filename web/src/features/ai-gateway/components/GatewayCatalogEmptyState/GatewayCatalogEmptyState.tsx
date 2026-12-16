@@ -74,11 +74,13 @@ type GatewayCatalogEmptyStateOption = {
   id: string;
   title: string;
   hint: string;
-  icon: IconComponent;
   actionLabel?: string;
   /** Makes the card a button that starts creation for this option. */
   onSelect?: () => void;
-};
+} & (
+  | { icon: IconComponent; iconNode?: never }
+  | { icon?: never; iconNode: ReactNode }
+);
 
 export type GatewayCatalogEmptyStateProps = {
   title: string;
@@ -172,15 +174,23 @@ function ActionButton({ action }: { action: GatewayCatalogEmptyStateAction }) {
   );
 }
 
+function OptionIcon({ option }: { option: GatewayCatalogEmptyStateOption }) {
+  if (option.icon === undefined) {
+    return option.iconNode;
+  }
+  const Icon = option.icon;
+  return <Icon size="lg" />;
+}
+
 function OptionCard({ option }: { option: GatewayCatalogEmptyStateOption }) {
-  const { title, hint, icon: Icon, actionLabel, onSelect } = option;
+  const { title, hint, actionLabel, onSelect } = option;
   const content = (
     <span className="flex min-w-0 flex-1 items-center gap-3.5">
       <span
         aria-hidden="true"
         className="bg-surface-sunken text-foreground flex size-11 shrink-0 items-center justify-center rounded-lg border"
       >
-        <Icon size="lg" />
+        <OptionIcon option={option} />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate text-base font-bold" title={title}>

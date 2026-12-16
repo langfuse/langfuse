@@ -6,6 +6,10 @@ import { SelectInput } from "@/src/components/design-system/fields/SelectInput/S
 import { GatewayDialogDescription } from "@/src/features/ai-gateway/components/GatewayDialogDescription/GatewayDialogDescription";
 import { GatewayTemplateCard } from "@/src/features/ai-gateway/components/GatewayTemplateCard/GatewayTemplateCard";
 import {
+  GATEWAY_MCP_ICON_COLOR_CLASSES,
+  GATEWAY_MCP_WIDE_ICON_IDS,
+} from "@/src/features/ai-gateway/constants/gatewayMcpServerLogos";
+import {
   GATEWAY_MCP_SERVER_TEMPLATES,
   GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES,
   type GatewayMcpServerTemplate,
@@ -37,40 +41,6 @@ const MOBILE_CATEGORY_OPTIONS = SIDEBAR_ITEMS.map((item) => ({
   value: item.key,
   label: `${item.label} (${item.count})`,
 }));
-
-/**
- * Brand tints for single-color Simple Icons marks. Static SVGs carry their own
- * fills, and officially monochrome brands (github, notion, vercel, square, wix)
- * intentionally inherit `currentColor` for light/dark theme contrast.
- */
-const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
-  linear: styles.linear,
-  slack: styles.slack,
-  sentry: styles.sentry,
-  stripe: styles.stripe,
-  cloudflare: styles.cloudflare,
-  clerk: styles.clerk,
-  prisma: styles.prisma,
-  hubspot: styles.hubspot,
-  asana: styles.asana,
-  paypal: styles.paypal,
-  intercom: styles.intercom,
-  box: styles.box,
-  netlify: styles.netlify,
-  upstash: styles.upstash,
-};
-
-/** Horizontal marks whose ~2:1 aspect ratio needs a wider box to match square icons' visual weight. */
-const WIDE_ICON_IDS = new Set([
-  "langfuse",
-  "langfuse-docs",
-  "cloudflare",
-  "posthog",
-  "semgrep",
-  "monday",
-  "box",
-  "wix",
-]);
 
 const START_OPTION_TONE_CLASSES: Record<StartOptionTone, string> = {
   violet: "bg-light-violet text-dark-violet",
@@ -389,7 +359,7 @@ type McpTemplateCardProps = {
 
 function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
   const handleSelect = () => onSelect(template);
-  const scale = WIDE_ICON_IDS.has(template.id) ? "wide" : "default";
+  const scale = GATEWAY_MCP_WIDE_ICON_IDS.has(template.id) ? "wide" : "default";
 
   return (
     <GatewayTemplateCard
@@ -407,7 +377,7 @@ function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
           : {
               kind: "icon",
               icon: template.logo.icon,
-              colorClassName: ICON_COLOR_CLASSES[template.id],
+              colorClassName: GATEWAY_MCP_ICON_COLOR_CLASSES[template.id],
               scale,
             }
       }
