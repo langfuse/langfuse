@@ -291,7 +291,7 @@ const parsePrompt = (
   }
 };
 
-const parseGeneration = (
+export const parseGeneration = (
   generation: Omit<WithStringifiedMetadata<Observation>, "input" | "output"> & {
     input: string | null;
     output: string | null;
@@ -342,11 +342,14 @@ const parseGeneration = (
       // Parse failed, treat as text prompt
       return {
         messages: [
-          createEmptyMessage({
-            type: ChatMessageType.System,
-            role: ChatMessageRole.System,
-            content: input?.toString() ?? "",
-          }),
+          {
+            ...createEmptyMessage({
+              type: ChatMessageType.System,
+              role: ChatMessageRole.System,
+              content: input?.toString() ?? "",
+            }),
+            skipVariableExtraction: true,
+          },
         ],
         modelParams,
         tools,
@@ -358,11 +361,14 @@ const parseGeneration = (
     if (typeof input === "string") {
       return {
         messages: [
-          createEmptyMessage({
-            type: ChatMessageType.System,
-            role: ChatMessageRole.System,
-            content: input,
-          }),
+          {
+            ...createEmptyMessage({
+              type: ChatMessageType.System,
+              role: ChatMessageRole.System,
+              content: input,
+            }),
+            skipVariableExtraction: true,
+          },
         ],
         modelParams,
         tools,
@@ -445,7 +451,10 @@ const parseGeneration = (
       const mergedTools = normalizedTools.length > 0 ? normalizedTools : tools;
 
       return {
-        messages,
+        messages: messages.map((m) => ({
+          ...m,
+          skipVariableExtraction: true,
+        })),
         modelParams,
         tools: mergedTools,
         structuredOutputSchema,

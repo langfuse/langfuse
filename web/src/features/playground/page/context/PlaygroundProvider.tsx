@@ -18,7 +18,6 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import {
   ChatMessageRole,
-  extractVariables,
   type ChatMessageWithId,
   type ChatMessageWithIdNoPlaceholders,
   type PromptVariable,
@@ -28,9 +27,12 @@ import {
   type LLMToolCall,
   ChatMessageType,
   type ChatMessage,
-  compileChatMessagesWithIds,
-  type MessagePlaceholderValues,
 } from "@langfuse/shared";
+import {
+  extractPlaygroundVariables,
+  getFinalMessages,
+  getLeftoverPlaygroundVariables,
+} from "../utils/playgroundVariables";
 
 import type { MessagesContext } from "@/src/components/ChatMessages/types";
 import type { ModelParamsContext } from "@/src/components/ModelParameters";
@@ -241,12 +243,7 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
   }, [playgroundCache, setModelParams]);
 
   const updatePromptVariables = useCallback(() => {
-    const messageContents = messages
-      .map((m) => ("content" in m ? m.content : m.name))
-      .join("\n");
-    const variables = extractVariables(messageContents)
-      .map((v) => v.trim())
-      .filter(Boolean);
+    const variables = extractPlaygroundVariables(messages);
 
     setPromptVariables((prev) => {
       // Update isUsed flag
@@ -338,7 +335,17 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
   const replaceMessage: PlaygroundContextType["replaceMessage"] = useCallback(
     (id, message) => {
       setMessages((prev) =>
-        prev.map((m) => (m.id === id ? { id, ...message } : m)),
+        prev.map((m) =>
+          m.id === id
+            ? {
+                id,
+                ...message,
+                ...(m.skipVariableExtraction
+                  ? { skipVariableExtraction: true }
+                  : {}),
+              }
+            : m,
+        ),
       );
     },
     [],
@@ -370,10 +377,9 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
           throw new Error("Please add at least one message with content.");
         }
 
-        const leftOverVariables = extractVariables(
-          finalMessages
-            .map((m) => (typeof m.content === "string" ? m.content : ""))
-            .join("\n"),
+        const leftOverVariables = getLeftoverPlaygroundVariables(
+          finalMessages,
+          messages,
         );
 
         if (!modelParams.provider.value || !modelParams.model.value) {
@@ -956,69 +962,6 @@ async function getChatCompletionNonStreaming(
     content: responseData.content || "",
     reasoning: responseData.reasoning,
   };
-}
-
-function getFinalMessages(
-  promptVariables: PromptVariable[],
-  messages: ChatMessageWithId[],
-  messagePlaceholders: PlaceholderMessageFillIn[],
-): ChatMessageWithIdNoPlaceholders[] {
-  const missingVariables = promptVariables.filter((v) => !v.value && v.isUsed);
-  if (missingVariables.length > 0) {
-    throw new Error(
-      `Please set a value for the following variables: ${missingVariables
-        .map((v) => v.name)
-        .join(", ")}`,
-    );
-  }
-
-  const missingPlaceholders = messagePlaceholders.filter(
-    (p) => p.value.length === 0 && p.isUsed,
-  );
-  if (missingPlaceholders.length > 0) {
-    throw new Error(
-      `Please set values for the following message placeholders: ${missingPlaceholders
-        .map((p) => p.name)
-        .join(", ")}`,
-    );
-  }
-
-  const placeholderValues: MessagePlaceholderValues =
-    messagePlaceholders.reduce((placeholderMap, p) => {
-      placeholderMap[p.name] = p.value;
-      return placeholderMap;
-    }, {} as MessagePlaceholderValues);
-
-  const textVariables = promptVariables.reduce(
-    (variableMap, v) => {
-      variableMap[v.name] = v.value;
-      return variableMap;
-    },
-    {} as Record<string, string>,
-  );
-
-  const compiledMessages = compileChatMessagesWithIds(
-    messages,
-    placeholderValues,
-    textVariables,
-  );
-
-  // Filter empty messages (except tool calls), e.g. if placeholder value was empty
-  return compiledMessages.filter((m) => {
-    // Standard ChatMessage filtering
-    if (typeof m.content === "string") {
-      return (
-        m.content.length > 0 ||
-        ("toolCalls" in m &&
-          m.toolCalls &&
-          Array.isArray(m.toolCalls) &&
-          m.toolCalls.length > 0)
-      );
-    }
-
-    // For arbitrary objects, keep them (assume they have meaningful content)
-    return true;
-  });
 }
 
 function getOutputJson(
