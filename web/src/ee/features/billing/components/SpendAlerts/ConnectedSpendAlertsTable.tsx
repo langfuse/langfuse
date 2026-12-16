@@ -31,6 +31,7 @@ export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
         title: alert.title,
         threshold: parseFloat(alert.threshold.toString()),
         triggeredAt: alert.triggeredAt,
+        lastTriggeredAt: alert.lastTriggeredAt,
       })),
     };
   }, [isLoading, isError, error, spendAlerts]);

@@ -371,10 +371,10 @@ export const handleCloudSpendAlertJob = async (job: Job<{ orgId: string }>) => {
             }
           }
 
-          // Update triggeredAt timestamp (reuse detection time)
+          // Update triggeredAt (current cycle dedupe) and lastTriggeredAt (persistent history)
           await prisma.cloudSpendAlert.update({
             where: { id: alert.id },
-            data: { triggeredAt: detectedAt },
+            data: { triggeredAt: detectedAt, lastTriggeredAt: detectedAt },
           });
 
           recordIncrement(
@@ -392,7 +392,8 @@ export const handleCloudSpendAlertJob = async (job: Job<{ orgId: string }>) => {
         }
       }
 
-      // Reset triggeredAt if we're in a new billing cycle and threshold is not breached
+      // Reset triggeredAt if we're in a new billing cycle and threshold is not breached.
+      // Preserve lastTriggeredAt so the UI still shows when the alert last fired.
       if (
         currentSpendUSD < thresholdUSD &&
         alert.triggeredAt &&
@@ -400,7 +401,12 @@ export const handleCloudSpendAlertJob = async (job: Job<{ orgId: string }>) => {
       ) {
         await prisma.cloudSpendAlert.update({
           where: { id: alert.id },
-          data: { triggeredAt: null },
+          data: {
+            triggeredAt: null,
+            ...(alert.lastTriggeredAt
+              ? {}
+              : { lastTriggeredAt: alert.triggeredAt }),
+          },
         });
         logger.debug(
           `[CLOUD SPEND ALERTS] Reset alert ${alert.id} for org ${orgId} - new billing cycle`,
