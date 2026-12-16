@@ -104,11 +104,33 @@ export const TestFieldGrowsToACapAndShrinksAfterAsking = meta.story({
     );
     await expect(field.scrollHeight).toBeGreaterThan(field.clientHeight);
 
-    await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+    await userEvent.keyboard("{Enter}");
     await expect(args.onAsk).toHaveBeenCalledOnce();
     await waitFor(() => expect(field.clientHeight).toBe(restingHeight));
     await waitFor(() =>
       expect(args.onFieldGrowthChange).toHaveBeenLastCalledWith(0),
     );
+  },
+});
+
+export const TestEnterAsksAndShiftEnterBreaksTheLine = meta.story({
+  name: "(Test) Enter asks, Shift+Enter breaks the line",
+  args: {
+    request: "Why did latency spike on Tuesday?",
+  },
+  play: async ({ args, canvasElement }) => {
+    const field = within(canvasElement).getByRole("textbox", {
+      name: "Question for Langfuse",
+    });
+
+    await userEvent.click(field);
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    await expect(args.onRequestChange).toHaveBeenCalledWith(
+      expect.stringContaining("\n"),
+    );
+    await expect(args.onAsk).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onAsk).toHaveBeenCalledOnce();
   },
 });

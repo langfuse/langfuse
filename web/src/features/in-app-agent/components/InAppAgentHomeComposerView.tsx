@@ -7,11 +7,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { CornerDownLeft } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
 import { IN_APP_AGENT_REQUEST_MAX_LENGTH } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
 import {
   IN_APP_AGENT_HOME_STARTER_GROUPS,
@@ -82,7 +81,7 @@ export function InAppAgentHomeComposerView({
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (
       event.key === "Enter" &&
-      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
       !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
@@ -144,13 +143,7 @@ export function InAppAgentHomeComposerView({
             </div>
           </div>
           <div className="flex justify-end">
-            <IconButton
-              icon={CornerDownLeft}
-              label="Ask Halo (⌘ ↵)"
-              variant="secondary"
-              disabled={!request.trim()}
-              onClick={onAsk}
-            />
+            <InAppAgentAskButton disabled={!request.trim()} onClick={onAsk} />
           </div>
         </label>
         <div className="text-muted-foreground flex flex-wrap items-center gap-1 px-1 pt-1.5 pb-0.5">
