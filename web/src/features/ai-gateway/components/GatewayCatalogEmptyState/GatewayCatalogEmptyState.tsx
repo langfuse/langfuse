@@ -27,6 +27,10 @@ const REQUEST_NEW_OPTION_COPY: Record<
     hint: "Suggest a guardrail",
     ariaLabel: "Request new guardrail",
   },
+  mcp: {
+    hint: "Suggest an MCP server",
+    ariaLabel: "Request new MCP server",
+  },
 };
 
 const cardVariants = cva(
