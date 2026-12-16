@@ -189,6 +189,8 @@ export const getOrgUsageBreakdown = async ({
   ]);
 
   return {
+    from: from.toISOString(),
+    to: end.toISOString(),
     granularity,
     buckets,
     projects,

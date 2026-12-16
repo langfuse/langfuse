@@ -1,7 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { type ColumnDef } from "@tanstack/react-table";
 import { ArrowUpRight, DownloadIcon } from "@langfuse/icons";
+import {
+  USAGE_BREAKDOWN_PROJECT_PARAM,
+  USAGE_BY_PROJECT_SECTION_ID,
+} from "@langfuse/shared";
 
 import { Card } from "@/src/components/ui/card";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -222,27 +227,51 @@ const toCsvFileName = (breakdown: UsageBreakdown, from: Date, to: Date) => {
 export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
   const v4WriteMode = useLangfuseV4WriteMode();
   const canLinkProjectUsage = v4WriteMode !== null && v4WriteMode !== "legacy";
-  const [timeRange, setTimeRange] = useState<TimeRange>({
-    range: "last30Days",
-  });
+  const router = useRouter();
+  const projectQueryParam = router.query[USAGE_BREAKDOWN_PROJECT_PARAM];
+  const highlightedProjectId =
+    typeof projectQueryParam === "string" ? projectQueryParam : null;
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const hasScrolledToProject = useRef(false);
+
+  const [selectedTimeRange, setSelectedTimeRange] = useState<TimeRange | null>(
+    null,
+  );
   const [groupBy, setGroupBy] = useState<GroupBy>("project");
 
-  const absoluteTimeRange = useMemo(
-    () => toAbsoluteTimeRange(timeRange),
-    [timeRange],
+  const selectedAbsoluteRange = useMemo(
+    () =>
+      selectedTimeRange ? toAbsoluteTimeRange(selectedTimeRange) : undefined,
+    [selectedTimeRange],
   );
 
   const breakdown = api.organizationUsage.breakdown.useQuery(
-    {
-      orgId,
-      from: absoluteTimeRange?.from ?? new Date(),
-      to: absoluteTimeRange?.to ?? new Date(),
-    },
-    {
-      enabled: Boolean(absoluteTimeRange),
-      trpc: { context: { skipBatch: true } },
-    },
+    selectedAbsoluteRange
+      ? {
+          orgId,
+          from: selectedAbsoluteRange.from,
+          to: selectedAbsoluteRange.to,
+        }
+      : { orgId },
+    { trpc: { context: { skipBatch: true } } },
   );
+
+  const absoluteTimeRange = useMemo(() => {
+    if (selectedAbsoluteRange) return selectedAbsoluteRange;
+    if (breakdown.data) {
+      return {
+        from: new Date(breakdown.data.from),
+        to: new Date(breakdown.data.to),
+      };
+    }
+    return undefined;
+  }, [selectedAbsoluteRange, breakdown.data]);
+
+  const pickerTimeRange: TimeRange = useMemo(() => {
+    if (selectedTimeRange) return selectedTimeRange;
+    if (absoluteTimeRange) return absoluteTimeRange;
+    return { range: "last30Days" };
+  }, [selectedTimeRange, absoluteTimeRange]);
 
   const chart = useMemo(
     () => (breakdown.data ? toChartData(breakdown.data, groupBy) : null),
@@ -310,6 +339,14 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
 
   const projectUsageColumns = buildProjectUsageColumns(projectLinkQuery);
 
+  const projectUsageReady = canLinkProjectUsage && projectTotals.length > 0;
+  useEffect(() => {
+    if (!highlightedProjectId || !projectUsageReady) return;
+    if (hasScrolledToProject.current) return;
+    hasScrolledToProject.current = true;
+    sectionRef.current?.scrollIntoView({ block: "start" });
+  }, [highlightedProjectId, projectUsageReady]);
+
   return (
     <Card className="flex flex-col gap-3 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -332,8 +369,8 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
             </Tabs.List>
           </Tabs>
           <TimeRangePicker
-            timeRange={timeRange}
-            onTimeRangeChange={setTimeRange}
+            timeRange={pickerTimeRange}
+            onTimeRangeChange={setSelectedTimeRange}
             timeRangePresets={TIME_RANGE_PRESETS}
             maxRangeMs={USAGE_BREAKDOWN_MAX_RANGE_MS}
           />
@@ -364,8 +401,12 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
       <div className="h-80">
         <VisualizationFrame content={content} />
       </div>
-      {canLinkProjectUsage && projectTotals.length > 0 && (
-        <div className="border-t pt-3">
+      {projectUsageReady && (
+        <div
+          id={USAGE_BY_PROJECT_SECTION_ID}
+          ref={sectionRef}
+          className="scroll-mt-4 border-t pt-3"
+        >
           <div className="mb-2 flex items-center justify-between gap-2">
             <h4 className="text-xs font-bold">Usage by project</h4>
             <span className="text-muted-foreground text-xs">
@@ -377,6 +418,7 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
             tableName="Usage by project"
             columns={projectUsageColumns}
             data={{ status: "success", data: projectTotals }}
+            selectedRowId={highlightedProjectId}
             topBorder={false}
           />
         </div>
