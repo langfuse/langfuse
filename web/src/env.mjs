@@ -874,12 +874,22 @@ export const env = createEnv({
       .default(0),
 
     // Kill switch for staging audit events for the ClickHouse audit_logs table
-    // (EE). The Postgres audit_logs row is written either way, but the
+    // (EE). Change events are then written to the Postgres audit_logs table
+    // only, even with LANGFUSE_AUDIT_LOG_POSTGRES_WRITE_ENABLED=false, but the
     // audit-log viewer and export read ClickHouse only, so change events
     // written while it is off do not show there.
     // Read-access events have no Postgres row, so turning it off stops
     // recording them; reads still succeed.
     LANGFUSE_AUDIT_LOG_STAGING_ENABLED: z
+      .enum(["true", "false"])
+      .default("true"),
+
+    // Whether change events are also written to the legacy Postgres
+    // audit_logs table (EE). Nothing in the product reads that table. With
+    // "false" the staged event is the only record of a change, and a failed
+    // staging insert fails the audited request, as a failed Postgres write
+    // does. Ignored while LANGFUSE_AUDIT_LOG_STAGING_ENABLED is "false".
+    LANGFUSE_AUDIT_LOG_POSTGRES_WRITE_ENABLED: z
       .enum(["true", "false"])
       .default("true"),
 
@@ -1496,6 +1506,8 @@ export const env = createEnv({
     LANGFUSE_TRUSTED_PROXY_COUNT: process.env.LANGFUSE_TRUSTED_PROXY_COUNT,
     LANGFUSE_AUDIT_LOG_STAGING_ENABLED:
       process.env.LANGFUSE_AUDIT_LOG_STAGING_ENABLED,
+    LANGFUSE_AUDIT_LOG_POSTGRES_WRITE_ENABLED:
+      process.env.LANGFUSE_AUDIT_LOG_POSTGRES_WRITE_ENABLED,
     LANGFUSE_AUDIT_LOG_ACCESS_EVENTS:
       process.env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
     LANGFUSE_BACKGROUND_MIGRATION_V4_ENABLE_HISTORIC_BACKFILL:

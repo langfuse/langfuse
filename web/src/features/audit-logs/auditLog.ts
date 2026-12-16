@@ -171,9 +171,15 @@ export async function auditLog(
   // that have no parallel logger call of their own, and the actor logging added
   // alongside it elsewhere — batch actions, trace deletion — is ungated too.
   const persistRecord = isAuditLogEnabled();
-  // Persisted records are also staged for ClickHouse. The worker relay that
-  // drains the staging table runs under the same license condition.
+  // Persisted records are staged for the ClickHouse audit_logs table, which
+  // the audit-log viewer and export read. The worker relay that drains the
+  // staging table runs under the same license condition.
   const stageRecord = env.LANGFUSE_AUDIT_LOG_STAGING_ENABLED === "true";
+  // The legacy Postgres audit_logs row. With staging off it is the only
+  // record left, so it is written then whatever the env var says.
+  const writePostgresRow =
+    env.LANGFUSE_AUDIT_LOG_POSTGRES_WRITE_ENABLED === "true" || !stageRecord;
+  const sinks = { postgres: writePostgresRow, stage: stageRecord };
 
   const db = prisma ?? _prisma;
   // Defer JSON.stringify(before/after) until we know the record will be
@@ -222,31 +228,24 @@ export async function auditLog(
 
     if (!persistRecord) return;
 
-    const record = await db.auditLog.create({
-      data: {
+    await recordChange(log, {
+      scope: { orgId: log.orgId, projectId: log.projectId },
+      actor: toApiKeyActor(
+        log.apiKeyId,
+        userId,
+        userId ? apiKey?.createdByUser : undefined,
+      ),
+      postgresRow: () => ({
         apiKeyId: log.apiKeyId,
         userId,
         orgId: log.orgId,
         projectId: log.projectId,
         type: AuditLogRecordType.API_KEY,
         ...makeShared(),
-      },
-      select: STAGED_RECORD_SELECT,
+      }),
+      sinks,
+      db,
     });
-
-    if (stageRecord) {
-      await stageChangeEvent(
-        log,
-        record,
-        { orgId: log.orgId, projectId: log.projectId },
-        toApiKeyActor(
-          log.apiKeyId,
-          userId,
-          userId ? apiKey?.createdByUser : undefined,
-        ),
-        db,
-      );
-    }
 
     return;
   }
@@ -267,8 +266,10 @@ export async function auditLog(
 
     if (!persistRecord) return;
 
-    const record = await db.auditLog.create({
-      data: {
+    await recordChange(log, {
+      scope: { orgId: log.session.orgId, projectId: log.session.projectId },
+      actor: userActor(log.session.user, access),
+      postgresRow: () => ({
         userId: log.session.user.id,
         orgId: log.session.orgId,
         userOrgRole: access.orgRole,
@@ -276,19 +277,10 @@ export async function auditLog(
         userProjectRole: access.projectRole,
         type: AuditLogRecordType.USER,
         ...makeShared(),
-      },
-      select: STAGED_RECORD_SELECT,
+      }),
+      sinks,
+      db,
     });
-
-    if (stageRecord) {
-      await stageChangeEvent(
-        log,
-        record,
-        { orgId: log.session.orgId, projectId: log.session.projectId },
-        userActor(log.session.user, access),
-        db,
-      );
-    }
 
     return;
   }
@@ -306,8 +298,10 @@ export async function auditLog(
 
     if (!persistRecord) return;
 
-    const record = await db.auditLog.create({
-      data: {
+    await recordChange(log, {
+      scope: { orgId: log.orgId, projectId: log.projectId },
+      actor: userActor({ id: log.userId }, { orgRole, projectRole }),
+      postgresRow: () => ({
         userId: log.userId,
         orgId: log.orgId,
         userOrgRole: orgRole,
@@ -315,21 +309,48 @@ export async function auditLog(
         userProjectRole: projectRole,
         type: AuditLogRecordType.USER,
         ...makeShared(),
-      },
-      select: STAGED_RECORD_SELECT,
+      }),
+      sinks,
+      db,
     });
 
-    if (stageRecord) {
-      await stageChangeEvent(
-        log,
-        record,
-        { orgId: log.orgId, projectId: log.projectId },
-        userActor({ id: log.userId }, { orgRole, projectRole }),
-        db,
-      );
-    }
-
     return;
+  }
+}
+
+/**
+ * Writes the audit record of a change to the sinks that are on. With the
+ * Postgres row on, the change event is staged under the id derived from that
+ * row, and a failed staging insert never fails the caller. Without it, the
+ * staged event is the only record, so a failed insert fails the caller as a
+ * failed Postgres write does. Given a transaction client, both write on that
+ * transaction.
+ */
+async function recordChange(
+  log: AuditLog,
+  change: {
+    scope: { orgId: string; projectId?: string };
+    actor: StagedAuditLogActor;
+    // Built only when the Postgres row is written.
+    postgresRow: () => Prisma.AuditLogUncheckedCreateInput;
+    sinks: { postgres: boolean; stage: boolean };
+    db: typeof _prisma | Prisma.TransactionClient;
+  },
+) {
+  const { scope, actor, sinks, db } = change;
+
+  if (!sinks.postgres) {
+    await stageAuditLogEvents([toChangeEvent(log, scope, actor)], db);
+    return;
+  }
+
+  const record = await db.auditLog.create({
+    data: change.postgresRow(),
+    select: STAGED_RECORD_SELECT,
+  });
+
+  if (sinks.stage) {
+    await stageChangeEvent(log, record, scope, actor, db);
   }
 }
 
@@ -401,11 +422,42 @@ export function toApiKeyActor(
 }
 
 /**
- * Stages the change event of a Postgres `audit_logs` row for the ClickHouse
- * `audit_logs` table, under the id `deriveAuditLogEventId` gives that row.
- * The Postgres row stays the source of truth, so a failure here is logged and
- * counted and never fails the caller. Given a transaction client, it stages
- * on that transaction.
+ * The change event staged for the ClickHouse `audit_logs` table. Given the
+ * Postgres `audit_logs` row of the change, the event takes the id
+ * `deriveAuditLogEventId` gives that row and the row's `created_at`, so the
+ * backfill maps the row to the same ClickHouse row. Without one, staging
+ * assigns a new UUIDv7 and the current time.
+ */
+function toChangeEvent(
+  log: AuditLog,
+  scope: { orgId: string; projectId?: string },
+  actor: StagedAuditLogActor,
+  record?: { id: string; createdAt: Date },
+): StageAuditLogEventInput {
+  return {
+    id: record && deriveAuditLogEventId(record.id, record.createdAt),
+    timestamp: record?.createdAt,
+    kind: "change",
+    orgId: scope.orgId,
+    projectId: scope.projectId,
+    actor,
+    resourceType: log.resourceType,
+    resourceId: log.resourceId,
+    resourceRefs: getAuditLogResourceRefs(log),
+    action: log.action,
+    // Staging serializes these itself. Falsy values are dropped, as in the
+    // Postgres row.
+    before: log.before || undefined,
+    after: log.after || undefined,
+    request: log.request,
+  };
+}
+
+/**
+ * Stages the change event of a Postgres `audit_logs` row. That row is the
+ * record of the change, so a failure here is logged and counted and never
+ * fails the caller. Given a transaction client, it stages on that
+ * transaction.
  */
 async function stageChangeEvent(
   log: AuditLog,
@@ -415,23 +467,7 @@ async function stageChangeEvent(
   db: typeof _prisma | Prisma.TransactionClient,
 ) {
   try {
-    const event: StageAuditLogEventInput = {
-      id: deriveAuditLogEventId(record.id, record.createdAt),
-      timestamp: record.createdAt,
-      kind: "change",
-      orgId: scope.orgId,
-      projectId: scope.projectId,
-      actor,
-      resourceType: log.resourceType,
-      resourceId: log.resourceId,
-      resourceRefs: getAuditLogResourceRefs(log),
-      action: log.action,
-      // Staging serializes these itself. Falsy values are dropped, as in the
-      // Postgres row.
-      before: log.before || undefined,
-      after: log.after || undefined,
-      request: log.request,
-    };
+    const event = toChangeEvent(log, scope, actor, record);
     // Only the base client has $transaction.
     if ("$transaction" in db) {
       await stageAuditLogEvents([event], db);

@@ -4,16 +4,21 @@ import { createMocks } from "node-mocks-http";
 import { version as uuidVersion, validate as isUuid } from "uuid";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
-// auditLog() stages its events on Cloud only.
+// auditLog() stages its events on Cloud only. Tests set other env values
+// through envOverrides.
+const envOverrides = vi.hoisted((): Record<string, string> => ({}));
 vi.mock("@/src/env.mjs", async (importOriginal) => {
   const original = (await importOriginal()) as { env: Record<string, unknown> };
   return {
     ...original,
     env: new Proxy(original.env, {
-      get: (target, prop) =>
-        prop === "NEXT_PUBLIC_LANGFUSE_CLOUD_REGION"
-          ? "US"
-          : Reflect.get(target, prop),
+      get: (target, prop) => {
+        if (prop === "NEXT_PUBLIC_LANGFUSE_CLOUD_REGION") return "US";
+        if (typeof prop === "string" && prop in envOverrides) {
+          return envOverrides[prop];
+        }
+        return Reflect.get(target, prop);
+      },
     }),
   };
 });
@@ -713,6 +718,57 @@ describe("audit log staging", () => {
           where: { payload: { path: ["resourceId"], equals: resourceId } },
         }),
       ).toBe(0);
+    });
+  });
+
+  describe("auditLog with the Postgres write off", () => {
+    afterEach(() => {
+      delete envOverrides.LANGFUSE_AUDIT_LOG_POSTGRES_WRITE_ENABLED;
+      vi.restoreAllMocks();
+    });
+
+    it("stages the change event as the only record and fails the caller when staging fails", async () => {
+      envOverrides.LANGFUSE_AUDIT_LOG_POSTGRES_WRITE_ENABLED = "false";
+      const { orgId, projectId } = await createOrgProjectAndApiKey();
+      const resourceId = randomUUID();
+      const session = { ...createSession(), orgId, projectId };
+
+      await auditLog({
+        session,
+        resourceType: "prompt",
+        resourceId,
+        action: "update",
+        after: { version: 2 },
+      });
+
+      expect(await prisma.auditLog.count({ where: { resourceId } })).toBe(0);
+      const staged = await prisma.auditLogStaging.findMany({
+        where: { payload: { path: ["resourceId"], equals: resourceId } },
+      });
+      stagedIds.push(...staged.map((row) => row.id));
+      expect(staged).toHaveLength(1);
+      expect(uuidVersion(staged[0].id)).toBe(7);
+      expect(convertAuditLogStagingRowToClickhouse(staged[0])).toMatchObject({
+        event_kind: "change",
+        org_id: orgId,
+        project_id: projectId,
+        resource_type: "prompt",
+        resource_id: resourceId,
+        action: "update",
+        after: '{"version":2}',
+      });
+
+      vi.spyOn(prisma.auditLogStaging, "createMany").mockRejectedValueOnce(
+        new Error("staging unavailable"),
+      );
+      await expect(
+        auditLog({
+          session,
+          resourceType: "prompt",
+          resourceId,
+          action: "delete",
+        }),
+      ).rejects.toThrow("staging unavailable");
     });
   });
 });
