@@ -335,7 +335,17 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
   const replaceMessage: PlaygroundContextType["replaceMessage"] = useCallback(
     (id, message) => {
       setMessages((prev) =>
-        prev.map((m) => (m.id === id ? { id, ...message } : m)),
+        prev.map((m) =>
+          m.id === id
+            ? {
+                id,
+                ...message,
+                ...(m.skipVariableExtraction
+                  ? { skipVariableExtraction: true }
+                  : {}),
+              }
+            : m,
+        ),
       );
     },
     [],
