@@ -580,7 +580,11 @@ async function clusterFacet(
     ? summaries.length < topicClusterSettings(false).minimumCount
     : scope.exploratory;
   const numericConfig = {
-    ...topicClusterSettings(exploratory, scope.minimumTraceCount),
+    ...topicClusterSettings(
+      exploratory,
+      scope.minimumTraceCount,
+      summaries.length,
+    ),
     numericVersion: TOPICS_NUMERIC_VERSION,
   };
   const config = {
