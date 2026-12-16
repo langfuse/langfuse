@@ -7,6 +7,7 @@ import {
 } from "@/src/features/events/lib/facet-query-plan";
 import { sortOptionValues } from "@/src/features/filters/lib/option-sort";
 import { tablePlaceholderOptions } from "@/src/components/table/utils/tablePlaceholder";
+import { useKeyedRetryTracker } from "@/src/hooks/useKeyedRetry";
 
 type EventFilterOptionColumnsInput =
   RouterInputs["events"]["filterOptions"]["columns"];
@@ -303,44 +304,7 @@ export function useEventsFilterOptions({
         : undefined),
   });
 
-  // Track active user-started retries per serialized query key so only an
-  // explicit Retry click on the current key shows the retrying state, and
-  // navigating to another scope — or returning to a key that errored earlier —
-  // keeps normal loading/placeholder behavior.
-  const [retryingKeys, setRetryingKeys] = useState<ReadonlyMap<string, number>>(
-    () => new Map(),
-  );
-
-  const trackRetry = useCallback(
-    (retryKey: string, refetch: () => Promise<unknown>) => {
-      setRetryingKeys((prev) => {
-        const next = new Map(prev);
-        next.set(retryKey, (next.get(retryKey) ?? 0) + 1);
-        return next;
-      });
-      const runRefetch = async () => {
-        try {
-          await refetch();
-        } catch {
-          // React Query surfaces query errors through hook state.
-        } finally {
-          setRetryingKeys((prev) => {
-            const count = prev.get(retryKey) ?? 0;
-            if (count <= 0) return prev;
-            const next = new Map(prev);
-            if (count === 1) {
-              next.delete(retryKey);
-            } else {
-              next.set(retryKey, count - 1);
-            }
-            return next;
-          });
-        }
-      };
-      runRefetch();
-    },
-    [],
-  );
+  const { trackRetry, isRetryingKey } = useKeyedRetryTracker();
 
   // One independently-cached query per plan.perColumn entry. `combine` merges
   // them into a single payload + derives which columns are still loading /
@@ -382,11 +346,7 @@ export function useEventsFilterOptions({
         if (r.refetch) {
           refetchByColumn.set(column, r.refetch);
         }
-        const columnKey = perColumnKeys[i];
-        const isUserRetrying =
-          columnKey !== undefined &&
-          (retryingKeys.get(columnKey) ?? 0) > 0 &&
-          r.isFetching;
+        const isUserRetrying = isRetryingKey(perColumnKeys[i], r.isFetching);
         const resultData =
           isUserRetrying && r.isPlaceholderData ? undefined : r.data;
         // Publish data first: a post-success refetch error keeps placeholderData,
@@ -416,7 +376,7 @@ export function useEventsFilterOptions({
         refetchByColumn,
       };
     },
-    [perColumnPlan, perColumnKeys, retryingKeys],
+    [perColumnPlan, perColumnKeys, isRetryingKey],
   );
 
   const lazyResult = api.useQueries(
@@ -436,10 +396,12 @@ export function useEventsFilterOptions({
     { combine: combineLazy },
   );
 
-  const isEagerPending = enabled && eagerQuery.isPending;
   const isEagerFetching = eagerQuery.isFetching;
-  const isUserRetryingEager =
-    (retryingKeys.get(eagerQueryKey) ?? 0) > 0 && isEagerFetching;
+  const isUserRetryingEager = isRetryingKey(eagerQueryKey, isEagerFetching);
+  // Keep reporting not-pending during a user-started retry so search-bar value
+  // pickers retain already-loaded fields while the bulk query retries.
+  const isEagerPending =
+    enabled && eagerQuery.isPending && !isUserRetryingEager;
   // During a user-started retry of an errored key, `placeholderData` hands back
   // the last successful key's payload. Ignore placeholder data only while that
   // retry is in flight so returning to a previously errored key keeps normal

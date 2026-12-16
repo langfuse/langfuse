@@ -89,6 +89,7 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
+import { useKeyedRetry } from "@/src/hooks/useKeyedRetry";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
   ScoreTag,
@@ -473,50 +474,25 @@ export default function ScoresTable({
       filterOptionsTimestampInput.timestampFilter,
     ],
   );
-  const [retryingFilterOptionKeys, setRetryingFilterOptionKeys] = useState<
-    ReadonlyMap<string, number>
-  >(() => new Map());
-
-  const filterOptionsRefetch = filterOptions.refetch;
+  const {
+    isRetrying: isFilterOptionsUserRetrying,
+    retry: refetchFilterOptions,
+  } = useKeyedRetry(
+    filterOptionsQueryKey,
+    filterOptions.refetch,
+    filterOptions.isFetching,
+  );
   const retryFilterOptions = useCallback(
     (column: string) => {
       if (!SCORES_FILTER_OPTION_COLUMNS.has(column)) return;
-      const retryKey = filterOptionsQueryKey;
-      setRetryingFilterOptionKeys((prev) => {
-        const next = new Map(prev);
-        next.set(retryKey, (next.get(retryKey) ?? 0) + 1);
-        return next;
-      });
-      const runRefetch = async () => {
-        try {
-          await filterOptionsRefetch();
-        } catch {
-          // React Query surfaces query errors through hook state.
-        } finally {
-          setRetryingFilterOptionKeys((prev) => {
-            const count = prev.get(retryKey) ?? 0;
-            if (count <= 0) return prev;
-            const next = new Map(prev);
-            if (count === 1) {
-              next.delete(retryKey);
-            } else {
-              next.set(retryKey, count - 1);
-            }
-            return next;
-          });
-        }
-      };
-      runRefetch();
+      refetchFilterOptions();
     },
-    [filterOptionsQueryKey, filterOptionsRefetch],
+    [refetchFilterOptions],
   );
   const filterOptionErroredColumns =
     filterOptions.isError && !filterOptions.data
       ? SCORES_FILTER_OPTION_COLUMNS
       : EMPTY_COLUMN_SET;
-  const isFilterOptionsUserRetrying =
-    (retryingFilterOptionKeys.get(filterOptionsQueryKey) ?? 0) > 0 &&
-    filterOptions.isFetching;
   const filterOptionRetryingColumns =
     !filterOptions.data && isFilterOptionsUserRetrying
       ? SCORES_FILTER_OPTION_COLUMNS
@@ -556,7 +532,8 @@ export default function ScoresTable({
   );
 
   const isSidebarFilterLoading =
-    filterOptions.isPending || environmentFilterOptions.isPending;
+    (filterOptions.isPending && !isFilterOptionsUserRetrying) ||
+    environmentFilterOptions.isPending;
 
   const { viewControllersRef, onExplicitFilterStateChange } =
     useTableViewFilterChange();

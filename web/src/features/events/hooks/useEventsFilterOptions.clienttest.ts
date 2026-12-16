@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   bulkState: {
     isError: false,
     isFetching: false,
+    isPending: false,
     isPlaceholderData: false,
     errorUpdateCount: 0,
     refetch: vi.fn(),
@@ -81,7 +82,7 @@ vi.mock("@/src/utils/api", () => ({
             isPlaceholderData: mocks.bulkState.isPlaceholderData,
             isError: mocks.bulkState.isError,
             errorUpdateCount: mocks.bulkState.errorUpdateCount,
-            isPending: false,
+            isPending: mocks.bulkState.isPending,
             refetch: mocks.bulkState.refetch,
           };
         },
@@ -121,6 +122,7 @@ vi.mock("@/src/utils/api", () => ({
 }));
 
 import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFilterOptions";
+import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 
 const START_TIME: TimeFilter = {
   column: "startTime",
@@ -163,6 +165,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     mocks.bulkState = {
       isError: false,
       isFetching: false,
+      isPending: false,
       isPlaceholderData: false,
       errorUpdateCount: 0,
       refetch: vi.fn(),
@@ -348,6 +351,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     mocks.bulkState = {
       isError: true,
       isFetching: false,
+      isPending: false,
       isPlaceholderData: false,
       errorUpdateCount: 1,
       refetch: bulkRefetch,
@@ -445,14 +449,25 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(result.current.retryingColumns.has("userId")).toBe(false);
     expect(result.current.loadingColumns?.has("userId")).toBe(true);
 
-    // Eager bulk query: clicking Retry hides previous scope's placeholderData
-    // and keeps the bulk columns retrying until the user-started retry settles.
-    const previousScopeLevel = [{ value: "DEFAULT", count: 5 }];
-    mocks.bulkData = { level: previousScopeLevel };
+    // Eager bulk query failing on first load (no data) transitions back to
+    // isPending=true during refetch() in React Query v5. Keep
+    // isFilterOptionsPending=false while the user-started retry is in flight so
+    // search-bar value pickers retain already-loaded fields (e.g. lazy userId).
+    const loadedUsers = [{ value: "alice", count: 3 }];
+    mocks.perColumnData.userId = { userId: loadedUsers };
+    mocks.perColumnState.userId = {
+      isError: false,
+      isFetching: false,
+      isPlaceholderData: false,
+      errorUpdateCount: 1,
+      refetch: userIdRefetch,
+    };
+    mocks.bulkData = undefined;
     mocks.bulkState = {
       isError: false,
       isFetching: true,
-      isPlaceholderData: true,
+      isPending: true,
+      isPlaceholderData: false,
       errorUpdateCount: 1,
       refetch: bulkRefetch,
     };
@@ -460,6 +475,29 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(bulkRefetch).toHaveBeenCalledTimes(1);
     expect(result.current.retryingColumns.has("level")).toBe(true);
     expect(result.current.loadingColumns?.has("level")).toBe(false);
+    expect(result.current.isFilterOptionsPending).toBe(false);
+    expect(result.current.filterOptions.userId).toEqual(loadedUsers);
+    expect(
+      toObservedOptions(
+        result.current.filterOptions,
+        result.current.isFilterOptionsPending,
+      )?.userId,
+    ).toEqual(loadedUsers);
+
+    // While the same retry is in flight with placeholderData from a prior scope,
+    // placeholder values stay hidden for the bulk columns.
+    const previousScopeLevel = [{ value: "DEFAULT", count: 5 }];
+    mocks.bulkData = { level: previousScopeLevel };
+    mocks.bulkState = {
+      isError: false,
+      isFetching: true,
+      isPending: false,
+      isPlaceholderData: true,
+      errorUpdateCount: 1,
+      refetch: bulkRefetch,
+    };
+    rerender({ silence422: true, startTime: START_TIME });
+    expect(result.current.retryingColumns.has("level")).toBe(true);
     expect(result.current.filterOptions.level).toBeUndefined();
 
     // Once the retry settles, returning to that previously errored key triggers
@@ -472,11 +510,12 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(result.current.retryingColumns.has("level")).toBe(false);
     expect(result.current.filterOptions.level).toEqual(previousScopeLevel);
 
-    // Normal scope change with no data shows normal loading.
+    // Normal scope change with no data shows normal loading and pending state.
     mocks.bulkData = undefined;
     mocks.bulkState = {
       isError: false,
       isFetching: true,
+      isPending: true,
       isPlaceholderData: false,
       errorUpdateCount: 0,
       refetch: bulkRefetch,
@@ -484,5 +523,6 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     rerender({ silence422: true, startTime: rangeB });
     expect(result.current.retryingColumns.has("level")).toBe(false);
     expect(result.current.loadingColumns?.has("level")).toBe(true);
+    expect(result.current.isFilterOptionsPending).toBe(true);
   });
 });
