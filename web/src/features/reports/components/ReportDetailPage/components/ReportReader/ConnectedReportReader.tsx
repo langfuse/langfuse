@@ -3,7 +3,12 @@ import { type ComponentProps, useMemo } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { api } from "@/src/utils/api";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
+import { ConnectedReportEntityPeek } from "./components/ConnectedReportEntityPeek/ConnectedReportEntityPeek";
 import { useReportReader } from "./hooks/useReportReader";
+import {
+  REPORT_PEEK_STRIP_PARAMS,
+  useReportEntityPeek,
+} from "./hooks/useReportEntityPeek";
 import { ReportReader } from "./ReportReader";
 import { extractDocumentEntityRefs } from "./fns/extractDocumentEntityRefs";
 import { reportSearch } from "../../../../fns/reportSearch";
@@ -23,13 +28,22 @@ export function ConnectedReportReader({
   readPath: ResolvedReadPath;
 }) {
   const { asPath } = useRouter();
-  const search = reportSearch(asPath);
+  const rawSearch = new URLSearchParams(reportSearch(asPath));
+  for (const param of REPORT_PEEK_STRIP_PARAMS) {
+    rawSearch.delete(param);
+  }
+  const search = rawSearch.toString();
   const ref = { projectId, reportId };
   const { view, history } = useReportReader(ref, documentId, revision);
   const reportsPath = `/project/${encodeURIComponent(projectId)}/reports`;
   const reportPath = `${reportsPath}/${encodeURIComponent(reportId)}`;
   const listSearch = new URLSearchParams(search);
   listSearch.delete("revision");
+
+  const peek = useReportEntityPeek({
+    projectId,
+    isV4: readPath === "v4",
+  });
 
   const state = ((): ComponentProps<typeof ReportReader>["state"] => {
     if (view.isPending) return { type: "loading" };
@@ -79,28 +93,41 @@ export function ConnectedReportReader({
   );
 
   return (
-    <ReportReader
-      reportsPath={withReportSearch(reportsPath, listSearch.toString())}
-      search={search}
-      reportPath={reportPath}
-      revision={revision}
-      linkContext={ref}
-      resolvedEntities={resolvedEntities.data}
-      state={state}
-      renderBlock={(block) =>
-        state.type === "ready" && state.document ? (
-          <ConnectedReportBlock
-            block={block}
-            snapshot={{
-              ...ref,
-              documentId: state.document.id,
-              revision,
-              expectedRevision: state.report.number,
-              readPath,
-            }}
-          />
-        ) : null
-      }
-    />
+    <>
+      <ReportReader
+        reportsPath={withReportSearch(reportsPath, listSearch.toString())}
+        search={search}
+        reportPath={reportPath}
+        revision={revision}
+        linkContext={ref}
+        resolvedEntities={resolvedEntities.data}
+        onPeekEntity={peek.openPeekEntity}
+        state={state}
+        renderBlock={(block) =>
+          state.type === "ready" && state.document ? (
+            <ConnectedReportBlock
+              block={block}
+              snapshot={{
+                ...ref,
+                documentId: state.document.id,
+                revision,
+                expectedRevision: state.report.number,
+                readPath,
+              }}
+            />
+          ) : null
+        }
+      />
+      {peek.peekType && (
+        <ConnectedReportEntityPeek
+          projectId={projectId}
+          peekType={peek.peekType}
+          closePeek={peek.closePeek}
+          expandPeek={peek.expandPeek}
+          tableName={peek.tableName}
+          isV4={peek.isV4}
+        />
+      )}
+    </>
   );
 }

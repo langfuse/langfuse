@@ -52,7 +52,12 @@ export function ReportEntityLinkPill({
   return (
     <span className="not-prose inline-flex max-w-full align-middle">
       <BadgeShell asChild color="outline" size="md" interactive>
-        <Link href={href} title={title ?? label} onClick={onClick}>
+        <Link
+          href={href}
+          title={title ?? label}
+          onClick={onClick}
+          data-report-entity-pill={onClick ? "" : undefined}
+        >
           <span className="inline-flex shrink-0 items-center">
             {renderPillIcon(icon)}
           </span>
