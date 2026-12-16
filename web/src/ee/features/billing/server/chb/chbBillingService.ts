@@ -6,12 +6,13 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type CancellationFeedback } from "@/src/ee/features/billing/utils/cancellationReasons";
 import { CloudConfigSchema, parseDbOrg } from "@langfuse/shared";
 import {
-  getBillableUnitCountsByProjectAndBucket,
   getBillingCycleEnd,
   getBillingCycleStart,
   logger,
 } from "@langfuse/shared/src/server";
+import { getOrgDailyBillableUnits } from "@/src/features/organization-usage/server/usageBreakdown";
 
+import { resolveCycleUsageCount } from "../cachedCycleUsage";
 import { type BillingSubscriptionInfo } from "../stripe/stripeBillingService";
 import {
   type ChbApiClient,
@@ -700,46 +701,32 @@ export class ChbBillingService {
 
     if (!billingPeriod) {
       const now = new Date();
+      const cyclePeriod = {
+        start: getBillingCycleStart(org, now),
+        end: getBillingCycleEnd(org, now),
+      };
       return {
-        usageCount: org.cloudCurrentCycleUsage ?? 0,
+        usageCount: await resolveCycleUsageCount({
+          prisma: this.ctx.prisma,
+          org,
+          cyclePeriod,
+          now,
+        }),
         usageType: "units",
-        billingPeriod: {
-          start: getBillingCycleStart(org, now),
-          end: getBillingCycleEnd(org, now),
-        },
+        billingPeriod: cyclePeriod,
       };
     }
 
     return {
-      usageCount: await this.countBillableUnits(orgId, billingPeriod),
+      usageCount: await getOrgDailyBillableUnits({
+        prisma: this.ctx.prisma,
+        orgId,
+        from: billingPeriod.start,
+        to: billingPeriod.end,
+      }),
       usageType: "units",
       billingPeriod,
     };
-  }
-
-  /**
-   * Billable units ingested into the org's live projects since the period
-   * start, summed over UTC days. Soft-deleted projects are left out, as they
-   * are when usage is metered.
-   */
-  private async countBillableUnits(
-    orgId: string,
-    period: { start: Date; end: Date },
-  ): Promise<number> {
-    const projects = await this.ctx.prisma.project.findMany({
-      where: { orgId, deletedAt: null },
-      select: { id: true },
-    });
-    const end = new Date(Math.min(Date.now(), period.end.getTime()));
-    if (projects.length === 0 || period.start >= end) return 0;
-
-    const counts = await getBillableUnitCountsByProjectAndBucket({
-      projectIds: projects.map((project) => project.id),
-      from: period.start,
-      to: end,
-      granularity: "day",
-    });
-    return counts.reduce((sum, row) => sum + row.count, 0);
   }
 
   async applyPromotionCode(

@@ -208,6 +208,64 @@ const getLedgerBillableUnitsByBucket = async (
     count: row.count,
   }));
 
+const readOrgBucketRows = async ({
+  projectIds,
+  from,
+  end,
+  granularity,
+  readsLedger,
+}: {
+  projectIds: string[];
+  from: Date;
+  end: Date;
+  granularity: UsageBreakdownGranularity;
+  readsLedger: boolean;
+}): Promise<UsageBreakdownRow[]> => {
+  if (projectIds.length === 0 || from >= end) return [];
+  const query = {
+    projectIds,
+    from,
+    to: end,
+    granularity,
+  };
+  return readsLedger
+    ? getLedgerBillableUnitsByBucket(query)
+    : getLegacyBillableUnitsByBucket(query);
+};
+
+/**
+ * Sum of daily billable-unit buckets for an organization's live projects over
+ * `[from, min(to, now))`. Shares the source, soft-delete filter, and UTC day
+ * bucketing used by `getOrgUsageBreakdown`.
+ */
+export const getOrgDailyBillableUnits = async ({
+  prisma,
+  orgId,
+  from,
+  to,
+  writeMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+}: {
+  prisma: PrismaClient;
+  orgId: string;
+  from: Date;
+  to: Date;
+  writeMode?: V4WriteMode;
+}): Promise<number> => {
+  const end = new Date(Math.min(to.getTime(), Date.now()));
+  const projects = await prisma.project.findMany({
+    where: { orgId, deletedAt: null },
+    select: { id: true },
+  });
+  const rows = await readOrgBucketRows({
+    projectIds: projects.map((project) => project.id),
+    from,
+    end,
+    granularity: "day",
+    readsLedger: writeMode !== "legacy",
+  });
+  return rows.reduce((sum, row) => sum + row.count, 0);
+};
+
 /**
  * Billable units of an organization's live projects over [from, to), bucketed
  * by the given UTC granularity, or one chosen from the range's length. A `to`
@@ -254,20 +312,15 @@ export const getOrgUsageBreakdown = async ({
     orderBy: { name: "asc" },
   });
 
-  const readRows = async (
-    bucketGranularity: UsageBreakdownGranularity,
-  ): Promise<UsageBreakdownRow[]> => {
-    if (projects.length === 0 || from >= end) return [];
-    const query = {
-      projectIds: projects.map((project) => project.id),
+  const projectIds = projects.map((project) => project.id);
+  const readRows = (bucketGranularity: UsageBreakdownGranularity) =>
+    readOrgBucketRows({
+      projectIds,
       from,
-      to: end,
+      end,
       granularity: bucketGranularity,
-    };
-    return readsLedger
-      ? getLedgerBillableUnitsByBucket(query)
-      : getLegacyBillableUnitsByBucket(query);
-  };
+      readsLedger,
+    });
   const [rows, ledgerStart, dayRows] = await Promise.all([
     readRows(granularity),
     readsLedger ? getBillableEventsLedgerStart() : null,

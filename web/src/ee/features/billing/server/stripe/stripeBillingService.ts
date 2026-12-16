@@ -36,6 +36,7 @@ import {
 } from "@/src/ee/features/billing/utils/stripeIdempotencyKey";
 
 import { type StripeSubscriptionMetadata } from "@/src/ee/features/billing/utils/stripeSubscriptionMetadata";
+import { resolveCycleUsageCount } from "../cachedCycleUsage";
 
 type ProductWithDefaultPrice = Expanded<Stripe.Product, "default_price">;
 type SubscriptionWithSchedule = ExpandedNullable<
@@ -1910,24 +1911,25 @@ export class BillingService {
           }
         }
         // [A] End ----------------------------------------------------------------------------------------
-        // [B] We have no active subscription -> get usage from cached Organization data (likely hobby plan or fallback)
+        // [B] We have no active subscription -> use fresh cached cycle usage, or compute live daily buckets
         // ------------------------------------------------------------------------------------------------
 
-        // Use cached usage data populated by background job (runs every 60 minutes)
-        const cachedUsage = org.cloudCurrentCycleUsage ?? 0;
-
-        // Calculate billing period using the billing cycle anchor
         const now = new Date();
-        const billingCycleStart = getBillingCycleStart(org, now);
-        const billingCycleEnd = getBillingCycleEnd(org, now);
+        const billingPeriod = {
+          start: getBillingCycleStart(org, now),
+          end: getBillingCycleEnd(org, now),
+        };
+        const usageCount = await resolveCycleUsageCount({
+          prisma: this.ctx.prisma,
+          org,
+          cyclePeriod: billingPeriod,
+          now,
+        });
 
         return {
-          usageCount: cachedUsage,
+          usageCount,
           usageType: "units",
-          billingPeriod: {
-            start: billingCycleStart,
-            end: billingCycleEnd,
-          },
+          billingPeriod,
         };
         // [B] End ----------------------------------------------------------------------------------------
       },

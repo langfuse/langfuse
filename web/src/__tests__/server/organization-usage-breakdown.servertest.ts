@@ -13,9 +13,16 @@ import {
   getBillableUnitCountsForAllProjectsInRange,
 } from "@langfuse/shared/src/server";
 import type { Session } from "next-auth";
+import { CACHED_CYCLE_USAGE_MAX_AGE_MS } from "@/src/ee/features/billing/server/cachedCycleUsage";
+import { type ChbApiClient } from "@/src/ee/features/billing/server/chb/chbApiClient";
+import { ChbBillingService } from "@/src/ee/features/billing/server/chb/chbBillingService";
+import { createBillingServiceFromContext } from "@/src/ee/features/billing/server/stripe/stripeBillingService";
 import { getOrgUsageBreakdown } from "@/src/features/organization-usage/server/usageBreakdown";
 import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import {
+  createInnerTRPCContext,
+  type OrgAuthedContext,
+} from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const createOrgWithProjects = async (
@@ -429,6 +436,201 @@ describe("billing period totals", () => {
     );
     expect(invoiceStyle).toBe(2);
     expect(invoiceStyle).toBeLessThan(headline);
+  });
+
+  it("matches headline getUsage to the daily chart sum for an unsubscribed org when cache is missing or stale", async () => {
+    const now = new Date();
+    const cycleStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 3),
+    );
+    const day1 = new Date(cycleStart.getTime() + 24 * 60 * 60 * 1000);
+    const day2 = new Date(cycleStart.getTime() + 2 * 24 * 60 * 60 * 1000);
+
+    const {
+      orgId,
+      projectIds: [live, deleted],
+    } = await createOrgWithProjects([
+      { name: "unsub-live" },
+      { name: "unsub-gone", deleted: true },
+    ]);
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: {
+        cloudBillingCycleAnchor: cycleStart,
+        cloudCurrentCycleUsage: null,
+        cloudBillingCycleUpdatedAt: null,
+      },
+    });
+
+    await insertBillableEvents([
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "u-1",
+        at: new Date(day1.getTime() + 10 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "u-1",
+        at: new Date(day1.getTime() + 11 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "u-2",
+        at: new Date(day1.getTime() + 23 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "u-2",
+        at: new Date(day2.getTime() + 1 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        projectId: deleted,
+        eventType: "score",
+        eventId: "u-3",
+        at: new Date(day1.getTime() + 12 * 60 * 60 * 1000).toISOString(),
+      },
+    ]);
+
+    const ctx = {
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [{ id: orgId, role: "OWNER", name: "Org" }],
+        }),
+        headers: {},
+      }),
+      prisma,
+    } as unknown as OrgAuthedContext;
+    const service = createBillingServiceFromContext(ctx);
+
+    const headline = await service.getUsage(orgId);
+    const chart = await getOrgUsageBreakdown({
+      prisma,
+      orgId,
+      from: headline.billingPeriod.start,
+      to: headline.billingPeriod.end,
+      granularity: "day",
+    });
+
+    expect(headline.usageCount).toBe(3);
+    expect(headline.usageCount).toBe(chart.dayTotal);
+    expect(headline.usageCount).toBe(sumCounts(chart.rows));
+
+    // A stale cached 0 (older than CACHED_CYCLE_USAGE_MAX_AGE_MS) must not
+    // mask live usage.
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: {
+        cloudCurrentCycleUsage: 0,
+        cloudBillingCycleUpdatedAt: new Date(
+          Date.now() - CACHED_CYCLE_USAGE_MAX_AGE_MS - 60_000,
+        ),
+      },
+    });
+    const staleHeadline = await service.getUsage(orgId);
+    expect(staleHeadline.usageCount).toBe(chart.dayTotal);
+  });
+
+  it("matches headline getUsage to the daily chart sum for a subscribed org", async () => {
+    const now = new Date();
+    const periodStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 4),
+    );
+    const periodEnd = new Date(
+      periodStart.getTime() + 30 * 24 * 60 * 60 * 1000,
+    );
+    const day1 = new Date(periodStart.getTime() + 24 * 60 * 60 * 1000);
+    const day2 = new Date(periodStart.getTime() + 2 * 24 * 60 * 60 * 1000);
+
+    const {
+      orgId,
+      projectIds: [live, deleted],
+    } = await createOrgWithProjects([
+      { name: "sub-live" },
+      { name: "sub-gone", deleted: true },
+    ]);
+    await prisma.organization.update({
+      where: { id: orgId },
+      data: {
+        cloudConfig: {
+          clickhouse: {
+            organizationId: randomUUID(),
+            attachedPlanId: "plan-test",
+          },
+        },
+      },
+    });
+
+    await insertBillableEvents([
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "s-1",
+        at: new Date(day1.getTime() + 10 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "s-1",
+        at: new Date(day1.getTime() + 11 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "s-2",
+        at: new Date(day1.getTime() + 23 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "s-2",
+        at: new Date(day2.getTime() + 1 * 60 * 60 * 1000).toISOString(),
+      },
+      {
+        projectId: deleted,
+        eventType: "score",
+        eventId: "s-3",
+        at: new Date(day1.getTime() + 12 * 60 * 60 * 1000).toISOString(),
+      },
+    ]);
+
+    const ctx = {
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [{ id: orgId, role: "OWNER", name: "Org" }],
+        }),
+        headers: {},
+      }),
+      prisma,
+    } as unknown as OrgAuthedContext;
+    const chbClientStub = {
+      getAttachedPlan: async () => ({
+        id: "plan-test",
+        planCode: "pro",
+        status: "ACTIVE",
+        period: {
+          startDate: periodStart.toISOString(),
+          endDate: periodEnd.toISOString(),
+        },
+      }),
+    } as unknown as ChbApiClient;
+    const service = new ChbBillingService(chbClientStub, ctx);
+
+    const headline = await service.getUsage(orgId);
+    const chart = await getOrgUsageBreakdown({
+      prisma,
+      orgId,
+      from: headline.billingPeriod.start,
+      to: headline.billingPeriod.end,
+      granularity: "day",
+    });
+
+    expect(headline.usageCount).toBe(3);
+    expect(headline.usageCount).toBe(chart.dayTotal);
+    expect(headline.usageCount).toBe(sumCounts(chart.rows));
   });
 });
 

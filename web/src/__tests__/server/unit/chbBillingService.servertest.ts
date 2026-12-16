@@ -92,6 +92,7 @@ const stubOrg = (cloudConfig: CloudConfigSchema | null) => ({
   updatedAt: new Date("2026-01-15T00:00:00Z"),
   cloudConfig,
   cloudBillingCycleAnchor: new Date("2026-01-15T00:00:00Z"),
+  cloudBillingCycleUpdatedAt: new Date(),
   cloudCurrentCycleUsage: 4_200,
 });
 
