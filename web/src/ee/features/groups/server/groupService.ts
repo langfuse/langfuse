@@ -1,5 +1,5 @@
 import { InvalidRequestError } from "@langfuse/shared";
-import { type Prisma, type Role } from "@langfuse/shared/src/db";
+import { Prisma, type Role } from "@langfuse/shared/src/db";
 import {
   GroupId,
   OrganizationId,
@@ -25,6 +25,25 @@ export class GroupMembersNotInOrgError extends InvalidRequestError {
   constructor(public readonly userIds: string[]) {
     super("Every user must be a member of the organization");
   }
+}
+
+/**
+ * Which unique group column a write violated: the name (unique per org, ignoring
+ * case) or the IdP's externalId. Null when the error is not a group uniqueness error.
+ */
+export function groupUniqueViolation(
+  error: unknown,
+): "displayName" | "externalId" | null {
+  if (
+    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+    error.code !== "P2002"
+  ) {
+    return null;
+  }
+  const target = String(error.meta?.target ?? "");
+  if (target.includes("display_name")) return "displayName";
+  if (target.includes("external_id")) return "externalId";
+  return null;
 }
 
 export const roleOf = (assignment: { systemRole: string } | undefined) =>
