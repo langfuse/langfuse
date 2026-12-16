@@ -10,8 +10,7 @@ export type BillableEventType =
 
 export type BillableUnitBucketGranularity = "hour" | "day" | "week" | "month";
 
-const HOUR_MS = 60 * 60 * 1000;
-const BILLING_LOOKBACK_MS = 24 * HOUR_MS;
+const BILLING_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 /**
  * UTC bucket start of a DateTime column; weeks start on Monday. Code that
@@ -196,102 +195,6 @@ export const getBillableUnitCountsByProjectAndBucket = async ({
 
   return rows.map((row) => ({
     bucket: new Date(Number(row.bucket) * 1000),
-    projectId: row.project_id,
-    eventType: row.event_type,
-    count: Number(row.count),
-  }));
-};
-
-/**
- * Exact billed units per project and event type over `[from, to)`, equal to
- * summing `getBillableUnitCountsByProjectInWindow` over each whole hour in the
- * range. That is the hourly billing window the cloud usage metering job sends
- * to Stripe, so a period total here matches the invoiced count. `from` and `to`
- * must be whole UTC hours.
- *
- * A unit counts in an hour when it appears in that hour and not in the 24 hours
- * before it. Per unit, that holds exactly when the previous hour it appears in
- * is more than 24 hours earlier, which lets one query replace one query per hour.
- */
-export const getBillableUnitCountsByProjectInPeriod = async ({
-  projectIds,
-  from,
-  to,
-}: {
-  projectIds: string[];
-  from: Date;
-  to: Date;
-}): Promise<
-  Array<{ projectId: string; eventType: BillableEventType; count: number }>
-> => {
-  if (to.getTime() <= from.getTime()) {
-    throw new Error(
-      `Usage range must end after it starts, got ${from.toISOString()} to ${to.toISOString()}`,
-    );
-  }
-  if (from.getTime() % HOUR_MS !== 0 || to.getTime() % HOUR_MS !== 0) {
-    throw new Error(
-      `Usage period bounds must be whole UTC hours, got ${from.toISOString()} to ${to.toISOString()}`,
-    );
-  }
-  if (projectIds.length === 0) return [];
-
-  const query = `
-    WITH hourly_units AS (
-      SELECT
-        project_id,
-        event_type,
-        event_id,
-        toUnixTimestamp(toStartOfHour(ingested_at, 'UTC')) AS hour_ts
-      FROM billable_events
-      WHERE project_id IN {projectIds: Array(String)}
-      AND ingested_at >= {lookbackFrom: DateTime64(3, 'UTC')}
-      AND ingested_at < {to: DateTime64(3, 'UTC')}
-      GROUP BY project_id, event_type, event_id, hour_ts
-    ),
-    with_previous AS (
-      SELECT
-        project_id,
-        event_type,
-        hour_ts,
-        lagInFrame(hour_ts, 1, 0) OVER (
-          PARTITION BY project_id, event_type, event_id
-          ORDER BY hour_ts
-          ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
-        ) AS previous_hour_ts
-      FROM hourly_units
-    )
-    SELECT
-      project_id,
-      event_type,
-      count() AS count
-    FROM with_previous
-    WHERE hour_ts >= {fromTs: UInt32}
-    AND hour_ts - previous_hour_ts > {lookbackSeconds: UInt32}
-    GROUP BY project_id, event_type
-  `;
-
-  const rows = await queryClickhouse<{
-    project_id: string;
-    event_type: BillableEventType;
-    count: string;
-  }>({
-    query,
-    params: {
-      projectIds,
-      lookbackFrom: convertDateToClickhouseDateTime(
-        new Date(from.getTime() - BILLING_LOOKBACK_MS),
-      ),
-      to: convertDateToClickhouseDateTime(to),
-      fromTs: Math.floor(from.getTime() / 1000),
-      lookbackSeconds: BILLING_LOOKBACK_MS / 1000,
-    },
-    clickhouseConfigs: {
-      request_timeout: 300_000,
-    },
-  });
-
-  return rows.map((row) => ({
     projectId: row.project_id,
     eventType: row.event_type,
     count: Number(row.count),
