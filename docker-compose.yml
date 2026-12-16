@@ -135,7 +135,7 @@ services:
     restart: always
     depends_on: *langfuse-depends-on
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://$$HOSTNAME:$$PORT${NEXT_PUBLIC_BASE_PATH:-}/api/public/health"]
+      test: ["CMD-SHELL", "wget --no-proxy -qO- http://$$HOSTNAME:$$PORT${NEXT_PUBLIC_BASE_PATH:-}/api/public/health"]
       interval: 5s
       timeout: 5s
       retries: 10
