@@ -279,6 +279,7 @@ export function MultiQueryEditor({
             formulaErrors={formulaErrors}
             invalidSources={invalidFilters}
             onInvalidChange={changeInvalid}
+            coarsenedTimeBuckets={runtime.plan?.coarsenedTimeBuckets}
             track={track}
           />
           <div

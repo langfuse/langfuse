@@ -7,7 +7,9 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { MultiQuerySourceEditor } from "./MultiQuerySourceEditor";
 import { MultiQueryFormulaEditor } from "./MultiQueryFormulaEditor";
 import { MultiQueryRowLimit } from "./MultiQueryRowLimit";
-import { createMultiQueryTab } from "./multiQueryModel";
+import { MultiQueryTimeBuckets } from "./MultiQueryTimeBuckets";
+import { createMultiQueryTab, type MultiQueryPlan } from "./multiQueryModel";
+import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import {
   hideFormulaSourcesOnUnitClash,
   nextEditorId,
@@ -21,6 +23,7 @@ export function MultiQueryTabSources({
   invalidSources,
   formulaErrors,
   onInvalidChange,
+  coarsenedTimeBuckets,
   track,
 }: {
   tab: MultiQueryTab;
@@ -29,6 +32,7 @@ export function MultiQueryTabSources({
   invalidSources: ReadonlySet<string>;
   formulaErrors: ReadonlyMap<MultiQueryFormula, string>;
   onInvalidChange: (id: string, invalid: boolean) => void;
+  coarsenedTimeBuckets: MultiQueryPlan["coarsenedTimeBuckets"];
   track: (action: string, count?: number) => void;
 }) {
   const formulas = tab.formulas ?? [];
@@ -39,6 +43,19 @@ export function MultiQueryTabSources({
     "HORIZONTAL_BAR",
     "PIE",
   ].includes(tab.display.chartType);
+  const timeBucketsRow = isTimeSeriesChart(tab.display.chartType) && (
+    <MultiQueryTimeBuckets
+      tab={tab}
+      onChange={onChange}
+      coarsened={coarsenedTimeBuckets}
+      track={track}
+    />
+  );
+  const chartSettingsRow = hasRowLimit ? (
+    <MultiQueryRowLimit tab={tab} onChange={onChange} />
+  ) : (
+    timeBucketsRow
+  );
   const addSource = (source?: MultiQueryTab["queries"][number]) => {
     const id = nextEditorId("series_", ids);
     const query = source
@@ -84,12 +101,7 @@ export function MultiQueryTabSources({
           chartType={tab.display.chartType}
           index={index}
           context={context}
-          lastRow={
-            // One limit for the whole chart, shown once.
-            index === 0 && hasRowLimit ? (
-              <MultiQueryRowLimit tab={tab} onChange={onChange} />
-            ) : undefined
-          }
+          lastRow={index === 0 ? chartSettingsRow : undefined}
           onHasInvalidFiltersChange={(invalid) =>
             onInvalidChange(source.id, invalid)
           }

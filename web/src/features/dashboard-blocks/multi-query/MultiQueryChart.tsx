@@ -22,6 +22,7 @@ import {
   type MultiQueryWidgetContext,
 } from "./useMultiQueryWidget";
 import { MultiQueryResultView } from "./MultiQueryResultView";
+import { CoarsenedTimeBucketsHint } from "./CoarsenedTimeBucketsHint";
 
 type ChartProps = MultiQueryWidgetContext & {
   config: MultiQueryConfig;
@@ -160,6 +161,11 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                   <InfoHint
                     label="Filter scope"
                     content={scopeNotes.join(" ")}
+                  />
+                ) : null}
+                {runtime.plan?.coarsenedTimeBuckets ? (
+                  <CoarsenedTimeBucketsHint
+                    coarsened={runtime.plan.coarsenedTimeBuckets}
                   />
                 ) : null}
               </div>
