@@ -21,7 +21,6 @@ import { TRPCError } from "@trpc/server";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { logger } from "@langfuse/shared/src/server";
-import type { Prisma } from "@langfuse/shared/src/db";
 import {
   type BillingProvider,
   type Plan,
@@ -727,70 +726,5 @@ export const cloudBillingRouter = createTRPCRouter({
       });
 
       return enterpriseTrial;
-    }),
-
-  setUsageSpikeNotificationsDisabled: protectedOrganizationProcedure
-    .input(
-      z.object({
-        orgId: z.string(),
-        disabled: z.boolean(),
-      }),
-    )
-    .mutation(async ({ input, ctx }) => {
-      throwIfNoOrganizationAccess({
-        organizationId: input.orgId,
-        scope: "langfuseCloudBilling:CRUD",
-        session: ctx.session,
-      });
-
-      if (!isCloudBillingEnabled()) {
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message:
-            "Usage spike notifications are only available on Langfuse Cloud.",
-        });
-      }
-
-      const org = await ctx.prisma.organization.findUnique({
-        where: { id: input.orgId },
-        select: { id: true, cloudConfig: true },
-      });
-
-      if (!org) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Organization not found",
-        });
-      }
-
-      const existingConfig =
-        org.cloudConfig &&
-        typeof org.cloudConfig === "object" &&
-        !Array.isArray(org.cloudConfig)
-          ? (org.cloudConfig as Record<string, unknown>)
-          : {};
-
-      const updatedCloudConfig = {
-        ...existingConfig,
-        usageSpikeNotificationsDisabled: input.disabled,
-      };
-
-      await ctx.prisma.organization.update({
-        where: { id: input.orgId },
-        data: {
-          cloudConfig: updatedCloudConfig as Prisma.InputJsonValue,
-        },
-      });
-
-      auditLog({
-        session: ctx.session,
-        orgId: input.orgId,
-        resourceType: "organization",
-        resourceId: input.orgId,
-        action: "setUsageSpikeNotificationsDisabled",
-        after: { usageSpikeNotificationsDisabled: input.disabled },
-      });
-
-      return { usageSpikeNotificationsDisabled: input.disabled };
     }),
 });
