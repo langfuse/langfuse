@@ -119,6 +119,7 @@ export const EvalTargetObject = {
   EVENT: "event",
   EXPERIMENT: "experiment",
   TRACE_TRANSCRIPT: "trace_transcript",
+  SESSION_TRANSCRIPT: "session_transcript",
 } as const;
 
 /** The only column trace transcript evaluators can map variables to. */

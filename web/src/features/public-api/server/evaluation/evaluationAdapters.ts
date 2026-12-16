@@ -76,11 +76,13 @@ const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
 
 const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
   EvalTargetObject,
-  PublicEvaluationRuleTargetType
+  PublicEvaluationRuleTargetType | undefined
 > = {
   [EvalTargetObject.EVENT]: "observation",
   [EvalTargetObject.EXPERIMENT]: "observation",
   [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  // No public name yet: lists skip session rules and reads omit `target`.
+  [EvalTargetObject.SESSION_TRANSCRIPT]: undefined,
   [EvalTargetObject.TRACE]: "legacy_trace",
   [EvalTargetObject.DATASET]: "legacy_dataset",
 };
