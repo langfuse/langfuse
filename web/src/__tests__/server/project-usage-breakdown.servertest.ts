@@ -205,7 +205,7 @@ describe("getProjectUsageBreakdown", () => {
         span_id: "t-t-cur-1",
         type: "SPAN",
         name: "synthetic-trace-span",
-        source: "ingestion-dual-write",
+        source: "ingestion-api-dual-write",
         environment: "production",
         start_time: new Date("2026-08-09T09:00:00Z").getTime() * 1000,
         created_at: oldCreatedAt,

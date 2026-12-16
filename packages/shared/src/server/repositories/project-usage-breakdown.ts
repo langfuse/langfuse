@@ -17,15 +17,6 @@ const MAX_TOP_NAMES_LIMIT = 50;
 const MAX_TYPES_LIMIT = 50;
 const MAX_ENVIRONMENTS_LIMIT = 100;
 
-/**
- * Mirrors `billable_events_observations_mv`: synthetic trace-root spans
- * emitted by dual-write or backfill are billed as traces, not observations.
- */
-const SYNTHETIC_TRACE_SPAN_SOURCES = [
-  "ingestion-dual-write",
-  "backfill-traces",
-] as const;
-
 export interface ProjectUsageBreakdownItem {
   key: string;
   label: string;
@@ -140,15 +131,16 @@ function buildEventsObservationBreakdownQueries(params: {
       .where("start_time", ">=", from)
       .where("start_time", "<", to)
       .where("is_deleted", "=", literal(0))
+      // Mirrors the `billable_events_observations_mv` predicate: synthetic
+      // trace-root spans from dual-write or backfill are billed as traces.
       .where((eb) =>
         eb.not(
           eb.and([
             eb("span_id", "=", concat(literal("t-"), eb.ref("trace_id"))),
-            eb(
-              "source",
-              "in",
-              SYNTHETIC_TRACE_SPAN_SOURCES.map((s) => literal(s)),
-            ),
+            eb.or([
+              eb("source", "like", "%-dual-write%"),
+              eb("source", "like", "%-backfill"),
+            ]),
           ]),
         ),
       );

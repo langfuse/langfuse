@@ -12,6 +12,7 @@ import {
 import { Card } from "@/src/components/ui/card";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Table } from "@/src/components/design-system/table/Table";
@@ -393,23 +394,11 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
             scores, and facet results.{" "}
             <span>
               Reduce usage by{" "}
-              <a
-                href={SAMPLING_DOCS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-foreground underline underline-offset-2"
-              >
-                sampling
-              </a>{" "}
-              or{" "}
-              <a
+              <InlineButton href={SAMPLING_DOCS_URL} text="sampling" /> or{" "}
+              <InlineButton
                 href={MASKING_DOCS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-foreground underline underline-offset-2"
-              >
-                filtering noisy spans
-              </a>{" "}
+                text="filtering noisy spans"
+              />{" "}
               in your SDK.
             </span>
           </p>
