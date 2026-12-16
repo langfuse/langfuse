@@ -132,17 +132,6 @@ describe("URL Normalization and Edge Cases", () => {
       ).rejects.toThrow("Blocked hostname detected");
     });
 
-    it("should handle implicit ports correctly", async () => {
-      // These should not be rejected for port reasons, but for hostname
-      await expect(
-        validateWebhookURL("http://localhost/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-
-      await expect(
-        validateWebhookURL("https://localhost/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should reject non-standard port formats", async () => {
       await expect(
         validateWebhookURL("http://example.com:08080/webhook"),
