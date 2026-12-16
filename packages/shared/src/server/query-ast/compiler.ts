@@ -396,6 +396,13 @@ export type ClickhouseCompileOptions = {
    * identifier (DR-007).
    */
   quotedOutputAliases?: boolean;
+  /**
+   * GROUP BY, DISTINCT, LIMIT BY and PARTITION BY keys may carry a metadata
+   * value or payload column (`largeGroupings.ts`). Set it only for a project
+   * on the large-grouping allowlist, or for a read whose WHERE bounds the
+   * groups (an `in` over a short id list).
+   */
+  allowLargeGroupings?: boolean;
 };
 
 /**

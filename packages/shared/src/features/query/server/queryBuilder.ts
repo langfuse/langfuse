@@ -67,6 +67,8 @@ export class QueryBuilder {
       chartConfig: this.chartConfig,
       enableSingleLevelOptimization,
       skipScoresFinal: shouldSkipScoresDedup(projectId),
+      allowLargeGroupings:
+        env.LANGFUSE_METADATA_BREAKDOWN_PROJECT_IDS.has(projectId),
       rootEventConditionMaxWindowHours: this.rootEventConditionMaxWindowHours,
     };
   }

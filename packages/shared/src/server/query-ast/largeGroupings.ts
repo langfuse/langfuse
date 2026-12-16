@@ -1,0 +1,719 @@
+/**
+ * Rejects grouping by a large value: a metadata value or payload column
+ * ({@link LARGE_VALUE_COLUMN_SETS}), or an expression that carries one. Such
+ * a key makes an unbounded number of groups, each with a key of unbounded
+ * length, so aggregation memory and the result grow with the data.
+ *
+ * Key slots, per select: GROUP BY items (every key of GROUPING SETS, ROLLUP
+ * and CUBE), LIMIT BY keys, DISTINCT ON keys, every select-list item of a
+ * SELECT DISTINCT, and the PARTITION BY of a window. Other clauses group
+ * nothing.
+ *
+ *     group by e.metadata_values[indexOf(e.metadata_names, 'k')]   -- rejected
+ *     group by owner  -- rejected when `owner` aliases the lookup above, or
+ *                     -- names a FROM-subquery or CTE column that selects it
+ *     group by arrayJoin(e.metadata_names)                          -- allowed: keys
+ *     group by toBool(s.metadata['evaluator_test'] = 'true')        -- allowed: a boolean
+ *
+ * A key resolves as ClickHouse resolves it: a lambda parameter, then a
+ * select-list or ARRAY JOIN alias of its select, then a column of one of the
+ * select's relations, then the same in the enclosing selects. A column of a
+ * FROM subquery, a CTE or a UNION is the select-list item at its position in
+ * every branch; through a `*` or `t.*`, the column of the one relation it
+ * expands to. A name that resolves to nothing, or to two relations, throws
+ * `QueryCompileError`.
+ *
+ * Whether a resolved key carries a large value fails closed: every node
+ * carries what its children carry, except comparisons, AND/OR/NOT and the
+ * functions and aggregates in {@link NON_CARRYING_CALLS}, whose results are
+ * booleans, numbers, positions or keys.
+ *
+ * Runs before routing, so it reads the logical `events` and
+ * `events_truncated` relations the call site wrote. Aggregates that collect
+ * values (`groupUniqArray(e.input)`) are not keys and are not checked here.
+ */
+import {
+  AndNode,
+  BinaryOperationNode,
+  ColumnNode,
+  FunctionNode,
+  AggregateFunctionNode,
+  OperatorNode,
+  OrNode,
+  OverNode,
+  PrimitiveValueListNode,
+  ReferenceNode,
+  SelectAllNode,
+  SelectQueryNode,
+  TupleNode,
+  UnaryOperationNode,
+  ValueListNode,
+  ValueNode,
+  type KyselyPlugin,
+  type OperationNode,
+  type PluginTransformQueryArgs,
+  type PluginTransformResultArgs,
+  type RootOperationNode,
+} from "kysely";
+
+import { cteName } from "./ctes";
+import { QueryCompileError } from "./errors";
+import {
+  GroupingSetsNode,
+  ParametricAggregateNode,
+  isRawReference,
+  walkNodes,
+  type ClickHouseSelectQueryNode,
+} from "./nodes";
+import { isPlainAlias, selectRelations, type Relation } from "./relations";
+import { LARGE_VALUE_COLUMN_SETS, TABLE_BIND_TYPES } from "./schema";
+
+export class LargeGroupingPlugin implements KyselyPlugin {
+  /** @param allowLargeGroupings The compile's opt-in: the pass checks nothing. */
+  constructor(private readonly allowLargeGroupings: boolean) {}
+
+  /** `args.node` unchanged; throws `QueryCompileError` for a key that carries a large value. */
+  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    if (!this.allowLargeGroupings) checkSelects(args.node, undefined);
+    return args.node;
+  }
+
+  async transformResult(args: PluginTransformResultArgs) {
+    return args.result;
+  }
+}
+
+/** A declared large column a key reads: `e.metadata_values` of `events`. */
+type LargeRead = { relation: string; table: string; column: string };
+
+/**
+ * One select, while its keys resolve: its CTEs by name, and the select it is
+ * nested in (a subquery's, CTE body's or UNION branch's parent), whose names
+ * an unresolved one falls back to.
+ */
+type Scope = {
+  select: ClickHouseSelectQueryNode;
+  ctes: ReadonlyMap<string, CteBody>;
+  parent: Scope | undefined;
+};
+
+/** A CTE's body and its column list, when it declares one (`with x(a, b) as …`). */
+type CteBody = { body: OperationNode; columns: readonly string[] | undefined };
+
+/**
+ * What one key's resolution has in hand:
+ * - `scope`: the select whose names it resolves;
+ * - `lambdaParams`: parameters of the lambdas the walk is inside;
+ * - `resolving`: aliases, ARRAY JOIN items and relation outputs on the
+ *   resolution stack. Inside its own expression a name skips its alias
+ *   (`aliasRef("x").as("x")` reads the relation's `x`), and a cycle throws.
+ */
+type Resolution = {
+  scope: Scope;
+  lambdaParams: ReadonlySet<string>;
+  resolving: Set<object>;
+};
+
+/** Checks every select under `value`, each in the scope of the select it is nested in. */
+function checkSelects(value: unknown, parent: Scope | undefined): void {
+  walkNodes(value, (node) => {
+    if (!SelectQueryNode.is(node)) return;
+    checkSelect(node, parent);
+    return false;
+  });
+}
+
+function checkSelect(select: SelectQueryNode, parent: Scope | undefined): void {
+  const scope: Scope = { select, ctes: cteBodies(select), parent };
+  for (const { slot, key } of groupingKeys(select)) {
+    const read = carriedRead(key, {
+      scope,
+      lambdaParams: new Set(),
+      resolving: new Set(),
+    });
+    if (read) {
+      throw new QueryCompileError(
+        `${slot} key reads ${read.relation}.${read.column}, a large value of "${read.table}": its groups are unbounded in number and key length. Group by a bounded expression of it (a comparison, length(), has()), or compile with { allowLargeGroupings: true } only for a project on the large-grouping allowlist.`,
+      );
+    }
+  }
+  for (const child of Object.values(select)) checkSelects(child, scope);
+}
+
+function cteBodies(select: SelectQueryNode): ReadonlyMap<string, CteBody> {
+  return new Map(
+    (select.with?.expressions ?? []).map((cte) => [
+      cteName(cte),
+      {
+        body: cte.expression,
+        columns: cte.name.columns?.map((column) => column.column.name),
+      },
+    ]),
+  );
+}
+
+/** The key slots of `select`, each key with the clause it stands in. */
+function groupingKeys(
+  select: ClickHouseSelectQueryNode,
+): { slot: string; key: OperationNode }[] {
+  const keys: { slot: string; key: OperationNode }[] = [];
+  const add = (slot: string, nodes: readonly OperationNode[]) => {
+    for (const key of nodes) keys.push({ slot, key });
+  };
+  for (const { groupBy } of select.groupBy?.items ?? []) {
+    const item: { kind: string } = groupBy;
+    add("GROUP BY", GroupingSetsNode.is(item) ? item.sets.flat() : [groupBy]);
+  }
+  add("LIMIT BY", select.limitBy?.columns ?? []);
+  add("DISTINCT ON", select.distinctOn ?? []);
+  if (select.frontModifiers?.some(({ modifier }) => modifier === "Distinct")) {
+    add(
+      "DISTINCT",
+      (select.selections ?? []).map(({ selection }) => selection),
+    );
+  }
+  add("PARTITION BY", windowPartitionKeys(select));
+  return keys;
+}
+
+/** PARTITION BY keys of the windows in `select`'s own clauses, not its subqueries'. */
+function windowPartitionKeys(select: SelectQueryNode): OperationNode[] {
+  const keys: OperationNode[] = [];
+  walkNodes(select, (node) => {
+    if (node !== select && SelectQueryNode.is(node)) return false;
+    if (OverNode.is(node)) {
+      for (const item of node.partitionBy?.items ?? []) {
+        keys.push(item.partitionBy);
+      }
+    }
+  });
+  return keys;
+}
+
+/**
+ * Comparison and logical operators: their result is a boolean, whatever the
+ * operands. `->` is not here: a lambda carries its body.
+ */
+const NON_CARRYING_OPERATORS: ReadonlySet<string> = new Set([
+  "=",
+  "==",
+  "!=",
+  "<>",
+  "<",
+  ">",
+  "<=",
+  ">=",
+  "in",
+  "not in",
+  "like",
+  "not like",
+  "ilike",
+  "not ilike",
+  "is",
+  "is not",
+  "and",
+  "or",
+  "not",
+  "exists",
+  "not exists",
+]);
+
+/**
+ * Functions and aggregates whose result cannot hold their argument's value:
+ * a boolean, a count, a length, a position, a hash, or map keys. Every other
+ * call carries its arguments, so a new pass-through helper (`lowerUTF8`,
+ * `substring`) is rejected until it is listed here or is not one.
+ */
+const NON_CARRYING_CALLS: ReadonlySet<string> = new Set([
+  "length",
+  "lengthUTF8",
+  "empty",
+  "notEmpty",
+  "has",
+  "hasAny",
+  "hasAll",
+  "mapContains",
+  "mapKeys",
+  "indexOf",
+  "countEqual",
+  "position",
+  "positionUTF8",
+  "positionCaseInsensitive",
+  "positionCaseInsensitiveUTF8",
+  "startsWith",
+  "endsWith",
+  "isNull",
+  "isNotNull",
+  "toBool",
+  "cityHash64",
+  "xxHash32",
+  "xxHash64",
+  "count",
+  "countIf",
+  "uniq",
+  "uniqIf",
+  "uniqExact",
+  "uniqExactIf",
+  "sum",
+  "sumIf",
+  "avg",
+  "avgIf",
+]);
+
+/**
+ * The first declared large column `node` carries, or `undefined`. Each case
+ * recurses into a strictly smaller node, or resolves a name to an expression
+ * of another select or alias, which `resolving` keeps from repeating.
+ */
+function carriedRead(
+  node: OperationNode,
+  resolution: Resolution,
+): LargeRead | undefined {
+  if (
+    ValueNode.is(node) ||
+    ValueListNode.is(node) ||
+    PrimitiveValueListNode.is(node) ||
+    AndNode.is(node) ||
+    OrNode.is(node)
+  ) {
+    return undefined;
+  }
+  if (isRawReference(node)) return carriedRead(node.parameters[0], resolution);
+  if (SelectAllNode.is(node)) throw unresolved("*");
+  if (ReferenceNode.is(node)) {
+    if (!ColumnNode.is(node.column)) throw unresolved("*");
+    const column = node.column.column.name;
+    if (column === "*") throw unresolved("*");
+    const qualifier = node.table?.table.identifier.name;
+    return qualifier === undefined
+      ? resolveUnqualified(column, resolution)
+      : resolveQualified(qualifier, column, resolution);
+  }
+  if (ColumnNode.is(node)) {
+    return resolveUnqualified(node.column.name, resolution);
+  }
+  if (BinaryOperationNode.is(node)) {
+    const operator = operatorText(node.operator);
+    if (operator === "->") return carriedByLambda(node, resolution);
+    if (operator !== undefined && NON_CARRYING_OPERATORS.has(operator)) {
+      return undefined;
+    }
+  }
+  if (UnaryOperationNode.is(node)) {
+    const operator = operatorText(node.operator);
+    if (operator !== undefined && NON_CARRYING_OPERATORS.has(operator)) {
+      return undefined;
+    }
+  }
+  if (FunctionNode.is(node)) {
+    if (NON_CARRYING_CALLS.has(node.func)) return undefined;
+    return firstCarried(node.arguments, resolution);
+  }
+  if (AggregateFunctionNode.is(node)) {
+    if (NON_CARRYING_CALLS.has(node.func)) return undefined;
+    return firstCarried(node.aggregated, resolution);
+  }
+  const custom: { kind: string } = node;
+  if (ParametricAggregateNode.is(custom)) {
+    if (NON_CARRYING_CALLS.has(custom.func.name)) return undefined;
+    return firstCarried(custom.args, resolution);
+  }
+  if (SelectQueryNode.is(node)) {
+    // A scalar subquery: its value is one of its select-list items.
+    const scope = {
+      select: node,
+      ctes: cteBodies(node),
+      parent: resolution.scope,
+    };
+    return firstCarried(
+      selectBranches(node).flatMap((branch) =>
+        (branch.selections ?? []).map(({ selection }) => selection),
+      ),
+      { ...resolution, scope },
+    );
+  }
+  // Any other node (subscript, CASE, tuple, cast, alias, parens, …) carries
+  // what its children carry.
+  return firstCarried(childNodes(node), resolution);
+}
+
+function firstCarried(
+  nodes: readonly OperationNode[],
+  resolution: Resolution,
+): LargeRead | undefined {
+  for (const node of nodes) {
+    const read = carriedRead(node, resolution);
+    if (read) return read;
+  }
+  return undefined;
+}
+
+/** `x -> body` / `(x, y) -> body`: the body, with the parameters bound. */
+function carriedByLambda(
+  node: BinaryOperationNode,
+  resolution: Resolution,
+): LargeRead | undefined {
+  const params = TupleNode.is(node.leftOperand)
+    ? node.leftOperand.values
+    : [node.leftOperand];
+  const lambdaParams = new Set(resolution.lambdaParams);
+  for (const param of params) lambdaParams.add(paramName(param));
+  return carriedRead(node.rightOperand, { ...resolution, lambdaParams });
+}
+
+/** The name a lambda parameter binds: `x` for `ColumnNode x` or `sql.ref("x")`. */
+function paramName(node: OperationNode): string {
+  if (ColumnNode.is(node)) return node.column.name;
+  const reference = isRawReference(node) ? node.parameters[0] : node;
+  if (
+    ReferenceNode.is(reference) &&
+    !reference.table &&
+    ColumnNode.is(reference.column)
+  ) {
+    return reference.column.column.name;
+  }
+  throw new QueryCompileError(
+    "The large-grouping check cannot read a lambda parameter that is not a plain name.",
+  );
+}
+
+/**
+ * Resolves `qualifier.column` to the FROM/JOIN item named `qualifier` (its
+ * alias, else its table name) in the innermost select that has one.
+ */
+function resolveQualified(
+  qualifier: string,
+  column: string,
+  resolution: Resolution,
+): LargeRead | undefined {
+  for (
+    let scope: Scope | undefined = resolution.scope;
+    scope;
+    scope = scope.parent
+  ) {
+    const relation = selectRelations(scope.select).find(
+      (candidate) => relationName(candidate) === qualifier,
+    );
+    if (relation) {
+      return relationColumn(relation, column, { ...resolution, scope });
+    }
+  }
+  throw unresolved(`${qualifier}.${column}`);
+}
+
+/**
+ * Resolves an unqualified `name`, per select from the innermost out: a lambda
+ * parameter (carries nothing; its array argument is checked where it is
+ * passed), a select-list or ARRAY JOIN alias not already being resolved, then
+ * the one relation that has a column `name`. Two relations with it throw.
+ */
+function resolveUnqualified(
+  name: string,
+  resolution: Resolution,
+): LargeRead | undefined {
+  if (resolution.lambdaParams.has(name)) return undefined;
+  for (
+    let scope: Scope | undefined = resolution.scope;
+    scope;
+    scope = scope.parent
+  ) {
+    const inScope = { ...resolution, scope };
+    const alias = aliasedExpression(scope.select, name, resolution.resolving);
+    if (alias) {
+      resolution.resolving.add(alias.marker);
+      try {
+        return carriedRead(alias.expression, inScope);
+      } finally {
+        resolution.resolving.delete(alias.marker);
+      }
+    }
+    const owners = selectRelations(scope.select).filter((relation) =>
+      relationHasColumn(relation, name, scope),
+    );
+    if (owners.length > 1) {
+      throw new QueryCompileError(
+        `Column "${name}" is unqualified, and ${owners.map(relationName).join(" and ")} both have it; the large-grouping check cannot tell which one it reads. Qualify it with its relation's alias, e.g. "<alias>.${name}".`,
+      );
+    }
+    if (owners.length === 1) return relationColumn(owners[0], name, inScope);
+  }
+  throw unresolved(name);
+}
+
+/**
+ * The select-list item or ARRAY JOIN item of `select` aliased `name`, unless
+ * it is on the resolution stack. `marker` is the node that stands for it there.
+ */
+function aliasedExpression(
+  select: ClickHouseSelectQueryNode,
+  name: string,
+  resolving: ReadonlySet<object>,
+): { expression: OperationNode; marker: object } | undefined {
+  for (const { selection } of select.selections ?? []) {
+    if (
+      isPlainAlias(selection) &&
+      selection.alias.name === name &&
+      !resolving.has(selection)
+    ) {
+      return { expression: selection.node, marker: selection };
+    }
+  }
+  for (const arrayJoin of select.arrayJoins ?? []) {
+    for (const item of arrayJoin.items) {
+      if (item.alias.name === name && !resolving.has(item)) {
+        return { expression: item.expression, marker: item };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** `scores as s` → `s`, `traces` → `traces`. */
+function relationName({ alias, table }: Relation): string | undefined {
+  return alias ?? table?.table.identifier.name;
+}
+
+/** The CTE `name` declared in `scope` or an enclosing select. */
+function cteInScope(name: string, scope: Scope): CteBody | undefined {
+  for (let s: Scope | undefined = scope; s; s = s.parent) {
+    const cte = s.ctes.get(name);
+    if (cte) return cte;
+  }
+  return undefined;
+}
+
+/**
+ * Whether `relation` of `scope.select` has a column `name`: a registry
+ * table's column, or a CTE's or subquery's output.
+ */
+function relationHasColumn(
+  relation: Relation,
+  name: string,
+  scope: Scope,
+): boolean {
+  const output = relationOutput(relation, scope);
+  if (!output) {
+    const table = relation.table?.table.identifier.name;
+    return table !== undefined && TABLE_BIND_TYPES[table]?.[name] !== undefined;
+  }
+  if (outputIndex(output, name) !== -1) return true;
+  if (output.columns) return false;
+  const branchScope = outputScope(output.select, output);
+  return starRelations(output.select, name, branchScope).length > 0;
+}
+
+/**
+ * Column `column` of `relation`, a FROM/JOIN item of `resolution.scope`'s
+ * select: a declared large column of a registry table, or the select-list
+ * item a CTE or subquery outputs under that name.
+ */
+function relationColumn(
+  relation: Relation,
+  column: string,
+  resolution: Resolution,
+): LargeRead | undefined {
+  const output = relationOutput(relation, resolution.scope);
+  if (output) return carriedOutput(output, column, resolution);
+  const table = relation.table?.table.identifier.name;
+  if (table === undefined) {
+    throw new QueryCompileError(
+      `The large-grouping check cannot read column "${column}" of a FROM/JOIN item that is neither a table, a CTE nor a subquery.`,
+    );
+  }
+  if (!LARGE_VALUE_COLUMN_SETS[table]?.has(column)) return undefined;
+  return { relation: relationName(relation) ?? table, table, column };
+}
+
+/** A select that outputs rows under column names, read as a relation. */
+type RelationOutput = {
+  select: SelectQueryNode;
+  /** A CTE's column list, which names its outputs by position. */
+  columns: readonly string[] | undefined;
+  /** The scope the select's names resolve in. */
+  parent: Scope;
+};
+
+/** The CTE body or subquery `relation` reads, or `undefined` for a table. */
+function relationOutput(
+  relation: Relation,
+  scope: Scope,
+): RelationOutput | undefined {
+  if (SelectQueryNode.is(relation.source)) {
+    return { select: relation.source, columns: undefined, parent: scope };
+  }
+  const table = relation.table;
+  if (!table) return undefined;
+  const cte = cteInScope(table.table.identifier.name, scope);
+  if (!cte) return undefined;
+  if (!SelectQueryNode.is(cte.body)) {
+    throw new QueryCompileError(
+      `The large-grouping check cannot read CTE "${table.table.identifier.name}": its body is not a select.`,
+    );
+  }
+  return { select: cte.body, columns: cte.columns, parent: scope };
+}
+
+/**
+ * Position of output `name` in `output`: in the CTE column list, else the
+ * select-list item aliased or named `name` in the first branch; -1 when
+ * none is.
+ */
+function outputIndex(output: RelationOutput, name: string): number {
+  if (output.columns) return output.columns.indexOf(name);
+  return (output.select.selections ?? []).findIndex(
+    ({ selection }) => outputName(selection) === name,
+  );
+}
+
+/** The scope of `branch`, one branch of `output`. */
+function outputScope(branch: SelectQueryNode, output: RelationOutput): Scope {
+  return { select: branch, ctes: cteBodies(branch), parent: output.parent };
+}
+
+/**
+ * Output `column` of every branch of `output`, each resolved in its own
+ * select: the item at its position, or, when no item names it, the column
+ * of the relation a `*` or `t.*` of that branch expands to. Throws when
+ * neither has it.
+ */
+function carriedOutput(
+  output: RelationOutput,
+  column: string,
+  resolution: Resolution,
+): LargeRead | undefined {
+  const index = outputIndex(output, column);
+  if (index === -1 && output.columns) throw unresolved(column);
+  if (resolution.resolving.has(output.select)) {
+    throw new QueryCompileError(
+      `The large-grouping check found a cycle resolving "${column}".`,
+    );
+  }
+  resolution.resolving.add(output.select);
+  try {
+    for (const branch of selectBranches(output.select)) {
+      const inBranch = { ...resolution, scope: outputScope(branch, output) };
+      const read =
+        index === -1
+          ? carriedThroughStar(branch, column, inBranch)
+          : carriedItem(branch, index, column, inBranch);
+      if (read) return read;
+    }
+    return undefined;
+  } finally {
+    resolution.resolving.delete(output.select);
+  }
+}
+
+function carriedItem(
+  branch: SelectQueryNode,
+  index: number,
+  column: string,
+  resolution: Resolution,
+): LargeRead | undefined {
+  const item = branch.selections?.[index];
+  if (!item) throw unresolved(column);
+  return carriedRead(item.selection, resolution);
+}
+
+/** Column `column` of the one relation a star of `branch` expands to. */
+function carriedThroughStar(
+  branch: SelectQueryNode,
+  column: string,
+  resolution: Resolution,
+): LargeRead | undefined {
+  const owners = starRelations(branch, column, resolution.scope);
+  if (owners.length !== 1) throw unresolved(column);
+  return relationColumn(owners[0], column, resolution);
+}
+
+/**
+ * The relations of `select` that have a column `name` and that a `*` or
+ * `t.*` in its select list expands.
+ */
+function starRelations(
+  select: SelectQueryNode,
+  name: string,
+  scope: Scope,
+): Relation[] {
+  const stars = (select.selections ?? [])
+    .map(({ selection }) => starQualifier(selection))
+    .filter((star) => star !== undefined);
+  return selectRelations(select).filter(
+    (relation) =>
+      stars.some((star) => star === "*" || star === relationName(relation)) &&
+      relationHasColumn(relation, name, scope),
+  );
+}
+
+/** `select` and the selects it is UNIONed, INTERSECTed or EXCEPTed with. */
+function selectBranches(select: SelectQueryNode): SelectQueryNode[] {
+  return [
+    select,
+    ...(select.setOperations ?? []).map(({ expression }) => {
+      if (!SelectQueryNode.is(expression)) {
+        throw new QueryCompileError(
+          "The large-grouping check cannot read a set-operation operand that is not a select.",
+        );
+      }
+      return expression;
+    }),
+  ];
+}
+
+/** The output name of a select-list item: `x` for `… as x` and for `e.x`. */
+function outputName(selection: OperationNode): string | undefined {
+  if (isPlainAlias(selection)) return selection.alias.name;
+  const reference = isRawReference(selection)
+    ? selection.parameters[0]
+    : selection;
+  if (ReferenceNode.is(reference) && ColumnNode.is(reference.column)) {
+    return reference.column.column.name;
+  }
+  return undefined;
+}
+
+/** `"*"` for a `*` select-list item, `"t"` for `t.*`, else `undefined`. */
+function starQualifier(selection: OperationNode): string | undefined {
+  if (SelectAllNode.is(selection)) return "*";
+  const reference = isRawReference(selection)
+    ? selection.parameters[0]
+    : selection;
+  if (
+    !ReferenceNode.is(reference) ||
+    (ColumnNode.is(reference.column) && reference.column.column.name !== "*")
+  ) {
+    return undefined;
+  }
+  return reference.table?.table.identifier.name ?? "*";
+}
+
+/** The operator a node writes: `=` for `OperatorNode =`, else `undefined`. */
+function operatorText(node: OperationNode): string | undefined {
+  return OperatorNode.is(node) ? node.operator.toLowerCase() : undefined;
+}
+
+/** The node-valued fields of `node`, arrays flattened. */
+function childNodes(node: OperationNode): OperationNode[] {
+  const children: OperationNode[] = [];
+  for (const value of Object.values(node)) {
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (isNode(child)) children.push(child);
+    }
+  }
+  return children;
+}
+
+function isNode(value: unknown): value is OperationNode {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "kind" in value &&
+    typeof value.kind === "string"
+  );
+}
+
+function unresolved(name: string): QueryCompileError {
+  return new QueryCompileError(
+    `The large-grouping check cannot resolve "${name}" in a GROUP BY, DISTINCT, LIMIT BY or PARTITION BY key to a column or alias: name a column of a FROM/JOIN item, a select-list alias or an ARRAY JOIN alias, not *.`,
+  );
+}

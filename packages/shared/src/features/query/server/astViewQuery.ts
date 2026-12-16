@@ -89,6 +89,11 @@ export type BuildContext = {
   enableSingleLevelOptimization: boolean;
   /** The project never updates its scores, so they are read without `FINAL`. */
   skipScoresFinal: boolean;
+  /**
+   * The project is on the large-grouping allowlist: its query may group by a
+   * metadata value or payload column (`ClickhouseCompileOptions`).
+   */
+  allowLargeGroupings: boolean;
   /** Read by the v2 traces view only: the longest window it restricts to root events on; 0: every window. */
   rootEventConditionMaxWindowHours: number;
 };
@@ -203,6 +208,13 @@ export type AstView<
     metric: AppliedMetricType,
     level: QueryLevel,
   ) => AliasableExpression<unknown>;
+  /**
+   * Whether `dimension` is exempt from the large-grouping check: its value
+   * reads a large column but stays short (an id the ingestion writes). A
+   * query with an exempt dimension compiles with `allowLargeGroupings` for
+   * every project. Unset: no dimension is exempt.
+   */
+  groupsByLargeValue?: (dimension: AppliedDimensionType) => boolean;
   /** The time column the time bucket truncates and the values an entity bucket reads. */
   bucketValues: () => BucketValues;
   /**
@@ -419,17 +431,24 @@ function buildAstViewQuery<
     bucket,
     bins: ctx.chartConfig?.bins,
   };
+  const compileOptions = {
+    allowLargeGroupings:
+      ctx.allowLargeGroupings ||
+      dimensions.some((dimension) => spec.groupsByLargeValue?.(dimension)),
+  };
   if (perEntity === undefined) {
     return compileWithOuterClauses(
       ctx.projectId,
       outerClauses,
       singleLevelSelect(spec, selectInput),
+      compileOptions,
     );
   }
   return compileWithOuterClauses(
     ctx.projectId,
     outerClauses,
     twoLevelSelect(spec, perEntity, selectInput),
+    compileOptions,
   );
 }
 

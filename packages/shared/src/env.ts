@@ -925,6 +925,20 @@ const EnvSchema = z.object({
             .filter(Boolean),
         ),
     ),
+  // Comma-separated project ids whose dashboard queries may group by metadata
+  // values and other large payload values (metadata breakdowns).
+  LANGFUSE_METADATA_BREAKDOWN_PROJECT_IDS: z
+    .string()
+    .default("")
+    .transform(
+      (value) =>
+        new Set(
+          value
+            .split(",")
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
+    ),
 
   // Langfuse AI Features
   LANGFUSE_AI_FEATURES_PUBLIC_KEY: z.string().optional(),

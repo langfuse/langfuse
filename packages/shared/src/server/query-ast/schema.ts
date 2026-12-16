@@ -382,6 +382,47 @@ export const EVENTS_CORE_TRUNCATED_COLUMNS: ReadonlySet<string> = new Set(
   Object.keys(EVENTS_CORE_TRUNCATIONS),
 );
 
+/** The {@link LARGE_VALUE_COLUMNS} of the logical events relations. */
+const EVENTS_LARGE_VALUE_COLUMNS = [
+  "metadata_values",
+  "input",
+  "output",
+  "tool_calls",
+  "tool_definitions",
+  "experiment_item_expected_output",
+  "experiment_metadata_values",
+  "experiment_item_metadata_values",
+] as const satisfies ReadonlyArray<keyof typeof EVENTS_COLUMNS>;
+
+/**
+ * Columns whose values are unbounded in number and length: metadata values
+ * and payloads. `largeGroupings.ts` rejects a GROUP BY, DISTINCT, LIMIT BY or
+ * PARTITION BY key that carries one of them, unless the compile opts in.
+ * Keyed by logical relation, each entry limited to that relation's modeled
+ * columns. Metadata keys (`metadata_names`) and tool names stay off: they are
+ * short and few.
+ */
+const LARGE_VALUE_COLUMNS = {
+  events: EVENTS_LARGE_VALUE_COLUMNS,
+  events_truncated: EVENTS_LARGE_VALUE_COLUMNS,
+  scores: ["metadata"],
+  topics: ["metadata"],
+  topic_facet_summaries: ["metadata"],
+} as const satisfies {
+  [T in keyof ClickHouseDatabase]?: ReadonlyArray<keyof ClickHouseDatabase[T]>;
+};
+
+/** {@link LARGE_VALUE_COLUMNS} as sets: `LARGE_VALUE_COLUMN_SETS.scores.has("metadata")`. */
+export const LARGE_VALUE_COLUMN_SETS: Record<
+  string,
+  ReadonlySet<string>
+> = lookupTable(
+  Object.entries(LARGE_VALUE_COLUMNS).map(([table, columns]) => [
+    table,
+    new Set<string>(columns),
+  ]),
+);
+
 const TABLE_REGISTRY = {
   traces: defineTable({
     columns: {

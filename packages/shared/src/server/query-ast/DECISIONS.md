@@ -135,3 +135,15 @@ Decided: 2026-12-04
 **Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`, and a `latest` key to take `"latest"`. On a right or full join, a FINAL item's tenancy scope sits in WHERE and drops its null-extended rows, while a `"latest"` item keeps them: its scope is inside the subquery. `"latest"` ignores `is_deleted`, which nothing writes; a soft-delete writer would need it added to the lowering.
 
 **Enforced in:** `dedupChoice.ts:DedupChoicePlugin`, `dedup.ts:DedupLoweringPlugin`, `schema.ts:defineTable`, `extensions.ts:dedup`, `extensions.ts:withoutDedup`; `dedupChoice.test.ts`, `dedup.test.ts`, `dedup.golden.test.ts`.
+
+## DR-012 · No query groups by a large value unless its compile opts in
+
+Decided: 2026-12-16
+
+**Context:** A GROUP BY over a metadata value or a payload column (`input`, `output`, tool calls) makes one group per distinct value, each keyed by a value of unbounded length. ClickHouse then holds every distinct key in memory, and the result grows with the project's data.
+
+**Decision:** The large-grouping pass rejects any GROUP BY (including GROUPING SETS, ROLLUP, CUBE), DISTINCT, DISTINCT ON, LIMIT BY or window PARTITION BY key that carries a column of `LARGE_VALUE_COLUMN_SETS`. It follows aliases, ARRAY JOIN aliases, lambda parameters, FROM-subquery, CTE and UNION columns and `*`, and fails closed: a name it cannot resolve throws, and every expression carries a large value except comparisons, boolean logic and the `NON_CARRYING_CALLS` (lengths, `has`, positions, hashes, counts, sums). A compile passes `{ allowLargeGroupings: true }` to opt in. Today that is a user-scoped AI-gateway spend read, the prompt score aggregate (one group per score), a view dimension marked `groupsByLargeValue`, and any view query of a project on `LANGFUSE_METADATA_BREAKDOWN_PROJECT_IDS`.
+
+**Consequences:** A new grouping over a large value needs an opt-in and a reason at its call site. Aggregates that collect large values (`groupUniqArray(e.input)`) are not keys and are not checked. A raw-SQL read outside the AST is not checked; when one that groups by metadata values moves onto the AST, it opts in.
+
+**Enforced in:** `largeGroupings.ts:LargeGroupingPlugin`, `schema.ts:LARGE_VALUE_COLUMN_SETS`, `compile.ts:compilerPasses`; `largeGroupings.test.ts` ("large-grouping pass alone").

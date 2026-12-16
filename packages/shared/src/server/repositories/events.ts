@@ -4524,6 +4524,9 @@ export const getGatewaySpendSinceFromEvents = async (params: {
   const rows = await queryClickhouseAst(builder, {
     projectId: params.projectId,
     preferredClickhouseService: "EventsReadOnly",
+    // USER groups by the owner's metadata value; its WHERE keeps only the
+    // owners in `lookupIds`, which bounds the groups.
+    compileOptions: { allowLargeGroupings: params.scope === "USER" },
   });
 
   return rows.flatMap((row) => {

@@ -28,7 +28,10 @@ import {
   getValidAggregationsForMeasureType,
 } from "../types";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { compileClickhouseQuery } from "../../../server/query-ast/compile";
+import {
+  compileClickhouseQuery,
+  type ClickhouseCompileOptions,
+} from "../../../server/query-ast/compile";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
@@ -936,6 +939,7 @@ export function compileWithOuterClauses<DB, TB extends keyof DB, O>(
   projectId: string,
   { groupBy, orderBy, fill, rowLimit }: OuterClauses,
   select: SelectQueryBuilder<DB, TB, O>,
+  options: ClickhouseCompileOptions,
 ): { query: string; parameters: Record<string, unknown> } {
   let finished = groupBy.length > 0 ? select.groupBy(groupBy) : select;
   for (const item of orderBy) {
@@ -957,7 +961,12 @@ export function compileWithOuterClauses<DB, TB extends keyof DB, O>(
   if (rowLimit) {
     finished = finished.limit(rowLimitLiteral(rowLimit));
   }
-  const { sql: compiled, params } = compileClickhouseQuery(finished, projectId);
+  const { sql: compiled, params } = compileClickhouseQuery(
+    finished,
+    projectId,
+    "p",
+    options,
+  );
   return { query: compiled, parameters: params };
 }
 

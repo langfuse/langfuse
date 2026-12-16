@@ -10,8 +10,20 @@ import {
   normalizeParams,
   substituteNamedParams,
 } from "../repositories/__tests__/goldenHarness";
-import { CATALOG, CATALOG_PROJECT_ID } from "./__tests__/fixtures/catalog";
+import {
+  CATALOG,
+  CATALOG_PROJECT_ID,
+  type CatalogEntry,
+} from "./__tests__/fixtures/catalog";
 import { compileClickhouseQuery } from "./compile";
+
+const compileEntry = (entry: CatalogEntry) =>
+  compileClickhouseQuery(
+    entry.build(),
+    CATALOG_PROJECT_ID,
+    "p",
+    entry.compileOptions,
+  );
 
 const describeWithClickhouse = clickhouseFormatAvailable()
   ? describe
@@ -36,10 +48,7 @@ if (!clickhouseLocalAvailable()) {
 describeWithClickhouse("catalog parity", () => {
   for (const entry of CATALOG) {
     it(`${entry.id} (tier ${entry.tier}) compile(AST) ≡ referenceSQL`, () => {
-      const compiled = compileClickhouseQuery(
-        entry.build(),
-        CATALOG_PROJECT_ID,
-      );
+      const compiled = compileEntry(entry);
 
       const left = normalizeParams(formatSql(compiled.sql), compiled.params);
       const right = normalizeParams(
@@ -75,7 +84,7 @@ describeWithClickhouseLocal("catalog JOIN execution", () => {
     expect(entry).toBeDefined();
     if (!entry) return;
 
-    const compiled = compileClickhouseQuery(entry.build(), CATALOG_PROJECT_ID);
+    const compiled = compileEntry(entry);
     const refs = compiled.sql.match(/[\w.]*project_id/gi) ?? [];
     expect(refs.length).toBeGreaterThanOrEqual(3);
     for (const ref of refs) {
@@ -155,10 +164,7 @@ describeWithClickhouseLocal("catalog tier 5-7 execution", () => {
       expect(entry).toBeDefined();
       if (!entry) return;
 
-      const compiled = compileClickhouseQuery(
-        entry.build(),
-        CATALOG_PROJECT_ID,
-      );
+      const compiled = compileEntry(entry);
       const executable = substituteNamedParams(compiled.sql, compiled.params);
       executeClickhouseLocal(`${CATALOG_MEMORY_DDL}\n${executable}`);
     });
@@ -171,7 +177,7 @@ describeWithClickhouseLocal("catalog metadata semantics", () => {
     expect(entry).toBeDefined();
     if (!entry) return;
 
-    const compiled = compileClickhouseQuery(entry.build(), CATALOG_PROJECT_ID);
+    const compiled = compileEntry(entry);
     const executable = substituteNamedParams(compiled.sql, compiled.params);
     const output = executeClickhouseLocal(`${CATALOG_MEMORY_DDL}
       INSERT INTO events_core (project_id, metadata_names, metadata_values)

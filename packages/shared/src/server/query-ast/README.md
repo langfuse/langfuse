@@ -20,6 +20,7 @@ changing how it emits SQL.
   mean two relations, so later passes read every registry name as its table.
 - `shadowing.ts` — the fourth pass: rejects an expression alias, ARRAY JOIN alias or lambda parameter named like a FROM/JOIN relation or CTE, and a FROM/JOIN alias named like a registry column, so `t.project_id` always reads relation `t`.
 - `tenancy.ts` — the tenancy injection pass.
+- `largeGroupings.ts` — rejects a GROUP BY, DISTINCT, DISTINCT ON, LIMIT BY or PARTITION BY key that carries a large value: a metadata value or payload column of `LARGE_VALUE_COLUMN_SETS` (`schema.ts`), read directly or through an alias, subquery, CTE or UNION column. A call site that must group by one compiles with `{ allowLargeGroupings: true }` (DR-012).
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the bind types the compiler types values and checks `sum()` / `avg()` arguments with (`TABLE_BIND_TYPES`, `NUMERIC_BIND_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect. The compiler rejects `sum()` / `avg()` over a non-numeric column it can type: one read through its qualifier, `sql.ref`, an output alias, or a CTE or subquery column passed through unchanged. Computed outputs, untyped subcolumns (`metadata.a`), ARRAY JOIN aliases and unresolved names pass to ClickHouse unchecked.
 - `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `dedup`, `withoutDedup`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `indexOf`, `arrayElement`, `tupleArrayField`, `arraySize`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `toUnixTimestamp64Milli`, `interval`, `minusInterval`, `arrayFilter`, `arrayExists`, `arrayMap`, `arrayEnumerateUniq`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
@@ -351,10 +352,7 @@ db.selectFrom("traces as t")
     count().as("n"),
   ])
   .groupBy((eb) => [
-    groupingSets([
-      [eb.ref("t.id"), eb.ref("t.environment")],
-      [eb.ref("t.id")],
-    ]),
+    groupingSets([[eb.ref("t.id"), eb.ref("t.environment")], [eb.ref("t.id")]]),
   ]);
 // … group by grouping sets ((t.id, t.environment), (t.id))
 ```
@@ -446,9 +444,7 @@ const { predicate, search } = fromFilterState({
 const query = getClickhouseKysely()
   .selectFrom("events as e")
   .select((eb) =>
-    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(
-      eb,
-    ),
+    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(eb),
   )
   .where((eb) => lowerEventsPredicate(eb, predicate))
   .$if(search !== undefined, (qb) =>
@@ -601,6 +597,7 @@ A pass's guarantee is tested with only that pass applied, so another pass cannot
 - duplicate output names, `new DuplicateOutputNamePlugin()` from `./outputNames`: `outputNames.test.ts`;
 - CTE names, `new CteNamePlugin()` from `./ctes`: the CTE-name rejections in `nodes.test.ts`;
 - schema references, `new SchemaReferencePlugin()` from `./schemaReferences`: `schemaReferences.test.ts`;
+- large groupings, `new LargeGroupingPlugin(false)` from `./largeGroupings`: `largeGroupings.test.ts`, each key slot and each way a key reaches a large column, rejected without the opt-in and accepted with it;
 - ARRAY JOIN, LIMIT BY, WITH FILL and views are builder plugins, not passes: "builder plugins alone" in `composition.test.ts` renders the builder's own tree, `renderPassOutput(query.toOperationNode())`, and checks each clause survives each pass, views attaching where called.
 
 "compiler passes in production" in `extensions.test.ts` holds `compilerPasses` to the passes these suites test, in order, and checks both entry points run each one. Its first test lists the pass classes by hand: a new pass goes into `compilerPasses`, that list and a suite of its own.

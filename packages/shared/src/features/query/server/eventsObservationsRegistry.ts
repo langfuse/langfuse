@@ -397,20 +397,24 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   // so it outlives the key's deletion. The first entry of the key wins.
   // Routing keeps its `=`, `any of`, `starts with` and `is [not] null`
   // filters on events_core for short values: every owner-scoped gateway
-  // analytics query carries one.
-  aiGatewayKeyOwnerUserId: nullableStringDimension((eb) =>
-    ifElse(
-      viaAiGateway(eb),
-      nullIfEmpty(
-        firstMetadataValue(
-          eb.ref("e.metadata_names"),
-          eb.ref("e.metadata_values"),
-          literal(AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY),
+  // analytics query carries one. Owner ids are short, so grouping by them is
+  // exempt from the large-grouping check.
+  aiGatewayKeyOwnerUserId: {
+    ...nullableStringDimension((eb) =>
+      ifElse(
+        viaAiGateway(eb),
+        nullIfEmpty(
+          firstMetadataValue(
+            eb.ref("e.metadata_names"),
+            eb.ref("e.metadata_values"),
+            literal(AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY),
+          ),
         ),
+        literal(null),
       ),
-      literal(null),
     ),
-  ),
+    groupsByLargeValue: true,
+  },
   // Group membership is stamped as `langfuse.gateway.groups.<groupId> = "<name>"`
   // on gateway spans. Filtering compares `e.metadata_names` directly with that
   // prefix so ClickHouse prunes granules via `idx_metadata_names` on events_core.
