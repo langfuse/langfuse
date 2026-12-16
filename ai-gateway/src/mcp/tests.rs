@@ -2592,7 +2592,7 @@ async fn start_malformed_mcp_upstream() -> FakeServer {
                 .header(header::CONTENT_TYPE, "text/event-stream")
                 .header("mcp-session-id", "sess-primed")
                 .body(Body::from(format!(
-                    "id: 1\ndata:\n\nevent: message\ndata: {}\n\n",
+                    "id: 1\ndata:\n\ndata: {{}}\n\nevent: message\ndata: {}\n\n",
                     json!({"jsonrpc": "2.0", "id": "priming-sse", "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}, "prompts": {}}}})
                 )))
                 .unwrap(),
@@ -2668,7 +2668,8 @@ async fn hardens_initialize_sse_filtering_completion_gate_and_client_response_va
     let primed_body = primed.text().await.unwrap();
     let json_line = primed_body
         .lines()
-        .find_map(|line| line.strip_prefix("data: "))
+        .filter_map(|line| line.strip_prefix("data: "))
+        .find(|line| line.contains("protocolVersion"))
         .unwrap();
     let primed_json: Value = serde_json::from_str(json_line).unwrap();
     assert!(

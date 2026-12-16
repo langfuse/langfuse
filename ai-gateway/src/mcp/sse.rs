@@ -302,7 +302,7 @@ impl<S> FilteredSseStream<S> {
         let Ok(mut value) = serde_json::from_slice::<Value>(&data_payload) else {
             return Err(ProviderError::Transport);
         };
-        if is_jsonrpc_notification(&value) {
+        if is_non_response_object(&value) {
             emit_raw_event(&raw_event, out);
             return Ok(());
         }
@@ -345,11 +345,8 @@ impl<S> FilteredSseStream<S> {
     }
 }
 
-fn is_jsonrpc_notification(value: &Value) -> bool {
-    value.is_object()
-        && value.get("method").is_some()
-        && value.get("result").is_none()
-        && value.get("error").is_none()
+fn is_non_response_object(value: &Value) -> bool {
+    value.is_object() && value.get("result").is_none() && value.get("error").is_none()
 }
 
 fn emit_raw_event(raw_event: &[u8], out: &mut Vec<u8>) {

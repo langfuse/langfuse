@@ -26,7 +26,7 @@ const VERIFY_TIMEOUT_MS = 10_000;
 const DELETE_TIMEOUT_MS = 2_000;
 const MAX_HANDSHAKE_RESPONSE_BYTES = 256 * 1024;
 const MCP_LEGACY_PROTOCOL_VERSION = "2025-11-25";
-const MCP_SESSION_ID_PATTERN = /^[\x21-\x7E]{1,1024}$/;
+const MCP_SESSION_ID_PATTERN = /^[\x21-\x7E]+$/;
 const MCP_CLIENT_INFO = {
   name: "langfuse-ai-gateway",
   version: "1.0.0",
