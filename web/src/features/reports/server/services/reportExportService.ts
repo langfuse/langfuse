@@ -31,6 +31,11 @@ import { readRevisionDocuments } from "./reportDocuments";
 const MAX_LIVE_BLOCK_CONCURRENCY = 4;
 const MAX_EXPORT_LIVE_BLOCKS = 50;
 
+const REPORT_DOCUMENT_NOT_FOUND_MESSAGE = "Report document not found.";
+const NO_VISIBLE_DOCUMENTS_MESSAGE =
+  "This report has no visible documents to export.";
+const CHART_UNAVAILABLE_REASON = "Chart unavailable.";
+
 type ReportLayout = ReturnType<typeof ReportLayoutSchema.parse>;
 type ResolvedReportExportBlock = ReportExportDocument["resolvedBlocks"][string];
 
@@ -52,25 +57,6 @@ type RevisionDocument = Awaited<
 type ReportExportTarget =
   | { kind: "all" }
   | { kind: "single"; documentId?: string };
-
-export type ReportObservationAuditSummary = {
-  queried: boolean;
-  refs: AuditLogResourceRef[];
-  resultCount: number;
-};
-
-export type ResolveReportExportSnapshotParams = {
-  db: typeof prisma;
-  projectId: string;
-  reportId: string;
-  ownerId: string;
-  revision: number | undefined;
-  target: ReportExportTarget;
-  plan: Plan | null;
-  liveAccessEnabled: boolean;
-  hasMetricsRead: boolean;
-  hasTracesRead: boolean;
-};
 
 function isLiveTableBlock(block: TableBlock): block is LiveTableBlock {
   return "source" in block.props;
@@ -101,6 +87,13 @@ function collectLiveBlocks(
   }
 }
 
+function throwMissingVisibleDocumentsError(layout: ReportLayout): never {
+  if (layout.kind === "inbox") {
+    throw new InvalidRequestError(NO_VISIBLE_DOCUMENTS_MESSAGE);
+  }
+  throw new LangfuseNotFoundError(REPORT_DOCUMENT_NOT_FOUND_MESSAGE);
+}
+
 function selectExportDocuments(
   visible: RevisionDocument[],
   layout: ReportLayout,
@@ -110,31 +103,17 @@ function selectExportDocuments(
     if (target.documentId !== undefined) {
       const match = visible.find((doc) => doc.documentId === target.documentId);
       if (!match) {
-        throw new LangfuseNotFoundError("Report document not found.");
+        throw new LangfuseNotFoundError(REPORT_DOCUMENT_NOT_FOUND_MESSAGE);
       }
       return [match];
     }
     const [first] = visible;
-    if (!first) {
-      if (layout.kind === "inbox") {
-        throw new InvalidRequestError(
-          "This report has no visible documents to export.",
-        );
-      }
-      throw new LangfuseNotFoundError("Report document not found.");
-    }
+    if (!first) throwMissingVisibleDocumentsError(layout);
     return [first];
   }
   if (target.kind === "all") {
     const [first, ...rest] = visible;
-    if (!first) {
-      if (layout.kind === "inbox") {
-        throw new InvalidRequestError(
-          "This report has no visible documents to export.",
-        );
-      }
-      throw new LangfuseNotFoundError("Report document not found.");
-    }
+    if (!first) throwMissingVisibleDocumentsError(layout);
     return [first, ...rest];
   }
   return assertUnreachable(target);
@@ -238,7 +217,7 @@ async function resolveChartBlock({
       return {
         kind: "chart",
         status: "unavailable",
-        reason: "Chart unavailable.",
+        reason: CHART_UNAVAILABLE_REASON,
       };
     }
     return {
@@ -259,7 +238,7 @@ async function resolveChartBlock({
     return {
       kind: "chart",
       status: "unavailable",
-      reason: "Chart unavailable.",
+      reason: CHART_UNAVAILABLE_REASON,
     };
   }
 }
@@ -341,9 +320,24 @@ export async function resolveReportExportSnapshot({
   liveAccessEnabled,
   hasMetricsRead,
   hasTracesRead,
-}: ResolveReportExportSnapshotParams): Promise<{
+}: {
+  db: typeof prisma;
+  projectId: string;
+  reportId: string;
+  ownerId: string;
+  revision: number | undefined;
+  target: ReportExportTarget;
+  plan: Plan | null;
+  liveAccessEnabled: boolean;
+  hasMetricsRead: boolean;
+  hasTracesRead: boolean;
+}): Promise<{
   snapshot: ReportExportSnapshot;
-  observationAudit: ReportObservationAuditSummary;
+  observationAudit: {
+    queried: boolean;
+    refs: AuditLogResourceRef[];
+    resultCount: number;
+  };
 }> {
   const report = await db.report.findFirst({
     where: {

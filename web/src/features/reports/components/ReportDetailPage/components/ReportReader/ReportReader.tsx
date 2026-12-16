@@ -61,9 +61,11 @@ type ReportExportActions = {
   onCopyMarkdown: () => void;
 };
 
+const NO_VISIBLE_DOCUMENTS_REASON = "No visible documents to export.";
+
 function getDownloadDisabled(state: ReaderState, isExportBusy: boolean) {
   if (state.type === "ready" && state.report.documents.length === 0) {
-    return { reason: "No visible documents to export." };
+    return { reason: NO_VISIBLE_DOCUMENTS_REASON };
   }
   if (isExportBusy) {
     return { reason: "Preparing Markdown export." };
@@ -73,7 +75,7 @@ function getDownloadDisabled(state: ReaderState, isExportBusy: boolean) {
 
 function getCopyDisabled(state: ReaderState, isExportBusy: boolean) {
   if (state.type === "ready" && state.report.documents.length === 0) {
-    return { reason: "No visible documents to export." };
+    return { reason: NO_VISIBLE_DOCUMENTS_REASON };
   }
   if (state.type === "ready" && !state.document) {
     return { reason: "No document selected." };

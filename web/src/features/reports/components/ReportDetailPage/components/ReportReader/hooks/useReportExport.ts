@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { env } from "@/src/env.mjs";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -6,8 +6,11 @@ import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { type ReportReader } from "../ReportReader";
 
-type ReportExportStatus = "idle" | "downloading" | "copying" | "copied";
+type ReportExportStatus = NonNullable<
+  ComponentProps<typeof ReportReader>["exportActions"]
+>["status"];
 
 const ErrorResponseSchema = z.object({ message: z.string() });
 

@@ -23,13 +23,6 @@ import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
 type ChartType = MultiQueryTab["display"]["chartType"];
 type MultiQueryChartResult = ReturnType<typeof applyMultiQueryFormulas>;
 
-export type RenderReportChartSvgParams = {
-  title: string;
-  config: MultiQueryTab;
-  timeRange: { fromTimestamp: string; toTimestamp: string };
-  result: MultiQueryChartResult;
-};
-
 // Matches the light-theme `--chart-1..8` and `--chart-fill-1..8` tokens in globals.css
 // so exported SVGs render identically outside the Langfuse web app.
 const LINE_COLORS = [
@@ -872,7 +865,12 @@ export function renderReportChartSvg({
   config,
   timeRange,
   result,
-}: RenderReportChartSvgParams): string | null {
+}: {
+  title: string;
+  config: MultiQueryTab;
+  timeRange: { fromTimestamp: string; toTimestamp: string };
+  result: MultiQueryChartResult;
+}): string | null {
   if (result.values.length === 0 || result.series.length === 0) return null;
   const groups = new Set(
     result.series.map((series) => chartUnitGroup(series.unit)),

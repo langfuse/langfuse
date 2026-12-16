@@ -20,6 +20,10 @@ import { getReportProperties } from "./getReportProperties";
 import { renderReportChartSvg } from "./renderReportChartSvg";
 
 type InboxPropertyDisplay = z.output<typeof InboxPropertyDisplaySchema>;
+
+const NO_CHART_DATA_FALLBACK = "_No data for this chart._";
+const NO_MATCHING_ROWS_FALLBACK = "_No matching rows._";
+const UNSUPPORTED_BLOCK_FALLBACK = "_Unsupported block._";
 type MultiQueryChartResult = ReturnType<typeof applyMultiQueryFormulas>;
 
 type ResolvedReportBlockData =
@@ -272,7 +276,7 @@ function serializePivotTableMarkdown(
       : undefined,
   );
   if (grouped) {
-    if (grouped.rows.length === 0) return "_No matching rows._";
+    if (grouped.rows.length === 0) return NO_MATCHING_ROWS_FALLBACK;
     return formatMarkdownTable(
       grouped.columns.map((column) => column.label),
       grouped.rows.map((row) =>
@@ -285,7 +289,7 @@ function serializePivotTableMarkdown(
         (row) => !Object.values(row.dimensions).includes(null),
       )
     : result.values;
-  if (filtered.length === 0) return "_No matching rows._";
+  if (filtered.length === 0) return NO_MATCHING_ROWS_FALLBACK;
   return formatMarkdownTable(
     ["Time (UTC)", "Query", "Metric", "Breakdown", "Value"],
     filtered.map((row) => [
@@ -317,7 +321,7 @@ function serializeHistogramChartMarkdown(
       row.bin ?? "Unknown bin",
       formatChartValue(row.value, "integer", false),
     ]);
-  if (rows.length === 0) return "_No data for this chart._";
+  if (rows.length === 0) return NO_CHART_DATA_FALLBACK;
   return formatMarkdownTable(["Bin", "Count"], rows);
 }
 
@@ -334,7 +338,7 @@ function serializeTimeSeriesChartMarkdown(
               .filter((time): time is string => Boolean(time)),
           ),
         ].sort();
-  if (times.length === 0) return "_No data for this chart._";
+  if (times.length === 0) return NO_CHART_DATA_FALLBACK;
 
   const bySeries = new Map<string, Map<string, number | null>>();
   for (const series of result.series) bySeries.set(series.id, new Map());
@@ -364,7 +368,7 @@ function serializePieChartMarkdown(result: MultiQueryChartResult): string {
     (row) => row.value !== null && row.value > 0,
   );
   const total = positive.reduce((sum, row) => sum + (row.value ?? 0), 0);
-  if (positive.length === 0 || total <= 0) return "_No data for this chart._";
+  if (positive.length === 0 || total <= 0) return NO_CHART_DATA_FALLBACK;
 
   return formatMarkdownTable(
     ["Category", "Value", "Share"],
@@ -384,7 +388,7 @@ function serializeCategoryChartMarkdown(result: MultiQueryChartResult): string {
       byId.get(row.seriesId)?.label ?? row.queryLabel,
       formatChartValue(row.value, row.unit, isFormulaSeriesId(row.seriesId)),
     ]);
-  if (rows.length === 0) return "_No data for this chart._";
+  if (rows.length === 0) return NO_CHART_DATA_FALLBACK;
   return formatMarkdownTable(["Category", "Value"], rows);
 }
 
@@ -411,7 +415,7 @@ function serializeChartInlineMarkdown(
   result: MultiQueryChartResult,
 ): string {
   if (result.values.length === 0 || result.series.length === 0) {
-    return "_No data for this chart._";
+    return NO_CHART_DATA_FALLBACK;
   }
   return INLINE_CHART_SERIALIZERS[config.display.chartType](config, result);
 }
@@ -551,7 +555,7 @@ function serializeUnknownBlock(
   depth: number,
   context: BlockSerializationContext,
 ): string[] {
-  if (depth > MAX_REPORT_NESTING) return ["_Unsupported block._"];
+  if (depth > MAX_REPORT_NESTING) return [UNSUPPORTED_BLOCK_FALLBACK];
 
   const row = ReportRowEnvelopeSchema.safeParse(value);
   if (row.success) {
@@ -562,7 +566,7 @@ function serializeUnknownBlock(
 
   const parsed = StoredReportBlockSchema.safeParse(value);
   if (!parsed.success || parsed.data.schema === "row@1") {
-    return ["_Unsupported block._"];
+    return [UNSUPPORTED_BLOCK_FALLBACK];
   }
 
   const rendered = serializeParsedBlock(parsed.data, context);
