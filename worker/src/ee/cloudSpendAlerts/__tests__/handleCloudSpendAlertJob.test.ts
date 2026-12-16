@@ -106,7 +106,6 @@ const createOrg = (
     title: string;
     threshold: string;
     triggeredAt: Date | null;
-    lastTriggeredAt: Date | null;
   }> = {},
 ) => ({
   id: "org-1",
@@ -121,10 +120,6 @@ const createOrg = (
         alertOverrides.triggeredAt === undefined
           ? null
           : alertOverrides.triggeredAt,
-      lastTriggeredAt:
-        alertOverrides.lastTriggeredAt === undefined
-          ? null
-          : alertOverrides.lastTriggeredAt,
     },
   ],
 });
@@ -278,10 +273,7 @@ describe("handleCloudSpendAlertJob", () => {
       });
       expect(mockSpendAlertUpdate).toHaveBeenCalledWith({
         where: { id: "alert-1" },
-        data: {
-          triggeredAt: expect.any(Date),
-          lastTriggeredAt: expect.any(Date),
-        },
+        data: { triggeredAt: expect.any(Date) },
       });
     });
 
@@ -359,12 +351,10 @@ describe("handleCloudSpendAlertJob", () => {
       expect(mockSendCloudSpendAlertEmail).toHaveBeenCalledTimes(1);
     });
 
-    it("still resets current-cycle trigger state on rollover", async () => {
-      const previousTrigger = new Date("2026-08-10T00:00:00.000Z");
+    it("preserves triggeredAt across period rollover when spend is below threshold", async () => {
       mockOrganizationFindFirst.mockResolvedValue(
         createOrg(chbCloudConfig(), {
-          triggeredAt: previousTrigger,
-          lastTriggeredAt: previousTrigger,
+          triggeredAt: new Date("2026-08-10T00:00:00.000Z"),
         }),
       );
       mockQueryBills.mockResolvedValue(openBill(50));
@@ -372,29 +362,7 @@ describe("handleCloudSpendAlertJob", () => {
       await handleCloudSpendAlertJob(createJob());
 
       expect(mockSendCloudSpendAlertEmail).not.toHaveBeenCalled();
-      expect(mockSpendAlertUpdate).toHaveBeenCalledWith({
-        where: { id: "alert-1" },
-        data: { triggeredAt: null },
-      });
-    });
-
-    it("backfills lastTriggeredAt from triggeredAt on cycle rollover for legacy rows", async () => {
-      const previousTrigger = new Date("2026-08-10T00:00:00.000Z");
-      mockOrganizationFindFirst.mockResolvedValue(
-        createOrg(chbCloudConfig(), {
-          triggeredAt: previousTrigger,
-          lastTriggeredAt: null,
-        }),
-      );
-      mockQueryBills.mockResolvedValue(openBill(50));
-
-      await handleCloudSpendAlertJob(createJob());
-
-      expect(mockSendCloudSpendAlertEmail).not.toHaveBeenCalled();
-      expect(mockSpendAlertUpdate).toHaveBeenCalledWith({
-        where: { id: "alert-1" },
-        data: { triggeredAt: null, lastTriggeredAt: previousTrigger },
-      });
+      expect(mockSpendAlertUpdate).not.toHaveBeenCalled();
     });
 
     it("refuses a currency other than USD rather than comparing it", async () => {

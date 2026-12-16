@@ -4,6 +4,8 @@ import { SpendAlertsTable } from "./SpendAlertsTable";
 
 const meta = preview.meta({ component: SpendAlertsTable });
 
+const currentPeriodStart = new Date("2026-12-01T00:00:00Z");
+
 export const Default = meta.story({
   args: {
     data: {
@@ -14,21 +16,21 @@ export const Default = meta.story({
           title: "Monthly budget",
           threshold: 100,
           triggeredAt: null,
-          lastTriggeredAt: null,
+          currentPeriodStart,
         },
         {
           id: "alert-2",
           title: "Budget warning",
           threshold: 50,
-          triggeredAt: new Date("2026-09-01T12:00:00Z"),
-          lastTriggeredAt: new Date("2026-09-01T12:00:00Z"),
+          triggeredAt: new Date("2026-12-10T12:00:00Z"),
+          currentPeriodStart,
         },
         {
           id: "alert-3",
           title: "Previous cycle alert",
           threshold: 250,
-          triggeredAt: null,
-          lastTriggeredAt: new Date("2026-11-14T12:00:00Z"),
+          triggeredAt: new Date("2026-11-14T12:00:00Z"),
+          currentPeriodStart,
         },
       ],
     },

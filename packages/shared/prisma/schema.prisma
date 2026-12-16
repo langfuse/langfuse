@@ -2909,8 +2909,7 @@ model CloudSpendAlert {
   title     String // e.g., "Production Alert"
   threshold Decimal @map("threshold") // USD amount
 
-  triggeredAt     DateTime? @map("triggered_at") // Trigger timestamp for the current billing cycle (reset on cycle rollover)
-  lastTriggeredAt DateTime? @map("last_triggered_at") // Most recent trigger timestamp across all billing cycles
+  triggeredAt DateTime? @map("triggered_at") // Last trigger timestamp
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")

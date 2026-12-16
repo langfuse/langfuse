@@ -11,36 +11,35 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 
 export type SpendAlertRow = Pick<
   RouterOutputs["spendAlerts"]["getSpendAlerts"][number],
-  "id" | "title" | "triggeredAt" | "lastTriggeredAt"
+  "id" | "title" | "triggeredAt"
 > & {
   threshold: number; // USD
+  currentPeriodStart: Date | null;
 };
 
 function LastTriggeredCell({
   triggeredAt,
-  lastTriggeredAt,
+  currentPeriodStart,
 }: {
   triggeredAt: Date | null;
-  lastTriggeredAt: Date | null;
+  currentPeriodStart: Date | null;
 }) {
-  if (triggeredAt) {
-    return (
-      <>
-        {formatDistanceToNow(new Date(triggeredAt), {
-          addSuffix: true,
-        })}
-      </>
-    );
+  if (!triggeredAt) {
+    return <>Never</>;
   }
-  if (lastTriggeredAt) {
+  const triggeredDate = new Date(triggeredAt);
+  if (currentPeriodStart && triggeredDate >= currentPeriodStart) {
+    return <>{formatDistanceToNow(triggeredDate, { addSuffix: true })}</>;
+  }
+  if (currentPeriodStart) {
     return (
       <span>
         Not triggered this period · last triggered{" "}
-        {format(new Date(lastTriggeredAt), "MMM d, yyyy")}
+        {format(triggeredDate, "MMM d, yyyy")}
       </span>
     );
   }
-  return <>Never</>;
+  return <>Last triggered {format(triggeredDate, "MMM d, yyyy")}</>;
 }
 
 const columns: LangfuseColumnDef<SpendAlertRow>[] = [
@@ -56,13 +55,18 @@ const columns: LangfuseColumnDef<SpendAlertRow>[] = [
     size: 140,
     formatter: (amount) => formatUsd(amount, { style: "adaptive" }),
   }),
-  createStatusTableColumn<SpendAlertRow, Date>({
+  createStatusTableColumn<SpendAlertRow, boolean>({
     id: "status",
-    accessorFn: (row) => row.triggeredAt,
+    accessorFn: (row) =>
+      Boolean(
+        row.triggeredAt &&
+        row.currentPeriodStart &&
+        new Date(row.triggeredAt) >= row.currentPeriodStart,
+      ),
     header: "Status",
     size: 110,
     isLive: false,
-    getStatus: (triggeredAt) => (triggeredAt ? "triggered" : "active"),
+    getStatus: (isTriggered) => (isTriggered ? "triggered" : "active"),
   }),
   {
     accessorKey: "lastTriggered",
@@ -72,7 +76,7 @@ const columns: LangfuseColumnDef<SpendAlertRow>[] = [
     cell: ({ row }) => (
       <LastTriggeredCell
         triggeredAt={row.original.triggeredAt}
-        lastTriggeredAt={row.original.lastTriggeredAt}
+        currentPeriodStart={row.original.currentPeriodStart}
       />
     ),
   },

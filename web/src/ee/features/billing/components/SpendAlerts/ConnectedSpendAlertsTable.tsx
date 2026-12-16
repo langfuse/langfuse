@@ -1,6 +1,7 @@
 import { useMemo, type ComponentProps } from "react";
 import { api } from "@/src/utils/api";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
+import { useBillingInformation } from "../useBillingInformation";
 import { SpendAlertsTable } from "./SpendAlertsTable";
 import { ConnectedSpendAlertDialogController } from "./ConnectedSpendAlertDialogController";
 import { ConnectedDeleteSpendAlertDialogController } from "./ConnectedDeleteSpendAlertDialogController";
@@ -21,6 +22,9 @@ export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
     { enabled: hasAccess },
   );
 
+  const { billingPeriod } = useBillingInformation();
+  const currentPeriodStart = billingPeriod?.start ?? null;
+
   const data = useMemo<ComponentProps<typeof SpendAlertsTable>["data"]>(() => {
     if (isLoading) return { status: "loading" };
     if (isError) return { status: "error", error: error.message };
@@ -31,10 +35,10 @@ export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
         title: alert.title,
         threshold: parseFloat(alert.threshold.toString()),
         triggeredAt: alert.triggeredAt,
-        lastTriggeredAt: alert.lastTriggeredAt,
+        currentPeriodStart,
       })),
     };
-  }, [isLoading, isError, error, spendAlerts]);
+  }, [isLoading, isError, error, spendAlerts, currentPeriodStart]);
 
   return (
     <ConnectedDeleteSpendAlertDialogController
