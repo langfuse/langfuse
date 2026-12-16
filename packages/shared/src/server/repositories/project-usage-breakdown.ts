@@ -78,6 +78,7 @@ const BILLABLE_EVENT_TYPE_LABELS: Record<BillableEventType, string> = {
   topic_facet_summary: "Facet result",
 };
 
+/** @knipignore Unit tests check the label mapping for each observation type. */
 export function formatObservationTypeLabel(type: string): string {
   const normalized = type.trim();
   if (!normalized) return "Observation";
@@ -88,6 +89,7 @@ export function formatObservationTypeLabel(type: string): string {
     .join(" ");
 }
 
+/** @knipignore Unit tests check the zero-total and zero-count guards. */
 export function computeShare(countValue: number, total: number): number {
   if (total <= 0 || countValue <= 0) return 0;
   return countValue / total;
@@ -174,7 +176,7 @@ function buildEventsObservationBreakdownQueries(params: {
 }
 
 /**
- * Compiles the events-table observation queries for testing without executing.
+ * @knipignore Unit tests assert the compiled SQL is bounded, project-scoped, and avoids FINAL.
  */
 export function compileEventsObservationBreakdownQueriesForTest(params: {
   projectId: string;
