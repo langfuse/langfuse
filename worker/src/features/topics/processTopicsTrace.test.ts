@@ -7,7 +7,6 @@ import type {
   TopicSummary,
 } from "@langfuse/shared/topics";
 import {
-  getEnabledTopicsModels,
   getTopicsModels,
   listTopicFacets,
   listTopicRules,
@@ -43,10 +42,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     prepareAssembledTopicTranscript,
     renderStoredTopicText,
     TOPICS_TEXT_VERSION,
-    getEnabledTopicsModels: vi.fn(
-      async () => new Map([["project", { embedding: { model: "embed" } }]]),
-    ),
-    getTopicsModels: vi.fn(),
+    getTopicsModels: vi.fn(async () => ({
+      enabled: true,
+      embedding: { model: "embed" },
+    })),
     isValidTopicSummary: () => true,
     listTopicFacets: vi.fn(),
     listTopicRules: vi.fn(),
@@ -193,7 +192,6 @@ describe("processTopicsTrace", () => {
   });
 
   it("allows only snapshot facets during a user pause and stops on a provider block", async () => {
-    vi.mocked(getEnabledTopicsModels).mockResolvedValueOnce(new Map());
     vi.mocked(getTopicsModels)
       .mockResolvedValueOnce({ enabled: false, blockedAt: null } as never)
       .mockResolvedValueOnce({
@@ -220,6 +218,14 @@ describe("processTopicsTrace", () => {
     await expect(
       processTopicsTrace(snapshot, { scheduleRetry }),
     ).resolves.toEqual({ outcome: "summarized" });
+    await expect(
+      processTopicsTrace(
+        { ...snapshot, traceId: "another" },
+        { scheduleRetry },
+      ),
+    ).resolves.toEqual({ outcome: "summarized" });
+    expect(getTopicsModels).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + 60_000);
     await expect(
       processTopicsTrace(snapshot, { scheduleRetry }),
     ).resolves.toEqual({ outcome: "disabled" });

@@ -8,7 +8,6 @@ import {
   type TraceTranscriptData,
 } from "@langfuse/shared/src/server";
 import {
-  getEnabledTopicsModels,
   getTopicsModels,
   readTopicExecution,
   isValidTopicSummary,
@@ -58,7 +57,7 @@ export type TopicsTraceDeps = {
 const SETTINGS_TTL_MS = 15_000;
 const MAX_SETTINGS_KEYS = 10_000;
 type ProjectSettings = {
-  models: TopicsModels | undefined;
+  models: TopicsModels | null;
   rules: TopicRule[];
   facets: TopicFacet[];
 };
@@ -73,12 +72,12 @@ function projectSettings(projectId: string): Promise<ProjectSettings> {
   if (cached && cached.expiresAt > now) return cached.settings;
   if (settingsCache.size >= MAX_SETTINGS_KEYS) settingsCache.clear();
   const settings = Promise.all([
-    getEnabledTopicsModels([projectId]),
+    getTopicsModels(projectId),
     // A rule paused after its traces were enqueued summarizes nothing more.
     listTopicRules(projectId, { activeOnly: true }),
     listTopicFacets(projectId),
   ]).then(([models, rules, facets]) => ({
-    models: models.get(projectId),
+    models,
     rules,
     facets,
   }));
@@ -260,11 +259,9 @@ async function processEvent(
   const { projectId, traceId } = event;
   const settings = await projectSettings(projectId);
   // A snapshot can spend during a user pause, never on behalf of live rules.
-  // Resolve its models afresh so a provider block stops the remaining traces.
-  const models = event.batchActionId
-    ? await getTopicsModels(projectId)
-    : settings.models;
-  if (!models || models.blockedAt) return { outcome: "disabled" };
+  const { models } = settings;
+  if (!models || models.blockedAt || (!event.batchActionId && !models.enabled))
+    return { outcome: "disabled" };
   const rules = event.batchActionId ? [] : matchedRules(event, settings);
   const snapshotFacets = event.batchActionId
     ? await snapshotFacetIds(projectId, event.batchActionId, settings.facets)
@@ -319,8 +316,11 @@ async function processEvent(
     }),
   });
   if (isRejectedConnection(failure)) {
-    settingsCache.delete(projectId);
-    await pauseForRejectedConnection(projectId, failure);
+    try {
+      await pauseForRejectedConnection(projectId, failure);
+    } finally {
+      settingsCache.delete(projectId);
+    }
     return { outcome: "failed", reason, failedStage };
   }
   if (isRetryableProviderError(failure)) {
