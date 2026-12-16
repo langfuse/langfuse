@@ -410,28 +410,19 @@ const TABLE_REGISTRY = {
       latest: { key: [{ toDate: "timestamp" }, "id"], version: "event_ts" },
     },
   }),
+  // The legacy table, read only by the legacy write mode's environment list
+  // (`environments.ts`). No `latest` key: nothing reads it with `"latest"`.
   observations: defineTable({
     columns: {
-      id: "String",
-      // `LowCardinality(String)`, an encoding the registry does not model.
-      type: "String",
       environment: "String",
       project_id: "String",
       start_time: "DateTime64(3)",
       trace_id: "String",
       cost_details: "Map(String, Decimal(18,12))",
       usage_details: "Map(String, UInt64)",
-      event_ts: "DateTime64(3)",
     },
-    // `0002_observations`: ReplacingMergeTree(event_ts, is_deleted),
-    // ORDER BY (project_id, type, toDate(start_time), id).
-    dedup: {
-      strategy: "perRead",
-      latest: {
-        key: ["type", { toDate: "start_time" }, "id"],
-        version: "event_ts",
-      },
-    },
+    // `0002_observations`: ReplacingMergeTree(event_ts, is_deleted).
+    dedup: { strategy: "perRead" },
   }),
   events_core: defineTable({
     columns: EVENTS_COLUMNS,
@@ -730,6 +721,8 @@ export const UNMODELED_COLUMNS: Record<
 > = {
   traces: [],
   observations: [
+    "id",
+    "type",
     "parent_observation_id",
     "end_time",
     "name",
@@ -751,6 +744,7 @@ export const UNMODELED_COLUMNS: Record<
     "prompt_version",
     "created_at",
     "updated_at",
+    "event_ts",
     "is_deleted",
     "usage_pricing_tier_id",
     "usage_pricing_tier_name",
