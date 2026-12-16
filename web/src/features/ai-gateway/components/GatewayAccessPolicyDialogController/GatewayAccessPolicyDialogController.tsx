@@ -18,7 +18,7 @@ import type {
 } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { reportNonTrpcError } from "@/src/utils/api";
 
-export type GatewayAccessPolicyBulkTarget =
+type GatewayAccessPolicyBulkTarget =
   | { type: "ids"; ids: string[] }
   | { type: "matching"; searchQuery?: string };
 

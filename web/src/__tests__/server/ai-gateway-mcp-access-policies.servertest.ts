@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { generateKeyPairSync, randomUUID } from "crypto";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
@@ -19,7 +19,20 @@ const originalEnv = {
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
   LANGFUSE_AI_GATEWAY_ENABLED: env.LANGFUSE_AI_GATEWAY_ENABLED,
   LANGFUSE_AI_GATEWAY_DEPLOYED: env.LANGFUSE_AI_GATEWAY_DEPLOYED,
+  LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY: env.LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY,
+  LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY: env.LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY,
+  LANGFUSE_AI_GATEWAY_JWT_KEY_ID: env.LANGFUSE_AI_GATEWAY_JWT_KEY_ID,
+  LANGFUSE_AI_GATEWAY_JWT_ISSUER: env.LANGFUSE_AI_GATEWAY_JWT_ISSUER,
+  LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: env.LANGFUSE_AI_GATEWAY_JWT_AUDIENCE,
 };
+
+const gatewaySigningKeys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const gatewayPrivateKey = gatewaySigningKeys.privateKey
+  .export({ format: "pem", type: "pkcs8" })
+  .toString();
+const gatewayPublicKey = gatewaySigningKeys.publicKey
+  .export({ format: "pem", type: "spki" })
+  .toString();
 
 const createOrganization = async (
   cloudConfig: { plan: string } | undefined = { plan: "Enterprise" },
@@ -32,10 +45,18 @@ const createOrganization = async (
     },
   });
   organizationIds.push(organization.id);
+  const project = await prisma.project.create({
+    data: {
+      id: randomUUID(),
+      name: "MCP access policy test project",
+      orgId: organization.id,
+    },
+  });
   await prisma.gatewayConfig.create({
     data: {
       organizationId: organization.id,
-      ingestionMode: "NONE",
+      defaultIngestionProjectId: project.id,
+      ingestionMode: "USAGE",
     },
   });
   return organization.id;
@@ -121,6 +142,11 @@ describe("AI Gateway MCP access policies", () => {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY: gatewayPrivateKey,
+      LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY: gatewayPublicKey,
+      LANGFUSE_AI_GATEWAY_JWT_KEY_ID: "current",
+      LANGFUSE_AI_GATEWAY_JWT_ISSUER: "test-issuer",
+      LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: "test-audience",
     });
   };
 
