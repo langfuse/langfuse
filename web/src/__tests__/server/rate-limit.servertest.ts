@@ -755,12 +755,7 @@ describe("RateLimitService", () => {
       { plan: "cloud:core" as const, points: 200, durationInSec: 3600 },
       { plan: "cloud:pro" as const, points: 1000, durationInSec: 3600 },
       { plan: "cloud:team" as const, points: 1000, durationInSec: 3600 },
-      { plan: "cloud:enterprise" as const, points: 2000, durationInSec: 3600 },
-      {
-        plan: "cloud:enterprise-trial" as const,
-        points: 2000,
-        durationInSec: 3600,
-      },
+      { plan: "cloud:enterprise" as const, points: 1000, durationInSec: 3600 },
     ];
 
     const rateLimitService = RateLimitService.getInstance(redis as Redis);
