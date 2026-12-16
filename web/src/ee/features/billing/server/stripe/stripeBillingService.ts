@@ -2109,11 +2109,18 @@ export class BillingService {
  * This is the preferred way to create a BillingService in router endpoints.
  */
 export const createBillingServiceFromContext = (ctx: OrgAuthedContext) => {
-  if (!defaultStripeClient) {
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: "Stripe client not initialized",
+  // A cloud deployment without a Stripe key still serves the cached cycle for
+  // organizations that have no subscription. Those reads never call Stripe.
+  // A Stripe API call fails with the same error as a missing client.
+  const client =
+    defaultStripeClient ??
+    new Proxy({} as Stripe, {
+      get() {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Stripe client not initialized",
+        });
+      },
     });
-  }
-  return new BillingService(defaultStripeClient, ctx);
+  return new BillingService(client, ctx);
 };
