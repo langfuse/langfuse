@@ -3,6 +3,7 @@ import { QueueName } from "../queues";
 import { BatchExportQueue } from "./batchExport";
 import { CloudUsageMeteringQueue } from "./cloudUsageMeteringQueue";
 import { CloudSpendAlertQueue } from "./cloudSpendAlertQueue";
+import { UsageThresholdAlertQueue } from "./usageThresholdAlertQueue";
 import { CloudFreeTierUsageThresholdQueue } from "./cloudFreeTierUsageThresholdQueue";
 import { DatasetRunItemUpsertQueue } from "./datasetRunItemUpsert";
 import { ExperimentCreateQueue } from "./experimentCreateQueue";
@@ -63,6 +64,8 @@ export function getQueue(
       return CloudUsageMeteringQueue.getInstance();
     case QueueName.CloudSpendAlertQueue:
       return CloudSpendAlertQueue.getInstance();
+    case QueueName.UsageThresholdAlertQueue:
+      return UsageThresholdAlertQueue.getInstance();
     case QueueName.CloudFreeTierUsageThresholdQueue:
       return CloudFreeTierUsageThresholdQueue.getInstance();
     case QueueName.DatasetRunItemUpsert:

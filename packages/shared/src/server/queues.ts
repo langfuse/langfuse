@@ -95,6 +95,9 @@ export const InAppAgentRunQueueEventSchema = z.object({
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),
 });
+export const UsageThresholdAlertJobSchema = z.object({
+  orgId: z.string(),
+});
 export const TraceQueueEventSchema = z.object({
   projectId: z.string(),
   traceId: z.string(),
@@ -468,6 +471,9 @@ export type InAppAgentRunQueueEventType = z.infer<
   typeof InAppAgentRunQueueEventSchema
 >;
 export type CloudSpendAlertJobType = z.infer<typeof CloudSpendAlertJobSchema>;
+export type UsageThresholdAlertJobType = z.infer<
+  typeof UsageThresholdAlertJobSchema
+>;
 export type TraceQueueEventType = z.infer<typeof TraceQueueEventSchema>;
 export type TracesQueueEventType = z.infer<typeof TracesQueueEventSchema>;
 export type ScoresQueueEventType = z.infer<typeof ScoresQueueEventSchema>;
@@ -530,6 +536,7 @@ export enum QueueName {
   IngestionSecondaryQueue = "secondary-ingestion-queue", // Separates high priority + high throughput projects from other projects.
   CloudUsageMeteringQueue = "cloud-usage-metering-queue",
   CloudSpendAlertQueue = "cloud-spend-alert-queue",
+  UsageThresholdAlertQueue = "usage-threshold-alert-queue",
   CloudFreeTierUsageThresholdQueue = "cloud-free-tier-usage-threshold-queue",
   ExperimentCreate = "experiment-create-queue",
   PostHogIntegrationQueue = "posthog-integration-queue",
@@ -573,6 +580,8 @@ export enum QueueJobs {
   CloudUsageMeteringJob = "cloud-usage-metering-job",
   CloudSpendAlertJob = "cloud-spend-alert-job",
   CloudSpendAlertFanOutJob = "cloud-spend-alert-fan-out-job",
+  UsageThresholdAlertJob = "usage-threshold-alert-job",
+  UsageThresholdAlertFanOutJob = "usage-threshold-alert-fan-out-job",
   CloudFreeTierUsageThresholdJob = "cloud-free-tier-usage-threshold-job",
   OtelIngestionJob = "otel-ingestion-job",
   IngestionJob = "ingestion-job",
@@ -848,6 +857,18 @@ export type TQueueJobTypes = {
         timestamp: Date;
         id: string;
         name: QueueJobs.CloudSpendAlertFanOutJob;
+      };
+  [QueueName.UsageThresholdAlertQueue]:
+    | {
+        timestamp: Date;
+        id: string;
+        payload: UsageThresholdAlertJobType;
+        name: QueueJobs.UsageThresholdAlertJob;
+      }
+    | {
+        timestamp: Date;
+        id: string;
+        name: QueueJobs.UsageThresholdAlertFanOutJob;
       };
   [QueueName.CloudFreeTierUsageThresholdQueue]: {
     timestamp: Date;

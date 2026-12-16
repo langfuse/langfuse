@@ -38,6 +38,7 @@ import { ScoreConfigSettings } from "@/src/features/score-configs/components/Sco
 import { env } from "@/src/env.mjs";
 import { PersonalNotificationSettings } from "@/src/features/notifications/components/PersonalNotificationSettings";
 import { ProjectNotificationChannels } from "@/src/features/notifications/components/ProjectNotificationChannels";
+import { ProjectUsageThresholdAlertsSection } from "@/src/features/usage-threshold-alerts/components/ProjectUsageThresholdAlertsSection";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { useWebCallouts } from "@/src/features/web-callouts/useWebCallouts";
 import { DeveloperToolsSettings } from "@/src/features/developer-tools/components/DeveloperToolsSettings";
@@ -76,6 +77,15 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     projectId: project?.id,
     scope: "automations:CUD",
   });
+  const canReadAlerts = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "alerts:read",
+  });
+  const isUsageThresholdAlertEntitled = useHasEntitlement(
+    "usage-threshold-alerts",
+  );
+  const showProjectUsageThresholdAlerts =
+    canReadAlerts && isUsageThresholdAlertEntitled;
   const showScoreConfigSettings = useHasProjectAccess({
     projectId: project?.id,
     scope: "scoreConfigs:read",
@@ -107,6 +117,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showLLMConnectionsSettings: true,
     showProtectedLabelsSettings,
     showProjectNotificationChannels,
+    showProjectUsageThresholdAlerts,
     showScoreConfigSettings,
     showV4Migration,
     showGroups,
@@ -122,6 +133,7 @@ const getProjectSettingsPages = ({
   showLLMConnectionsSettings,
   showProtectedLabelsSettings,
   showProjectNotificationChannels,
+  showProjectUsageThresholdAlerts,
   showScoreConfigSettings,
   showV4Migration,
   showGroups,
@@ -134,6 +146,7 @@ const getProjectSettingsPages = ({
   showLLMConnectionsSettings: boolean;
   showProtectedLabelsSettings: boolean;
   showProjectNotificationChannels: boolean;
+  showProjectUsageThresholdAlerts: boolean;
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
   showGroups: boolean;
@@ -349,6 +362,9 @@ const getProjectSettingsPages = ({
         <PersonalNotificationSettings />
         {showProjectNotificationChannels && (
           <ProjectNotificationChannels projectId={project.id} />
+        )}
+        {showProjectUsageThresholdAlerts && (
+          <ProjectUsageThresholdAlertsSection projectId={project.id} />
         )}
       </div>
     ),

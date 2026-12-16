@@ -25,6 +25,7 @@ import { useBillingInformation } from "./useBillingInformation";
 import { useOpenBillingSupport } from "./useOpenBillingSupport";
 import { api } from "@/src/utils/api";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
+import { OrganizationUsageThresholdAlertsSection } from "@/src/features/usage-threshold-alerts/components/OrganizationUsageThresholdAlertsSection";
 import { MAX_EVENTS_FREE_PLAN } from "@/src/ee/features/billing/constants";
 import { ENTERPRISE_TRIAL_UNIT_LIMIT } from "@langfuse/shared";
 
@@ -39,6 +40,9 @@ export const BillingSettings = () => {
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const isCloudBillingEntitled = useHasEntitlement("cloud-billing");
   const isSpendAlertEntitled = useHasEntitlement("cloud-spend-alerts");
+  const isUsageThresholdAlertEntitled = useHasEntitlement(
+    "usage-threshold-alerts",
+  );
   const spendAlertsLock = useLock("spend-alerts", { hasAccess: true });
   const {
     organization,
@@ -161,6 +165,12 @@ export const BillingSettings = () => {
             <h3 className="font-bold">Spend Alerts</h3>
             <LockedPage id="spend-alerts" size="section" {...spendAlertsLock} />
           </div>
+        )}
+        {organization && isUsageThresholdAlertEntitled && (
+          <OrganizationUsageThresholdAlertsSection
+            orgId={organization.id}
+            projects={organization.projects.filter((p) => !p.deletedAt)}
+          />
         )}
       </div>
     </div>

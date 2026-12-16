@@ -20,6 +20,7 @@ import { installProcessErrorHandlers } from "@langfuse/shared/src/server";
 import helmet from "helmet";
 import { cloudUsageMeteringQueueProcessor } from "./queues/cloudUsageMeteringQueue";
 import { cloudSpendAlertQueueProcessor } from "./queues/cloudSpendAlertQueue";
+import { usageThresholdAlertQueueProcessor } from "./queues/usageThresholdAlertQueue";
 import { isChbConfigured } from "./ee/cloudSpendAlerts/chbApiClient";
 import { cloudFreeTierUsageThresholdQueueProcessor } from "./queues/cloudFreeTierUsageThresholdQueue";
 import { monitorQueueProcessor } from "./queues/monitorQueue";
@@ -42,6 +43,7 @@ import {
   TraceUpsertQueue,
   CloudFreeTierUsageThresholdQueue,
   CloudSpendAlertQueue,
+  UsageThresholdAlertQueue,
   CloudUsageMeteringQueue,
   V4LegacyApiUsageQueue,
   EventPropagationQueue,
@@ -560,6 +562,23 @@ if (
         max: 900,
         duration: 60_000,
       },
+    },
+  );
+}
+
+// Usage Threshold Alert Queue: works on both Cloud (Stripe, CHB/AWS Marketplace)
+// and self-hosted deployments whenever billable_events is populated.
+if (
+  env.QUEUE_CONSUMER_USAGE_THRESHOLD_ALERT_QUEUE_IS_ENABLED === "true" &&
+  env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy"
+) {
+  UsageThresholdAlertQueue.getInstance();
+
+  WorkerManager.register(
+    QueueName.UsageThresholdAlertQueue,
+    usageThresholdAlertQueueProcessor,
+    {
+      concurrency: env.LANGFUSE_USAGE_THRESHOLD_ALERT_QUEUE_CONCURRENCY,
     },
   );
 }

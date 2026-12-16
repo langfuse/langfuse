@@ -14,6 +14,7 @@ import { DeleteOrganizationDialogController } from "@/src/features/organizations
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { BillingSettings } from "@/src/ee/features/billing/components/BillingSettings";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
+import { OrganizationUsageThresholdAlertsSection } from "@/src/features/usage-threshold-alerts/components/OrganizationUsageThresholdAlertsSection";
 import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
 import { useLock } from "@/src/features/plan-locks/hooks";
 import { LockedPage } from "@/src/features/plan-locks/components/LockedPage/LockedPage";
@@ -308,11 +309,25 @@ const getOrganizationSettingsPages = ({
     title: "Usage",
     slug: "usage",
     section: "Organization",
-    cmdKKeywords: ["usage", "units", "traces", "observations", "scores"],
+    cmdKKeywords: [
+      "usage",
+      "units",
+      "traces",
+      "observations",
+      "scores",
+      "alerts",
+      "threshold",
+    ],
     content: (
-      <div>
-        <Header title="Usage" />
-        <OrganizationUsageBreakdown orgId={organization.id} />
+      <div className="flex flex-col gap-6">
+        <div>
+          <Header title="Usage" />
+          <OrganizationUsageBreakdown orgId={organization.id} />
+        </div>
+        <OrganizationUsageThresholdAlertsSection
+          orgId={organization.id}
+          projects={organization.projects.filter((p) => !p.deletedAt)}
+        />
       </div>
     ),
     show: showUsageSettings,

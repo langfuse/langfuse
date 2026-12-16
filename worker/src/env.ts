@@ -386,6 +386,13 @@ const EnvSchema = z.object({
   QUEUE_CONSUMER_CLOUD_SPEND_ALERT_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
+  QUEUE_CONSUMER_USAGE_THRESHOLD_ALERT_QUEUE_IS_ENABLED: z
+    .enum(["true", "false"])
+    .default("true"),
+  LANGFUSE_USAGE_THRESHOLD_ALERT_QUEUE_CONCURRENCY: z.coerce
+    .number()
+    .positive()
+    .default(5),
   QUEUE_CONSUMER_FREE_TIER_USAGE_THRESHOLD_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
