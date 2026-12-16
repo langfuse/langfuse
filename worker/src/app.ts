@@ -586,7 +586,6 @@ if (
   );
 }
 
-// Cloud Usage Spike Alert Queue: Only enable in cloud environment when feature flag is enabled
 if (env.QUEUE_CONSUMER_EXPERIMENT_CREATE_QUEUE_IS_ENABLED === "true") {
   WorkerManager.register(
     QueueName.ExperimentCreate,
