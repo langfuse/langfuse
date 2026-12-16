@@ -3990,9 +3990,13 @@ async fn gateway_rate_limits_do_not_block_without_redis_and_format_native_429_re
     }
 }
 
-async fn rate_limited_resolution(org_id: &str, provider_url: &str) -> Response<Body> {
+async fn rate_limited_resolution(
+    api_format: ApiFormat,
+    org_id: &str,
+    provider_url: &str,
+) -> Response<Body> {
     let bytes = to_bytes(
-        resolution_response_for(ApiFormat::OpenAiChatCompletions, "provider-secret").into_body(),
+        resolution_response_for(api_format, "provider-secret").into_body(),
         4096,
     )
     .await
@@ -4022,9 +4026,19 @@ async fn gateway_rate_limits_return_429_over_http_with_redis() {
     let org_for_web = org_id.clone();
     let provider = FakeServer::start(|_| async { Response::new(Body::from("{}")) }).await;
     let provider_url = provider.url.clone();
-    let web = FakeServer::start(move |_| {
+    let web = FakeServer::start(move |req| {
         let (org_id, provider_url) = (org_for_web.clone(), provider_url.clone());
-        async move { rate_limited_resolution(&org_id, &provider_url).await }
+        async move {
+            let bytes = to_bytes(req.into_body(), 4096).await.unwrap();
+            let api_format = if std::str::from_utf8(&bytes)
+                .is_ok_and(|body| body.contains("\"anthropic.messages\""))
+            {
+                ApiFormat::AnthropicMessages
+            } else {
+                ApiFormat::OpenAiChatCompletions
+            };
+            rate_limited_resolution(api_format, &org_id, &provider_url).await
+        }
     })
     .await;
 
@@ -4084,16 +4098,33 @@ async fn gateway_rate_limits_return_429_over_http_with_redis() {
         "rate-limited request must not reach upstream"
     );
 
-    // Verify written keys carry dynamic PX TTLs (fast 60 RPM rule expires much sooner than slow 2 RPM rule), then clean up.
+    // Non-generation routes (Anthropic count_tokens) do not consume or block on RPM quota.
+    let count_tokens = client
+        .post(format!(
+            "{}/anthropic/v1/messages/count_tokens",
+            gateway.url
+        ))
+        .header("x-api-key", "gateway-key")
+        .header("anthropic-version", "2023-06-01")
+        .header("content-type", "application/json")
+        .body(r#"{"model":"Production key:claude-sonnet-4-6","messages":[]}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(count_tokens.status(), StatusCode::OK);
+    assert_eq!(provider.calls(), 3);
+
+    verify_rate_limit_ttls_and_cleanup(&redis_url, &org_id).await;
+}
+
+async fn verify_rate_limit_ttls_and_cleanup(redis_url: &str, org_id: &str) {
     let redis = crate::redis_store::GatewayRedis::new(crate::config::SpendCountersConfig {
-        nodes: vec![redis_url],
+        nodes: vec![redis_url.to_owned()],
         cluster: false,
     });
     let breaker = crate::redis_store::Breaker::new();
-    let fast_key =
-        crate::rate_limits::counter_key(&org_id, "rl-fast:key:key-1:all:requests:minute");
-    let slow_key =
-        crate::rate_limits::counter_key(&org_id, "rl-slow:key:key-1:all:requests:minute");
+    let fast_key = crate::rate_limits::counter_key(org_id, "rl-fast:key:key-1:all:requests:minute");
+    let slow_key = crate::rate_limits::counter_key(org_id, "rl-slow:key:key-1:all:requests:minute");
     let mut ttl_pipe = redis::pipe();
     ttl_pipe
         .cmd("PTTL")

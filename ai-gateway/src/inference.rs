@@ -536,8 +536,8 @@ impl InferenceService {
     ) -> Result<Option<crate::spend::SpendRecording>, ResolutionError> {
         let outcome = async {
             crate::policy_limits::check_request(route, context.request_limits(), request.body())?;
-            self.rate_limits.check(context).await?;
             if route.captures_generation() {
+                self.rate_limits.check(context).await?;
                 self.spend_limits
                     .check(context, gateway_key, correlation.id())
                     .await
