@@ -67,9 +67,12 @@ const HEADER_NAME_PLACEHOLDERS: Record<VirtualModelRuleOp, string> = {
   remove: "anthropic-beta",
 };
 
-export function countVirtualModelConfigOverrides(
-  draft: VirtualModelConfigDraft,
-): { body: number; headers: number; retries: number; total: number } {
+function countVirtualModelConfigOverrides(draft: VirtualModelConfigDraft): {
+  body: number;
+  headers: number;
+  retries: number;
+  total: number;
+} {
   const body = draft.bodyRules.filter(
     (rule) => rule.key.trim().length > 0,
   ).length;

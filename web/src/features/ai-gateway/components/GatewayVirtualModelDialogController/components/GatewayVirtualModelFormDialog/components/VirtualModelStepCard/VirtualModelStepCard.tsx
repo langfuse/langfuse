@@ -9,7 +9,7 @@ import {
 } from "@langfuse/icons";
 
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -22,10 +22,7 @@ import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/vir
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayVirtualModelStepStrategy } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
-import {
-  countVirtualModelConfigOverrides,
-  VirtualModelConfigEditor,
-} from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/components/VirtualModelConfigEditor/VirtualModelConfigEditor";
+import { VirtualModelConfigEditor } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/components/VirtualModelConfigEditor/VirtualModelConfigEditor";
 import {
   emptyVirtualModelConfigDraft,
   type VirtualModelConfigDraft,
@@ -266,15 +263,6 @@ export function VirtualModelStepCard({
         </div>
 
         <div className="flex flex-col gap-2">
-          {isWeightedSplit ? (
-            <div className="text-muted-foreground grid grid-cols-[minmax(0,1fr)_5.25rem_8.5rem_1.75rem] items-center gap-2 text-xs">
-              <span>Model</span>
-              <span>Weight</span>
-              <span />
-              <span />
-            </div>
-          ) : null}
-
           <div className="flex flex-col gap-2">
             {step.targets.map((target, targetIndex) => (
               <VirtualModelTargetRow
@@ -400,10 +388,6 @@ function VirtualModelTargetRow({
     : rowOptions;
 
   const hasOverrides = configState?.hasOverrides ?? false;
-  const hasConfigError = configState?.hasErrors ?? false;
-  const overrideCount = countVirtualModelConfigOverrides(
-    target.configDraft,
-  ).total;
   const overridesDisabled = !currentValue;
 
   const handleModelValueChange = (value: string) => {
@@ -426,17 +410,22 @@ function VirtualModelTargetRow({
     onConfigChange(targetIndex, nextDraft);
   };
 
+  const showColumnLabels = isWeightedSplit && targetIndex === 0;
+
   return (
     <div className="flex flex-col gap-1">
       <div
         className={clsx(
-          "grid items-center gap-2",
+          "grid items-end gap-2",
           isWeightedSplit
-            ? "grid-cols-[minmax(0,1fr)_5.25rem_8.5rem_1.75rem]"
-            : "grid-cols-[minmax(0,1fr)_8.5rem]",
+            ? "grid-cols-[minmax(0,1fr)_5.25rem_auto_1.75rem]"
+            : "grid-cols-[minmax(0,1fr)_auto]",
         )}
       >
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col gap-1">
+          {showColumnLabels ? (
+            <span className="text-muted-foreground text-xs">Model</span>
+          ) : null}
           <SelectInput
             value={currentValue}
             options={effectiveOptions}
@@ -450,63 +439,53 @@ function VirtualModelTargetRow({
         </div>
 
         {isWeightedSplit ? (
-          <label
-            className={clsx(
-              "bg-background flex h-8 cursor-text items-center justify-between gap-1 rounded-md border px-2.5 focus-within:ring-3",
-              weightSumError
-                ? "border-destructive focus-within:ring-destructive/40"
-                : "border-input focus-within:border-foreground/40 focus-within:ring-foreground/10",
-            )}
-          >
-            <input
-              type="text"
-              inputMode="numeric"
-              aria-label={`Traffic percentage for model ${targetIndex + 1}`}
-              value={target.weight === 0 ? "" : String(target.weight)}
-              onChange={handleWeightInputChange}
-              className="text-foreground w-full min-w-0 border-0 bg-transparent p-0 font-mono text-sm tabular-nums outline-hidden"
-            />
-            <span className="text-muted-foreground shrink-0 text-sm">%</span>
-          </label>
+          <div className="flex flex-col gap-1">
+            {showColumnLabels ? (
+              <span className="text-muted-foreground text-xs">Weight</span>
+            ) : null}
+            <label
+              className={clsx(
+                "bg-background flex h-8 cursor-text items-center justify-between gap-1 rounded-md border px-2.5 focus-within:ring-3",
+                weightSumError
+                  ? "border-destructive focus-within:ring-destructive/40"
+                  : "border-input focus-within:border-foreground/40 focus-within:ring-foreground/10",
+              )}
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label={`Traffic percentage for model ${targetIndex + 1}`}
+                value={target.weight === 0 ? "" : String(target.weight)}
+                onChange={handleWeightInputChange}
+                className="text-foreground w-full min-w-0 border-0 bg-transparent p-0 font-mono text-sm tabular-nums outline-hidden"
+              />
+              <span className="text-muted-foreground shrink-0 text-sm">%</span>
+            </label>
+          </div>
         ) : null}
 
-        <button
+        <Button
           type="button"
+          text="Overrides"
+          icon={SlidersHorizontal}
+          variant="outline"
           disabled={overridesDisabled}
           aria-expanded={isOverridesOpen}
           aria-pressed={isOverridesOpen}
           onClick={handleToggleClick}
-          className={clsx(
-            "focus-visible:ring-foreground/10 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-            isOverridesOpen
-              ? "border-foreground/30 bg-accent/60 text-foreground"
-              : "border-border-contrast bg-background text-foreground hover:bg-accent hover:text-accent-foreground",
-          )}
-        >
-          <SlidersHorizontal size="sm" aria-hidden />
-          <span>Overrides</span>
-          {overrideCount > 0 || hasConfigError ? (
-            <Badge
-              color={hasConfigError ? "error" : "filled"}
-              size="sm"
-              text={
-                hasConfigError && overrideCount === 0
-                  ? "!"
-                  : String(overrideCount)
-              }
-            />
-          ) : null}
-        </button>
+        />
 
         {isWeightedSplit ? (
-          <IconButton
-            type="button"
-            icon={X}
-            label="Remove model from step"
-            variant="plain"
-            size="sm"
-            onClick={handleRemoveClick}
-          />
+          <div className="flex h-8 items-center justify-center">
+            <IconButton
+              type="button"
+              icon={X}
+              label="Remove model from step"
+              variant="plain"
+              size="sm"
+              onClick={handleRemoveClick}
+            />
+          </div>
         ) : null}
       </div>
 
