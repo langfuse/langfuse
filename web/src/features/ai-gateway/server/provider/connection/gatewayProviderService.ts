@@ -71,6 +71,7 @@ import { GatewayProviderRepository } from "./gatewayProviderRepository";
 import { testGatewayModel } from "./testGatewayModel";
 import { GatewayModelCatalogService } from "../models/gatewayModelCatalogService";
 import { getModelDiscoveryAdapter } from "../models/modelDiscoveryRegistry";
+import { isOpenAiModelListingDenied } from "@/src/features/ai-gateway/server/provider/models/adapters/openAi";
 import {
   ANTHROPIC_API_VERSION,
   requestProviderJson,
@@ -992,6 +993,8 @@ async function validateGatewayCredential(
         : undefined,
     fallbackToBearerOn401:
       params.provider === "ANTHROPIC" && Boolean(params.baseURL),
+    isModelListingDenied:
+      params.provider === "OPENAI" ? isOpenAiModelListingDenied : undefined,
     baseURL: params.baseURL,
     extraHeaders: params.extraHeaders,
     usable: check.usable,
@@ -1005,6 +1008,7 @@ async function checkCredentialEndpoint(
     authType?: "bearer" | "x-api-key";
     defaultHeaders?: Record<string, string>;
     fallbackToBearerOn401?: boolean;
+    isModelListingDenied?: (response: Response, body: unknown) => boolean;
     usable?: (body: unknown) => boolean;
   } & ConnectionEndpoint,
 ): Promise<GatewayCredentialValidation> {
@@ -1023,6 +1027,12 @@ async function checkCredentialEndpoint(
     fallbackToBearerOn401: params.fallbackToBearerOn401,
     isUsable: params.usable,
   });
+  if (
+    result.success &&
+    params.isModelListingDenied?.(result.response, result.value)
+  ) {
+    return { modelListingDenied: true };
+  }
   // Providers answer a bad key with any 4xx, so only an outage is retryable.
   // A user-supplied endpoint that cannot be reached or fails is a bad input.
   const status = result.success ? result.response.status : 503;

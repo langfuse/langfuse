@@ -1086,6 +1086,58 @@ describe("AI Gateway model-list credential check", () => {
     });
   });
 
+  it("accepts a restricted OpenAI key missing api.model.read as modelListingDenied while rejecting other 403s", async () => {
+    const missingScopeBody = {
+      error: {
+        message:
+          "You have insufficient permissions for this operation. Missing scopes: api.model.read.",
+        type: "insufficient_permissions",
+      },
+    };
+    const missingScopeFetcher = vi.fn<typeof fetch>(async () =>
+      Response.json(missingScopeBody, { status: 403 }),
+    );
+
+    await expect(
+      testKey({
+        provider: "OPENAI",
+        baseURL: null,
+        fetcher: missingScopeFetcher,
+      }),
+    ).resolves.toEqual({ modelListingDenied: true });
+
+    await expect(
+      openAiModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-restricted",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: missingScopeFetcher,
+      }),
+    ).resolves.toEqual({
+      success: true,
+      models: [],
+      modelListingDenied: true,
+    });
+
+    const otherForbiddenFetcher = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        { error: { message: "Country, region, or territory not supported" } },
+        { status: 403 },
+      ),
+    );
+    await expect(
+      testKey({
+        provider: "OPENAI",
+        baseURL: null,
+        fetcher: otherForbiddenFetcher,
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 403 },
+    });
+  });
+
   it("checks an official Anthropic key with x-api-key and anthropic-version without falling back to Bearer", async () => {
     const invalidKeyBody = {
       type: "error",

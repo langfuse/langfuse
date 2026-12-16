@@ -5,6 +5,8 @@ import { requestJson, standardHttpError } from "./shared";
 import type { ModelDiscoveryAdapter } from "../types";
 
 const UNKNOWN_CREATED_AT = new Date(0).toISOString();
+const MISSING_MODEL_READ_SCOPE =
+  /missing scopes:\s*.*\b(?:api\.)?model\.read\b/i;
 // Unix seconds. A missing or malformed value must not fail discovery.
 const unixTimestampSchema = z
   .number()
@@ -37,6 +39,10 @@ export const openAiModelDiscoveryAdapter: ModelDiscoveryAdapter = {
       headers: { ...extraHeaders, Authorization: `Bearer ${credential}` },
     });
     if (!result.success) return result;
+
+    if (isOpenAiModelListingDenied(result.response, result.value)) {
+      return { success: true, models: [], modelListingDenied: true };
+    }
 
     const error = standardHttpError(result.response);
     if (error) return { success: false, error };
@@ -73,6 +79,34 @@ export function parseOpenAiModelList(
     })),
     expiresAt: shutdowns.length > 0 ? Math.min(...shutdowns) : undefined,
   };
+}
+
+/**
+ * Restricted OpenAI keys without Models Read (`api.model.read`) authenticate
+ * cleanly (invalid keys get 401) but receive 403 on `GET /v1/models`.
+ */
+export function isOpenAiModelListingDenied(
+  response: Response,
+  body: unknown,
+): boolean {
+  if (response.status !== 403) return false;
+  const message = extractOpenAiErrorMessage(body);
+  return message !== null && MISSING_MODEL_READ_SCOPE.test(message);
+}
+
+function extractOpenAiErrorMessage(body: unknown): string | null {
+  if (!body || typeof body !== "object" || !("error" in body)) return null;
+  const { error } = body as { error?: unknown };
+  if (typeof error === "string") return error;
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof (error as { message?: unknown }).message === "string"
+  ) {
+    return (error as { message: string }).message;
+  }
+  return null;
 }
 
 function toCreatedAt(createdSeconds: number | undefined) {
