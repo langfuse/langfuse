@@ -98,6 +98,13 @@ export function GatewayMcpServerTemplateGallery({
   const showStartFromScratch =
     !isSingleCategory && (trimmedSearch.length === 0 || !hasTemplates);
 
+  const handleSearchChange = (nextSearch: string) => {
+    if (nextSearch.trim().length > 0 && activeTab !== "all") {
+      onActiveTabChange("all");
+    }
+    onSearchChange(nextSearch);
+  };
+
   const handleSelectCategory = (key: GatewayMcpServerTemplateGalleryTab) => {
     if (search.length > 0) onSearchChange("");
     onActiveTabChange(key);
@@ -130,7 +137,7 @@ export function GatewayMcpServerTemplateGallery({
           <GallerySidebar
             activeTab={activeTab}
             search={search}
-            onSearchChange={onSearchChange}
+            onSearchChange={handleSearchChange}
             onSelectCategory={handleSelectCategory}
             onMobileCategoryChange={handleMobileCategoryChange}
           />
@@ -218,10 +225,10 @@ function GallerySidebar({
           placeholder="Search templates"
           aria-label="Search MCP server templates"
         />
-        <SelectInput
+        <SelectInput<GatewayMcpServerTemplateGalleryTab | "">
           aria-label="Browse MCP server categories"
           placeholder="Browse categories"
-          value={isSearching ? "all" : activeTab}
+          value={isSearching ? "" : activeTab}
           options={MOBILE_CATEGORY_OPTIONS}
           onValueChange={onMobileCategoryChange}
         />
