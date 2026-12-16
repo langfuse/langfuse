@@ -109,19 +109,20 @@ export function ReportInboxSidebar({
                   {title}
                 </span>
                 {entries.length > 0 && (
-                  <dl className="text-muted-foreground mt-1 flex min-h-5 items-center gap-2 overflow-hidden text-xs">
+                  <dl className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                     {entries.map(({ key, label, text, tone, inboxAlign }) => (
                       <div
                         key={key}
                         className={cn(
-                          "flex min-w-0 items-baseline gap-1",
+                          "flex max-w-full min-w-0 items-center gap-1",
+                          tone && "shrink-0",
                           inboxAlign === "end" && "ml-auto shrink-0",
                         )}
                       >
                         <dt className="text-muted-foreground shrink-0">
                           {label}:
                         </dt>
-                        <dd className="min-w-0 wrap-break-word">
+                        <dd className="min-w-0">
                           {tone ? (
                             <Badge
                               size="sm"
