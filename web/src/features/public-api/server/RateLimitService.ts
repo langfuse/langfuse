@@ -417,6 +417,8 @@ const getPlanBasedRateLimitConfig = (
           return { resource, points: 64 * MiB, durationInSec: 60 };
         case "coupon-redemption":
           return { resource, points: 5, durationInSec: 60 };
+        case "report-export":
+          return { resource, points: 20, durationInSec: 60 };
         default:
           const exhaustiveCheck: never = resource;
           throw new Error(`Unhandled resource case: ${exhaustiveCheck}`);
@@ -527,6 +529,8 @@ const getPlanBasedRateLimitConfig = (
           return { resource, points: 256 * MiB, durationInSec: 60 };
         case "coupon-redemption":
           return { resource, points: 5, durationInSec: 60 };
+        case "report-export":
+          return { resource, points: 30, durationInSec: 60 };
         default:
           const exhaustiveCheck: never = resource;
           throw new Error(`Unhandled resource case: ${exhaustiveCheck}`);
@@ -632,6 +636,8 @@ const getPlanBasedRateLimitConfig = (
           return { resource, points: 5 * GiB, durationInSec: 60 };
         case "coupon-redemption":
           return { resource, points: 5, durationInSec: 60 };
+        case "report-export":
+          return { resource, points: 60, durationInSec: 60 };
         default:
           const exhaustiveCheck: never = resource;
           throw new Error(`Unhandled resource case: ${exhaustiveCheck}`);

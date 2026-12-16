@@ -148,7 +148,7 @@ export default withMiddlewares({
             apiKeyId: "report-export-session",
             publicKey: "report-export-session",
           },
-          "public-api-metrics",
+          "report-export",
         );
       if (rateLimitCheck?.isRateLimited()) {
         return rateLimitCheck.sendRestResponseIfLimited(res);

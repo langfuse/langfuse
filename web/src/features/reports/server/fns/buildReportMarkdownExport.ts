@@ -53,6 +53,17 @@ function slugifyFilename(value: string, fallback: string): string {
   return slug || fallback;
 }
 
+function escapeHeading(value: string): string {
+  return value
+    .replace(/\r?\n/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\\/g, "\\\\")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[[\]`*_~]/g, "\\$&");
+}
+
 function escapeTableCell(value: string): string {
   return value
     .replace(/\r?\n/g, " ")
@@ -131,7 +142,7 @@ function buildInboxReadme({
   snapshot: ReportExportSnapshot;
   entries: InboxReadmeEntry[];
 }): string {
-  const heading = `# ${escapeTableCell(snapshot.title)}`;
+  const heading = `# ${escapeHeading(snapshot.title)}`;
   const propertyDisplay = getInboxPropertyDisplay(snapshot.layout);
   const propertyColumns = resolveInboxPropertyColumns(entries, propertyDisplay);
   const headers = ["Document", ...propertyColumns.map(({ label }) => label)];
