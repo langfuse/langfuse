@@ -93,7 +93,7 @@ export function MonthlyIngestionLimitBanner({
             ? "Raise or remove the cap in Usage & Billing to resume ingestion. "
             : "Ask an organization owner to raise or remove the cap to resume ingestion. "}
           <a
-            href="https://langfuse.com/docs/administration/drop-non-llm-spans"
+            href="https://langfuse.com/faq/all/unwanted-http-database-spans#reduce-billable-units"
             target="_blank"
             rel="noopener"
             className="underline"

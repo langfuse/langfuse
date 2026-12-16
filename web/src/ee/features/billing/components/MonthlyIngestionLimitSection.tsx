@@ -282,7 +282,7 @@ function MonthlyIngestionLimitForm({
                 actions={[
                   {
                     text: "Find and drop non-LLM spans",
-                    href: "https://langfuse.com/docs/administration/drop-non-llm-spans",
+                    href: "https://langfuse.com/faq/all/unwanted-http-database-spans#reduce-billable-units",
                   },
                 ]}
               >

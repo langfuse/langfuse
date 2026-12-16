@@ -16,7 +16,7 @@ import {
 } from "@react-email/components";
 
 const DROP_NON_LLM_SPANS_DOCS_URL =
-  "https://langfuse.com/docs/administration/drop-non-llm-spans";
+  "https://langfuse.com/faq/all/unwanted-http-database-spans#reduce-billable-units";
 
 export type CloudIngestionLimitEmailVariant = "warning" | "blocked";
 
