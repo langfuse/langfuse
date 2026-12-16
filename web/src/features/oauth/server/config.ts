@@ -50,10 +50,13 @@ export function getGatewayResource(): string {
   return `${getIssuer()}/ai-gateway`;
 }
 
-/** getMcpResourceMetadataUrl follows RFC 9728: the well-known segment goes between host and path. */
+/**
+ * getMcpResourceMetadataUrl is where the 401 challenge points MCP clients
+ * (RFC 9728 §5.1): below the issuer, so it is served under a base path too.
+ * Without one it is also the RFC's default location.
+ */
 export function getMcpResourceMetadataUrl(): string {
-  const resource = new URL(getMcpResource());
-  return `${resource.origin}/.well-known/oauth-protected-resource${resource.pathname}`;
+  return `${getIssuer()}/.well-known/oauth-protected-resource/api/public/mcp`;
 }
 
 export function withBasePath(path: string): string {
