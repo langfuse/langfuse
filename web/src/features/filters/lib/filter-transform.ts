@@ -1,6 +1,6 @@
 import {
   type FilterState,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type SingleValueOption,
 } from "@langfuse/shared";
 
@@ -22,7 +22,7 @@ export type ColumnToBackendKeyMap = Record<string, string>;
  */
 export function normalizeFilterColumnNames(
   filters: FilterState,
-  columnDefinitions: ColumnDefinition[],
+  columnDefinitions: UiColumnDefinition[],
 ): FilterState {
   return filters.map((filter) => {
     const colDef = columnDefinitions.find(
@@ -69,7 +69,7 @@ export const normalizeSingleValueOptions = (
 export function transformFiltersForBackend(
   filters: FilterState,
   columnMap: ColumnToBackendKeyMap,
-  _columnDefinitions?: ColumnDefinition[],
+  _columnDefinitions?: UiColumnDefinition[],
 ): FilterState {
   return filters.map((filter) => {
     // Apply backend column remapping (e.g., "tags" → "traceTags" for ClickHouse)

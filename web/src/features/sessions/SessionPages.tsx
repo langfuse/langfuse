@@ -50,7 +50,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 import Page from "@/src/components/layouts/Page";
 import {
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type FilterState,
   type SessionViewInputSchema,
   TableViewPresetTableName,
@@ -1116,7 +1116,7 @@ const SessionEventsPageContent: React.FC<{
     tableName: sessionEventsTableName,
     contextId: projectId,
   });
-  const positionInTraceColumn: ColumnDefinition = React.useMemo(
+  const positionInTraceColumn: UiColumnDefinition = React.useMemo(
     () => ({
       name: "Position in Trace",
       id: "positionInTrace",

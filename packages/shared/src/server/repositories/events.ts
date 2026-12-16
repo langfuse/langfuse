@@ -1,6 +1,11 @@
 import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import type { Condition } from "./events-predicate";
+import {
+  EVENTS_FIELD_LOWERINGS,
+  eventsLoweringSql,
+  type EventsScalarFieldId,
+} from "./events-predicate-fields";
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { isTopicFilter } from "../../topics";
@@ -3037,18 +3042,15 @@ export const getEventsGroupedByUserId = async (
 export const getEventsNumericStatsByFilterColumn = async (
   projectId: string,
   filter: FilterState,
-  columnId: Exclude<
-    NumericEventsTableColumnId,
-    "inputTokens" | "outputTokens" | "inputCost" | "outputCost"
+  columnId: Extract<
+    Exclude<
+      NumericEventsTableColumnId,
+      "inputTokens" | "outputTokens" | "inputCost" | "outputCost"
+    >,
+    EventsScalarFieldId
   >,
   clickhouseSettings?: ClickHouseSettings,
 ) => {
-  const column = eventsTableCols.find((col) => col.id === columnId);
-
-  if (!column || column.type !== "number") {
-    throw new Error(`Column ${columnId} is not supported for numeric stats`);
-  }
-
   const eventsFilter = new FilterList(
     createFilterFromFilterState(
       filter,
@@ -3057,7 +3059,7 @@ export const getEventsNumericStatsByFilterColumn = async (
     ),
   );
 
-  const valueExpression = column.internal;
+  const valueExpression = eventsLoweringSql(EVENTS_FIELD_LOWERINGS[columnId]);
   const appliedEventsFilter = eventsFilter.apply();
 
   // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer

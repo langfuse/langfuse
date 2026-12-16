@@ -1,7 +1,7 @@
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import {
   type FilterState,
-  type ColumnDefinition,
+  type UiColumnDefinition,
   type OrderByState,
 } from "@langfuse/shared";
 import { normalizeFilterColumnNames } from "@/src/features/filters/lib/filter-transform";
@@ -14,7 +14,7 @@ import type { FilterStateMigration } from "@/src/features/filters/lib/filter-con
 export function validateOrderBy(
   orderBy: OrderByState | null,
   columns?: LangfuseColumnDef<any, any>[],
-  filterColumnDefinitions?: ColumnDefinition[],
+  filterColumnDefinitions?: UiColumnDefinition[],
 ): OrderByState | null {
   if (!orderBy || !columns || columns.length === 0) return null;
 
@@ -74,7 +74,7 @@ export function validateOrderBy(
  */
 export function validateFilters(
   filters: FilterState,
-  filterColumnDefinition?: ColumnDefinition[],
+  filterColumnDefinition?: UiColumnDefinition[],
   migrateFilterState?: FilterStateMigration,
 ): FilterState {
   if (!filterColumnDefinition || filterColumnDefinition.length === 0)
