@@ -241,6 +241,9 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
               >
                 Open billing settings
               </Button>
+              <Text className="text-[#666666] text-[12px] leading-[20px] mt-3">
+                Only organization owners can change billing settings and caps.
+              </Text>
             </Section>
 
             <Hr className="border border-solid border-[#eaeaea] my-[26px] mx-0 w-full" />
