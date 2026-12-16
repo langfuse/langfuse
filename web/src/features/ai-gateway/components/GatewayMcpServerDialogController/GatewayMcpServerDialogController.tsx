@@ -5,6 +5,7 @@ import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { env } from "@/src/env.mjs";
 import { GatewayMcpServerFormDialog } from "@/src/features/ai-gateway/components/GatewayMcpServerDialogController/components/GatewayMcpServerFormDialog/GatewayMcpServerFormDialog";
+import { GatewayMcpServerJsonImportDialog } from "@/src/features/ai-gateway/components/GatewayMcpServerDialogController/components/GatewayMcpServerJsonImportDialog/GatewayMcpServerJsonImportDialog";
 import {
   GatewayMcpServerTemplateGallery,
   type GatewayMcpServerTemplateGalleryTab,
@@ -13,6 +14,7 @@ import type { GatewayMcpServerTemplate } from "@/src/features/ai-gateway/constan
 import { GATEWAY_MCP_OAUTH_CALLBACK_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
+import { parseGatewayMcpServerImportJson } from "@/src/features/ai-gateway/fns/parseGatewayMcpServerImportJson";
 import { toGatewayMcpServerTemplateFormValues } from "@/src/features/ai-gateway/fns/toGatewayMcpServerTemplateFormValues";
 import {
   buildDefaultGatewayMcpServerFormValues,
@@ -32,9 +34,12 @@ const DEFAULT_FORM_VALUES = buildDefaultGatewayMcpServerFormValues();
 const CUSTOM_SERVER_DESCRIPTION =
   "Connect a remote Streamable HTTP MCP server through the AI Gateway.";
 
-type TemplateSelection =
+type DialogStep =
+  | { kind: "gallery" }
+  | { kind: "json-import" }
+  | { kind: "custom" }
   | { kind: "template"; template: GatewayMcpServerTemplate }
-  | { kind: "custom" };
+  | { kind: "imported"; summary: string; setupNote?: string };
 
 export type GatewayMcpServerDialogControllerProps = {
   organizationId: string;
@@ -43,7 +48,7 @@ export type GatewayMcpServerDialogControllerProps = {
   children: (control: { openDialog: () => void }) => ReactNode;
 };
 
-/** Manages the two-step "Add MCP server" dialog (template gallery -> prefilled form). */
+/** Manages the multi-step "Add MCP server" dialog (gallery -> optional JSON import -> form). */
 export function GatewayMcpServerDialogController({
   organizationId,
   gatewayBaseUrl,
@@ -153,10 +158,12 @@ function McpServerDialogContent({
   onSubmit,
 }: McpServerDialogContentProps) {
   const formId = useId();
-  const [selection, setSelection] = useState<TemplateSelection | null>(null);
+  const [step, setStep] = useState<DialogStep>({ kind: "gallery" });
   const [activeTab, setActiveTab] =
     useState<GatewayMcpServerTemplateGalleryTab>("all");
   const [search, setSearch] = useState("");
+  const [importJson, setImportJson] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
   const {
     form,
     endpointUrl,
@@ -174,52 +181,82 @@ function McpServerDialogContent({
     form.reset(
       toGatewayMcpServerTemplateFormValues(template, { langfuseMcpUrl }),
     );
-    setSelection({ kind: "template", template });
+    setStep({ kind: "template", template });
   };
 
   const handleSelectCustom = () => {
     if (isSubmitting) return;
     onClearError();
     form.reset(toGatewayMcpServerTemplateFormValues(null));
-    setSelection({ kind: "custom" });
+    setStep({ kind: "custom" });
+  };
+
+  const handleSelectImportJson = () => {
+    if (isSubmitting) return;
+    setImportError(null);
+    setStep({ kind: "json-import" });
+  };
+
+  const handleImportJsonChange = (nextValue: string) => {
+    setImportJson(nextValue);
+    if (importError !== null) setImportError(null);
+  };
+
+  const handleContinueImportJson = () => {
+    if (isSubmitting) return;
+    const result = parseGatewayMcpServerImportJson(importJson);
+    if (!result.ok) {
+      setImportError(result.error);
+      return;
+    }
+    onClearError();
+    setImportError(null);
+    form.reset(result.values);
+    setStep({
+      kind: "imported",
+      summary: result.summary,
+      setupNote: result.setupNote,
+    });
   };
 
   const handleBack = () => {
     if (isSubmitting) return;
     onClearError();
-    setSelection(null);
+    setImportError(null);
+    setStep(
+      step.kind === "imported" ? { kind: "json-import" } : { kind: "gallery" },
+    );
   };
 
-  const dialogHeader = getDialogHeader(selection);
+  const dialogHeader = getDialogHeader(step);
+  const backLabel =
+    step.kind === "imported"
+      ? "Back to JSON import"
+      : "Back to MCP server templates";
+  const backAction =
+    step.kind !== "gallery" && !isSubmitting
+      ? { onClick: handleBack, label: backLabel }
+      : undefined;
+  const dialogActions = getDialogActions({
+    step,
+    formId,
+    isSubmitting,
+    submitDisabledReason,
+    canContinueImport: importJson.trim().length > 0,
+    onContinueImport: handleContinueImportJson,
+  });
 
   return (
     <Dialog
       title={dialogHeader.title}
       description={dialogHeader.description}
       size="xl"
-      closeOnInteractionOutside={selection === null}
-      noCapture={selection !== null}
-      back={
-        selection !== null && !isSubmitting
-          ? { onClick: handleBack, label: "Back to MCP server templates" }
-          : undefined
-      }
-      actions={
-        selection !== null
-          ? [
-              {
-                label: "Create server",
-                type: "submit",
-                form: formId,
-                loading: isSubmitting,
-                disabled: Boolean(submitDisabledReason),
-                disabledReason: submitDisabledReason,
-              },
-            ]
-          : undefined
-      }
+      closeOnInteractionOutside={step.kind === "gallery"}
+      noCapture={step.kind !== "gallery"}
+      back={backAction}
+      actions={dialogActions}
     >
-      {selection === null ? (
+      {step.kind === "gallery" ? (
         <GatewayMcpServerTemplateGallery
           activeTab={activeTab}
           onActiveTabChange={setActiveTab}
@@ -227,54 +264,123 @@ function McpServerDialogContent({
           onSearchChange={setSearch}
           onSelectTemplate={handleSelectTemplate}
           onSelectCustom={handleSelectCustom}
+          onSelectImportJson={handleSelectImportJson}
         />
-      ) : (
+      ) : null}
+      {step.kind === "json-import" ? (
+        <GatewayMcpServerJsonImportDialog
+          value={importJson}
+          error={importError}
+          onChange={handleImportJsonChange}
+        />
+      ) : null}
+      {step.kind === "custom" ||
+      step.kind === "template" ||
+      step.kind === "imported" ? (
         <GatewayMcpServerFormDialog
-          key={selection.kind === "template" ? selection.template.id : "custom"}
+          key={getFormMeta(step).key}
           formId={formId}
           form={form}
           endpointUrl={endpointUrl}
           oauthCallbackUrl={oauthCallbackUrl}
           requiresSharedApiKey={requiresSharedApiKey}
           requiresOAuthClientSecret={requiresOAuthClientSecret}
-          description={
-            selection.kind === "template"
-              ? selection.template.description
-              : undefined
-          }
-          setupNote={
-            selection.kind === "template"
-              ? selection.template.setupNote
-              : undefined
-          }
-          docsUrl={
-            selection.kind === "template"
-              ? selection.template.docsUrl
-              : undefined
-          }
+          description={getFormMeta(step).description}
+          setupNote={getFormMeta(step).setupNote}
+          docsUrl={getFormMeta(step).docsUrl}
           errorMessage={errorMessage}
           onSubmit={onSubmit}
         />
-      )}
+      ) : null}
     </Dialog>
   );
 }
 
-function getDialogHeader(selection: TemplateSelection | null) {
-  if (selection === null) {
-    return {
-      title: "Add MCP server",
-      description: undefined,
-    };
+function getDialogHeader(step: DialogStep) {
+  switch (step.kind) {
+    case "gallery":
+      return { title: "Add MCP server", description: undefined };
+    case "json-import":
+      return { title: "Import JSON", description: undefined };
+    case "custom":
+      return {
+        title: "Custom MCP server",
+        description: CUSTOM_SERVER_DESCRIPTION,
+      };
+    case "imported":
+      return { title: "Imported server", description: undefined };
+    case "template":
+      return { title: step.template.name, description: undefined };
   }
-  if (selection.kind === "custom") {
-    return {
-      title: "Custom MCP server",
-      description: CUSTOM_SERVER_DESCRIPTION,
-    };
+}
+
+function getDialogActions({
+  step,
+  formId,
+  isSubmitting,
+  submitDisabledReason,
+  canContinueImport,
+  onContinueImport,
+}: {
+  step: DialogStep;
+  formId: string;
+  isSubmitting: boolean;
+  submitDisabledReason: string | undefined;
+  canContinueImport: boolean;
+  onContinueImport: () => void;
+}) {
+  switch (step.kind) {
+    case "gallery":
+      return undefined;
+    case "json-import":
+      return [
+        {
+          label: "Continue",
+          type: "button" as const,
+          disabled: !canContinueImport,
+          onClick: onContinueImport,
+        },
+      ];
+    case "custom":
+    case "template":
+    case "imported":
+      return [
+        {
+          label: "Create server",
+          type: "submit" as const,
+          form: formId,
+          loading: isSubmitting,
+          disabled: Boolean(submitDisabledReason),
+          disabledReason: submitDisabledReason,
+        },
+      ];
   }
-  return {
-    title: selection.template.name,
-    description: undefined,
-  };
+}
+
+function getFormMeta(
+  step: Extract<DialogStep, { kind: "custom" | "template" | "imported" }>,
+) {
+  switch (step.kind) {
+    case "custom":
+      return {
+        key: "custom",
+        description: undefined,
+        setupNote: undefined,
+        docsUrl: undefined,
+      };
+    case "imported":
+      return {
+        key: "imported",
+        description: step.summary,
+        setupNote: step.setupNote,
+        docsUrl: undefined,
+      };
+    case "template":
+      return {
+        key: step.template.id,
+        description: step.template.description,
+        setupNote: step.template.setupNote,
+        docsUrl: step.template.docsUrl,
+      };
+  }
 }

@@ -2223,6 +2223,16 @@ describeWithClickhouse("golden: events column-mapping filter family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // The value expression is the column's own SQL: one case per caller-reachable
+  // numeric column that renders more than a bare column reference.
+  it.each(["timeToFirstToken", "totalCost", "totalTokens"] as const)(
+    "getEventsNumericStatsByFilterColumn column=%s",
+    async (column) => {
+      await getEventsNumericStatsByFilterColumn(FIXED_PROJECT_ID, [], column);
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
   it("getUsersFromEventsTable filter=mappedColumns", async () => {
     await getUsersFromEventsTable(FIXED_PROJECT_ID, MAPPED_COLUMNS_FILTER);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();

@@ -526,8 +526,8 @@ const events = {
     // The mouse pointer entered a slide of the banner under Home's Ask box.
     // Once per slide for each project shown. Props: slide.
     "home_banner_hover",
-    // The pager of the banner under Home's Ask box changed the slide. Props:
-    // slide (the slide switched to).
+    // The banner under Home's Ask box moved to another slide: by pager, arrow,
+    // swipe or key. Props: slide (the slide switched to).
     "home_banner_slide_switch",
     // The Home with the Ask box was shown. Props: aiFeaturesEnabled,
     // hasTraces. The denominator for how often people ask from Home.

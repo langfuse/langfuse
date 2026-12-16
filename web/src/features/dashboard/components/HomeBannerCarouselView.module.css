@@ -114,3 +114,13 @@
   background: #c9cad6;
   vertical-align: -2px;
 }
+
+/* The slide track scrolls sideways. The arrows and the pager show where it is,
+   so it paints no scrollbar. */
+.track {
+  scrollbar-width: none;
+}
+
+.track::-webkit-scrollbar {
+  display: none;
+}

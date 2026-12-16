@@ -4,6 +4,49 @@ import { normalizeSpanIO } from "../../../parser";
 import { mixedNormalizedIOFixtures } from "./__tests__/fixtures";
 
 describe("mixed normalized I/O", () => {
+  it("skips records emptied by side-band extraction while preserving raw input", () => {
+    const definition = {
+      type: "function",
+      function: {
+        name: "editDesignPages",
+        parameters: { type: "object", properties: {} },
+      },
+    };
+    const normalize = (input: unknown) =>
+      normalizeSpanIO({ input, output: null, metadata: undefined });
+
+    const definitionsOnly = normalize({ tools: [definition] });
+    expect(definitionsOnly.messages).toEqual([]);
+    expect(definitionsOnly.toolDefinitions).toMatchObject([
+      { name: "editDesignPages", inputSchema: definition.function.parameters },
+    ]);
+
+    const toolsAndSystem = normalize({
+      tools: [definition],
+      system: "You are helpful.",
+    });
+    expect(toolsAndSystem.messages).toEqual([
+      {
+        role: "system",
+        source: "input",
+        parts: [{ type: "text", text: "You are helpful." }],
+      },
+    ]);
+    expect(toolsAndSystem.toolDefinitions).toMatchObject([
+      { name: "editDesignPages", inputSchema: definition.function.parameters },
+    ]);
+
+    for (const input of [{}, { tools: [{ unsupported: true }] }]) {
+      expect(normalize(input).messages).toEqual([
+        {
+          role: "user",
+          source: "input",
+          parts: [{ type: "data", value: input }],
+        },
+      ]);
+    }
+  });
+
   it.each(mixedNormalizedIOFixtures)("$name", ({ spanIO, expected }) => {
     expect(normalizeSpanIO(spanIO)).toEqual({
       ...expected,

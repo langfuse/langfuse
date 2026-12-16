@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Plug } from "@langfuse/icons";
+import { Braces, Plug, type IconComponent } from "@langfuse/icons";
 
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -72,6 +72,11 @@ const WIDE_ICON_IDS = new Set([
   "wix",
 ]);
 
+const START_OPTION_TONE_CLASSES: Record<StartOptionTone, string> = {
+  violet: "bg-light-violet text-dark-violet",
+  yellow: "bg-light-yellow text-dark-yellow",
+};
+
 export type GatewayMcpServerTemplateGalleryTab =
   | "all"
   | GatewayMcpServerTemplateCategory;
@@ -83,6 +88,7 @@ export type GatewayMcpServerTemplateGalleryProps = {
   onSearchChange: (search: string) => void;
   onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
   onSelectCustom: () => void;
+  onSelectImportJson: () => void;
 };
 
 /** Preconfigured remote MCP server template picker with a category rail, rendered inside `Dialog`. */
@@ -93,6 +99,7 @@ export function GatewayMcpServerTemplateGallery({
   onSearchChange,
   onSelectTemplate,
   onSelectCustom,
+  onSelectImportJson,
 }: GatewayMcpServerTemplateGalleryProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const trimmedSearch = search.trim();
@@ -143,7 +150,10 @@ export function GatewayMcpServerTemplateGallery({
             >
               <div className="flex flex-col gap-10 p-5">
                 {showStartFromScratch ? (
-                  <StartFromScratchSection onSelectCustom={onSelectCustom} />
+                  <StartFromScratchSection
+                    onSelectCustom={onSelectCustom}
+                    onSelectImportJson={onSelectImportJson}
+                  />
                 ) : null}
                 {hasTemplates ? (
                   sections.map((section) => (
@@ -269,39 +279,79 @@ function SidebarCategoryButton({
 
 type StartFromScratchSectionProps = {
   onSelectCustom: () => void;
+  onSelectImportJson: () => void;
 };
 
 function StartFromScratchSection({
   onSelectCustom,
+  onSelectImportJson,
 }: StartFromScratchSectionProps) {
   return (
     <section className="flex flex-col gap-3">
       <h4 className="text-foreground text-base font-bold">
         Start from scratch
       </h4>
-      <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
-        <button
-          type="button"
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 @2xl:grid-cols-3">
+        <StartOptionCard
+          icon={Plug}
+          tone="violet"
+          title="Remote server"
+          description="Enter URL and authentication yourself."
           onClick={onSelectCustom}
-          className={cn(
-            styles.startCard,
-            "bg-popover focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-shadow focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
-          )}
-        >
-          <span className="bg-light-violet text-dark-violet inline-flex size-10 shrink-0 items-center justify-center rounded-md">
-            <Plug size="base" aria-hidden />
-          </span>
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-foreground text-sm font-bold">
-              Remote server
-            </span>
-            <span className="text-muted-foreground text-xs leading-snug">
-              Enter URL and authentication yourself.
-            </span>
-          </span>
-        </button>
+        />
+        <StartOptionCard
+          icon={Braces}
+          tone="yellow"
+          title="Import JSON"
+          description="Paste an mcpServers config from any client."
+          onClick={onSelectImportJson}
+        />
       </div>
     </section>
+  );
+}
+
+type StartOptionTone = "violet" | "yellow";
+
+type StartOptionCardProps = {
+  icon: IconComponent;
+  tone: StartOptionTone;
+  title: string;
+  description: string;
+  onClick: () => void;
+};
+
+function StartOptionCard({
+  icon: Icon,
+  tone,
+  title,
+  description,
+  onClick,
+}: StartOptionCardProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        styles.startCard,
+        "bg-popover focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-shadow focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+      )}
+    >
+      <span
+        className={cn(
+          START_OPTION_TONE_CLASSES[tone],
+          "inline-flex size-10 shrink-0 items-center justify-center rounded-md",
+        )}
+      >
+        <Icon size="base" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-foreground text-sm font-bold">{title}</span>
+        <span className="text-muted-foreground text-xs leading-snug">
+          {description}
+        </span>
+      </span>
+    </button>
   );
 }
 
