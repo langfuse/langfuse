@@ -11,6 +11,7 @@ import {
 } from "@/src/features/topics/prepare-topic-display";
 import {
   prepareTopicGroups,
+  type TopicGroup,
   useTopicGroupView,
 } from "@/src/features/topics/topic-groups";
 
@@ -92,6 +93,7 @@ type StoryGroupSpec = {
   name: string;
   kind: "label" | "parent";
   collapsedByDefault?: boolean;
+  labelColor?: TopicGroup["labelColor"];
   /** Where the group's cluster sits on the story map. */
   center: [number, number];
   topics: { name: string; count: number }[];
@@ -163,6 +165,7 @@ function groupedStoryFacet({
         description: "",
         kind: group.kind,
         collapsedByDefault: group.collapsedByDefault ?? false,
+        labelColor: group.labelColor,
       })),
       topics,
       map: {
@@ -229,6 +232,7 @@ export const sentimentGroupsStory = groupedStoryFacet({
       id: "negative",
       name: "Negative",
       kind: "label",
+      labelColor: "pink",
       center: [40, -10],
       topics: [
         { name: "Frustration with repeated failed edits", count: 74 },
@@ -246,6 +250,7 @@ export const sentimentGroupsStory = groupedStoryFacet({
       id: "positive",
       name: "Positive",
       kind: "label",
+      labelColor: "green",
       center: [-40, 20],
       topics: [
         { name: "Thanks after a successful fix", count: 41 },
@@ -258,6 +263,7 @@ export const sentimentGroupsStory = groupedStoryFacet({
       id: "neutral",
       name: "Neutral",
       kind: "label",
+      labelColor: "blue",
       collapsedByDefault: true,
       center: [0, 45],
       topics: [

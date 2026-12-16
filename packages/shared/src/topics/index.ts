@@ -442,6 +442,18 @@ export type TopicFacetOutputDefinition = z.infer<
   typeof topicFacetOutputDefinitionSchema
 >;
 
+/** The category hues a label can take, by token name, in the order groups take them automatically. */
+export const TOPIC_LABEL_COLORS = [
+  "violet",
+  "blue",
+  "amber",
+  "pink",
+  "green",
+  "teal",
+] as const;
+export const topicLabelColorSchema = z.enum(TOPIC_LABEL_COLORS);
+export type TopicLabelColor = z.infer<typeof topicLabelColorSchema>;
+
 /** How maps are built from a facet's summaries and how views show them; unversioned. */
 export const topicFacetOutputConfigSchema = z.object({
   clustering: z
@@ -453,6 +465,10 @@ export const topicFacetOutputConfigSchema = z.object({
     .object({
       /** Hidden in views until picked. */
       hiddenLabels: z.array(topicLabelValueSchema).default([]),
+      /** Picked color per label; labels without one take an automatic color. */
+      labelColors: z
+        .record(topicLabelValueSchema, topicLabelColorSchema)
+        .optional(),
     })
     .default({ hiddenLabels: [] }),
 });

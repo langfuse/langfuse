@@ -10,6 +10,7 @@ import {
   type TopicAssignment,
   type TopicDefinition,
   type TopicFacet,
+  type TopicFacetOutputConfig,
   type TopicRun,
   type TopicSummary,
   type TopicTimeRange,
@@ -199,7 +200,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
     const grouping = topicGrouping(
       run?.topics ?? [],
       new Map(count.topics.map((topic) => [topic.topicId, topic.count])),
-      facet.outputConfig.display.hiddenLabels,
+      facet.outputConfig.display,
     );
     // Parents group topics and never get a tile, even if a trace was assigned to one.
     const current = new Map(
@@ -277,7 +278,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
 function topicGrouping(
   definitions: TopicDefinition[],
   counts: Map<string, number>,
-  hiddenLabels: string[],
+  { hiddenLabels, labelColors }: TopicFacetOutputConfig["display"],
 ) {
   const leaves = definitions.filter((topic) => topic.type !== "parent");
   const parents = definitions.filter((topic) => topic.type === "parent");
@@ -322,6 +323,7 @@ function topicGrouping(
       description: "",
       kind: "label",
       collapsedByDefault: hidden.has(label),
+      labelColor: labelColors?.[label],
     })),
     groupOf: (topic: TopicDefinition) =>
       topic.labels[0] ? `label:${topic.labels[0]}` : null,
