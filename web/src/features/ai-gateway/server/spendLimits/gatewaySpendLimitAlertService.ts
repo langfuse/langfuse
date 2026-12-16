@@ -27,6 +27,8 @@ import {
   GATEWAY_DEFAULT_SPEND_LIMIT_ID_SEPARATOR,
   GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
 } from "./gatewayDefaultSpendLimits";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/config";
+
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "./gatewayOrganizationSpendLimitScope";
 import { GatewaySpendLimitRepository } from "./gatewaySpendLimitRepository";
 
@@ -189,6 +191,67 @@ export class GatewaySpendLimitAlertService {
   }
 }
 
+const USER_LIMITS_SELECT = {
+  ...REPORTED_USER_SELECT,
+  gatewaySpendLimits: {
+    where: { scope: "USER" as const },
+    select: { organizationId: true },
+  },
+} as const;
+
+const CALLING_KEY_SELECT = {
+  id: true,
+  note: true,
+  displaySecretKey: true,
+  orgId: true,
+  organization: { select: { cloudConfig: true } },
+  userId: true,
+  user: { select: USER_LIMITS_SELECT },
+  gatewayAssociation: { select: { apiKeyId: true } },
+  _count: { select: { gatewaySpendLimits: true } },
+} as const;
+
+/**
+ * findCaller names who sent a gateway request: its API key, or for an OAuth
+ * access token the user it acts as, under the id the gateway resolved it to.
+ * An OAuth caller has no key-level limits.
+ */
+async function findCaller(prisma: PrismaClient, fastHashedSecretKey: string) {
+  const key = await prisma.apiKey.findUnique({
+    where: { fastHashedSecretKey },
+    select: CALLING_KEY_SELECT,
+  });
+  if (key) return key;
+  const token = await prisma.oAuthToken.findFirst({
+    where: { id: fastHashedSecretKey, type: "ACCESS" },
+    select: {
+      grant: {
+        select: {
+          id: true,
+          organizationMembership: {
+            select: {
+              orgId: true,
+              organization: { select: { cloudConfig: true } },
+              userId: true,
+              user: { select: USER_LIMITS_SELECT },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!token) return null;
+  const { organizationMembership: membership } = token.grant;
+  return {
+    id: `${OAUTH_GRANT_KEY_PREFIX}${token.grant.id}`,
+    note: null,
+    displaySecretKey: "",
+    ...membership,
+    gatewayAssociation: null,
+    _count: { gatewaySpendLimits: 0 },
+  };
+}
+
 /**
  * The reported limits that still apply to the calling key at the reported
  * counting start and have the reported threshold enabled: the key's own, its
@@ -208,28 +271,7 @@ async function findReportedLimits(
     }[];
   },
 ) {
-  const callingKey = await prisma.apiKey.findUnique({
-    where: { fastHashedSecretKey: params.fastHashedSecretKey },
-    select: {
-      id: true,
-      note: true,
-      displaySecretKey: true,
-      orgId: true,
-      organization: { select: { cloudConfig: true } },
-      userId: true,
-      user: {
-        select: {
-          ...REPORTED_USER_SELECT,
-          gatewaySpendLimits: {
-            where: { scope: "USER" },
-            select: { organizationId: true },
-          },
-        },
-      },
-      gatewayAssociation: { select: { apiKeyId: true } },
-      _count: { select: { gatewaySpendLimits: true } },
-    },
-  });
+  const callingKey = await findCaller(prisma, params.fastHashedSecretKey);
   if (!callingKey?.orgId) return [];
   const { orgId, userId, user } = callingKey;
 
