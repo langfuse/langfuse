@@ -73,9 +73,19 @@ export type BillingSubscriptionInfo = {
 /** @internal */
 export class BillingService {
   constructor(
-    private stripe: Stripe,
+    private stripe: Stripe | undefined,
     private ctx: OrgAuthedContext,
   ) {}
+
+  private requireStripe(): Stripe {
+    if (!this.stripe) {
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Stripe client not initialized",
+      });
+    }
+    return this.stripe;
+  }
 
   /** Returns true if a Price is metered (classic `usage_type` or flexible `recurring.meter`). */
   private isMetered(price: Stripe.Price | undefined): boolean {
@@ -206,7 +216,7 @@ export class BillingService {
           limit: limit,
         });
 
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         // Note: We assume each stripe Customer has only one subscription
         // if this changes, we need to update the code to not leak other subscriptions
@@ -268,7 +278,7 @@ export class BillingService {
         spanKind: SpanKind.CLIENT,
       },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
         const schedule = subscription.schedule;
 
         if (!schedule) {
@@ -331,7 +341,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.subscription.getInfo", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { org, parsedOrg } = await this.getParsedOrg(orgId);
 
@@ -578,7 +588,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.billingPortal.create", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
         const stripeCustomerId = parsedOrg.cloudConfig?.stripe?.customerId;
@@ -650,7 +660,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.checkout.create", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
 
@@ -810,7 +820,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.subscription.changePlan", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
 
@@ -1200,7 +1210,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.subscription.cancel", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
 
@@ -1305,7 +1315,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.subscription.reactivate", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
 
@@ -1411,7 +1421,7 @@ export class BillingService {
         spanKind: SpanKind.CLIENT,
       },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
         // Deleting the org would leave CHB billing the customer from the
@@ -1520,7 +1530,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.subscription.clearSchedule", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
 
@@ -1582,7 +1592,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.invoices.list", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
 
@@ -1819,9 +1829,10 @@ export class BillingService {
         const stripeSubscriptionId =
           parsedOrg.cloudConfig?.stripe?.activeSubscriptionId;
 
-        // [A] We have a user with an active subscription -> get usage from Stripe
+        // [A] We have a user with an active subscription -> get usage from Stripe.
+        // Without a Stripe client, go straight to the cycle fallback below.
         // ------------------------------------------------------------------------------------------------
-        if (stripeCustomerId && stripeSubscriptionId) {
+        if (client && stripeCustomerId && stripeSubscriptionId) {
           span.setAttributes({
             "stripe.customer_id": stripeCustomerId,
             "stripe.subscription_id": stripeSubscriptionId,
@@ -1944,7 +1955,7 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.subscription.applyPromotion", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.stripe;
+        const client = this.requireStripe();
 
         const { parsedOrg } = await this.getParsedOrg(orgId);
 
@@ -2110,19 +2121,5 @@ export class BillingService {
  * Creates a BillingService instance from a TRPC context.
  * This is the preferred way to create a BillingService in router endpoints.
  */
-export const createBillingServiceFromContext = (ctx: OrgAuthedContext) => {
-  // A cloud deployment without a Stripe key still serves the cached cycle for
-  // organizations that have no subscription. Those reads never call Stripe.
-  // A Stripe API call fails with the same error as a missing client.
-  const client =
-    defaultStripeClient ??
-    new Proxy({} as Stripe, {
-      get() {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Stripe client not initialized",
-        });
-      },
-    });
-  return new BillingService(client, ctx);
-};
+export const createBillingServiceFromContext = (ctx: OrgAuthedContext) =>
+  new BillingService(defaultStripeClient, ctx);
