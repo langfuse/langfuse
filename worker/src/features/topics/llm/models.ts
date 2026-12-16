@@ -697,6 +697,29 @@ export async function mergeJudgeCall<T>(
   );
 }
 
+/** Prototype: a structured call on the project's clustering model for parent topics (names and placement). */
+export async function hierarchyCall<T>(
+  models: TopicsModels,
+  system: string,
+  input: string,
+  schema: z.ZodType<T>,
+  outputLimit: number,
+  onCost?: (costDetails: Record<string, number>) => void,
+) {
+  return structuredCall(
+    [{ text: system }],
+    input,
+    schema,
+    outputLimit,
+    "naming",
+    models.clustering,
+    models.projectId,
+    undefined,
+    "topics-hierarchy",
+    onCost,
+  );
+}
+
 export async function nameTopicGroup(
   models: TopicsModels,
   group: PreparedTopicNamingGroup & {
