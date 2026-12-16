@@ -1,20 +1,19 @@
-/* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
-import { type HeatmapCell } from "@/src/features/score-analytics/lib/heatmap-utils";
+import { type HeatmapCell as HeatmapCellData } from "@/src/features/score-analytics/lib/heatmap-utils";
 import { getContrastColor } from "@/src/features/score-analytics/lib/color-scales";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { cn } from "@/src/utils/tailwind";
 import { useState } from "react";
 
 interface HeatmapCellProps {
-  cell?: HeatmapCell;
+  cell?: HeatmapCellData;
   color?: string; // Color for the cell (computed by parent)
-  renderTooltip?: (cell: HeatmapCell) => React.ReactNode;
+  renderTooltip?: (cell: HeatmapCellData) => React.ReactNode;
 }
 
 interface CellWithDataProps {
-  cell: HeatmapCell;
+  cell: HeatmapCellData;
   color?: string;
-  renderTooltip?: (cell: HeatmapCell) => React.ReactNode;
+  renderTooltip?: (cell: HeatmapCellData) => React.ReactNode;
 }
 
 /**
@@ -117,11 +116,7 @@ function CellWithData({ cell, color, renderTooltip }: CellWithDataProps) {
 /**
  * Public routing component that determines which cell type to render
  */
-export function HeatmapCellComponent({
-  cell,
-  color,
-  renderTooltip,
-}: HeatmapCellProps) {
+export function HeatmapCell({ cell, color, renderTooltip }: HeatmapCellProps) {
   // Route to appropriate component based on whether cell has data
   if (!cell) {
     return <EmptyCell />;

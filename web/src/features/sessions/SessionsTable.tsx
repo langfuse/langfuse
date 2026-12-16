@@ -51,7 +51,8 @@ import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFil
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { api } from "@/src/utils/api";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import type Decimal from "decimal.js";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";

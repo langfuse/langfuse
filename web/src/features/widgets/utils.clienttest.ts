@@ -1,6 +1,18 @@
 import { type FilterState } from "@langfuse/shared";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
-import { mergeWidgetAndDashboardFilters } from "./utils";
+import { formatMetricName, mergeWidgetAndDashboardFilters } from "./utils";
+
+describe("formatMetricName", () => {
+  it("uses a measure's display name after the aggregation", () => {
+    expect(formatMetricName("avg_tokensPerSecond")).toBe(
+      "Avg Total Tokens Per Second",
+    );
+    expect(formatMetricName("avg_outputTokensPerSecond")).toBe(
+      "Avg Output Tokens Per Second",
+    );
+    expect(formatMetricName("count_count")).toBe("Count");
+  });
+});
 
 /**
  * LFE-14333: on a dashboard, each widget's query is built from the widget's own

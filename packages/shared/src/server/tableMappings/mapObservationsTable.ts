@@ -123,10 +123,11 @@ export const observationsTableUiColumnDefinitions: UiColumnMappings = [
     clickhouseTypeOverwrite: "Decimal64(3)",
   },
   {
-    uiTableName: "Tokens per second",
+    uiTableName: "Output tokens per second",
     uiTableId: "tokensPerSecond",
+    aliases: ["Tokens per second"],
     clickhouseTableName: "observations",
-    clickhouseSelect: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (date_diff('millisecond', start_time, end_time) / 1000))`,
+    clickhouseSelect: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (nullIf(greatest(date_diff('millisecond', start_time, end_time), 0), 0) / 1000))`,
   },
   {
     uiTableName: "Input Cost ($)",

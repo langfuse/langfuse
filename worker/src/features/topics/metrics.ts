@@ -3,6 +3,7 @@ import {
   recordDistribution,
   recordIncrement,
 } from "@langfuse/shared/src/server";
+import type { ClaimRebaseReason } from "./continuity";
 import { TopicsProviderUnavailable } from "./provider-error";
 
 type TopicStage =
@@ -40,6 +41,38 @@ type TopicErrorReason =
   | "definition_readback"
   | "assignment_visibility"
   | "unknown";
+
+export type TopicClaimSkipReason =
+  | "flag_off"
+  | "not_allowlisted"
+  | "single_topic"
+  | "incompatible"
+  | "provisional"
+  | "exploratory"
+  | "collapsed"
+  | "no_previous_topics"
+  | ClaimRebaseReason;
+
+export type TopicRefitMapMetrics = {
+  /** One decision per map, or per label of a per-label map. */
+  claims: (
+    | { applied: true }
+    | { applied: false; reason: TopicClaimSkipReason }
+  )[];
+  perLabel: boolean;
+  claimCounts?: {
+    carried: number;
+    added: number;
+    driftSuccessors: number;
+    retired: number;
+  };
+  /** Topics of this refit's own fit, before the claim rule; with topicCount it shows granularity lag. */
+  freshTopicCount: number;
+  topicCount: number;
+  largestTopicShare: number;
+  /** The rule behind each collapsed fit, and whether its map was published or a carried one kept. */
+  collapsed: { rule: string; published: boolean }[];
+};
 
 /** Who has to act on a failure. Topics builds the request, so rejected input is ours; a trace over the size limit or unusable output from the customer's model is the customer's. */
 export function topicFailureOwner(
@@ -261,6 +294,51 @@ export class TopicMetrics {
       trigger,
       unit: "milliseconds",
     });
+  }
+
+  /** Per-refit claim decision, topic transitions, and published map shape. */
+  refitMap(input: TopicRefitMapMetrics): void {
+    const per_label = String(input.perLabel);
+    for (const claim of input.claims)
+      recordIncrement("langfuse.topics.refit_claim", 1, {
+        applied: String(claim.applied),
+        per_label,
+        ...(claim.applied ? {} : { reason: claim.reason }),
+      });
+    const claimApplied = String(input.claims.some((claim) => claim.applied));
+    if (input.claimCounts) {
+      const actions = [
+        ["carried", input.claimCounts.carried],
+        ["added", input.claimCounts.added],
+        ["drift_successor", input.claimCounts.driftSuccessors],
+        ["retired", input.claimCounts.retired],
+      ] as const;
+      for (const [action, count] of actions) {
+        if (count > 0)
+          recordIncrement("langfuse.topics.refit_claim_topics", count, {
+            action,
+          });
+      }
+    }
+    recordDistribution("langfuse.topics.refit_topic_count", input.topicCount, {
+      claim_applied: claimApplied,
+    });
+    recordDistribution(
+      "langfuse.topics.refit_fresh_topic_count",
+      input.freshTopicCount,
+      { claim_applied: claimApplied },
+    );
+    recordDistribution(
+      "langfuse.topics.refit_largest_topic_share",
+      input.largestTopicShare,
+      { claim_applied: claimApplied },
+    );
+    for (const { rule, published } of input.collapsed)
+      recordIncrement("langfuse.topics.refit_collapsed", 1, {
+        rule,
+        published: String(published),
+        per_label,
+      });
   }
 
   clusteringWorkload(vectors: number, dimensions: number): void {

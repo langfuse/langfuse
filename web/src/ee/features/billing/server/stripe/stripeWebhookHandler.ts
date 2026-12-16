@@ -463,6 +463,90 @@ async function updateOrgBillingCycleAnchor(orgId: string, anchor?: Date) {
   });
 }
 
+/**
+ * Whether the event is for the Stripe subscription an org moves from on its
+ * way to ClickHouse billing, and must not touch the org. That subscription
+ * ends at the migration's start, when CHB's event switches the org. The two
+ * race, so the subscription may neither downgrade the org at its end nor write
+ * Stripe state back after the switch.
+ *
+ * A subscription that no longer ends at the start would bill the customer
+ * alongside CHB, so its events raise an error for a human to cancel it.
+ */
+function isHandledByBillingMigration(
+  parsedOrg: ParsedOrganization,
+  subscription: Stripe.Subscription,
+  action: "created" | "deleted" | "updated",
+): boolean {
+  const migration = parsedOrg.cloudConfig?.migration;
+  if (migration?.fromStripe.subscriptionId !== subscription.id) return false;
+
+  const logPrefix = `[Stripe Webhook] (${env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION}) Subscription ${subscription.id} of org ${parsedOrg.id}`;
+  const startMs = Date.parse(migration.startDate);
+
+  if (migration.status === "switched") {
+    if (endsAt(subscription, startMs)) {
+      logger.info(
+        `${logPrefix}: ignoring subscription.${action}, the org moved to ClickHouse billing`,
+      );
+    } else {
+      reportMigrationProblem(
+        `${logPrefix} is still ${subscription.status} after the org moved to ClickHouse billing, so the customer pays both; cancel it in Stripe`,
+      );
+    }
+    return true;
+  }
+
+  if (action !== "deleted") {
+    if (!endsAt(subscription, startMs)) {
+      reportMigrationProblem(
+        `${logPrefix} no longer ends when its move to ClickHouse billing starts at ${migration.startDate}, so the customer would pay both; cancel it at that date in Stripe`,
+      );
+    }
+    return false;
+  }
+
+  // Set to cancel at its period end, which the migration took as its start,
+  // the subscription ends no earlier than that.
+  const endedAt = subscription.ended_at
+    ? subscription.ended_at * 1000
+    : Date.now();
+  if (endedAt >= startMs) {
+    logger.info(
+      `${logPrefix} ended at the start of its move to ClickHouse billing; the switch takes over`,
+    );
+    return true;
+  }
+  // Cancelled early: the org drops to Hobby like any other, yet CHB still
+  // starts the plan at the migration's start, so a human has to look.
+  reportMigrationProblem(
+    `${logPrefix} ended before its move to ClickHouse billing starts at ${migration.startDate}`,
+  );
+  return false;
+}
+
+/**
+ * Whether the subscription has ended or is set to end at the given time,
+ * either at its period end or at an explicit cancel date.
+ */
+function endsAt(subscription: Stripe.Subscription, timeMs: number): boolean {
+  if (subscription.status === "canceled") return true;
+  if (subscription.cancel_at != null) {
+    return subscription.cancel_at * 1000 === timeMs;
+  }
+  return (
+    subscription.cancel_at_period_end &&
+    subscription.items.data.every(
+      (item) => item.current_period_end * 1000 === timeMs,
+    )
+  );
+}
+
+function reportMigrationProblem(message: string) {
+  logger.error(message);
+  traceException(message);
+}
+
 /** @internal */
 export async function handleSubscriptionChanged(
   subscription: Stripe.Subscription,
@@ -520,6 +604,8 @@ export async function handleSubscriptionChanged(
     return;
   }
   const parsedOrg = lookup.org;
+
+  if (isHandledByBillingMigration(parsedOrg, subscription, action)) return;
 
   if (
     parsedOrg.cloudConfig?.stripe?.activeSubscriptionId &&

@@ -28,7 +28,7 @@ RUN dnf -y upgrade && \
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
 # Node 26 does not bundle Corepack; install pinned build tools with npm.
-RUN npm install -g turbo@2.11.9 pnpm@12.23.0
+RUN npm install -g turbo@2.11.14 pnpm@12.23.0
 # Pass --build-arg NODE_USE_ENV_PROXY=1 when building behind a proxy.
 ARG NODE_USE_ENV_PROXY
 

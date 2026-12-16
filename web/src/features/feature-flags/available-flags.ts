@@ -26,7 +26,10 @@ export const activeFeaturePreviewFlags = featurePreviewFlags.filter(
   (flag) => !retiredFeaturePreviewFlags.includes(flag),
 );
 
-const internalFeaturePreviewFlags = [] as const;
+const internalFeaturePreviewFlags = [
+  "reports",
+  "sessionTranscriptEvals",
+] as const;
 
 export const personalFeaturePreviewFlags = [
   ...userFeaturePreviewFlags,
@@ -72,8 +75,10 @@ export const filterFeaturePreviewFlags = (
 ): FeaturePreviewFlag[] => flags.filter(isFeaturePreviewFlag);
 
 export const featurePreviewLabels = {
+  reports: "Reports",
   sessionViewV2: "Redesigned Session View",
   sessionViewV2Timeline: "Session Timeline",
+  sessionTranscriptEvals: "Session evals",
 } satisfies Record<FeaturePreviewFlag | PersonalFeaturePreviewFlag, string>;
 
 export type FeaturePreviewAvailabilityContext = {

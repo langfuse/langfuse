@@ -72,7 +72,27 @@ const EnvSchema = z.object({
         .map((id) => id.trim())
         .filter(Boolean),
     ),
+  // Internal session evals beta control; not a supported self-hosting configuration.
+  LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
   LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  // Projects that get experimental Topics features (clustering, facet labels) before they ship to everyone.
+  LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS: z
     .string()
     .default("")
     .transform((value) =>

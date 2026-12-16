@@ -28,6 +28,10 @@ export const isInternalViewEnabled = (session: Session | null | undefined) =>
       session?.environment?.enableExperimentalFeatures === true,
   }) && session?.user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false;
 
+export const isReportsEnabled = (session: Session | null | undefined) =>
+  isInternalViewEnabled(session) &&
+  session?.user?.featureFlags.reports === true;
+
 export const parseFlags = (
   dbFlags: string[],
   context: FeaturePreviewAvailabilityContext & {

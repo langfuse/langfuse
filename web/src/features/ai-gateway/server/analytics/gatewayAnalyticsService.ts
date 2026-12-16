@@ -1,5 +1,9 @@
 import { TRPCError } from "@trpc/server";
-import { InvalidRequestError } from "@langfuse/shared";
+import {
+  AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY,
+  AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED,
+  InvalidRequestError,
+} from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import {
   MAX_TIME_SERIES_BREAKDOWN_VALUES,
@@ -12,6 +16,7 @@ import { executeQuery } from "@langfuse/shared/query/server";
 import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
 import type { GatewayTimeSeriesInterval } from "@/src/features/ai-gateway/constants/gatewayTimeSeriesIntervals";
 import { GATEWAY_TRAFFIC_FILTER } from "@/src/features/ai-gateway/constants/gatewayTrafficFilter";
+import { GATEWAY_UNPRICED_CANCELLED_WINDOW_DAYS } from "@/src/features/ai-gateway/constants/gatewayUnpricedCancelled";
 import type { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import {
   getKeyOwnerFilter,
@@ -19,6 +24,7 @@ import {
 } from "@/src/features/ai-gateway/server/gatewayUsageScope";
 
 const MAX_GROUP_SPEND_MEMBERSHIPS = 10_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Gateway analytics run on the observations the gateway records into its ingestion project. */
 export class GatewayAnalyticsService {
@@ -167,6 +173,50 @@ export class GatewayAnalyticsService {
     );
 
     return perGroupRows.flat();
+  }
+
+  /**
+   * Spend-limited gateway requests on unpriced models cancelled mid-stream
+   * in the last 7 days, which were charged $0 because no provider cost arrived.
+   */
+  async getUnpricedCancelledCount(params: {
+    organizationId: string;
+  }): Promise<{ count: number }> {
+    const projectId = await this.configService.getRecordingProjectId(
+      params.organizationId,
+    );
+    if (!projectId) return { count: 0 };
+
+    const to = new Date();
+    const from = new Date(
+      to.getTime() - GATEWAY_UNPRICED_CANCELLED_WINDOW_DAYS * DAY_MS,
+    );
+    const query: QueryType = {
+      view: "observations",
+      dimensions: [],
+      metrics: [{ measure: "count", aggregation: "count" }],
+      filters: [
+        GATEWAY_TRAFFIC_FILTER,
+        {
+          column: "metadata",
+          type: "stringObject",
+          key: AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY,
+          operator: "=",
+          value: AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED,
+        },
+      ],
+      timeDimension: null,
+      fromTimestamp: from.toISOString(),
+      toTimestamp: to.toISOString(),
+      orderBy: null,
+      chartConfig: { type: "NUMBER" },
+    };
+    const validation = validateQuery(query, "v2");
+    if (!validation.valid) throw new InvalidRequestError(validation.reason);
+
+    const rows = await executeQuery(projectId, query, "v2", true);
+    const count = Number(rows[0]?.count_count ?? 0);
+    return { count: Number.isFinite(count) ? count : 0 };
   }
 }
 

@@ -1,6 +1,7 @@
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { BillingDiscountCodeDialogController } from "@/src/ee/features/billing/components/BillingDiscountCodeDialogController";
 import { formatDiscount } from "@/src/ee/features/billing/utils/formatDiscount";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { api } from "@/src/utils/api";
 
 /** The discounts on an organization's Stripe subscription, each on one line, then the way to add a code. */
@@ -11,9 +12,13 @@ export const BillingDiscountView = ({
   orgId: string;
   hasStripeCustomer: boolean;
 }) => {
+  const hasBillingAccess = useHasOrganizationAccess({
+    organizationId: orgId,
+    scope: "langfuseCloudBilling:CRUD",
+  });
   const { data } = api.cloudBilling.getSubscriptionInfo.useQuery(
     { orgId },
-    { enabled: hasStripeCustomer },
+    { enabled: hasStripeCustomer && hasBillingAccess },
   );
   const discounts = (data?.discounts ?? []).map((discount) => ({
     id: discount.id,

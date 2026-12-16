@@ -158,6 +158,7 @@ describe("useChatMLParser", () => {
   it.each([
     ["Skill", { skill: "refund-policy" }, "SKILL.md"],
     ["skill", { name: "refund-policy" }, "SKILL.md"],
+    ["skill", { id: "refund-policy" }, "SKILL.md"],
     ["skill", { name: "/skills/refund-policy" }, "SKILL.md"],
     ["skill", { name: "/skills/refund-policy/SKILL.md" }, "SKILL.md"],
     [

@@ -15,7 +15,10 @@ import { EditorFieldRow } from "./EditorFieldRow";
 import { InlineNameField } from "./InlineNameField";
 import { seriesColor } from "@/src/features/widgets/chart-library/seriesColors";
 import { type MultiQueryWidgetContext } from "./useMultiQueryWidget";
-import { readableMultiQueryField } from "./multiQueryModel";
+import {
+  readableMultiQueryField,
+  readableMultiQueryMeasure,
+} from "./multiQueryModel";
 import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 
 import {
@@ -319,7 +322,7 @@ export function MultiQuerySourceEditor({
                   : availableMeasures
                 ).map((measure) => ({
                   value: measure,
-                  label: readableMultiQueryField(measure),
+                  label: readableMultiQueryMeasure(measure),
                 }))}
                 onValueChange={(measure) =>
                   updateMetrics(

@@ -1,5 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
-import type tailwindColors from "tailwindcss/colors";
+import { type ChartThreshold } from "@langfuse/shared/dashboards";
+
+export type { ChartThreshold };
 
 export interface DataPoint {
   time_dimension: string | undefined;
@@ -96,28 +98,6 @@ export type MetricFormatterFunction = (
   value: number,
   options: FormatMetricOptions,
 ) => FormattedMetric;
-
-/** ChartThresholdOperator picks the violation region a chart tints around a threshold. */
-type ChartThresholdOperator = "GT" | "GTE" | "LT" | "LTE" | "EQ" | "NEQ";
-
-/** ChartThresholdColor is one of Tailwind's palette family names. */
-type ChartThresholdColor = {
-  [K in keyof typeof tailwindColors]: (typeof tailwindColors)[K] extends Record<
-    string,
-    string
-  >
-    ? K
-    : never;
-}[keyof typeof tailwindColors] &
-  string;
-
-/** ChartThreshold renders a horizontal reference line plus an operator-derived tinted violation region. */
-export interface ChartThreshold {
-  value: number;
-  operator: ChartThresholdOperator;
-  color: ChartThresholdColor;
-  label?: string;
-}
 
 export interface ChartProps {
   data: DataPoint[];

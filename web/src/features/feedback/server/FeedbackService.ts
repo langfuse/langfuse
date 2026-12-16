@@ -4,12 +4,11 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
   ServiceUnavailableError,
+  type RateLimitResource,
+  type RateLimitScope,
 } from "@langfuse/shared";
-import {
-  type ApiAccessScope,
-  logger,
-  recordIncrement,
-} from "@langfuse/shared/src/server";
+import type { z } from "zod";
+import { logger, recordIncrement } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import type {
@@ -17,11 +16,19 @@ import type {
   PostFeedbackResponseType,
 } from "@/src/features/public-api/types/feedback";
 
-export type FeedbackSource = "langfuse-mcp" | "public-api";
+export type FeedbackSource = "langfuse-mcp" | "public-api" | "web-ai-gateway";
+
+export type FeedbackSubmissionInput = Omit<
+  PostFeedbackBodyType,
+  "targetType"
+> & {
+  targetType: PostFeedbackBodyType["targetType"] | "ai-gateway";
+};
 
 type FeedbackContext = {
-  projectId: string;
+  projectId?: string;
   orgId: string;
+  userEmail?: string;
 };
 
 type SlackTextObject = {
@@ -113,6 +120,7 @@ export const isProductFeedbackAvailable = (): boolean => !isHipaaCloudRegion();
 const feedbackSourceLabel: Record<FeedbackSource, string> = {
   "langfuse-mcp": "Langfuse MCP",
   "public-api": "Public API",
+  "web-ai-gateway": "AI Gateway (Web)",
 };
 
 const buildFeedbackSlackMessage = ({
@@ -122,7 +130,7 @@ const buildFeedbackSlackMessage = ({
   context,
 }: {
   id: string;
-  input: PostFeedbackBodyType;
+  input: FeedbackSubmissionInput;
   source: FeedbackSource;
   context: FeedbackContext;
 }): FeedbackSlackMessage => {
@@ -157,15 +165,28 @@ const buildFeedbackSlackMessage = ({
   appendPlainTextSection(blocks, "🎯 Goal / use case:", input.goal);
   appendPlainTextSection(blocks, "🔗 Reference URL:", input.referenceUrl);
 
+  const contextElements: SlackTextObject[] = [
+    plainText(`🧾 Receipt: ${id}`, SLACK_FIELD_TEXT_LIMIT),
+    plainText(`🏢 Org: ${context.orgId}`, SLACK_FIELD_TEXT_LIMIT),
+  ];
+
+  if (context.projectId) {
+    contextElements.push(
+      plainText(`📁 Project: ${context.projectId}`, SLACK_FIELD_TEXT_LIMIT),
+    );
+  }
+
+  if (context.userEmail) {
+    contextElements.push(
+      plainText(`👤 User: ${context.userEmail}`, SLACK_FIELD_TEXT_LIMIT),
+    );
+  }
+
   blocks.push(
     { type: "divider" },
     {
       type: "context",
-      elements: [
-        plainText(`🧾 Receipt: ${id}`, SLACK_FIELD_TEXT_LIMIT),
-        plainText(`🏢 Org: ${context.orgId}`, SLACK_FIELD_TEXT_LIMIT),
-        plainText(`📁 Project: ${context.projectId}`, SLACK_FIELD_TEXT_LIMIT),
-      ],
+      elements: contextElements,
     },
   );
 
@@ -205,10 +226,14 @@ export const submitFeedback = async ({
   input,
   source,
   scope,
+  rateLimitResource = "feedback",
+  userEmail,
 }: {
-  input: PostFeedbackBodyType;
+  input: FeedbackSubmissionInput;
   source: FeedbackSource;
-  scope: ApiAccessScope;
+  scope: RateLimitScope;
+  rateLimitResource?: z.infer<typeof RateLimitResource>;
+  userEmail?: string;
 }): Promise<PostFeedbackResponseType> => {
   if (!isProductFeedbackAvailable()) {
     throw new LangfuseNotFoundError();
@@ -216,7 +241,7 @@ export const submitFeedback = async ({
 
   const rateLimitCheck = await RateLimitService.getInstance().rateLimitRequest(
     scope,
-    "feedback",
+    rateLimitResource,
   );
   if (rateLimitCheck?.isRateLimited()) {
     recordIncrement("langfuse.feedback.submission", 1, {
@@ -257,7 +282,8 @@ export const submitFeedback = async ({
     source,
     context: {
       orgId: scope.orgId,
-      projectId: scope.projectId ?? "unknown",
+      projectId: scope.projectId ?? undefined,
+      userEmail,
     },
   });
 

@@ -520,6 +520,12 @@ const events = {
     // AI features were turned on from the Halo dialog. Props: entryPoint.
     "ai_features_enabled",
     "entry_point_click",
+    // A slide of the banner under Home's Ask box was clicked. Props: slide
+    // ("coding_agents" | "topics").
+    "home_banner_click",
+    // The Home with the Ask box was shown. Props: aiFeaturesEnabled,
+    // hasTraces. The denominator for how often people ask from Home.
+    "home_viewed",
     "layout_changed",
     "new_chat_started",
     "new_chat_turn",
@@ -555,6 +561,10 @@ const events = {
     "guardrail_updated",
     "guardrail_targets_updated",
     "guardrail_deleted",
+    "feedback_card_dismissed",
+    "feedback_dialog_opened",
+    "feedback_book_call_clicked",
+    "feedback_submitted",
   ],
   cmd_k_menu: ["opened", "search_entered", "navigated"],
   // Sidebar presentation, using state flags and static sources.
