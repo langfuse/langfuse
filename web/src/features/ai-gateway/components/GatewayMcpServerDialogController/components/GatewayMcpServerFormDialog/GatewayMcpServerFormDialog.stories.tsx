@@ -1,5 +1,4 @@
 import { useId } from "react";
-import type { IconComponent } from "@langfuse/icons";
 import { fn } from "storybook/test";
 
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
@@ -25,7 +24,6 @@ const GITHUB_TEMPLATE = GATEWAY_MCP_SERVER_TEMPLATES[0]!;
 function StoryMcpServerFormDialog({
   title = "Add MCP server",
   description = "Connect a remote Streamable HTTP MCP server through the AI Gateway.",
-  icon,
   onBack,
   gatewayBaseUrl,
   oauthCallbackUrl,
@@ -38,7 +36,6 @@ function StoryMcpServerFormDialog({
 }: {
   title?: string;
   description?: string;
-  icon?: IconComponent;
   onBack?: () => void;
   gatewayBaseUrl: string;
   oauthCallbackUrl?: string;
@@ -60,7 +57,6 @@ function StoryMcpServerFormDialog({
     <Dialog
       title={title}
       description={description}
-      icon={icon}
       size="xl"
       noCapture
       back={
@@ -126,7 +122,6 @@ export const PrefilledFromTemplate = meta.story({
   args: {
     title: GITHUB_TEMPLATE.name,
     description: GITHUB_TEMPLATE.description,
-    icon: GITHUB_TEMPLATE.icon,
     setupNote: GITHUB_TEMPLATE.setupNote,
     docsUrl: GITHUB_TEMPLATE.docsUrl,
     onBack: fn(),

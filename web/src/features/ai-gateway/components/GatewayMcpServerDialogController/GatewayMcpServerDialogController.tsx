@@ -179,7 +179,6 @@ function McpServerDialogContent({
     <Dialog
       title={dialogHeader.title}
       description={dialogHeader.description}
-      icon={dialogHeader.icon}
       size="xl"
       closeOnInteractionOutside={selection === null}
       noCapture={selection !== null}
@@ -243,19 +242,16 @@ function getDialogHeader(selection: TemplateSelection | null) {
     return {
       title: "Add MCP server",
       description: undefined,
-      icon: undefined,
     };
   }
   if (selection.kind === "custom") {
     return {
       title: "Custom MCP server",
       description: CUSTOM_SERVER_DESCRIPTION,
-      icon: undefined,
     };
   }
   return {
     title: selection.template.name,
     description: selection.template.description,
-    icon: selection.template.icon,
   };
 }
