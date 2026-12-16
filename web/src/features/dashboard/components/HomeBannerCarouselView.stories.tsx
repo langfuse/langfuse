@@ -50,6 +50,29 @@ export const TestPagerSwitchesTheSlide = meta.story({
   },
 });
 
+export const TestFocusMovesWithTheSlide = meta.story({
+  name: "(Test) Focus moves with the slide when the track scrolls",
+  play: async ({ canvasElement }) => {
+    // Only a real key press scrolls the track under the focused card.
+    if (!("__vitest_browser__" in globalThis)) return;
+    const { userEvent: browserUserEvent } = await import("vitest/browser");
+    const canvas = within(canvasElement);
+
+    canvas
+      .getByRole("link", { name: /Use Langfuse with coding agents/ })
+      .focus();
+    await browserUserEvent.keyboard("{ArrowRight}");
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: "Slide 2 of 2" }),
+      ).toHaveAttribute("aria-current", "true"),
+    );
+    await expect(
+      canvas.getByRole("link", { name: /Introducing Topics/ }),
+    ).toHaveFocus();
+  },
+});
+
 export const TestArrowsShowOnHoverAndSwitchTheSlide = meta.story({
   name: "(Test) The arrows show on hover and switch the slide",
   play: async ({ canvasElement }) => {
