@@ -7,10 +7,6 @@ import {
 } from "d3-shape";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import {
-  BAR_RADIUS,
-  X_AXIS_LABEL_CHARACTER_WIDTH,
-} from "@/src/components/design-system/charts/constants";
-import {
   type MultiQuerySeries,
   type MultiQueryValue,
 } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
@@ -67,6 +63,8 @@ const TEXT_PRIMARY = "#0f172a";
 const TEXT_MUTED = "#64748b";
 
 const CHART_WIDTH = 720;
+const BAR_RADIUS = 2;
+const X_AXIS_LABEL_CHARACTER_WIDTH = 7;
 const PLOT_FRAME = {
   left: 74,
   right: 24,
