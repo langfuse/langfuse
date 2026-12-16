@@ -135,7 +135,11 @@ export function useSampleObservationFilterOptions({
     const visibleOptions = removeInternalEvaluationEnvironmentOptions(
       toObservedOptions(filterOptions, isFilterOptionsPending),
     );
-    const mapped = mapObservedOptions(visibleOptions);
+    const aliasedOptions =
+      visibleOptions !== undefined && visibleOptions.traceTags !== undefined
+        ? { ...visibleOptions, tags: visibleOptions.traceTags }
+        : visibleOptions;
+    const mapped = mapObservedOptions(aliasedOptions);
     return addDatasetNameObservedOptions(mapped, datasetOptions);
   }, [
     datasetOptions,

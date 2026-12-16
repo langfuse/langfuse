@@ -131,7 +131,7 @@ describe("useSampleObservationFilterOptions", () => {
       retryColumn,
     });
 
-    const { result } = renderHook(() =>
+    const { result, rerender } = renderHook(() =>
       useSampleObservationFilterOptions({
         projectId: "project-id",
         startTimeFilter: [],
@@ -144,6 +144,7 @@ describe("useSampleObservationFilterOptions", () => {
       }),
     );
 
+    expect(result.current.observed?.tags).toBeUndefined();
     expect(result.current.erroredColumns.has("tags")).toBe(true);
     expect(result.current.retryingColumns.has("tags")).toBe(true);
 
@@ -152,5 +153,19 @@ describe("useSampleObservationFilterOptions", () => {
 
     result.current.retryColumn("tags");
     expect(retryColumn).toHaveBeenCalledWith("traceTags");
+
+    useEventsFilterOptionsMock.mockReturnValue({
+      filterOptions: { traceTags: [{ value: "billing", count: 4 }] },
+      isFilterOptionsPending: false,
+      erroredColumns: new Set(),
+      retryingColumns: new Set(),
+      requestColumns,
+      retryColumn,
+    });
+    rerender();
+
+    expect(result.current.observed?.tags).toEqual([
+      { value: "billing", count: 4 },
+    ]);
   });
 });
