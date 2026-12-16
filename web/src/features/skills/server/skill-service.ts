@@ -336,6 +336,24 @@ export class SkillService {
       sha256Hash: { in: hashes },
       files: { some: { projectId: params.projectId } },
     } satisfies Prisma.SkillBlobWhereInput;
+    const blobs = await this.prisma.skillBlob.findMany({
+      where,
+      select: { contentLength: true },
+    });
+    if (blobs.length !== hashes.length) {
+      throw new LangfuseNotFoundError("One or more skill files not found");
+    }
+    // Sizes are checked before text is loaded so one response stays within
+    // the size a single skill version may have.
+    const totalBytes = blobs.reduce(
+      (total, blob) => total + blob.contentLength,
+      0,
+    );
+    if (totalBytes > env.LANGFUSE_SKILL_MAX_BYTES) {
+      throw new InvalidRequestError(
+        `Skill file contents must not exceed ${env.LANGFUSE_SKILL_MAX_BYTES} UTF-8 bytes per request. Request fewer hashes.`,
+      );
+    }
     const data = await this.prisma.skillBlob.findMany({
       where,
       select: { sha256Hash: true, content: true },

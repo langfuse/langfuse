@@ -779,6 +779,27 @@ describe("SkillService versions", () => {
     }
   });
 
+  it("rejects a file contents batch above LANGFUSE_SKILL_MAX_BYTES without loading content", async () => {
+    const test = setup();
+    env.LANGFUSE_SKILL_MAX_BYTES =
+      test.blobs[0]!.contentLength + test.blobs[1]!.contentLength - 1;
+    try {
+      await expect(
+        test.service.getFileContents({
+          projectId: "project",
+          sha256Hashes: test.blobs.map((blob) => blob.sha256Hash),
+        }),
+      ).rejects.toThrow("Request fewer hashes");
+      expect(test.db.skillBlob.findMany).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          select: { contentLength: true },
+        }),
+      );
+    } finally {
+      env.LANGFUSE_SKILL_MAX_BYTES = 1_000_000;
+    }
+  });
+
   it("only looks up latest when the default production version is missing", async () => {
     const test = setup();
     const input = {
