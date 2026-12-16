@@ -1,4 +1,9 @@
-import { InvalidRequestError, LangfuseConflictError } from "@langfuse/shared";
+import {
+  ForbiddenError,
+  InvalidRequestError,
+  LangfuseConflictError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
@@ -30,6 +35,7 @@ import {
 import { handleGetReport } from "@/src/features/mcp/server/reports/tools/getReport";
 import { handleGetReportDocument } from "@/src/features/mcp/server/reports/tools/getReportDocument";
 import { handlePatchReportDraft } from "@/src/features/mcp/server/reports/tools/patchReportDraft";
+import { handleValidateReport } from "@/src/features/mcp/server/reports/tools/validateReport";
 import { MAX_REPORT_NESTING } from "@/src/features/reports/schema";
 import {
   readLatestDraft,
@@ -594,6 +600,167 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
   expect(main?.jsonl.split("\n").map((line) => JSON.parse(line))).toEqual([
     firstBlock,
     secondBlock,
+  ]);
+});
+
+it("denies Reports MCP tools access to another project's report for the same user", async () => {
+  const { projectId: projectAId, orgId, user } = await prepare();
+  const projectB = await prisma.project.create({
+    data: { name: "Project B", orgId },
+  });
+  await createOrgMembership(prisma, {
+    userId: user.id,
+    orgId,
+    role: "OWNER",
+  });
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { featureFlags: { push: "reports" } },
+  });
+
+  const createHaloContext = async (
+    projectId: string,
+  ): Promise<AuthorizedServerContext> => {
+    const key = await createApiKey(prisma, {
+      tenant: OrganizationId(orgId),
+      scope: ProjectId(projectId),
+      role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+      createdBy: UserId(user.id),
+      isInAppAgentKey: true,
+    });
+    const authenticated = await authenticator.authenticate({
+      headers: {
+        authorization: `Basic ${Buffer.from(`${key.publicKey}:${key.secretKey}`).toString("base64")}`,
+      },
+      allowInAppAgentKey: true,
+    });
+    if (!authenticated.success) throw authenticated.error;
+    return {
+      projectId,
+      orgId,
+      apiKeyId: key.id,
+      publicKey: key.publicKey,
+      plan: "oss",
+      rateLimitOverrides: [],
+      accessAuditLogEnabled: false,
+      inAppAgent: {
+        permissions: "tool-allowlist",
+        allowedToolNames: ["patchReportDraft"],
+      },
+      auth: authenticated.context,
+    };
+  };
+
+  const [contextA, contextB] = await Promise.all([
+    createHaloContext(projectAId),
+    createHaloContext(projectB.id),
+  ]);
+
+  const initialBlock = {
+    id: "intro",
+    schema: "text@1" as const,
+    props: {},
+    content: [
+      {
+        type: "paragraph" as const,
+        content: [{ type: "text" as const, text: "Project B secret" }],
+      },
+    ],
+  };
+  const createdInB = (await handlePatchReportDraft(
+    {
+      title: "Project B report",
+      documents: [
+        {
+          op: "upsert",
+          documentId: "main",
+          title: "Main",
+          blocks: [{ op: "upsert", block: initialBlock }],
+        },
+      ],
+    },
+    contextB,
+  )) as { reportId: string; revision: number };
+
+  // Positive controls: the same user can read and validate the report in project B.
+  await expect(
+    handleGetReport({ reportId: createdInB.reportId }, contextB),
+  ).resolves.toMatchObject({
+    reportId: createdInB.reportId,
+    revision: createdInB.revision,
+  });
+  await expect(
+    handleGetReportDocument(
+      {
+        reportId: createdInB.reportId,
+        documentId: "main",
+        revision: createdInB.revision,
+      },
+      contextB,
+    ),
+  ).resolves.toMatchObject({
+    reportId: createdInB.reportId,
+    items: [{ line: 1, block: initialBlock }],
+  });
+  await expect(
+    handleValidateReport({ reportId: createdInB.reportId }, contextB),
+  ).resolves.toEqual({ revision: createdInB.revision });
+
+  // Cross-project denials: an in-app-agent context bound to project A cannot
+  // read, mutate, or validate project B's report.
+  await expect(
+    handleGetReport({ reportId: createdInB.reportId }, contextA),
+  ).rejects.toThrow(LangfuseNotFoundError);
+  await expect(
+    handleGetReportDocument(
+      {
+        reportId: createdInB.reportId,
+        documentId: "main",
+        revision: createdInB.revision,
+      },
+      contextA,
+    ),
+  ).rejects.toThrow(LangfuseNotFoundError);
+  await expect(
+    handlePatchReportDraft(
+      {
+        reportId: createdInB.reportId,
+        baseRevision: createdInB.revision,
+        documents: [
+          {
+            op: "upsert",
+            documentId: "main",
+            title: "Overwritten from project A",
+          },
+        ],
+      },
+      contextA,
+    ),
+  ).rejects.toThrow(LangfuseNotFoundError);
+  await expect(
+    handleValidateReport({ reportId: createdInB.reportId }, contextA),
+  ).rejects.toThrow(LangfuseNotFoundError);
+
+  // Rewriting context.projectId to project B without a B-bound key is rejected.
+  await expect(
+    handleGetReport(
+      { reportId: createdInB.reportId },
+      { ...contextA, projectId: projectB.id },
+    ),
+  ).rejects.toThrow(ForbiddenError);
+
+  const unchanged = await readLatestDraft({
+    projectId: projectB.id,
+    reportId: createdInB.reportId,
+    ownerId: user.id,
+  });
+  expect(unchanged.version).toBe(createdInB.revision);
+  expect(unchanged.documents).toEqual([
+    expect.objectContaining({
+      documentId: "main",
+      title: "Main",
+      blocks: [initialBlock],
+    }),
   ]);
 });
 
