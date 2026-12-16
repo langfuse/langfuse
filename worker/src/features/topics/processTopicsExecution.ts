@@ -28,6 +28,7 @@ import {
   readTopicMapAssignments,
   getTopicClusteringSummaries,
   getSampledTopicClusteringSummaries,
+  type TopicClusteringSummary,
   summarizedTopicMatchesQuery,
   saveTopicRun,
   checkUnsetTopicModelParams,
@@ -40,7 +41,6 @@ import {
   type TopicExecution,
   type TopicFacet,
   type TopicFacetVersion,
-  type TopicSummary,
   type TopicRun,
   type TopicRule,
   type TopicFacetProgress,
@@ -67,7 +67,7 @@ import {
 import {
   buildTopicPrototypes,
   buildNamingEvidence,
-  classifyTopic,
+  createTopicClassifier,
   retainPopulatedTopics,
   topicHash,
 } from "./classifier";
@@ -164,7 +164,7 @@ async function saveProgress(
 
 function countSummaries(
   progress: TopicFacetProgress,
-  summaries: TopicSummary[],
+  summaries: TopicClusteringSummary[],
 ) {
   progress.counts.complete = summaries.filter(
     (row) => row.state === "complete",
@@ -177,7 +177,7 @@ function countSummaries(
   ).length;
 }
 
-function summaryTimeRange(summaries: TopicSummary[]): TopicTimeRange {
+function summaryTimeRange(summaries: TopicClusteringSummary[]): TopicTimeRange {
   let from = Infinity;
   let to = -Infinity;
   for (const summary of summaries) {
@@ -193,7 +193,7 @@ async function assignSummaries(
   scope: AssignmentScope,
   facet: TopicFacetVersion,
   progress: TopicFacetProgress,
-  summaries: TopicSummary[],
+  summaries: TopicClusteringSummary[],
   run: TopicRun,
   coordinates: Map<string, [number, number]> = new Map(),
   createdAt = new Date().toISOString(),
@@ -553,7 +553,7 @@ async function clusterFacet(
   facet: TopicFacetVersion,
   definition: TopicFacet | undefined,
   progress: TopicFacetProgress,
-  summaries: TopicSummary[],
+  summaries: TopicClusteringSummary[],
   attempt: TopicRun | null,
   previousMap: TopicRun | null,
 ) {
@@ -640,7 +640,7 @@ async function clusterFacet(
       scope.embeddingConfig.embeddingDimensions,
     );
     const fit = (
-      rows: TopicSummary[],
+      rows: TopicClusteringSummary[],
       settings: Parameters<typeof runTopicClustering>[1],
       label?: string,
     ) =>
@@ -679,7 +679,7 @@ async function clusterFacet(
       );
     const coordinates = new Map<string, [number, number]>();
     const setCoordinates = (
-      rows: TopicSummary[],
+      rows: TopicClusteringSummary[],
       points: readonly [number, number][],
     ) =>
       rows.forEach((row, index) => {
@@ -1042,12 +1042,13 @@ async function clusterFacet(
         topicVersionId: string | null;
       }[] = [];
       const yieldIfNeeded = createEventLoopYielder();
+      const classify = labelClassifier(prototypes, perLabel);
       for (const summary of summaries) {
         if (summary.traceId === null)
           throw new Error("Topics processing requires a trace summary.");
         candidateMemberships.push({
           traceId: summary.traceId,
-          topicVersionId: classifyWithinLabel(summary, prototypes, perLabel),
+          topicVersionId: classify(summary),
         });
         const pause = yieldIfNeeded();
         if (pause) await pause;
@@ -1901,7 +1902,10 @@ async function refitCohort({
   facet: TopicFacetVersion;
   embeddingConfig: TopicEmbeddingConfig;
   scheduled: TopicTimeRange;
-}): Promise<{ summaries: TopicSummary[]; timeRange: TopicTimeRange }> {
+}): Promise<{
+  summaries: TopicClusteringSummary[];
+  timeRange: TopicTimeRange;
+}> {
   const { summaries, timeRange } = await getSampledTopicClusteringSummaries(
     projectId,
     facet,
@@ -2141,7 +2145,7 @@ type LabeledPrototype = Awaited<
 /** One fit: the whole map, or one label's partition of a per-label map. */
 type FitUnit = {
   label: string | null;
-  summaries: TopicSummary[];
+  summaries: TopicClusteringSummary[];
   prototypes: LabeledPrototype[];
   collapse: CollapsedFit | null;
   /** A small label kept as one topic, without a fit. */
@@ -2150,10 +2154,10 @@ type FitUnit = {
 
 /** Summaries grouped by label, in the facet's option order; unlabeled ones are left out. */
 function partitionSummariesByLabel(
-  summaries: readonly TopicSummary[],
+  summaries: readonly TopicClusteringSummary[],
   labels: readonly string[],
-): { label: string; summaries: TopicSummary[] }[] {
-  const buckets = new Map<string, TopicSummary[]>();
+): { label: string; summaries: TopicClusteringSummary[] }[] {
+  const buckets = new Map<string, TopicClusteringSummary[]>();
   for (const summary of summaries) {
     const label = primaryTopicLabel(summary.labels);
     if (!label) continue;
@@ -2169,16 +2173,27 @@ function partitionSummariesByLabel(
 }
 
 /** The nearest topic, only among topics of the summary's label on per-label maps. */
-function classifyWithinLabel(
-  summary: TopicSummary,
+function labelClassifier(
   prototypes: readonly LabeledPrototype[],
   perLabel: boolean,
-): string | null {
-  const label = primaryTopicLabel(summary.labels);
-  const candidates = perLabel
-    ? prototypes.filter((prototype) => prototype.labels[0] === label)
-    : prototypes;
-  return candidates.length > 0
-    ? classifyTopic(summary.embedding, [...candidates]).topicId
-    : null;
+) {
+  const classifiers = new Map<
+    string | null,
+    ReturnType<typeof createTopicClassifier>["classify"] | null
+  >();
+  return (summary: TopicClusteringSummary): string | null => {
+    const label = perLabel ? primaryTopicLabel(summary.labels) : null;
+    let classify = classifiers.get(label);
+    if (classify === undefined) {
+      const candidates = perLabel
+        ? prototypes.filter((prototype) => prototype.labels[0] === label)
+        : prototypes;
+      classify =
+        candidates.length > 0
+          ? createTopicClassifier(candidates).classify
+          : null;
+      classifiers.set(label, classify);
+    }
+    return classify ? classify(summary.embedding).topicId : null;
+  };
 }

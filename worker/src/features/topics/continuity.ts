@@ -1,5 +1,10 @@
 import type { TopicDefinition } from "@langfuse/shared/topics";
-import { classifyTopic, normalizeVector } from "./classifier";
+import {
+  type TopicEmbedding,
+  classifyTopic,
+  createTopicClassifier,
+  normalizeVector,
+} from "./classifier";
 import { createEventLoopYielder } from "./event-loop";
 
 type Membership = {
@@ -310,7 +315,7 @@ type Classification = ReturnType<typeof classifyTopic>;
  * Returns the candidates and each carried topic's state for the next refit, keyed by stable topic ID.
  */
 export async function carryClaimedTopics(
-  embeddings: number[][],
+  embeddings: TopicEmbedding[],
   fitTopics: readonly ClaimPrototype[],
   previousTopics: readonly TopicDefinition[],
   previousState: Record<string, ClaimTopicState>,
@@ -387,16 +392,18 @@ export async function carryClaimedTopics(
 
 /** Every row's previous topic (within its radius) and fit topic. */
 async function classifyRows(
-  embeddings: number[][],
+  embeddings: TopicEmbedding[],
   previous: ClaimPrototype[],
   fit: ClaimPrototype[],
 ) {
   const claims: Classification[] = [];
   const fitIds: (string | null)[] = [];
   const yieldIfNeeded = createEventLoopYielder();
+  const classifyPrevious = createTopicClassifier(previous).classify;
+  const classifyFit = createTopicClassifier(fit).classify;
   for (const embedding of embeddings) {
-    claims.push(classifyTopic(embedding, previous));
-    fitIds.push(classifyTopic(embedding, fit).topicId);
+    claims.push(classifyPrevious(embedding));
+    fitIds.push(classifyFit(embedding).topicId);
     const pause = yieldIfNeeded();
     if (pause) await pause;
   }

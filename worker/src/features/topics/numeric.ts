@@ -86,7 +86,7 @@ process.stdin.on("end", () => {
 });
 `;
 
-function packEmbeddings(embeddings: number[][]) {
+function packEmbeddings(embeddings: (number[] | Float32Array)[]) {
   const dimensions = embeddings[0]?.length ?? 0;
   if (embeddings.some((row) => row.length !== dimensions || dimensions === 0))
     throw new Error("Expected an embedding matrix with equal dimensions");
@@ -116,7 +116,7 @@ function decodeNumericResult(bytes: Buffer, count: number): NumericResult {
 }
 
 export async function runTopicClustering(
-  embeddings: number[][],
+  embeddings: (number[] | Float32Array)[],
   settings: TopicClusteringSettings,
 ): Promise<NumericResult & { profile: TopicFitProfile }> {
   const { dimensions, values } = packEmbeddings(embeddings);
