@@ -18,6 +18,7 @@ import {
   withoutDedup,
 } from "./extensions";
 import type { LatestDedupTable } from "./schema";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const describeWithClickhouseLocal = clickhouseLocalAvailable()
   ? describe
@@ -64,7 +65,7 @@ type Mode = "final" | "latest" | "none";
 function stated(mode: Mode, tables: LatestDedupTable[]) {
   if (mode === "final") return dedup(tables, "final");
   if (mode === "latest") return dedup(tables, "latest");
-  return withoutDedup(tables, "test fixture");
+  return withoutDedup(tables, TEST_FIXTURE_REASON);
 }
 
 const db = getClickhouseKysely();

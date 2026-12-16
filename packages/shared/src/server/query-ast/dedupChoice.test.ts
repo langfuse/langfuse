@@ -12,9 +12,10 @@ import { getClickhouseKysely } from "./dialect";
 import { dedup, limitBy, withoutDedup } from "./extensions";
 import { applyPassOnly } from "./__tests__/passHarness";
 import { DEDUP_SPECS, type DedupSpec } from "./schema";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const projectId = "project-1";
-const reason = "test fixture";
+const reason = TEST_FIXTURE_REASON;
 const db = () => getClickhouseKysely();
 const check = (query: ClickhouseCompilable) => () =>
   applyPassOnly(query, new DedupChoicePlugin());

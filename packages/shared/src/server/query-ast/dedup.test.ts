@@ -13,6 +13,7 @@ import {
 } from "./nodes";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { DEDUP_SPECS } from "./schema";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const db = () => getClickhouseKysely();
 
@@ -82,7 +83,7 @@ describe("dedup lowering alone", () => {
             join.onRef("s.trace_id", "=", "t.id").on("s.name", "=", "a"),
           )
           .$call(dedup(["scores"], "latest"))
-          .$call(withoutDedup(["traces"], "test fixture"))
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select("s.id")
           .where("t.name", "=", "x"),
       ),
@@ -177,7 +178,7 @@ describe("dedup lowering alone", () => {
   // narrows the seek only of an item no join null-extends.
   // The join methods differ only in join type, so `innerJoin` stands in for
   // the types of all four.
-  describe("seek candidates per join type", () => {
+  describe("seek-safe conjuncts per join type", () => {
     const joined = (
       join: "innerJoin" | "leftJoin" | "rightJoin" | "fullJoin",
     ) =>
@@ -187,7 +188,7 @@ describe("dedup lowering alone", () => {
           on.onRef("s.trace_id", "=", "t.id").on("s.name", "=", "a"),
         )
         .$call(dedup(["scores"], "latest"))
-        .$call(withoutDedup(["traces"], "test fixture"))
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select("s.id")
         .where("s.value", ">", 1);
 
@@ -217,7 +218,7 @@ describe("dedup lowering alone", () => {
             on.onRef("t.id", "=", "s.trace_id"),
           )
           .$call(dedup(["scores"], "latest"))
-          .$call(withoutDedup(["traces"], "test fixture"))
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select("s.id")
           .where("s.value", ">", 1),
       );
@@ -240,14 +241,41 @@ describe("dedup lowering alone", () => {
         )
         .$call(dedup(["scores"], "latest"))
         .$call(dedup(["observations"], "final"))
-        .$call(withoutDedup(["traces"], "test fixture"))
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select("s.id"),
       new DedupLoweringPlugin(),
     );
     assert(isClickHouseSelectQueryNode(node));
     expect(node.dedup?.entries).toEqual([
-      { table: "traces", mode: "none", reason: "test fixture" },
+      { table: "traces", mode: "none", reason: TEST_FIXTURE_REASON },
     ]);
+  });
+
+  // Each select lowers its own entries, however deeply it is nested.
+  it("lowers the entries of a CTE body and a FROM subquery", () => {
+    const sql = lowered(
+      db()
+        .with("x", (qb) =>
+          qb
+            .selectFrom("scores as s")
+            .$call(dedup(["scores"], "final"))
+            .select("s.trace_id"),
+        )
+        .selectFrom((eb) =>
+          eb
+            .selectFrom("traces as t")
+            .$call(dedup(["traces"], "latest"))
+            .select("t.id")
+            .where("t.name", "=", "a")
+            .as("sub"),
+        )
+        .innerJoin("x", (join) => join.onRef("x.trace_id", "=", "sub.id"))
+        .select("sub.id"),
+    );
+    expect(sql).toContain("from scores as s final");
+    expect(sql).toContain(
+      "where (toDate(t.timestamp), t.id) in (select distinct toDate(t.timestamp) as key_1, t.id from traces as t where t.name = {p1:String})",
+    );
   });
 
   // Only a pass run alone gets here: dedupChoice.ts rejects it first.
@@ -262,7 +290,7 @@ describe("dedup lowering alone", () => {
             .$call(dedup(["scores"], "latest"))
             .select("s.id"),
         ),
-      ).toThrow('dedup(["scores"], "latest") reached the lowering');
+      ).toThrow('dedup(["scores"], "latest") names a table with no latest key');
     } finally {
       DEDUP_SPECS.scores = registry;
     }
@@ -292,7 +320,7 @@ describe("dedup lowering with every compile pass", () => {
   it("compiles a Topics cost sum unwrapped, with column-typed binds", () => {
     const query = getClickhouseKysely()
       .selectFrom("topic_facet_summaries as s")
-      .$call(withoutDedup(["topic_facet_summaries"], "test fixture"))
+      .$call(withoutDedup(["topic_facet_summaries"], TEST_FIXTURE_REASON))
       .select((eb) => [
         "s.execution_id as id",
         eb.fn.sum("s.total_cost").as("cost"),

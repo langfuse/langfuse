@@ -23,6 +23,7 @@ import {
 import { FunctionAllowlistPlugin } from "./functionGuard";
 import { ParametricAggregateNode, asOperationNode } from "./nodes";
 import type { ClickHouseDatabase } from "./schema";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const db = getClickhouseKysely();
 type Eb = ExpressionBuilder<ClickHouseDatabase, "traces">;
@@ -43,7 +44,7 @@ describe("function allowlist", () => {
     (fn) => {
       const query = db
         .selectFrom("traces as t")
-        .$call(withoutDedup(["traces"], "test fixture"))
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select((eb) => eb.fn(fn, [eb.ref("t.id")]).as("x"));
       expect(check(query)).toThrow(QueryCompileError);
       expect(check(query)).toThrow(
@@ -55,7 +56,7 @@ describe("function allowlist", () => {
   it("rejects an aggregate and a parametric aggregate outside the allowlist", () => {
     const aggregate = db
       .selectFrom("scores as s")
-      .$call(withoutDedup(["scores"], "test fixture"))
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .select((eb) =>
         eb.fn.agg<number>("groupBitmap", [eb.ref("s.value")]).as("x"),
       );
@@ -76,7 +77,7 @@ describe("function allowlist", () => {
     );
     const query = db
       .selectFrom("scores as s")
-      .$call(withoutDedup(["scores"], "test fixture"))
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .select([parametric.as("q")]);
     expect(check(query)).toThrow('Function "sequenceMatch"');
   });
@@ -98,7 +99,7 @@ describe("function allowlist", () => {
     (_shape, condition) => {
       const query = db
         .selectFrom("traces")
-        .$call(withoutDedup(["traces"], "test fixture"))
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select("id")
         .where((eb) => condition(eb));
       expect(check(query)).toThrow(UnscopedRelationError);
@@ -137,7 +138,7 @@ describe("function allowlist", () => {
   it("runs inside compileClickhouseQuery", () => {
     const query = db
       .selectFrom("traces as t")
-      .$call(withoutDedup(["traces"], "test fixture"))
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select((eb) => eb.fn("joinGet", [eb.ref("t.id")]).as("x"));
     expect(() => compileClickhouseQuery(query, "proj-1")).toThrow(
       'Function "joinGet" reads a table or server state',

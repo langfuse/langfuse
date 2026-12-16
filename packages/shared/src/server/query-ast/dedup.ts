@@ -27,11 +27,15 @@
  *     -- 3. filter: the caller's WHERE, unchanged
  *     where s.value > {p}
  *
+ * The seek is the `in (select distinct <key> …)` lookup: it picks the keys
+ * worth collapsing, cheaply, because the indexes prune it. The legacy scores
+ * repository uses the same name and shape ("Selective seek" in `scores.ts`).
+ *
  * Why this returns FINAL's rows: the seek keeps a superset of the keys whose
  * newest version passes the filter, step 2 collapses them, and step 3
  * filters the collapsed rows, so the result is collapse-then-filter's while
  * the indexes still prune the seek. Only conjuncts that cannot break that
- * are copied ({@link seekCandidates}, {@link readsOnly}). Where it still
+ * are copied ({@link seekSafeConjuncts}, {@link readsOnly}). Where it still
  * differs from FINAL:
  * - a version tie (two versions of one key with the same version value):
  *   FINAL keeps the row inserted last, `"latest"` either one;
@@ -66,7 +70,6 @@ import {
   ValueNode,
   WhereNode,
   type JoinNode,
-  type JoinType,
   type KyselyPlugin,
   type OperationNode,
   type PluginTransformQueryArgs,
@@ -95,42 +98,6 @@ import {
 /** A table's `latest` declaration (`schema.ts`). */
 type LatestSpec = { key: readonly LatestKeyItem[]; version: string };
 
-/**
- * Which side of a join can be null-extended (an unmatched row filled with
- * column defaults). In `a <join> b`, `b` is the item the join call adds
- * (`.leftJoin("scores as s", …)`), so the joined item is always the right
- * side, and the FROM item and every earlier join item are its left side:
- *
- *     join type   left side         right side (the joined item)
- *     inner       real rows only    real rows only
- *     left        real rows only    null-extended when unmatched
- *     right       null-extended     real rows only
- *     full        null-extended     null-extended
- *
- * `KEEPS_LEFT_ROWS` holds the types whose left column reads "real rows
- * only", `KEEPS_JOINED_ROWS` those whose right column does. A type in
- * neither (cross, the lateral and apply joins) counts as null-extending,
- * which only costs the seek some pruning.
- */
-const KEEPS_LEFT_ROWS: ReadonlySet<JoinType> = new Set([
-  "InnerJoin",
-  "LeftJoin",
-]);
-
-const KEEPS_JOINED_ROWS: ReadonlySet<JoinType> = new Set([
-  "InnerJoin",
-  "RightJoin",
-]);
-
-/**
- * Join types whose ON only drops matches of the joined item, never keeps an
- * unmatched one, so an ON conjunct on that item may narrow its seek.
- */
-const ON_DROPS_JOINED_ROWS: ReadonlySet<JoinType> = new Set([
-  "InnerJoin",
-  "LeftJoin",
-]);
-
 export class DedupLoweringPlugin implements KyselyPlugin {
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
     return new DedupLoweringTransformer().transformNode(args.node);
@@ -154,34 +121,36 @@ class DedupLoweringTransformer extends SelectRewriteTransformer {
  * select without one unchanged. Every FROM and JOIN item of a table named in
  * a `final` entry becomes `<item> final` ({@link finalItem}), and of one named
  * in a `latest` entry the latest-version subquery ({@link latestItem}), whose
- * seek gets the conjuncts {@link seekCandidates} allows for its position.
+ * seek gets the conjuncts {@link seekSafeConjuncts} allows for its position.
  */
 function lowerSelect(
   node: ClickHouseSelectQueryNode,
 ): ClickHouseSelectQueryNode {
   const entries = node.dedup?.entries ?? [];
-  const tablesIn = (mode: DedupEntry["mode"]) =>
+  const tablesWithMode = (mode: DedupEntry["mode"]) =>
     new Set(
       entries.filter((entry) => entry.mode === mode).map(({ table }) => table),
     );
-  const final = tablesIn("final");
-  const latest = tablesIn("latest");
+  const final = tablesWithMode("final");
+  const latest = tablesWithMode("latest");
   if (final.size === 0 && latest.size === 0) return node;
 
   const joins = node.joins ?? [];
   const where = conjuncts(node.where?.where);
-  const lower = (item: OperationNode, candidates: () => OperationNode[]) =>
-    finalItem(item, final) ?? latestItem(item, latest, candidates());
+  const lower = (item: OperationNode, seekSafe: () => OperationNode[]) =>
+    finalItem(item, final) ?? latestItem(item, latest, seekSafe());
   const froms = (node.from?.froms ?? []).map((item) =>
-    lower(item, () => seekCandidates(where, joins)),
+    lower(item, () => seekSafeConjuncts(where, joins)),
   );
   const loweredJoins = joins.map((join, index) => {
     const table = lower(join.table, () =>
-      seekCandidates(where, joins.slice(index + 1), join),
+      seekSafeConjuncts(where, joins.slice(index + 1), join),
     );
     return table === join.table ? join : { ...join, table };
   });
   const rest = entries.filter(({ mode }) => mode === "none");
+  // This pass consumes the `final`/`latest` entries; `withoutDedup` entries
+  // stay on the select and emit no SQL.
   return {
     ...node,
     ...(node.from ? { from: FromNode.create(froms) } : {}),
@@ -191,34 +160,48 @@ function lowerSelect(
 }
 
 /**
- * The conjuncts that may narrow an item's seek:
- * - the WHERE's, only if no join can null-extend the item: its own join is
- *   inner or right (it is that join's right side) and every later join is
- *   inner or left (it is on their left side). A WHERE conjunct can hold on
- *   the defaults of a null-extended row: in `traces as t left join scores as
- *   s … where s.value < 1`, a narrowed seek drops every score of a trace
- *   whose scores are all ≥ 1, the trace comes back null-extended with
- *   `s.value` 0, and passes, where FINAL drops it;
- * - its own ON's, for an inner or left join.
+ * Returns the conjuncts one item's seek may copy without changing the
+ * result: its own ON's for an inner or left join, plus the WHERE's when no
+ * join can null-extend the item.
  *
- * `later` is the joins after the item; `join` the item's own join, absent
- * for a FROM item.
+ * The seek drops keys. Under a join that can null-extend the item, a dropped
+ * key does not drop the row: it comes back null-extended, with column
+ * defaults, which a WHERE conjunct may pass. An ON conjunct only decides
+ * which rows match, so dropping a key it rejects changes nothing. With one
+ * score s1 of trace t1, value 0.9:
+ *
+ *     traces as t left join scores as s on s.trace_id = t.id where s.value < 0.5
+ *     FINAL:         t1 joins s1, 0.9 < 0.5 fails → no row
+ *     WHERE copied:  the seek drops s1, t1 joins nothing, value 0 < 0.5 → one row
+ *
+ * Works on one select; the pass calls it for every select, nested or not.
+ * A select's joins are a flat chain, `a join b join c` = `((a join b) join
+ * c)`, so a join can null-extend only its own item or everything before it.
+ *
+ * @param where the select's WHERE, split into conjuncts
+ * @param joinsAfter the joins that follow the item in the chain: for `a` in
+ *   `a join b join c`, `[join b, join c]`; for `b`, `[join c]`
+ * @param join the item's own join; absent for the FROM item
  */
-function seekCandidates(
+function seekSafeConjuncts(
   where: OperationNode[],
-  later: ReadonlyArray<JoinNode>,
+  joinsAfter: ReadonlyArray<JoinNode>,
   join?: JoinNode,
 ): OperationNode[] {
+  // A RIGHT or FULL join null-extends the items before it; a LEFT or FULL
+  // join its own item.
   const keptByOwnJoin =
-    join === undefined || KEEPS_JOINED_ROWS.has(join.joinType);
-  const keptByLater = later.every(({ joinType }) =>
-    KEEPS_LEFT_ROWS.has(joinType),
+    join === undefined || ["InnerJoin", "RightJoin"].includes(join.joinType);
+  const keptByJoinsAfter = joinsAfter.every(({ joinType }) =>
+    ["InnerJoin", "LeftJoin"].includes(joinType),
   );
+  // A RIGHT or FULL join's ON keeps an unmatched item row; an INNER or LEFT
+  // join's ON only drops matches.
   const on =
-    join !== undefined && ON_DROPS_JOINED_ROWS.has(join.joinType)
+    join !== undefined && ["InnerJoin", "LeftJoin"].includes(join.joinType)
       ? conjuncts(join.on?.on)
       : [];
-  return [...(keptByOwnJoin && keptByLater ? where : []), ...on];
+  return [...(keptByOwnJoin && keptByJoinsAfter ? where : []), ...on];
 }
 
 /**
@@ -238,21 +221,28 @@ function conjuncts(condition: OperationNode | undefined): OperationNode[] {
 }
 
 /**
- * `item` as `(<latest select>) as <alias>` when it reads a table in
- * `latest`; any other item unchanged. The alias is the item's, or its table
- * name, so the caller's references keep resolving.
+ * Returns `item` replaced by a subquery holding only the newest version of
+ * each row when its table is in `latest`, else `item` unchanged. The
+ * subquery keeps the item's alias, so the caller's `s.value` still resolves:
+ *
+ *     scores as s  →  (select * from scores as s where … limit 1 by …) as s
+ *     traces as t  →  traces as t  (unchanged: this select states no
+ *                                    `latest` for traces)
+ *
+ * `seekSafe` are the {@link seekSafeConjuncts}; only those that read this
+ * item alone ({@link readsOnly}) go into the seek.
  */
 function latestItem(
   item: OperationNode,
   latest: ReadonlySet<string>,
-  candidates: OperationNode[],
+  seekSafe: OperationNode[],
 ): OperationNode {
   const relation = describeRelation(item);
   const table = relation.table?.table.identifier.name;
   if (table === undefined || !latest.has(table)) return item;
   const spec = latestSpec(table);
   const qualifier = relation.alias ?? table;
-  const seek = candidates.filter((conjunct) => readsOnly(conjunct, qualifier));
+  const seek = seekSafe.filter((conjunct) => readsOnly(conjunct, qualifier));
   return AliasNode.create(
     latestSelect(item, qualifier, spec, seek),
     IdentifierNode.create(qualifier),
@@ -260,15 +250,15 @@ function latestItem(
 }
 
 /**
- * `table`'s `latest` declaration. Throws when it has none or is not
- * `perRead`, which `dedupChoice.ts` rejects before this pass runs, so only a
- * pass run alone gets here.
+ * `table`'s `latest` declaration. Throws when it has none. A compile never
+ * gets here, since the dedup choice pass runs first and rejects that entry;
+ * a test that applies this pass alone can.
  */
 function latestSpec(table: string): LatestSpec {
   const spec = DEDUP_SPECS[table];
   if (spec?.strategy !== "perRead" || !spec.latest) {
     throw new QueryCompileError(
-      `dedup(["${table}"], "latest") reached the lowering on an item it cannot wrap; compile through compileClickhouseQuery.`,
+      `dedup(["${table}"], "latest") names a table with no latest key, which DedupChoicePlugin rejects first: compile through compileClickhouseQuery, which runs it.`,
     );
   }
   return spec.latest;
@@ -287,11 +277,12 @@ function finalItem(
 }
 
 /**
- * True when `conjunct` reads this item's row and nothing else: every column
- * reference is `<qualifier>.<column>`, and it holds no subquery. A bare name
- * may bind to a select or ARRAY JOIN alias, or to another relation's column;
- * inside a subquery, `<qualifier>.<column>` may name the subquery's own
- * relation or, correlated, this item's.
+ * True when the seek may copy `conjunct`: every column reference is
+ * `<qualifier>.<column>` and it holds no subquery. A false conjunct still
+ * filters in the caller's WHERE or ON; only the seek goes without it. A bare
+ * name may bind to a select or ARRAY JOIN alias or another relation's
+ * column, and inside a subquery `<qualifier>` may name the subquery's own
+ * relation.
  */
 function readsOnly(conjunct: OperationNode, qualifier: string): boolean {
   let only = true;
@@ -316,6 +307,13 @@ function readsOnly(conjunct: OperationNode, qualifier: string): boolean {
  *     where (<key>) in (select distinct <key> from <item> where <seek>)
  *     order by <q>.<version> desc
  *     limit 1 by <key>
+ *
+ * @param item the caller's FROM or JOIN item, e.g. `scores as s`
+ * @param qualifier the name the caller refers to the item by: its alias, or
+ *   its table name when it has none (`s`)
+ * @param spec the table's key and version column from `schema.ts`
+ * @param seek conjuncts that read only this item, e.g. `s.value > 1`; none
+ *   means the seek reads every key of the project
  */
 function latestSelect(
   item: OperationNode,

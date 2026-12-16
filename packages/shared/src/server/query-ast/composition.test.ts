@@ -24,6 +24,7 @@ import {
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { type ClickHouseDatabase } from "./schema";
 import { defineView, fromView } from "./views";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 // Raw compiler output (no `clickhouse format` binary needed), so these run
 // unconditionally in CI. The raw SQL is lowercase; match case-insensitively.
@@ -49,7 +50,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("observations")
-      .$call(withoutDedup(["observations"], "test fixture"))
+      .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
       .select("environment")
       .$call(costArrayJoin());
 
@@ -65,7 +66,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
       .with("aj", (qb) =>
         qb
           .selectFrom("observations")
-          .$call(withoutDedup(["observations"], "test fixture"))
+          .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
           .select("environment")
           .$call(costArrayJoin()),
       )
@@ -91,7 +92,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
       .selectFrom(
         db
           .selectFrom("observations")
-          .$call(withoutDedup(["observations"], "test fixture"))
+          .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
           .select("environment")
           .$call(costArrayJoin())
           .as("sub"),
@@ -108,7 +109,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
     const view = defineView("aj_view")<{ environment: string }>(() =>
       db
         .selectFrom("observations")
-        .$call(withoutDedup(["observations"], "test fixture"))
+        .$call(withoutDedup(["observations"], TEST_FIXTURE_REASON))
         .select("environment")
         .$call(costArrayJoin()),
     );
@@ -305,7 +306,9 @@ describe("builder plugins alone", () => {
     "%s alone keeps %s in %s",
     (_name, _clause, _position, pass, attach, emitted, place, selectSql) => {
       const query = place(
-        attach(joinedRead().$call(withoutDedup(["scores"], "test fixture"))),
+        attach(
+          joinedRead().$call(withoutDedup(["scores"], TEST_FIXTURE_REASON)),
+        ),
       );
       const { sql } = renderPassOutput(applyPassOnly(query, pass));
       expect(selectSql(sql)).toMatch(emitted);
@@ -315,7 +318,7 @@ describe("builder plugins alone", () => {
   it("marks FINAL only on the named tables of the select it is called on", () => {
     const query = db
       .selectFrom("traces as t")
-      .$call(withoutDedup(["traces"], "test fixture"))
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .innerJoin("scores as s", "s.trace_id", "t.id")
       .select("t.id")
       .where(
@@ -323,7 +326,7 @@ describe("builder plugins alone", () => {
         "in",
         db
           .selectFrom("scores as i")
-          .$call(withoutDedup(["scores"], "test fixture"))
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
           .select("i.trace_id"),
       )
       .$call(dedup(["scores"], "final"));
@@ -338,7 +341,7 @@ describe("builder plugins alone", () => {
     const view = defineView("v")<{ id: string }>(() =>
       db
         .selectFrom("scores")
-        .$call(withoutDedup(["scores"], "test fixture"))
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select("trace_id as id"),
     );
     expect(

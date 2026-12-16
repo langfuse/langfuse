@@ -16,6 +16,7 @@ import { getClickhouseKysely } from "./dialect";
 import { QueryCompileError } from "./errors";
 import { cast, literal, withoutDedup } from "./extensions";
 import { type ChExpression } from "./extensions/builders";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const db = getClickhouseKysely();
 
@@ -87,7 +88,7 @@ function evaluate(token: string): unknown {
 const query = (value: Expression<string>) =>
   db
     .selectFrom("traces as t")
-    .$call(withoutDedup(["traces"], "test fixture"))
+    .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
     .select("t.id")
     .where("t.id", "=", value)
     .where("t.environment", "=", "production");
@@ -155,7 +156,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
       sqlOf(
         db
           .selectFrom("traces as t")
-          .$call(withoutDedup(["traces"], "test fixture"))
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select((eb) => [
             eb(inlined<number | bigint>(10), "-", inlined(n)).as("a"),
             "t.id",
@@ -166,7 +167,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
       sqlOf(
         db
           .selectFrom("traces as t")
-          .$call(withoutDedup(["traces"], "test fixture"))
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select((eb) => [eb.neg(inlined(n)).as("a"), "t.id"])
           .where("t.environment", "=", "production"),
       );
@@ -183,7 +184,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
     const castQuery = (type: string) =>
       db
         .selectFrom("traces as t")
-        .$call(withoutDedup(["traces"], "test fixture"))
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select((eb) => [cast(eb.ref("t.timestamp"), type).as("ts"), "t.id"])
         .where("t.environment", "=", "production");
     const token = swappedToken(
@@ -202,13 +203,13 @@ describeWithClickhouse("SQL injection through bound values", () => {
     const value = "' or 1=1 --";
     const hostile = db
       .selectFrom("traces as t")
-      .$call(withoutDedup(["traces"], "test fixture"))
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select("t.id")
       .where("t.id", "=", value)
       .where("t.id", "in", [value, "b"]);
     const benign = db
       .selectFrom("traces as t")
-      .$call(withoutDedup(["traces"], "test fixture"))
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select("t.id")
       .where("t.id", "=", "a")
       .where("t.id", "in", ["a", "b"]);
@@ -293,7 +294,7 @@ describeWithClickhouse("SQL injection through names", () => {
       (n) =>
         db
           .selectFrom("traces as t")
-          .$call(withoutDedup(["traces"], "test fixture"))
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select((eb) => [eb.ref("t.id").as(n), "t.environment"])
           .where("t.environment", "=", "production"),
       name,
@@ -318,7 +319,7 @@ describeWithClickhouse("SQL injection through names", () => {
           .with(n as "c", (qb) =>
             qb
               .selectFrom("traces as t")
-              .$call(withoutDedup(["traces"], "test fixture"))
+              .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
               .select("t.id")
               .where("t.environment", "=", "production"),
           )

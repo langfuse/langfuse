@@ -107,6 +107,8 @@ must carry the `.golden.test.ts` suffix to run there.
       - an item with no conjunct of its own (an inner-joined `traces` filtered only through the join) seeks every key of the project: give it a filter of its own or use `"final"`;
     - `$call(withoutDedup(["scores"], "<why old versions are fine here>"))`, which emits nothing. The reason is required.
 
+    Which to pick: `"final"` by default. It is what the ClickHouse docs recommend, it honours `is_deleted` and version ties like a merge, and `compileClickhouseCondition` takes it. Take `"latest"` only when the item has a selective filter of its own (a point read by id or name) and a measurement shows FINAL slower on that read; without one, its seek reads every key of the project. Take `withoutDedup` when old versions cannot change the result (a `min`/`max` over a column versions never change, an existence check), and say why.
+
     Each statement records an entry on its select. An entry naming a table that is not `perRead`, one the select does not read, or one another statement of the select also names throws.
 
     A caller's own LIMIT BY states nothing: it collapses whatever rows reach it, old versions included.

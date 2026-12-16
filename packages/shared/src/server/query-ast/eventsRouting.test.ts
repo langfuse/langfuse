@@ -46,6 +46,7 @@ import {
 import { finalTable } from "./nodes";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import type { ClickHouseDatabase } from "./schema";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 // Raw compiler output, so these run without a `clickhouse` binary. The routing
 // pass runs alone, so no other pass can hide a gap in it; `compile` runs every
@@ -283,7 +284,7 @@ describe("logical events routing", () => {
       () =>
         untypedDb
           .selectFrom("scores as s")
-          .$call(withoutDedup(["scores"], "test fixture"))
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
           .innerJoin("events_full as f", "f.span_id", "s.id")
           .select("s.id"),
     ],
@@ -297,7 +298,7 @@ describe("logical events routing", () => {
       () =>
         db
           .selectFrom("scores as s")
-          .$call(withoutDedup(["scores"], "test fixture"))
+          .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
           .select(sql.ref<string>("events_core.input").as("x")),
     ],
     [
@@ -450,7 +451,7 @@ describe("logical events routing", () => {
           "e.span_id",
           eb
             .selectFrom("scores as s")
-            .$call(withoutDedup(["scores"], "test fixture"))
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .select(sql.ref<string>("input").as("i"))
             .limit(1)
             .as("x"),
@@ -523,7 +524,7 @@ describe("logical events routing", () => {
         routeAlone(
           db
             .selectFrom("scores as s")
-            .$call(withoutDedup(["scores"], "test fixture"))
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
             .innerJoin("events as e", (join) =>
               join.onRef("e.trace_id", "=", "s.trace_id"),
             )
@@ -1351,7 +1352,7 @@ describe("routing pass alone", () => {
       (readsInput: boolean) =>
         db
           .selectFrom("traces as t")
-          .$call(withoutDedup(["traces"], "test fixture"))
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .innerJoin("events as e", "e.trace_id", "t.id")
           .select("t.id")
           .$if(readsInput, (qb) => qb.where("e.input", "=", "x")),
@@ -1366,7 +1367,7 @@ describe("routing pass alone", () => {
       (readsInput: boolean) =>
         db
           .selectFrom("traces as t")
-          .$call(withoutDedup(["traces"], "test fixture"))
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select("t.id")
           .where("t.id", "in", eventsRead(readsInput)),
     ],
@@ -1375,7 +1376,7 @@ describe("routing pass alone", () => {
       (readsInput: boolean) =>
         db
           .selectFrom("traces as t")
-          .$call(withoutDedup(["traces"], "test fixture"))
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select(eventsRead(readsInput).as("s")),
     ],
     [

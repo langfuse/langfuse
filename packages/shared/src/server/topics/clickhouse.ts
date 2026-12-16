@@ -1667,7 +1667,7 @@ export async function getTopicTraceUnitTimeRange(
     .$call(
       withoutDedup(
         ["topic_facet_summaries"],
-        "min and max of unit_start_time, which every version of a summary shares",
+        "bounds a later lookup: an old version can only widen the min and max of unit_start_time",
       ),
     )
     .select((eb) => [

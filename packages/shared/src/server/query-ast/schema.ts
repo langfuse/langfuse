@@ -216,8 +216,10 @@ export type LatestKeyItem<Col extends string = string> =
  * `latest` is what `"latest"` collapses on, the engine's own key and
  * version, so that it keeps the row FINAL keeps except on a version tie (two
  * versions of one key with the same `version` value: FINAL keeps the row
- * inserted last, `"latest"` either one) and on `is_deleted = 1`, which
- * `"latest"` ignores and nothing writes:
+ * inserted last, `"latest"` either one; a table created with
+ * `enable_block_number_column`, like `scores`, could break the tie by
+ * insertion order too, ordering on `_block_number desc, _block_offset desc`) and on
+ * `is_deleted = 1`, which `"latest"` ignores and nothing writes:
  *  - `key` — the engine `ORDER BY` without `project_id`, which tenancy pins;
  *  - `version` — the first `ReplacingMergeTree(<version>, …)` argument.
  *

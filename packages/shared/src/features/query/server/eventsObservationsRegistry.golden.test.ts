@@ -34,6 +34,7 @@ import {
 } from "./eventsObservationsRegistry";
 import { isNgramSubstringTarget } from "../../../server/queries/clickhouse-sql/fts";
 import { NULL_IF_EMPTY_RE } from "./nullIfEmptyFilter";
+import { TEST_FIXTURE_REASON } from "../../../server/query-ast/__tests__/testFixtureReason";
 
 // The string builder reads each dimension and measure of
 // `eventsObservationsView` as a SQL string (`dataModel.ts`); the AST builder
@@ -48,7 +49,7 @@ import { NULL_IF_EMPTY_RE } from "./nullIfEmptyFilter";
 const baseQuery = () =>
   getClickhouseKysely()
     .selectFrom("events_truncated as e")
-    .$call(withoutDedup(["scores"], "test fixture"))
+    .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
     .leftJoin("scores", (join) => join.on(eventsObservationsScoresJoin));
 
 /** Builder of {@link baseQuery}'s select list. */
