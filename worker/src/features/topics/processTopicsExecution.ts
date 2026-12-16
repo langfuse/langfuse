@@ -85,7 +85,6 @@ import {
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
-import { env } from "../../env";
 import {
   carryClaimedTopics,
   type ClaimBase,
@@ -284,14 +283,9 @@ function evaluateClaimCarry(
   previous: TopicRun | null,
   compatiblePrevious: boolean,
 ): { applied: true } | { applied: false; reason: TopicClaimSkipReason } {
-  const globalEnabled = env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true";
-  const allowlist = sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS;
-  if (!globalEnabled && !allowlist.includes(projectId)) {
-    return {
-      applied: false,
-      reason: allowlist.length > 0 ? "not_allowlisted" : "flag_off",
-    };
-  }
+  // Continued maps keep every previous topic and add only novel fit topics; experimental projects only.
+  if (!sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(projectId))
+    return { applied: false, reason: "not_allowlisted" };
   if (previous === null)
     return { applied: false, reason: "no_previous_topics" };
   if (!compatiblePrevious) return { applied: false, reason: "incompatible" };
@@ -1372,10 +1366,9 @@ async function clusterFacet(
     }
     if (
       !perLabel &&
-      (env.LANGFUSE_TOPICS_HIERARCHY === "true" ||
-        sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
-          scope.projectId,
-        ))
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
+        scope.projectId,
+      )
     ) {
       const counts = new Map(evidence.map((group) => [group.id, group.count]));
       const built = await buildTopicHierarchy({

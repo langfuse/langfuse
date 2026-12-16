@@ -192,12 +192,6 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
-  // Continued maps keep every previous topic and add only novel fit topics, so maps stay stable between refits.
-  LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED: z
-    .enum(["true", "false"])
-    .default("false"),
-  // Parent topics above the leaves of global maps; also on for experimental projects.
-  LANGFUSE_TOPICS_HIERARCHY: z.enum(["true", "false"]).default("false"),
   // Rendered transcript characters per Topics summary request; ~200k-220k o200k tokens at typical density.
   LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: z.coerce
     .number()
