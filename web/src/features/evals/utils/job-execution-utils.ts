@@ -4,7 +4,7 @@ import {
 } from "@langfuse/shared";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
-const formatExecutionCount = (count: number) =>
+const formatExecutionCount = (count: number | bigint) =>
   formatNumber(count, { notation: "compact" });
 
 export const generateJobExecutionCounts = (
