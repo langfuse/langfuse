@@ -33,10 +33,11 @@ export async function createGrant(params: {
 }
 
 /**
- * revokeGrant ends a connection: it is audited, then deleted with its tokens,
- * and the gateway forgets the access tokens it cached. The actor defaults to
- * the user who granted it, as when the client revokes it or reuses a token.
- * Returns whether there was a grant to revoke.
+ * revokeGrant ends a connection: it is deleted with its tokens, the gateway
+ * forgets the access tokens it cached, and it is audited once, by the call
+ * that deleted it. The actor defaults to the user who granted it, as when the
+ * client revokes it or reuses a token. Returns whether there was a grant to
+ * revoke.
  */
 export async function revokeGrant(
   grantId: string,
@@ -52,6 +53,13 @@ export async function revokeGrant(
     },
   });
   if (!grant) return false;
+  const { count } = await prisma.oAuthGrant.deleteMany({
+    where: { id: grantId },
+  });
+  if (count === 0) return false;
+  await Promise.all(
+    grant.tokens.map(({ id }) => invalidateGatewayResolveCacheForApiKey(id)),
+  );
   const { userId, orgId } = grant.organizationMembership;
   await auditLog({
     ...(actor ?? { userId }),
@@ -61,11 +69,5 @@ export async function revokeGrant(
     action: "delete",
     before: { clientId: grant.client.clientId, userId, scopes: grant.scopes },
   });
-  const { count } = await prisma.oAuthGrant.deleteMany({
-    where: { id: grantId },
-  });
-  await Promise.all(
-    grant.tokens.map(({ id }) => invalidateGatewayResolveCacheForApiKey(id)),
-  );
-  return count > 0;
+  return true;
 }
