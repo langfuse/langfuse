@@ -191,7 +191,7 @@ export const CloudSpendAlertEmailTemplate = ({
                 <Text className="text-gray-700 text-sm leading-6 m-0">
                   To reduce billable units, see{" "}
                   <Link
-                    href="https://langfuse.com/docs/administration/drop-non-llm-spans"
+                    href="https://langfuse.com/faq/all/unwanted-http-database-spans#reduce-billable-units"
                     className="text-black underline"
                   >
                     Find and drop non-LLM spans
