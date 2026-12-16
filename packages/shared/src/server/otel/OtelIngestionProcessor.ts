@@ -1,6 +1,7 @@
 /* oxlint-disable prefer-promise-reject-errors, radix -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import { randomUUID } from "crypto";
+import { S3ServiceException } from "@aws-sdk/client-s3";
 import { extractSkillsFromObservation } from "../ingestion/extractSkillsBackend";
 import {
   ForbiddenError,
@@ -8,6 +9,7 @@ import {
   type ObservationLevelType,
   ObservationType,
   ObservationTypeDomain,
+  ServiceUnavailableError,
 } from "../../";
 import {
   type TraceEventType,
@@ -29,6 +31,7 @@ import {
   sanitizeSdkMetricTagValue,
   normalizeIngestionSdkName,
   isStructuredMetadataSdkVersion,
+  isS3SlowDownError,
   type IngestionSdkCanonicalName,
 } from "../";
 import { LangfuseInternalTraceEnvironment } from "../llm/types";
@@ -392,10 +395,31 @@ export class OtelIngestionProcessor {
   async publishToOtelIngestionQueue(resourceSpans: ResourceSpan[]) {
     const fileKey = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}otel/${this.projectId}/${this.getCurrentTimePath()}/${randomUUID()}.json`;
 
-    // Upload to S3
-    await getS3EventStorageClient(
-      env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
-    ).uploadJson(fileKey, resourceSpans as Record<string, unknown>[]);
+    try {
+      await getS3EventStorageClient(
+        env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
+      ).uploadJson(fileKey, resourceSpans as Record<string, unknown>[]);
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause : undefined;
+      const status =
+        cause instanceof S3ServiceException
+          ? cause.$metadata.httpStatusCode
+          : undefined;
+      // OTLP exporters do not retry HTTP 500 responses.
+      if (
+        status !== undefined &&
+        [500, 502, 503, 504].includes(status) &&
+        !isS3SlowDownError(cause)
+      ) {
+        throw Object.assign(
+          new ServiceUnavailableError(
+            "Blob storage is temporarily unavailable",
+          ),
+          { cause: error },
+        );
+      }
+      throw error;
+    }
 
     // Add queue job
     const queue = OtelIngestionQueue.getInstance({
