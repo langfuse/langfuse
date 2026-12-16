@@ -155,14 +155,6 @@ export function GatewayModelAccessPoliciesTable({
 }: GatewayModelAccessPoliciesTableProps) {
   const isFiltered = search.value.trim().length > 0;
 
-  const sizedSelectColumn: LangfuseColumnDef<GatewayModelAccessPolicyRow> = {
-    ...selectColumn,
-    size: 40,
-    minSize: 40,
-    maxSize: 40,
-    enableResizing: false,
-  };
-
   const getRowActions = (row: GatewayModelAccessPolicyRow) => [
     {
       id: "edit",
@@ -186,7 +178,7 @@ export function GatewayModelAccessPoliciesTable({
       tableName="gateway-model-access-policies"
       height="fill"
       columns={[
-        sizedSelectColumn,
+        selectColumn,
         policyNameColumn,
         modelsColumn,
         requestOptionsColumn,

@@ -22,6 +22,7 @@ import {
   getVertexAccessToken,
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
+import { GatewayResolveRateLimitsSchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
@@ -476,6 +477,9 @@ const gatewayResolveResponseBaseFields = {
   ...gatewayResolveIngestionFields,
   // Empty in "none" mode, where spend is not recorded.
   spend_limits: GatewayResolveSpendLimitsSchema,
+  // Checked by the gateway on requests in every ingestion mode, including "none".
+  // Gateways predating rate_limits ignore this field, so deploy the gateway first.
+  rate_limits: GatewayResolveRateLimitsSchema,
   // Checked by the gateway on requests in every ingestion mode. A gateway
   // without guardrail support ignores this field, so deploy the gateway first.
   guardrails: GatewayResolveGuardrailsSchema,
