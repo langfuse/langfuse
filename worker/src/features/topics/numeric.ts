@@ -47,7 +47,7 @@ export const TOPICS_NUMERIC_VERSION =
   "7-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked-minsize";
 
 /** The smallest topic a fit forms: 0.1% of its rows above 15,000 rows, so larger fits do not re-cut more topics. */
-export const minimumTopicSize = (rows: number) =>
+const minimumTopicSize = (rows: number) =>
   Math.max(15, Math.round(0.001 * rows));
 
 export const topicClusterSettings = (
