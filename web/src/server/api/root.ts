@@ -1,5 +1,6 @@
 import { reportRouter } from "@/src/features/reports/server/routers/reportRouter";
 import { createTRPCRouter } from "@/src/server/api/trpc";
+import { telemetryRouter } from "@/src/features/telemetry/server/telemetryRouter";
 import { traceRouter } from "./routers/traces";
 import { generationsRouter } from "./routers/generations";
 import { eventsRouter } from "@/src/features/events/server/eventsRouter";
@@ -134,6 +135,7 @@ export const appRouter = createTRPCRouter({
   commentReactions: commentReactionsRouter,
   media: mediaRouter,
   backgroundMigrations: backgroundMigrationsRouter,
+  telemetry: telemetryRouter,
   auditLogs: auditLogsRouter,
   accessAuditLog: accessAuditLogRouter,
   publicSharing: publicSharingRouter,
