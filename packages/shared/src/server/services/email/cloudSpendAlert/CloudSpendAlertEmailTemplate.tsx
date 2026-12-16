@@ -30,6 +30,7 @@ interface CloudSpendAlertEmailProps {
   currentSpend: number;
   threshold: number;
   billingUrl: string;
+  usageByProjectUrl: string;
   periodLabel?: string;
   projectBreakdown?: CloudSpendAlertProjectBreakdownItem[];
   detectedAtUtc?: string;
@@ -45,6 +46,7 @@ export const CloudSpendAlertEmailTemplate = ({
   currentSpend,
   threshold,
   billingUrl,
+  usageByProjectUrl,
   periodLabel,
   projectBreakdown,
   detectedAtUtc,
@@ -195,6 +197,16 @@ export const CloudSpendAlertEmailTemplate = ({
                     className="text-black underline"
                   >
                     Find and drop non-LLM spans
+                  </Link>
+                  .
+                </Text>
+                <Text className="text-gray-700 text-sm leading-6 m-0 mt-2">
+                  To see which projects use these units, open{" "}
+                  <Link
+                    href={usageByProjectUrl}
+                    className="text-black underline"
+                  >
+                    See usage by project
                   </Link>
                   .
                 </Text>

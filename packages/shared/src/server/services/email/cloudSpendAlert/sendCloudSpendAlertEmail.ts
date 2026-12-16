@@ -56,6 +56,8 @@ export const sendCloudSpendAlertEmail = async ({
     const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
 
     const billingUrl = `${env.NEXTAUTH_URL}/organization/${orgId}/settings/billing`;
+    // TODO: switch to buildUsageBreakdownUrl from @langfuse/shared once the usage breakdown page lands.
+    const usageByProjectUrl = `${env.NEXTAUTH_URL}/organization/${orgId}/settings/billing#usage-by-project`;
     const emailSubject =
       alertType === "UNITS"
         ? `Langfuse Usage Alert · ${orgName} reached ${Math.round(threshold).toLocaleString("en-US")} billable units`
@@ -71,6 +73,7 @@ export const sendCloudSpendAlertEmail = async ({
           currentSpend,
           threshold,
           billingUrl,
+          usageByProjectUrl,
           periodLabel,
           projectBreakdown,
           detectedAtUtc,
