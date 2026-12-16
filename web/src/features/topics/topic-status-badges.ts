@@ -3,11 +3,11 @@ import { Ban, Bot, CircleAlert, Info, TriangleAlert } from "@langfuse/icons";
 import {
   primaryTopicLabel,
   stripLeadingTopicLabel,
+  TOPIC_LABEL_COLORS,
   type TopicSummaryState,
 } from "@langfuse/shared/topics";
 import { type Badge } from "@/src/components/design-system/Badge/Badge";
 import { type TopicGroupDisplay } from "./topic-groups";
-import { groupColors } from "./topic-map-colors";
 
 export type LabelColors = ReadonlyMap<string, TopicGroupDisplay["badgeColor"]>;
 export type TopicRowBadge = Pick<
@@ -100,7 +100,7 @@ function fallbackLabelColor(label: string) {
   for (let i = 0; i < label.length; i += 1) {
     hash = (hash * 31 + label.charCodeAt(i)) % 2147483647;
   }
-  return groupColors(hash).badge;
+  return TOPIC_LABEL_COLORS[hash % TOPIC_LABEL_COLORS.length];
 }
 
 export function labelColorsFromGroups(
