@@ -272,6 +272,35 @@ export const getTracesByIds = async (
   );
 };
 
+export const getTraceNamesByIds = async (
+  traceIds: string[],
+  projectId: string,
+  timestamp?: Date,
+  clickhouseConfigs?: ClickHouseClientConfigOptions | undefined,
+) => {
+  if (traceIds.length === 0) return [];
+
+  const query = `
+    SELECT id, name
+    FROM traces
+    WHERE id IN ({traceIds: Array(String)})
+    AND project_id = {projectId: String}
+    ${timestamp ? `AND timestamp >= {timestamp: DateTime64(3)}` : ""}
+    ORDER BY event_ts DESC
+    LIMIT 1 by id, project_id;
+  `;
+  return queryClickhouse<{ id: string; name: string | null }>({
+    query,
+    params: {
+      traceIds,
+      projectId,
+      timestamp: timestamp ? convertDateToClickhouseDateTime(timestamp) : null,
+    },
+    tags: { projectId },
+    clickhouseConfigs,
+  });
+};
+
 export const getTracesBySessionId = async (
   projectId: string,
   sessionIds: string[],

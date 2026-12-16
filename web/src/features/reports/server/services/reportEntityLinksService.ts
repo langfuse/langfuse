@@ -1,10 +1,10 @@
-import { type ObservationType, LangfuseNotFoundError } from "@langfuse/shared";
+import { type ObservationType, ObservationTypeDomain } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
-  getObservationByIdFromEventsTable,
+  getObservationMetadataByIdsFromEvents,
   getObservationsById,
   getTraceMetadataByIdsFromEvents,
-  getTracesByIds,
+  getTraceNamesByIds,
   logger,
 } from "@langfuse/shared/src/server";
 import { z } from "zod";
@@ -119,7 +119,7 @@ async function resolveTraceNames(
     return result;
   }
 
-  const rows = await getTracesByIds(traceIds, projectId);
+  const rows = await getTraceNamesByIds(traceIds, projectId);
   const result: Record<string, string> = {};
   for (const row of rows) {
     if (row.name) result[row.id] = row.name;
@@ -135,42 +135,29 @@ async function resolveObservations(
   Record<string, { name: string | null; type: ObservationType | null }>
 > {
   if (useV4) {
-    const entries = await Promise.all(
-      observations.map(async ({ observationId, traceId }) => {
-        try {
-          const observation = await getObservationByIdFromEventsTable({
-            id: observationId,
-            traceId,
-            projectId,
-            fetchWithInputOutput: false,
-            preferredClickhouseService: "EventsReadOnly",
-          });
-          if (!observation) return null;
-          return [
-            observationId,
-            {
-              name: observation.name ?? null,
-              type: observation.type ?? null,
-            },
-          ] as const;
-        } catch (error) {
-          if (!(error instanceof LangfuseNotFoundError)) {
-            logger.warn("Failed to resolve report observation link title", {
-              projectId,
-              observationId,
-              error,
-            });
-          }
-          return null;
-        }
-      }),
+    const requestedKeys = new Set(
+      observations.map(
+        ({ observationId, traceId }) => `${traceId}\u0000${observationId}`,
+      ),
     );
+    const rows = await getObservationMetadataByIdsFromEvents({
+      projectId,
+      observations: observations.map(({ observationId, traceId }) => ({
+        id: observationId,
+        traceId,
+      })),
+    });
     const result: Record<
       string,
       { name: string | null; type: ObservationType | null }
     > = {};
-    for (const entry of entries) {
-      if (entry) result[entry[0]] = entry[1];
+    for (const row of rows) {
+      if (!requestedKeys.has(`${row.trace_id}\u0000${row.id}`)) continue;
+      const parsedType = ObservationTypeDomain.safeParse(row.type);
+      result[row.id] = {
+        name: row.name ?? null,
+        type: parsedType.success ? parsedType.data : null,
+      };
     }
     return result;
   }
