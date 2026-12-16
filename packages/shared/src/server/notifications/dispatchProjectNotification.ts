@@ -10,6 +10,7 @@ import { WebhookQueue } from "../redis/webhookQueue";
 import { getAutomations } from "../repositories/automation-repository";
 import { sendBlobStorageExportFailedEmail } from "../services/email/blobStorageExportFailed/sendBlobStorageExportFailedEmail";
 import { sendPostHogExportFailedEmail } from "../services/email/posthogExportFailed/sendPostHogExportFailedEmail";
+import { sendMixpanelExportFailedEmail } from "../services/email/mixpanelExportFailed/sendMixpanelExportFailedEmail";
 import { sendEvaluatorBlockedEmail } from "../services/email/evaluatorBlocked/sendEvaluatorBlockedEmail";
 import { getProjectAdminEmails } from "../services/getProjectAdminEmails";
 import { type ProjectNotificationEvent } from "./types";
@@ -183,6 +184,16 @@ async function sendEventAdminEmails({
         env: emailEnv,
         projectName: event.projectName,
         settingsUrl: `${emailEnv.NEXTAUTH_URL}/project/${event.projectId}/settings/integrations/posthog`,
+        receiverEmails,
+        disabledMessage: event.disabled ? event.message : undefined,
+      });
+      return;
+    }
+    case "mixpanel-export-failed": {
+      await sendMixpanelExportFailedEmail({
+        env: emailEnv,
+        projectName: event.projectName,
+        settingsUrl: `${emailEnv.NEXTAUTH_URL}/project/${event.projectId}/settings/integrations/mixpanel`,
         receiverEmails,
         disabledMessage: event.disabled ? event.message : undefined,
       });

@@ -54,9 +54,8 @@ import {
   buildInAppAgentToolApprovalSidecar,
   createInAppAgentMcpRunOverride,
   createInAppAgentToolPolicy,
+  getInAppAgentApprovedMcpToolNames,
   getInAppAgentMcpAllowedToolNames,
-  getInAppAgentRegistryToolName,
-  type InAppAgentUserAccess,
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   IN_APP_AGENT_HEARTBEAT_INTERVAL_MS,
@@ -435,30 +434,27 @@ export async function executeInAppAgentRun(
 
     isApprovedContinuation =
       request.kind === "approvalDecision" && request.approved;
-    const approvedRegistryToolName = isApprovedContinuation
-      ? getInAppAgentRegistryToolName(approvalRequest?.toolName)
-      : undefined;
-
-    const userAccess: InAppAgentUserAccess = {
-      projectRole: access.projectRole,
-      topicsAvailable: request.topicsAvailable === true,
-    };
+    const approvedMcpToolNames = isApprovedContinuation
+      ? getInAppAgentApprovedMcpToolNames(approvalRequest)
+      : [];
 
     // Rebuild each run so grants invalidated by role changes drop out.
     const toolPolicy =
       automation?.toolPolicy ??
       createInAppAgentToolPolicy({
-        userAccess,
+        userAccess: { projectRole: access.projectRole },
         alwaysAllowedTools: conversation.alwaysAllowedTools,
       });
 
     const allowedToolNames = getInAppAgentMcpAllowedToolNames(
       toolPolicy,
-      approvedRegistryToolName,
+      approvedMcpToolNames,
     );
     const runOverride =
       allowedToolNames.length > 0
-        ? await createInAppAgentMcpRunOverride({ toolNames: allowedToolNames })
+        ? await createInAppAgentMcpRunOverride({
+            toolNames: allowedToolNames,
+          })
         : undefined;
 
     // ---- Sandbox (session created/resumed lazily per tool call). ----
@@ -731,7 +727,7 @@ export async function executeInAppAgentRun(
           user: {
             id: triggeredByUserId,
             email: access.email,
-            projectRole: userAccess.projectRole,
+            projectRole: access.projectRole,
           },
         }),
         sandbox: sandboxState?.sandbox,
@@ -805,7 +801,7 @@ async function resolveUserProjectAccess(params: {
   orgId: string;
   authorizedByAutomation: boolean;
 }): Promise<{
-  projectRole?: Role;
+  projectRole: Role;
   email: string | null;
   v4BetaEnabled: boolean;
 } | null> {

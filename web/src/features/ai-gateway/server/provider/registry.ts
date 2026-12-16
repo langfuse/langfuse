@@ -22,12 +22,16 @@ import {
   getVertexAccessToken,
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
+import { GatewayResolveRateLimitsSchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { GatewayVirtualModelStepStrategySchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import {
+  GatewayVirtualModelStepStrategySchema,
+  GatewayVirtualModelStoredConfigSchema,
+} from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 export { gatewayApiFormats };
 
@@ -392,21 +396,41 @@ const GatewayResolveVirtualModelSchema = z
   })
   .strict();
 
+const GatewayResolveTargetRequestConfigSchema = z
+  .object({
+    override_params: GatewayVirtualModelStoredConfigSchema.shape.overrideParams,
+    drop_params: GatewayVirtualModelStoredConfigSchema.shape.dropParams,
+    timeout_ms: GatewayVirtualModelStoredConfigSchema.shape.timeoutMs,
+    retries: GatewayVirtualModelStoredConfigSchema.shape.retries,
+    headers: z
+      .object({
+        set: z.record(z.string(), z.string()).optional(),
+        remove: z.array(z.string()).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type GatewayResolveTargetRequestConfig = z.infer<
+  typeof GatewayResolveTargetRequestConfigSchema
+>;
+
+const GatewayResolveTargetSchema = z
+  .object({
+    connection: GatewayResolveConnectionSchema,
+    pricing: GatewayResolvePricingSchema,
+    weight: z.number().int().min(1),
+    request_config: GatewayResolveTargetRequestConfigSchema.optional(),
+  })
+  .strict();
+
 const GatewayResolveStepsSchema = z
   .array(
     z
       .object({
         strategy: GatewayVirtualModelStepStrategySchema,
         targets: z
-          .array(
-            z
-              .object({
-                connection: GatewayResolveConnectionSchema,
-                pricing: GatewayResolvePricingSchema,
-                weight: z.number().int().min(1),
-              })
-              .strict(),
-          )
+          .array(GatewayResolveTargetSchema)
           .min(1)
           .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
       })
@@ -416,24 +440,24 @@ const GatewayResolveStepsSchema = z
   .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
 export type GatewayResolveSteps = z.infer<typeof GatewayResolveStepsSchema>;
 
-const gatewayResolveResponseBaseFields = {
-  attribution: z
-    .object({
-      organization_id: z.string(),
-      // Null only in "none" mode, which needs no ingestion project.
-      project_id: z.string().nullable(),
-      key_id: z.string(),
-      // The bound user is the key's owner. Null for keys created before
-      // keys were bound to users.
-      user_id: z.string().nullable(),
-      key_name: z.string().nullable(),
-      user_name: z.string().nullable(),
-      user_email: z.string().nullable(),
-      user_groups: GatewayResolveUserGroupsSchema,
-      key_metadata: GatewayMetadataSchema,
-      provider_connection_id: z.string(),
-    })
-    .strict(),
+export const GatewayResolveBaseAttributionSchema = z
+  .object({
+    organization_id: z.string(),
+    // Null only in "none" mode, which needs no ingestion project.
+    project_id: z.string().nullable(),
+    key_id: z.string(),
+    // The bound user is the key's owner. Null for keys created before
+    // keys were bound to users.
+    user_id: z.string().nullable(),
+    key_name: z.string().nullable(),
+    user_name: z.string().nullable(),
+    user_email: z.string().nullable(),
+    user_groups: GatewayResolveUserGroupsSchema,
+    key_metadata: GatewayMetadataSchema,
+  })
+  .strict();
+
+export const gatewayResolveIngestionFields = {
   ingestion_mode: z.enum(["none", "usage", "full"]),
   // Null exactly in "none" mode: nothing is delivered, so no grant is minted.
   ingestion: z
@@ -444,8 +468,18 @@ const gatewayResolveResponseBaseFields = {
     })
     .strict()
     .nullable(),
+};
+
+const gatewayResolveResponseBaseFields = {
+  attribution: GatewayResolveBaseAttributionSchema.extend({
+    provider_connection_id: z.string(),
+  }).strict(),
+  ...gatewayResolveIngestionFields,
   // Empty in "none" mode, where spend is not recorded.
   spend_limits: GatewayResolveSpendLimitsSchema,
+  // Checked by the gateway on requests in every ingestion mode, including "none".
+  // Gateways predating rate_limits ignore this field, so deploy the gateway first.
+  rate_limits: GatewayResolveRateLimitsSchema,
   // Checked by the gateway on requests in every ingestion mode. A gateway
   // without guardrail support ignores this field, so deploy the gateway first.
   guardrails: GatewayResolveGuardrailsSchema,
@@ -479,7 +513,8 @@ const GatewayResolveResponseV2Schema = z
     version: z.literal(2),
     ...gatewayResolveResponseBaseFields,
     // Unified ordered routing steps for both direct (1 step, 1 target) and
-    // virtual model (`route:<slug>`) requests.
+    // virtual model (`route:<slug>`) requests, with optional per-target
+    // `request_config` ignored by older gateway pods.
     steps: GatewayResolveStepsSchema,
     // Present only for virtual model (`route:<slug>`) requests.
     virtual_model: GatewayResolveVirtualModelSchema.optional(),

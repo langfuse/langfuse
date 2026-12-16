@@ -41,7 +41,7 @@ import {
   topicTracingFilters,
 } from "../topic-trace-filters";
 import { type TopicMapScope } from "../useFacetTopicTraces";
-import { type useTopicTraceFilters } from "../useTopicTraceFilters";
+import { type TopicTraceFilters } from "../useTopicTraceFilters";
 import { useTopicResultsTraceSuggestions } from "../useTopicTraceFilter";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useTopicsCapture } from "../useTopicsCapture";
@@ -491,7 +491,11 @@ export function ScatterTopicsView({
           }
           titleBadge={
             !isSearching && selectedGroup
-              ? { text: selectedGroup.name, color: selectedGroup.badgeColor }
+              ? {
+                  text: selectedGroup.name,
+                  color: selectedGroup.badgeColor,
+                  ownLine: true,
+                }
               : undefined
           }
           traces={traces}
@@ -526,6 +530,7 @@ export function ScatterTopicsView({
             activeFacetId: facet.facetId,
             topics: searchTopics,
             allFacets: facetsInMap,
+            checkTopicValues: traceFilters.checkTopicValues,
             filters: traceFilters.filters,
             onFiltersChange: traceFilters.setFilters,
             searchQuery: traceFilters.searchQuery,
@@ -545,7 +550,7 @@ type ScatterTopicsViewProps = {
   allFacets?: Facet[];
   mapResult: ComponentProps<typeof ScatterMap>["query"];
   /** The page's trace search and filters, shown above the trace list. */
-  traceFilters: ReturnType<typeof useTopicTraceFilters>;
+  traceFilters: TopicTraceFilters;
   /** Off hides unassigned traces from the search results too. */
   showUnassigned: boolean;
   peekView: DataTablePeekViewProps;

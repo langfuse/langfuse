@@ -49,6 +49,7 @@ export default function EventsPage() {
         <ObservationsEventsTable
           projectId={projectId}
           showControlsInPageHeader
+          errorMessage="Couldn't load events"
         />
       )}
     </Page>

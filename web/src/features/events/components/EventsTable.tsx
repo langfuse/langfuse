@@ -72,11 +72,9 @@ import { type LangfuseColumnDef } from "@/src/components/table/types";
 
 import { cn } from "@/src/utils/tailwind";
 import { ObservationLevelTag } from "@/src/components/ObservationLevelTag";
-import {
-  compactNumberFormatter,
-  numberFormatter,
-  usdFormatter,
-} from "@/src/utils/numbers";
+
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   formatObservationCost,
   isObservationCostDisplayable,
@@ -308,6 +306,8 @@ export type EventsTableProps = {
   isolateTableState?: boolean;
   /** showAllEnvironments skips the default exclusion of internal environments */
   showAllEnvironments?: boolean;
+  /** Inline error heading shown when the table query fails */
+  errorMessage?: string;
 };
 
 // Build the start-time filters for an absolute date range (lower bound
@@ -353,6 +353,7 @@ export default function ObservationsEventsTable({
   enableAppRootDefault = false,
   isolateTableState = false,
   showAllEnvironments = false,
+  errorMessage = "Couldn't load observations",
 }: EventsTableProps) {
   const peekContext = usePeekTableState();
   const hasBatchExportAccess = useHasProjectAccess({
@@ -771,6 +772,8 @@ export default function ObservationsEventsTable({
     isApproxTotalCountLoading,
     approxTotalCountIsPartialScope,
     erroredColumns,
+    retryingColumns,
+    retryColumn,
     loadingColumns,
     requestColumns,
   } = useEventsFilterOptions({
@@ -780,6 +783,7 @@ export default function ObservationsEventsTable({
     // "Total ≈ X" rides the facet scan (uniq(span_id) over facetRefiningFilter); skip for embedded/preview tables.
     includeApproxCount: !limitRows,
     lazy: true,
+    silence422: true,
   });
 
   // Partial scope (over-counts) when the server dropped filters (input/output/comment) or a full-text search is active.
@@ -805,6 +809,9 @@ export default function ObservationsEventsTable({
     {
       loading: isFilterOptionsPending,
       loadingColumns,
+      erroredColumns,
+      retryingColumns,
+      onRetryColumn: retryColumn,
       // v4 fast-mode surface — drives `isV4` on filters:* analytics (LFE-10781).
       isV4: true,
     },
@@ -1022,7 +1029,8 @@ export default function ObservationsEventsTable({
     isFetching,
     isIoPending,
     error: observationsError,
-    isSilencedError,
+    errorHttpStatus,
+    refetch: refetchObservations,
     usedAppRootFallback,
   } = useEventsTableData({
     projectId,
@@ -1252,14 +1260,14 @@ export default function ObservationsEventsTable({
   const selectedItemCount = selectAll ? totalCount : selectedVisibleRowCount;
   const itemCountDisplay =
     selectedItemCount !== null
-      ? compactNumberFormatter(selectedItemCount)
+      ? formatNumber(selectedItemCount, { notation: "compact" })
       : "...";
   const selectedUniqueTraceCount = selectAll
     ? uniqueTraceCount
     : selectedTraceIds.length;
   const traceCountDisplay =
     selectedUniqueTraceCount !== null
-      ? `${selectAll ? "~" : ""}${compactNumberFormatter(selectedUniqueTraceCount)}`
+      ? `${selectAll ? "~" : ""}${formatNumber(selectedUniqueTraceCount, { notation: "compact" })}`
       : "...";
 
   // Select-all deletes persist the raw filterState into the batch action, but
@@ -1487,7 +1495,7 @@ export default function ObservationsEventsTable({
             pricingTierName={row.original.usagePricingTierName ?? undefined}
           >
             <div className="flex items-center gap-1">
-              <span>{usdFormatter(value)}</span>
+              <span>{formatUsd(value)}</span>
               <InfoIcon size="sm" />
             </div>
           </BreakdownTooltip>
@@ -1526,7 +1534,7 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => usdFormatter(value),
+          formatter: (value) => formatUsd(value),
         }),
         createTextTableColumn<EventsTableRow>({
           accessorFn: (row) =>
@@ -1547,7 +1555,11 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     createNumberTableColumn<EventsTableRow>({
       accessorKey: "toolCalls",
@@ -1556,7 +1568,11 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => numberFormatter(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "timeToFirstToken",
@@ -1598,12 +1614,13 @@ export default function ObservationsEventsTable({
             if (latency === undefined) return undefined;
             if (usage.outputUsage === 0 && usage.totalUsage === 0)
               return undefined;
-            if (!usage.outputUsage || !latency) return undefined;
+            if (!usage.outputUsage || !latency || latency <= 0)
+              return undefined;
 
             return Number((usage.outputUsage / latency).toFixed(1));
           },
           id: "tokensPerSecond",
-          header: "Tokens per second",
+          header: getEventsColumnName("tokensPerSecond"),
           size: 200,
           formatter: (value) => String(value),
           defaultHidden: true,
@@ -1618,7 +1635,11 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<EventsTableRow>({
           accessorFn: (row) => getCachedInputMetric(row.usageDetails),
@@ -1628,7 +1649,11 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<EventsTableRow>({
           id: "outputTokens",
@@ -1638,7 +1663,11 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<EventsTableRow>({
           id: "totalTokens",
@@ -1648,7 +1677,11 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => numberFormatter(value, 0, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
       ] satisfies LangfuseColumnDef<EventsTableRow>[],
     },
@@ -2132,6 +2165,7 @@ export default function ObservationsEventsTable({
                       hiddenFilters={searchBarHiddenFilters}
                       observed={observedOptions}
                       erroredColumns={erroredColumns}
+                      retryingColumns={retryingColumns}
                       fieldReason={
                         chartActive
                           ? (name, filter) =>
@@ -2149,6 +2183,7 @@ export default function ObservationsEventsTable({
                       }
                       onApplyFilters={searchBarApplyFilters}
                       onRequestColumns={requestColumns}
+                      onRetryColumn={retryColumn}
                       aiDataContext={aiDataContext}
                       aiScoreNames={aiScoreNames}
                       // Flush inside the sheet: the section container owns the
@@ -2278,6 +2313,7 @@ export default function ObservationsEventsTable({
                     hiddenFilters={searchBarHiddenFilters}
                     observed={observedOptions}
                     erroredColumns={erroredColumns}
+                    retryingColumns={retryingColumns}
                     fieldReason={
                       chartActive
                         ? (name, filter) =>
@@ -2291,6 +2327,7 @@ export default function ObservationsEventsTable({
                     }
                     onApplyFilters={searchBarApplyFilters}
                     onRequestColumns={requestColumns}
+                    onRetryColumn={retryColumn}
                     aiDataContext={aiDataContext}
                     aiScoreNames={aiScoreNames}
                     spacing="page"
@@ -2545,35 +2582,36 @@ export default function ObservationsEventsTable({
                 columns={columns}
                 peekView={peekConfig}
                 isFetching={isFetching}
-                data={
-                  observations.status === "loading" || isViewLoading
-                    ? { isLoading: true, isError: false }
-                    : observations.status === "error"
-                      ? isSilencedError
-                        ? {
-                            isLoading: false,
-                            isError: false,
-                            data: [],
-                          }
-                        : {
-                            isLoading: false,
-                            isError: true,
-                            error: "",
-                          }
-                      : {
-                          isLoading: false,
-                          isError: false,
-                          data: visibleRows,
-                        }
-                }
-                noResultsMessage={
-                  isSilencedError ? (
-                    <span className="text-muted-foreground">
-                      {observationsError?.message ||
-                        RESOURCE_LIMIT_ERROR_MESSAGE}
-                    </span>
-                  ) : undefined
-                }
+                errorMessage={errorMessage}
+                errorDescription={(() => {
+                  if (errorHttpStatus === 422) {
+                    return (
+                      observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE
+                    );
+                  }
+                  if (
+                    errorHttpStatus &&
+                    errorHttpStatus >= 400 &&
+                    errorHttpStatus < 500
+                  ) {
+                    return observationsError?.message || undefined;
+                  }
+                  return undefined;
+                })()}
+                onRetry={refetchObservations}
+                data={(() => {
+                  if (observations.status === "loading" || isViewLoading) {
+                    return { isLoading: true, isError: false };
+                  }
+                  if (observations.status === "error") {
+                    return { isLoading: false, isError: true };
+                  }
+                  return {
+                    isLoading: false,
+                    isError: false,
+                    data: visibleRows,
+                  };
+                })()}
                 pagination={
                   limitRows
                     ? undefined

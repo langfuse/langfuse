@@ -2,6 +2,11 @@ import { FilterInput } from "@/src/components/design-system/fields/FilterInput/F
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { ObservabilityEntityDetailHeader } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
 import { ConnectedSessionDetailHeader } from "./components/ConnectedSessionDetailHeader/ConnectedSessionDetailHeader";
+import { SessionNotFoundErrorPage } from "./components/SessionNotFoundErrorPage/SessionNotFoundErrorPage";
+import {
+  useEventsSessionDetailData,
+  useLegacySessionDetailData,
+} from "./hooks/useSessionDetailData";
 import { getSessionHeaderMetrics } from "@/src/features/sessions/fns/getSessionHeaderMetrics";
 import { SessionHeaderMetricsControl } from "@/src/features/sessions/SessionHeaderMetricsControl/SessionHeaderMetricsControl";
 import { SessionMetadataJsonPathControl } from "@/src/features/sessions/SessionMetadataJsonPathControl";
@@ -25,7 +30,7 @@ import {
   shouldRetryResourceQuery,
   type RouterOutputs,
 } from "@/src/utils/api";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { getNumberFromMap } from "@/src/utils/map-utils";
 import { useRouter } from "next/router";
 import React, {
@@ -219,16 +224,10 @@ const LoadedSessionPage: React.FC<{
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
   const parentRef = useRef<HTMLDivElement>(null);
-  const session = api.sessions.byIdWithScores.useQuery(
-    {
-      sessionId,
-      projectId: projectId,
-    },
-    {
-      enabled: Boolean(projectId) && Boolean(sessionId),
-      retry: shouldRetryResourceQuery,
-    },
-  );
+  const session = useLegacySessionDetailData({
+    sessionId,
+    projectId,
+  });
   const webCalloutAction = useWebCalloutAction(
     {
       projectId,
@@ -357,17 +356,17 @@ const LoadedSessionPage: React.FC<{
   });
   const virtualItems = virtualizer.getVirtualItems();
 
-  if (session.error?.data?.code === "UNAUTHORIZED")
+  if (session.isUnauthorized)
     return <ErrorPage message="You do not have access to this session." />;
 
-  if (session.error?.data?.code === "NOT_FOUND")
+  if (session.isNotFound)
     return (
-      <ErrorPage
-        title="Session not found"
-        message="The session is either still being processed or has been deleted."
-        additionalButton={{
-          label: "Retry",
-          onClick: () => window.location.reload(),
+      <SessionNotFoundErrorPage
+        projectId={projectId}
+        isRetrying={session.isFetching}
+        onRetry={() => {
+          session.refetch();
+          sessionComments.refetch();
         }}
       />
     );
@@ -588,16 +587,10 @@ export const SessionEventsWorkspace: React.FC<
   });
   const { filters: traceFilters, unmatchedTraces } =
     viewSelection.configuration;
-  const session = api.sessions.byIdWithScoresFromEvents.useQuery(
-    {
-      sessionId,
-      projectId: projectId,
-    },
-    {
-      enabled: !!projectId && !!sessionId,
-      retry: shouldRetryResourceQuery,
-    },
-  );
+  const session = useEventsSessionDetailData({
+    sessionId,
+    projectId,
+  });
 
   const traceListFilters =
     isModernSessionEnabled && isSessionTimelineEnabled
@@ -619,17 +612,17 @@ export const SessionEventsWorkspace: React.FC<
   );
 
   function renderWorkspace() {
-    if (session.error?.data?.code === "UNAUTHORIZED")
+    if (session.isUnauthorized)
       return <ErrorPage message="You do not have access to this session." />;
 
-    if (session.error?.data?.code === "NOT_FOUND")
+    if (session.isNotFound)
       return (
-        <ErrorPage
-          title="Session not found"
-          message="The session is either still being processed or has been deleted."
-          additionalButton={{
-            label: "Retry",
-            onClick: () => window.location.reload(),
+        <SessionNotFoundErrorPage
+          projectId={projectId}
+          isRetrying={session.isFetching}
+          onRetry={() => {
+            session.refetch();
+            tracesQuery.refetch();
           }}
         />
       );
@@ -643,6 +636,7 @@ export const SessionEventsWorkspace: React.FC<
             label: "Retry",
             onClick: () => {
               session.refetch();
+              tracesQuery.refetch();
             },
           }}
         />
@@ -2089,13 +2083,15 @@ const SessionEventsPageContent: React.FC<{
                               </span>
                               <span
                                 className="text-muted-foreground min-w-0 truncate text-xs"
-                                title={`${session.countTraces} traces · ${usdFormatter(
+                                title={`${session.countTraces} traces · ${formatUsd(
                                   session.totalCost ?? 0,
-                                  2,
+                                  { minimumFractionDigits: 2 },
                                 )}`}
                               >
                                 {session.countTraces} traces ·{" "}
-                                {usdFormatter(session.totalCost ?? 0, 2)}
+                                {formatUsd(session.totalCost ?? 0, {
+                                  minimumFractionDigits: 2,
+                                })}
                               </span>
                             </>
                           }

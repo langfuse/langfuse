@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/no-useless-length-check -- baseline before rule enablement */
 /**
  * The steps every dashboard view query shares, whether it compiles through
  * the query AST (the v2 observations, traces and score views) or is assembled as SQL

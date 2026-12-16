@@ -1,12 +1,10 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import { format } from "date-fns";
 import { type MeasureName } from "@langfuse/shared/query";
-import {
-  compactNumberFormatter,
-  latencyFormatter,
-  numberFormatter,
-  usdFormatter,
-} from "@/src/utils/numbers";
+
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { parseChartTimestamp } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 
 /**
@@ -152,7 +150,7 @@ export type OutlierStripMetricDef = {
 /**
  * Durations ≥ 1 minute as two units ("1m 31s", "1h 30m"), zero sub-unit
  * dropped ("2m"); below a minute the shared single-unit formatter already
- * reads naturally ("450ms", "7.3s"). The shared latencyFormatter can't do
+ * reads naturally ("450ms", "7.3s"). The shared formatLatency can't do
  * this itself — Intl.NumberFormat formats exactly one unit, so it renders
  * decimal minutes ("1.51m").
  */
@@ -180,7 +178,7 @@ export const formatCompoundDuration = (ms: number): string => {
   // "Infinityd" from the arithmetic below.
   const secondRounded = Math.round(ms / 1_000) * 1_000;
   if (!Number.isFinite(ms) || secondRounded < 60_000) {
-    return latencyFormatter(ms);
+    return formatLatency(ms);
   }
   const index = COMPOUND_DURATION_UNITS.findIndex(
     (unit) => secondRounded >= unit.ms,
@@ -211,8 +209,13 @@ export const OUTLIER_STRIP_METRICS: Record<
     measure: "count",
     aggregations: [{ key: "count", queryAggregation: "count" }],
     fromRaw: (raw) => raw,
-    format: (value) => numberFormatter(value, 0),
-    formatTick: (value) => compactNumberFormatter(value, 1),
+    format: (value) =>
+      formatNumber(value, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      }),
+    formatTick: (value) =>
+      formatNumber(value, { notation: "compact", maximumFractionDigits: 1 }),
   },
   cost: {
     shortLabel: "Cost",
@@ -224,7 +227,11 @@ export const OUTLIER_STRIP_METRICS: Record<
     // values the precision they need ("$0.0042"). Deeper tiers keep
     // micro-dollar Y TICKS honest — a 6-digit cap would label a 2e-7
     // gridline "$0".
-    format: (value) => usdFormatter(value, 0, usdMaxFractionDigits(value)),
+    format: (value) =>
+      formatUsd(value, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: usdMaxFractionDigits(value),
+      }),
   },
   latency: {
     shortLabel: "Latency",

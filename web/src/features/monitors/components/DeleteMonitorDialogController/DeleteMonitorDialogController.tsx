@@ -5,11 +5,15 @@ export function DeleteMonitorDialogController({
   children,
   monitorName,
   deleting,
+  disabled,
   onDelete,
 }: {
-  children: ComponentProps<typeof ConfirmationDialogController>["children"];
+  children: ComponentProps<
+    typeof ConfirmationDialogController<undefined>
+  >["children"];
   monitorName: string;
   deleting: boolean;
+  disabled?: boolean;
   onDelete: () => Promise<void>;
 }) {
   return (
@@ -19,6 +23,7 @@ export function DeleteMonitorDialogController({
       confirmLabel="Delete alert"
       variant="destructive"
       loading={deleting}
+      disabled={disabled}
       onConfirm={onDelete}
     >
       {children}

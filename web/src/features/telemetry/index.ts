@@ -27,26 +27,34 @@ const JOB_INTERVAL_MINUTES = Prisma.raw("720"); // 12 hours
 // Timeout for job in minutes, if job is not finished in this time, it will be retried
 const JOB_TIMEOUT_MINUTES = Prisma.raw("10"); // 10 minutes
 
+export const TELEMETRY_CRON_JOB_NAME = "telemetry";
+
+/**
+ * Whether this self-hosted deployment is configured to send telemetry.
+ * Langfuse Cloud uses separate telemetry and always returns false.
+ */
+export function isSelfHostedTelemetryEnabled() {
+  if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined) return false;
+  // Plans with the telemetry opt-out entitlement never send telemetry
+  if (
+    hasEntitlementBasedOnPlan({
+      plan: getSelfHostedInstancePlanServerSide(),
+      entitlement: "self-host-telemetry-opt-out",
+    })
+  )
+    return false;
+  // TELEMETRY_ENABLED=false is ignored when an EE license key is set
+  return !(
+    env.TELEMETRY_ENABLED === "false" &&
+    env.LANGFUSE_EE_LICENSE_KEY === undefined
+  );
+}
+
 export async function telemetry() {
   try {
     // Only run in prod
     if (process.env.NODE_ENV !== "production") return;
-    // Do not run in Langfuse cloud, separate telemetry is used
-    if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined) return;
-    // Plans with the telemetry opt-out entitlement never send telemetry
-    if (
-      hasEntitlementBasedOnPlan({
-        plan: getSelfHostedInstancePlanServerSide(),
-        entitlement: "self-host-telemetry-opt-out",
-      })
-    )
-      return;
-    // Check if telemetry is not disabled, except for EE
-    if (
-      env.TELEMETRY_ENABLED === "false" &&
-      env.LANGFUSE_EE_LICENSE_KEY === undefined
-    )
-      return;
+    if (!isSelfHostedTelemetryEnabled()) return;
     // Do not run in CI
     if (process.env.CI) return;
 
@@ -65,7 +73,7 @@ export async function telemetry() {
 
       // Update cron_jobs table
       await prisma.cronJobs.update({
-        where: { name: "telemetry" },
+        where: { name: TELEMETRY_CRON_JOB_NAME },
         data: { lastRun: jobStartedAt, state: clientId, jobStartedAt: null },
       });
     }

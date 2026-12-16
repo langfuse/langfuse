@@ -3,7 +3,15 @@ import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 
 import type { Session } from "next-auth";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 import * as SharedServer from "@langfuse/shared/src/server";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
@@ -113,6 +121,8 @@ import {
   AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
+  AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY,
+  AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED,
 } from "@langfuse/shared";
 import type { QueryType } from "@langfuse/shared/query";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
@@ -1470,6 +1480,89 @@ describe("AI gateway control plane", () => {
     });
   });
 
+  describe("feedback submissions", () => {
+    const feedbackWebhook = "https://hooks.slack.com/services/gateway-test";
+    const feedback = { topics: ["something_broken" as const] };
+    const originalFeedbackEnv = {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+      LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK:
+        env.LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK,
+    };
+    let sinkFetch: MockInstance<typeof fetch>;
+
+    beforeEach(() => {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+        LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK: feedbackWebhook,
+      });
+      sinkFetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response("ok"));
+    });
+
+    afterEach(() => {
+      sinkFetch.mockRestore();
+      Object.assign(env, originalFeedbackEnv);
+    });
+
+    const expectPostedFor = (orgId: string) =>
+      expect(sinkFetch).toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.objectContaining({
+          body: expect.stringContaining(`Org: ${orgId}`),
+        }),
+      );
+
+    it("rejects another organization's owner without posting feedback", async () => {
+      const tenantA = await prepare();
+      const tenantB = await prepare();
+
+      await expect(
+        tenantB.caller.aiGateway.submitFeedback({
+          orgId: tenantA.org.id,
+          ...feedback,
+        }),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      });
+      expect(sinkFetch).not.toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.anything(),
+      );
+
+      await expect(
+        tenantB.caller.aiGateway.submitFeedback({
+          orgId: tenantB.org.id,
+          ...feedback,
+        }),
+      ).resolves.toEqual({ id: expect.any(String) });
+      expectPostedFor(tenantB.org.id);
+    });
+
+    it("requires gateway:read or gateway:invoke within the organization", async () => {
+      const setup = await prepare();
+      const none = await createCallerForOrganizationRole(setup, Role.NONE);
+
+      await expect(
+        none.aiGateway.submitFeedback({ orgId: setup.org.id, ...feedback }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(sinkFetch).not.toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.anything(),
+      );
+
+      // VIEWER holds only gateway:read; MEMBER also holds gateway:invoke.
+      for (const role of [Role.VIEWER, Role.MEMBER]) {
+        const caller = await createCallerForOrganizationRole(setup, role);
+        await expect(
+          caller.aiGateway.submitFeedback({ orgId: setup.org.id, ...feedback }),
+        ).resolves.toEqual({ id: expect.any(String) });
+      }
+      expectPostedFor(setup.org.id);
+    });
+  });
+
   it("keeps official origins inside a configured host allowlist", async () => {
     const original = {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION:
@@ -2195,6 +2288,86 @@ describe("AI gateway control plane", () => {
         code: "BAD_REQUEST",
         message: "Gateway analytics only query observations",
       });
+    },
+  );
+
+  itWithEventsTable(
+    "counts unpriced cancelled gateway requests from the last 7 days for gateway admins only",
+    async () => {
+      const owner = await prepare();
+      const member = await createCallerForOrganizationRole(owner, Role.MEMBER);
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "USAGE",
+      });
+      const key = await owner.caller.aiGateway.createApiKey({
+        orgId: owner.org.id,
+        name: "Budgeted key",
+        metadata: {},
+      });
+
+      const nowMs = Date.now();
+      const eightDaysAgoMs = nowMs - 8 * 24 * 60 * 60 * 1000;
+      await SharedServer.createEventsCh([
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: nowMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: key.id,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: [AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED],
+        }),
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: (nowMs - 60_000) * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: key.id,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: [AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED],
+        }),
+        // Different uncharged reason is excluded.
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: nowMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: key.id,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: ["zero_cost"],
+        }),
+        // Outside the 7-day window is excluded.
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: eightDaysAgoMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: key.id,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: [AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED],
+        }),
+        // Non-gateway SDK traffic carrying the same metadata is excluded.
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: nowMs * 1000,
+          metadata_names: [AI_GATEWAY_SPEND_UNCHARGED_REASON_METADATA_KEY],
+          metadata_values: [AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED],
+        }),
+      ]);
+
+      await expect(
+        owner.caller.aiGateway.getUnpricedCancelledCount({
+          orgId: owner.org.id,
+        }),
+      ).resolves.toEqual({ count: 2 });
+      await expect(
+        member.aiGateway.getUnpricedCancelledCount({
+          orgId: owner.org.id,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
     },
   );
 

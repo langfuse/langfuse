@@ -30,6 +30,7 @@ import {
   arrayLength,
   dateDiff,
   formatDateTime,
+  greatest,
   ifElse,
   isNull,
   literal,
@@ -271,6 +272,31 @@ const aggregatedDiff = <A extends Record<string, TemplateAggregate>>(
     unit,
     agg(slot, eb.ref(`e.${start}`)),
     agg(slot, eb.ref(`e.${end}`)),
+  );
+
+/**
+ * `start` to `end` in fractional seconds, NULL when zero or negative (end
+ * before start, e.g. clock skew):
+ * `(nullIf(greatest(date_diff('millisecond', ...), 0), 0) / 1000)`.
+ * Whole-second `date_diff` counts crossed boundaries, which drops or distorts
+ * sub-second intervals.
+ */
+const aggregatedSecondsOrNull = <A extends Record<string, TemplateAggregate>>(
+  eb: ObservationsBuilder,
+  agg: AggregationSlot<A>,
+  slot: keyof A & string,
+  interval: Interval,
+) =>
+  eb.parens(
+    nullIf(
+      greatest(
+        aggregatedDiff(eb, agg, slot, "millisecond", interval),
+        literal(0),
+      ),
+      literal(0),
+    ),
+    "/",
+    literal(1000),
   );
 
 /**
@@ -622,9 +648,22 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
     expression: (eb, agg) =>
       mapValue(agg("agg1", eb.ref("e.usage_details")), literal("total")),
   }),
+  inputTokensPerSecond: templateMeasure({
+    aggs: { agg1: "any" },
+    // input tokens / seconds from start to end
+    expression: (eb, agg) =>
+      eb(
+        sumMapValuesWhereKeyContains(
+          agg("agg1", eb.ref("e.usage_details")),
+          literal("input"),
+        ),
+        "/",
+        aggregatedSecondsOrNull(eb, agg, "agg1", ["start_time", "end_time"]),
+      ),
+  }),
   outputTokensPerSecond: templateMeasure({
     aggs: { agg1: "any" },
-    // output tokens / nullIf(seconds from completion start to end, 0)
+    // output tokens / seconds from completion start to end
     expression: (eb, agg) =>
       eb(
         sumMapValuesWhereKeyContains(
@@ -632,26 +671,20 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
           literal("output"),
         ),
         "/",
-        nullIf(
-          aggregatedDiff(eb, agg, "agg1", "second", [
-            "completion_start_time",
-            "end_time",
-          ]),
-          literal(0),
-        ),
+        aggregatedSecondsOrNull(eb, agg, "agg1", [
+          "completion_start_time",
+          "end_time",
+        ]),
       ),
   }),
   tokensPerSecond: templateMeasure({
     aggs: { agg1: "sumMap", agg2: "any" },
-    // total tokens / nullIf(seconds from start to end, 0)
+    // total (input + output) tokens / seconds from start to end
     expression: (eb, agg) =>
       eb(
         mapValue(agg("agg1", eb.ref("e.usage_details")), literal("total")),
         "/",
-        nullIf(
-          aggregatedDiff(eb, agg, "agg2", "second", ["start_time", "end_time"]),
-          literal(0),
-        ),
+        aggregatedSecondsOrNull(eb, agg, "agg2", ["start_time", "end_time"]),
       ),
   }),
   inputCost: templateMeasure({

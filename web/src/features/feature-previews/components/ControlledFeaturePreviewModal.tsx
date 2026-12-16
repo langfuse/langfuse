@@ -6,6 +6,9 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
+import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { belongsToSessionEvalsProject } from "@/src/features/evals/sessionEvalsAccess";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
@@ -26,6 +29,7 @@ export function ControlledFeaturePreviewModal({
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
   const { isV4 } = useReadPath();
+  const internalViewEnabled = useInternalFeaturesEnabled();
   const capture = usePostHogClientCapture();
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
@@ -59,30 +63,32 @@ export function ControlledFeaturePreviewModal({
     (authSession.data?.user?.featureFlags.sessionViewV2 === true ||
       authSession.data?.environment.enableExperimentalFeatures === true);
 
-  const enableExperimentalFeatures =
-    authSession.data?.environment.enableExperimentalFeatures === true;
-  const unifiedViewWarningReason = (() => {
-    if (!isV4) {
-      return `Unified Trace and Session View requires ${V4_PREVIEW_LABEL}.`;
-    }
-    if (enableExperimentalFeatures) {
-      return "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it.";
-    }
-    return undefined;
-  })();
+  const sessionEvalsWarningReason = internalViewEnabled
+    ? "Session evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
+    : undefined;
 
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
-    unifiedTraceSessionView: {
-      enabled:
-        isV4 &&
-        (authSession.data?.user?.featureFlags.unifiedTraceSessionView ===
-          true ||
-          enableExperimentalFeatures),
-      disabled: !isV4 || enableExperimentalFeatures,
-      warningReason: unifiedViewWarningReason,
-      onToggle: onToggle("unifiedTraceSessionView"),
-      isToggling: setFeaturePreviewEnabled.isPending,
-    },
+    reports: isInternalViewEnabled(authSession.data)
+      ? {
+          enabled: authSession.data?.user?.featureFlags.reports === true,
+          onToggle: onToggle("reports"),
+          isToggling:
+            setFeaturePreviewEnabled.isPending &&
+            setFeaturePreviewEnabled.variables?.flag === "reports",
+        }
+      : undefined,
+    sessionTranscriptEvals: belongsToSessionEvalsProject(authSession.data?.user)
+      ? {
+          enabled:
+            internalViewEnabled ||
+            authSession.data?.user?.featureFlags.sessionTranscriptEvals ===
+              true,
+          disabled: internalViewEnabled,
+          warningReason: sessionEvalsWarningReason,
+          onToggle: onToggle("sessionTranscriptEvals"),
+          isToggling: setFeaturePreviewEnabled.isPending,
+        }
+      : undefined,
     sessionViewV2: {
       enabled: isModernSessionEnabled,
       disabled:

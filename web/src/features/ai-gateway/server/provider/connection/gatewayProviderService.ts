@@ -24,6 +24,7 @@ import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
 import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyRepository";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
+import { GatewayPolicyRepository } from "@/src/features/ai-gateway/server/policies/gatewayPolicyRepository";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
@@ -33,6 +34,7 @@ import {
   getAzureResourceEndpoint,
 } from "@/src/features/ai-gateway/fns/azureResource";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
+import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import {
@@ -408,6 +410,14 @@ export class GatewayProviderService {
             previousName: existing.name,
             name,
           });
+          await new GatewayPolicyRepository(tx).renameConnectionInModelPatterns(
+            tx,
+            {
+              organizationId: params.organizationId,
+              previousName: existing.name,
+              name,
+            },
+          );
         }
         return connection;
       });
@@ -738,6 +748,10 @@ async function parseConnectionEndpoint(
     );
   }
   if (baseURL && params.validateBaseURL) {
+    assertNotGatewayOrigin(
+      baseURL,
+      `${INVALID_LLM_BASE_URL_PREFIX}AI Gateway URL cannot be used as a provider base URL`,
+    );
     try {
       await validateLlmConnectionBaseURL(baseURL);
     } catch (error) {

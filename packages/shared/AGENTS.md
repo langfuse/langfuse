@@ -32,15 +32,13 @@
 - Shadow-run metrics: inside `shadowRunContext(name)`, `recordIncrement`, `recordGauge`, `recordHistogram` and `recordDistribution` send a stat as `langfuse.shadow.<rest>` instead of `langfuse.<rest>`, in Datadog and CloudWatch, so production series exclude it. The marker is an OpenTelemetry context value: it follows async work, survives `startNewTrace`, and is not carried by request headers or queue jobs.
 - Postgres time metrics: with `LANGFUSE_POSTGRES_QUERY_METRICS_ENABLED=true`, `src/dbQueryTiming.ts` times every Prisma operation into two counters, `langfuse.db.route.time_ms` (`surface`, `route`) and `langfuse.db.query.time_ms` (`query`). ORM calls are named `orm.<model>.<operation>`, raw calls `raw.<verb>.<schema table>`. Wrap a hot raw query in `withPostgresQueryName("<table>.<purpose>", () => prisma.$queryRaw…)` from `src/db.ts` when its derived name would not tell it apart; the callback must start the query, since a Prisma promise runs only once awaited.
 - Server cache utilities: `src/server/cache/*`
-- Blob storage clients: `StorageServiceFactory.getInstance` in
-  `src/server/services/StorageService.ts` takes one `credentials` value:
-  access keys, an S3 role provider, or `undefined` for the deployment's default
-  credentials. Build keys with `storageKeys`; GCS uses `googleCloudCredentials`.
+- Blob storage clients: `StorageServiceFactory.getInstance` in `src/server/services/StorageService.ts` takes one `credentials` value: access keys, an S3 role provider, or `undefined` for the deployment's default credentials. Build keys with `storageKeys`; GCS uses `googleCloudCredentials`. All `uploadJson` implementations use `stringifyWithSizeHint`. Pass an upper bound on any key or string value's UTF-16 length, such as the decoded input byte count for unmodified JSON. Omit the hint when unknown.
 - Media download URLs: sign Langfuse-managed media only through `getMediaDownloadUrl` in `src/server/media/getMediaDownloadUrl.ts`, never `getSignedUrl` directly. It serves the recorded Content-Type and forces a download for anything outside its safe-inline allowlist, so stored HTML or SVG never renders on the bucket's origin. `getSignedUrl`'s `responseContentType` overrides the stored type per URL. Providers without `canOverrideResponseHeaders` (OCI) get no link at all unless both the recorded and the stored type are on the allowlist: the helper returns `null`, and callers show it as unavailable.
 - Eval-rule caches: `src/server/evalJobConfigCache.ts` keeps observation/experiment
   absence (`eventBased`) separate from transcript absence (`traceTranscriptBased`).
   Invalidate through `invalidateProjectEvalConfigCaches` after rule or assignment changes.
 - Trace evals gate: `src/server/evals/traceEvalsProcessingGate.ts` holds the cached "has an active judge rule" lookup, which fails closed like the Topics gate. It is a parallel copy of the Topics processing gate and shares no state with it; `invalidateProjectEvalConfigCaches` clears the lookup. Trace evals have no deployment gate: Langfuse Cloud and self-hosted run them alike.
+- Session evals gate: `isSessionEvalsProjectEnabled` checks the Langfuse Cloud project allowlist (`LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS`); self-hosted deployments fail closed. Web stamps it on each session project as `sessionEvalsEnabled`.
 - Transcript assembly: pass the enriched result of `orderObservations` into
   `assembleTranscript`. `currentTurn.nestingLevel` uses the first contributing
   generation after history is split off; it is not the depth of the first
@@ -79,7 +77,7 @@
   - Batch export read (`buildEventsBlobExportStreamQuery` in `src/server/queries/clickhouse-sql/events-stream-query.ts`): a query-AST query instead.
     - Events filters: `lowerEventsPredicate` / `lowerEventsSearch`.
     - Score filters (level-agnostic): `lowerEventsScoreCondition` in `src/server/repositories/events-score-predicate.ts`, over the joined score aggregates `__lf_s` (observation scores) and `__lf_ts` (trace scores). Every relation of the export query carries the `__lf_` prefix and is listed in `EVENTS_BATCH_EXPORT_RELATION_NAMES` (`events-batch-export-format.ts`), whose names no score column takes; the events relation `e` is renamed to `__lf_e` at compile time.
-    - ClickHouse-formatted file: `buildEventsBatchExportFormattedQuery` (`src/server/queries/clickhouse-sql/events-batch-export-format.ts`) wraps that read so ClickHouse writes the CSV/JSON/JSONL file itself, column for column like the worker's JS transforms minus `comments`. The worker uses it for all projects except those in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS` (`*` turns it off).
+    - ClickHouse-formatted file: `buildEventsBatchExportFormattedQuery` (`src/server/queries/clickhouse-sql/events-batch-export-format.ts`) takes the same input plus the score names and file format, and compiles that read with an outer select in one query-AST compile (`quotedOutputAliases`, since score names are column names), so ClickHouse writes the CSV/JSON/JSONL file itself, column for column like the worker's JS transforms minus `comments`. The worker uses it for all projects except those in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS` (`*` turns it off).
   - Filter grouping, the lowerability check, `startTime` bounds, the `positionInTrace` strip and the legacy `scores` column resolution live in `events-row-selection.ts` (repositories), shared by the export and the legacy planner, which re-exports what other modules import from it.
   - Score aggregates: the `__lf_scores_agg` / `__lf_trace_scores_agg` CTE bodies (joined as `__lf_s` / `__lf_ts`), their row types and the `score_booleans` / `score_categories` entry encodings live in `src/server/repositories/events-score-aggregates.ts`. A query that joins only one aggregate passes that alias to `lowerEventsScoreCondition`, which rejects a condition reading the other.
   - Observations public API row filter (`compilePublicApiObservationsFilter` in `src/server/queries/clickhouse-sql/events-public-api-observation-filter.ts`):
@@ -207,8 +205,12 @@
   run requests/status/errors, approval events, constants, message helpers,
   interrupt parsing, and the questionnaire tool contract (`questionnaire.ts`:
   args, positional answers carried on `approvalDecision` requests, result, and
-  the shared resolver web and worker both validate with). Never re-export
-  server code here.
+  the shared resolver web and worker both validate with), and the batch tool
+  contract (`batch.ts`: steps, limits, and the result the drawer
+  renders). Never re-export server code here.
+- `mcpPolicy` also decides what a human approval unlocks:
+  `getInAppAgentApprovedMcpToolNames` expands an approved `langfuse_batch` call
+  into every step tool for that continuation's MCP run override.
 - In-app-agent server contracts use explicit subpaths only:
   `persistence`, `runLifecycle`, `tunables`, `eventCompaction`, `mcpPolicy`,
   `toolResults`, `toolErrors`, `systemPrompt`, and `modelProvider`. These are

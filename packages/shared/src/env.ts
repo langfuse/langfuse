@@ -72,7 +72,27 @@ const EnvSchema = z.object({
         .map((id) => id.trim())
         .filter(Boolean),
     ),
+  // Internal session evals beta control; not a supported self-hosting configuration.
+  LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
   LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  // Projects that get experimental Topics features (clustering, facet labels) before they ship to everyone.
+  LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS: z
     .string()
     .default("")
     .transform((value) =>
@@ -531,6 +551,19 @@ const EnvSchema = z.object({
   LANGFUSE_MIGRATION_V4_WRITE_MODE: z
     .enum(["legacy", "dual", "events_only"])
     .default("events_only"),
+  // Langfuse Cloud only. Comma-separated project ids that keep v3 behaviour.
+  // Keep in sync with web/src/env.mjs and worker/src/env.ts.
+  LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
+    .string()
+    .optional()
+    .transform((value) =>
+      value
+        ? value
+            .split(",")
+            .map((projectId) => projectId.trim())
+            .filter(Boolean)
+        : [],
+    ),
 
   LANGFUSE_S3_LIST_MAX_KEYS: z.coerce.number().positive().default(200),
   // Checksum algorithm for S3 DeleteObjects requests; unset keeps the SDK

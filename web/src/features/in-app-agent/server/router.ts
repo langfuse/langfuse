@@ -19,6 +19,7 @@ import {
   getInAppAgentInstrumentationObservationId,
   getInAppAgentInstrumentationTraceId,
   IN_APP_AGENT_PRODUCT_ENVIRONMENT,
+  InAppAgentApprovalModeSchema,
   InAppAgentToolInputsSchema,
 } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMessageFeedbackValueSchema } from "../schema";
@@ -42,15 +43,16 @@ import {
 } from "@/src/features/in-app-agent/server/rateLimit";
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
 import { hasInternalAccess } from "@/src/features/feature-flags/utils";
-import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   cancelBackgroundRun,
   decideBackgroundApproval,
   deleteBackgroundConversation,
   getBackgroundConversationSnapshot,
   serializeConversationLatestRun,
+  setBackgroundApprovalMode,
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
+import { captureInAppAgentApprovalModeChanged } from "@/src/features/in-app-agent/server/approvalModeEvents";
 
 const CONVERSATION_LIST_LIMIT = 50;
 const MAX_IN_APP_AGENT_MESSAGE_LENGTH = 32_000;
@@ -76,6 +78,8 @@ const StartRunInput = ConversationIdInput.extend({
    * resolved and sanitized server-side, then stored for the worker to replay.
    */
   context: z.array(AgUiContextSchema).default([]),
+  /** The mode picked before the first message; applied only to a new conversation. */
+  approvalMode: InAppAgentApprovalModeSchema.optional(),
 });
 
 const CancelRunInput = ConversationIdInput.extend({
@@ -86,8 +90,9 @@ const DecideToolApprovalInput = ConversationIdInput.extend({
   runId: z.string(),
   toolCallId: z.string(),
   approved: z.boolean(),
-  // "conversation" also approves this call; it never means approve-without-run.
-  approvalScope: z.enum(["once", "conversation"]).default("once"),
+  // "conversation" and "auto" also approve this call; "auto" also turns on
+  // auto mode for the conversation.
+  approvalScope: z.enum(["once", "conversation", "auto"]).default("once"),
   /** Validated against the persisted tool call in the service. */
   toolInputs: InAppAgentToolInputsSchema.optional(),
 })
@@ -237,7 +242,7 @@ export const inAppAgentRouter = createTRPCRouter({
 
       // The concurrency ceiling is enforced inside `startBackgroundRun`, which
       // owns the conversation lookup it has to reconcile against first.
-      return startBackgroundRun({
+      const result = await startBackgroundRun({
         prisma: ctx.prisma,
         projectId: input.projectId,
         orgId: rateLimitScope.orgId,
@@ -247,10 +252,19 @@ export const inAppAgentRouter = createTRPCRouter({
         message: input.message,
         context: input.context,
         isV4Enabled: ctx.session.user.v4BetaEnabled === true,
-        topicsAvailable: canViewTopics(ctx.session, input.projectId),
         model: modelConfig.modelId,
         aiTelemetryEnabled: projectAvailability.aiTelemetryEnabled,
+        approvalMode: input.approvalMode,
       });
+
+      if (input.approvalMode === "auto") {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: "auto",
+          source: "new_conversation",
+        });
+      }
+
+      return result;
     }),
 
   cancelRun: protectedProjectProcedureWithoutTracing
@@ -304,7 +318,7 @@ export const inAppAgentRouter = createTRPCRouter({
         userId: ctx.session.user.id,
       });
 
-      return decideBackgroundApproval({
+      const result = await decideBackgroundApproval({
         prisma: ctx.prisma,
         projectId: input.projectId,
         conversationId: input.conversationId,
@@ -316,6 +330,46 @@ export const inAppAgentRouter = createTRPCRouter({
         userId: ctx.session.user.id,
         model: modelConfig.modelId,
       });
+
+      if (input.approvalScope === "auto") {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: "auto",
+          source: "tool_card",
+        });
+      }
+
+      return result;
+    }),
+
+  setApprovalMode: protectedProjectProcedureWithoutTracing
+    .input(
+      ConversationIdInput.extend({
+        approvalMode: InAppAgentApprovalModeSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+
+      const { changed } = await setBackgroundApprovalMode({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        approvalMode: input.approvalMode,
+      });
+
+      if (changed) {
+        captureInAppAgentApprovalModeChanged(ctx.session.user.id, {
+          approvalMode: input.approvalMode,
+          source: "composer",
+        });
+      }
+
+      return { approvalMode: input.approvalMode };
     }),
 
   deleteConversation: protectedProjectProcedureWithoutTracing

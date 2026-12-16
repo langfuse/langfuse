@@ -10,7 +10,7 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const publishedAt = "2026-12-08T23:13:00.000Z";
+const publishedAt = "2026-12-14T12:00:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 
@@ -68,18 +68,23 @@ const note = (title: string, content: string): EditableWidgetDefinition => ({
 });
 
 type Section = {
+  key?: string;
   title: string;
   content: string;
-  charts: { key: string; definition: EditableWidgetDefinition }[];
+  charts: {
+    key: string;
+    definition: EditableWidgetDefinition;
+    width?: number;
+  }[];
 };
-type CuratedWidget = { id: string; definition: EditableWidgetDefinition };
-const widgets: CuratedWidget[] = [];
+const widgetsById = new Map<string, EditableWidgetDefinition>();
 const layouts = new Map<string, DashboardDefinition>();
 
 function publishSections(
   dashboardId: string,
   key: string,
   sections: Section[],
+  layoutKey = `${dashboardId}:${key.endsWith("-v4") ? "v4" : "v3"}`,
 ) {
   const placements: DashboardDefinition["widgets"] = [];
   let y = 0;
@@ -91,7 +96,7 @@ function publishSections(
     height: number,
   ) => {
     const id = `langfuse-chart-${key}-${widgetKey}`;
-    widgets.push({ id, definition });
+    if (!widgetsById.has(id)) widgetsById.set(id, definition);
     placements.push({
       type: "widget",
       id,
@@ -104,7 +109,7 @@ function publishSections(
   };
   for (const [sectionIndex, section] of sections.entries()) {
     add(
-      `section-${sectionIndex}`,
+      `section-${section.key ?? sectionIndex}`,
       note(section.title, section.content),
       0,
       12,
@@ -119,13 +124,15 @@ function publishSections(
           definition.config.display.chartType === "NUMBER",
       );
       const height = isNumber ? 3 : 6;
-      row.forEach(({ key: widgetKey, definition }, column) =>
-        add(widgetKey, definition, column * 6, 6, height),
-      );
+      let x = 0;
+      for (const { key: widgetKey, definition, width = 6 } of row) {
+        add(widgetKey, definition, x, width, height);
+        x += width;
+      }
       y += height;
     }
   }
-  layouts.set(`${dashboardId}:${key.endsWith("-v4") ? "v4" : "v3"}`, {
+  layouts.set(layoutKey, {
     widgets: placements,
   });
 }
@@ -385,6 +392,35 @@ function homeSections(v4: boolean): Section[] {
 publishSections(LANGFUSE_HOME_DASHBOARD_ID, "home-v3", homeSections(false));
 publishSections(LANGFUSE_HOME_DASHBOARD_ID, "home-v4", homeSections(true));
 
+const usageBillableUnitsSection: Section = {
+  key: "billable-units",
+  title: "Billable units",
+  content:
+    "Counts from the append-only billing ledger by ingestion time across traces, observations, all score types, and topic facet summaries. The ledger is not backfilled — earlier periods appear in Activity below. Only the dashboard environment filter applies.",
+  charts: [
+    {
+      key: "billable-units-total",
+      width: 4,
+      definition: chart(
+        "Total billable units",
+        "Distinct billable units ingested across traces, observations, scores, and topic facet summaries.",
+        query("count", "count", [], [], "billable-units"),
+        "NUMBER",
+      ),
+    },
+    {
+      key: "billable-units-by-type",
+      width: 8,
+      definition: chart(
+        "Billable units by type",
+        "Distinct billable units over time, grouped by unit type.",
+        query("count", "count", ["unitType"], [], "billable-units"),
+        "BAR_TIME_SERIES",
+      ),
+    },
+  ],
+};
+
 for (const dashboard of catalog.dashboards) {
   const sections: Section[] = [];
   const placements = [...dashboard.definition.widgets].sort(
@@ -409,8 +445,10 @@ for (const dashboard of catalog.dashboards) {
   ];
   const groupSize = Math.ceil(placements.length / titles.length);
   for (let offset = 0; offset < placements.length; offset += groupSize) {
+    const sectionIndex = Math.floor(offset / groupSize);
     sections.push({
-      title: titles[Math.floor(offset / groupSize)]!,
+      key: String(sectionIndex),
+      title: titles[sectionIndex]!,
       content:
         "Each chart uses the dashboard time range and filters. Duplicate a chart or clone this dashboard to tailor its series and formulas to your application.",
       charts: placements.slice(offset, offset + groupSize).map((placement) => {
@@ -428,15 +466,26 @@ for (const dashboard of catalog.dashboards) {
     });
   }
   publishSections(dashboard.id, dashboard.id, sections);
-  layouts.set(`${dashboard.id}:v4`, layouts.get(`${dashboard.id}:v3`)!);
+  if (dashboard.name.includes("Usage")) {
+    publishSections(
+      dashboard.id,
+      dashboard.id,
+      [usageBillableUnitsSection, ...sections],
+      `${dashboard.id}:v4`,
+    );
+  } else {
+    layouts.set(`${dashboard.id}:v4`, layouts.get(`${dashboard.id}:v3`)!);
+  }
 }
 
-export const curatedDashboardWidgets = widgets.map(({ id, definition }) => ({
-  id,
-  definition,
-  createdAt: publishedAt,
-  updatedAt: publishedAt,
-}));
+export const curatedDashboardWidgets = [...widgetsById.entries()].map(
+  ([id, definition]) => ({
+    id,
+    definition,
+    createdAt: publishedAt,
+    updatedAt: publishedAt,
+  }),
+);
 
 /** Only managed dashboards receive the new layout; project copies retain their saved placements. */
 export function selectCuratedDashboard<

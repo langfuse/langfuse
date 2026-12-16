@@ -92,6 +92,8 @@ export async function loadTraceTranscript(
   transcript: SessionTranscript | null;
   cutoff: boolean;
   tooLarge?: boolean;
+  /** Errors and warnings recorded on operations; unset for filtered sessions. */
+  executionIssues?: ExecutionIssue[];
 }> {
   const { context, filter, checkSizeLimit, ...source } = trace;
   const filters =
@@ -233,6 +235,7 @@ export async function loadTraceTranscript(
   }
   return {
     transcript: withToolObservationStatus(transcript, contentById),
+    executionIssues: assembled?.executionIssues ?? [],
     cutoff:
       structure.totalCount > MAX_OBSERVATIONS_PER_TRACE ||
       content.totalCount > MAX_TRANSCRIPT_OBSERVATIONS,

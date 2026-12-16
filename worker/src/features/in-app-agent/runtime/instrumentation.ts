@@ -20,6 +20,7 @@ import {
 import { ResumeForwardedPropsSchema, type AgUiRunAgentInput } from "./types";
 import { compactTextMessageChunks } from "@langfuse/shared/in-app-agent/server/eventCompaction";
 import type { InAppAgentUserAccess } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import type { InAppAgentBatchTracedCall } from "./batchTool";
 import {
   assertUnreachable,
   SkillsAvailableInputSchema,
@@ -125,6 +126,7 @@ type ApprovalContinuation = {
   rootRunId: string;
   toolCallId: string;
   toolName: string;
+  modelObservationId?: string;
   traceStartedAt?: Date;
   approvalRequestedAt?: Date;
   approvalDecidedAt?: Date;
@@ -215,6 +217,14 @@ export class InAppAgentInstrumentation {
     model?: string;
   }) {
     this.approvalContinuation = getApprovalContinuation(params.input);
+    // The approved tool runs in this continuation, but the generation that
+    // requested it was emitted by the parent run.
+    if (this.approvalContinuation?.modelObservationId) {
+      this.toolCallToModelObservationId.set(
+        this.approvalContinuation.toolCallId,
+        this.approvalContinuation.modelObservationId,
+      );
+    }
     this.metadata = {
       ...params.metadata,
       ...(params.userEmail ? { langfuse_user_email: params.userEmail } : {}),
@@ -302,6 +312,10 @@ export class InAppAgentInstrumentation {
     );
   }
 
+  getModelObservationIdForToolCall(toolCallId: string): string | undefined {
+    return this.toolCallToModelObservationId.get(toolCallId);
+  }
+
   recordToolCallApproval(approval?: {
     toolCallId: string;
     status: ToolCallApprovalStatus;
@@ -335,6 +349,50 @@ export class InAppAgentInstrumentation {
       times.endTime = new Date();
     }
     this.toolExecutionTimes.set(toolCallId, times);
+  }
+
+  /**
+   * Records one MCP call made inside a batch as a child of the batch tool
+   * observation, which shares the batch's tool call id.
+   */
+  recordBatchToolCall(call: InAppAgentBatchTracedCall) {
+    if (this.ended) {
+      return;
+    }
+
+    const id = [
+      call.batchToolCallId,
+      call.stepId,
+      ...(call.page !== undefined ? [`p${call.page}`] : []),
+    ].join("-");
+    const output =
+      call.output === undefined ? undefined : normalizeToolOutput(call.output);
+
+    this.enqueueObservation("TOOL", {
+      id,
+      traceId: this.traceId,
+      parentObservationId: call.batchToolCallId,
+      name: call.toolName,
+      startTime: call.startTime,
+      endTime: call.endTime,
+      completionStartTime: call.startTime,
+      input: call.args,
+      output:
+        output === undefined
+          ? undefined
+          : {
+              role: "tool",
+              name: call.toolName,
+              tool_call_id: id,
+              content: output,
+            },
+      ...(call.error ? { level: "ERROR", statusMessage: call.error } : {}),
+      metadata: {
+        batchToolCallId: call.batchToolCallId,
+        batchStepId: call.stepId,
+        ...(call.page !== undefined ? { batchPage: call.page } : {}),
+      },
+    });
   }
 
   recordModelCallStart(options: unknown) {
@@ -1067,7 +1125,8 @@ export class InAppAgentInstrumentation {
     this.enqueueObservation("SPAN", {
       id: `${this.runId}-approval-wait`,
       traceId: this.traceId,
-      parentObservationId: this.rootObservationId,
+      parentObservationId:
+        continuation.modelObservationId ?? this.rootObservationId,
       name: `waiting for user approval for tool ${continuation.toolName}`,
       startTime: requestedAt,
       endTime,
@@ -1109,6 +1168,9 @@ function getApprovalContinuation(
     rootRunId,
     toolCallId: approvalRequest.toolCallId,
     toolName: approvalRequest.toolName,
+    ...(approvalRequest.modelObservationId
+      ? { modelObservationId: approvalRequest.modelObservationId }
+      : {}),
     ...(traceStartedAt ? { traceStartedAt: new Date(traceStartedAt) } : {}),
     ...(approvalRequestedAt
       ? { approvalRequestedAt: new Date(approvalRequestedAt) }

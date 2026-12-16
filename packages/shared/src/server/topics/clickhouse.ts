@@ -1,4 +1,5 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
+import type { ClickHouseSettings } from "@clickhouse/client";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
@@ -36,6 +37,12 @@ import {
   isInternalEvalEnvironment,
   PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
+import {
+  expressionBuilder,
+  type Expression,
+  type ExpressionBuilder,
+  type SelectQueryBuilder,
+} from "kysely";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
 import {
@@ -46,13 +53,14 @@ import {
   startsWith,
   toUnixTimestamp64Milli,
   typedValue,
+  withoutDedup,
 } from "../query-ast/extensions";
 
 const sourceKeySql =
   "project_id, facet_id, facet_version, trace_id, if(trace_id = '', session_id, '')";
 
 export const unitTimeFilterSql =
-  "unit_start_time >= {from:DateTime64(3)} AND unit_start_time < {to:DateTime64(3)}";
+  "unit_start_time >= {from:DateTime64(3, 'UTC')} AND unit_start_time < {to:DateTime64(3, 'UTC')}";
 
 const summaryVersionKeySql =
   "facet_id, facet_version, trace_id, if(trace_id = '', session_id, ''), unit_start_time, created_at";
@@ -68,8 +76,8 @@ export function latestSummaryFilterSql(
   return `(${summaryVersionKeySql}) IN (
     SELECT ${summaryVersionKeySql} FROM topic_facet_summaries
     WHERE project_id = {projectId:String}
-      AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-      AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+      AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+      AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
       AND (${summarySourceKeySql}) IN (
         SELECT ${summarySourceKeySql} FROM topic_facet_summaries
         WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${scopeSql}
@@ -165,6 +173,12 @@ function latestTopicVersions(ids: string[], timeRange: TopicTimeRange) {
   const { from, to } = topicTimeRangeSchema.parse(timeRange);
   return getClickhouseKysely()
     .selectFrom("topics as t")
+    .$call(
+      withoutDedup(
+        ["topics"],
+        "LIMIT 1 BY project_id, id over created_at desc keeps each id's newest version in the window",
+      ),
+    )
     .where("t.id", "in", ids)
     .where("t.created_at", ">=", from)
     .where("t.created_at", "<", to)
@@ -795,6 +809,12 @@ export async function hasTopicEmbeddings(
 ): Promise<boolean> {
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "existence check: any stored version of a complete summary answers it",
+      ),
+    )
     .select(literal(1).as("found"))
     .where("s.processing_state", "=", literal("complete"))
     .where("s.embedding_model", "=", embeddingConfig.embeddingModel)
@@ -849,6 +869,34 @@ export async function hasCompatibleTopicSummaries(
   return rows.length > 0;
 }
 
+/**
+ * Drops internal eval environments as a `$call` step:
+ *
+ *     WHERE NOT startsWith(environment, 'langfuse')
+ *       AND environment NOT IN ('llm-as-a-judge', 'topics-internal')
+ */
+export function excludeInternalEvalEnvironments<DB, TB extends keyof DB>(
+  environment: (eb: ExpressionBuilder<DB, TB>) => Expression<string>,
+) {
+  return <O>(
+    qb: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> => {
+    const eb = expressionBuilder(qb);
+    const column = environment(eb);
+    return qb
+      .where(
+        eb.not(startsWith(column, literal(INTERNAL_EVAL_ENVIRONMENT_PREFIX))),
+      )
+      .where(
+        eb(
+          column,
+          "not in",
+          PUBLIC_INTERNAL_EVAL_ENVIRONMENTS.map((e) => literal(e)),
+        ),
+      );
+  };
+}
+
 /** Project onboarding readiness, cached for 30 minutes when ready and 30 seconds when empty. */
 export async function hasStoredTopicSummaries(
   projectId: string,
@@ -867,22 +915,16 @@ export async function hasStoredTopicSummaries(
   }
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "existence check: any stored version of a complete summary answers it",
+      ),
+    )
     .select(literal(1).as("found"))
     .where("s.unit_type", "=", literal("trace"))
     .where("s.processing_state", "=", literal("complete"))
-    .where((eb) =>
-      eb.not(
-        startsWith(
-          eb.ref("s.environment"),
-          literal(INTERNAL_EVAL_ENVIRONMENT_PREFIX),
-        ),
-      ),
-    )
-    .where(
-      "s.environment",
-      "not in",
-      PUBLIC_INTERNAL_EVAL_ENVIRONMENTS.map((e) => literal(e)),
-    )
+    .$call(excludeInternalEvalEnvironments((eb) => eb.ref("s.environment")))
     .limit(literal(1));
   const rows = await queryClickhouseAst(query, {
     projectId,
@@ -992,7 +1034,7 @@ export async function getTopicSummaryCounts(
   facets: TopicFacetRef[],
   embeddingConfig: TopicEmbeddingConfig,
   timeRange: TopicTimeRange,
-  cohort?: TopicClusteringCohort,
+  cohort?: TopicClusteringCohort & { clickhouseSettings?: ClickHouseSettings },
 ): Promise<{ facetId: string; facetVersion: number; count: number }[]> {
   if (facets.length === 0) return [];
   const scopeSql = `unit_type = 'trace'
@@ -1037,6 +1079,7 @@ export async function getTopicSummaryCounts(
             request_timeout: (COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS + 15) * 1000,
           },
           clickhouseSettings: {
+            ...cohort.clickhouseSettings,
             max_execution_time: COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS,
             timeout_overflow_mode: "throw" as const,
           },
@@ -1124,10 +1167,10 @@ export async function countTopicTraceSummaries(
           AND embedding.size0 = {embeddingDimensions:UInt32}) AS complete
       FROM topic_facet_summaries
       WHERE project_id = {projectId:String}
-        AND unit_start_time >= {from:DateTime64(3)}
+        AND unit_start_time >= {from:DateTime64(3, 'UTC')}
         AND trace_id IN {traceIds:Array(String)}
         AND (facet_id, facet_version) IN arrayZip({facetIds:Array(String)}, {facetVersions:Array(UInt32)})
-        AND created_at >= {since:DateTime64(3)}
+        AND created_at >= {since:DateTime64(3, 'UTC')}
       GROUP BY facet_id`,
     params: {
       projectId,
@@ -1558,8 +1601,8 @@ export function currentTopicTraceIdsCondition(
           SELECT trace_id, facet_version, unit_start_time, created_at, processing_state
           FROM topic_facet_summaries
           WHERE project_id = {projectId:String}
-            AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-            AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+            AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+            AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
             AND unit_type = 'trace'
             AND facet_id = {facetId:String}
             AND trace_id IN (${candidateTraceIdsSql})
@@ -1621,6 +1664,12 @@ export async function getTopicTraceUnitTimeRange(
   const { from, to } = topicTimeRangeSchema.parse(timeRange);
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "bounds a later lookup: an old version can only widen the min and max of unit_start_time",
+      ),
+    )
     .select((eb) => [
       count().as("found"),
       toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
@@ -1693,7 +1742,7 @@ export async function deleteTopicResultsOlderThan(
       ] as const
     ).map(async (table) => {
       const where =
-        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3)}";
+        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3, 'UTC')}";
       const tags = { route: "topics-retention", projectId };
       const rows = await queryClickhouse<{ 1: number }>({
         query: `SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`,

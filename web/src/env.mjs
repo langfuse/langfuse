@@ -495,6 +495,8 @@ export const env = createEnv({
     LANGFUSE_S3_MEDIA_UPLOAD_SSE: z.enum(["AES256", "aws:kms"]).optional(),
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID: z.string().optional(),
 
+    // Older deployments may set this only on the worker.
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED: z.enum(["true", "false"]).optional(),
     // S3 batch export bucket; must match the worker's config so the exports
     // page can mint fresh short-lived download URLs for stored export files
     LANGFUSE_S3_BATCH_EXPORT_BUCKET: z.string().optional(),
@@ -823,7 +825,8 @@ export const env = createEnv({
     LANGFUSE_V4_CUTOFF_PUBLIC_API: z.enum(["true", "false"]).default("false"),
     // Comma-separated project ids that skip every cutoff. The same list is the
     // one-week banner extension: November 23 shows only when every actionable
-    // project is on it. Keep in sync with worker/src/env.ts.
+    // project is on it. Keep in sync with worker/src/env.ts and
+    // packages/shared/src/env.ts.
     LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
       .string()
       .optional()
@@ -1274,6 +1277,8 @@ export const env = createEnv({
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID:
       process.env.LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID,
     // S3 batch export
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED:
+      process.env.LANGFUSE_S3_BATCH_EXPORT_ENABLED,
     LANGFUSE_S3_BATCH_EXPORT_BUCKET:
       process.env.LANGFUSE_S3_BATCH_EXPORT_BUCKET,
     LANGFUSE_S3_BATCH_EXPORT_REGION:

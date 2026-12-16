@@ -25,18 +25,24 @@ export function buildGatewayModelsTabs(
       ...(canManageGateway
         ? [
             {
-              value: GATEWAY_MODELS_TABS.policies,
-              label: "Access policies",
-              href,
-              querySelector: () => ({ tab: GATEWAY_MODELS_TABS.policies }),
-            },
-            {
               value: GATEWAY_MODELS_TABS.virtualModels,
               label: "Virtual models",
               href,
               querySelector: () => ({
                 tab: GATEWAY_MODELS_TABS.virtualModels,
               }),
+            },
+            {
+              value: GATEWAY_MODELS_TABS.policies,
+              label: "Access policies",
+              href,
+              querySelector: () => ({ tab: GATEWAY_MODELS_TABS.policies }),
+            },
+            {
+              value: GATEWAY_MODELS_TABS.rateLimits,
+              label: "Rate limits",
+              href,
+              querySelector: () => ({ tab: GATEWAY_MODELS_TABS.rateLimits }),
             },
           ]
         : []),
