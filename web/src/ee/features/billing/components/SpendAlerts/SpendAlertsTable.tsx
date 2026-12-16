@@ -55,18 +55,19 @@ const columns: LangfuseColumnDef<SpendAlertRow>[] = [
     size: 140,
     formatter: (amount) => formatUsd(amount, { style: "adaptive" }),
   }),
-  createStatusTableColumn<SpendAlertRow, boolean>({
+  createStatusTableColumn<SpendAlertRow, "triggered" | "active" | undefined>({
     id: "status",
-    accessorFn: (row) =>
-      Boolean(
-        row.triggeredAt &&
-        row.currentPeriodStart &&
-        new Date(row.triggeredAt) >= row.currentPeriodStart,
-      ),
+    accessorFn: (row) => {
+      if (!row.triggeredAt) return "active";
+      if (!row.currentPeriodStart) return undefined;
+      return new Date(row.triggeredAt) >= row.currentPeriodStart
+        ? "triggered"
+        : "active";
+    },
     header: "Status",
     size: 110,
     isLive: false,
-    getStatus: (isTriggered) => (isTriggered ? "triggered" : "active"),
+    getStatus: (status) => status ?? undefined,
   }),
   {
     accessorKey: "lastTriggered",

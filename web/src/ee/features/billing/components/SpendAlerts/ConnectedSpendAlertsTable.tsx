@@ -22,11 +22,17 @@ export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
     { enabled: hasAccess },
   );
 
-  const { billingPeriod } = useBillingInformation();
+  const {
+    billingPeriod,
+    isLoading: isBillingLoading,
+    hasActiveSubscription,
+  } = useBillingInformation();
   const currentPeriodStart = billingPeriod?.start ?? null;
 
   const data = useMemo<ComponentProps<typeof SpendAlertsTable>["data"]>(() => {
-    if (isLoading) return { status: "loading" };
+    if (isLoading || (hasActiveSubscription && isBillingLoading)) {
+      return { status: "loading" };
+    }
     if (isError) return { status: "error", error: error.message };
     return {
       status: "success",
@@ -38,7 +44,15 @@ export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
         currentPeriodStart,
       })),
     };
-  }, [isLoading, isError, error, spendAlerts, currentPeriodStart]);
+  }, [
+    isLoading,
+    hasActiveSubscription,
+    isBillingLoading,
+    isError,
+    error,
+    spendAlerts,
+    currentPeriodStart,
+  ]);
 
   return (
     <ConnectedDeleteSpendAlertDialogController
