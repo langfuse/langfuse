@@ -60,6 +60,8 @@ export async function buildTopicHierarchy(input: {
   previousParents: TopicDefinition[];
   /** Rebuild instead of placing: the leaf map was refit from scratch. */
   rebuild: boolean;
+  /** The claim rule rebased the map: kept parents' names are checked once against their refit leaves. */
+  checkNames: boolean;
   /** Summaries per leaf version in this run's cohort, to weight groups. */
   size: (leaf: TopicDefinition) => number;
 }): Promise<{ topics: TopicDefinition[]; stats: HierarchyStats | null }> {
@@ -407,6 +409,41 @@ export async function buildTopicHierarchy(input: {
         regrouped = groups;
         stats.rebuildReason = "broad_parent";
       }
+    }
+    if (!regrouped && input.checkNames) {
+      const kept = [...byParent].filter(([parentId]) => known.has(parentId));
+      const names = await nameGroups(
+        call,
+        kept.map(([parentId, children]) => ({
+          leaves: [...children].sort((a, b) => size(b) - size(a)),
+          previousName: known.get(parentId)!.name,
+        })),
+        [...parents.values()]
+          .filter((parent) => !known.has(parent.topicId))
+          .map((parent) => parent.name),
+        input.facetName,
+      );
+      kept.forEach(([parentId, children], index) => {
+        const previous = known.get(parentId)!;
+        const answer = names[index];
+        if (
+          !answer ||
+          (answer.name === previous.name &&
+            answer.description === previous.description)
+        )
+          return;
+        if (answer.name !== previous.name) stats.renamed++;
+        parents.set(
+          parentId,
+          parentVersion(
+            parentId,
+            answer.name,
+            answer.description,
+            children,
+            "name_check",
+          ),
+        );
+      });
     }
   }
   if (regrouped) {

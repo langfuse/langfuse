@@ -355,6 +355,8 @@ function resolveClaim(input: {
 }): {
   claim: ReturnType<typeof evaluateClaimCarry>;
   claimBase: ClaimBase | undefined;
+  /** A carried map was replaced by this fresh fit. */
+  rebased?: true;
 } {
   const {
     scope,
@@ -422,6 +424,7 @@ function resolveClaim(input: {
   return {
     claim: { applied: false, reason: decision.reason },
     claimBase: freshBase,
+    rebased: true,
   };
 }
 
@@ -757,9 +760,7 @@ async function clusterFacet(
         previous && unit.label !== null
           ? labelMap(previous, unit.label, rows, exploratory)
           : previous;
-      const decision: Pick<ReturnType<typeof resolveClaim>, "claim"> & {
-        claimBase: ClaimBase | undefined;
-      } = unit.single
+      const decision: ReturnType<typeof resolveClaim> = unit.single
         ? {
             claim: { applied: false, reason: "single_topic" },
             claimBase: {
@@ -1380,6 +1381,7 @@ async function clusterFacet(
         previousLeaves: previous?.topics ?? [],
         previousParents: previous ? previousParents : [],
         rebuild: !claimPrevious,
+        checkNames: resolved[0].rebased === true,
         // A leaf of this run carries its own count, the union after a merge; a carried one is counted in this window.
         size: (leaf) => {
           const own = leaf.metadata.effectiveMemberCount;

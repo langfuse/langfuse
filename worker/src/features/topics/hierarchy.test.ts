@@ -55,6 +55,7 @@ const build = (input: {
   previousLeaves: TopicDefinition[];
   previousParents: TopicDefinition[];
   rebuild: boolean;
+  checkNames?: boolean;
   size?: (leaf: TopicDefinition) => number;
 }) =>
   buildTopicHierarchy({
@@ -62,6 +63,7 @@ const build = (input: {
     runId: "run",
     createdAt: "",
     size: () => 1,
+    checkNames: false,
     ...input,
   });
 const parentOf = (topics: TopicDefinition[], id: string) =>
@@ -89,6 +91,33 @@ describe("buildTopicHierarchy", () => {
     expect(leaves.map(({ topicId }) => parentOf(topics, topicId))).toEqual(
       previousLeaves.map((previous) => previous.parentTopicId),
     );
+
+    // When the claim rule rebased the map, one call checks the kept parents' names; IDs and children stay.
+    const checked = await build({
+      leaves,
+      previousLeaves,
+      previousParents: fourParents(),
+      rebuild: true,
+      checkNames: true,
+    });
+    expect(checked.stats).toMatchObject({
+      method: "sticky",
+      calls: 1,
+      renamed: 4,
+    });
+    expect(
+      checked.topics
+        .filter((topic) => topic.type === "parent")
+        .map(({ topicId, name }) => [topicId, name]),
+    ).toEqual([
+      ["P1", "Named 0"],
+      ["P2", "Named 1"],
+      ["P3", "Named 2"],
+      ["P4", "Named 3"],
+    ]);
+    expect(
+      leaves.map(({ topicId }) => parentOf(checked.topics, topicId)),
+    ).toEqual(previousLeaves.map((previous) => previous.parentTopicId));
   });
 
   it("rebuilds when a parent is too broad and keeps the IDs and names of the parents that stay", async () => {
