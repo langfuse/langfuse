@@ -47,16 +47,24 @@ export function topicAssignmentRows(input: {
     const label = perLabel ? (primaryTopicLabel(topic.labels) ?? "") : "";
     byLabel.set(label, [...(byLabel.get(label) ?? []), prototype(topic)]);
   }
-  const classifiers = new Map(
-    [...byLabel].map(([label, prototypes]) => [
-      label,
-      createTopicClassifier(prototypes).classify,
-    ]),
-  );
+  // Packed on first use: one summary only needs the topics of its own label.
+  const classifiers = new Map<
+    string,
+    ReturnType<typeof createTopicClassifier>["classify"] | null
+  >();
+  const classifierFor = (label: string) => {
+    let classify = classifiers.get(label);
+    if (classify === undefined) {
+      const prototypes = byLabel.get(label);
+      classify = prototypes ? createTopicClassifier(prototypes).classify : null;
+      classifiers.set(label, classify);
+    }
+    return classify;
+  };
   return input.summaries.map((summary) => {
     if (summary.traceId === null)
       throw new Error("Topics processing requires a trace summary.");
-    const classify = classifiers.get(
+    const classify = classifierFor(
       perLabel ? (primaryTopicLabel(summary.labels) ?? "") : "",
     );
     const assigned = classify
