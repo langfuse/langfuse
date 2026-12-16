@@ -1,12 +1,15 @@
 import {
   auth as mcpAuth,
   type AuthorizationServerMetadata,
+  ClientCredentialsProvider,
   exchangeAuthorization,
+  fetchToken,
   type OAuthClientInformationMixed,
   type OAuthDiscoveryState,
   OAuthError,
   type OAuthTokens,
   refreshAuthorization,
+  resourceUrlFromServerUrl,
   selectClientAuthMethod,
   validateAuthorizationResponseIssuer,
 } from "@modelcontextprotocol/client";
@@ -42,6 +45,7 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import {
+  assertSafeOAuthEndpointUrl,
   buildBaseClientMetadata,
   createOAuthFetch,
   decryptJson,
@@ -70,6 +74,10 @@ const DISCOVERY_TIMEOUT_MS = 10_000;
 const TOKEN_TIMEOUT_MS = 10_000;
 const RESOLVE_REFRESH_TIMEOUT_MS = 3_500;
 const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
+const DEFAULT_M2M_CACHE_TTL_SECONDS = 300;
+const MAX_M2M_CACHE_TTL_SECONDS = 3600;
+const M2M_NEGATIVE_CACHE_TTL_SECONDS = 15;
+const M2M_NEGATIVE_SENTINEL = "__m2m_mint_error__";
 
 const PendingOAuthStateSchema = z.object({
   v: z.literal(1),
@@ -134,6 +142,7 @@ export class GatewayMcpOAuthService {
       clientId: config.clientId,
       hasClientSecret: config.hasClientSecret,
       scopes: config.scopes,
+      tokenUrlOverride: config.tokenUrlOverride,
     };
   }
 
@@ -595,6 +604,123 @@ export class GatewayMcpOAuthService {
       : null;
   }
 
+  static async invalidateClientCredentialsTokenCache(
+    organizationId: string,
+    serverId: string,
+    updatedAt: number,
+  ): Promise<void> {
+    if (!defaultRedis) return;
+    await defaultRedis
+      .del(m2mTokenCacheKey(organizationId, serverId, updatedAt))
+      .catch(() => {});
+  }
+
+  /**
+   * Resolves an M2M `client_credentials` bearer header from the required
+   * `tokenUrlOverride`. Distinguishes unconfigured servers (`missing`) from
+   * upstream token endpoint failures (`error`), serves unexpired cached tokens
+   * immediately on `/resolve` while refreshing off-path, and briefly
+   * negative-caches failed mints.
+   */
+  async resolveClientCredentialsBearerHeader(params: {
+    organizationId: string;
+    server: {
+      id: string;
+      url: string;
+      oauthConfig: GatewayMcpStoredOAuthConfig | null;
+      encryptedCredential: string | null;
+      updatedAt: number;
+    };
+    isResolvePath: boolean;
+    forceRefresh?: boolean;
+  }): Promise<
+    | { status: "ready"; header: { name: string; value: string } }
+    | { status: "missing" }
+    | { status: "error"; message: string }
+  > {
+    const { organizationId, server, isResolvePath, forceRefresh } = params;
+    const cfg = server.oauthConfig;
+    const tokenEndpoint = cfg?.tokenUrlOverride ?? cfg?.tokenEndpoint ?? null;
+    const clientSecret = tryDecrypt(server.encryptedCredential);
+    if (!cfg?.clientId || !clientSecret || !tokenEndpoint) {
+      return { status: "missing" };
+    }
+
+    const cacheKey = m2mTokenCacheKey(
+      organizationId,
+      server.id,
+      server.updatedAt,
+    );
+    const cached = await readCachedM2mToken(cacheKey, tokenEndpoint);
+    if (
+      !forceRefresh &&
+      cached.status === "hit" &&
+      isTokenFresh(cached.token)
+    ) {
+      return toBearerResult(cached.token.accessToken);
+    }
+
+    const timeoutMs = isResolvePath
+      ? RESOLVE_REFRESH_TIMEOUT_MS
+      : TOKEN_TIMEOUT_MS;
+    const lockKey = `ai-gateway:mcp-oauth:m2m-lock:${organizationId}:${server.id}:${server.updatedAt}`;
+    const mintParams = {
+      organizationId,
+      serverId: server.id,
+      serverUrl: server.url,
+      cfg,
+      clientId: cfg.clientId,
+      clientSecret,
+      tokenEndpoint,
+      cacheKey,
+      timeoutMs,
+    };
+
+    // On /resolve, never stall on proactive refresh when an unexpired token is already cached.
+    if (isResolvePath && cached.status === "hit" && isUnexpired(cached.token)) {
+      withRefreshLock(
+        lockKey,
+        () => mintClientCredentialsToken(mintParams),
+        async () => null,
+      ).catch(() => {});
+      return toBearerResult(cached.token.accessToken);
+    }
+
+    if (isResolvePath && cached.status === "negative") {
+      return {
+        status: "error",
+        message:
+          "Failed to obtain OAuth access token from the configured Token URL. Check Client ID, Client secret, and Token URL in Settings.",
+      };
+    }
+
+    const fallbackToken =
+      cached.status === "hit" && isUnexpired(cached.token)
+        ? cached.token.accessToken
+        : null;
+    const minted = await withRefreshLock(
+      lockKey,
+      async () => {
+        if (!forceRefresh) {
+          const again = await readCachedM2mToken(cacheKey, tokenEndpoint);
+          if (again.status === "hit" && isTokenFresh(again.token)) {
+            return again.token.accessToken;
+          }
+        }
+        return (await mintClientCredentialsToken(mintParams)) ?? fallbackToken;
+      },
+      () => waitForM2mToken(cacheKey, tokenEndpoint, timeoutMs, fallbackToken),
+    );
+
+    return minted
+      ? toBearerResult(minted)
+      : {
+          status: "error",
+          message:
+            "Failed to obtain OAuth access token from the configured Token URL. Check Client ID, Client secret, and Token URL in Settings.",
+        };
+  }
+
   async resolveAccessToken(
     params: ResolveOAuthTokenParams,
   ): Promise<ResolvedOAuthAccessToken> {
@@ -890,4 +1016,192 @@ function toTokenResult(
     return { status: "missing" };
   }
   return { status: "ready", accessToken: token.accessToken };
+}
+function isUnexpired(token: GatewayMcpOAuthTokenPayload): boolean {
+  return token.expiresAt === null || token.expiresAt > Date.now();
+}
+
+function toBearerResult(accessToken: string) {
+  return {
+    status: "ready" as const,
+    header: { name: "Authorization", value: `Bearer ${accessToken}` },
+  };
+}
+
+async function readCachedM2mToken(
+  cacheKey: string,
+  tokenEndpoint: string,
+): Promise<
+  | { status: "hit"; token: GatewayMcpOAuthTokenPayload }
+  | { status: "negative" }
+  | { status: "miss" }
+> {
+  if (!defaultRedis) return { status: "miss" };
+  const raw = await defaultRedis.get(cacheKey).catch(() => null);
+  if (!raw) return { status: "miss" };
+  if (raw === M2M_NEGATIVE_SENTINEL) return { status: "negative" };
+  const token = decryptJson(raw, GatewayMcpOAuthTokenPayloadSchema);
+  return token && token.issuer === tokenEndpoint
+    ? { status: "hit", token }
+    : { status: "miss" };
+}
+
+function m2mTokenCacheKey(
+  organizationId: string,
+  serverId: string,
+  updatedAt: number,
+): string {
+  return `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${serverId}:${updatedAt}`;
+}
+
+async function mintClientCredentialsToken(params: {
+  organizationId: string;
+  serverId: string;
+  serverUrl: string;
+  cfg: GatewayMcpStoredOAuthConfig;
+  clientId: string;
+  clientSecret: string;
+  tokenEndpoint: string;
+  cacheKey: string;
+  timeoutMs: number;
+}): Promise<string | null> {
+  try {
+    await assertSafeOAuthEndpointUrl(
+      params.tokenEndpoint,
+      "Token URL",
+      "OAuth",
+    );
+    const fetchFn = createOAuthFetch(params.timeoutMs);
+    const resource = resourceUrlFromServerUrl(params.serverUrl).toString();
+    const provider = new ClientCredentialsProvider({
+      clientId: params.clientId,
+      clientSecret: params.clientSecret,
+      expectedIssuer: params.tokenEndpoint,
+      scope: params.cfg.scopes ?? undefined,
+    });
+    let authMethod =
+      params.cfg.tokenEndpointAuthMethod ?? "client_secret_basic";
+    let triedPostFallback = Boolean(params.cfg.tokenEndpointAuthMethod);
+    let includeResource = true;
+    let triedWithoutResource = false;
+    let tokens: OAuthTokens;
+
+    for (;;) {
+      const metadata: AuthorizationServerMetadata = {
+        issuer: params.tokenEndpoint,
+        authorization_endpoint: params.tokenEndpoint,
+        token_endpoint: params.tokenEndpoint,
+        response_types_supported: ["code"],
+        token_endpoint_auth_methods_supported: [authMethod],
+      };
+      try {
+        tokens = await fetchToken(provider, params.tokenEndpoint, {
+          metadata,
+          ...(includeResource ? { resource } : {}),
+          scope: params.cfg.scopes ?? undefined,
+          fetchFn,
+        });
+        break;
+      } catch (error) {
+        if (
+          error instanceof OAuthError &&
+          error.code === "invalid_client" &&
+          !triedPostFallback
+        ) {
+          triedPostFallback = true;
+          authMethod = "client_secret_post";
+          continue;
+        }
+        if (
+          error instanceof OAuthError &&
+          (error.code === "invalid_request" ||
+            error.code === "invalid_target") &&
+          !triedWithoutResource
+        ) {
+          triedWithoutResource = true;
+          includeResource = false;
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    const payload = toStoredTokenPayload(
+      tokens,
+      params.tokenEndpoint,
+      resource,
+    );
+    if (!isUnexpired(payload)) {
+      throw new InvalidRequestError(
+        "Upstream authorization server returned an expired OAuth access token.",
+      );
+    }
+    const now = Date.now();
+    const ttlSeconds = payload.expiresAt
+      ? Math.min(
+          MAX_M2M_CACHE_TTL_SECONDS,
+          Math.max(1, Math.floor((payload.expiresAt - now) / 1000)),
+        )
+      : DEFAULT_M2M_CACHE_TTL_SECONDS;
+    const ttlMs = ttlSeconds * 1000;
+    const cacheRefreshAt =
+      now +
+      ttlMs -
+      Math.min(PROACTIVE_REFRESH_MAX_BUFFER_MS, Math.floor(ttlMs / 2));
+    const cachedPayload: GatewayMcpOAuthTokenPayload = {
+      ...payload,
+      refreshAt:
+        payload.refreshAt != null
+          ? Math.min(payload.refreshAt, cacheRefreshAt)
+          : cacheRefreshAt,
+    };
+    if (defaultRedis && ttlSeconds > 0) {
+      await defaultRedis
+        .set(
+          params.cacheKey,
+          encrypt(JSON.stringify(cachedPayload)),
+          "EX",
+          ttlSeconds,
+        )
+        .catch(() => {});
+    }
+    return payload.accessToken;
+  } catch (error) {
+    logger.warn("Upstream MCP OAuth client_credentials request failed", {
+      organizationId: params.organizationId,
+      serverId: params.serverId,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    if (defaultRedis) {
+      // NX avoids overwriting an existing unexpired cached token during a failed proactive refresh.
+      await defaultRedis
+        .set(
+          params.cacheKey,
+          M2M_NEGATIVE_SENTINEL,
+          "EX",
+          M2M_NEGATIVE_CACHE_TTL_SECONDS,
+          "NX",
+        )
+        .catch(() => {});
+    }
+    return null;
+  }
+}
+
+async function waitForM2mToken(
+  cacheKey: string,
+  tokenEndpoint: string,
+  timeoutMs: number,
+  fallbackToken: string | null,
+): Promise<string | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 250));
+    const waited = await readCachedM2mToken(cacheKey, tokenEndpoint);
+    if (waited.status === "hit" && isUnexpired(waited.token)) {
+      return waited.token.accessToken;
+    }
+    if (waited.status === "negative") return fallbackToken;
+  }
+  return fallbackToken;
 }

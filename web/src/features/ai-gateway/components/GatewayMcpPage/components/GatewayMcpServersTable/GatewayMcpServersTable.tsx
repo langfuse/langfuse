@@ -35,6 +35,7 @@ const AUTH_BADGE_VARIANTS: Record<
   API_KEY_SHARED: "blue",
   API_KEY_USER: "violet",
   OAUTH_USER: "violet",
+  OAUTH_CLIENT_CREDENTIALS: "blue",
 };
 
 const serverColumn = createTextTableColumn<GatewayMcpServerRow, string>({
