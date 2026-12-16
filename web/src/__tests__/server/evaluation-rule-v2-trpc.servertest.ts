@@ -564,7 +564,8 @@ describe("evaluation rule v2 tRPC", () => {
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
       ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
     } finally {
-      await redis?.del(legacyCacheKey, cacheKey);
+      await redis?.del(legacyCacheKey);
+      await redis?.del(cacheKey);
       await prisma.tracingReadinessSettings.deleteMany({
         where: { projectId },
       });
