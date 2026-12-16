@@ -71,6 +71,12 @@ export const BillingSettings = () => {
       },
     },
   );
+  const usageBillingPeriod = usage.data?.billingPeriod
+    ? {
+        start: new Date(usage.data.billingPeriod.start),
+        end: new Date(usage.data.billingPeriod.end),
+      }
+    : null;
   // A promotion code would change the subscription a scheduled move ends.
   const showBillingDiscount = Boolean(
     organization?.cloudConfig?.stripe?.activeSubscriptionId &&
@@ -146,7 +152,15 @@ export const BillingSettings = () => {
             plan={organization?.plan ?? "cloud:hobby"}
           />
         )}
-        {organization && <OrganizationUsageBreakdown orgId={organization.id} />}
+        {organization && !usage.isLoading && (
+          <OrganizationUsageBreakdown
+            orgId={organization.id}
+            billingPeriod={usageBillingPeriod}
+            headlineIsInvoiceQuantity={
+              billingProvider === "stripe" && hasActiveSubscription
+            }
+          />
+        )}
         {isCloudBillingAvailable &&
           organization &&
           Boolean(

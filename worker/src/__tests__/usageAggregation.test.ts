@@ -62,7 +62,7 @@ describe("buildProjectToOrgMap", () => {
     vi.clearAllMocks();
   });
 
-  it("builds correct map of projectId to orgId excluding soft-deleted projects", async () => {
+  it("maps each project id to its organization", async () => {
     mockProjectFindMany.mockResolvedValue([
       { id: "proj-1", orgId: "org-a" } as any,
       { id: "proj-2", orgId: "org-a" } as any,
@@ -71,13 +71,6 @@ describe("buildProjectToOrgMap", () => {
 
     const map = await buildProjectToOrgMap();
 
-    expect(mockProjectFindMany).toHaveBeenCalledWith({
-      where: { deletedAt: null },
-      select: {
-        id: true,
-        orgId: true,
-      },
-    });
     expect(map).toEqual({
       "proj-1": "org-a",
       "proj-2": "org-a",

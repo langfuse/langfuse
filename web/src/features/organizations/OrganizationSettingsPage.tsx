@@ -312,7 +312,11 @@ const getOrganizationSettingsPages = ({
     content: (
       <div>
         <Header title="Usage" />
-        <OrganizationUsageBreakdown orgId={organization.id} />
+        <OrganizationUsageBreakdown
+          orgId={organization.id}
+          billingPeriod={null}
+          headlineIsInvoiceQuantity={false}
+        />
       </div>
     ),
     show: showUsageSettings,

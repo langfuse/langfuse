@@ -132,15 +132,54 @@ const toCsvRows = (breakdown: UsageBreakdown) => {
     );
 };
 
+/**
+ * Subtitle for the chart total. A billing-period total is the daily-bucket
+ * sum. Anywhere else, weekly, monthly, and hourly bars are an approximation
+ * of that sum. A Stripe headline is the preview-invoice quantity, which can
+ * differ from the daily sum even when the bars are daily.
+ */
+const usageTotalLabel = ({
+  total,
+  granularity,
+  countedByDay,
+  approximate,
+}: {
+  total: number;
+  granularity: UsageBreakdown["granularity"];
+  countedByDay: boolean;
+  approximate: boolean;
+}) => {
+  const buckets = countedByDay
+    ? "daily buckets (UTC)"
+    : `${GRANULARITY_LABELS[granularity]} buckets (UTC)`;
+  const count = formatNumber(total, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  return `${approximate ? "About " : ""}${count} units, ${buckets}`;
+};
+
 const toCsvFileName = (breakdown: UsageBreakdown, from: Date, to: Date) => {
   const day = (date: Date) => date.toISOString().slice(0, 10);
   return `usage-breakdown-${GRANULARITY_LABELS[breakdown.granularity]}-${day(from)}-to-${day(to)}`;
 };
 
-export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
-  const [timeRange, setTimeRange] = useState<TimeRange>({
-    range: "last30Days",
-  });
+export const OrganizationUsageBreakdown = ({
+  orgId,
+  billingPeriod,
+  headlineIsInvoiceQuantity,
+}: {
+  orgId: string;
+  /** Current invoice window. Null on the usage page, which has no period. */
+  billingPeriod: { start: Date; end: Date } | null;
+  /** True when the headline number is a Stripe preview-invoice quantity. */
+  headlineIsInvoiceQuantity: boolean;
+}) => {
+  const [timeRange, setTimeRange] = useState<TimeRange>(() =>
+    billingPeriod
+      ? { from: billingPeriod.start, to: billingPeriod.end }
+      : { range: "last30Days" },
+  );
   const [groupBy, setGroupBy] = useState<GroupBy>("project");
 
   const absoluteTimeRange = useMemo(
@@ -163,6 +202,12 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
   const chart = useMemo(
     () => (breakdown.data ? toChartData(breakdown.data, groupBy) : null),
     [breakdown.data, groupBy],
+  );
+  const countedByDay = Boolean(
+    billingPeriod &&
+    absoluteTimeRange &&
+    absoluteTimeRange.from.getTime() === billingPeriod.start.getTime() &&
+    absoluteTimeRange.to.getTime() === billingPeriod.end.getTime(),
   );
   const { shouldWarn, proceed } = useLargeDatasetGuard(
     breakdown.data
@@ -201,7 +246,14 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
           <h3 className="font-bold">Usage breakdown</h3>
           <p className="text-muted-foreground text-sm">
             {chart && breakdown.data
-              ? `${formatNumber(chart.total, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} units, ${GRANULARITY_LABELS[breakdown.data.granularity]} buckets (UTC)`
+              ? usageTotalLabel({
+                  total: countedByDay ? breakdown.data.dayTotal : chart.total,
+                  granularity: breakdown.data.granularity,
+                  countedByDay,
+                  approximate:
+                    (countedByDay && headlineIsInvoiceQuantity) ||
+                    (!countedByDay && breakdown.data.granularity !== "day"),
+                })
               : "Units (traces, observations, scores)"}
           </p>
         </div>

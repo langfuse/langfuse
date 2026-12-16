@@ -40,12 +40,6 @@ export const BillingUsageChart = ({
                 maximumFractionDigits: 0,
               })}
             </div>
-            {usage.billingPeriod && (
-              <p className="text-muted-foreground mt-1 text-xs">
-                Updated about once every 60 minutes. Totals reflect your current
-                billing period and may differ from the live UTC breakdown below.
-              </p>
-            )}
             {(plan === "cloud:hobby" || plan === "cloud:enterprise-trial") && (
               <>
                 <div className="mt-4 flex justify-between">

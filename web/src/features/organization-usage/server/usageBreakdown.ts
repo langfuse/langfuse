@@ -219,6 +219,11 @@ const getLedgerBillableUnitsByBucket = async (
  * ledger, fed from the events tables. The ledger is not backfilled, so
  * `usageRecordedFrom` is when it got its first row (null when it is empty);
  * buckets before it show no usage. It is null for the legacy tables.
+ *
+ * `dayTotal` sums daily buckets over the same window. It equals the sum of
+ * `rows` when the bars are daily. Hourly, weekly, and monthly bars count a
+ * unit once per bar, so their sum can differ; a billing-period total uses
+ * `dayTotal`.
  */
 export const getOrgUsageBreakdown = async ({
   prisma,
@@ -249,21 +254,24 @@ export const getOrgUsageBreakdown = async ({
     orderBy: { name: "asc" },
   });
 
-  const query = {
-    projectIds: projects.map((project) => project.id),
-    from,
-    to: end,
-    granularity,
-  };
-  const readRows = async (): Promise<UsageBreakdownRow[]> => {
+  const readRows = async (
+    bucketGranularity: UsageBreakdownGranularity,
+  ): Promise<UsageBreakdownRow[]> => {
     if (projects.length === 0 || from >= end) return [];
+    const query = {
+      projectIds: projects.map((project) => project.id),
+      from,
+      to: end,
+      granularity: bucketGranularity,
+    };
     return readsLedger
       ? getLedgerBillableUnitsByBucket(query)
       : getLegacyBillableUnitsByBucket(query);
   };
-  const [rows, ledgerStart] = await Promise.all([
-    readRows(),
+  const [rows, ledgerStart, dayRows] = await Promise.all([
+    readRows(granularity),
     readsLedger ? getBillableEventsLedgerStart() : null,
+    granularity === "day" ? Promise.resolve(null) : readRows("day"),
   ]);
 
   return {
@@ -271,6 +279,7 @@ export const getOrgUsageBreakdown = async ({
     buckets,
     projects,
     rows,
+    dayTotal: (dayRows ?? rows).reduce((sum, row) => sum + row.count, 0),
     usageRecordedFrom: ledgerStart?.toISOString() ?? null,
   };
 };

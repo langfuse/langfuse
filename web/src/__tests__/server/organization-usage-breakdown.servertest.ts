@@ -9,6 +9,8 @@ import {
   createTrace,
   createTraceScore,
   createTracesCh,
+  getBillableUnitCountsByProjectInWindow,
+  getBillableUnitCountsForAllProjectsInRange,
 } from "@langfuse/shared/src/server";
 import type { Session } from "next-auth";
 import { getOrgUsageBreakdown } from "@/src/features/organization-usage/server/usageBreakdown";
@@ -311,6 +313,110 @@ describe("getOrgUsageBreakdown", () => {
       },
     ]);
     expect(result.buckets).toContain(result.rows[0].bucket);
+  });
+});
+
+const sumCounts = (rows: Array<{ count: number }>) =>
+  rows.reduce((sum, row) => sum + row.count, 0);
+
+describe("billing period totals", () => {
+  it("matches the daily chart sum and treats coarser or invoice totals as approximate", async () => {
+    const {
+      orgId,
+      projectIds: [live, deleted],
+    } = await createOrgWithProjects([
+      { name: "live" },
+      { name: "gone", deleted: true },
+    ]);
+
+    // One id twice in a day counts once. The same id on two days counts in
+    // each daily bucket and once in the week that contains both.
+    await insertBillableEvents([
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "t-1",
+        at: "2026-06-10T10:00:00Z",
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "t-1",
+        at: "2026-06-10T11:00:00Z",
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "t-2",
+        at: "2026-06-10T23:00:00Z",
+      },
+      {
+        projectId: live,
+        eventType: "trace",
+        eventId: "t-2",
+        at: "2026-06-11T01:00:00Z",
+      },
+      {
+        projectId: deleted,
+        eventType: "score",
+        eventId: "t-3",
+        at: "2026-06-10T12:00:00Z",
+      },
+    ]);
+
+    const from = new Date("2026-05-01T00:00:00Z");
+    const to = new Date("2026-08-01T00:00:00Z");
+    const breakdown = await getOrgUsageBreakdown({
+      prisma,
+      orgId,
+      from,
+      to,
+      writeMode: "events_only",
+    });
+
+    // Headline for the cached cycle and for ClickHouse Billing: sum of
+    // per-day uniqCombined counts on live projects. Soft-deleted projects are
+    // omitted, same as the chart. Empty days add nothing.
+    const liveProjectIds = new Set(
+      breakdown.projects.map((project) => project.id),
+    );
+    let headline = 0;
+    for (const day of ["2026-06-10", "2026-06-11"]) {
+      const dayStart = new Date(`${day}T00:00:00.000Z`);
+      const dayEnd = new Date(dayStart);
+      dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+      const counts = await getBillableUnitCountsForAllProjectsInRange({
+        from: dayStart,
+        to: dayEnd,
+      });
+      headline += sumCounts(
+        counts.filter((row) => liveProjectIds.has(row.projectId)),
+      );
+    }
+
+    expect(breakdown.granularity).toBe("week");
+    expect(breakdown.projects.map((project) => project.id)).toEqual([live]);
+    expect(headline).toBe(3);
+    // The number shown for the billing period stays on daily buckets, even
+    // when the bars switch to weeks past 62 days.
+    expect(breakdown.dayTotal).toBe(headline);
+    // Summing weekly uniqCombined counts the id that spans two days once.
+    expect(sumCounts(breakdown.rows)).toBe(2);
+
+    // Stripe's preview-invoice quantity is uniqExact over the period (and
+    // drops ids seen in the 24 hours before it). It is not the daily sum:
+    // t-2 is one invoice unit and two daily units. uniqCombined matches
+    // uniqExact for these small counts, so the gap is the window, not the
+    // estimator.
+    const invoiceStyle = sumCounts(
+      await getBillableUnitCountsByProjectInWindow({
+        windowFrom: from,
+        windowTo: to,
+        projectId: live,
+      }),
+    );
+    expect(invoiceStyle).toBe(2);
+    expect(invoiceStyle).toBeLessThan(headline);
   });
 });
 
