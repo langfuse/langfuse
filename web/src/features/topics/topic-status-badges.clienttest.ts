@@ -7,22 +7,22 @@ import {
 import { traceTopicRows } from "./trace/trace-topic-rows";
 
 describe("topic status and categorical label badges", () => {
-  it("distinguishes model-decided vs Langfuse-system non-complete states and excludes complete/awaiting_map", () => {
+  it("maps non-complete summary states with concise descriptions and excludes complete/awaiting_map", () => {
     expect(getTopicSummaryStatus("not_applicable")).toMatchObject({
       label: "Not applicable",
-      originLabel: "Model decision",
+      description: "Model found nothing applicable for this facet.",
     });
     expect(getTopicSummaryStatus("insufficient_input")).toMatchObject({
       label: "Insufficient input",
-      originLabel: "Model decision",
+      description: "Not enough readable trace content to summarize.",
     });
     expect(getTopicSummaryStatus("input_too_large")).toMatchObject({
       label: "Input too large",
-      originLabel: "Langfuse system",
+      description: "Trace exceeded the 800k-char limit.",
     });
     expect(getTopicSummaryStatus("empty_input")).toMatchObject({
       label: "Empty input",
-      originLabel: "Langfuse system",
+      description: "Trace had no readable content.",
     });
     expect(getTopicSummaryStatus("complete")).toBeNull();
     expect(getTopicSummaryStatus("assigned")).toBeNull();
@@ -125,7 +125,9 @@ describe("topic status and categorical label badges", () => {
       values: [
         {
           text: "Not applicable",
-          tooltip: { originLabel: "Model decision" },
+          tooltip: {
+            description: "Model found nothing applicable for this facet.",
+          },
         },
       ],
     });
@@ -135,7 +137,9 @@ describe("topic status and categorical label badges", () => {
       values: [
         {
           text: "Input too large",
-          tooltip: { originLabel: "Langfuse system" },
+          tooltip: {
+            description: "Trace exceeded the 800k-char limit.",
+          },
         },
       ],
     });

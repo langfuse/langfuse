@@ -126,11 +126,15 @@ function groupedStoryFacet({
       count: topic.count,
     })),
   );
-  const rows = [
-    ...topics.flatMap((topic) =>
-      Array.from({ length: topic.count }, (_, index) => ({
+  const groupKindById = new Map(groups.map((group) => [group.id, group]));
+  const rows: StoryRow[] = [
+    ...topics.flatMap((topic) => {
+      const group = groupKindById.get(topic.groupId);
+      const labels = group?.kind === "label" ? [group.name] : undefined;
+      return Array.from({ length: topic.count }, (_, index) => ({
         traceId: `${topic.id}-trace-${index}`,
         summary: `${topic.name} ${index + 1}`,
+        ...(labels ? { labels } : {}),
         topicId: topic.id,
         topicName: topic.name,
         outcome: "assigned" as const,
@@ -138,8 +142,8 @@ function groupedStoryFacet({
         unitStartTime: new Date(
           Date.parse("2026-10-08") - index * 7 * 60_000,
         ).toISOString(),
-      })),
-    ),
+      }));
+    }),
     ...Array.from({ length: unassignedCount }, (_, index) => ({
       traceId: `unassigned-trace-${index}`,
       summary: `Request ${index + 1} that fit no topic`,
@@ -199,18 +203,34 @@ function groupedStoryFacet({
       y: group.center[1] + Math.sin(angle) * 9 + jitter(seed + 0.5) * 6,
     };
   });
+  const mapPointOutcome = (
+    outcome: string,
+  ): "assigned" | "outlier" | "unassigned" => {
+    if (outcome === "assigned" || outcome === "outlier") return outcome;
+    return "unassigned";
+  };
   const map = {
     status: "ready" as const,
     reason: null,
     missingSummaryCount: 0,
     unpositionedCount: 0,
     points: points.map(
-      ({ traceId, summary, unitStartTime, topicId, outcome, x, y }) => ({
+      ({
         traceId,
         summary,
+        labels,
         unitStartTime,
         topicId,
         outcome,
+        x,
+        y,
+      }) => ({
+        traceId,
+        summary,
+        ...(labels && labels.length > 0 ? { labels } : {}),
+        unitStartTime,
+        topicId,
+        outcome: mapPointOutcome(outcome),
         x,
         y,
       }),
@@ -368,6 +388,205 @@ export const outcomeGroupsStory = groupedStoryFacet({
     topics: topics.map(([topicName, count]) => ({ name: topicName, count })),
   })),
 });
+
+/**
+ * Categorized facet with short, medium, and very long labels plus non-complete
+ * status rows leading the trace list for badge truncation, wrapping, and tooltip review.
+ */
+export const statusAndLabelBadgesStory = (() => {
+  const shortLabel = "OK";
+  const mediumLabel = "Billing escalation";
+  const longLabel =
+    "Escalated enterprise compliance & multi-region webhook retry failure";
+  const reviewLabel = "Needs human supervisor review";
+  const base = groupedStoryFacet({
+    facetId: "triage-status",
+    name: "Triage outcome",
+    unassignedCount: 6,
+    groups: [
+      {
+        id: "escalated-long",
+        name: longLabel,
+        kind: "label",
+        center: [42, -16],
+        topics: [
+          { name: "Webhook TLS handshake retries", count: 24 },
+          { name: "Cross-region audit export delays", count: 16 },
+        ],
+      },
+      {
+        id: "billing-medium",
+        name: mediumLabel,
+        kind: "label",
+        center: [-40, -14],
+        topics: [
+          { name: "Invoice line-item discrepancy", count: 22 },
+          { name: "Duplicate seat renewal charge", count: 14 },
+        ],
+      },
+      {
+        id: "ok-short",
+        name: shortLabel,
+        kind: "label",
+        center: [-32, 34],
+        topics: [
+          { name: "API key rotation walkthrough", count: 28 },
+          { name: "SDK setup confirmation", count: 19 },
+        ],
+      },
+      {
+        id: "supervisor-review",
+        name: reviewLabel,
+        kind: "label",
+        center: [34, 34],
+        topics: [{ name: "Custom retention policy exception", count: 12 }],
+      },
+    ],
+  });
+  const baseTime = Date.parse("2026-10-08T12:00:00.000Z");
+  const leadRows: StoryRow[] = [
+    {
+      traceId: "trace-long-label",
+      summary: `${longLabel}: Customer reported repeated EU-to-US webhook retries failing compliance SLA checks across three workspaces.`,
+      labels: [longLabel],
+      topicId: "escalated-long-topic-0",
+      topicName: "Webhook TLS handshake retries",
+      outcome: "assigned",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 1 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-short-label",
+      summary: `${shortLabel}: Verified new project API key and confirmed traces appear in the dashboard.`,
+      labels: [shortLabel],
+      topicId: "ok-short-topic-0",
+      topicName: "API key rotation walkthrough",
+      outcome: "assigned",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 2 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-medium-label",
+      summary: `${mediumLabel}: Requested credit memo for duplicate enterprise seats billed after workspace merge.`,
+      labels: [mediumLabel],
+      topicId: "billing-medium-topic-0",
+      topicName: "Invoice line-item discrepancy",
+      outcome: "assigned",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 3 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-review-label",
+      summary:
+        "Enterprise admin asked for a 90-day custom PII retention exception before migrating production traffic.",
+      labels: [reviewLabel],
+      topicId: "supervisor-review-topic-0",
+      topicName: "Custom retention policy exception",
+      outcome: "assigned",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 4 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-not-applicable",
+      summary:
+        "Scheduled health-check ping succeeded with no user conversation.",
+      topicId: null,
+      topicName: null,
+      outcome: "not_applicable",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 5 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-insufficient-input",
+      summary: "No applicable summary.",
+      topicId: null,
+      topicName: null,
+      outcome: "insufficient_input",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 6 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-input-too-large",
+      summary: "",
+      topicId: null,
+      topicName: null,
+      outcome: "input_too_large",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 7 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-empty-input",
+      summary: "Empty input",
+      topicId: null,
+      topicName: null,
+      outcome: "empty_input",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 8 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-invalid-output",
+      summary: "",
+      topicId: null,
+      topicName: null,
+      outcome: "invalid_output",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 9 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-failed",
+      summary: "",
+      topicId: null,
+      topicName: null,
+      outcome: "failed",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 10 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-awaiting-map",
+      summary:
+        "Fresh trace summarized minutes ago; awaiting the next scheduled topic map run without a status badge.",
+      topicId: null,
+      topicName: null,
+      outcome: "awaiting_map",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 11 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-outlier-labeled",
+      summary:
+        "One-off procurement questionnaire about SOC 2 Type II invoice formatting.",
+      labels: [mediumLabel],
+      topicId: null,
+      topicName: null,
+      outcome: "outlier",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 12 * 60_000).toISOString(),
+    },
+    {
+      traceId: "trace-complete-unlabeled",
+      summary:
+        "Ordinary completed trace without a categorical label remains badge-free.",
+      topicId: "ok-short-topic-1",
+      topicName: "SDK setup confirmation",
+      outcome: "assigned",
+      facetVersion: 1,
+      unitStartTime: new Date(baseTime - 13 * 60_000).toISOString(),
+    },
+  ];
+  const rows = [...leadRows, ...base.rows];
+  const facet = storyFacet(
+    {
+      facetId: base.facet.facetId,
+      name: base.facet.name,
+      facetVersion: base.facet.facetVersion,
+      groups: base.facet.groups,
+      topics: base.facet.topics,
+      map: base.facet.map,
+    },
+    rows,
+  );
+  return { facet, rows, map: base.map };
+})();
 
 /** Clears the per-user group view, so each story starts from the facet's defaults. */
 export function resetTopicGroupView() {

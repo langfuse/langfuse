@@ -11,8 +11,8 @@ type TopicSummaryBadgeProps = {
 
 /**
  * Renders a single Topics non-summary status badge or categorical label badge
- * with a concise hover tooltip naming its origin (Model decision, Langfuse system,
- * or Category label) and showing the full untruncated label text.
+ * with a concise hover tooltip showing the full untruncated label and, for
+ * status badges, a short description.
  */
 export function TopicSummaryBadge({
   badge,
@@ -22,8 +22,6 @@ export function TopicSummaryBadge({
   const title = badge.kind === "category" ? badge.text : badge.meta.label;
   const color = badge.kind === "category" ? badge.color : badge.meta.color;
   const leadingIcon = badge.kind === "category" ? undefined : badge.meta.icon;
-  const originLabel =
-    badge.kind === "category" ? "Category label" : badge.meta.originLabel;
   const description =
     badge.kind === "category" ? undefined : badge.meta.description;
 
@@ -34,7 +32,6 @@ export function TopicSummaryBadge({
       content={
         <BadgeTooltipContent
           title={title}
-          originLabel={originLabel}
           leadingIcon={leadingIcon}
           description={description}
         />

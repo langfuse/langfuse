@@ -26,7 +26,6 @@ function unassignedRowValues(status: TraceTopicFacet) {
         color: nonComplete.color,
         leadingIcon: nonComplete.icon,
         tooltip: {
-          originLabel: nonComplete.originLabel,
           description: nonComplete.description,
         },
       },
@@ -37,7 +36,6 @@ function unassignedRowValues(status: TraceTopicFacet) {
       {
         text: status.label,
         color: categoryLabelColor(status.label),
-        tooltip: { originLabel: "Category label" },
       },
     ];
   }
@@ -49,7 +47,6 @@ function unassignedRowValues(status: TraceTopicFacet) {
         color: detailStatus.color,
         leadingIcon: detailStatus.icon,
         tooltip: {
-          originLabel: detailStatus.originLabel,
           description: detailStatus.description,
         },
       },

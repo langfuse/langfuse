@@ -19,7 +19,6 @@ export type CategoryBadgeColor = ReturnType<typeof groupColors>["badge"];
 
 export type TopicStatusMeta = {
   label: string;
-  originLabel: "Model decision" | "Langfuse system";
   color: BadgeColor;
   icon: IconComponent;
   description: string;
@@ -39,42 +38,36 @@ const SUMMARY_STATUS_METADATA: Record<TopicSummaryStatusKey, TopicStatusMeta> =
   {
     not_applicable: {
       label: "Not applicable",
-      originLabel: "Model decision",
       color: "outline",
       icon: Bot,
       description: "Model found nothing applicable for this facet.",
     },
     insufficient_input: {
       label: "Insufficient input",
-      originLabel: "Model decision",
       color: "outline",
       icon: Bot,
       description: "Not enough readable trace content to summarize.",
     },
     input_too_large: {
       label: "Input too large",
-      originLabel: "Langfuse system",
       color: "warning",
       icon: TriangleAlert,
-      description: "Trace exceeded the 800k-char limit. Skipped (unbilled).",
+      description: "Trace exceeded the 800k-char limit.",
     },
     empty_input: {
       label: "Empty input",
-      originLabel: "Langfuse system",
       color: "filled",
       icon: Ban,
-      description: "Trace had no readable content. Skipped (unbilled).",
+      description: "Trace had no readable content.",
     },
     invalid_output: {
       label: "Invalid output",
-      originLabel: "Langfuse system",
       color: "error",
       icon: CircleAlert,
       description: "Model output failed validation and was dropped.",
     },
     failed: {
       label: "Failed",
-      originLabel: "Langfuse system",
       color: "error",
       icon: CircleAlert,
       description: "Summarization or embedding failed due to a provider error.",
@@ -88,7 +81,6 @@ const TRACE_DETAIL_STATUS_METADATA: Record<
   ...SUMMARY_STATUS_METADATA,
   outlier: {
     label: "Unassigned",
-    originLabel: "Langfuse system",
     color: "filled",
     icon: Info,
     description: "Summary did not fit closely into any topic cluster.",

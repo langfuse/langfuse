@@ -248,18 +248,21 @@ export function TopicTraceList({
           outcome: row.original.outcome,
           labels: row.original.labels,
         });
+        const stackInSummary = wrapsSummary && summaryWidth < 420;
+        let summaryLayoutClass = "items-center gap-2";
+        if (stackInSummary) summaryLayoutClass = "flex-col items-start gap-1";
+        else if (wrapsSummary) summaryLayoutClass = "items-start gap-2";
+        let badgeWidthClass = "max-w-48";
+        if (stackInSummary) badgeWidthClass = "max-w-full";
+        else if (summary) badgeWidthClass = "max-w-[min(12rem,45%)]";
         return (
-          <div
-            className={cn(
-              "flex min-w-0 gap-2 px-3",
-              wrapsSummary ? "items-start" : "items-center",
-            )}
-          >
+          <div className={cn("flex min-w-0 px-3", summaryLayoutClass)}>
             {badge && (
               <span
                 className={cn(
-                  "inline-flex max-w-48 min-w-0 shrink-0 items-center",
-                  wrapsSummary && "mt-0.5",
+                  "inline-flex min-w-0 shrink-0 items-center",
+                  badgeWidthClass,
+                  !stackInSummary && wrapsSummary && "mt-0.5",
                 )}
               >
                 <TopicSummaryBadge badge={badge} />
@@ -268,7 +271,8 @@ export function TopicTraceList({
             {summary && (
               <p
                 className={cn(
-                  "min-w-0 flex-1",
+                  "min-w-0",
+                  !stackInSummary && "flex-1",
                   wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
                 )}
                 title={summary}

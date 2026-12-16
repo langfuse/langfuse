@@ -10,6 +10,7 @@ import {
   resetTopicGroupView,
   sentimentGroupsStory,
   staticTopicTraces,
+  statusAndLabelBadgesStory,
   storyFacet,
   useStoryGroupView,
 } from "@/.storybook/fixtures/topic-story-traces";
@@ -375,10 +376,9 @@ export const DescriptionTooltipWhenClipped = meta.story({
 });
 
 const storyTraces = new Map(
-  [sentimentGroupsStory, outcomeGroupsStory].map((story) => [
-    story,
-    staticTopicTraces(story.rows),
-  ]),
+  [sentimentGroupsStory, outcomeGroupsStory, statusAndLabelBadgesStory].map(
+    (story) => [story, staticTopicTraces(story.rows)],
+  ),
 );
 
 function GroupedTreemap({
@@ -421,6 +421,11 @@ const groupedStory = (story: typeof sentimentGroupsStory, height?: number) => ({
   render: (args: ComponentProps<typeof TopicTreemapView>) => (
     <GroupedTreemap {...args} story={story} height={height} />
   ),
+});
+
+/** Treemap + trace list showcasing short, medium, and long category labels alongside status badges. */
+export const StatusAndLabelBadges = meta.story({
+  ...groupedStory(statusAndLabelBadgesStory),
 });
 
 /** Labels first: Neutral and Unassigned are collapsed by default and wait in the rail; the menu puts Unassigned on the map. */

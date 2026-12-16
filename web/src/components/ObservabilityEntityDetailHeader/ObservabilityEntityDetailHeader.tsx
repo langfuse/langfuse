@@ -109,8 +109,7 @@ export type HeaderMetric = {
               color?: React.ComponentProps<typeof Badge>["color"];
               leadingIcon?: IconComponent;
               tooltip?: {
-                originLabel: string;
-                description?: string;
+                description: string;
               };
             }[];
             description?: string;
@@ -754,7 +753,6 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
                               content={
                                 <BadgeTooltipContent
                                   title={value.text}
-                                  originLabel={value.tooltip.originLabel}
                                   leadingIcon={value.leadingIcon}
                                   description={value.tooltip.description}
                                 />
