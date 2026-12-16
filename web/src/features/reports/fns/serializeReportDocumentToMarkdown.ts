@@ -62,14 +62,12 @@ type SerializedReportAsset = {
 
 type ChartSerializationMode = "bundle" | "inline";
 
-type SerializeReportDocumentToMarkdownParams = {
-  reportTitle: string;
-  includeReportTitleHeading: boolean;
-  document: ReportExportDocument;
-  propertyDisplay: InboxPropertyDisplay[] | undefined;
+type BlockSerializationContext = {
+  resolvedBlocks: Record<string, ResolvedReportBlockData>;
   chartMode: ChartSerializationMode;
   assetPrefix: string;
   usedAssetPaths: Set<string>;
+  assets: SerializedReportAsset[];
 };
 
 function safeLink(href: string): string | undefined {
@@ -304,84 +302,82 @@ function serializePivotTableMarkdown(
   );
 }
 
-function serializeChartInlineMarkdown(
-  config: MultiQueryTab,
+function serializeNumberChartMarkdown(result: MultiQueryChartResult): string {
+  const first = result.values[0];
+  if (!first || first.value === null) return "_No measured value._";
+  return `**${formatChartValue(first.value, first.unit, isFormulaSeriesId(first.seriesId))}**`;
+}
+
+function serializeHistogramChartMarkdown(
   result: MultiQueryChartResult,
 ): string {
-  if (result.values.length === 0 || result.series.length === 0) {
-    return "_No data for this chart._";
-  }
-  const chartType = config.display.chartType;
-  if (chartType === "PIVOT_TABLE") {
-    return serializePivotTableMarkdown(config, result);
-  }
-  if (chartType === "NUMBER") {
-    const first = result.values[0];
-    if (!first || first.value === null) return "_No measured value._";
-    return `**${formatChartValue(first.value, first.unit, isFormulaSeriesId(first.seriesId))}**`;
-  }
-  if (chartType === "HISTOGRAM") {
-    const rows = result.values
-      .filter((row) => row.value !== null)
-      .map((row) => [
-        row.bin ?? "Unknown bin",
-        formatChartValue(row.value, "integer", false),
-      ]);
-    if (rows.length === 0) return "_No data for this chart._";
-    return formatMarkdownTable(["Bin", "Count"], rows);
-  }
-  if (
-    chartType === "LINE_TIME_SERIES" ||
-    chartType === "AREA_TIME_SERIES" ||
-    chartType === "BAR_TIME_SERIES"
-  ) {
-    const times =
-      result.bucketTimes.length > 0
-        ? result.bucketTimes
-        : [
-            ...new Set(
-              result.values
-                .map((row) => row.time)
-                .filter((time): time is string => Boolean(time)),
-            ),
-          ].sort();
-    if (times.length === 0) return "_No data for this chart._";
-    const bySeries = new Map<string, Map<string, number | null>>();
-    for (const s of result.series) bySeries.set(s.id, new Map());
-    for (const row of result.values) {
-      if (!row.time) continue;
-      bySeries.get(row.seriesId)?.set(row.time, row.value);
-    }
-    return formatMarkdownTable(
-      ["Time (UTC)", ...result.series.map((s) => s.label)],
-      times.map((time) => [
-        time.slice(0, 16).replace("T", " "),
-        ...result.series.map((s) =>
-          formatChartValue(
-            bySeries.get(s.id)?.get(time) ?? null,
-            s.unit,
-            isFormulaSeriesId(s.id),
+  const rows = result.values
+    .filter((row) => row.value !== null)
+    .map((row) => [
+      row.bin ?? "Unknown bin",
+      formatChartValue(row.value, "integer", false),
+    ]);
+  if (rows.length === 0) return "_No data for this chart._";
+  return formatMarkdownTable(["Bin", "Count"], rows);
+}
+
+function serializeTimeSeriesChartMarkdown(
+  result: MultiQueryChartResult,
+): string {
+  const times =
+    result.bucketTimes.length > 0
+      ? result.bucketTimes
+      : [
+          ...new Set(
+            result.values
+              .map((row) => row.time)
+              .filter((time): time is string => Boolean(time)),
           ),
+        ].sort();
+  if (times.length === 0) return "_No data for this chart._";
+
+  const bySeries = new Map<string, Map<string, number | null>>();
+  for (const series of result.series) bySeries.set(series.id, new Map());
+  for (const row of result.values) {
+    if (!row.time) continue;
+    bySeries.get(row.seriesId)?.set(row.time, row.value);
+  }
+
+  return formatMarkdownTable(
+    ["Time (UTC)", ...result.series.map((series) => series.label)],
+    times.map((time) => [
+      time.slice(0, 16).replace("T", " "),
+      ...result.series.map((series) =>
+        formatChartValue(
+          bySeries.get(series.id)?.get(time) ?? null,
+          series.unit,
+          isFormulaSeriesId(series.id),
         ),
-      ]),
-    );
-  }
-  const byId = new Map(result.series.map((s) => [s.id, s]));
-  if (chartType === "PIE") {
-    const positive = result.values.filter(
-      (row) => row.value !== null && row.value > 0,
-    );
-    const total = positive.reduce((sum, row) => sum + (row.value ?? 0), 0);
-    if (positive.length === 0 || total <= 0) return "_No data for this chart._";
-    return formatMarkdownTable(
-      ["Category", "Value", "Share"],
-      positive.map((row) => [
-        byId.get(row.seriesId)?.label ?? row.queryLabel,
-        formatChartValue(row.value, row.unit, isFormulaSeriesId(row.seriesId)),
-        `${(((row.value ?? 0) / total) * 100).toFixed(1)}%`,
-      ]),
-    );
-  }
+      ),
+    ]),
+  );
+}
+
+function serializePieChartMarkdown(result: MultiQueryChartResult): string {
+  const byId = new Map(result.series.map((series) => [series.id, series]));
+  const positive = result.values.filter(
+    (row) => row.value !== null && row.value > 0,
+  );
+  const total = positive.reduce((sum, row) => sum + (row.value ?? 0), 0);
+  if (positive.length === 0 || total <= 0) return "_No data for this chart._";
+
+  return formatMarkdownTable(
+    ["Category", "Value", "Share"],
+    positive.map((row) => [
+      byId.get(row.seriesId)?.label ?? row.queryLabel,
+      formatChartValue(row.value, row.unit, isFormulaSeriesId(row.seriesId)),
+      `${(((row.value ?? 0) / total) * 100).toFixed(1)}%`,
+    ]),
+  );
+}
+
+function serializeCategoryChartMarkdown(result: MultiQueryChartResult): string {
+  const byId = new Map(result.series.map((series) => [series.id, series]));
   const rows = result.values
     .filter((row) => row.value !== null)
     .map((row) => [
@@ -390,6 +386,34 @@ function serializeChartInlineMarkdown(
     ]);
   if (rows.length === 0) return "_No data for this chart._";
   return formatMarkdownTable(["Category", "Value"], rows);
+}
+
+const INLINE_CHART_SERIALIZERS = {
+  PIVOT_TABLE: serializePivotTableMarkdown,
+  NUMBER: (_config, result) => serializeNumberChartMarkdown(result),
+  HISTOGRAM: (_config, result) => serializeHistogramChartMarkdown(result),
+  LINE_TIME_SERIES: (_config, result) =>
+    serializeTimeSeriesChartMarkdown(result),
+  AREA_TIME_SERIES: (_config, result) =>
+    serializeTimeSeriesChartMarkdown(result),
+  BAR_TIME_SERIES: (_config, result) =>
+    serializeTimeSeriesChartMarkdown(result),
+  PIE: (_config, result) => serializePieChartMarkdown(result),
+  VERTICAL_BAR: (_config, result) => serializeCategoryChartMarkdown(result),
+  HORIZONTAL_BAR: (_config, result) => serializeCategoryChartMarkdown(result),
+} satisfies Record<
+  MultiQueryTab["display"]["chartType"],
+  (config: MultiQueryTab, result: MultiQueryChartResult) => string
+>;
+
+function serializeChartInlineMarkdown(
+  config: MultiQueryTab,
+  result: MultiQueryChartResult,
+): string {
+  if (result.values.length === 0 || result.series.length === 0) {
+    return "_No data for this chart._";
+  }
+  return INLINE_CHART_SERIALIZERS[config.display.chartType](config, result);
 }
 
 function sanitizeAssetSegment(value: string): string {
@@ -419,144 +443,153 @@ function allocateAssetPath(
   return candidate;
 }
 
-function serializeParsedBlock({
-  block,
-  resolvedBlocks,
-  chartMode,
-  assetPrefix,
-  usedAssetPaths,
-  assets,
-}: {
-  block: Exclude<ReportBlock, { schema: "row@1" }>;
-  resolvedBlocks: Record<string, ResolvedReportBlockData>;
-  chartMode: ChartSerializationMode;
-  assetPrefix: string;
-  usedAssetPaths: Set<string>;
-  assets: SerializedReportAsset[];
-}): string {
-  if (block.schema === "text@1") {
-    return block.content
-      .map(serializeTextBlockNode)
-      .filter((part) => part.length > 0)
-      .join("\n\n");
-  }
-  if (block.schema === "table@1") {
-    if (!("source" in block.props)) {
-      const table = formatMarkdownTable(
-        block.props.columns,
-        block.props.rows.map((row) => row.cells),
-      );
-      return block.props.rows.length > 0 ? table : `${table}\n\n_No rows._`;
-    }
-    const resolved = resolvedBlocks[block.id];
-    if (!resolved || resolved.kind !== "liveTable") {
-      return "_Observations unavailable._";
-    }
-    if (resolved.status === "unavailable") {
-      return `_${resolved.reason}_`;
-    }
+function serializeTextBlock(
+  block: Extract<ReportBlock, { schema: "text@1" }>,
+): string {
+  return block.content
+    .map(serializeTextBlockNode)
+    .filter((part) => part.length > 0)
+    .join("\n\n");
+}
+
+function serializeTableBlock(
+  block: Extract<ReportBlock, { schema: "table@1" }>,
+  resolvedBlocks: Record<string, ResolvedReportBlockData>,
+): string {
+  if (!("source" in block.props)) {
     const table = formatMarkdownTable(
-      resolved.columns,
-      resolved.rows.map((row) => row.cells),
+      block.props.columns,
+      block.props.rows.map((row) => row.cells),
     );
-    return resolved.rows.length > 0
-      ? table
-      : `${table}\n\n_No observations found._`;
+    return block.props.rows.length > 0 ? table : `${table}\n\n_No rows._`;
   }
-  if (block.schema === "chart@1") {
-    const title = block.props.config.title?.trim() || "Chart";
-    const heading = `### ${title}`;
-    const rangeLine = `_${formatUtcRange(block.props.timeRange)}_`;
-    const resolved = resolvedBlocks[block.id];
-    if (!resolved || resolved.kind !== "chart") {
-      return [heading, rangeLine, "_Chart unavailable._"].join("\n\n");
-    }
-    if (resolved.status === "unavailable") {
-      return [heading, rangeLine, `_${resolved.reason}_`].join("\n\n");
-    }
-    if (resolved.config.display.chartType === "PIVOT_TABLE") {
-      return [
-        heading,
-        rangeLine,
-        serializePivotTableMarkdown(resolved.config, resolved.result),
-      ].join("\n\n");
-    }
-    if (chartMode === "bundle") {
-      const svg = renderReportChartSvg({
-        title,
-        config: resolved.config,
-        timeRange: resolved.timeRange,
-        result: resolved.result,
-      });
-      if (svg) {
-        const assetPath = allocateAssetPath(
-          assetPrefix,
-          block.id,
-          usedAssetPaths,
-        );
-        assets.push({ path: assetPath, content: svg });
-        return `![${escapeMarkdownAlt(title)}](${assetPath})`;
-      }
-      return [
-        heading,
-        rangeLine,
-        serializeChartInlineMarkdown(resolved.config, resolved.result),
-      ].join("\n\n");
-    }
+
+  const resolved = resolvedBlocks[block.id];
+  if (!resolved || resolved.kind !== "liveTable") {
+    return "_Observations unavailable._";
+  }
+  if (resolved.status === "unavailable") {
+    return `_${resolved.reason}_`;
+  }
+
+  const table = formatMarkdownTable(
+    resolved.columns,
+    resolved.rows.map((row) => row.cells),
+  );
+  return resolved.rows.length > 0
+    ? table
+    : `${table}\n\n_No observations found._`;
+}
+
+function serializeChartBlock(
+  block: Extract<ReportBlock, { schema: "chart@1" }>,
+  context: BlockSerializationContext,
+): string {
+  const title = block.props.config.title?.trim() || "Chart";
+  const heading = `### ${title}`;
+  const rangeLine = `_${formatUtcRange(block.props.timeRange)}_`;
+  const resolved = context.resolvedBlocks[block.id];
+
+  if (!resolved || resolved.kind !== "chart") {
+    return [heading, rangeLine, "_Chart unavailable._"].join("\n\n");
+  }
+  if (resolved.status === "unavailable") {
+    return [heading, rangeLine, `_${resolved.reason}_`].join("\n\n");
+  }
+  if (resolved.config.display.chartType === "PIVOT_TABLE") {
     return [
       heading,
       rangeLine,
-      serializeChartInlineMarkdown(resolved.config, resolved.result),
+      serializePivotTableMarkdown(resolved.config, resolved.result),
     ].join("\n\n");
   }
+
+  if (context.chartMode === "bundle") {
+    const svg = renderReportChartSvg({
+      title,
+      config: resolved.config,
+      timeRange: resolved.timeRange,
+      result: resolved.result,
+    });
+    if (svg) {
+      const assetPath = allocateAssetPath(
+        context.assetPrefix,
+        block.id,
+        context.usedAssetPaths,
+      );
+      context.assets.push({ path: assetPath, content: svg });
+      return `![${escapeMarkdownAlt(title)}](${assetPath})`;
+    }
+  }
+
+  return [
+    heading,
+    rangeLine,
+    serializeChartInlineMarkdown(resolved.config, resolved.result),
+  ].join("\n\n");
+}
+
+function serializeParsedBlock(
+  block: Exclude<ReportBlock, { schema: "row@1" }>,
+  context: BlockSerializationContext,
+): string {
+  if (block.schema === "text@1") return serializeTextBlock(block);
+  if (block.schema === "table@1") {
+    return serializeTableBlock(block, context.resolvedBlocks);
+  }
+  if (block.schema === "chart@1") return serializeChartBlock(block, context);
   return assertUnreachable(block);
 }
 
-function serializeUnknownBlock({
-  value,
-  depth,
-  resolvedBlocks,
-  chartMode,
-  assetPrefix,
-  usedAssetPaths,
-  assets,
-}: {
-  value: unknown;
-  depth: number;
-  resolvedBlocks: Record<string, ResolvedReportBlockData>;
-  chartMode: ChartSerializationMode;
-  assetPrefix: string;
-  usedAssetPaths: Set<string>;
-  assets: SerializedReportAsset[];
-}): string[] {
+function serializeUnknownBlock(
+  value: unknown,
+  depth: number,
+  context: BlockSerializationContext,
+): string[] {
   if (depth > MAX_REPORT_NESTING) return ["_Unsupported block._"];
+
   const row = ReportRowEnvelopeSchema.safeParse(value);
   if (row.success) {
     return row.data.props.children.flatMap((child) =>
-      serializeUnknownBlock({
-        value: child,
-        depth: depth + 1,
-        resolvedBlocks,
-        chartMode,
-        assetPrefix,
-        usedAssetPaths,
-        assets,
-      }),
+      serializeUnknownBlock(child, depth + 1, context),
     );
   }
+
   const parsed = StoredReportBlockSchema.safeParse(value);
   if (!parsed.success || parsed.data.schema === "row@1") {
     return ["_Unsupported block._"];
   }
-  const rendered = serializeParsedBlock({
-    block: parsed.data,
-    resolvedBlocks,
-    chartMode,
-    assetPrefix,
-    usedAssetPaths,
-    assets,
-  });
+
+  const rendered = serializeParsedBlock(parsed.data, context);
   return rendered ? [rendered] : [];
+}
+
+function buildDocumentHeadings({
+  reportTitle,
+  includeReportTitleHeading,
+  documentTitle,
+}: {
+  reportTitle: string;
+  includeReportTitleHeading: boolean;
+  documentTitle: string;
+}): string[] {
+  if (!includeReportTitleHeading) return [`# ${documentTitle}`];
+  const headings = [`# ${reportTitle}`];
+  if (documentTitle && documentTitle !== reportTitle) {
+    headings.push(`## ${documentTitle}`);
+  }
+  return headings;
+}
+
+function buildDocumentPropertiesSection(
+  properties: unknown,
+  propertyDisplay: InboxPropertyDisplay[] | undefined,
+): string | null {
+  const entries = getReportProperties(properties, propertyDisplay);
+  if (entries.length === 0) return null;
+  return entries
+    .map(({ label, text }) => `- **${label}:** ${text ?? ""}`)
+    .join("\n");
 }
 
 export function serializeReportDocumentToMarkdown({
@@ -567,42 +600,42 @@ export function serializeReportDocumentToMarkdown({
   chartMode,
   assetPrefix,
   usedAssetPaths,
-}: SerializeReportDocumentToMarkdownParams): {
+}: {
+  reportTitle: string;
+  includeReportTitleHeading: boolean;
+  document: ReportExportDocument;
+  propertyDisplay: InboxPropertyDisplay[] | undefined;
+  chartMode: ChartSerializationMode;
+  assetPrefix: string;
+  usedAssetPaths: Set<string>;
+}): {
   markdown: string;
   assets: SerializedReportAsset[];
 } {
-  const sections: string[] = [];
-  if (includeReportTitleHeading) {
-    sections.push(`# ${reportTitle}`);
-    if (document.title && document.title !== reportTitle) {
-      sections.push(`## ${document.title}`);
-    }
-  } else {
-    sections.push(`# ${document.title}`);
-  }
+  const sections = buildDocumentHeadings({
+    reportTitle,
+    includeReportTitleHeading,
+    documentTitle: document.title,
+  });
 
-  const properties = getReportProperties(document.properties, propertyDisplay);
-  if (properties.length > 0) {
-    sections.push(
-      properties
-        .map(({ label, text }) => `- **${label}:** ${text ?? ""}`)
-        .join("\n"),
-    );
+  const propertiesSection = buildDocumentPropertiesSection(
+    document.properties,
+    propertyDisplay,
+  );
+  if (propertiesSection) {
+    sections.push(propertiesSection);
   }
 
   const assets: SerializedReportAsset[] = [];
+  const context: BlockSerializationContext = {
+    resolvedBlocks: document.resolvedBlocks,
+    chartMode,
+    assetPrefix,
+    usedAssetPaths,
+    assets,
+  };
   for (const block of document.blocks) {
-    sections.push(
-      ...serializeUnknownBlock({
-        value: block,
-        depth: 0,
-        resolvedBlocks: document.resolvedBlocks,
-        chartMode,
-        assetPrefix,
-        usedAssetPaths,
-        assets,
-      }),
-    );
+    sections.push(...serializeUnknownBlock(block, 0, context));
   }
 
   return {

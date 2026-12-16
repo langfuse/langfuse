@@ -1,6 +1,9 @@
 import { strToU8, zipSync } from "fflate";
 import { type z } from "zod";
-import { type ReportLayoutSchema } from "../schema";
+import {
+  type InboxPropertyDisplaySchema,
+  type ReportLayoutSchema,
+} from "../schema";
 import { getReportProperties } from "./getReportProperties";
 import {
   type ReportExportDocument,
@@ -28,6 +31,18 @@ type ReportMarkdownExportArtifact =
       bytes: Uint8Array;
     };
 
+type InboxPropertyDisplay = z.output<typeof InboxPropertyDisplaySchema>;
+
+type InboxReadmeEntry = {
+  filename: string;
+  document: ReportExportDocument;
+};
+
+type InboxPropertyColumn = {
+  key: string;
+  label: string;
+};
+
 function slugifyFilename(value: string, fallback: string): string {
   const slug = value
     .toLowerCase()
@@ -44,6 +59,12 @@ function escapeTableCell(value: string): string {
     .trim()
     .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|");
+}
+
+function getInboxPropertyDisplay(
+  layout: ReportExportSnapshot["layout"],
+): InboxPropertyDisplay[] | undefined {
+  return layout.kind === "inbox" ? layout.propertyDisplay : undefined;
 }
 
 function allocateDocumentFilename(
@@ -63,96 +84,150 @@ function allocateDocumentFilename(
   return candidate;
 }
 
+function resolveInboxPropertyColumns(
+  entries: InboxReadmeEntry[],
+  propertyDisplay: InboxPropertyDisplay[] | undefined,
+): InboxPropertyColumn[] {
+  if (propertyDisplay) {
+    return propertyDisplay.map(({ key, label }) => ({ key, label }));
+  }
+
+  const discoveredKeys = new Set(
+    entries.flatMap(({ document }) =>
+      getReportProperties(document.properties, undefined).map(({ key }) => key),
+    ),
+  );
+  return Array.from(discoveredKeys, (key) => ({ key, label: key }));
+}
+
+function buildInboxReadmeRow(
+  { filename, document }: InboxReadmeEntry,
+  propertyColumns: InboxPropertyColumn[],
+  propertyDisplay: InboxPropertyDisplay[] | undefined,
+): string {
+  const propertyValues = new Map(
+    getReportProperties(document.properties, propertyDisplay).map((entry) => [
+      entry.key,
+      entry.text ?? "",
+    ]),
+  );
+  const link = `[${escapeTableCell(document.title)}](./${filename})`;
+  const cells = [
+    link,
+    ...propertyColumns.map(({ key }) =>
+      escapeTableCell(propertyValues.get(key) ?? ""),
+    ),
+  ];
+  return `| ${cells.join(" | ")} |`;
+}
+
 function buildInboxReadme({
   snapshot,
   entries,
 }: {
   snapshot: ReportExportSnapshot;
-  entries: { filename: string; document: ReportExportDocument }[];
+  entries: InboxReadmeEntry[];
 }): string {
-  const lines: string[] = [`# ${snapshot.title}`];
+  const heading = `# ${snapshot.title}`;
   if (entries.length === 0) {
-    lines.push("_This Inbox has no visible documents._");
-    return `${lines.join("\n\n")}\n`;
+    return `${heading}\n\n_This Inbox has no visible documents._\n`;
   }
 
-  const propertyDisplay =
-    snapshot.layout.kind === "inbox"
-      ? snapshot.layout.propertyDisplay
-      : undefined;
-  const propertyColumns =
-    propertyDisplay?.map(({ key, label }) => ({ key, label })) ??
-    Array.from(
-      new Set(
-        entries.flatMap(({ document }) =>
-          getReportProperties(document.properties, undefined).map(
-            ({ key }) => key,
-          ),
-        ),
-      ),
-      (key) => ({ key, label: key }),
-    );
-
+  const propertyDisplay = getInboxPropertyDisplay(snapshot.layout);
+  const propertyColumns = resolveInboxPropertyColumns(entries, propertyDisplay);
   const headers = ["Document", ...propertyColumns.map(({ label }) => label)];
   const separator = headers.map(() => "---");
-  const rows = entries.map(({ filename, document }) => {
-    const props = new Map(
-      getReportProperties(document.properties, propertyDisplay).map((entry) => [
-        entry.key,
-        entry.text ?? "",
-      ]),
-    );
-    const link = `[${escapeTableCell(document.title)}](./${filename})`;
-    return [
-      link,
-      ...propertyColumns.map(({ key }) =>
-        escapeTableCell(props.get(key) ?? ""),
-      ),
-    ];
-  });
-
-  lines.push(
-    [
-      `| ${headers.map(escapeTableCell).join(" | ")} |`,
-      `| ${separator.join(" | ")} |`,
-      ...rows.map((row) => `| ${row.join(" | ")} |`),
-    ].join("\n"),
+  const rows = entries.map((entry) =>
+    buildInboxReadmeRow(entry, propertyColumns, propertyDisplay),
   );
-  return `${lines.join("\n\n")}\n`;
+
+  const table = [
+    `| ${headers.map(escapeTableCell).join(" | ")} |`,
+    `| ${separator.join(" | ")} |`,
+    ...rows,
+  ].join("\n");
+
+  return `${heading}\n\n${table}\n`;
 }
 
-export function buildReportMarkdownExport({
+function createZipArtifact({
+  filename,
+  files,
+  mtime,
+}: {
+  filename: string;
+  files: Record<string, Uint8Array>;
+  mtime: Date;
+}): ReportMarkdownExportArtifact {
+  return {
+    kind: "zip",
+    filename,
+    bytes: zipSync(files, { level: 6, mtime }),
+  };
+}
+
+function buildCopyExport({
   snapshot,
-  mode,
+  reportSlug,
 }: {
   snapshot: ReportExportSnapshot;
-  mode: "download" | "copy";
+  reportSlug: string;
 }): ReportMarkdownExportArtifact {
-  const reportSlug = slugifyFilename(snapshot.title, "report");
-  const mtime = snapshot.editedAt ?? new Date();
-  const propertyDisplay =
-    snapshot.layout.kind === "inbox"
-      ? snapshot.layout.propertyDisplay
-      : undefined;
+  const document = snapshot.documents[0];
+  if (!document) {
+    return {
+      kind: "markdown",
+      filename: `${reportSlug}.md`,
+      markdown: `# ${snapshot.title}\n\n_This Inbox has no visible documents._\n`,
+    };
+  }
 
-  if (mode === "copy") {
-    const document = snapshot.documents[0];
-    if (!document) {
-      return {
-        kind: "markdown",
-        filename: `${reportSlug}.md`,
-        markdown: `# ${snapshot.title}\n\n_This Inbox has no visible documents._\n`,
-      };
-    }
-    const { markdown } = serializeReportDocumentToMarkdown({
-      reportTitle: snapshot.title,
-      includeReportTitleHeading: snapshot.layout.kind === "default",
-      document,
-      propertyDisplay,
-      chartMode: "inline",
-      assetPrefix: "",
-      usedAssetPaths: new Set(),
-    });
+  const { markdown } = serializeReportDocumentToMarkdown({
+    reportTitle: snapshot.title,
+    includeReportTitleHeading: snapshot.layout.kind === "default",
+    document,
+    propertyDisplay: getInboxPropertyDisplay(snapshot.layout),
+    chartMode: "inline",
+    assetPrefix: "",
+    usedAssetPaths: new Set(),
+  });
+
+  return {
+    kind: "markdown",
+    filename: `${reportSlug}.md`,
+    markdown,
+  };
+}
+
+function buildDefaultDownloadExport({
+  snapshot,
+  reportSlug,
+  mtime,
+}: {
+  snapshot: ReportExportSnapshot;
+  reportSlug: string;
+  mtime: Date;
+}): ReportMarkdownExportArtifact {
+  const document = snapshot.documents[0];
+  if (!document) {
+    return {
+      kind: "markdown",
+      filename: `${reportSlug}.md`,
+      markdown: `# ${snapshot.title}\n`,
+    };
+  }
+
+  const { markdown, assets } = serializeReportDocumentToMarkdown({
+    reportTitle: snapshot.title,
+    includeReportTitleHeading: true,
+    document,
+    propertyDisplay: undefined,
+    chartMode: "bundle",
+    assetPrefix: "",
+    usedAssetPaths: new Set(),
+  });
+
+  if (assets.length === 0) {
     return {
       kind: "markdown",
       filename: `${reportSlug}.md`,
@@ -160,49 +235,30 @@ export function buildReportMarkdownExport({
     };
   }
 
-  if (snapshot.layout.kind === "default") {
-    const document = snapshot.documents[0];
-    if (!document) {
-      return {
-        kind: "markdown",
-        filename: `${reportSlug}.md`,
-        markdown: `# ${snapshot.title}\n`,
-      };
-    }
-    const { markdown, assets } = serializeReportDocumentToMarkdown({
-      reportTitle: snapshot.title,
-      includeReportTitleHeading: true,
-      document,
-      propertyDisplay: undefined,
-      chartMode: "bundle",
-      assetPrefix: "",
-      usedAssetPaths: new Set(),
-    });
-    if (assets.length === 0) {
-      return {
-        kind: "markdown",
-        filename: `${reportSlug}.md`,
-        markdown,
-      };
-    }
-    const files: Record<string, Uint8Array> = {
-      [`${reportSlug}.md`]: strToU8(markdown),
-    };
-    for (const asset of assets) {
-      files[asset.path] = strToU8(asset.content);
-    }
-    return {
-      kind: "zip",
-      filename: `${reportSlug}.zip`,
-      bytes: zipSync(files, { level: 6, mtime }),
-    };
+  const files: Record<string, Uint8Array> = {
+    [`${reportSlug}.md`]: strToU8(markdown),
+  };
+  for (const asset of assets) {
+    files[asset.path] = strToU8(asset.content);
   }
 
+  return createZipArtifact({ filename: `${reportSlug}.zip`, files, mtime });
+}
+
+function buildInboxDownloadExport({
+  snapshot,
+  reportSlug,
+  mtime,
+}: {
+  snapshot: ReportExportSnapshot;
+  reportSlug: string;
+  mtime: Date;
+}): ReportMarkdownExportArtifact {
+  const propertyDisplay = getInboxPropertyDisplay(snapshot.layout);
   const usedFilenames = new Set<string>(["README.md"]);
   const usedAssetPaths = new Set<string>();
   const files: Record<string, Uint8Array> = {};
-  const readmeEntries: { filename: string; document: ReportExportDocument }[] =
-    [];
+  const readmeEntries: InboxReadmeEntry[] = [];
 
   for (const [index, document] of snapshot.documents.entries()) {
     const filename = allocateDocumentFilename(index, document, usedFilenames);
@@ -226,9 +282,25 @@ export function buildReportMarkdownExport({
     buildInboxReadme({ snapshot, entries: readmeEntries }),
   );
 
-  return {
-    kind: "zip",
-    filename: `${reportSlug}.zip`,
-    bytes: zipSync(files, { level: 6, mtime }),
-  };
+  return createZipArtifact({ filename: `${reportSlug}.zip`, files, mtime });
+}
+
+export function buildReportMarkdownExport({
+  snapshot,
+  mode,
+}: {
+  snapshot: ReportExportSnapshot;
+  mode: "download" | "copy";
+}): ReportMarkdownExportArtifact {
+  const reportSlug = slugifyFilename(snapshot.title, "report");
+  if (mode === "copy") {
+    return buildCopyExport({ snapshot, reportSlug });
+  }
+
+  const mtime = snapshot.editedAt ?? new Date();
+  if (snapshot.layout.kind === "default") {
+    return buildDefaultDownloadExport({ snapshot, reportSlug, mtime });
+  }
+
+  return buildInboxDownloadExport({ snapshot, reportSlug, mtime });
 }
