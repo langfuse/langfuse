@@ -96,6 +96,7 @@ export function InAppAgentHomeComposerView({
                   {promptPreview}
                 </p>
               ) : null}
+              {/* Grows with the question up to eight lines, then scrolls. */}
               <textarea
                 ref={askInputRef}
                 id={askFieldId}
@@ -112,7 +113,7 @@ export function InAppAgentHomeComposerView({
                   onRequestChange(event.target.value);
                 }}
                 onKeyDown={handleKeyDown}
-                className="ph-no-capture placeholder:text-foreground-tertiary block h-12 w-full resize-none border-0 bg-transparent p-0 text-base outline-none focus:ring-0"
+                className="ph-no-capture placeholder:text-foreground-tertiary block field-sizing-content max-h-42 min-h-12 w-full resize-none border-0 bg-transparent p-0 text-base outline-none focus:ring-0"
               />
             </div>
           </div>

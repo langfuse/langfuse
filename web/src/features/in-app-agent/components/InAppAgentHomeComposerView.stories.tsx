@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
@@ -55,5 +56,50 @@ export const TestStarterPreviewsItsPromptAndReportsThePick = meta.story({
       context,
       position,
     });
+  },
+});
+
+export const TestFieldGrowsToACapAndShrinksAfterAsking = meta.story({
+  name: "(Test) The field grows to a cap and shrinks after asking",
+  render: (args) => {
+    const [request, setRequest] = useState(args.request);
+
+    return (
+      <InAppAgentHomeComposerView
+        {...args}
+        request={request}
+        onRequestChange={(next) => {
+          setRequest(next);
+          args.onRequestChange(next);
+        }}
+        onAsk={() => {
+          args.onAsk();
+          setRequest("");
+        }}
+      />
+    );
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole("textbox", {
+      name: "Question for Langfuse",
+    });
+    const restingHeight = field.clientHeight;
+    const line = "Compare latency per model.\n";
+
+    await userEvent.click(field);
+    await userEvent.paste(line.repeat(4));
+    await expect(field.clientHeight).toBeGreaterThan(restingHeight);
+    await expect(field.scrollHeight).toBeLessThanOrEqual(field.clientHeight);
+
+    await userEvent.paste(line.repeat(20));
+    await expect(field.clientHeight).toBe(
+      parseFloat(getComputedStyle(field).maxHeight),
+    );
+    await expect(field.scrollHeight).toBeGreaterThan(field.clientHeight);
+
+    await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+    await expect(args.onAsk).toHaveBeenCalledOnce();
+    await waitFor(() => expect(field.clientHeight).toBe(restingHeight));
   },
 });
