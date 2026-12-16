@@ -10,6 +10,7 @@ import {
   canToggleV4,
   hasV4CutoffExemptProject,
 } from "@/src/features/events/lib/v4Rollout";
+import { belongsToSessionEvalsProject } from "@/src/features/evals/sessionEvalsAccess";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { env } from "@/src/env.mjs";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
@@ -161,11 +162,15 @@ export const userAccountRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.session.user.id;
+      const canOptIntoSessionEvals =
+        input.flag === "sessionTranscriptEvals" &&
+        belongsToSessionEvalsProject(ctx.session.user);
 
       if (
         isInternalFeaturePreviewFlag(input.flag) &&
         !isInternalViewEnabled(ctx.session) &&
-        !ctx.session.user.featureFlags[input.flag]
+        !ctx.session.user.featureFlags[input.flag] &&
+        !canOptIntoSessionEvals
       ) {
         throw new ForbiddenError(
           "This feature preview requires Internal view or an existing feature grant.",

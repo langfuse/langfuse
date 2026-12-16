@@ -491,7 +491,11 @@ export function ScatterTopicsView({
           }
           titleBadge={
             !isSearching && selectedGroup
-              ? { text: selectedGroup.name, color: selectedGroup.badgeColor }
+              ? {
+                  text: selectedGroup.name,
+                  color: selectedGroup.badgeColor,
+                  ownLine: true,
+                }
               : undefined
           }
           traces={traces}

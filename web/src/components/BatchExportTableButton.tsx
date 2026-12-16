@@ -13,6 +13,7 @@ import {
   BatchTableNames,
 } from "@langfuse/shared";
 import React from "react";
+import { useBatchExportDisabledReason } from "@/src/features/batch-exports/useBatchExportDisabledReason";
 import { api } from "@/src/utils/api";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 
@@ -30,9 +31,10 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
   props,
 ) => {
   const [isExporting, setIsExporting] = React.useState(false);
+  const disabledReason = useBatchExportDisabledReason() ?? props.disabledReason;
   const rowLimits = api.batchExport.rowLimits.useQuery(
     { projectId: props.projectId },
-    { enabled: !props.disabledReason, staleTime: Infinity },
+    { enabled: !disabledReason, staleTime: Infinity },
   );
   const [pickedRowLimit, setPickedRowLimit] = React.useState<number>();
   const rowLimit = pickedRowLimit ?? rowLimits.data?.defaultRowLimit;
@@ -93,7 +95,7 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
   // The formats wait for the row limits while they load. If they fail to load,
   // exports go out without one and the worker's BATCH_EXPORT_ROW_LIMIT applies.
   const getItems = (): DropdownMenuItemDefinition[] => {
-    if (props.disabledReason) return [];
+    if (disabledReason) return [];
     if (rowLimits.isPending) {
       return [{ type: "loading", id: "row-limits-loading" }];
     }
@@ -131,8 +133,8 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
   return (
     <DropdownMenu
       title="Export"
-      description={warningMessage ?? undefined}
-      emptyText={props.disabledReason}
+      description={disabledReason ? undefined : (warningMessage ?? undefined)}
+      emptyText={disabledReason}
       width="wide"
       items={getItems()}
     >

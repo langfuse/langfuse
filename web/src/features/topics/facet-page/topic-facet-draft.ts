@@ -25,6 +25,8 @@ export type FacetDraft = {
 };
 
 export const MAX_LABEL_OPTIONS = 20;
+// Above the longest built-in prompt, so every built-in facet can be tested and copied.
+export const MAX_FACET_PROMPT_LENGTH = 10_000;
 
 export const newLabelOption = (id: number): LabelOptionDraft => ({
   id,
@@ -151,6 +153,8 @@ export const FACET_NAME_TAKEN = "A facet with this name already exists.";
 export function facetDraftError(draft: FacetDraft): string | null {
   if (draft.prompt.trim().length < 10)
     return "Write instructions of at least 10 characters.";
+  if (draft.prompt.trim().length > MAX_FACET_PROMPT_LENGTH)
+    return `Shorten the instructions to ${MAX_FACET_PROMPT_LENGTH.toLocaleString("en-US")} characters.`;
   const labels = labelTableError(draft);
   if (labels) return labels;
   if (!draft.name.trim()) return "Name the facet.";

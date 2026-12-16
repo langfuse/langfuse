@@ -418,7 +418,7 @@ describe("ControlledInAppAgentWindow composer", () => {
 
     expect(input).toHaveValue("Follow up");
     expect(input).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask Halo (↵)" })).toBeDisabled();
 
     const form = input.closest("form");
     if (!form) {
@@ -447,7 +447,7 @@ describe("ControlledInAppAgentWindow composer", () => {
     );
 
     expect(screen.getByRole("textbox", { name: "Message Halo" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask Halo (↵)" })).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Start new conversation" }),
     ).toBeEnabled();

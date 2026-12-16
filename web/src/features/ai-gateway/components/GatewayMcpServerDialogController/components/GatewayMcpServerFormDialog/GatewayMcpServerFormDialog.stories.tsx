@@ -4,11 +4,20 @@ import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import preview from "@/.storybook/preview";
 import { GatewayMcpServerFormDialog } from "./GatewayMcpServerFormDialog";
 
+const BASE_OAUTH_FORM_FIELDS = {
+  oauthRegistrationMode: "automatic" as const,
+  oauthClientId: "",
+  oauthClientSecret: "",
+  oauthScopes: "",
+};
+
 const meta = preview.meta({
   decorators: [withOpenOverlay],
   component: GatewayMcpServerFormDialog,
   args: {
     gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
+    oauthCallbackUrl:
+      "https://cloud.langfuse.com/api/ai-gateway/mcp/oauth/callback",
     isSubmitting: false,
     errorMessage: null,
     onSubmit: fn(),
@@ -24,6 +33,7 @@ export const Empty = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
   },
@@ -38,6 +48,7 @@ export const Filled = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: ["PROMPTS"],
     },
   },
@@ -52,6 +63,7 @@ export const SharedBearerApiKey = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "sk-example-token",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
   },
@@ -66,6 +78,25 @@ export const PerUserCustomHeaderApiKey = meta.story({
       authHeaderName: "X-API-Key",
       authHeaderPrefix: "",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
+      disabledCapabilities: [],
+    },
+  },
+});
+
+export const PerUserOAuthPreRegistered = meta.story({
+  args: {
+    initialValues: {
+      name: "github",
+      url: "https://api.githubcopilot.com/mcp/",
+      authType: "OAUTH_USER",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
+      oauthRegistrationMode: "static",
+      oauthClientId: "Iv1.1234567890abcdef",
+      oauthClientSecret: "secret-example",
+      oauthScopes: "repo read:user",
       disabledCapabilities: [],
     },
   },
@@ -81,6 +112,7 @@ export const WithError = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
   },
@@ -96,6 +128,7 @@ export const Submitting = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
   },

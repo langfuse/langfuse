@@ -111,6 +111,8 @@ type TopicsEventProperties = {
     groupKind: TopicsGroupKind;
   };
   "topics:group_layout_changed": { layout: "groups" | "topics" };
+  /** Generated parent topics switched on or off for the user's view. */
+  "topics:group_by_parent_changed": { grouped: boolean };
   /** Tracing pulse chart topic stripe. */
   "topics:stripe_toggle": { isSelected: boolean; topicCount: number };
   /** "Give feedback" on the Topics page, opening the support form. */

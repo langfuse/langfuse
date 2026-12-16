@@ -519,6 +519,12 @@ describe("Topics eval-backed configuration", () => {
       ...run,
       batchActionId: "snapshot",
     });
+    // A run that judged merges without creating a topic version still adds the judge's cost.
+    await createTopicRun({
+      ...run,
+      ruleId: rule.id,
+      config: { merge: { costDetails: { total: 0.03 } } },
+    });
     const rename = await createTopicRun({ ...run, batchActionId: "snapshot" });
     const free = await createTopicRun({ ...run, batchActionId: "free" });
 
@@ -588,7 +594,7 @@ describe("Topics eval-backed configuration", () => {
     ]);
 
     expect(await getTopicRuleMapCosts(projectId)).toMatchObject({
-      [rule.id]: 0.09,
+      [rule.id]: 0.12,
       [unpriced.id]: null,
     });
     expect(

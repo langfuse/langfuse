@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import * as React from "react";
 import { api } from "@/src/utils/api";
 import { useRouter } from "next/router";
@@ -78,7 +77,7 @@ export const EvaluatorDetail = () => {
     lazyExecutionCounts.displayStatus ?? evaluator.data.displayStatus;
   const shouldRenderExecutionCounts =
     lazyExecutionCounts.isLoading ||
-    Boolean(lazyExecutionCounts.jobExecutionCounts?.length);
+    (lazyExecutionCounts.jobExecutionCounts?.length ?? 0) > 0;
 
   return (
     <Page

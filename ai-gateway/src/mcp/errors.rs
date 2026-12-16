@@ -278,61 +278,100 @@ fn describe_credential_failure(
     reason: CredentialErrorReason,
 ) -> CredentialFailureDetails {
     match reason {
-        CredentialErrorReason::Missing => match server.credential_status() {
-            McpCredentialStatus::MissingUserIdentity => CredentialFailureDetails {
-                origin: ErrorOrigin::Client,
-                code: "mcp_user_gateway_key_required",
-                telemetry_reason: "User-scoped gateway key required for MCP server",
-                base_message: format!(
+        CredentialErrorReason::Missing => describe_missing_credential(server),
+        CredentialErrorReason::UpstreamRejected(status) => {
+            describe_rejected_credential(server, status)
+        }
+    }
+}
+
+fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDetails {
+    let is_oauth = matches!(server.auth_type(), McpAuthType::OauthUser);
+    match server.credential_status() {
+        McpCredentialStatus::MissingUserIdentity => CredentialFailureDetails {
+            origin: ErrorOrigin::Client,
+            code: "mcp_user_gateway_key_required",
+            telemetry_reason: "User-scoped gateway key required for MCP server",
+            base_message: if is_oauth {
+                format!(
+                    "MCP server \"{}\" requires a personal OAuth connection, so it must be called with a user-scoped gateway key. Create a personal gateway key and sign in with OAuth in Langfuse",
+                    server.name()
+                )
+            } else {
+                format!(
                     "MCP server \"{}\" requires a personal API key, so it must be called with a user-scoped gateway key. Create a personal gateway key and add your API key in Langfuse",
                     server.name()
-                ),
+                )
             },
-            McpCredentialStatus::MissingSharedCredential => CredentialFailureDetails {
+        },
+        McpCredentialStatus::MissingSharedCredential => CredentialFailureDetails {
+            origin: ErrorOrigin::Client,
+            code: "mcp_upstream_credential_required",
+            telemetry_reason: "Missing shared API key for MCP server",
+            base_message: format!(
+                "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
+                server.name()
+            ),
+        },
+        McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => {
+            CredentialFailureDetails {
                 origin: ErrorOrigin::Client,
                 code: "mcp_upstream_credential_required",
-                telemetry_reason: "Missing shared API key for MCP server",
-                base_message: format!(
-                    "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
-                    server.name()
-                ),
-            },
-            McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => {
-                CredentialFailureDetails {
-                    origin: ErrorOrigin::Client,
-                    code: "mcp_upstream_credential_required",
-                    telemetry_reason: "Missing per-user API key for MCP server",
-                    base_message: format!(
+                telemetry_reason: if is_oauth {
+                    "Missing per-user OAuth connection for MCP server"
+                } else {
+                    "Missing per-user API key for MCP server"
+                },
+                base_message: if is_oauth {
+                    format!(
+                        "OAuth connection required for MCP server \"{}\". Sign in with OAuth in Langfuse",
+                        server.name()
+                    )
+                } else {
+                    format!(
                         "API key required for MCP server \"{}\". Add your API key in Langfuse",
                         server.name()
-                    ),
-                }
-            }
-        },
-        CredentialErrorReason::UpstreamRejected(status) => {
-            let status_code = status.as_u16();
-            let telemetry_reason = upstream_rejected_reason(status);
-            match server.auth_type() {
-                McpAuthType::ApiKeyUser => CredentialFailureDetails {
-                    origin: ErrorOrigin::Provider,
-                    code: "mcp_upstream_credential_invalid",
-                    telemetry_reason,
-                    base_message: format!(
-                        "Upstream MCP server \"{}\" rejected your API key (HTTP {status_code}). Update your API key in Langfuse",
-                        server.name()
-                    ),
-                },
-                McpAuthType::ApiKeyShared | McpAuthType::None => CredentialFailureDetails {
-                    origin: ErrorOrigin::Provider,
-                    code: "mcp_upstream_credential_invalid",
-                    telemetry_reason,
-                    base_message: format!(
-                        "Upstream MCP server \"{}\" rejected the organization's API key (HTTP {status_code}). Ask an organization admin to update it in Langfuse",
-                        server.name()
-                    ),
+                    )
                 },
             }
         }
+    }
+}
+
+fn describe_rejected_credential(
+    server: &McpServerTarget,
+    status: StatusCode,
+) -> CredentialFailureDetails {
+    let status_code = status.as_u16();
+    let telemetry_reason = upstream_rejected_reason(status);
+    match server.auth_type() {
+        McpAuthType::OauthUser => CredentialFailureDetails {
+            origin: ErrorOrigin::Provider,
+            code: "mcp_upstream_credential_invalid",
+            telemetry_reason,
+            base_message: format!(
+                "Upstream MCP server \"{}\" rejected your OAuth token (HTTP {status_code}). Reconnect your account in Langfuse",
+                server.name()
+            ),
+        },
+        McpAuthType::ApiKeyUser => CredentialFailureDetails {
+            origin: ErrorOrigin::Provider,
+            code: "mcp_upstream_credential_invalid",
+            telemetry_reason,
+            base_message: format!(
+                "Upstream MCP server \"{}\" rejected your API key (HTTP {status_code}). Update your API key in Langfuse",
+                server.name()
+            ),
+        },
+        McpAuthType::ApiKeyShared | McpAuthType::None => CredentialFailureDetails {
+            origin: ErrorOrigin::Provider,
+            code: "mcp_upstream_credential_invalid",
+            telemetry_reason,
+            base_message: format!(
+                "Upstream MCP server \"{}\" rejected the organization's API key (HTTP {status_code}). Ask an organization admin to update it in Langfuse",
+                server.name()
+            ),
+        },
     }
 }
 
@@ -341,7 +380,7 @@ pub(super) fn upstream_credential_error_response(
     correlation: &RequestCorrelation,
 ) -> (&'static str, Response) {
     let auth_scope = match ctx.server.auth_type() {
-        McpAuthType::ApiKeyUser => "user",
+        McpAuthType::ApiKeyUser | McpAuthType::OauthUser => "user",
         McpAuthType::ApiKeyShared => "shared",
         McpAuthType::None => "none",
     };

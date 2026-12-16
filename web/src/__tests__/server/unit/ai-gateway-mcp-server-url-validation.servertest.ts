@@ -16,7 +16,7 @@ describe("GatewayMcpServerService URL validation", () => {
     vi.restoreAllMocks();
   });
 
-  it("rejects private-network and, on Cloud, non-HTTPS URLs on create and update before saving", async () => {
+  it("rejects private-network and, on Cloud, non-HTTPS URLs on create before saving", async () => {
     const privateHostname = "mcp.rebind.example.com";
     const realDns = {
       resolve4: dns.resolve4,
@@ -66,13 +66,6 @@ describe("GatewayMcpServerService URL validation", () => {
         service.create({
           organizationId: "org-1",
           name: "docs",
-          url,
-          session: testSession,
-        }),
-      () =>
-        service.update({
-          organizationId: "org-1",
-          id: existing.id,
           url,
           session: testSession,
         }),

@@ -24,7 +24,10 @@ import {
   type TopicExecution,
   type TopicFacetRef,
 } from "@langfuse/shared/topics";
-import { FACET_NAME_TAKEN } from "@/src/features/topics/facet-page/topic-facet-draft";
+import {
+  FACET_NAME_TAKEN,
+  MAX_FACET_PROMPT_LENGTH,
+} from "@/src/features/topics/facet-page/topic-facet-draft";
 import {
   readTopicExecution,
   getTopicExecutionCosts,
@@ -574,7 +577,7 @@ export const topicsRouter = createTRPCRouter({
         facetId: topicIdSchema.optional(),
         name: z.string().trim().min(1).max(100),
         description: z.string().max(500).default(""),
-        prompt: z.string().trim().min(10).max(4000),
+        prompt: z.string().trim().min(10).max(MAX_FACET_PROMPT_LENGTH),
         outputDefinition: topicFacetOutputDefinitionSchema
           .nullable()
           .optional(),
@@ -603,7 +606,7 @@ export const topicsRouter = createTRPCRouter({
   testFacet: topicsWriteProcedure
     .input(
       projectInput.extend({
-        prompt: z.string().trim().min(10).max(4000),
+        prompt: z.string().trim().min(10).max(MAX_FACET_PROMPT_LENGTH),
         outputDefinition: topicFacetOutputDefinitionSchema.nullable(),
         traceId: z.string().min(1),
         timestamp: z.date(),
