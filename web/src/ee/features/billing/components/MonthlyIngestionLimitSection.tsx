@@ -43,14 +43,23 @@ function getProgressBarColorClass(
   return "bg-primary";
 }
 
+type Feedback = {
+  variant: "success" | "error";
+  message: string;
+} | null;
+
 function MonthlyIngestionLimitForm({
   orgId,
   plan,
   data,
+  feedback,
+  onFeedbackChange,
 }: {
   orgId: string;
   plan?: Plan;
   data: LimitData;
+  feedback: Feedback;
+  onFeedbackChange: (feedback: Feedback) => void;
 }) {
   const { update: updateSession } = useSession();
   const utils = api.useUtils();
@@ -63,14 +72,10 @@ function MonthlyIngestionLimitForm({
       ? String(data.monthlyIngestionLimit)
       : "",
   );
-  const [feedback, setFeedback] = useState<{
-    variant: "success" | "error";
-    message: string;
-  } | null>(null);
 
   const mutation = api.cloudBilling.setMonthlyIngestionLimit.useMutation({
     onSuccess: async () => {
-      setFeedback({
+      onFeedbackChange({
         variant: "success",
         message: "Monthly ingestion cap updated.",
       });
@@ -80,7 +85,7 @@ function MonthlyIngestionLimitForm({
       ]);
     },
     onError: (error) => {
-      setFeedback({
+      onFeedbackChange({
         variant: "error",
         message: error.message || "Failed to update monthly ingestion cap.",
       });
@@ -131,7 +136,7 @@ function MonthlyIngestionLimitForm({
   const confirmText = `Current billing-cycle usage (${formattedUsage} units) already meets or exceeds ${desiredValue?.toLocaleString("en-US") ?? ""} units. Saving this cap will immediately pause new ingestion until you raise or remove it or the billing cycle resets on ${formattedResetDate}.`;
 
   const executeSave = async () => {
-    setFeedback(null);
+    onFeedbackChange(null);
     await mutation.mutateAsync({
       orgId,
       monthlyIngestionLimit: desiredValue,
@@ -227,7 +232,7 @@ function MonthlyIngestionLimitForm({
                   checked={mode === "none"}
                   onChange={() => {
                     setMode("none");
-                    setFeedback(null);
+                    onFeedbackChange(null);
                   }}
                   className="mt-1"
                 />
@@ -249,7 +254,7 @@ function MonthlyIngestionLimitForm({
                   checked={mode === "limited"}
                   onChange={() => {
                     setMode("limited");
-                    setFeedback(null);
+                    onFeedbackChange(null);
                   }}
                   className="mt-1"
                 />
@@ -282,7 +287,7 @@ function MonthlyIngestionLimitForm({
                     value={limitInput}
                     onChange={(e) => {
                       setLimitInput(e.target.value);
-                      setFeedback(null);
+                      onFeedbackChange(null);
                     }}
                   />
                   {estimatedUsd !== null && (
@@ -339,6 +344,7 @@ export function MonthlyIngestionLimitSection({
   orgId,
   plan,
 }: MonthlyIngestionLimitSectionProps) {
+  const [feedback, setFeedback] = useState<Feedback>(null);
   const { data, isLoading, error } =
     api.cloudBilling.getMonthlyIngestionLimit.useQuery(
       { orgId },
@@ -374,6 +380,8 @@ export function MonthlyIngestionLimitSection({
           orgId={orgId}
           plan={plan}
           data={data}
+          feedback={feedback}
+          onFeedbackChange={setFeedback}
         />
       )}
     </div>
