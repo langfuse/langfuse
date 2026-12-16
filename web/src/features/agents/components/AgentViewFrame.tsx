@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
 import { Card } from "@/src/components/design-system/Card/Card";
+import { AgentViewSwitch, type AgentViewSwitchProps } from "./AgentViewSwitch";
 
 /** The card every view of the agents sits in: title, status line and switches, then the view. */
 export function AgentViewFrame({
@@ -8,9 +9,9 @@ export function AgentViewFrame({
   fill = false,
   children,
 }: {
-  status: ReactNode;
+  status: string;
   /** The switches at the right of the header. */
-  switches: ReactNode;
+  switches: AgentViewSwitchProps[];
   /** Stretches the card to the height of a sized parent; the view takes what is left. */
   fill?: boolean;
   children: ReactNode;
@@ -24,7 +25,11 @@ export function AgentViewFrame({
             {status}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-4">{switches}</div>
+        <div className="flex flex-wrap items-center gap-4">
+          {switches.map((item) => (
+            <AgentViewSwitch key={item.label} {...item} />
+          ))}
+        </div>
       </div>
       {/* Holds the fan out chart with its padding, so every view takes the same room. */}
       <div

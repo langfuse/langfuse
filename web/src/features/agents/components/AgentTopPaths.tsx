@@ -18,13 +18,11 @@ const MAX_AVATARS = 4;
 
 function PathsCard({
   projectId,
-  inspected,
   skipped,
   paths,
   hrefOf,
 }: {
   projectId: string;
-  inspected: number;
   skipped: number;
   paths: AgentPath[];
   hrefOf: (agent: string) => string;
@@ -49,7 +47,7 @@ function PathsCard({
         <div className="flex flex-col gap-0.5 border-b px-4 py-3">
           <h3 className="text-sm font-bold">Top paths</h3>
           <p className="text-muted-foreground text-xs">
-            {period} · {inspected} inspected
+            {period}
             {skipped > 0 ? " · " + skipped + " skipped" : ""}
           </p>
         </div>
@@ -112,7 +110,7 @@ function PathsCard({
                   title="Open example trace"
                   className="text-muted-foreground hover:text-foreground shrink-0 font-mono text-xs tabular-nums hover:underline"
                 >
-                  {path.traces} ↗
+                  {path.traces}
                 </Link>
               </li>
             );
@@ -169,7 +167,6 @@ export function AgentTopPaths({
     return (
       <PathsCard
         projectId={projectId}
-        inspected={traces.length}
         skipped={query.data?.skippedTraceCount ?? 0}
         paths={paths}
         hrefOf={hrefOf}

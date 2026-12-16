@@ -113,12 +113,6 @@ export function AgentSummaryCard({
             {cost.total === null ? "—" : costFormatter(cost.total)}
           </span>
         </div>
-        {cost.total !== null && (
-          <span className="text-muted-foreground text-xs">
-            {cost.recordedModelCalls.toLocaleString()} generations with recorded
-            cost
-          </span>
-        )}
         {priced && (
           <span
             aria-hidden

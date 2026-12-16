@@ -82,9 +82,7 @@ export function agentQueryContent(
   if (unsupported)
     return {
       type: "empty" as const,
-      message: "Filters need the table",
-      description:
-        "These filters cannot be charted. Open Observations to see the matching rows.",
+      message: "No chart for this search or filter",
     };
   if (query.isError)
     return {
@@ -253,7 +251,6 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     cost: {
       data: costs.data,
       models: costs.models,
-      recordedModelCalls,
       total: priced ? spend : null,
       busy: cost.isPending,
       content:

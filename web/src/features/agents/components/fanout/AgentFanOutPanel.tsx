@@ -1,14 +1,12 @@
 import { useRouter } from "next/router";
 import { useState } from "react";
 import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { formatDateRange } from "@/src/utils/date-range-utils";
 import { agentRowsHref } from "../../lib/agentLinks";
 import { identityOfAgent } from "../../marks/agentMarks";
 import { AgentViewFrame } from "../AgentViewFrame";
-import { AgentViewSwitch } from "../AgentViewSwitch";
 import { AgentFanOut } from "./AgentFanOut";
 import {
   countFanOutTraces,
@@ -103,9 +101,7 @@ export function AgentFanOutPanel({
   const traceCount = counts.traces ?? flows.total;
   const subtitle =
     sample?.window ??
-    [period, traceCount + " inspected", skipped ? skipped + " skipped" : null]
-      .filter(Boolean)
-      .join(" · ");
+    [period, skipped ? skipped + " skipped" : null].filter(Boolean).join(" · ");
   const sampleColors = new Map(
     (sample?.agents ?? []).flatMap((agent) =>
       agent.color === undefined ? [] : [[agent.name, agent.color] as const],
@@ -116,21 +112,17 @@ export function AgentFanOutPanel({
     <AgentViewFrame
       fill={fill}
       status={subtitle}
-      switches={
-        <AgentViewSwitch label="Measure">
-          <Tabs
-            value={measure}
-            onValueChange={(value) =>
-              setMeasure(value === "runs" ? "runs" : "traces")
-            }
-          >
-            <Tabs.List variant="inset" size="sm" aria-label="Measure">
-              <Tabs.Trigger value="traces" label="Traces" />
-              <Tabs.Trigger value="runs" label="Runs" />
-            </Tabs.List>
-          </Tabs>
-        </AgentViewSwitch>
-      }
+      switches={[
+        {
+          label: "Measure",
+          value: measure,
+          options: [
+            { value: "traces", label: "Traces" },
+            { value: "runs", label: "Runs" },
+          ],
+          onChange: (value) => setMeasure(value === "runs" ? "runs" : "traces"),
+        },
+      ]}
     >
       <div
         ref={fill ? roomRef : undefined}
