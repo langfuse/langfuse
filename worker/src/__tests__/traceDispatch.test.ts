@@ -1740,7 +1740,7 @@ describe("trace micro-batch scheduling with Redis", () => {
   it("caches the project's settings in Redis with an expiry and replaces them on save", async () => {
     const orgId = `org-${randomUUID()}`;
     const projectId = `project-${randomUUID()}`;
-    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    const cacheKey = `langfuse:tracing-readiness-settings:v2:${projectId}`;
     await prisma.organization.create({
       data: { id: orgId, name: "Idle time cache org" },
     });
@@ -1779,7 +1779,7 @@ describe("trace micro-batch scheduling with Redis", () => {
   it("does not let an earlier database read overwrite newly saved settings", async () => {
     const orgId = `org-${randomUUID()}`;
     const projectId = `project-${randomUUID()}`;
-    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    const cacheKey = `langfuse:tracing-readiness-settings:v2:${projectId}`;
     await prisma.organization.create({
       data: { id: orgId, name: "Idle time race org" },
     });
@@ -1838,7 +1838,7 @@ describe("trace micro-batch scheduling with Redis", () => {
   it("uses and caches the default for an out-of-range stored idle time", async () => {
     const orgId = `org-${randomUUID()}`;
     const projectId = `project-${randomUUID()}`;
-    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    const cacheKey = `langfuse:tracing-readiness-settings:v2:${projectId}`;
     await prisma.organization.create({
       data: { id: orgId, name: "Invalid idle time org" },
     });

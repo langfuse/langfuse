@@ -18,7 +18,9 @@ export const SESSION_IDLE_MS_MAX = 7_140_000;
 // Cache fills do not replace saved values. A failed cache write can leave a
 // previous value until it expires.
 const CACHE_TTL_SECONDS = 300;
-const CACHE_KEY_PREFIX = "langfuse:tracing-readiness-settings";
+// Bump the version when the cached shape changes, so pods on the previous
+// release fill their own entries during a rolling deploy.
+const CACHE_KEY_PREFIX = "langfuse:tracing-readiness-settings:v2";
 
 // Every key is required, so cache entries written before a field existed miss.
 export const tracingReadinessSettingsSchema = z.object({

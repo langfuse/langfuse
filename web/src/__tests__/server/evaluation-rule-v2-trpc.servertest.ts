@@ -521,10 +521,12 @@ describe("evaluation rule v2 tRPC", () => {
     const sessionEvalsCaller = callerFor(
       sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
     );
-    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    const legacyCacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    const cacheKey = `langfuse:tracing-readiness-settings:v2:${projectId}`;
     try {
+      await redis?.del(cacheKey);
       await redis?.set(
-        cacheKey,
+        legacyCacheKey,
         JSON.stringify({ traceIdleMs: 600_000 }),
         "EX",
         300,
@@ -532,6 +534,10 @@ describe("evaluation rule v2 tRPC", () => {
       await expect(
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
       ).resolves.toEqual({ traceIdleMs: null, sessionIdleMs: null });
+      expect(JSON.parse((await redis?.get(cacheKey)) ?? "null")).toEqual({
+        traceIdleMs: null,
+        sessionIdleMs: null,
+      });
 
       for (const sessionIdleMs of [59_999, 7_140_001]) {
         await expect(
@@ -558,7 +564,7 @@ describe("evaluation rule v2 tRPC", () => {
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
       ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
     } finally {
-      await redis?.del(cacheKey);
+      await redis?.del(legacyCacheKey, cacheKey);
       await prisma.tracingReadinessSettings.deleteMany({
         where: { projectId },
       });
