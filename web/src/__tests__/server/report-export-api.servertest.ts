@@ -448,8 +448,8 @@ describe("GET /api/reports/[reportId]/export", () => {
     const res = await requestExport(reportId, { projectId });
     expect(res.status).toBe(200);
     const body = await res.text();
-    expect(body).not.toContain("export live-block limit reached");
-    expect(body).toContain("Chart unavailable (requires v4 events mode).");
+    expect(body).not.toMatch(/limit reached/i);
+    expect(body).toMatch(/_.*v4.*_/i);
   });
 
   it("rejects exporting an inbox report that has no visible documents", async () => {

@@ -4,8 +4,8 @@ import { type z } from "zod";
 import {
   type InboxPropertyDisplaySchema,
   type ReportLayoutSchema,
-} from "../schema";
-import { getReportProperties } from "./getReportProperties";
+} from "../../schema";
+import { getReportProperties } from "../../fns/getReportProperties";
 import {
   type ReportExportDocument,
   serializeReportDocumentToMarkdown,

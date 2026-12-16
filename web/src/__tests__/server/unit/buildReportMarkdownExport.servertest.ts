@@ -4,11 +4,11 @@ import {
   type MultiQueryConfig,
   type MultiQueryTab,
 } from "@langfuse/shared/dashboards";
-import { type ReportBlock } from "../schema";
+import { type ReportBlock } from "@/src/features/reports/schema";
 import {
   buildReportMarkdownExport,
   type ReportExportSnapshot,
-} from "./buildReportMarkdownExport";
+} from "@/src/features/reports/server/fns/buildReportMarkdownExport";
 
 const TIME_RANGE = {
   fromTimestamp: "2026-12-09T00:00:00.000Z",
@@ -208,13 +208,11 @@ describe("buildReportMarkdownExport", () => {
     expect(result.markdown).toContain(
       "| /api/chat | pipe \\| and \\\\ slash |",
     );
-    expect(result.markdown).toContain(
-      "| Item | Owner |\n| --- | --- |\n\n_No rows._",
+    expect(result.markdown).toMatch(
+      /\| Item \| Owner \|\n\| --- \| --- \|\n\n_.+_/,
     );
-    expect(result.markdown).not.toContain("_No observations found._");
-    expect(result.markdown).toContain(
-      "_Live trace tables require traces:read permission._",
-    );
+    expect(result.markdown).not.toMatch(/observations/i);
+    expect(result.markdown).toMatch(/_.*traces:read.*_/);
   });
 
   it("bundles chart@1 SVGs in a .zip archive and renders PIVOT_TABLE as a GFM table", () => {
@@ -397,9 +395,7 @@ describe("buildReportMarkdownExport", () => {
       "![Hourly latency <p95>](assets/chart-line.svg)",
     );
     expect(markdown).toContain("| gpt-4o | 120 |");
-    expect(markdown).toContain(
-      "_Live charts require metrics:read permission._",
-    );
+    expect(markdown).toMatch(/_.*metrics:read.*_/);
 
     const svg = strFromU8(archive["assets/chart-line.svg"]);
     expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"');

@@ -7,7 +7,7 @@ import {
 import { groupedMetricTable } from "@/src/features/dashboard-blocks/multi-query/multiQueryTable";
 import { multiQueryFormatter } from "@/src/features/dashboard-blocks/multi-query/multiQueryPresentation";
 import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
-import { assertUnreachable } from "@/src/utils/types";
+import { assertUnreachable } from "@langfuse/shared";
 import {
   MAX_REPORT_NESTING,
   type InboxPropertyDisplaySchema,
@@ -15,8 +15,9 @@ import {
   ReportRowEnvelopeSchema,
   type ReportTextNode,
   StoredReportBlockSchema,
-} from "../schema";
-import { getReportProperties } from "./getReportProperties";
+} from "../../schema";
+import { getReportProperties } from "../../fns/getReportProperties";
+import { isLiveTableProps } from "../../fns/isLiveTableProps";
 import { renderReportChartSvg } from "./renderReportChartSvg";
 
 type InboxPropertyDisplay = z.output<typeof InboxPropertyDisplaySchema>;
@@ -460,7 +461,7 @@ function serializeTableBlock(
   block: Extract<ReportBlock, { schema: "table@1" }>,
   resolvedBlocks: Record<string, ResolvedReportBlockData>,
 ): string {
-  if (!("source" in block.props)) {
+  if (!isLiveTableProps(block.props)) {
     const table = formatMarkdownTable(
       block.props.columns,
       block.props.rows.map((row) => row.cells),
@@ -539,7 +540,7 @@ function serializeChartBlock(
 }
 
 function serializeParsedBlock(
-  block: Exclude<ReportBlock, { schema: "row@1" }>,
+  block: Extract<ReportBlock, { schema: "text@1" | "table@1" | "chart@1" }>,
   context: BlockSerializationContext,
 ): string {
   if (block.schema === "text@1") return serializeTextBlock(block);

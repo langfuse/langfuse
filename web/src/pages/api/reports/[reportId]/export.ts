@@ -12,7 +12,7 @@ import { recordInternalApiAccess } from "@/src/features/audit-logs/server/record
 import { isReportsEnabled } from "@/src/features/feature-flags/utils";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { buildReportMarkdownExport } from "@/src/features/reports/fns/buildReportMarkdownExport";
+import { buildReportMarkdownExport } from "@/src/features/reports/server/fns/buildReportMarkdownExport";
 import {
   ReportDocumentIdSchema,
   ReportVersionSchema,

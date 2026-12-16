@@ -14,9 +14,8 @@ import {
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
 import { normalizeMultiQueryResults } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
-import { type ReportExportSnapshot } from "../../fns/buildReportMarkdownExport";
+import { isLiveTableProps } from "../../fns/isLiveTableProps";
 import { planReportChart } from "../../fns/planReportChart";
-import { type ReportExportDocument } from "../../fns/serializeReportDocumentToMarkdown";
 import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   MAX_REPORT_NESTING,
@@ -25,6 +24,8 @@ import {
   ReportRowEnvelopeSchema,
   StoredReportBlockSchema,
 } from "../../schema";
+import { type ReportExportSnapshot } from "../fns/buildReportMarkdownExport";
+import { type ReportExportDocument } from "../fns/serializeReportDocumentToMarkdown";
 import { queryReportChart, queryReportTable } from "./reportBlockService";
 import { readRevisionDocuments } from "./reportDocuments";
 
@@ -58,10 +59,6 @@ type ReportExportTarget =
   | { kind: "all" }
   | { kind: "single"; documentId?: string };
 
-function isLiveTableBlock(block: TableBlock): block is LiveTableBlock {
-  return "source" in block.props;
-}
-
 function collectLiveBlocks(
   value: unknown,
   depth: number,
@@ -82,8 +79,11 @@ function collectLiveBlocks(
     tasks.push({ documentIndex, block: parsed.data });
     return;
   }
-  if (parsed.data.schema === "table@1" && isLiveTableBlock(parsed.data)) {
-    tasks.push({ documentIndex, block: parsed.data });
+  if (parsed.data.schema === "table@1" && isLiveTableProps(parsed.data.props)) {
+    tasks.push({
+      documentIndex,
+      block: { ...parsed.data, props: parsed.data.props },
+    });
   }
 }
 
