@@ -1,5 +1,6 @@
 import {
   type CSSProperties,
+  Fragment,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   useEffect,
@@ -254,6 +255,12 @@ export function ReportInboxSidebar({
         <ul className="space-y-0.5 p-1.5">
           {sortedDocuments.map(({ documentId: id, title, properties }) => {
             const entries = getReportProperties(properties, propertyDisplay);
+            const leadingEntries = entries.filter(
+              (entry) => entry.inboxAlign !== "end",
+            );
+            const trailingEntries = entries.filter(
+              (entry) => entry.inboxAlign === "end",
+            );
             return (
               <li key={id}>
                 <Link
@@ -265,48 +272,61 @@ export function ReportInboxSidebar({
                     {title}
                   </span>
                   {entries.length > 0 && (
-                    <div className="mt-1 min-w-0">
-                      <OverflowList
-                        additionalOverflowCount={0}
-                        spacing="compact"
-                        minVisible={1}
-                        items={entries}
-                        getKey={(entry) => entry.key}
-                        renderItem={(entry, { getItemProps }) => (
-                          <span {...getItemProps()}>
-                            {renderInboxProperty(entry)}
-                          </span>
-                        )}
-                        renderOverflow={({
-                          hiddenItems,
-                          overflowItemCount,
-                        }) => (
-                          <CustomTooltip
-                            content={
-                              <div className="flex flex-col gap-1">
-                                {hiddenItems.map((entry) => (
-                                  <div key={entry.key}>
-                                    {renderInboxProperty(entry)}
-                                  </div>
-                                ))}
-                              </div>
-                            }
-                          >
-                            {({ getTriggerProps }) => (
-                              <span
-                                {...getTriggerProps()}
-                                className="inline-flex"
-                              >
-                                <Badge
-                                  size="sm"
-                                  color="filled"
-                                  text={`+${overflowItemCount}`}
-                                />
+                    <div className="mt-1 flex min-w-0 items-center gap-2">
+                      {leadingEntries.length > 0 && (
+                        <div className="min-w-0 flex-1">
+                          <OverflowList
+                            additionalOverflowCount={0}
+                            spacing="compact"
+                            minVisible={1}
+                            items={leadingEntries}
+                            getKey={(entry) => entry.key}
+                            renderItem={(entry, { getItemProps }) => (
+                              <span {...getItemProps()}>
+                                {renderInboxProperty(entry)}
                               </span>
                             )}
-                          </CustomTooltip>
-                        )}
-                      />
+                            renderOverflow={({
+                              hiddenItems,
+                              overflowItemCount,
+                            }) => (
+                              <CustomTooltip
+                                content={
+                                  <div className="flex flex-col gap-1">
+                                    {hiddenItems.map((entry) => (
+                                      <div key={entry.key}>
+                                        {renderInboxProperty(entry)}
+                                      </div>
+                                    ))}
+                                  </div>
+                                }
+                              >
+                                {({ getTriggerProps }) => (
+                                  <span
+                                    {...getTriggerProps()}
+                                    className="inline-flex"
+                                  >
+                                    <Badge
+                                      size="sm"
+                                      color="filled"
+                                      text={`+${overflowItemCount}`}
+                                    />
+                                  </span>
+                                )}
+                              </CustomTooltip>
+                            )}
+                          />
+                        </div>
+                      )}
+                      {trailingEntries.length > 0 && (
+                        <div className="ml-auto flex shrink-0 items-center gap-2">
+                          {trailingEntries.map((entry) => (
+                            <Fragment key={entry.key}>
+                              {renderInboxProperty(entry)}
+                            </Fragment>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </Link>
