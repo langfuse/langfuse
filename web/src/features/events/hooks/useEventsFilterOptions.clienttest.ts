@@ -1,8 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   QueryClient,
+  QueryClientProvider,
   QueryObserver,
+  useQueries,
   type QueryObserverOptions,
 } from "@tanstack/react-query";
 
@@ -15,7 +18,14 @@ const mocks = vi.hoisted(() => ({
   bulkData: {} as Record<string, unknown>,
   bulkClient: null as QueryClient | null,
   bulkObserver: null as QueryObserver<Record<string, unknown>> | null,
+  // Per-column queries run through react-query's real useQueries.
+  queryClient: null as QueryClient | null,
+  // New per-column queries start empty and never resolve.
+  perColumnPending: false,
 }));
+
+const wrapper = ({ children }: { children: ReactNode }) =>
+  createElement(QueryClientProvider, { client: mocks.queryClient! }, children);
 
 // Capture the tRPC inputs the hook builds, to assert the plan is wired through
 // to the server contract. Plan SEMANTICS live in the planner's own tests.
@@ -23,6 +33,7 @@ vi.mock("@/src/utils/api", () => ({
   api: {
     events: {
       filterOptions: {
+        _def: () => ({ path: ["events", "filterOptions"] }),
         useQuery: (
           input: any,
           options: Omit<
@@ -68,18 +79,26 @@ vi.mock("@/src/utils/api", () => ({
     ) => {
       const descriptors = build({
         events: {
-          filterOptions: (input: any) => {
+          filterOptions: (input: any, options: any) => {
             mocks.perColumnInputs.push(input);
-            return { input };
+            return { input, options };
           },
         },
       });
-      const results = descriptors.map((descriptor: any) => ({
-        data: mocks.perColumnData[descriptor.input.columns[0]] ?? {},
-        isFetching: false,
-        isError: false,
-      }));
-      return opts.combine(results);
+      return useQueries({
+        queries: descriptors.map((descriptor: any) => ({
+          ...descriptor.options,
+          queryKey: [
+            ["events", "filterOptions"],
+            { input: descriptor.input, type: "query" },
+          ],
+          queryFn: () => new Promise(() => {}),
+          initialData: mocks.perColumnPending
+            ? undefined
+            : (mocks.perColumnData[descriptor.input.columns[0]] ?? {}),
+        })),
+        combine: opts.combine as any,
+      });
     },
   },
 }));
@@ -106,13 +125,15 @@ const ENV_PROD: FilterState[number] = {
 };
 
 function run(refiningFilter: FilterState) {
-  renderHook(() =>
-    useEventsFilterOptions({
-      projectId: "p",
-      startTimeFilter: [START_TIME],
-      refiningFilter,
-      lazy: true,
-    }),
+  renderHook(
+    () =>
+      useEventsFilterOptions({
+        projectId: "p",
+        startTimeFilter: [START_TIME],
+        refiningFilter,
+        lazy: true,
+      }),
+    { wrapper },
   );
   return {
     bulk: mocks.bulkInputs.at(-1),
@@ -128,11 +149,14 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     mocks.bulkData = {};
     mocks.bulkClient = null;
     mocks.bulkObserver = null;
+    mocks.queryClient = new QueryClient();
+    mocks.perColumnPending = false;
   });
 
   afterEach(() => {
     mocks.bulkObserver?.destroy();
     mocks.bulkClient?.clear();
+    mocks.queryClient?.clear();
   });
 
   it("retains counts across column changes and only clears counts across scope changes", () => {
@@ -151,7 +175,7 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     };
     const { result, rerender } = renderHook(
       (props) => useEventsFilterOptions(props),
-      { initialProps: initial },
+      { initialProps: initial, wrapper },
     );
     expect(result.current.approxTotalCount).toBe(120);
 
@@ -188,6 +212,28 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     rerender(finalProps);
     expect(result.current.approxTotalCount).toBe(7);
     expect(result.current.isApproxTotalCountLoading).toBe(false);
+  });
+
+  it("keeps a self-excluded facet's options while its refined query reloads", () => {
+    const environment = [{ value: "production", count: 120 }];
+    mocks.perColumnData.environment = { environment };
+    const initial: Parameters<typeof useEventsFilterOptions>[0] = {
+      projectId: "p",
+      startTimeFilter: [START_TIME],
+      refiningFilter: [ENV_PROD],
+      lazy: true,
+    };
+    const { result, rerender } = renderHook(
+      (props) => useEventsFilterOptions(props),
+      { initialProps: initial, wrapper },
+    );
+    expect(result.current.filterOptions.environment).toEqual(environment);
+
+    mocks.perColumnPending = true;
+    rerender({ ...initial, refiningFilter: [ENV_PROD, LEVEL_ERROR] });
+
+    expect(result.current.filterOptions.environment).toEqual(environment);
+    expect(result.current.loadingColumns?.has("environment")).toBe(false);
   });
 
   it("sends only the start-time scope and no refining filter when idle", () => {
@@ -236,13 +282,15 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       traceTags: [{ value: "urgent" }, { value: "Billing" }, { value: "beta" }],
     };
 
-    const { result } = renderHook(() =>
-      useEventsFilterOptions({
-        projectId: "p",
-        startTimeFilter: [START_TIME],
-        refiningFilter: [],
-        lazy: true,
-      }),
+    const { result } = renderHook(
+      () =>
+        useEventsFilterOptions({
+          projectId: "p",
+          startTimeFilter: [START_TIME],
+          refiningFilter: [],
+          lazy: true,
+        }),
+      { wrapper },
     );
 
     act(() => result.current.requestColumns(["traceTags"]));
@@ -258,13 +306,15 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     const releaseOptions = [{ value: "181", count: 2 }];
     mocks.perColumnData.release = { release: releaseOptions };
 
-    const { result } = renderHook(() =>
-      useEventsFilterOptions({
-        projectId: "p",
-        startTimeFilter: [START_TIME],
-        refiningFilter: [],
-        lazy: true,
-      }),
+    const { result } = renderHook(
+      () =>
+        useEventsFilterOptions({
+          projectId: "p",
+          startTimeFilter: [START_TIME],
+          refiningFilter: [],
+          lazy: true,
+        }),
+      { wrapper },
     );
 
     act(() => result.current.requestColumns(["release"]));

@@ -1,4 +1,6 @@
 import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { getQueryKey } from "@trpc/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { type FilterState, type TimeFilter } from "@langfuse/shared";
 import {
@@ -324,12 +326,43 @@ export function useEventsFilterOptions({
     [perColumnPlan],
   );
 
+  // useQueries starts a fresh observer whenever a query's key changes, so the
+  // shared `placeholderData: (prev) => prev` never sees a per-column facet's
+  // previous options: every filter edit would blank the facet and shift the
+  // list under the cursor. Fall back to that column's most recent options in
+  // the cache — its previous per-column query, or the bulk payload it left.
+  const queryClient = useQueryClient();
+  const lastLoadedColumnOptions = (
+    column: EventFilterOptionColumn,
+  ): FilterOptionsData | undefined => {
+    let latest: { updatedAt: number; data: FilterOptionsData } | undefined;
+    for (const query of queryClient.getQueryCache().findAll({
+      queryKey: getQueryKey(api.events.filterOptions, { projectId }, "query"),
+    })) {
+      const data = query.state.data as FilterOptionsData | undefined;
+      if (data?.[column] === undefined) continue;
+      if (!latest || query.state.dataUpdatedAt > latest.updatedAt) {
+        latest = { updatedAt: query.state.dataUpdatedAt, data };
+      }
+    }
+    if (!latest) return undefined;
+    return Object.assign(
+      { approxTotalCount: null, approxTotalCountIsPartial: false },
+      { [column]: latest.data[column] },
+    );
+  };
+
   const lazyResult = api.useQueries(
     (t) =>
       perColumnPlan.map(({ column, filter }) =>
         t.events.filterOptions(
           { ...baseInput, filter, columns: [column] },
-          { enabled, ...FILTER_OPTION_QUERY_OPTIONS },
+          {
+            enabled,
+            ...FILTER_OPTION_QUERY_OPTIONS,
+            placeholderData: (previousData) =>
+              previousData ?? lastLoadedColumnOptions(column),
+          },
         ),
       ),
     { combine: combineLazy },
