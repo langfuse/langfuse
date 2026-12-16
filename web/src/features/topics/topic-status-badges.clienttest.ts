@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { topicSummary } from "./topic-status-badges";
+import { facetLabelColors, topicSummary } from "./topic-status-badges";
 import { traceTopicRows } from "./trace/trace-topic-rows";
 
 describe("topic summaries", () => {
@@ -48,6 +48,7 @@ describe("topic summaries", () => {
       runId: null,
       ruleName: null,
       label: null,
+      labelColor: null,
       topicId: null,
       topicName: null,
       topicIndex: -1,
@@ -68,6 +69,45 @@ describe("topic summaries", () => {
         values: [{ text: "Input too large", description: expect.any(String) }],
       },
       { description: summary, values: [] },
+    ]);
+  });
+
+  it("colors a label badge with the picked color where the map has no group for the label", () => {
+    // A map with parent topics, or a label without topics, has no label group.
+    const colors = facetLabelColors({ labelColors: { Negative: "pink" } }, []);
+    expect(
+      topicSummary(
+        { outcome: "assigned", labels: ["Negative"], summary: "" },
+        colors,
+      ).badge,
+    ).toEqual({ text: "Negative", color: "pink" });
+
+    const unmapped = {
+      facetId: "sentiment",
+      name: "Sentiment",
+      runId: null,
+      ruleName: null,
+      summary: "",
+      label: "Negative",
+      labelColor: "pink" as const,
+      outcome: "awaiting_map",
+      topicId: null,
+      topicName: null,
+      topicIndex: -1,
+    };
+    expect(traceTopicRows([unmapped])[0].values).toEqual([
+      { text: "Negative", color: "pink" },
+    ]);
+    // An assigned topic of that label takes the label's color, not its rank's.
+    const assigned = {
+      ...unmapped,
+      outcome: "assigned",
+      topicId: "t1",
+      topicName: "Slow refunds",
+      topicIndex: 1,
+    };
+    expect(traceTopicRows([assigned])[0].values).toMatchObject([
+      { text: "Negative: Slow refunds", color: "pink" },
     ]);
   });
 });

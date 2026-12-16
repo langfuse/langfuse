@@ -12,12 +12,21 @@ export const labeledTopicName = (
     ? `${result.label}: ${result.topicName}`
     : (result.topicName ?? result.label);
 
-function facetSummary({ summary, outcome, label }: TraceTopicFacet) {
-  return topicSummary({
-    summary,
-    outcome,
-    labels: label ? [label] : undefined,
-  });
+/** An assigned topic's badge color: its label's picked color, as on the map, else its rank's. */
+export const traceTopicColor = (
+  result: Pick<TraceTopicFacet, "labelColor" | "topicIndex">,
+) => result.labelColor ?? treemapBadgeColor(result.topicIndex);
+
+function facetSummary({
+  summary,
+  outcome,
+  label,
+  labelColor,
+}: TraceTopicFacet) {
+  return topicSummary(
+    { summary, outcome, labels: label ? [label] : undefined },
+    label && labelColor ? new Map([[label, labelColor]]) : undefined,
+  );
 }
 
 function unassignedRowValues(status: TraceTopicFacet) {
@@ -54,7 +63,7 @@ export function traceTopicRows(facets: TraceTopicFacet[]) {
                 assigned.length > 1
                   ? (result.ruleName ?? undefined)
                   : undefined,
-              color: treemapBadgeColor(result.topicIndex),
+              color: traceTopicColor(result),
             }))
           : unassignedRowValues(status),
     };

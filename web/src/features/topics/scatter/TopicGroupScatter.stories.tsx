@@ -6,7 +6,7 @@ import { TopicTraceList } from "../TopicTraceList";
 import { TopicsSplit } from "../TopicsSplit";
 import { type TopicTraceQuery } from "../facet-topics";
 import { UNASSIGNED_TOPIC_ID } from "../prepare-topic-display";
-import { labelColorsFromGroups } from "../topic-status-badges";
+import { facetLabelColors } from "../topic-status-badges";
 import { TopicGroupScatter } from "./TopicGroupScatter";
 import {
   outcomeGroupsStory,
@@ -94,7 +94,7 @@ function GroupedScatter({
               topicColors={
                 new Map(topics.map((topic) => [topic.id, topic.color]))
               }
-              labelColors={labelColorsFromGroups(groups)}
+              labelColors={facetLabelColors(story.facet, groups)}
               peekView={{
                 itemType: "TRACE",
                 tableName: "topics-scatter-traces",

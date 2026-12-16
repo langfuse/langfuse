@@ -21,7 +21,7 @@ import {
 } from "./topic-groups";
 import { TopicTraceList } from "./TopicTraceList";
 import { TopicsSplit } from "./TopicsSplit";
-import { labelColorsFromGroups } from "./topic-status-badges";
+import { facetLabelColors } from "./topic-status-badges";
 import {
   pickedTopicFilters,
   topicsFilters,
@@ -159,7 +159,7 @@ export function TopicTreemapView({
             showUnassigned,
           )}
           topicColors={new Map(topics.map((topic) => [topic.id, topic.color]))}
-          labelColors={labelColorsFromGroups(groups)}
+          labelColors={facetLabelColors(facet, groups)}
           peekView={peekView}
           tracePanelRef={horizontal ? tracePanelRef : undefined}
         />
