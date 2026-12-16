@@ -6,6 +6,7 @@ import {
   capturedQueries,
   clickhouseFormatAvailable,
   normalizeCapturedQueries,
+  queueQueryResult,
   resetCaptures,
 } from "../repositories/__tests__/goldenHarness";
 
@@ -29,7 +30,7 @@ import {
   hasStoredTopicSummaries,
   hasTopicEmbeddings,
 } from "./clickhouse";
-import { selectTopicTracePreview } from "./trace-selection";
+import { selectTopicTracePreview } from "../repositories/topic-trace-preview";
 
 const FIXED_PROJECT_ID = "golden-project";
 const FIXED_RANGE = {
@@ -60,6 +61,7 @@ describeWithClickhouse("golden: topics lookups", () => {
   });
 
   it("samples matching traces and checks pinned summary versions", async () => {
+    queueQueryResult([{ matched: 100_000, sampled: 10_000 }]);
     await selectTopicTracePreview({
       projectId: FIXED_PROJECT_ID,
       window: FIXED_RANGE,

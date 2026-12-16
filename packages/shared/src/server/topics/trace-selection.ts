@@ -26,8 +26,6 @@ import {
   PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
 
-export { selectTopicTracePreview } from "../repositories/topic-trace-preview";
-
 type PreviewRow = {
   id: string;
   timestampMs: string | number;

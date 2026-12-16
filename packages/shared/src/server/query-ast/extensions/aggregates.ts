@@ -208,37 +208,23 @@ export function templateAggregate<F extends TemplateAggregate, T>(
 }
 
 /**
- * `fn(parameters)(...values)` with the parameters inlined, as ClickHouse requires
+ * `fn(parameters)(value)` with the parameters inlined, as ClickHouse requires
  * them to be constants.
  */
 function parametricAggregate<T>(
   fn: string,
   parameters: ReadonlyArray<number>,
-  ...values: Expression<unknown>[]
+  value: Expression<unknown>,
 ): ChExpression<T> {
   return new ExpressionWrapper(
     asOperationNode(
       ParametricAggregateNode.create(
         IdentifierNode.create(fn),
         parameters.map((parameter) => ValueNode.createImmediate(parameter)),
-        values.map((value) => value.toOperationNode()),
+        [value.toOperationNode()],
       ),
     ),
   );
-}
-
-/** The smallest `limit` non-null values satisfying `condition`, in ascending order. */
-export function groupArraySortedIf<T>(
-  limit: number,
-  value: Expression<T>,
-  condition: Expression<SqlBool>,
-): ChExpression<NonNullable<T>[]> {
-  if (!Number.isSafeInteger(limit) || limit < 1) {
-    throw new QueryCompileError(
-      `groupArraySortedIf limit must be a positive integer, got ${limit}.`,
-    );
-  }
-  return parametricAggregate("groupArraySortedIf", [limit], value, condition);
 }
 
 /**

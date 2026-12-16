@@ -85,6 +85,7 @@ export { byteLength } from "./extensions/strings";
 export { lengthUTF8 } from "./extensions/strings";
 export { xxHash32 } from "./extensions/strings";
 export { sha256Hex } from "./extensions/strings";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cityHash64 } from "./extensions/strings";
 export { array } from "./extensions/arrays";
 export { arrayLength } from "./extensions/arrays";
@@ -144,7 +145,6 @@ export { sumIf } from "./extensions/aggregates";
 export { sumMapIf } from "./extensions/aggregates";
 export { groupArray } from "./extensions/aggregates";
 export { groupArrayIf } from "./extensions/aggregates";
-export { groupArraySortedIf } from "./extensions/aggregates";
 export { groupUniqArray } from "./extensions/aggregates";
 export { groupUniqArrayIf } from "./extensions/aggregates";
 export { groupUniqArrayArray } from "./extensions/aggregates";

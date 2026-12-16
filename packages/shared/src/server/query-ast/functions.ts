@@ -114,7 +114,6 @@ export const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   "countIf",
   "groupArray",
   "groupArrayIf",
-  "groupArraySortedIf",
   "groupUniqArray",
   "groupUniqArrayArray",
   "groupUniqArrayArrayIf",

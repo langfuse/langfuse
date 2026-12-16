@@ -51,7 +51,6 @@ import {
   dateDiff,
   countIf,
   firstMetadataValue,
-  groupArraySortedIf,
   grouping,
   groupingSets,
   has,
@@ -1405,25 +1404,21 @@ describe("startsWith", () => {
   });
 });
 
-describe("parametric aggregates", () => {
-  it("selects the first matching digests in sorted order", () => {
+describe("sha256Hex", () => {
+  it("compiles a byte-ordered hex digest", () => {
     const { sql: compiled } = compileClickhouseQuery(
       getClickhouseKysely()
         .selectFrom("events as e")
-        .select((eb) =>
-          groupArraySortedIf(
-            3,
-            sha256Hex(eb.ref("e.trace_id")),
-            eb("e.trace_id", "!=", literal("")),
-          ).as("digests"),
-        ),
+        .select((eb) => sha256Hex(eb.ref("e.trace_id")).as("digest")),
       projectId,
     );
     expect(compiled).toContain(
-      "select groupArraySortedIf(3)(hex(SHA256(e.trace_id)), e.trace_id != '') as digests from events_core as e",
+      "select hex(SHA256(e.trace_id)) as digest from events_core as e",
     );
   });
+});
 
+describe("parametric aggregates", () => {
   it("inline their parameter before the argument list", () => {
     const { sql: compiled } = compileClickhouseQuery(
       getClickhouseKysely()

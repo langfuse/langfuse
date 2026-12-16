@@ -137,6 +137,8 @@ export function sha256Hex(
 /**
  * ClickHouse `cityHash64(first, ...rest)`: one UInt64 hash over all
  * arguments, e.g. a seeded sampling order `cityHash64(trace_id, {seed})`.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function cityHash64(
   first: Expression<unknown>,

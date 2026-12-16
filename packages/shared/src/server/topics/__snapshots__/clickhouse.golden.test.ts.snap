@@ -10,24 +10,14 @@ exports[`golden: topics lookups > counts matching traces without returning examp
       "param3": "2026-01-02 00:00:00.000",
     },
     "route": "topics-trace-preview",
-    "sql": "SELECT
-    count() AS matched,
-    countIf(t.selected) AS sampled
-FROM
-(
-    SELECT
-        e.trace_id,
-        true AS selected,
-        toUnixTimestamp64Milli(min(e.start_time)) AS startMs
-    FROM events_core AS e
-    WHERE (e.project_id = {param1:String})
-        AND (e.start_time >= {param2:DateTime64(6)})
-        AND (e.start_time < {param3:DateTime64(6)})
-        AND (e.trace_id != '')
-        AND (NOT startsWith(e.environment, 'langfuse'))
-        AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
-    GROUP BY e.trace_id
-) AS t",
+    "sql": "SELECT uniqCombined(e.trace_id) AS matched
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.trace_id != '')
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))",
   },
 ]
 `;
@@ -176,6 +166,66 @@ exports[`golden: topics lookups > samples matching traces and checks pinned summ
   {
     "fn": "queryClickhouse",
     "params": {
+      "param1": "langfuse:evaluation-sampling:v1\\0",
+      "param2": "199999999999A000",
+      "param3": "golden-project",
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.000",
+      "param6": [
+        "support",
+      ],
+    },
+    "route": "topics-trace-preview",
+    "sql": "SELECT
+    uniqCombined(e.trace_id) AS matched,
+    uniqCombinedIf(e.trace_id, hex(SHA256(concat({param1:String}, e.trace_id))) < {param2:String}) AS sampled
+FROM events_core AS e
+WHERE (e.project_id = {param3:String})
+    AND (e.start_time >= {param4:DateTime64(6)})
+    AND (e.start_time < {param5:DateTime64(6)})
+    AND (e.trace_id != '')
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.trace_name IN ({param6:Array(String)}))",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "support",
+      ],
+      "param5": "langfuse:evaluation-sampling:v1\\0",
+      "param6": "199999999999A000",
+      "param7": 109951163,
+      "param8": 2,
+    },
+    "route": "topics-trace-preview-examples",
+    "sql": "SELECT
+    e.trace_id,
+    toUnixTimestamp64Milli(e.start_time) AS startMs
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (e.trace_id != '')
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.trace_name IN ({param4:Array(String)}))
+    AND (hex(SHA256(concat({param5:String}, e.trace_id))) < {param6:String})
+    AND (xxHash32(e.trace_id) < {param7:Int64})
+ORDER BY
+    xxHash32(e.trace_id) ASC,
+    e.trace_id ASC,
+    e.start_time ASC
+LIMIT 1 BY e.trace_id
+LIMIT {param8:Int64}",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
       "param1": "golden-project",
       "param10": "golden-project",
       "param11": "2026-01-01 00:00:00.000",
@@ -295,40 +345,6 @@ FROM
 GROUP BY
     facet_id,
     facet_version",
-  },
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "langfuse:evaluation-sampling:v1\\0",
-      "param2": "199999999999A000",
-      "param3": "golden-project",
-      "param4": "2026-01-01 00:00:00.000",
-      "param5": "2026-01-02 00:00:00.000",
-      "param6": [
-        "support",
-      ],
-    },
-    "route": "topics-trace-preview",
-    "sql": "SELECT
-    count() AS matched,
-    countIf(t.selected) AS sampled,
-    groupArraySortedIf(2)(tuple(cityHash64(t.trace_id), t.trace_id, t.startMs), t.selected) AS examples
-FROM
-(
-    SELECT
-        e.trace_id,
-        hex(SHA256(concat({param1:String}, e.trace_id))) < {param2:String} AS selected,
-        toUnixTimestamp64Milli(min(e.start_time)) AS startMs
-    FROM events_core AS e
-    WHERE (e.project_id = {param3:String})
-        AND (e.start_time >= {param4:DateTime64(6)})
-        AND (e.start_time < {param5:DateTime64(6)})
-        AND (e.trace_id != '')
-        AND (NOT startsWith(e.environment, 'langfuse'))
-        AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
-        AND (e.trace_name IN ({param6:Array(String)}))
-    GROUP BY e.trace_id
-) AS t",
   },
 ]
 `;
