@@ -48,8 +48,10 @@ import {
 } from "@/src/features/v4-migration/LegacyUiBanner";
 import { PaymentBannerView } from "@/src/features/payment-banner/PaymentBannerView";
 import { usePaymentBanner } from "@/src/features/payment-banner/PaymentBanner";
-import { MonthlyIngestionLimitBannerView } from "@/src/features/ingestion-limit-banner/MonthlyIngestionLimitBannerView";
-import { useMonthlyIngestionLimitBanner } from "@/src/features/ingestion-limit-banner/MonthlyIngestionLimitBanner";
+import {
+  MonthlyIngestionLimitBanner,
+  useMonthlyIngestionLimitBanner,
+} from "@/src/features/ingestion-limit-banner/MonthlyIngestionLimitBanner";
 import { useTopBannerHeight } from "@/src/features/top-banner/useTopBannerHeight";
 import { useV4MigrationTopBanner } from "@/src/features/v4-migration/hooks/useV4MigrationTopBanner";
 import { V4MigrationTopBannerView } from "@/src/features/v4-migration/V4MigrationTopBannerView";
@@ -374,14 +376,13 @@ function AppFrame({
           />
         )}
         {monthlyIngestionLimitBanner && (
-          <MonthlyIngestionLimitBannerView
+          <MonthlyIngestionLimitBanner
             organizationName={monthlyIngestionLimitBanner.organizationName}
             currentUsage={monthlyIngestionLimitBanner.currentUsage}
             monthlyLimit={monthlyIngestionLimitBanner.monthlyLimit}
             billingSettingsHref={
               monthlyIngestionLimitBanner.billingSettingsHref
             }
-            severity={monthlyIngestionLimitBanner.severity}
           />
         )}
         {v4MigrationTopBanner && (

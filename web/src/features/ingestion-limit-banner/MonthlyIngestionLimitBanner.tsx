@@ -1,53 +1,104 @@
-import { useMemo } from "react";
+import { type Ref, useMemo } from "react";
+import { AlertCircle, SlidersHorizontal } from "@langfuse/icons";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
+import { Button } from "@/src/components/ui/button";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { env } from "@/src/env.mjs";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export function useMonthlyIngestionLimitBanner() {
   const session = useSession();
   const { organization } = useQueryProjectOrOrganization();
   const isCloudBilling = useIsCloudBillingAvailable();
 
-  const canManageBilling = useMemo(() => {
-    if (!organization) {
-      return false;
-    }
-    return hasOrganizationAccess({
-      session: session.data,
-      organizationId: organization.id,
-      scope: "langfuseCloudBilling:CRUD",
-    });
-  }, [organization, session.data]);
+  const canManageBilling = useMemo(
+    () =>
+      organization
+        ? hasOrganizationAccess({
+            session: session.data,
+            organizationId: organization.id,
+            scope: "langfuseCloudBilling:CRUD",
+          })
+        : false,
+    [organization, session.data],
+  );
 
   if (
     !isCloudBilling ||
     session.status !== "authenticated" ||
+    session.data?.environment.cloudIngestionLimitEnforcementEnabled !== true ||
     !organization ||
+    organization.cloudConfig?.monthlyIngestionLimitEnabled !== true ||
     !organization.cloudMonthlyIngestionLimit ||
-    organization.cloudMonthlyIngestionLimit <= 0
+    organization.cloudMonthlyIngestionLimit <= 0 ||
+    organization.cloudMonthlyIngestionLimitState !== "BLOCKED"
   ) {
     return null;
   }
-
-  const state = organization.cloudMonthlyIngestionLimitState;
-  if (state !== "WARNING" && state !== "BLOCKED") {
-    return null;
-  }
-
-  const enforcementEnabled =
-    session.data?.environment.cloudIngestionLimitEnforcementEnabled === true;
-  const isBlocked = state === "BLOCKED" && enforcementEnabled;
-  const basePath = env.NEXT_PUBLIC_BASE_PATH ?? "";
 
   return {
     organizationName: organization.name,
     currentUsage: organization.cloudCurrentCycleUsage ?? 0,
     monthlyLimit: organization.cloudMonthlyIngestionLimit,
-    severity: isBlocked ? ("critical" as const) : ("warning" as const),
     billingSettingsHref: canManageBilling
-      ? `${basePath}/organization/${organization.id}/settings/billing`
+      ? `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/organization/${organization.id}/settings/billing`
       : undefined,
   };
+}
+
+export function MonthlyIngestionLimitBanner({
+  organizationName,
+  currentUsage,
+  monthlyLimit,
+  billingSettingsHref,
+  ref,
+}: {
+  organizationName: string;
+  currentUsage: number;
+  monthlyLimit: number;
+  billingSettingsHref?: string;
+  ref?: Ref<HTMLDivElement>;
+}) {
+  const usage = formatNumber(currentUsage, { maximumFractionDigits: 0 });
+  const limit = formatNumber(monthlyLimit, { maximumFractionDigits: 0 });
+
+  return (
+    <div
+      ref={ref}
+      className="bg-destructive text-destructive-foreground flex w-full flex-col gap-1 px-4 py-1.5 sm:flex-row sm:items-center sm:gap-3 sm:py-1"
+      role="alert"
+      aria-live="polite"
+    >
+      <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+        <AlertCircle size="base" __rawClassName="mt-0.5 sm:mt-0" />
+        <p className="min-w-0 text-sm wrap-break-word">
+          <span className="font-bold">Ingestion suspended:</span>{" "}
+          {`Organization '${organizationName}' reached its monthly ingestion cap of ${limit} units (${usage} used). `}
+          {billingSettingsHref
+            ? "Raise or remove the cap in Usage & Billing to resume ingestion."
+            : "Ask an organization owner to raise or remove the cap to resume ingestion."}
+        </p>
+      </div>
+      {billingSettingsHref && (
+        <Button
+          size="sm"
+          variant="ghost"
+          asChild
+          className="shrink-0 self-end sm:self-auto"
+        >
+          <Link href={billingSettingsHref}>
+            <SlidersHorizontal
+              size="base"
+              color="default"
+              __rawClassName="mr-2"
+            />
+            Manage cap
+          </Link>
+        </Button>
+      )}
+    </div>
+  );
 }

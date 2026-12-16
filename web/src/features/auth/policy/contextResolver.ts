@@ -357,6 +357,14 @@ function toPrincipalOrganization(
   org: OrganizationWithProjects,
 ): PrincipalOrganization {
   const cloudConfig = getCloudConfig(org);
+  const isMonthlyLimitSuspended =
+    env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true" &&
+    cloudConfig?.monthlyIngestionLimitEnabled === true &&
+    org.cloudMonthlyIngestionLimitState === "BLOCKED" &&
+    org.cloudMonthlyIngestionLimit !== null &&
+    org.cloudMonthlyIngestionLimit > 0 &&
+    (org.cloudCurrentCycleUsage === null ||
+      org.cloudCurrentCycleUsage >= org.cloudMonthlyIngestionLimit);
   return {
     orgId: org.id,
     organizationCreatedAt: org.createdAt.toISOString(),
@@ -365,12 +373,10 @@ function toPrincipalOrganization(
     projectIds: org.projects.map((p) => p.id),
     isIngestionSuspended:
       org.cloudFreeTierUsageThresholdState === "BLOCKED" ||
-      (env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true" &&
-        org.cloudMonthlyIngestionLimitState === "BLOCKED" &&
-        org.cloudMonthlyIngestionLimit !== null &&
-        org.cloudMonthlyIngestionLimit > 0 &&
-        (org.cloudCurrentCycleUsage === null ||
-          org.cloudCurrentCycleUsage >= org.cloudMonthlyIngestionLimit)),
+      isMonthlyLimitSuspended,
+    monthlyIngestionLimit: isMonthlyLimitSuspended
+      ? org.cloudMonthlyIngestionLimit
+      : null,
     accessAuditLogEnabled: org.accessAuditLogEnabled,
   };
 }

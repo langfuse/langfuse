@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSession } from "next-auth/react";
+import { type Plan } from "@langfuse/shared";
 import { Card } from "@/src/components/ui/card";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
@@ -12,9 +13,11 @@ import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { api } from "@/src/utils/api";
 
 const MAX_MONTHLY_INGESTION_LIMIT = 2_147_483_647;
+const OVERAGE_USD_PER_100K_UNITS = 8;
 
 interface MonthlyIngestionLimitSectionProps {
   orgId: string;
+  plan?: Plan;
 }
 
 type LimitData = {
@@ -22,8 +25,14 @@ type LimitData = {
   monthlyIngestionLimitState: "WARNING" | "BLOCKED" | null;
   currentCycleUsage: number;
   billingCycleResetDate: string;
-  enforcementEnabled: boolean;
 };
+
+function estimateMonthlyOverageUsd(limit: number, plan?: Plan): number {
+  const includedUnits = plan === "cloud:hobby" ? 50_000 : 100_000;
+  return (
+    (Math.max(0, limit - includedUnits) / 100_000) * OVERAGE_USD_PER_100K_UNITS
+  );
+}
 
 function getProgressBarColorClass(
   state: LimitData["monthlyIngestionLimitState"],
@@ -35,9 +44,11 @@ function getProgressBarColorClass(
 
 function MonthlyIngestionLimitForm({
   orgId,
+  plan,
   data,
 }: {
   orgId: string;
+  plan?: Plan;
   data: LimitData;
 }) {
   const { update: updateSession } = useSession();
@@ -60,7 +71,7 @@ function MonthlyIngestionLimitForm({
     onSuccess: async () => {
       setFeedback({
         variant: "success",
-        message: "Monthly ingestion limit updated.",
+        message: "Monthly ingestion cap updated.",
       });
       await Promise.all([
         utils.cloudBilling.getMonthlyIngestionLimit.invalidate({ orgId }),
@@ -70,7 +81,7 @@ function MonthlyIngestionLimitForm({
     onError: (error) => {
       setFeedback({
         variant: "error",
-        message: error.message || "Failed to update monthly ingestion limit.",
+        message: error.message || "Failed to update monthly ingestion cap.",
       });
     },
   });
@@ -111,9 +122,12 @@ function MonthlyIngestionLimitForm({
         )
       : 0;
 
-  const confirmText = data.enforcementEnabled
-    ? `Current billing-cycle usage (${formattedUsage} events) already meets or exceeds ${desiredValue?.toLocaleString() ?? ""} events. Saving this limit will immediately suspend new ingestion until you raise or remove the limit or the billing cycle resets on ${formattedResetDate}.`
-    : `Current billing-cycle usage (${formattedUsage} events) already meets or exceeds ${desiredValue?.toLocaleString() ?? ""} events. Ingestion will not be blocked while enforcement is disabled, but will be suspended once enforcement is enabled.`;
+  const estimatedUsd =
+    parsedLimit !== null && isLimitValid
+      ? estimateMonthlyOverageUsd(parsedLimit, plan)
+      : null;
+
+  const confirmText = `Current billing-cycle usage (${formattedUsage} units) already meets or exceeds ${desiredValue?.toLocaleString("en-US") ?? ""} units. Saving this cap will immediately pause new ingestion until you raise or remove it or the billing cycle resets on ${formattedResetDate}.`;
 
   const executeSave = async () => {
     setFeedback(null);
@@ -125,10 +139,10 @@ function MonthlyIngestionLimitForm({
 
   return (
     <ConfirmationDialogController
-      title="Limit is at or below current usage"
+      title="Cap is at or below current usage"
       text={confirmText}
       confirmLabel="Confirm and save"
-      variant={data.enforcementEnabled ? "destructive" : "default"}
+      variant="destructive"
       loading={mutation.isPending}
       onConfirm={executeSave}
     >
@@ -140,19 +154,19 @@ function MonthlyIngestionLimitForm({
                 <p className="text-muted-foreground text-xs">
                   Current billing-cycle usage
                 </p>
-                <p className="text-lg font-bold">{formattedUsage} events</p>
+                <p className="text-lg font-bold">{formattedUsage} units</p>
               </div>
               <div>
                 <p className="text-muted-foreground text-xs">
-                  Monthly ingestion limit
+                  Monthly ingestion cap
                 </p>
                 <p className="text-lg font-bold">
                   {data.monthlyIngestionLimit !== null
                     ? `${formatNumber(data.monthlyIngestionLimit, {
                         minimumFractionDigits: 0,
                         maximumFractionDigits: 0,
-                      })} events`
-                    : "No limit"}
+                      })} units`
+                    : "No cap"}
                 </p>
               </div>
               <div>
@@ -172,10 +186,10 @@ function MonthlyIngestionLimitForm({
                         100,
                       { maximumFractionDigits: 1 },
                     )}
-                    % of monthly limit
+                    % of monthly cap
                   </span>
                   <span className="text-muted-foreground">
-                    Warning at 80% · Ingestion blocked at 100%
+                    Email warning at 80% · Ingestion blocked at 100%
                   </span>
                 </div>
                 <div
@@ -193,37 +207,17 @@ function MonthlyIngestionLimitForm({
               </div>
             )}
 
-            {data.monthlyIngestionLimitState === "BLOCKED" &&
-              data.enforcementEnabled && (
-                <Banner variant="error" title="Ingestion suspended">
-                  This organization has reached its monthly ingestion limit. New
-                  traces, observations, and scores are rejected until you raise
-                  or remove the limit, or until the billing cycle resets on{" "}
-                  {formattedResetDate}.
-                </Banner>
-              )}
-
-            {data.monthlyIngestionLimitState === "WARNING" && (
-              <Banner
-                variant="warning"
-                title="Approaching monthly ingestion limit"
-              >
-                This organization has exceeded 80% of its configured monthly
-                ingestion limit.
+            {data.monthlyIngestionLimitState === "BLOCKED" && (
+              <Banner variant="error" title="Ingestion suspended">
+                This organization has reached its monthly ingestion cap. New
+                traces, observations, scores, and facet results are rejected
+                until you raise or remove the cap, or until the billing cycle
+                resets on {formattedResetDate}.
               </Banner>
             )}
 
-            {data.monthlyIngestionLimit !== null &&
-              !data.enforcementEnabled && (
-                <Banner variant="info" title="Enforcement disabled">
-                  Monthly ingestion limit enforcement is currently disabled on
-                  this instance. Warnings are tracked, and ingestion will not be
-                  suspended until enforcement is enabled.
-                </Banner>
-              )}
-
             <fieldset className="flex flex-col gap-3">
-              <legend className="sr-only">Monthly ingestion limit mode</legend>
+              <legend className="sr-only">Monthly ingestion cap mode</legend>
               <label className="flex cursor-pointer items-start gap-2.5">
                 <input
                   type="radio"
@@ -238,10 +232,10 @@ function MonthlyIngestionLimitForm({
                 />
                 <div className="flex flex-col">
                   <span className="text-sm font-bold">
-                    No monthly ingestion limit
+                    No monthly ingestion cap
                   </span>
                   <span className="text-muted-foreground text-xs">
-                    Ingest billable events without an organization-level cap.
+                    Ingest billable units without an organization-level cap.
                   </span>
                 </div>
               </label>
@@ -260,39 +254,51 @@ function MonthlyIngestionLimitForm({
                 />
                 <div className="flex flex-col">
                   <span className="text-sm font-bold">
-                    Monthly ingestion limit
+                    Monthly ingestion cap
                   </span>
                   <span className="text-muted-foreground text-xs">
-                    Warn organization admins at 80% and block new ingestion at
-                    100% of the monthly billable-unit limit.
+                    Email organization admins at 80% and block new ingestion at
+                    100% of the monthly billable-unit cap.
                   </span>
                 </div>
               </label>
             </fieldset>
 
             {mode === "limited" && (
-              <div className="flex max-w-sm flex-col gap-1.5 pl-6">
+              <div className="flex max-w-md flex-col gap-1.5 pl-6">
                 <Label htmlFor="monthly-ingestion-limit-input">
-                  Monthly limit (billable events)
+                  Monthly cap (billable units)
                 </Label>
-                <Input
-                  id="monthly-ingestion-limit-input"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={MAX_MONTHLY_INGESTION_LIMIT}
-                  step={1}
-                  placeholder="e.g. 5000000"
-                  value={limitInput}
-                  onChange={(e) => {
-                    setLimitInput(e.target.value);
-                    setFeedback(null);
-                  }}
-                />
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="monthly-ingestion-limit-input"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={MAX_MONTHLY_INGESTION_LIMIT}
+                    step={1}
+                    placeholder="e.g. 5000000"
+                    value={limitInput}
+                    onChange={(e) => {
+                      setLimitInput(e.target.value);
+                      setFeedback(null);
+                    }}
+                  />
+                  {estimatedUsd !== null && (
+                    <span className="text-muted-foreground text-xs whitespace-nowrap">
+                      ≈ $
+                      {formatNumber(estimatedUsd, {
+                        minimumFractionDigits: 0,
+                        maximumFractionDigits: 2,
+                      })}{" "}
+                      est.
+                    </span>
+                  )}
+                </div>
                 {limitInput.trim() !== "" && !isLimitValid && (
                   <p className="text-destructive text-xs">
                     Enter a positive whole number up to{" "}
-                    {MAX_MONTHLY_INGESTION_LIMIT.toLocaleString()}.
+                    {MAX_MONTHLY_INGESTION_LIMIT.toLocaleString("en-US")}.
                   </p>
                 )}
               </div>
@@ -318,7 +324,7 @@ function MonthlyIngestionLimitForm({
                 }}
                 disabled={!hasChanges || !isLimitValid || mutation.isPending}
               >
-                {mutation.isPending ? "Saving..." : "Save limit"}
+                {mutation.isPending ? "Saving..." : "Save cap"}
               </Button>
             </div>
           </div>
@@ -330,6 +336,7 @@ function MonthlyIngestionLimitForm({
 
 export function MonthlyIngestionLimitSection({
   orgId,
+  plan,
 }: MonthlyIngestionLimitSectionProps) {
   const { data, isLoading, error } =
     api.cloudBilling.getMonthlyIngestionLimit.useQuery(
@@ -340,29 +347,31 @@ export function MonthlyIngestionLimitSection({
   return (
     <div className="flex flex-col gap-2 pt-4">
       <div>
-        <h3 className="font-bold">Monthly ingestion limit</h3>
+        <h3 className="font-bold">Monthly ingestion cap</h3>
         <p className="text-muted-foreground max-w-prose text-sm">
-          Set an optional monthly cap on billable events (traces, observations,
-          and scores) across all projects in this organization. Usage is
-          reconciled hourly.
+          Set an optional monthly cap on billable units (traces, observations,
+          scores, and facet results) across all projects in this organization.
+          The cap reconciles hourly, so up to about an hour of traffic can get
+          past it before ingestion pauses.
         </p>
       </div>
       {isLoading && (
         <Card className="p-4">
           <span className="text-muted-foreground text-sm">
-            Loading monthly ingestion limit...
+            Loading monthly ingestion cap...
           </span>
         </Card>
       )}
       {!isLoading && error && (
         <Banner variant="error">
-          Failed to load monthly ingestion limit: {error.message}
+          Failed to load monthly ingestion cap: {error.message}
         </Banner>
       )}
       {!isLoading && !error && data && (
         <MonthlyIngestionLimitForm
           key={`${data.monthlyIngestionLimit ?? "none"}-${data.monthlyIngestionLimitState ?? "ok"}`}
           orgId={orgId}
+          plan={plan}
           data={data}
         />
       )}

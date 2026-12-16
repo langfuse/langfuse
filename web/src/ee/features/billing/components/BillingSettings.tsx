@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary */
 // Langfuse Cloud only
 
+import { useSession } from "next-auth/react";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import Header from "@/src/components/layouts/header";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
@@ -37,6 +38,7 @@ export const BillingSettings = () => {
     scope: "langfuseCloudBilling:CRUD",
   });
 
+  const session = useSession();
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const isCloudBillingEntitled = useHasEntitlement("cloud-billing");
   const isSpendAlertEntitled = useHasEntitlement("cloud-spend-alerts");
@@ -155,11 +157,17 @@ export const BillingSettings = () => {
             organization.cloudConfig?.clickhouse?.organizationId,
           ) && <ConnectedBillingInvoiceTable key={organization.id} />}
         {isCloudBillingAvailable &&
+          session.data?.environment.cloudIngestionLimitEnforcementEnabled ===
+            true &&
           orgId &&
           organization &&
+          organization.cloudConfig?.monthlyIngestionLimitEnabled === true &&
           organization.plan !== "cloud:hobby" &&
           organization.plan !== "cloud:enterprise-trial" && (
-            <MonthlyIngestionLimitSection orgId={orgId} />
+            <MonthlyIngestionLimitSection
+              orgId={orgId}
+              plan={organization.plan}
+            />
           )}
         {isSpendAlertEntitled && orgId && hasActiveSubscription && (
           <SpendAlertsSection orgId={orgId} />

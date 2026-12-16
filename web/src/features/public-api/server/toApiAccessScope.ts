@@ -1,7 +1,21 @@
-import { InternalServerError } from "@langfuse/shared";
+import { ForbiddenError, InternalServerError } from "@langfuse/shared";
 import { type ApiAccessScope } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 
 import { type Principal } from "@/src/features/auth/policy/types";
+
+export function ingestionSuspendedError(
+  org: { orgId?: string; monthlyIngestionLimit?: number | null },
+  fallbackMessage = "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
+): ForbiddenError {
+  if (org.monthlyIngestionLimit != null && org.orgId) {
+    const billingUrl = `${env.NEXTAUTH_URL}/organization/${org.orgId}/settings/billing`;
+    return new ForbiddenError(
+      `Monthly ingestion cap of ${org.monthlyIngestionLimit.toLocaleString("en-US")} units reached for this organization. Raise or remove the limit in billing settings: ${billingUrl}`,
+    );
+  }
+  return new ForbiddenError(fallbackMessage);
+}
 
 /** toApiAccessScope maps an authenticated principal and its resolved target onto the legacy ApiAccessScope. */
 // Legacy compatibility; delete once the migration retires ApiAccessScope.
@@ -49,6 +63,9 @@ function apiKeyScope(
     apiKeyId: principal.apiKeyId,
     publicKey: principal.publicKey,
     isIngestionSuspended: org.isIngestionSuspended,
+    ...(org.monthlyIngestionLimit != null
+      ? { monthlyIngestionLimit: org.monthlyIngestionLimit }
+      : {}),
     isInAppAgentKey: principal.isInAppAgentKey,
     accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
   };

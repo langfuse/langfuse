@@ -25,6 +25,7 @@ type ApiAccessScopeMetadata = {
   apiKeyId: string;
   publicKey: string;
   isIngestionSuspended: boolean | null | undefined;
+  monthlyIngestionLimit?: number | null;
   isInAppAgentKey?: boolean;
   // The org's opt-in for read-access audit events, carried here so recording
   // a read needs no extra query. Null for credentials that carry no org, such

@@ -1,4 +1,5 @@
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
+import { ingestionSuspendedError } from "@/src/features/public-api/server/toApiAccessScope";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import {
   GetScoresQueryV1,
@@ -6,7 +7,6 @@ import {
   filterAndValidateLegacyV1GetScoreList,
   PostScoresBodyV1,
   PostScoresResponseV1,
-  ForbiddenError,
 } from "@langfuse/shared";
 import {
   createIngestionAttribution,
@@ -34,9 +34,7 @@ export default withMiddlewares({
     rateLimitResource: "ingestion",
     fn: async ({ body, auth, req, res }) => {
       if (auth.scope.isIngestionSuspended) {
-        throw new ForbiddenError(
-          "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
-        );
+        throw ingestionSuspendedError(auth.scope);
       }
 
       const scoresApiService = new ScoresApiService("v1");

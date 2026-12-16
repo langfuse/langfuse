@@ -1,4 +1,5 @@
 import type { Organization } from "@prisma/client";
+import Stripe from "stripe";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   hasPaidBillingState,
@@ -9,8 +10,7 @@ import {
 import {
   sendUsageThresholdWarningEmail,
   sendUsageThresholdSuspensionEmail,
-  sendCloudIngestionLimitWarningEmail,
-  sendCloudIngestionLimitSuspensionEmail,
+  sendCloudIngestionLimitEmail,
   logger,
   recordIncrement,
   traceException,
@@ -264,9 +264,38 @@ async function sendBlockingNotificationEmail(
 
 const MONTHLY_INGESTION_LIMIT_WARNING_RATIO = 0.8;
 
+async function getStripeBillingEmail(
+  org: Organization | ParsedOrganization,
+): Promise<string | null> {
+  if (!env.STRIPE_SECRET_KEY) return null;
+  const cloudConfig =
+    org.cloudConfig && typeof org.cloudConfig === "object"
+      ? (org.cloudConfig as {
+          stripe?: { customerId?: string | null } | null;
+          clickhouse?: { stripeCustomerId?: string | null } | null;
+        })
+      : null;
+  const customerId =
+    cloudConfig?.stripe?.customerId ??
+    cloudConfig?.clickhouse?.stripeCustomerId;
+  if (!customerId) return null;
+  try {
+    const stripe = new Stripe(env.STRIPE_SECRET_KEY);
+    const customer = await stripe.customers.retrieve(customerId);
+    if ("deleted" in customer && customer.deleted) return null;
+    return customer.email ?? null;
+  } catch (error) {
+    logger.warn(
+      `[MONTHLY INGESTION LIMIT] Failed to fetch Stripe billing email for org ${org.id}`,
+      error,
+    );
+    return null;
+  }
+}
+
 async function sendMonthlyIngestionLimitEmail(
   org: Organization | ParsedOrganization,
-  kind: "warning" | "suspension",
+  variant: "warning" | "blocked",
   limit: number,
   cumulativeUsage: number,
   resetDate: Date,
@@ -275,35 +304,38 @@ async function sendMonthlyIngestionLimitEmail(
   let emailFailed = false;
 
   try {
-    const adminEmails = await getOrgAdminEmails(org.id);
+    const [adminEmails, billingEmail] = await Promise.all([
+      getOrgAdminEmails(org.id),
+      getStripeBillingEmail(org),
+    ]);
+    const recipients = Array.from(
+      new Set(billingEmail ? [...adminEmails, billingEmail] : adminEmails),
+    );
 
-    if (adminEmails.length === 0) {
+    if (recipients.length === 0) {
       logger.warn(
-        `[MONTHLY INGESTION LIMIT] No admin/owner emails found for org ${org.id}`,
+        `[MONTHLY INGESTION LIMIT] No admin/owner or billing emails found for org ${org.id}`,
       );
       return { emailSent: false, emailFailed: false };
     }
 
     if (!env.NEXTAUTH_URL) {
       logger.error(
-        `[MONTHLY INGESTION LIMIT] NEXTAUTH_URL is not set, cannot send ${kind} email for org ${org.id}`,
+        `[MONTHLY INGESTION LIMIT] NEXTAUTH_URL is not set, cannot send ${variant} email for org ${org.id}`,
       );
       traceException(
-        `[MONTHLY INGESTION LIMIT] NEXTAUTH_URL is not set, cannot send ${kind} email for org ${org.id}`,
+        `[MONTHLY INGESTION LIMIT] NEXTAUTH_URL is not set, cannot send ${variant} email for org ${org.id}`,
       );
       return { emailSent: false, emailFailed: false };
     }
 
     const billingUrl = `${env.NEXTAUTH_URL}/organization/${org.id}/settings/billing`;
-    const sendFn =
-      kind === "suspension"
-        ? sendCloudIngestionLimitSuspensionEmail
-        : sendCloudIngestionLimitWarningEmail;
 
     const emailResults = await Promise.allSettled(
-      adminEmails.map(async (email) => {
-        await sendFn({
+      recipients.map(async (email) => {
+        await sendCloudIngestionLimitEmail({
           env,
+          variant,
           organizationName: org.name,
           currentUsage: cumulativeUsage,
           limit,
@@ -313,7 +345,7 @@ async function sendMonthlyIngestionLimitEmail(
         });
 
         logger.info(
-          `[MONTHLY INGESTION LIMIT] ${kind} email sent to ${email} for org ${org.id}`,
+          `[MONTHLY INGESTION LIMIT] ${variant} email sent to ${email} for org ${org.id}`,
         );
       }),
     );
@@ -324,7 +356,7 @@ async function sendMonthlyIngestionLimitEmail(
       } else {
         emailFailed = true;
         logger.error(
-          `[MONTHLY INGESTION LIMIT] Failed to send ${kind} email for org ${org.id}`,
+          `[MONTHLY INGESTION LIMIT] Failed to send ${variant} email for org ${org.id}`,
           result.reason,
         );
       }
@@ -332,7 +364,7 @@ async function sendMonthlyIngestionLimitEmail(
 
     if (emailSent) {
       recordIncrement(
-        kind === "suspension"
+        variant === "blocked"
           ? "langfuse.queue.usage_threshold_queue.paid_cap_blocking_emails_sent"
           : "langfuse.queue.usage_threshold_queue.paid_cap_warning_emails_sent",
         1,
@@ -348,7 +380,7 @@ async function sendMonthlyIngestionLimitEmail(
     }
   } catch (error) {
     logger.error(
-      `[MONTHLY INGESTION LIMIT] Error sending ${kind} email for org ${org.id}`,
+      `[MONTHLY INGESTION LIMIT] Error sending ${variant} email for org ${org.id}`,
       error,
     );
     emailFailed = true;
@@ -418,13 +450,14 @@ export async function processThresholds(
       org.cloudFreeTierUsageThresholdState === "BLOCKED";
     const cap = org.cloudMonthlyIngestionLimit;
     const previousCapState = org.cloudMonthlyIngestionLimitState;
-    const capEnforcementEnabled =
-      env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true";
+    const capFeatureEnabled =
+      env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true" &&
+      org.cloudConfig?.monthlyIngestionLimitEnabled === true;
 
     let currentCapState: "WARNING" | "BLOCKED" | null = null;
-    if (cap !== null && cap > 0) {
+    if (capFeatureEnabled && cap !== null && cap > 0) {
       if (cumulativeUsage >= cap) {
-        currentCapState = capEnforcementEnabled ? "BLOCKED" : "WARNING";
+        currentCapState = "BLOCKED";
       } else if (
         cumulativeUsage >=
         cap * MONTHLY_INGESTION_LIMIT_WARNING_RATIO
@@ -435,7 +468,7 @@ export async function processThresholds(
 
     let emailSent = false;
     let emailFailed = false;
-    if (cap !== null && cap > 0) {
+    if (capFeatureEnabled && cap !== null && cap > 0) {
       const resetDate = getBillingCycleEnd(org, new Date());
       if (previousCapState !== "BLOCKED" && currentCapState === "BLOCKED") {
         recordIncrement(
@@ -445,7 +478,7 @@ export async function processThresholds(
         );
         const emailResult = await sendMonthlyIngestionLimitEmail(
           org,
-          "suspension",
+          "blocked",
           cap,
           cumulativeUsage,
           resetDate,

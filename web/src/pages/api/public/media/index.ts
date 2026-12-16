@@ -5,8 +5,9 @@ import {
   GetMediaUploadUrlResponseSchema,
 } from "@/src/features/media/validation";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
+import { ingestionSuspendedError } from "@/src/features/public-api/server/toApiAccessScope";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
-import { ForbiddenError, InvalidRequestError } from "@langfuse/shared";
+import { InvalidRequestError } from "@langfuse/shared";
 import { instrumentAsync } from "@langfuse/shared/src/server";
 
 export default withMiddlewares({
@@ -20,9 +21,7 @@ export default withMiddlewares({
     fn: async ({ body, auth }) => {
       // Check if ingestion is suspended due to usage threshold
       if (auth.scope.isIngestionSuspended) {
-        throw new ForbiddenError(
-          "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
-        );
+        throw ingestionSuspendedError(auth.scope);
       }
 
       const { projectId } = auth.scope;

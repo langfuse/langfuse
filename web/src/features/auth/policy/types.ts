@@ -24,6 +24,8 @@ export type PrincipalOrganization = {
   rateLimitOverrides: z.infer<typeof CloudConfigRateLimit>;
   projectIds: string[];
   isIngestionSuspended: boolean;
+  /** Set when ingestion is suspended due to the org's opt-in monthly ingestion cap. */
+  monthlyIngestionLimit?: number | null;
   /** Absent on authz contexts cached before the field existed; no org could have opted in then. */
   accessAuditLogEnabled?: boolean;
 };

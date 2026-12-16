@@ -746,7 +746,10 @@ export const cloudBillingRouter = createTRPCRouter({
         session: ctx.session,
       });
 
-      if (!isCloudBillingEnabled()) {
+      if (
+        !isCloudBillingEnabled() ||
+        env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED !== "true"
+      ) {
         return null;
       }
 
@@ -758,6 +761,10 @@ export const cloudBillingRouter = createTRPCRouter({
       }
 
       const parsedOrg = parseDbOrg(org);
+      if (parsedOrg.cloudConfig?.monthlyIngestionLimitEnabled !== true) {
+        return null;
+      }
+
       const resetDate = getBillingCycleEnd(parsedOrg, new Date());
 
       return {
@@ -768,8 +775,6 @@ export const cloudBillingRouter = createTRPCRouter({
           | null,
         currentCycleUsage: org.cloudCurrentCycleUsage ?? 0,
         billingCycleResetDate: resetDate.toISOString(),
-        enforcementEnabled:
-          env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true",
       };
     }),
   setMonthlyIngestionLimit: protectedOrganizationProcedure
@@ -796,11 +801,13 @@ export const cloudBillingRouter = createTRPCRouter({
         session: ctx.session,
       });
 
-      if (!isCloudBillingEnabled()) {
+      if (
+        !isCloudBillingEnabled() ||
+        env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED !== "true"
+      ) {
         throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message:
-            "Monthly ingestion limits are only available on Langfuse Cloud.",
+          code: "FORBIDDEN",
+          message: "Monthly ingestion caps are not enabled.",
         });
       }
 
@@ -812,6 +819,14 @@ export const cloudBillingRouter = createTRPCRouter({
       }
 
       const parsedOrg = parseDbOrg(org);
+      if (parsedOrg.cloudConfig?.monthlyIngestionLimitEnabled !== true) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "Monthly ingestion caps are not enabled for this organization.",
+        });
+      }
+
       if (!hasPaidBillingState(parsedOrg)) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
@@ -820,14 +835,12 @@ export const cloudBillingRouter = createTRPCRouter({
       }
 
       const currentUsage = org.cloudCurrentCycleUsage ?? 0;
-      const enforcementEnabled =
-        env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true";
       const previousState = org.cloudMonthlyIngestionLimitState;
 
       let nextState: "WARNING" | "BLOCKED" | null = null;
       if (input.monthlyIngestionLimit !== null) {
         if (currentUsage >= input.monthlyIngestionLimit) {
-          nextState = enforcementEnabled ? "BLOCKED" : "WARNING";
+          nextState = "BLOCKED";
         } else if (currentUsage >= input.monthlyIngestionLimit * 0.8) {
           nextState = "WARNING";
         }
@@ -879,7 +892,6 @@ export const cloudBillingRouter = createTRPCRouter({
           | null,
         currentCycleUsage: after.cloudCurrentCycleUsage ?? 0,
         billingCycleResetDate: resetDate.toISOString(),
-        enforcementEnabled,
       };
     }),
 });

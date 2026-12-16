@@ -28,6 +28,7 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { handleMcpRequest } from "@/src/features/mcp/server/transport";
 import { readSelectedToolsets } from "@/src/features/mcp/server/toolsets";
 import { validateMcpRequestSecurity } from "@/src/features/mcp/server/security";
+import { ingestionSuspendedError } from "@/src/features/public-api/server/toApiAccessScope";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
 import { type ServerContext } from "@/src/features/mcp/types";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
@@ -103,7 +104,8 @@ export default async function handler(
 
     // Check if ingestion is suspended due to usage limits
     if (org.isIngestionSuspended) {
-      throw new ForbiddenError(
+      throw ingestionSuspendedError(
+        org,
         "Access suspended: Usage threshold exceeded. Please upgrade your plan.",
       );
     }

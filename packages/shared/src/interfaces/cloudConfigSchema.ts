@@ -120,6 +120,9 @@ export const CloudConfigSchema = z.object({
 
   // custom rate limits for an organization
   rateLimitOverrides: CloudConfigRateLimit.optional(),
+
+  // per-org rollout gate for opt-in monthly ingestion caps
+  monthlyIngestionLimitEnabled: z.boolean().optional(),
 });
 
 export type CloudConfigSchema = z.infer<typeof CloudConfigSchema>;

@@ -1,5 +1,6 @@
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
+import { ingestionSuspendedError } from "@/src/features/public-api/server/toApiAccessScope";
 import {
   logger,
   markProjectAsOtelUser,
@@ -7,7 +8,6 @@ import {
   getLangfuseHeaderValue,
 } from "@langfuse/shared/src/server";
 import { z } from "zod";
-import { ForbiddenError } from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
 import {
   gunzipOtelRequestBody,
@@ -37,9 +37,7 @@ export default withMiddlewares({
     fn: async ({ req, res, auth }) => {
       // Check if ingestion is suspended due to usage threshold
       if (auth.scope.isIngestionSuspended) {
-        throw new ForbiddenError(
-          "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
-        );
+        throw ingestionSuspendedError(auth.scope);
       }
 
       // Mark project as using OTEL API

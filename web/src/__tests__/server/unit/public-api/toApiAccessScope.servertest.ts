@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { InternalServerError } from "@langfuse/shared";
 
-import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
+import {
+  ingestionSuspendedError,
+  toApiAccessScope,
+} from "@/src/features/public-api/server/toApiAccessScope";
 import { type Principal } from "@/src/features/auth/policy/types";
 
 const scopeOrg = {
@@ -106,5 +109,25 @@ describe("toApiAccessScope", () => {
         { orgId: "org_1", projectId: null },
       ),
     ).toThrow(InternalServerError);
+  });
+
+  it("formats 403 error naming the monthly cap and org billing link", () => {
+    const capError = ingestionSuspendedError({
+      orgId: "org_1",
+      monthlyIngestionLimit: 100_000,
+    });
+    expect(capError.httpCode).toBe(403);
+    expect(capError.message).toContain(
+      "Monthly ingestion cap of 100,000 units reached for this organization",
+    );
+    expect(capError.message).toContain("/organization/org_1/settings/billing");
+
+    const freeTierError = ingestionSuspendedError({
+      orgId: "org_1",
+      monthlyIngestionLimit: null,
+    });
+    expect(freeTierError.message).toBe(
+      "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
+    );
   });
 });

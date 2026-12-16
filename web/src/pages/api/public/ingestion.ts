@@ -14,12 +14,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { telemetry } from "@/src/features/telemetry";
 import { clickHouseRouteForRequest } from "@/src/features/public-api/server/clickHouseRequestTags";
-import {
-  jsonSchema,
-  MethodNotAllowedError,
-  BaseError,
-  ForbiddenError,
-} from "@langfuse/shared";
+import { jsonSchema, MethodNotAllowedError, BaseError } from "@langfuse/shared";
+import { ingestionSuspendedError } from "@/src/features/public-api/server/toApiAccessScope";
 import { isPrismaException } from "@/src/utils/exceptions";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { setRetryAfterHeader } from "@/src/features/public-api/server/writeError";
@@ -134,9 +130,7 @@ export default async function handler(
     const projectId = scope.projectId;
     projectIdForIngestFailure = projectId;
     if (scope.isIngestionSuspended) {
-      throw new ForbiddenError(
-        "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
-      );
+      throw ingestionSuspendedError(scope);
     }
     const authCheck = { validKey: true as const, scope };
 

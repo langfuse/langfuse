@@ -480,136 +480,114 @@ describe("processThresholds", () => {
             activeSubscriptionId: "sub_123",
             isLegacySubscription: false,
           },
+          monthlyIngestionLimitEnabled: true,
         },
         ...overrides,
       });
 
-    it("leaves state null when paid org has no cap configured", async () => {
-      const org = paidOrg({ cloudMonthlyIngestionLimit: null });
-
-      const result = await processThresholds(org, 10_000_000);
-
-      expect(result.updateData.cloudMonthlyIngestionLimitState).toBeNull();
-      expect(result.updateData.shouldInvalidateCache).toBe(false);
-      expect(result.actionTaken).toBe("PAID_PLAN");
-    });
-
-    it("sets WARNING at 80% of configured monthly cap", async () => {
-      const org = paidOrg({
-        cloudMonthlyIngestionLimit: 1_000_000,
-        cloudMonthlyIngestionLimitState: null,
-      });
-
-      const result = await processThresholds(org, 800_000);
-
-      expect(result.updateData.cloudMonthlyIngestionLimitState).toBe("WARNING");
-      expect(result.updateData.shouldInvalidateCache).toBe(false);
-    });
-
-    it("does not block at 100% when LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED is false", async () => {
-      const originalEnv =
+    const withKillSwitch = async (
+      value: "true" | "false",
+      run: (fn: typeof processThresholds) => Promise<void>,
+    ) => {
+      const original =
         process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
-      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "false";
+      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = value;
       vi.resetModules();
-
       try {
-        const { processThresholds: processThresholdsDisabled } =
-          await import("../ee/usageThresholds/thresholdProcessing");
+        const mod = await import("../ee/usageThresholds/thresholdProcessing");
+        await run(mod.processThresholds);
+      } finally {
+        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
+          original;
+        vi.resetModules();
+      }
+    };
+
+    it("leaves state null when paid org has no cap configured", async () => {
+      await withKillSwitch("true", async (fn) => {
+        const org = paidOrg({ cloudMonthlyIngestionLimit: null });
+        const result = await fn(org, 10_000_000);
+        expect(result.updateData.cloudMonthlyIngestionLimitState).toBeNull();
+        expect(result.updateData.shouldInvalidateCache).toBe(false);
+        expect(result.actionTaken).toBe("PAID_PLAN");
+      });
+    });
+
+    it("skips evaluation when per-org gate is not enabled", async () => {
+      await withKillSwitch("true", async (fn) => {
         const org = paidOrg({
+          cloudConfig: {
+            stripe: {
+              customerId: "cus_123",
+              activeSubscriptionId: "sub_123",
+              isLegacySubscription: false,
+            },
+          },
           cloudMonthlyIngestionLimit: 1_000_000,
           cloudMonthlyIngestionLimitState: null,
         });
-
-        const result = await processThresholdsDisabled(org, 1_000_000);
-
-        expect(result.updateData.cloudMonthlyIngestionLimitState).toBe(
-          "WARNING",
-        );
+        const result = await fn(org, 1_500_000);
+        expect(result.updateData.cloudMonthlyIngestionLimitState).toBeNull();
         expect(result.updateData.shouldInvalidateCache).toBe(false);
-      } finally {
-        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
-          originalEnv;
-        vi.resetModules();
-      }
+      });
     });
 
-    it("sets BLOCKED and invalidates cache at 100% when LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED is true", async () => {
-      const originalEnv =
-        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
-      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "true";
-      vi.resetModules();
+    it("sets WARNING at 80% and BLOCKED at 100% when kill switch and per-org gate are enabled", async () => {
+      await withKillSwitch("true", async (fn) => {
+        const warningResult = await fn(
+          paidOrg({
+            cloudMonthlyIngestionLimit: 1_000_000,
+            cloudMonthlyIngestionLimitState: null,
+          }),
+          800_000,
+        );
+        expect(warningResult.updateData.cloudMonthlyIngestionLimitState).toBe(
+          "WARNING",
+        );
+        expect(warningResult.updateData.shouldInvalidateCache).toBe(false);
 
-      try {
-        const { processThresholds: processThresholdsEnabled } =
-          await import("../ee/usageThresholds/thresholdProcessing");
-        const org = paidOrg({
-          cloudMonthlyIngestionLimit: 1_000_000,
-          cloudMonthlyIngestionLimitState: "WARNING",
-        });
-
-        const result = await processThresholdsEnabled(org, 1_000_000);
-
-        expect(result.updateData.cloudMonthlyIngestionLimitState).toBe(
+        const blockedResult = await fn(
+          paidOrg({
+            cloudMonthlyIngestionLimit: 1_000_000,
+            cloudMonthlyIngestionLimitState: "WARNING",
+          }),
+          1_000_000,
+        );
+        expect(blockedResult.updateData.cloudMonthlyIngestionLimitState).toBe(
           "BLOCKED",
         );
-        expect(result.updateData.shouldInvalidateCache).toBe(true);
-      } finally {
-        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
-          originalEnv;
-        vi.resetModules();
-      }
+        expect(blockedResult.updateData.shouldInvalidateCache).toBe(true);
+      });
     });
 
-    it("unblocks and invalidates cache when billing cycle resets below 80%", async () => {
-      const originalEnv =
-        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
-      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "true";
-      vi.resetModules();
-
-      try {
-        const { processThresholds: processThresholdsEnabled } =
-          await import("../ee/usageThresholds/thresholdProcessing");
-        const org = paidOrg({
-          cloudMonthlyIngestionLimit: 1_000_000,
-          cloudMonthlyIngestionLimitState: "BLOCKED",
-        });
-
-        const result = await processThresholdsEnabled(org, 10_000);
-
-        expect(result.updateData.cloudMonthlyIngestionLimitState).toBeNull();
-        expect(result.updateData.shouldInvalidateCache).toBe(true);
-      } finally {
-        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
-          originalEnv;
-        vi.resetModules();
-      }
-    });
-
-    it("unblocks and invalidates cache if enforcement flag is disabled while org was BLOCKED", async () => {
-      const originalEnv =
-        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
-      process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "false";
-      vi.resetModules();
-
-      try {
-        const { processThresholds: processThresholdsDisabled } =
-          await import("../ee/usageThresholds/thresholdProcessing");
-        const org = paidOrg({
-          cloudMonthlyIngestionLimit: 1_000_000,
-          cloudMonthlyIngestionLimitState: "BLOCKED",
-        });
-
-        const result = await processThresholdsDisabled(org, 1_100_000);
-
-        expect(result.updateData.cloudMonthlyIngestionLimitState).toBe(
-          "WARNING",
+    it("unblocks and invalidates cache on billing cycle reset or when kill switch is turned off", async () => {
+      await withKillSwitch("true", async (fn) => {
+        const resetResult = await fn(
+          paidOrg({
+            cloudMonthlyIngestionLimit: 1_000_000,
+            cloudMonthlyIngestionLimitState: "BLOCKED",
+          }),
+          10_000,
         );
-        expect(result.updateData.shouldInvalidateCache).toBe(true);
-      } finally {
-        process.env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
-          originalEnv;
-        vi.resetModules();
-      }
+        expect(
+          resetResult.updateData.cloudMonthlyIngestionLimitState,
+        ).toBeNull();
+        expect(resetResult.updateData.shouldInvalidateCache).toBe(true);
+      });
+
+      await withKillSwitch("false", async (fn) => {
+        const killSwitchOffResult = await fn(
+          paidOrg({
+            cloudMonthlyIngestionLimit: 1_000_000,
+            cloudMonthlyIngestionLimitState: "BLOCKED",
+          }),
+          1_100_000,
+        );
+        expect(
+          killSwitchOffResult.updateData.cloudMonthlyIngestionLimitState,
+        ).toBeNull();
+        expect(killSwitchOffResult.updateData.shouldInvalidateCache).toBe(true);
+      });
     });
   });
 });

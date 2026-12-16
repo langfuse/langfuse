@@ -422,6 +422,7 @@ describe("cloudBillingRouter provider dispatch", () => {
           activeSubscriptionId: "sub_123",
           isLegacySubscription: false,
         },
+        monthlyIngestionLimitEnabled: true,
       },
       cloudBillingCycleAnchor: new Date("2026-01-01T00:00:00.000Z"),
       cloudCurrentCycleUsage: 100_000,
@@ -452,36 +453,87 @@ describe("cloudBillingRouter provider dispatch", () => {
       } as never);
     };
 
-    it("checks langfuseCloudBilling:CRUD RBAC and rejects free-tier orgs", async () => {
-      const findUnique = vi
-        .fn()
-        .mockResolvedValue(paidOrgRow({ cloudConfig: null }));
-
-      await expect(
-        limitCaller({ findUnique }).setMonthlyIngestionLimit({
-          orgId: ORG_ID,
-          monthlyIngestionLimit: 500_000,
-        }),
-      ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
-
-      expect(mocks.throwIfNoOrganizationAccess).toHaveBeenCalledWith(
-        expect.objectContaining({
-          organizationId: ORG_ID,
-          scope: "langfuseCloudBilling:CRUD",
-        }),
-      );
-    });
-
-    it("sets BLOCKED, audit-logs, and invalidates API key cache when lowered at or below usage with enforcement enabled", async () => {
+    const withKillSwitch = async (
+      value: "true" | "false",
+      run: () => Promise<void>,
+    ) => {
       const { env } = await import("@/src/env.mjs");
       const mutableEnv = env as {
         LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED: "true" | "false";
       };
       const original =
         mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
-      mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "true";
-
+      mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = value;
       try {
+        await run();
+      } finally {
+        mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
+          original;
+      }
+    };
+
+    it("rejects when kill switch or per-org gate is off, and rejects free-tier orgs", async () => {
+      await withKillSwitch("false", async () => {
+        expect(
+          await limitCaller().getMonthlyIngestionLimit({ orgId: ORG_ID }),
+        ).toBeNull();
+        await expect(
+          limitCaller().setMonthlyIngestionLimit({
+            orgId: ORG_ID,
+            monthlyIngestionLimit: 500_000,
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      });
+
+      await withKillSwitch("true", async () => {
+        const noOrgGate = vi.fn().mockResolvedValue(
+          paidOrgRow({
+            cloudConfig: {
+              stripe: {
+                customerId: "cus_123",
+                activeSubscriptionId: "sub_123",
+                isLegacySubscription: false,
+              },
+            },
+          }),
+        );
+        expect(
+          await limitCaller({ findUnique: noOrgGate }).getMonthlyIngestionLimit(
+            { orgId: ORG_ID },
+          ),
+        ).toBeNull();
+        await expect(
+          limitCaller({ findUnique: noOrgGate }).setMonthlyIngestionLimit({
+            orgId: ORG_ID,
+            monthlyIngestionLimit: 500_000,
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+        const freeTierWithGate = vi.fn().mockResolvedValue(
+          paidOrgRow({
+            cloudConfig: { monthlyIngestionLimitEnabled: true },
+          }),
+        );
+        await expect(
+          limitCaller({
+            findUnique: freeTierWithGate,
+          }).setMonthlyIngestionLimit({
+            orgId: ORG_ID,
+            monthlyIngestionLimit: 500_000,
+          }),
+        ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+
+        expect(mocks.throwIfNoOrganizationAccess).toHaveBeenCalledWith(
+          expect.objectContaining({
+            organizationId: ORG_ID,
+            scope: "langfuseCloudBilling:CRUD",
+          }),
+        );
+      });
+    });
+
+    it("sets BLOCKED, audit-logs, and invalidates API key cache when lowered at or below usage", async () => {
+      await withKillSwitch("true", async () => {
         const update = vi.fn().mockResolvedValue({
           cloudMonthlyIngestionLimit: 50_000,
           cloudMonthlyIngestionLimitState: "BLOCKED",
@@ -512,81 +564,43 @@ describe("cloudBillingRouter provider dispatch", () => {
         );
         expect(mocks.invalidateCachedOrgApiKeys).toHaveBeenCalledWith(ORG_ID);
         expect(result.monthlyIngestionLimitState).toBe("BLOCKED");
-      } finally {
-        mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
-          original;
-      }
+      });
     });
 
-    it("sets WARNING without blocking or invalidating cache when lowered at or below usage with enforcement disabled", async () => {
-      const { env } = await import("@/src/env.mjs");
-      const mutableEnv = env as {
-        LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED: "true" | "false";
-      };
-      const original =
-        mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED;
-      mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "false";
-
-      try {
+    it("clears BLOCKED state and invalidates API key cache immediately when limit is removed", async () => {
+      await withKillSwitch("true", async () => {
+        const findUnique = vi.fn().mockResolvedValue(
+          paidOrgRow({
+            cloudMonthlyIngestionLimit: 50_000,
+            cloudMonthlyIngestionLimitState: "BLOCKED",
+          }),
+        );
         const update = vi.fn().mockResolvedValue({
-          cloudMonthlyIngestionLimit: 50_000,
-          cloudMonthlyIngestionLimitState: "WARNING",
+          cloudMonthlyIngestionLimit: null,
+          cloudMonthlyIngestionLimitState: null,
           cloudCurrentCycleUsage: 100_000,
         });
 
-        const result = await limitCaller({ update }).setMonthlyIngestionLimit({
+        const result = await limitCaller({
+          findUnique,
+          update,
+        }).setMonthlyIngestionLimit({
           orgId: ORG_ID,
-          monthlyIngestionLimit: 50_000,
+          monthlyIngestionLimit: null,
         });
 
         expect(update).toHaveBeenCalledWith(
           expect.objectContaining({
             data: {
-              cloudMonthlyIngestionLimit: 50_000,
-              cloudMonthlyIngestionLimitState: "WARNING",
+              cloudMonthlyIngestionLimit: null,
+              cloudMonthlyIngestionLimitState: null,
             },
           }),
         );
-        expect(mocks.invalidateCachedOrgApiKeys).not.toHaveBeenCalled();
-        expect(result.monthlyIngestionLimitState).toBe("WARNING");
-      } finally {
-        mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED =
-          original;
-      }
-    });
-
-    it("clears BLOCKED state and invalidates API key cache immediately when limit is removed", async () => {
-      const findUnique = vi.fn().mockResolvedValue(
-        paidOrgRow({
-          cloudMonthlyIngestionLimit: 50_000,
-          cloudMonthlyIngestionLimitState: "BLOCKED",
-        }),
-      );
-      const update = vi.fn().mockResolvedValue({
-        cloudMonthlyIngestionLimit: null,
-        cloudMonthlyIngestionLimitState: null,
-        cloudCurrentCycleUsage: 100_000,
+        expect(mocks.invalidateCachedOrgApiKeys).toHaveBeenCalledWith(ORG_ID);
+        expect(result.monthlyIngestionLimit).toBeNull();
+        expect(result.monthlyIngestionLimitState).toBeNull();
       });
-
-      const result = await limitCaller({
-        findUnique,
-        update,
-      }).setMonthlyIngestionLimit({
-        orgId: ORG_ID,
-        monthlyIngestionLimit: null,
-      });
-
-      expect(update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: {
-            cloudMonthlyIngestionLimit: null,
-            cloudMonthlyIngestionLimitState: null,
-          },
-        }),
-      );
-      expect(mocks.invalidateCachedOrgApiKeys).toHaveBeenCalledWith(ORG_ID);
-      expect(result.monthlyIngestionLimit).toBeNull();
-      expect(result.monthlyIngestionLimitState).toBeNull();
     });
   });
 });
