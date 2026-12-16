@@ -123,6 +123,98 @@ describe("parseGatewayMcpServerImportJson", () => {
     );
   });
 
+  it("parses Zed context_servers and mcp-remote bridge configs", () => {
+    const zed = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        context_servers: {
+          grafana: {
+            url: "https://grafana-mcp.internal.example.com/mcp",
+            headers: { Authorization: "Bearer glsa_test" },
+          },
+        },
+      }),
+    );
+    expect(zed.ok).toBe(true);
+    if (!zed.ok) return;
+    expect(zed.values).toMatchObject({
+      name: "grafana",
+      url: "https://grafana-mcp.internal.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "glsa_test",
+    });
+
+    const posthog = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          posthog: {
+            command: "npx",
+            args: ["-y", "mcp-remote@latest", "https://mcp.posthog.com/mcp"],
+          },
+        },
+      }),
+    );
+    expect(posthog.ok).toBe(true);
+    if (!posthog.ok) return;
+    expect(posthog.values).toMatchObject({
+      name: "posthog",
+      url: "https://mcp.posthog.com/mcp",
+      authType: "NONE",
+    });
+    expect(posthog.setupNote).toContain("mcp-remote");
+
+    const withHeader = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          linear: {
+            command: "npx",
+            args: [
+              "-y",
+              "mcp-remote",
+              "https://mcp.linear.app/mcp",
+              "--header",
+              "Authorization: Bearer lin_api_123",
+            ],
+          },
+        },
+      }),
+    );
+    expect(withHeader.ok).toBe(true);
+    if (!withHeader.ok) return;
+    expect(withHeader.values).toMatchObject({
+      name: "linear",
+      url: "https://mcp.linear.app/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "lin_api_123",
+    });
+    expect(withHeader.setupNote).toBeUndefined();
+
+    const sseOnly = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          legacy: {
+            command: "npx",
+            args: [
+              "-y",
+              "mcp-remote",
+              "https://legacy.example.com/sse",
+              "--transport",
+              "sse-only",
+            ],
+          },
+        },
+      }),
+    );
+    expect(sseOnly).toEqual({
+      ok: false,
+      error:
+        'Only remote Streamable HTTP servers can go through the gateway. "legacy" uses legacy SSE transport.',
+    });
+  });
+
   it("skips reserved headers, prefers Authorization, and reports extra headers", () => {
     const result = parseGatewayMcpServerImportJson(
       JSON.stringify({

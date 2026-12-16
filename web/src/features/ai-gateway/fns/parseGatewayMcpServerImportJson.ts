@@ -24,6 +24,8 @@ const REMOTE_TRANSPORTS = new Set([
 ]);
 const PLACEHOLDER_PATTERN = /\$\{[^}]+\}/;
 const BEARER_PREFIX_PATTERN = /^bearer(?:\s+(.*))?$/i;
+const MCP_REMOTE_TOKEN_PATTERN = /(?:^|[/\\])mcp-remote(?:@[^\s]+)?$/i;
+const URL_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
 const DEFAULT_HEADER_LOWER = GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME.toLowerCase();
 
 const RecordSchema = z.record(z.string(), z.unknown());
@@ -35,6 +37,7 @@ const ServerEntrySchema = z.object({
   serverUrl: OptionalString,
   httpUrl: OptionalString,
   command: OptionalString,
+  args: z.array(z.unknown()).optional().catch(undefined),
   headers: RecordSchema.optional().catch(undefined),
 });
 
@@ -77,7 +80,8 @@ export function parseGatewayMcpServerImportJson(
 
   const nestedMap =
     RecordSchema.safeParse(root.data.mcpServers).data ??
-    RecordSchema.safeParse(root.data.servers).data;
+    RecordSchema.safeParse(root.data.servers).data ??
+    RecordSchema.safeParse(root.data.context_servers).data;
   const singleEntry = !nestedMap
     ? ServerEntrySchema.safeParse(root.data).data
     : undefined;
@@ -110,17 +114,22 @@ export function parseGatewayMcpServerImportJson(
   for (const [name, config] of entries) {
     const label = name ? `"${name}"` : "This server";
     const transport = (config.type ?? config.transport)?.trim().toLowerCase();
-    const rawUrl = [config.url, config.serverUrl, config.httpUrl]
+    const directUrl = [config.url, config.serverUrl, config.httpUrl]
       .find((value) => typeof value === "string" && value.trim().length > 0)
       ?.trim();
+    const bridge = directUrl ? null : unwrapMcpRemote(config);
+    const rawUrl = directUrl ?? bridge?.url;
 
-    if (transport === "sse") {
+    if (transport === "sse" || bridge?.isSseOnly) {
       firstError =
         firstError ??
         `Only remote Streamable HTTP servers can go through the gateway. ${label} uses legacy SSE transport.`;
       continue;
     }
-    if ((transport && !REMOTE_TRANSPORTS.has(transport)) || !rawUrl) {
+    if (
+      (!bridge && transport && !REMOTE_TRANSPORTS.has(transport)) ||
+      !rawUrl
+    ) {
       firstError =
         firstError ??
         `Only remote Streamable HTTP servers can go through the gateway. ${label} runs a local command (stdio).`;
@@ -136,11 +145,16 @@ export function parseGatewayMcpServerImportJson(
       continue;
     }
 
+    const mergedHeaders = bridge
+      ? { ...(config.headers ?? {}), ...bridge.headers }
+      : config.headers;
+
     return buildImportResult(
       name,
       parsedUrl.data,
-      config.headers,
+      mergedHeaders,
       entries.length - 1,
+      bridge !== null,
     );
   }
 
@@ -156,6 +170,7 @@ function buildImportResult(
   url: string,
   rawHeaders: Record<string, unknown> | undefined,
   skippedCount: number,
+  fromMcpRemote: boolean,
 ): Extract<ParseGatewayMcpServerImportJsonResult, { ok: true }> {
   const notes: string[] = [];
   const urlPlaceholder = PLACEHOLDER_PATTERN.exec(url);
@@ -214,6 +229,10 @@ function buildImportResult(
       ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
       : "";
     values.authHeaderValue = placeholder ? "" : rawSecret;
+  } else if (fromMcpRemote) {
+    notes.push(
+      "Imported from an mcp-remote config. If this server requires sign-in, switch Authentication to OAuth.",
+    );
   }
 
   const serverPart = sourceName
@@ -230,6 +249,62 @@ function buildImportResult(
     summary: `${serverPart}${skippedPart}.${headerPart}`,
     setupNote: notes.length > 0 ? notes.join(" ") : undefined,
   };
+}
+
+function unwrapMcpRemote(config: z.infer<typeof ServerEntrySchema>) {
+  const stringArgs = (config.args ?? []).filter(
+    (arg): arg is string => typeof arg === "string",
+  );
+  const command = config.command?.trim() ?? "";
+  let startIndex = -1;
+  if (MCP_REMOTE_TOKEN_PATTERN.test(command)) {
+    startIndex = 0;
+  } else {
+    const idx = stringArgs.findIndex((arg) =>
+      MCP_REMOTE_TOKEN_PATTERN.test(arg.trim()),
+    );
+    if (idx >= 0) startIndex = idx + 1;
+  }
+  if (startIndex < 0) return null;
+
+  let url: string | undefined;
+  let isSseOnly = false;
+  const headers: Record<string, string> = {};
+
+  for (let i = startIndex; i < stringArgs.length; i += 1) {
+    const arg = stringArgs[i]!.trim();
+    if (arg === "--header" && i + 1 < stringArgs.length) {
+      addHeaderArg(headers, stringArgs[i + 1]!);
+      i += 1;
+    } else if (arg.startsWith("--header=")) {
+      addHeaderArg(headers, arg.slice("--header=".length));
+    } else if (arg === "--transport" && i + 1 < stringArgs.length) {
+      if (stringArgs[i + 1]!.trim().toLowerCase() === "sse-only") {
+        isSseOnly = true;
+      }
+      i += 1;
+    } else if (arg.startsWith("--transport=")) {
+      if (
+        arg.slice("--transport=".length).trim().toLowerCase() === "sse-only"
+      ) {
+        isSseOnly = true;
+      }
+    } else if (!arg.startsWith("-") && !url && URL_SCHEME_PATTERN.test(arg)) {
+      url = arg;
+    }
+  }
+
+  return { url, isSseOnly, headers };
+}
+
+function addHeaderArg(headers: Record<string, string>, raw: string) {
+  const colonIndex = raw.indexOf(":");
+  if (colonIndex <= 0) return;
+  const name = raw.slice(0, colonIndex).trim();
+  const value = raw.slice(colonIndex + 1).trim();
+  if (name.length > 0 && value.length > 0) {
+    headers[name] = value;
+  }
 }
 
 function normalizeServerName(rawName: string): string {
