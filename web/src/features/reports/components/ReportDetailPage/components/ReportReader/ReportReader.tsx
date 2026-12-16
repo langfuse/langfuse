@@ -61,6 +61,16 @@ type ReportExportActions = {
   onCopyMarkdown: () => void;
 };
 
+function getCopyDisabled(state: ReaderState, isExportBusy: boolean) {
+  if (state.type === "ready" && !state.document) {
+    return { reason: "No document selected." };
+  }
+  if (isExportBusy) {
+    return { reason: "Preparing Markdown." };
+  }
+  return undefined;
+}
+
 export function ReportReader({
   reportPath,
   revision,
@@ -81,6 +91,7 @@ export function ReportReader({
   const isExportBusy =
     exportActions?.status === "downloading" ||
     exportActions?.status === "copying";
+  const copyDisabled = getCopyDisabled(state, isExportBusy);
   const hasHeaderActions =
     state.type === "ready" &&
     (Boolean(exportActions) || state.history.length > 0);
@@ -107,11 +118,7 @@ export function ReportReader({
               id: "copy-markdown",
               title: COPY_MARKDOWN_TITLES[exportActions.status],
               icon: exportActions.status === "copied" ? Check : Copy,
-              disabled: (() => {
-                if (!state.document) return { reason: "No document selected." };
-                if (isExportBusy) return { reason: "Preparing Markdown." };
-                return undefined;
-              })(),
+              disabled: copyDisabled,
               onClick: exportActions.onCopyMarkdown,
             },
           ]}

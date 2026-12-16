@@ -7,6 +7,10 @@ import {
 } from "d3-shape";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import {
+  BAR_RADIUS,
+  X_AXIS_LABEL_CHARACTER_WIDTH,
+} from "@/src/components/design-system/charts/constants";
+import {
   type MultiQuerySeries,
   type MultiQueryValue,
 } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
@@ -63,6 +67,14 @@ const TEXT_PRIMARY = "#0f172a";
 const TEXT_MUTED = "#64748b";
 
 const CHART_WIDTH = 720;
+const PLOT_FRAME = {
+  left: 74,
+  right: 24,
+  top: 68,
+  height: 220,
+  bottom: 68 + 220,
+  width: CHART_WIDTH - 74 - 24,
+} as const;
 
 const MONTHS_UTC = [
   "Jan",
@@ -325,6 +337,60 @@ function computeYMax(minVal: number, maxVal: number): number {
   return maxVal === 0 ? 1 : maxVal * 1.1;
 }
 
+function timeSpanMs(times: string[]): number {
+  if (times.length < 2) return 0;
+  return Math.abs(
+    new Date(times[times.length - 1]!).getTime() -
+      new Date(times[0]!).getTime(),
+  );
+}
+
+function renderYAxisGrid({
+  yScale,
+  plotLeft,
+  plotWidth,
+  formatTick,
+}: {
+  yScale: ReturnType<typeof scaleLinear<number, number>>;
+  plotLeft: number;
+  plotWidth: number;
+  formatTick: (tick: number) => string;
+}): string[] {
+  const parts: string[] = [];
+  for (const tick of yScale.ticks(5)) {
+    const y = yScale(tick);
+    const label = formatTick(tick);
+    parts.push(
+      `<line x1="${plotLeft}" y1="${y.toFixed(1)}" x2="${plotLeft + plotWidth}" y2="${y.toFixed(1)}" stroke="${GRID_COLOR}" stroke-dasharray="${tick === 0 ? "" : "3 3"}"/>`,
+      `<text x="${plotLeft - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="11" fill="${TEXT_MUTED}">${escapeXml(label)}</text>`,
+    );
+  }
+  return parts;
+}
+
+function renderTimeSeriesXAxis({
+  times,
+  getX,
+  plotBottom,
+}: {
+  times: string[];
+  getX: (time: string) => number | undefined;
+  plotBottom: number;
+}): string[] {
+  const spanMs = timeSpanMs(times);
+  const visibleXIndices = pickTickIndices(times.length, 6);
+  const parts: string[] = [];
+  for (const [index, time] of times.entries()) {
+    if (!visibleXIndices.has(index)) continue;
+    const x = getX(time);
+    if (x === undefined) continue;
+    parts.push(
+      `<text x="${x.toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="10" fill="${TEXT_MUTED}">${escapeXml(formatBucketTick(time, spanMs))}</text>`,
+    );
+  }
+  return parts;
+}
+
 function renderLineOrAreaChart(
   ctx: ChartRenderContext,
   filled: boolean,
@@ -344,51 +410,29 @@ function renderLineOrAreaChart(
   const maxVal = Math.max(0, ...numericValues);
   const yMax = computeYMax(minVal, maxVal);
 
-  const marginLeft = 74;
-  const marginRight = 24;
-  const plotTop = 68;
-  const plotHeight = 220;
-  const plotBottom = plotTop + plotHeight;
-  const plotWidth = CHART_WIDTH - marginLeft - marginRight;
-
   const xScale = scalePoint<string>()
     .domain(times)
-    .range([marginLeft, marginLeft + plotWidth])
+    .range([PLOT_FRAME.left, PLOT_FRAME.left + PLOT_FRAME.width])
     .padding(times.length === 1 ? 0.5 : 0.05);
   const yScale = scaleLinear()
     .domain([minVal, yMax])
     .nice(5)
-    .range([plotBottom, plotTop]);
+    .range([PLOT_FRAME.bottom, PLOT_FRAME.top]);
 
-  const yTicks = yScale.ticks(5);
-  const spanMs =
-    times.length >= 2
-      ? Math.abs(
-          new Date(times[times.length - 1]!).getTime() -
-            new Date(times[0]!).getTime(),
-        )
-      : 0;
-  const visibleXIndices = pickTickIndices(times.length, 6);
-
-  const parts: string[] = [];
-
-  for (const tick of yTicks) {
-    const y = yScale(tick);
-    const label = formatMetricCompact(tick, ctx.unit, ctx.formulaOnly);
-    parts.push(
-      `<line x1="${marginLeft}" y1="${y.toFixed(1)}" x2="${marginLeft + plotWidth}" y2="${y.toFixed(1)}" stroke="${GRID_COLOR}" stroke-dasharray="${tick === 0 ? "" : "3 3"}"/>`,
-      `<text x="${marginLeft - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="11" fill="${TEXT_MUTED}">${escapeXml(label)}</text>`,
-    );
-  }
-
-  for (const [index, time] of times.entries()) {
-    if (!visibleXIndices.has(index)) continue;
-    const x = xScale(time);
-    if (x === undefined) continue;
-    parts.push(
-      `<text x="${x.toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="10" fill="${TEXT_MUTED}">${escapeXml(formatBucketTick(time, spanMs))}</text>`,
-    );
-  }
+  const parts: string[] = [
+    ...renderYAxisGrid({
+      yScale,
+      plotLeft: PLOT_FRAME.left,
+      plotWidth: PLOT_FRAME.width,
+      formatTick: (tick) =>
+        formatMetricCompact(tick, ctx.unit, ctx.formulaOnly),
+    }),
+    ...renderTimeSeriesXAxis({
+      times,
+      getX: (time) => xScale(time),
+      plotBottom: PLOT_FRAME.bottom,
+    }),
+  ];
 
   const baselineY = yScale(Math.max(0, yScale.domain()[0] ?? 0));
   const legendEntries: { label: string; color: string }[] = [];
@@ -411,7 +455,7 @@ function renderLineOrAreaChart(
     if (filled) {
       const areaGen = d3Area<{ time: string; value: number | null }>()
         .defined((d) => d.value !== null)
-        .x((d) => xScale(d.time) ?? marginLeft)
+        .x((d) => xScale(d.time) ?? PLOT_FRAME.left)
         .y0(baselineY)
         .y1((d) => yScale(d.value!));
       const areaPath = areaGen(points);
@@ -424,7 +468,7 @@ function renderLineOrAreaChart(
 
     const lineGen = d3Line<{ time: string; value: number | null }>()
       .defined((d) => d.value !== null)
-      .x((d) => xScale(d.time) ?? marginLeft)
+      .x((d) => xScale(d.time) ?? PLOT_FRAME.left)
       .y((d) => yScale(d.value!));
     const linePath = lineGen(points);
     if (linePath) {
@@ -451,11 +495,11 @@ function renderLineOrAreaChart(
 
   const legend = renderLegend({
     entries: legendEntries,
-    startY: plotBottom + 44,
+    startY: PLOT_FRAME.bottom + 44,
     leftX: 20,
     maxWidth: CHART_WIDTH - 40,
   });
-  const totalHeight = plotBottom + 36 + legend.height + 8;
+  const totalHeight = PLOT_FRAME.bottom + 36 + legend.height + 8;
 
   return wrapSvgFrame({
     width: CHART_WIDTH,
@@ -494,45 +538,37 @@ function renderBarTimeSeriesChart(ctx: ChartRenderContext): string | null {
     maxStack = 1;
   }
 
-  const marginLeft = 74;
-  const marginRight = 24;
-  const plotTop = 68;
-  const plotHeight = 220;
-  const plotBottom = plotTop + plotHeight;
-  const plotWidth = CHART_WIDTH - marginLeft - marginRight;
-
   const xScale = scaleBand<string>()
     .domain(times)
-    .range([marginLeft, marginLeft + plotWidth])
+    .range([PLOT_FRAME.left, PLOT_FRAME.left + PLOT_FRAME.width])
     .padding(0.22);
   const yScale = scaleLinear()
     .domain([minStack, maxStack])
     .nice(5)
-    .range([plotBottom, plotTop]);
+    .range([PLOT_FRAME.bottom, PLOT_FRAME.top]);
 
   const barWidth = Math.min(xScale.bandwidth(), 48);
   const barOffset = (xScale.bandwidth() - barWidth) / 2;
 
-  const parts: string[] = [];
-  for (const tick of yScale.ticks(5)) {
-    const y = yScale(tick);
-    const label = formatMetricCompact(tick, ctx.unit, ctx.formulaOnly);
-    parts.push(
-      `<line x1="${marginLeft}" y1="${y.toFixed(1)}" x2="${marginLeft + plotWidth}" y2="${y.toFixed(1)}" stroke="${GRID_COLOR}" stroke-dasharray="${tick === 0 ? "" : "3 3"}"/>`,
-      `<text x="${marginLeft - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="11" fill="${TEXT_MUTED}">${escapeXml(label)}</text>`,
-    );
-  }
+  const parts: string[] = [
+    ...renderYAxisGrid({
+      yScale,
+      plotLeft: PLOT_FRAME.left,
+      plotWidth: PLOT_FRAME.width,
+      formatTick: (tick) =>
+        formatMetricCompact(tick, ctx.unit, ctx.formulaOnly),
+    }),
+    ...renderTimeSeriesXAxis({
+      times,
+      getX: (time) => {
+        const bandX = xScale(time);
+        return bandX === undefined ? undefined : bandX + xScale.bandwidth() / 2;
+      },
+      plotBottom: PLOT_FRAME.bottom,
+    }),
+  ];
 
-  const spanMs =
-    times.length >= 2
-      ? Math.abs(
-          new Date(times[times.length - 1]!).getTime() -
-            new Date(times[0]!).getTime(),
-        )
-      : 0;
-  const visibleXIndices = pickTickIndices(times.length, 6);
-
-  for (const [index, time] of times.entries()) {
+  for (const time of times) {
     const bandX = xScale(time);
     if (bandX === undefined) continue;
     let posAcc = 0;
@@ -548,14 +584,7 @@ function renderBarTimeSeriesChart(ctx: ChartRenderContext): string | null {
       else negAcc += value;
       const h = Math.max(1, yEnd - yStart);
       parts.push(
-        `<rect x="${(bandX + barOffset).toFixed(1)}" y="${yStart.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${escapeXml(color)}"/>`,
-      );
-    }
-
-    if (visibleXIndices.has(index)) {
-      const centerX = bandX + xScale.bandwidth() / 2;
-      parts.push(
-        `<text x="${centerX.toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="10" fill="${TEXT_MUTED}">${escapeXml(formatBucketTick(time, spanMs))}</text>`,
+        `<rect x="${(bandX + barOffset).toFixed(1)}" y="${yStart.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${h.toFixed(1)}" rx="${BAR_RADIUS}" fill="${escapeXml(color)}"/>`,
       );
     }
   }
@@ -565,11 +594,11 @@ function renderBarTimeSeriesChart(ctx: ChartRenderContext): string | null {
       label: series.label,
       color: resolvePaletteColor(series.fillColor, index, "fill"),
     })),
-    startY: plotBottom + 44,
+    startY: PLOT_FRAME.bottom + 44,
     leftX: 20,
     maxWidth: CHART_WIDTH - 40,
   });
-  const totalHeight = plotBottom + 36 + legend.height + 8;
+  const totalHeight = PLOT_FRAME.bottom + 36 + legend.height + 8;
 
   return wrapSvgFrame({
     width: CHART_WIDTH,
@@ -616,37 +645,32 @@ function renderVerticalBarChart(ctx: ChartRenderContext): string | null {
   const maxVal = Math.max(0, ...entries.map((e) => e.value));
   const yMax = computeYMax(minVal, maxVal);
 
-  const marginLeft = 74;
-  const marginRight = 24;
-  const plotTop = 68;
-  const plotHeight = 220;
-  const plotBottom = plotTop + plotHeight;
-  const plotWidth = CHART_WIDTH - marginLeft - marginRight;
-
   const keys = entries.map((_, i) => String(i));
   const xScale = scaleBand<string>()
     .domain(keys)
-    .range([marginLeft, marginLeft + plotWidth])
+    .range([PLOT_FRAME.left, PLOT_FRAME.left + PLOT_FRAME.width])
     .padding(0.28);
   const yScale = scaleLinear()
     .domain([minVal, yMax])
     .nice(5)
-    .range([plotBottom, plotTop]);
+    .range([PLOT_FRAME.bottom, PLOT_FRAME.top]);
   const zeroY = yScale(0);
   const barWidth = Math.min(xScale.bandwidth(), 56);
   const barOffset = (xScale.bandwidth() - barWidth) / 2;
 
-  const parts: string[] = [];
-  for (const tick of yScale.ticks(5)) {
-    const y = yScale(tick);
-    const label = formatMetricCompact(tick, ctx.unit, ctx.formulaOnly);
-    parts.push(
-      `<line x1="${marginLeft}" y1="${y.toFixed(1)}" x2="${marginLeft + plotWidth}" y2="${y.toFixed(1)}" stroke="${GRID_COLOR}" stroke-dasharray="${tick === 0 ? "" : "3 3"}"/>`,
-      `<text x="${marginLeft - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="11" fill="${TEXT_MUTED}">${escapeXml(label)}</text>`,
-    );
-  }
+  const parts: string[] = renderYAxisGrid({
+    yScale,
+    plotLeft: PLOT_FRAME.left,
+    plotWidth: PLOT_FRAME.width,
+    formatTick: (tick) => formatMetricCompact(tick, ctx.unit, ctx.formulaOnly),
+  });
 
-  const maxLabelChars = Math.max(8, Math.floor(plotWidth / entries.length / 7));
+  const maxLabelChars = Math.max(
+    8,
+    Math.floor(
+      PLOT_FRAME.width / entries.length / X_AXIS_LABEL_CHARACTER_WIDTH,
+    ),
+  );
   for (const [index, entry] of entries.entries()) {
     const bandX = xScale(String(index));
     if (bandX === undefined) continue;
@@ -656,7 +680,7 @@ function renderVerticalBarChart(ctx: ChartRenderContext): string | null {
     const x = bandX + barOffset;
     parts.push(
       `<rect x="${x.toFixed(1)}" y="${topY.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height.toFixed(1)}" rx="3" fill="${escapeXml(entry.color)}"/>`,
-      `<text x="${(bandX + xScale.bandwidth() / 2).toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="10" fill="${TEXT_MUTED}">${escapeXml(truncateText(entry.label, maxLabelChars))}</text>`,
+      `<text x="${(bandX + xScale.bandwidth() / 2).toFixed(1)}" y="${PLOT_FRAME.bottom + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="10" fill="${TEXT_MUTED}">${escapeXml(truncateText(entry.label, maxLabelChars))}</text>`,
     );
     if (ctx.config.display.showValueLabels || entries.length <= 8) {
       const valueText = formatMetricCompact(
@@ -672,7 +696,7 @@ function renderVerticalBarChart(ctx: ChartRenderContext): string | null {
 
   return wrapSvgFrame({
     width: CHART_WIDTH,
-    height: plotBottom + 36,
+    height: PLOT_FRAME.bottom + 36,
     title: ctx.title,
     subtitle: ctx.subtitle,
     body: parts.join("\n"),
@@ -784,53 +808,46 @@ function renderHistogramChart(ctx: ChartRenderContext): string | null {
   if (bins.length === 0) return null;
 
   const maxVal = Math.max(1, ...bins.map((b) => b.value!));
-  const marginLeft = 64;
-  const marginRight = 24;
-  const plotTop = 68;
-  const plotHeight = 220;
-  const plotBottom = plotTop + plotHeight;
-  const plotWidth = CHART_WIDTH - marginLeft - marginRight;
+  const plotLeft = 64;
+  const plotWidth = CHART_WIDTH - plotLeft - PLOT_FRAME.right;
 
   const keys = bins.map((_, i) => String(i));
   const xScale = scaleBand<string>()
     .domain(keys)
-    .range([marginLeft, marginLeft + plotWidth])
+    .range([plotLeft, plotLeft + plotWidth])
     .padding(0.14);
   const yScale = scaleLinear()
     .domain([0, maxVal])
     .nice(5)
-    .range([plotBottom, plotTop]);
+    .range([PLOT_FRAME.bottom, PLOT_FRAME.top]);
   const color = resolvePaletteColor(ctx.series[0]?.fillColor ?? "", 0, "fill");
   const visibleIndices = pickTickIndices(bins.length, 6);
 
-  const parts: string[] = [];
-  for (const tick of yScale.ticks(5)) {
-    const y = yScale(tick);
-    const label = formatMetricCompact(tick, "integer", false);
-    parts.push(
-      `<line x1="${marginLeft}" y1="${y.toFixed(1)}" x2="${marginLeft + plotWidth}" y2="${y.toFixed(1)}" stroke="${GRID_COLOR}" stroke-dasharray="${tick === 0 ? "" : "3 3"}"/>`,
-      `<text x="${marginLeft - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-family="${FONT_FAMILY}" font-size="11" fill="${TEXT_MUTED}">${escapeXml(label)}</text>`,
-    );
-  }
+  const parts: string[] = renderYAxisGrid({
+    yScale,
+    plotLeft,
+    plotWidth,
+    formatTick: (tick) => formatMetricCompact(tick, "integer", false),
+  });
 
   for (const [index, bin] of bins.entries()) {
     const x = xScale(String(index));
     if (x === undefined) continue;
     const y = yScale(bin.value!);
-    const h = Math.max(1, plotBottom - y);
+    const h = Math.max(1, PLOT_FRAME.bottom - y);
     parts.push(
-      `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${xScale.bandwidth().toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${escapeXml(color)}"/>`,
+      `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${xScale.bandwidth().toFixed(1)}" height="${h.toFixed(1)}" rx="${BAR_RADIUS}" fill="${escapeXml(color)}"/>`,
     );
     if (visibleIndices.has(index)) {
       parts.push(
-        `<text x="${(x + xScale.bandwidth() / 2).toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="10" fill="${TEXT_MUTED}">${escapeXml(truncateText(bin.bin ?? "Bin", 16))}</text>`,
+        `<text x="${(x + xScale.bandwidth() / 2).toFixed(1)}" y="${PLOT_FRAME.bottom + 18}" text-anchor="middle" font-family="${FONT_FAMILY}" font-size="10" fill="${TEXT_MUTED}">${escapeXml(truncateText(bin.bin ?? "Bin", 16))}</text>`,
       );
     }
   }
 
   return wrapSvgFrame({
     width: CHART_WIDTH,
-    height: plotBottom + 36,
+    height: PLOT_FRAME.bottom + 36,
     title: ctx.title,
     subtitle: ctx.subtitle,
     body: parts.join("\n"),

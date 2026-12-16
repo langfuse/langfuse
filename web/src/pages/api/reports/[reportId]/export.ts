@@ -50,6 +50,16 @@ function getProjectPlan(
   );
 }
 
+function setAttachmentDisposition(
+  res: { setHeader: (name: string, value: string) => void },
+  filename: string,
+) {
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+  );
+}
+
 export default withMiddlewares({
   GET: async (req, res) => {
     const session = await getServerAuthSession({ req, res });
@@ -101,8 +111,8 @@ export default withMiddlewares({
       reportId,
       ownerId: session.user.id,
       revision,
-      documentId: mode === "copy" ? documentId : undefined,
-      scope: mode === "copy" ? "single" : "all",
+      target:
+        mode === "copy" ? { kind: "single", documentId } : { kind: "all" },
       plan: getProjectPlan(session.user.organizations, projectId),
       liveAccessEnabled,
       hasMetricsRead,
@@ -111,7 +121,7 @@ export default withMiddlewares({
 
     if (observationAudit.queried) {
       await recordInternalApiAccess({ session, req }, projectId, {
-        route: "GET /api/reports/{reportId}/export",
+        route: "GET /api/reports/[reportId]/export",
         resourceType: "observation",
         action: "list",
         resourceRefs: observationAudit.refs,
@@ -134,19 +144,13 @@ export default withMiddlewares({
 
     if (artifact.kind === "zip") {
       res.setHeader("Content-Type", "application/zip");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${artifact.filename}"; filename*=UTF-8''${encodeURIComponent(artifact.filename)}`,
-      );
+      setAttachmentDisposition(res, artifact.filename);
       return res.status(200).send(Buffer.from(artifact.bytes));
     }
 
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
     if (mode === "download") {
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${artifact.filename}"; filename*=UTF-8''${encodeURIComponent(artifact.filename)}`,
-      );
+      setAttachmentDisposition(res, artifact.filename);
     }
     return res.status(200).send(artifact.markdown);
   },

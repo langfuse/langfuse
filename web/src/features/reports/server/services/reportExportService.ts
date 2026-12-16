@@ -29,12 +29,27 @@ import { readRevisionDocuments } from "./reportDocuments";
 const MAX_LIVE_BLOCK_CONCURRENCY = 4;
 const MAX_EXPORT_LIVE_BLOCKS = 50;
 
+type ReportLayout = ReturnType<typeof ReportLayoutSchema.parse>;
+type ResolvedReportExportBlock = ReportExportDocument["resolvedBlocks"][string];
+
+type ChartBlock = Extract<ReportBlock, { schema: "chart@1" }>;
+type TableBlock = Extract<ReportBlock, { schema: "table@1" }>;
+type LiveTableBlock = TableBlock & {
+  props: Extract<TableBlock["props"], { source: unknown }>;
+};
+
 type LiveBlockTask = {
   documentIndex: number;
-  block:
-    | Extract<ReportBlock, { schema: "chart@1" }>
-    | Extract<ReportBlock, { schema: "table@1" }>;
+  block: ChartBlock | LiveTableBlock;
 };
+
+type RevisionDocument = Awaited<
+  ReturnType<typeof readRevisionDocuments>
+>[number];
+
+type ReportExportTarget =
+  | { kind: "all" }
+  | { kind: "single"; documentId?: string };
 
 export type ReportObservationAuditSummary = {
   queried: boolean;
@@ -48,13 +63,16 @@ export type ResolveReportExportSnapshotParams = {
   reportId: string;
   ownerId: string;
   revision: number | undefined;
-  documentId: string | undefined;
-  scope: "all" | "single";
+  target: ReportExportTarget;
   plan: Plan | null;
   liveAccessEnabled: boolean;
   hasMetricsRead: boolean;
   hasTracesRead: boolean;
 };
+
+function isLiveTableBlock(block: TableBlock): block is LiveTableBlock {
+  return "source" in block.props;
+}
 
 function collectLiveBlocks(
   value: unknown,
@@ -76,8 +94,195 @@ function collectLiveBlocks(
     tasks.push({ documentIndex, block: parsed.data });
     return;
   }
-  if (parsed.data.schema === "table@1" && "source" in parsed.data.props) {
+  if (parsed.data.schema === "table@1" && isLiveTableBlock(parsed.data)) {
     tasks.push({ documentIndex, block: parsed.data });
+  }
+}
+
+function selectExportDocuments(
+  visible: RevisionDocument[],
+  layout: ReportLayout,
+  target: ReportExportTarget,
+): RevisionDocument[] {
+  if (target.kind === "single") {
+    if (target.documentId !== undefined) {
+      const match = visible.find((doc) => doc.documentId === target.documentId);
+      if (!match) {
+        throw new LangfuseNotFoundError("Report document not found.");
+      }
+      return [match];
+    }
+    if (visible[0]) return [visible[0]];
+    if (layout.kind !== "inbox") {
+      throw new LangfuseNotFoundError("Report document not found.");
+    }
+    return [];
+  }
+  if (visible.length === 0 && layout.kind !== "inbox") {
+    throw new LangfuseNotFoundError("Report document not found.");
+  }
+  return visible;
+}
+
+function getPreconditionFailure(
+  block: ChartBlock | LiveTableBlock,
+  access: {
+    liveAccessEnabled: boolean;
+    hasMetricsRead: boolean;
+    hasTracesRead: boolean;
+  },
+): ResolvedReportExportBlock | null {
+  if (block.schema === "chart@1") {
+    if (!access.liveAccessEnabled) {
+      return {
+        kind: "chart",
+        status: "unavailable",
+        reason: "Chart unavailable (requires v4 events mode).",
+      };
+    }
+    if (!access.hasMetricsRead) {
+      return {
+        kind: "chart",
+        status: "unavailable",
+        reason: "Chart unavailable (missing metrics:read permission).",
+      };
+    }
+    return null;
+  }
+
+  if (!access.liveAccessEnabled) {
+    return {
+      kind: "liveTable",
+      status: "unavailable",
+      reason: "Observations unavailable (requires v4 events mode).",
+    };
+  }
+  if (!access.hasTracesRead) {
+    return {
+      kind: "liveTable",
+      status: "unavailable",
+      reason: "Observations unavailable (missing traces:read permission).",
+    };
+  }
+  return null;
+}
+
+function getBudgetExceededResult(
+  block: ChartBlock | LiveTableBlock,
+): ResolvedReportExportBlock {
+  if (block.schema === "chart@1") {
+    return {
+      kind: "chart",
+      status: "unavailable",
+      reason: "Chart unavailable (export live-block limit reached).",
+    };
+  }
+  return {
+    kind: "liveTable",
+    status: "unavailable",
+    reason: "Observations unavailable (export live-block limit reached).",
+  };
+}
+
+async function resolveChartBlock({
+  projectId,
+  reportId,
+  documentId,
+  block,
+  plan,
+}: {
+  projectId: string;
+  reportId: string;
+  documentId: string;
+  block: ChartBlock;
+  plan: Plan | null;
+}): Promise<ResolvedReportExportBlock> {
+  try {
+    const config = singleChart(block.props.config);
+    const planned = planReportChart(block);
+    const rows = await queryReportChart(projectId, block, plan);
+    const normalized = normalizeMultiQueryResults(
+      planned,
+      planned.queries.map((_, index) => ({
+        data: rows[index],
+        isPending: false,
+        isError: false,
+        error: null,
+      })),
+    );
+    const result = applyMultiQueryFormulas(config, normalized, "v4");
+    if (result.status === "error") {
+      return {
+        kind: "chart",
+        status: "unavailable",
+        reason: "Chart unavailable.",
+      };
+    }
+    return {
+      kind: "chart",
+      status: "ready",
+      config,
+      timeRange: block.props.timeRange,
+      result,
+    };
+  } catch (error) {
+    logger.warn("Failed to resolve chart block for report export", {
+      projectId,
+      reportId,
+      documentId,
+      blockId: block.id,
+      error,
+    });
+    return {
+      kind: "chart",
+      status: "unavailable",
+      reason: "Chart unavailable.",
+    };
+  }
+}
+
+async function resolveLiveTableBlock({
+  projectId,
+  reportId,
+  documentId,
+  block,
+  plan,
+  audit,
+}: {
+  projectId: string;
+  reportId: string;
+  documentId: string;
+  block: LiveTableBlock;
+  plan: Plan | null;
+  audit: AccessAuditRecorder;
+}): Promise<ResolvedReportExportBlock> {
+  try {
+    const rows = await queryReportTable({
+      projectId,
+      source: block.props.source,
+      columns: block.props.columns,
+      plan,
+      audit,
+    });
+    return {
+      kind: "liveTable",
+      status: "ready",
+      columns: block.props.columns.map(({ label }) => label),
+      rows,
+    };
+  } catch (error) {
+    logger.warn("Failed to resolve live table block for report export", {
+      projectId,
+      reportId,
+      documentId,
+      blockId: block.id,
+      error,
+    });
+    return {
+      kind: "liveTable",
+      status: "unavailable",
+      reason: "Observations unavailable.",
+    };
   }
 }
 
@@ -108,8 +313,7 @@ export async function resolveReportExportSnapshot({
   reportId,
   ownerId,
   revision,
-  documentId,
-  scope,
+  target,
   plan,
   liveAccessEnabled,
   hasMetricsRead,
@@ -147,33 +351,14 @@ export async function resolveReportExportSnapshot({
     reportId,
     version.version,
     true,
-    scope === "single" ? documentId : undefined,
+    target.kind === "single" ? target.documentId : undefined,
   );
   const byId = new Map(rawDocuments.map((doc) => [doc.documentId, doc]));
   const visible = visibleDocuments(layout).flatMap((id) => {
     const doc = byId.get(id);
     return doc ? [doc] : [];
   });
-
-  const selectedDocuments = (() => {
-    if (scope === "single") {
-      if (documentId !== undefined) {
-        const match = visible.find((doc) => doc.documentId === documentId);
-        if (!match)
-          throw new LangfuseNotFoundError("Report document not found.");
-        return [match];
-      }
-      if (visible[0]) return [visible[0]];
-      if (layout.kind !== "inbox") {
-        throw new LangfuseNotFoundError("Report document not found.");
-      }
-      return [];
-    }
-    if (visible.length === 0 && layout.kind !== "inbox") {
-      throw new LangfuseNotFoundError("Report document not found.");
-    }
-    return visible;
-  })();
+  const selectedDocuments = selectExportDocuments(visible, layout, target);
 
   const exportDocuments: ReportExportDocument[] = selectedDocuments.map(
     (doc) => ({
@@ -192,6 +377,31 @@ export async function resolveReportExportSnapshot({
     }
   }
 
+  // Filter out blocks blocked by v3 mode or missing RBAC before applying the
+  // query budget so unexecuted blocks never consume live-query slots.
+  const eligibleTasks: LiveBlockTask[] = [];
+  for (const task of tasks) {
+    const failure = getPreconditionFailure(task.block, {
+      liveAccessEnabled,
+      hasMetricsRead,
+      hasTracesRead,
+    });
+    if (failure) {
+      exportDocuments[task.documentIndex]!.resolvedBlocks[task.block.id] =
+        failure;
+      continue;
+    }
+    eligibleTasks.push(task);
+  }
+
+  const runnableTasks = eligibleTasks.slice(0, MAX_EXPORT_LIVE_BLOCKS);
+  for (const { documentIndex, block } of eligibleTasks.slice(
+    MAX_EXPORT_LIVE_BLOCKS,
+  )) {
+    exportDocuments[documentIndex]!.resolvedBlocks[block.id] =
+      getBudgetExceededResult(block);
+  }
+
   const collectedRefs: AuditLogResourceRef[] = [];
   let totalObservationRows = 0;
   let queriedObservations = false;
@@ -207,140 +417,31 @@ export async function resolveReportExportSnapshot({
     },
   });
 
-  const runnableTasks = tasks.slice(0, MAX_EXPORT_LIVE_BLOCKS);
-  for (const { documentIndex, block } of tasks.slice(MAX_EXPORT_LIVE_BLOCKS)) {
-    const target = exportDocuments[documentIndex]!;
-    if (block.schema === "chart@1") {
-      target.resolvedBlocks[block.id] = {
-        kind: "chart",
-        status: "unavailable",
-        reason: "Chart unavailable (export live-block limit reached).",
-      };
-    } else {
-      target.resolvedBlocks[block.id] = {
-        kind: "liveTable",
-        status: "unavailable",
-        reason: "Observations unavailable (export live-block limit reached).",
-      };
-    }
-  }
-
   await runBounded(
     runnableTasks,
     MAX_LIVE_BLOCK_CONCURRENCY,
     async ({ documentIndex, block }) => {
-      const target = exportDocuments[documentIndex]!;
+      const targetDoc = exportDocuments[documentIndex]!;
       if (block.schema === "chart@1") {
-        if (!liveAccessEnabled) {
-          target.resolvedBlocks[block.id] = {
-            kind: "chart",
-            status: "unavailable",
-            reason: "Chart unavailable (requires v4 events mode).",
-          };
-          return;
-        }
-        if (!hasMetricsRead) {
-          target.resolvedBlocks[block.id] = {
-            kind: "chart",
-            status: "unavailable",
-            reason: "Chart unavailable (missing metrics:read permission).",
-          };
-          return;
-        }
-        try {
-          const config = singleChart(block.props.config);
-          const planned = planReportChart(block);
-          const rows = await queryReportChart(projectId, block, plan);
-          const normalized = normalizeMultiQueryResults(
-            planned,
-            planned.queries.map((_, index) => ({
-              data: rows[index],
-              isPending: false,
-              isError: false,
-              error: null,
-            })),
-          );
-          const result = applyMultiQueryFormulas(config, normalized, "v4");
-          if (result.status === "error") {
-            target.resolvedBlocks[block.id] = {
-              kind: "chart",
-              status: "unavailable",
-              reason: "Chart unavailable.",
-            };
-            return;
-          }
-          target.resolvedBlocks[block.id] = {
-            kind: "chart",
-            status: "ready",
-            config,
-            timeRange: block.props.timeRange,
-            result,
-          };
-        } catch (error) {
-          logger.warn("Failed to resolve chart block for report export", {
-            projectId,
-            reportId,
-            documentId: target.documentId,
-            blockId: block.id,
-            error,
-          });
-          target.resolvedBlocks[block.id] = {
-            kind: "chart",
-            status: "unavailable",
-            reason: "Chart unavailable.",
-          };
-        }
+        targetDoc.resolvedBlocks[block.id] = await resolveChartBlock({
+          projectId,
+          reportId,
+          documentId: targetDoc.documentId,
+          block,
+          plan,
+        });
         return;
       }
 
-      if ("source" in block.props) {
-        if (!liveAccessEnabled) {
-          target.resolvedBlocks[block.id] = {
-            kind: "liveTable",
-            status: "unavailable",
-            reason: "Observations unavailable (requires v4 events mode).",
-          };
-          return;
-        }
-        if (!hasTracesRead) {
-          target.resolvedBlocks[block.id] = {
-            kind: "liveTable",
-            status: "unavailable",
-            reason:
-              "Observations unavailable (missing traces:read permission).",
-          };
-          return;
-        }
-        queriedObservations = true;
-        try {
-          const rows = await queryReportTable({
-            projectId,
-            source: block.props.source,
-            columns: block.props.columns,
-            plan,
-            audit: createTableAuditRecorder(),
-          });
-          target.resolvedBlocks[block.id] = {
-            kind: "liveTable",
-            status: "ready",
-            columns: block.props.columns.map(({ label }) => label),
-            rows,
-          };
-        } catch (error) {
-          logger.warn("Failed to resolve live table block for report export", {
-            projectId,
-            reportId,
-            documentId: target.documentId,
-            blockId: block.id,
-            error,
-          });
-          target.resolvedBlocks[block.id] = {
-            kind: "liveTable",
-            status: "unavailable",
-            reason: "Observations unavailable.",
-          };
-        }
-      }
+      queriedObservations = true;
+      targetDoc.resolvedBlocks[block.id] = await resolveLiveTableBlock({
+        projectId,
+        reportId,
+        documentId: targetDoc.documentId,
+        block,
+        plan,
+        audit: createTableAuditRecorder(),
+      });
     },
   );
 

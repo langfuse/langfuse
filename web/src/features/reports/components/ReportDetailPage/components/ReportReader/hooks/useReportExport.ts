@@ -72,11 +72,65 @@ function buildReportExportUrl({
   return `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/reports/${encodeURIComponent(reportId)}/export?${params.toString()}`;
 }
 
-async function readErrorMessage(response: Response, fallback: string) {
-  const parsed = ErrorResponseSchema.safeParse(
-    await response.json().catch(() => null),
+async function fetchReportExport({
+  projectId,
+  reportId,
+  revision,
+  documentId,
+  mode,
+  fallbackError,
+}: {
+  projectId: string;
+  reportId: string;
+  revision: number | undefined;
+  documentId: string | undefined;
+  mode: "download" | "copy";
+  fallbackError: string;
+}): Promise<Response> {
+  const response = await fetch(
+    buildReportExportUrl({
+      projectId,
+      reportId,
+      revision,
+      documentId,
+      mode,
+    }),
+    { method: "GET", credentials: "same-origin" },
   );
-  return parsed.success ? parsed.data.message : fallback;
+  if (!response.ok) {
+    const parsed = ErrorResponseSchema.safeParse(
+      await response.json().catch(() => null),
+    );
+    throw new ReportExportHttpError(
+      parsed.success ? parsed.data.message : fallbackError,
+      response.status,
+    );
+  }
+  return response;
+}
+
+async function writeMarkdownToClipboard(
+  markdownPromise: Promise<string>,
+): Promise<void> {
+  if (
+    typeof navigator.clipboard?.write === "function" &&
+    typeof ClipboardItem !== "undefined"
+  ) {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/plain": markdownPromise.then(
+            (text) => new Blob([text], { type: "text/plain" }),
+          ),
+        }),
+      ]);
+      return;
+    } catch {
+      // Fall through to text clipboard helper if ClipboardItem write is rejected
+      // (or re-throw below if the underlying markdown fetch itself failed).
+    }
+  }
+  await copyTextToClipboard(await markdownPromise);
 }
 
 export function useReportExport({
@@ -118,29 +172,14 @@ export function useReportExport({
     clearCopiedTimer();
     setStatus("downloading");
     try {
-      const response = await fetch(
-        buildReportExportUrl({
-          projectId,
-          reportId,
-          revision,
-          documentId: undefined,
-          mode: "download",
-        }),
-        { method: "GET", credentials: "same-origin" },
-      );
-      if (!response.ok) {
-        const message = await readErrorMessage(
-          response,
-          "Failed to export report as Markdown.",
-        );
-        showErrorToast("Failed to export report", message, {
-          errorOrigin: "backend",
-          errorCategory: response.status === 403 ? "permission" : "transient",
-          operation: "report.export",
-          httpStatus: response.status,
-        });
-        return;
-      }
+      const response = await fetchReportExport({
+        projectId,
+        reportId,
+        revision,
+        documentId: undefined,
+        mode: "download",
+        fallbackError: "Failed to export report as Markdown.",
+      });
       const blob = await response.blob();
       const contentType = response.headers.get("Content-Type") ?? "";
       const fallbackFilename = contentType.includes("application/zip")
@@ -156,14 +195,19 @@ export function useReportExport({
         layout: layoutKind ?? "default",
         isV4: readPath === "v4",
       });
-    } catch {
+    } catch (error) {
+      const httpStatus =
+        error instanceof ReportExportHttpError ? error.httpStatus : undefined;
       showErrorToast(
         "Failed to export report",
-        "Could not download the Markdown export.",
+        httpStatus !== undefined && error instanceof Error
+          ? error.message
+          : "Could not download the Markdown export.",
         {
-          errorOrigin: "network",
-          errorCategory: "transient",
+          errorOrigin: httpStatus !== undefined ? "backend" : "network",
+          errorCategory: httpStatus === 403 ? "permission" : "transient",
           operation: "report.export",
+          httpStatus,
         },
       );
     } finally {
@@ -175,48 +219,17 @@ export function useReportExport({
     if (status === "downloading" || status === "copying") return;
     clearCopiedTimer();
     setStatus("copying");
-
-    const fetchMarkdown = async () => {
-      const response = await fetch(
-        buildReportExportUrl({
-          projectId,
-          reportId,
-          revision,
-          documentId,
-          mode: "copy",
-        }),
-        { method: "GET", credentials: "same-origin" },
-      );
-      if (!response.ok) {
-        const message = await readErrorMessage(
-          response,
-          "Failed to copy report as Markdown.",
-        );
-        throw new ReportExportHttpError(message, response.status);
-      }
-      return response.text();
-    };
-
     try {
-      const markdownPromise = fetchMarkdown();
-      if (
-        typeof navigator.clipboard?.write === "function" &&
-        typeof ClipboardItem !== "undefined"
-      ) {
-        try {
-          await navigator.clipboard.write([
-            new ClipboardItem({
-              "text/plain": markdownPromise.then(
-                (text) => new Blob([text], { type: "text/plain" }),
-              ),
-            }),
-          ]);
-        } catch {
-          await copyTextToClipboard(await markdownPromise);
-        }
-      } else {
-        await copyTextToClipboard(await markdownPromise);
-      }
+      const markdownPromise = fetchReportExport({
+        projectId,
+        reportId,
+        revision,
+        documentId,
+        mode: "copy",
+        fallbackError: "Failed to copy report as Markdown.",
+      }).then((response) => response.text());
+
+      await writeMarkdownToClipboard(markdownPromise);
       capture("reports:export_markdown", {
         mode: "copy",
         layout: layoutKind ?? "default",

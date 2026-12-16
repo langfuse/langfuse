@@ -385,4 +385,70 @@ describe("GET /api/reports/[reportId]/export", () => {
     });
     expect(copyHiddenRes.status).toBe(404);
   });
+
+  it("does not count precondition-blocked live blocks against the export query budget", async () => {
+    const owner = await createTestUser();
+    const ownerSession = sessionFor({ userId: owner.id, orgId, projectId });
+    const chartBlocks: Parameters<typeof toJsonl>[0] = Array.from(
+      { length: 51 },
+      (_, index) => ({
+        id: `chart-${index + 1}`,
+        schema: "chart@1",
+        props: {
+          config: {
+            title: `Chart ${index + 1}`,
+            description: "",
+            queries: [
+              {
+                id: "q1",
+                label: "Count",
+                view: "observations",
+                dimensions: [],
+                filters: [],
+                metrics: [{ id: "m1", measure: "count", aggregation: "count" }],
+              },
+            ],
+            display: { chartType: "LINE_TIME_SERIES" },
+          },
+          timeRange: {
+            fromTimestamp: "2026-12-09T00:00:00.000Z",
+            toTimestamp: "2026-12-10T00:00:00.000Z",
+          },
+        },
+      }),
+    );
+
+    const { reportId } = await saveDraft({
+      projectId,
+      ownerId: owner.id,
+      title: "Large v3 Report",
+      actor: { session: { ...ownerSession, orgId, projectId } },
+      draft: {
+        layout: { kind: "default" },
+        documents: [
+          {
+            documentId: "main",
+            title: "Large v3 Report",
+            properties: {},
+            jsonl: toJsonl(chartBlocks),
+          },
+        ],
+      },
+    });
+
+    mockGetServerAuthSession.mockResolvedValueOnce(
+      sessionFor({
+        userId: owner.id,
+        orgId,
+        projectId,
+        v4BetaEnabled: false,
+      }),
+    );
+
+    const res = await requestExport(reportId, { projectId });
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).not.toContain("export live-block limit reached");
+    expect(body).toContain("Chart unavailable (requires v4 events mode).");
+  });
 });
