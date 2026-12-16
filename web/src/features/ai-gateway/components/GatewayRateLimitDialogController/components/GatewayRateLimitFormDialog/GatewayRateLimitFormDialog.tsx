@@ -9,8 +9,10 @@ import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
-import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
-import type { GatewayTargetPicker } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
+import {
+  GatewayTargetsInput,
+  type GatewayTargetPicker,
+} from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import {
   GATEWAY_RATE_LIMIT_CALLER_SCOPE_LABELS,
@@ -18,7 +20,6 @@ import {
   GATEWAY_RATE_LIMIT_MAX_RPM,
   GATEWAY_RATE_LIMIT_MODEL_SCOPE_LABELS,
   GATEWAY_RATE_LIMIT_MODEL_SCOPES,
-  GATEWAY_RATE_LIMIT_PATTERN_HELP,
 } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
 import {
   API_KEY_TARGET_PREFIX,
@@ -117,6 +118,9 @@ export function GatewayRateLimitFormDialog({
   onSubmit,
 }: GatewayRateLimitFormDialogProps) {
   const formId = useId();
+  const targetsId = useId();
+  const targetsErrorId = useId();
+  const modelsErrorId = useId();
   const limitErrorId = useId();
 
   const form = useForm<RateLimitFormInput>({
@@ -199,55 +203,121 @@ export function GatewayRateLimitFormDialog({
             name="name"
             label="Name"
             required
-            placeholder="e.g. Default per key"
+            placeholder="e.g. Frontier models"
           />
 
-          <div className="grid grid-cols-[minmax(0,1fr)_12rem] items-start gap-3">
-            <GatewayAppliesToField
-              control={form.control}
-              name="targets"
-              picker={targetPicker}
-              everyoneOption={GATEWAY_DEFAULT_EVERYONE_OPTION}
-              required
-              onTargetsChange={handleTargetsChange}
-            />
-            <Form.SelectInputField
-              control={form.control}
-              name="callerScope"
-              label="Count per"
-              options={callerScopeOptions}
-              placeholder="Each API key"
-            />
-          </div>
+          <Form.CompositeField label="Applies to" required>
+            <div className="flex flex-col gap-4">
+              <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
+                <label
+                  htmlFor={targetsId}
+                  className="text-muted-foreground pt-2 text-sm"
+                >
+                  From
+                </label>
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Controller
+                    control={form.control}
+                    name="targets"
+                    render={({ field, fieldState }) => (
+                      <GatewayTargetsInput
+                        id={targetsId}
+                        describedById={
+                          fieldState.error ? targetsErrorId : undefined
+                        }
+                        value={field.value}
+                        onChange={(next) => {
+                          field.onChange(next);
+                          handleTargetsChange(next);
+                        }}
+                        picker={targetPicker}
+                        everyoneOption={GATEWAY_DEFAULT_EVERYONE_OPTION}
+                        error={Boolean(fieldState.error)}
+                      />
+                    )}
+                  />
+                  <Form.Error
+                    id={targetsErrorId}
+                    message={form.formState.errors.targets?.message}
+                  />
+                </div>
+                <div className="col-start-2 flex items-center gap-2">
+                  <span className="text-muted-foreground text-sm whitespace-nowrap">
+                    counted per
+                  </span>
+                  <div className="w-52">
+                    <Controller
+                      control={form.control}
+                      name="callerScope"
+                      render={({ field, fieldState }) => (
+                        <SelectInput
+                          aria-label="Count callers per"
+                          value={field.value}
+                          options={callerScopeOptions}
+                          onValueChange={field.onChange}
+                          onBlur={field.onBlur}
+                          ref={field.ref}
+                          error={Boolean(fieldState.error)}
+                          placeholder="Each API key"
+                        />
+                      )}
+                    />
+                  </div>
+                </div>
+              </div>
 
-          <div className="grid grid-cols-[minmax(0,1fr)_12rem] items-start gap-3">
-            <Form.Field
-              control={form.control}
-              name="modelPatterns"
-              label="Connections & models"
-              description={GATEWAY_RATE_LIMIT_PATTERN_HELP}
-            >
-              {({ inputDescribedById, value, onChange, onBlur, ref }) => (
-                <ModelPatternsInput
-                  label="Connections & models"
-                  describedById={inputDescribedById}
-                  name="modelPatterns"
-                  patterns={value}
-                  enabledModels={enabledModels}
-                  onPatternsChange={onChange}
-                  onBlur={onBlur}
-                  inputRef={ref}
-                />
-              )}
-            </Form.Field>
-            <Form.SelectInputField
-              control={form.control}
-              name="modelScope"
-              label="Count per"
-              options={MODEL_SCOPE_OPTIONS}
-              placeholder="Each model"
-            />
-          </div>
+              <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
+                <span className="text-muted-foreground pt-2 text-sm">to</span>
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Controller
+                    control={form.control}
+                    name="modelPatterns"
+                    render={({ field, fieldState }) => (
+                      <ModelPatternsInput
+                        label="Connections & models"
+                        describedById={
+                          fieldState.error ? modelsErrorId : undefined
+                        }
+                        name="modelPatterns"
+                        patterns={field.value}
+                        enabledModels={enabledModels}
+                        onPatternsChange={field.onChange}
+                        onBlur={field.onBlur}
+                        inputRef={field.ref}
+                      />
+                    )}
+                  />
+                  <Form.Error
+                    id={modelsErrorId}
+                    message={form.formState.errors.modelPatterns?.message}
+                  />
+                </div>
+                <div className="col-start-2 flex items-center gap-2">
+                  <span className="text-muted-foreground text-sm whitespace-nowrap">
+                    counted per
+                  </span>
+                  <div className="w-52">
+                    <Controller
+                      control={form.control}
+                      name="modelScope"
+                      render={({ field, fieldState }) => (
+                        <SelectInput
+                          aria-label="Count models per"
+                          value={field.value}
+                          options={MODEL_SCOPE_OPTIONS}
+                          onValueChange={field.onChange}
+                          onBlur={field.onBlur}
+                          ref={field.ref}
+                          error={Boolean(fieldState.error)}
+                          placeholder="Each model"
+                        />
+                      )}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Form.CompositeField>
 
           <Form.CompositeField
             label="Limit"

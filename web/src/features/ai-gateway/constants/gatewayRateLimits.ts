@@ -35,11 +35,3 @@ export const GATEWAY_RATE_LIMIT_MODEL_SCOPE_LABELS: Record<
   per_connection: "Each connection",
   shared: "All models together",
 };
-
-export const GATEWAY_RATE_LIMIT_PATTERN_HELP = [
-  { type: "text", text: "Same patterns as access policies, e.g. " },
-  { type: "code", text: "openai:*" },
-  { type: "text", text: " or " },
-  { type: "code", text: "-*opus*" },
-  { type: "text", text: ". Leave empty for all models." },
-] as const;
