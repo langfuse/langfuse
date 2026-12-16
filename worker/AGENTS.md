@@ -15,6 +15,7 @@
 
 - Managed dashboards: `src/scripts/upsertLangfuseDashboards.ts` registers the classic catalog and Home dashboard row. New curated chart/Markdown definitions are resolved directly from code by the shared DashboardService; the worker does not persist them. Project-owned copies are created on clone or edit.
 - Worker registration/lifecycle: `src/queues/workerManager.ts`
+- Startup gate: `src/utils/waitForSchemaMigrations.ts`, called from `src/initialize.ts`, holds the worker until Postgres and ClickHouse have every migration bundled in `@langfuse/shared` (web applies them). While it waits it answers `/api/health` 200 and other probes 503. `LANGFUSE_WORKER_WAIT_FOR_MIGRATIONS=false` turns it off.
 - Queue processors: `src/queues/*`
 - Feature processors: `src/features/*`
 - Topics: `src/features/topics/processTopicsExecution.ts` and `src/features/topics/nightlyRefit.ts`, which fits each rule's continuous map daily at `LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC` plus a per-project offset. Before changing extraction, model configuration, fitting, scheduling, persistence, costs or retries, read `src/features/topics/README.md` for lifecycle and recovery contracts.
