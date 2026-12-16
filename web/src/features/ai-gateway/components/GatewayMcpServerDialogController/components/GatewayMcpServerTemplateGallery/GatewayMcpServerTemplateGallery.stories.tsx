@@ -10,60 +10,22 @@ import {
   type GatewayMcpServerTemplateGalleryTab,
 } from "./GatewayMcpServerTemplateGallery";
 
-const SAMPLE_IMPORT_JSON = `{
-  "mcpServers": {
-    "grafana": {
-      "type": "http",
-      "url": "https://grafana-mcp.internal.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer glsa_xxxxxxxxxxxxxxxx"
-      }
-    }
-  }
-}`;
-
 function StoryMcpServerTemplateGallery({
   initialTab = "all",
   initialSearch = "",
-  initialImportingJson = false,
-  initialImportJson = "",
-  initialImportError = null,
   onSelectTemplate,
   onSelectCustom,
-  onSubmitImportJson,
+  onSelectImportJson,
 }: {
   initialTab?: GatewayMcpServerTemplateGalleryTab;
   initialSearch?: string;
-  initialImportingJson?: boolean;
-  initialImportJson?: string;
-  initialImportError?: string | null;
   onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
   onSelectCustom: () => void;
-  onSubmitImportJson: () => void;
+  onSelectImportJson: () => void;
 }) {
   const [activeTab, setActiveTab] =
     useState<GatewayMcpServerTemplateGalleryTab>(initialTab);
   const [search, setSearch] = useState(initialSearch);
-  const [isImportingJson, setIsImportingJson] = useState(initialImportingJson);
-  const [importJson, setImportJson] = useState(initialImportJson);
-  const [importError, setImportError] = useState<string | null>(
-    initialImportError,
-  );
-
-  const handleImportJsonChange = (nextValue: string) => {
-    setImportJson(nextValue);
-    if (importError !== null) setImportError(null);
-  };
-
-  const handleOpenImportJson = () => {
-    setImportError(null);
-    setIsImportingJson(true);
-  };
-
-  const handleCloseImportJson = () => {
-    setImportError(null);
-    setIsImportingJson(false);
-  };
 
   return (
     <Dialog title="Add MCP server" size="xl" closeOnInteractionOutside>
@@ -72,15 +34,9 @@ function StoryMcpServerTemplateGallery({
         onActiveTabChange={setActiveTab}
         search={search}
         onSearchChange={setSearch}
-        isImportingJson={isImportingJson}
-        importJson={importJson}
-        importError={importError}
-        onImportJsonChange={handleImportJsonChange}
-        onOpenImportJson={handleOpenImportJson}
-        onCloseImportJson={handleCloseImportJson}
-        onSubmitImportJson={onSubmitImportJson}
         onSelectTemplate={onSelectTemplate}
         onSelectCustom={onSelectCustom}
+        onSelectImportJson={onSelectImportJson}
       />
     </Dialog>
   );
@@ -92,7 +48,7 @@ const meta = preview.meta({
   args: {
     onSelectTemplate: fn(),
     onSelectCustom: fn(),
-    onSubmitImportJson: fn(),
+    onSelectImportJson: fn(),
   },
 });
 
@@ -119,28 +75,5 @@ export const FilteredBySearch = meta.story({
 export const NoMatches = meta.story({
   args: {
     initialSearch: "nonexistent-server",
-  },
-});
-
-export const ImportJsonEmpty = meta.story({
-  args: {
-    initialImportingJson: true,
-  },
-});
-
-export const ImportJsonFilled = meta.story({
-  args: {
-    initialImportingJson: true,
-    initialImportJson: SAMPLE_IMPORT_JSON,
-  },
-});
-
-export const ImportJsonError = meta.story({
-  args: {
-    initialImportingJson: true,
-    initialImportJson:
-      '{\n  "mcpServers": {\n    "filesystem": {\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]\n    }\n  }\n}',
-    initialImportError:
-      'Only remote Streamable HTTP servers can go through the gateway. "filesystem" runs a local command (stdio).',
   },
 });
