@@ -32,15 +32,16 @@ export function ConnectedReportReader({
   }
   const search = rawSearch.toString();
   const ref = { projectId, reportId };
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : undefined;
-  const linkContext = { projectId, reportId, origin };
   const { view, history } = useReportReader(
     ref,
     documentId,
     revision,
     readPath,
   );
+  const origin =
+    view.data?.appOrigin ??
+    (typeof window !== "undefined" ? window.location.origin : undefined);
+  const linkContext = { projectId, reportId, origin };
   const reportsPath = `/project/${encodeURIComponent(projectId)}/reports`;
   const reportPath = `${reportsPath}/${encodeURIComponent(reportId)}`;
   const listSearch = new URLSearchParams(search);

@@ -130,6 +130,7 @@ export const reportRouter = createTRPCRouter({
     }),
   ),
   view: read.input(viewInput).query(async ({ ctx, input }) => {
+    const appOrigin = getReportAppOrigin();
     const { documentBlocks, ...report } = await readReport(ctx.prisma, {
       ...input,
       ownerId: ctx.session.user.id,
@@ -137,6 +138,7 @@ export const reportRouter = createTRPCRouter({
     if (!documentBlocks) {
       return {
         ...report,
+        appOrigin,
         resolvedEntities: EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
       };
     }
@@ -144,7 +146,7 @@ export const reportRouter = createTRPCRouter({
     const refs = extractReportBlockEntityRefs(documentBlocks, {
       projectId: input.projectId,
       reportId: input.reportId,
-      origin: getReportAppOrigin(),
+      origin: appOrigin,
     });
     const canReadTraces = hasProjectAccess({
       session: ctx.session,
@@ -173,6 +175,7 @@ export const reportRouter = createTRPCRouter({
 
     return {
       ...report,
+      appOrigin,
       resolvedEntities,
     };
   }),

@@ -34,10 +34,11 @@ export const EMPTY_RESOLVED_REPORT_ENTITY_LINKS: ResolvedReportEntityLinks = {
 };
 
 export function getReportAppOrigin(): string | undefined {
-  const nextAuthUrl = env.NEXTAUTH_URL;
-  if (!nextAuthUrl) return undefined;
+  const raw = env.NEXTAUTH_URL?.trim();
+  if (!raw) return undefined;
+  const candidate = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
   try {
-    return new URL(nextAuthUrl).origin;
+    return new URL(candidate).origin;
   } catch {
     return undefined;
   }
