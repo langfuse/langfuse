@@ -22,6 +22,7 @@ const baseColumns = [
     id: "application",
     header: "Application",
     size: 240,
+    sensitive: true,
     accessorFn: (row) =>
       [row.clientName, row.clientHost, row.verified ? null : "unverified"]
         .filter(Boolean)
@@ -52,6 +53,7 @@ const memberColumn = createTextTableColumn<Connection>({
   id: "member",
   header: "Member",
   size: 150,
+  sensitive: true,
   accessorFn: (row) => row.user.name ?? row.user.email ?? row.user.id,
 });
 
