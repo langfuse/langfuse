@@ -81,7 +81,11 @@ import {
 } from "@/src/features/auth/server/verifyTurnstile";
 import { z } from "zod";
 import { CloudConfigSchema } from "@langfuse/shared";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import {
+  OrganizationId,
+  ProjectId,
+  organizationRoleAccessRights,
+} from "@langfuse/shared/rbac";
 import {
   CustomSSOProvider,
   GitHubEnterpriseProvider,
@@ -1013,13 +1017,22 @@ export async function getAuthOptions(
                       orgMembership.organization.accessAuditLogEnabled,
                     publicSharingDisabled:
                       orgMembership.organization.publicSharingDisabled,
-                    cloudMonthlyIngestionLimit:
-                      orgMembership.organization.cloudMonthlyIngestionLimit,
                     cloudMonthlyIngestionLimitState:
                       orgMembership.organization
                         .cloudMonthlyIngestionLimitState,
-                    cloudCurrentCycleUsage:
-                      orgMembership.organization.cloudCurrentCycleUsage,
+                    // Cap amounts and usage are billing data, so only roles with
+                    // organizationUsage:read receive them.
+                    ...(organizationRoleAccessRights[
+                      orgMembership.role
+                    ].includes("organizationUsage:read")
+                      ? {
+                          cloudMonthlyIngestionLimit:
+                            orgMembership.organization
+                              .cloudMonthlyIngestionLimit,
+                          cloudCurrentCycleUsage:
+                            orgMembership.organization.cloudCurrentCycleUsage,
+                        }
+                      : {}),
                     featureFlags: parseFlagsWithOrganizationDefaults(
                       dbUser.featureFlags,
                       orgMembership.organization.featureFlagOrgDefaults,

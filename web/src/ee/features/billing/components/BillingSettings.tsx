@@ -161,9 +161,7 @@ export const BillingSettings = () => {
             true &&
           orgId &&
           organization &&
-          organization.cloudConfig?.monthlyIngestionLimitEnabled === true &&
-          organization.plan !== "cloud:hobby" &&
-          organization.plan !== "cloud:enterprise-trial" && (
+          organization.cloudConfig?.monthlyIngestionLimitEnabled === true && (
             <MonthlyIngestionLimitSection
               orgId={orgId}
               plan={organization.plan}

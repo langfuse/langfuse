@@ -624,6 +624,7 @@ describe("org suspension rides as a boolean, not a policy", () => {
           ? enabledCtx.principal.organizations[0]
           : null;
       expect(enabledOrg?.isIngestionSuspended).toBe(true);
+      expect(enabledOrg?.ingestionSuspendedByFreeTier).toBe(false);
       expect(enabledOrg?.monthlyIngestionLimit).toBe(100);
 
       const raisedLimitCtx = await contextFor(

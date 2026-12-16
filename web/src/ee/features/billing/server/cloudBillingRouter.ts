@@ -775,6 +775,7 @@ export const cloudBillingRouter = createTRPCRouter({
           | null,
         currentCycleUsage: org.cloudCurrentCycleUsage ?? 0,
         billingCycleResetDate: resetDate.toISOString(),
+        canSetLimit: hasPaidBillingState(parsedOrg),
       };
     }),
   setMonthlyIngestionLimit: protectedOrganizationProcedure

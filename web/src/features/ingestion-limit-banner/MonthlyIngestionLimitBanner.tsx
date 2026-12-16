@@ -32,17 +32,16 @@ export function useMonthlyIngestionLimitBanner() {
     session.data?.environment.cloudIngestionLimitEnforcementEnabled !== true ||
     !organization ||
     organization.cloudConfig?.monthlyIngestionLimitEnabled !== true ||
-    !organization.cloudMonthlyIngestionLimit ||
-    organization.cloudMonthlyIngestionLimit <= 0 ||
     organization.cloudMonthlyIngestionLimitState !== "BLOCKED"
   ) {
     return null;
   }
 
+  // Usage and limit are only present for roles with billing usage access.
   return {
     organizationName: organization.name,
-    currentUsage: organization.cloudCurrentCycleUsage ?? 0,
-    monthlyLimit: organization.cloudMonthlyIngestionLimit,
+    currentUsage: organization.cloudCurrentCycleUsage ?? undefined,
+    monthlyLimit: organization.cloudMonthlyIngestionLimit ?? undefined,
     billingSettingsHref: canManageBilling
       ? `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/organization/${organization.id}/settings/billing`
       : undefined,
@@ -57,19 +56,24 @@ export function MonthlyIngestionLimitBanner({
   ref,
 }: {
   organizationName: string;
-  currentUsage: number;
-  monthlyLimit: number;
+  currentUsage?: number;
+  monthlyLimit?: number;
   billingSettingsHref?: string;
   ref?: Ref<HTMLDivElement>;
 }) {
-  const usage = formatNumber(currentUsage, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
-  const limit = formatNumber(monthlyLimit, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  });
+  const hasNumbers = currentUsage !== undefined && monthlyLimit !== undefined;
+  const usage = hasNumbers
+    ? formatNumber(currentUsage, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      })
+    : "";
+  const limit = hasNumbers
+    ? formatNumber(monthlyLimit, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      })
+    : "";
 
   return (
     <div
@@ -82,7 +86,9 @@ export function MonthlyIngestionLimitBanner({
         <AlertCircle size="base" __rawClassName="mt-0.5 sm:mt-0" />
         <p className="min-w-0 text-sm wrap-break-word">
           <span className="font-bold">Ingestion suspended:</span>{" "}
-          {`Organization '${organizationName}' reached its monthly ingestion cap of ${limit} units (${usage} used). `}
+          {hasNumbers
+            ? `Organization '${organizationName}' reached its monthly ingestion cap of ${limit} units (${usage} used). `
+            : `Organization '${organizationName}' reached its monthly ingestion cap. `}
           {billingSettingsHref
             ? "Raise or remove the cap in Usage & Billing to resume ingestion."
             : "Ask an organization owner to raise or remove the cap to resume ingestion."}

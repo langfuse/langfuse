@@ -65,6 +65,9 @@ export interface ServerContext {
   /** In-app-agent-specific MCP authorization state. */
   inAppAgent?: InAppAgentContext;
 
+  /** Set while the org's monthly ingestion cap suspends ingestion: reads keep working and write tools reject. */
+  ingestionSuspension?: { monthlyIngestionLimit: number | null };
+
   /** The toolsets the client selected in the connection URL; absent lists every tool. */
   selectedToolsets?: ReadonlySet<McpToolset>;
 

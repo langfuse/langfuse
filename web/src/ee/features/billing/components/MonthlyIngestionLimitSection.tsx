@@ -25,6 +25,7 @@ type LimitData = {
   monthlyIngestionLimitState: "WARNING" | "BLOCKED" | null;
   currentCycleUsage: number;
   billingCycleResetDate: string;
+  canSetLimit: boolean;
 };
 
 function estimateMonthlyOverageUsd(limit: number, plan?: Plan): number {
@@ -367,7 +368,7 @@ export function MonthlyIngestionLimitSection({
           Failed to load monthly ingestion cap: {error.message}
         </Banner>
       )}
-      {!isLoading && !error && data && (
+      {!isLoading && !error && data?.canSetLimit && (
         <MonthlyIngestionLimitForm
           key={`${data.monthlyIngestionLimit ?? "none"}-${data.monthlyIngestionLimitState ?? "ok"}`}
           orgId={orgId}

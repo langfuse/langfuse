@@ -13,6 +13,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
+import { assertMcpIngestionAllowed } from "../../../core/ingestion-suspension";
 import { ApiServerError } from "../../../core/errors";
 import { z } from "zod";
 
@@ -84,6 +85,7 @@ export const [createScoreTool, handleCreateScore] = defineTool({
   inputSchema: PostScoreBodyV1,
   annotations: { destructiveHint: true },
   handler: async (input, context) => {
+    assertMcpIngestionAllowed(context);
     return await runMcpTool({
       spanName: "mcp.scores.create",
       context,
