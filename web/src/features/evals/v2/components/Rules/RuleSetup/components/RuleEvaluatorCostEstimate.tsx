@@ -3,7 +3,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { EvaluatorCostCalculationTooltipContent } from "@/src/features/evals/v2/components/EvaluatorCostCalculationTooltipContent/EvaluatorCostCalculationTooltipContent";
 import { formatEvaluatorCostCalculation } from "@/src/features/evals/v2/fns/formatEvaluatorCostCalculation";
 import type { RuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function RuleEvaluatorCostEstimate({
   estimate,
@@ -26,8 +26,8 @@ export function RuleEvaluatorCostEstimate({
           {estimate.estimatedCostUsd === null
             ? "Unavailable"
             : estimate.period === "selection"
-              ? `≈ ${usdFormatter(estimate.estimatedCostUsd, 2, 2)}`
-              : `≈ ${usdFormatter(estimate.estimatedCostUsd, 2, 2)} / week`}
+              ? `≈ ${formatUsd(estimate.estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+              : `≈ ${formatUsd(estimate.estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / week`}
         </span>
       )}
     </CustomTooltip>

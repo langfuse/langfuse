@@ -620,6 +620,10 @@ function TopicsWorkspaceContent({
       capture("topics:group_layout_changed", { layout });
       groupView.setLayout(layout);
     },
+    setGrouped: (grouped) => {
+      capture("topics:group_by_parent_changed", { grouped });
+      groupView.setGrouped(grouped);
+    },
   };
   const openExecution = (id: string) => {
     router.push(
@@ -1193,12 +1197,14 @@ function TopicsWorkspaceContent({
                           }}
                           tracePanelRef={setTracePanel}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
+                          // Ungrouped from the groups menu, the menu's Unassigned row still decides.
                           showUnassigned={
-                            (facetGroups.groups.length > 0 && !isHandheld) ||
-                            showUnassigned
+                            facetGroups.groups.length > 0 && !isHandheld
+                              ? groupView.grouped || groupView.showUnassigned
+                              : showUnassigned
                           }
                           groupControls={
-                            facetGroups.groups.length > 0
+                            facetGroups.groups.length > 0 && groupView.grouped
                               ? groupControls
                               : undefined
                           }

@@ -49,8 +49,8 @@ import {
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
-import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import { type RowSelectionState } from "@tanstack/react-table";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
@@ -1366,7 +1366,10 @@ export default function ExperimentItemsTable({
                 // value reads as data.
                 <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
                   {exp.totalCost ? (
-                    usdFormatter(exp.totalCost, 2, 6)
+                    formatUsd(exp.totalCost, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 6,
+                    })
                   ) : (
                     <NotRecordedMetric metric="cost" />
                   )}
@@ -1374,7 +1377,11 @@ export default function ExperimentItemsTable({
                     exp,
                     value: exp.totalCost,
                     baselineValue: baselineCost,
-                    format: (value) => usdFormatter(value, 2, 6),
+                    format: (value) =>
+                      formatUsd(value, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 6,
+                      }),
                     verb: "cost",
                   })}
                 </span>
@@ -1407,7 +1414,7 @@ export default function ExperimentItemsTable({
               renderValue={(exp) => (
                 <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
                   {exp.latencyMs != null ? (
-                    latencyFormatter(exp.latencyMs)
+                    formatLatency(exp.latencyMs)
                   ) : (
                     <NotRecordedMetric metric="latency" />
                   )}
@@ -1415,7 +1422,7 @@ export default function ExperimentItemsTable({
                     exp,
                     value: exp.latencyMs,
                     baselineValue: baselineLatency,
-                    format: latencyFormatter,
+                    format: formatLatency,
                     verb: "took",
                   })}
                 </span>

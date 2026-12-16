@@ -28,7 +28,7 @@ const selectDurationFormatter = (
   return [durationFormatters[tier], ms / durationDivisors[tier]!];
 };
 
-export const latencyFormatter = (milliseconds?: number): string => {
+export const formatLatency = (milliseconds?: number): string => {
   const [fmt, value] = selectDurationFormatter(milliseconds ?? 0);
   return fmt.format(value ?? 0);
 };

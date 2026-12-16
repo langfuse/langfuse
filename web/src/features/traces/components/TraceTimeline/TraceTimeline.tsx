@@ -15,7 +15,7 @@ import { useCallback, useState } from "react";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import { type RowMetrics } from "./components/Timeline/components/TimelineRowMetrics";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { useTraceSearchMatches } from "@/src/features/traces/hooks/useTraceSearchMatches";
@@ -134,7 +134,7 @@ export function TraceTimeline() {
     (nodeId: string): RowMetrics => {
       const node = nodeMap.get(nodeId);
       if (!node?.totalCost || !showCostTokens) return {};
-      return { costText: usdFormatter(node.totalCost.toNumber()) };
+      return { costText: formatUsd(node.totalCost.toNumber()) };
     },
     [nodeMap, showCostTokens],
   );

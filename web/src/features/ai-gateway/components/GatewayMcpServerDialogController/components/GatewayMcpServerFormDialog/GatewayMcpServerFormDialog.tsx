@@ -10,6 +10,7 @@ import {
 
 export type GatewayMcpServerFormDialogProps = {
   gatewayBaseUrl: string;
+  oauthCallbackUrl?: string;
   initialValues: GatewayMcpServerFormValues;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -18,6 +19,7 @@ export type GatewayMcpServerFormDialogProps = {
 
 export function GatewayMcpServerFormDialog({
   gatewayBaseUrl,
+  oauthCallbackUrl,
   initialValues,
   isSubmitting,
   errorMessage,
@@ -36,7 +38,7 @@ export function GatewayMcpServerFormDialog({
     <Dialog
       title="Add MCP server"
       description="Connect a remote Streamable HTTP MCP server through the AI Gateway."
-      size="md"
+      size="lg"
       noCapture
       actions={[
         {
@@ -59,6 +61,7 @@ export function GatewayMcpServerFormDialog({
           <GatewayMcpServerFormFields
             form={form}
             endpointUrl={endpointUrl}
+            oauthCallbackUrl={oauthCallbackUrl}
             requiresSharedApiKey={requiresSharedApiKey}
             errorMessage={errorMessage}
           />

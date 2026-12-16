@@ -2054,7 +2054,7 @@ export const BackgroundHint = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "Compare cost against last week",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
     await waitFor(() => {
       expect(
         canvas.getByText(/I keep running in the background/),
@@ -2288,7 +2288,9 @@ export const RateLimited = meta.story({
     await expect(textarea).toBeEnabled();
     await userEvent.type(textarea, "Follow up");
     await expect(textarea).toHaveValue("Follow up");
-    await expect(canvas.getByRole("button", { name: "Ask" })).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: "Ask Halo (↵)" }),
+    ).toBeDisabled();
     await userEvent.keyboard("{Enter}");
     await expect(args.onSubmit).not.toHaveBeenCalled();
     await expect(
@@ -2388,7 +2390,7 @@ export const RefocusAfterSubmit = meta.story({
     ).not.toBeInTheDocument();
     await userEvent.clear(textarea);
     await userEvent.type(textarea, "Check the latest latency regression");
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(canvas.getAllByText(answer)).toHaveLength(previousAnswerCount + 1);
@@ -2927,7 +2929,7 @@ export const SendingReattachesAutoFollow = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "And the error rate?",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
 
     // Saying something is a request to follow along again.
     await waitFor(() =>

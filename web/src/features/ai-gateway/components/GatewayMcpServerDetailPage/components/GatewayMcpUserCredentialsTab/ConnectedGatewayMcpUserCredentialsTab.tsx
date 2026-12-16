@@ -26,11 +26,13 @@ const DEFAULT_PAGE_SIZE = 20;
 export type ConnectedGatewayMcpUserCredentialsTabProps = {
   organizationId: string;
   serverId: string;
+  isOAuth?: boolean;
 };
 
 export function ConnectedGatewayMcpUserCredentialsTab({
   organizationId,
   serverId,
+  isOAuth = false,
 }: ConnectedGatewayMcpUserCredentialsTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [pagination, setPagination] = useState<PaginationBarState>({
@@ -122,11 +124,16 @@ export function ConnectedGatewayMcpUserCredentialsTab({
           ? `Revoke credential for ${target.label}`
           : `Revoke ${target.userIds.length} user credentials`
       }
-      text={(target) =>
-        target.userIds.length === 1
+      text={(target) => {
+        if (isOAuth) {
+          return target.userIds.length === 1
+            ? `Revoking deletes the stored OAuth tokens for ${target.label}. They will have to sign in again before their next call.`
+            : `Revoking deletes the stored OAuth tokens for ${target.userIds.length} selected users. They will each have to sign in again before their next call.`;
+        }
+        return target.userIds.length === 1
           ? `Revoking deletes the stored API key for ${target.label}. They will have to add it again before their next call.`
-          : `Revoking deletes the stored API keys for ${target.userIds.length} selected users. They will each have to add their key again before their next call.`
-      }
+          : `Revoking deletes the stored API keys for ${target.userIds.length} selected users. They will each have to add their key again before their next call.`;
+      }}
       confirmLabel="Revoke"
       variant="destructive"
       noCapture
@@ -141,6 +148,7 @@ export function ConnectedGatewayMcpUserCredentialsTab({
     >
       {({ openDialog }) => (
         <GatewayMcpUserCredentialsTab
+          isOAuth={isOAuth}
           data={tableData}
           search={{ value: searchQuery, onChange: handleSearchChange }}
           pagination={{
