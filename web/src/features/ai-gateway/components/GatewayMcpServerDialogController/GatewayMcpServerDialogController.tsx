@@ -157,11 +157,16 @@ function McpServerDialogContent({
   const [activeTab, setActiveTab] =
     useState<GatewayMcpServerTemplateGalleryTab>("all");
   const [search, setSearch] = useState("");
-  const { form, endpointUrl, submitDisabledReason, requiresSharedApiKey } =
-    useGatewayMcpServerForm({
-      initialValues: DEFAULT_FORM_VALUES,
-      gatewayBaseUrl,
-    });
+  const {
+    form,
+    endpointUrl,
+    submitDisabledReason,
+    requiresSharedApiKey,
+    requiresOAuthClientSecret,
+  } = useGatewayMcpServerForm({
+    initialValues: DEFAULT_FORM_VALUES,
+    gatewayBaseUrl,
+  });
 
   const handleSelectTemplate = (template: GatewayMcpServerTemplate) => {
     if (isSubmitting) return;
@@ -231,6 +236,7 @@ function McpServerDialogContent({
           endpointUrl={endpointUrl}
           oauthCallbackUrl={oauthCallbackUrl}
           requiresSharedApiKey={requiresSharedApiKey}
+          requiresOAuthClientSecret={requiresOAuthClientSecret}
           description={
             selection.kind === "template"
               ? selection.template.description

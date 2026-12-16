@@ -14,6 +14,7 @@ import { GatewayMcpServerFormDialog } from "./GatewayMcpServerFormDialog";
 
 const BASE_OAUTH_FORM_FIELDS = {
   oauthRegistrationMode: "automatic" as const,
+  oauthTokenUrl: "",
   oauthClientId: "",
   oauthClientSecret: "",
   oauthScopes: "",
@@ -47,11 +48,16 @@ function StoryMcpServerFormDialog({
   onSubmit: (values: GatewayMcpServerFormValues) => void;
 }) {
   const formId = useId();
-  const { form, endpointUrl, submitDisabledReason, requiresSharedApiKey } =
-    useGatewayMcpServerForm({
-      initialValues,
-      gatewayBaseUrl,
-    });
+  const {
+    form,
+    endpointUrl,
+    submitDisabledReason,
+    requiresSharedApiKey,
+    requiresOAuthClientSecret,
+  } = useGatewayMcpServerForm({
+    initialValues,
+    gatewayBaseUrl,
+  });
 
   return (
     <Dialog
@@ -81,6 +87,7 @@ function StoryMcpServerFormDialog({
         endpointUrl={endpointUrl}
         oauthCallbackUrl={oauthCallbackUrl}
         requiresSharedApiKey={requiresSharedApiKey}
+        requiresOAuthClientSecret={requiresOAuthClientSecret}
         description={docsUrl ? description : undefined}
         setupNote={setupNote}
         docsUrl={docsUrl}
@@ -185,9 +192,29 @@ export const PerUserOAuthPreRegistered = meta.story({
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
       oauthRegistrationMode: "static",
+      oauthTokenUrl: "",
       oauthClientId: "Iv1.1234567890abcdef",
       oauthClientSecret: "secret-example",
       oauthScopes: "repo read:user",
+      disabledCapabilities: [],
+    },
+  },
+});
+
+export const SharedOAuthClientCredentials = meta.story({
+  args: {
+    initialValues: {
+      name: "internal-mcp",
+      url: "https://mcp.internal.example.com/mcp",
+      authType: "OAUTH_CLIENT_CREDENTIALS",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
+      oauthRegistrationMode: "static",
+      oauthTokenUrl: "https://auth.internal.example.com/oauth/token",
+      oauthClientId: "m2m-client-id",
+      oauthClientSecret: "m2m-secret-example",
+      oauthScopes: "mcp:read",
       disabledCapabilities: [],
     },
   },

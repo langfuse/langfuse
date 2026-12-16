@@ -54,8 +54,8 @@ const LOGGED_FAILURES_MAX = 10;
  * a row a second time; `audit_logs` collapses rows by id.
  *
  * A claim whose rows are too large for Prisma to return halves the batch
- * size for the next batch, and every relayed batch doubles it back towards
- * `batchSize`.
+ * size for the next batch, and every relayed batch that comes back non-full
+ * doubles it back towards `batchSize`.
  *
  * One worker task keeps the Redis lease and relays every interval. The other
  * tasks check for a free lease every half lease TTL, so a lease left by a
@@ -158,9 +158,11 @@ export class AuditLogRelay extends PeriodicExclusiveRunner {
     try {
       const result = await this.relayBatch(batchSize);
       this.consecutiveFailures = 0;
-      this.doubleBatchSize();
       // A full batch means more rows are waiting, so run again right away.
+      // Those rows may still be the ones that were too large to read at the
+      // doubled size, so the batch only grows once the backlog has drained.
       if (result.claimed === batchSize) return 0;
+      this.doubleBatchSize();
       return lease === "acquired" ? undefined : this.leaseCheckIntervalMs;
     } catch (error) {
       logger.error(`${this.instanceName}: Failed to relay a batch`, {

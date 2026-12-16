@@ -1,4 +1,5 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
+import type { ClickHouseSettings } from "@clickhouse/client";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
@@ -1014,7 +1015,7 @@ export async function getTopicSummaryCounts(
   facets: TopicFacetRef[],
   embeddingConfig: TopicEmbeddingConfig,
   timeRange: TopicTimeRange,
-  cohort?: TopicClusteringCohort,
+  cohort?: TopicClusteringCohort & { clickhouseSettings?: ClickHouseSettings },
 ): Promise<{ facetId: string; facetVersion: number; count: number }[]> {
   if (facets.length === 0) return [];
   const scopeSql = `unit_type = 'trace'
@@ -1059,6 +1060,7 @@ export async function getTopicSummaryCounts(
             request_timeout: (COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS + 15) * 1000,
           },
           clickhouseSettings: {
+            ...cohort.clickhouseSettings,
             max_execution_time: COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS,
             timeout_overflow_mode: "throw" as const,
           },

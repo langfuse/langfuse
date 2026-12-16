@@ -1,6 +1,6 @@
 import React from "react";
 import { Separator } from "@/src/components/ui/separator";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export type LevelCount = {
   level: string;
@@ -38,7 +38,10 @@ export function LevelCountsDisplay({
                 {symbol}{" "}
                 {customNumberFormatter
                   ? customNumberFormatter(count)
-                  : numberFormatter(count, 0)}
+                  : formatNumber(count, {
+                      minimumFractionDigits: 0,
+                      maximumFractionDigits: 0,
+                    })}
               </span>
             </div>
             {index < nonZeroCounts.length - 1 && (

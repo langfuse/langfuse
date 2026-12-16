@@ -13,6 +13,7 @@ export type GatewayMcpServerFormDialogProps = {
   endpointUrl: string;
   oauthCallbackUrl?: string;
   requiresSharedApiKey: boolean;
+  requiresOAuthClientSecret: boolean;
   description?: string;
   setupNote?: string;
   docsUrl?: string;
@@ -27,6 +28,7 @@ export function GatewayMcpServerFormDialog({
   endpointUrl,
   oauthCallbackUrl,
   requiresSharedApiKey,
+  requiresOAuthClientSecret,
   description,
   setupNote,
   docsUrl,
@@ -56,6 +58,7 @@ export function GatewayMcpServerFormDialog({
             endpointUrl={endpointUrl}
             oauthCallbackUrl={oauthCallbackUrl}
             requiresSharedApiKey={requiresSharedApiKey}
+            requiresOAuthClientSecret={requiresOAuthClientSecret}
             errorMessage={errorMessage}
           />
         </Form>

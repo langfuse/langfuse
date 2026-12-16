@@ -281,13 +281,15 @@ describe("AuditLogRelay", () => {
     relay.stop();
   });
 
-  it("keeps draining while batches at the halved size come back full", async (ctx) => {
+  it("keeps draining at the halved size until a batch comes back non-full", async (ctx) => {
     if (!redis) ctx.skip("Redis must be available for the lease");
-    await stageChangeEvents(randomUUID(), 6);
+    await stageChangeEvents(randomUUID(), 10);
+    const claims: number[] = [];
     const relay = new AuditLogRelay({
       batchSize: 8,
       lockKey: testLockKey(),
       insertRecords: async (records, abortSignal) => {
+        claims.push(records.length);
         if (records.length > 4) throw resultTooLargeError();
         await insertAuditLogRecords(records, abortSignal);
       },
@@ -295,7 +297,10 @@ describe("AuditLogRelay", () => {
 
     await expect(relay.processBatch()).resolves.toBe(0);
     await expect(relay.processBatch()).resolves.toBe(0);
+    await expect(relay.processBatch()).resolves.toBe(0);
     await expect(relay.processBatch()).resolves.toBeUndefined();
+    expect(claims).toEqual([8, 4, 4, 2]);
+    expect(relay["currentBatchSize"]).toBe(8);
     expect(await stagedIds()).toEqual([]);
     relay.stop();
   });

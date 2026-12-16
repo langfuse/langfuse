@@ -73,6 +73,7 @@ import {
   metadataValue,
   quantile,
   rollup,
+  sha256Hex,
   startsWith,
   sum,
   templateAggregate,
@@ -1400,6 +1401,20 @@ describe("startsWith", () => {
     expect(sql).toMatch(/startsWith\(e\.name, \{p\d+:String\}\)/);
     expect(sql).toContain("startsWith(e.user_id, 'const')");
     expect(Object.values(params)).toContain("caller");
+  });
+});
+
+describe("sha256Hex", () => {
+  it("compiles a byte-ordered hex digest", () => {
+    const { sql: compiled } = compileClickhouseQuery(
+      getClickhouseKysely()
+        .selectFrom("events as e")
+        .select((eb) => sha256Hex(eb.ref("e.trace_id")).as("digest")),
+      projectId,
+    );
+    expect(compiled).toContain(
+      "select hex(SHA256(e.trace_id)) as digest from events_core as e",
+    );
   });
 });
 

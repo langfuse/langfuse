@@ -607,11 +607,12 @@ describe("executeInAppAgentRun", () => {
     await executeInAppAgentRun({ projectId, runId: run.id });
   });
 
-  it("defaults legacy continuation context to an empty array", async () => {
+  it("uses the current role for legacy continuations without saved context", async () => {
     const { projectId, run } = await seedApprovedContinuation();
 
     scenarioRef.current = async ({ input, options }) => {
       expect(input.context).toEqual([]);
+      expect(options.langfuseMcp.toolPolicy.available).toContain("listTopics");
       await options.onComplete();
       await options.onFinish();
     };

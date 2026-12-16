@@ -28,6 +28,7 @@ const AUTH_FIELD_NAMES = [
   "authHeaderName",
   "authHeaderPrefix",
   "authHeaderValue",
+  "oauthTokenUrl",
   "oauthClientId",
   "oauthClientSecret",
   "oauthScopes",
@@ -66,6 +67,21 @@ const API_KEY_SCOPE_OPTIONS = [
   },
 ] as const;
 
+const OAUTH_SCOPE_OPTIONS = [
+  {
+    value: "OAUTH_USER",
+    label: "Per user",
+    description:
+      "Uses OAuth authorization code with PKCE. Each user signs in with their own account.",
+  },
+  {
+    value: "OAUTH_CLIENT_CREDENTIALS",
+    label: "Shared",
+    description:
+      "Uses OAuth client credentials (machine-to-machine, no user login).",
+  },
+] as const;
+
 const HEADER_FORMAT_OPTIONS = [
   { value: "bearer", label: "Bearer token" },
   { value: "custom", label: "Custom header" },
@@ -76,6 +92,7 @@ export function McpServerAuthSection({
   readOnly,
   isEditMode = false,
   requiresSharedApiKey,
+  requiresOAuthClientSecret,
   hasExistingSharedApiKey,
   hasExistingOAuthClientSecret,
   oauthCallbackUrl,
@@ -85,6 +102,7 @@ export function McpServerAuthSection({
   readOnly: boolean;
   isEditMode?: boolean;
   requiresSharedApiKey: boolean;
+  requiresOAuthClientSecret: boolean;
   hasExistingSharedApiKey: boolean;
   hasExistingOAuthClientSecret: boolean;
   oauthCallbackUrl?: string;
@@ -97,7 +115,13 @@ export function McpServerAuthSection({
   const isAutomaticOAuth = form.watch("oauthRegistrationMode") === "automatic";
 
   const isApiKey = authType === "API_KEY_SHARED" || authType === "API_KEY_USER";
-  const isOAuth = authType === "OAUTH_USER";
+  const isOAuth =
+    authType === "OAUTH_USER" || authType === "OAUTH_CLIENT_CREDENTIALS";
+  const isSharedOAuth = authType === "OAUTH_CLIENT_CREDENTIALS";
+  const showOAuthClientFields = isSharedOAuth || !isAutomaticOAuth;
+  const canKeepOAuthSecret =
+    hasExistingOAuthClientSecret &&
+    (!isSharedOAuth || !requiresOAuthClientSecret);
   const methodValue = resolveMethodValue(isOAuth, isApiKey);
   const isBearerConfig =
     headerName.trim().toLowerCase() ===
@@ -271,39 +295,60 @@ export function McpServerAuthSection({
 
         {isOAuth ? (
           <>
-            <FormField
-              label="Client"
-              description="Registers Langfuse as a client via metadata document or dynamic client registration, so there's nothing to set up in the provider. Turn off to use a client you registered yourself."
-            >
-              {({ id, inputDescribedById }) => (
-                <div className="flex items-center gap-2.5 pt-0.5">
-                  <Switch
-                    id={id}
-                    aria-describedby={inputDescribedById}
-                    checked={isAutomaticOAuth}
-                    disabled={readOnly}
-                    onCheckedChange={(checked) => {
-                      form.setValue(
-                        "oauthRegistrationMode",
-                        checked ? "automatic" : "static",
-                        { shouldDirty: true },
-                      );
-                      if (checked) {
-                        form.setValue("oauthClientSecret", "", {
-                          shouldDirty: true,
-                        });
-                      }
-                      form.clearErrors(["oauthClientId", "oauthClientSecret"]);
-                    }}
-                  />
-                  <label htmlFor={id} className="text-foreground text-sm">
-                    Discover automatically
-                  </label>
-                </div>
-              )}
-            </FormField>
+            <TabSelectField
+              label="Credentials"
+              ariaLabel="OAuth credential scope"
+              value={authType}
+              options={OAUTH_SCOPE_OPTIONS}
+              disabled={
+                isEditMode
+                  ? {
+                      disabledReason:
+                        "Credential scope cannot be changed after creation. Delete and recreate the server to change it.",
+                    }
+                  : readOnlyDisabled
+              }
+              onChange={(v) => setAuthType(v as GatewayMcpAuthType)}
+            />
 
-            {!isAutomaticOAuth && oauthCallbackUrl ? (
+            {!isSharedOAuth ? (
+              <FormField
+                label="Client"
+                description="Registers Langfuse as a client via metadata document or dynamic client registration, so there's nothing to set up in the provider. Turn off to use a client you registered yourself."
+              >
+                {({ id, inputDescribedById }) => (
+                  <div className="flex items-center gap-2.5 pt-0.5">
+                    <Switch
+                      id={id}
+                      aria-describedby={inputDescribedById}
+                      checked={isAutomaticOAuth}
+                      disabled={readOnly}
+                      onCheckedChange={(checked) => {
+                        form.setValue(
+                          "oauthRegistrationMode",
+                          checked ? "automatic" : "static",
+                          { shouldDirty: true },
+                        );
+                        if (checked) {
+                          form.setValue("oauthClientSecret", "", {
+                            shouldDirty: true,
+                          });
+                        }
+                        form.clearErrors([
+                          "oauthClientId",
+                          "oauthClientSecret",
+                        ]);
+                      }}
+                    />
+                    <label htmlFor={id} className="text-foreground text-sm">
+                      Discover automatically
+                    </label>
+                  </div>
+                )}
+              </FormField>
+            ) : null}
+
+            {!isSharedOAuth && !isAutomaticOAuth && oauthCallbackUrl ? (
               <FormField
                 label="Callback URL"
                 description="Register this redirect URI in your OAuth provider."
@@ -333,7 +378,7 @@ export function McpServerAuthSection({
               </FormField>
             ) : null}
 
-            {!isAutomaticOAuth ? (
+            {showOAuthClientFields ? (
               <>
                 <Form.InputField
                   control={form.control}
@@ -350,20 +395,35 @@ export function McpServerAuthSection({
                   name="oauthClientSecret"
                   label="Client secret"
                   readOnly={readOnly}
-                  required={false}
+                  required={requiresOAuthClientSecret}
                   hasExisting={hasExistingOAuthClientSecret}
-                  description={
-                    hasExistingOAuthClientSecret
-                      ? "Stored encrypted. Leave blank to keep existing secret."
-                      : "Optional for public PKCE clients."
-                  }
-                  placeholder={
-                    hasExistingOAuthClientSecret
-                      ? "Leave blank to keep existing secret"
-                      : "Optional"
-                  }
+                  description={getOAuthSecretDescription(
+                    isSharedOAuth,
+                    canKeepOAuthSecret,
+                  )}
+                  placeholder={getOAuthSecretPlaceholder(
+                    isSharedOAuth,
+                    canKeepOAuthSecret,
+                  )}
                 />
               </>
+            ) : null}
+
+            {isSharedOAuth ? (
+              <Form.InputField
+                control={form.control}
+                name="oauthTokenUrl"
+                label="Token URL"
+                required
+                description={
+                  isEditMode
+                    ? "Token URL cannot be changed after creation."
+                    : "OAuth 2.0 token endpoint for client credentials grants."
+                }
+                placeholder="https://auth.example.com/oauth/token"
+                disabled={readOnly || isEditMode}
+                noCapture
+              />
             ) : null}
 
             <Form.InputField
@@ -396,6 +456,26 @@ function resolveMethodValue(
   if (isOAuth) return "OAUTH";
   if (isApiKey) return "API_KEY";
   return "NONE";
+}
+
+function getOAuthSecretDescription(
+  isShared: boolean,
+  canKeepSecret: boolean,
+): string {
+  if (canKeepSecret) {
+    return "Stored encrypted. Leave blank to keep existing secret.";
+  }
+  return isShared
+    ? "Stored encrypted and used to request machine-to-machine tokens."
+    : "Optional for public PKCE clients.";
+}
+
+function getOAuthSecretPlaceholder(
+  isShared: boolean,
+  canKeepSecret: boolean,
+): string {
+  if (canKeepSecret) return "Leave blank to keep existing secret";
+  return isShared ? "Enter OAuth client secret" : "Optional";
 }
 
 function SecretField({
