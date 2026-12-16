@@ -36,6 +36,8 @@ export * from "./services/email/getEmailAppBaseUrl";
 export * from "./services/email/batchExportSuccess/sendBatchExportSuccessEmail";
 export * from "./services/email/passwordReset/sendResetPasswordVerificationRequest";
 export * from "./services/email/cloudSpendAlert/sendCloudSpendAlertEmail";
+export * from "./services/email/cloudUsageSpikeAlert/sendCloudUsageSpikeAlertEmail";
+export * from "./services/email/cloudUsageSpikeAlert/CloudUsageSpikeAlertEmailTemplate";
 export * from "./services/email/usageThresholdWarning/sendUsageThresholdWarningEmail";
 export * from "./services/email/usageThresholdSuspension/sendUsageThresholdSuspensionEmail";
 export type { UsageThresholdPlan } from "./services/email/usageThresholdPlan";
@@ -201,6 +203,7 @@ export * from "./redis/createEvalQueue";
 export * from "./redis/cloudUsageMeteringQueue";
 export * from "./redis/cloudSpendAlertQueue";
 export * from "./redis/cloudFreeTierUsageThresholdQueue";
+export * from "./redis/cloudUsageSpikeAlertQueue";
 export * from "./redis/getQueue";
 export * from "./redis/webhookQueue";
 export * from "./redis/monitorQueue";
@@ -684,6 +687,7 @@ export {
   getBillableUnitCountsByProjectAndBucket,
   getBillableUnitCountsByProjectInWindow,
   getBillableUnitCountsForAllProjectsInRange,
+  getDailyBillableUnitCountsForAllProjectsInRange,
 } from "./repositories/billable-events";
 export { getTopicSetupTraceCount } from "./repositories/topic-setup-events";
 export {

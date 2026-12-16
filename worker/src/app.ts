@@ -22,6 +22,7 @@ import { cloudUsageMeteringQueueProcessor } from "./queues/cloudUsageMeteringQue
 import { cloudSpendAlertQueueProcessor } from "./queues/cloudSpendAlertQueue";
 import { isChbConfigured } from "./ee/cloudSpendAlerts/chbApiClient";
 import { cloudFreeTierUsageThresholdQueueProcessor } from "./queues/cloudFreeTierUsageThresholdQueue";
+import { cloudUsageSpikeAlertQueueProcessor } from "./queues/cloudUsageSpikeAlertQueue";
 import { monitorQueueProcessor } from "./queues/monitorQueue";
 import { inAppAgentRunQueueProcessor } from "./queues/inAppAgentRunQueue";
 import { WorkerManager } from "./queues/workerManager";
@@ -41,6 +42,7 @@ import {
   SecondaryOtelIngestionQueue,
   TraceUpsertQueue,
   CloudFreeTierUsageThresholdQueue,
+  CloudUsageSpikeAlertQueue,
   CloudSpendAlertQueue,
   CloudUsageMeteringQueue,
   V4LegacyApiUsageQueue,
@@ -582,6 +584,21 @@ if (
         max: 1,
         duration: 30_000,
       },
+    },
+  );
+}
+
+// Cloud Usage Spike Alert Queue: Only enable in cloud environment when feature flag is enabled
+if (
+  env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION &&
+  env.LANGFUSE_CLOUD_USAGE_SPIKE_NOTIFICATIONS_ENABLED === "true"
+) {
+  CloudUsageSpikeAlertQueue.getInstance();
+  WorkerManager.register(
+    QueueName.CloudUsageSpikeAlertQueue,
+    cloudUsageSpikeAlertQueueProcessor,
+    {
+      concurrency: 1,
     },
   );
 }

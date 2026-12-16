@@ -21,6 +21,7 @@ import { ChbPlanChangeBanner, useChbPlanChange } from "./ChbPlanChangeBanner";
 import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
+import { UsageSpikeNotificationsSettings } from "./UsageSpikeNotificationsSettings";
 import { useBillingInformation } from "./useBillingInformation";
 import { useOpenBillingSupport } from "./useOpenBillingSupport";
 import { api } from "@/src/utils/api";
@@ -155,6 +156,14 @@ export const BillingSettings = () => {
           ) && <ConnectedBillingInvoiceTable key={organization.id} />}
         {isSpendAlertEntitled && orgId && hasActiveSubscription && (
           <SpendAlertsSection orgId={orgId} />
+        )}
+        {organization && hasActiveSubscription && (
+          <UsageSpikeNotificationsSettings
+            orgId={organization.id}
+            disabled={
+              organization.cloudConfig?.usageSpikeNotificationsDisabled === true
+            }
+          />
         )}
         {!isSpendAlertEntitled && (
           <div className="space-y-2 pt-4">

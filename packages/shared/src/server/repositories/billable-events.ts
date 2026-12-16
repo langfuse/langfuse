@@ -256,6 +256,64 @@ export const getBillableUnitCountsForAllProjectsInRange = async ({
 };
 
 /**
+ * Approximate distinct billable units per UTC day and project ingested in
+ * `[from, to)` of `billable_events.ingested_at`, across every project.
+ * Aggregates across all billable event types per `(day, project_id)` using the
+ * same `uniqCombined(event_id)` estimate as `getBillableUnitCountsForAllProjectsInRange`.
+ */
+export const getDailyBillableUnitCountsForAllProjectsInRange = async ({
+  from,
+  to,
+}: {
+  from: Date;
+  to: Date;
+}): Promise<Array<{ bucket: Date; projectId: string; count: number }>> => {
+  if (to.getTime() <= from.getTime()) {
+    throw new Error(
+      `Usage range must end after it starts, got ${from.toISOString()} to ${to.toISOString()}`,
+    );
+  }
+
+  const rows = await queryClickhouse<{
+    bucket: string | number;
+    project_id: string;
+    count: string;
+  }>({
+    query: `
+      SELECT
+        bucket,
+        project_id,
+        sum(event_count) AS count
+      FROM (
+        SELECT
+          toUnixTimestamp(${bucketStartSql("ingested_at", "day")}) AS bucket,
+          project_id,
+          event_type,
+          uniqCombined(event_id) AS event_count
+        FROM billable_events
+        WHERE ingested_at >= {from: DateTime64(3, 'UTC')}
+        AND ingested_at < {to: DateTime64(3, 'UTC')}
+        GROUP BY bucket, project_id, event_type
+      )
+      GROUP BY bucket, project_id
+    `,
+    params: {
+      from: convertDateToClickhouseDateTime(from),
+      to: convertDateToClickhouseDateTime(to),
+    },
+    clickhouseConfigs: {
+      request_timeout: 120_000,
+    },
+  });
+
+  return rows.map((row) => ({
+    bucket: new Date(Number(row.bucket) * 1000),
+    projectId: row.project_id,
+    count: Number(row.count),
+  }));
+};
+
+/**
  * When the ledger got its first row, or null while it is empty. Usage before
  * that was never recorded, because the ledger is not backfilled. `min` and
  * `count` of the partition key column are answered from part metadata.

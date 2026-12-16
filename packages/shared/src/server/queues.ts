@@ -531,6 +531,7 @@ export enum QueueName {
   CloudUsageMeteringQueue = "cloud-usage-metering-queue",
   CloudSpendAlertQueue = "cloud-spend-alert-queue",
   CloudFreeTierUsageThresholdQueue = "cloud-free-tier-usage-threshold-queue",
+  CloudUsageSpikeAlertQueue = "cloud-usage-spike-alert-queue",
   ExperimentCreate = "experiment-create-queue",
   PostHogIntegrationQueue = "posthog-integration-queue",
   PostHogIntegrationProcessingQueue = "posthog-integration-processing-queue",
@@ -574,6 +575,7 @@ export enum QueueJobs {
   CloudSpendAlertJob = "cloud-spend-alert-job",
   CloudSpendAlertFanOutJob = "cloud-spend-alert-fan-out-job",
   CloudFreeTierUsageThresholdJob = "cloud-free-tier-usage-threshold-job",
+  CloudUsageSpikeAlertJob = "cloud-usage-spike-alert-job",
   OtelIngestionJob = "otel-ingestion-job",
   IngestionJob = "ingestion-job",
   ExperimentCreateJob = "experiment-create-job",
@@ -853,6 +855,11 @@ export type TQueueJobTypes = {
     timestamp: Date;
     id: string;
     name: QueueJobs.CloudFreeTierUsageThresholdJob;
+  };
+  [QueueName.CloudUsageSpikeAlertQueue]: {
+    timestamp: Date;
+    id: string;
+    name: QueueJobs.CloudUsageSpikeAlertJob;
   };
   [QueueName.EventPropagationQueue]: {
     timestamp: Date;
