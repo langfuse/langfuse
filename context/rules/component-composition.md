@@ -19,6 +19,10 @@ Keep related variants together. Presentational components should own markup and 
 
 ## Guidance
 
+Use [narrow public APIs](narrow-component-apis.md) over a shared internal implementation. `StackedBarChart` can select a layout internally instead of asking callers to combine chart flags. For exceptional content, offer a separate `CustomTooltip` rather than widening the standard `Tooltip` label to arbitrary markup.
+
+Keep [loading and loaded states](component-loading-states.md) together when they share the same structure.
+
 A card takes `title: React.ReactNode`, so each caller supplies its own heading, font and spacing. Accept `title: string` and render the heading inside the card. Keep a compact spacing variant alongside the default. If an editable variant replaces the heading with a form and adds Save and Cancel actions, give it a separate component even if it repeats a little markup.
 
 ## When this does not apply

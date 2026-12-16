@@ -1,7 +1,7 @@
 ---
 area: Components and state
 globs: ["web/**/*.ts{,x}"]
-applies_when: Feature code introduces a control, imports a raw primitive or customizes styling.
+applies_when: A change introduces a control, exposes styling props or imports a raw primitive.
 keywords:
   - "className"
   - "design system variant"
@@ -12,9 +12,11 @@ lint: {"@repo/no-style-props": "partial", "tailwindcss/no-custom-classname": "re
 
 ## Rule
 
-Keep reusable, feature-independent UI primitives and their variants in `web/src/components/design-system/`. Use those primitives in features and add variants instead of overriding styles with custom `className` values.
+Keep reusable, feature-independent UI primitives in `web/src/components/design-system/`. Use their public APIs in features. Expose supported variants rather than arbitrary `className` or `style` props.
 
 ## Guidance
+
+Share styling through internal components rather than exported class strings. For example, `InputControl` owns borders and focus treatment for several inputs. Feature code uses the public inputs. Leave [surrounding layout](component-layout-ownership.md) to the parent.
 
 Three dense tables shrink a button with `className="h-6 px-2"`. Add a compact size to the design-system button and use `<Button size="compact">Retry</Button>` in each table. The button now defines padding and icon spacing together. Use the design-system `Tooltip` for its hint instead of importing Radix directly.
 

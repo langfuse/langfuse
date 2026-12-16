@@ -1,7 +1,7 @@
 ---
 area: Components and state
 globs: ["web/**/*.ts{,x}", "**/*.css"]
-applies_when: A selector styles descendants that may be rendered by a different component.
+applies_when: A selector crosses component boundaries or caller-supplied classes override component styles.
 keywords:
   - "[&_"
   - "[&>"
@@ -11,9 +11,11 @@ keywords:
 
 ## Rule
 
-Flag CSS selectors that cross component boundaries to style another component's descendants, regardless of the target: tags, classes, roles, data attributes, or other selectors.
+Do not style another component’s descendants through selectors or merge caller-supplied classes to override its styling decisions.
 
 ## Guidance
+
+Combining internal classes for supported states is fine. Merging an arbitrary caller string with the component’s defaults gives every caller a way to bypass its variants.
 
 A toolbar needs a smaller Refresh button. Both `.toolbar button` and `[&_button]:h-6` also resize buttons inside a nested date picker. Replace the parent selector with `<Button size="compact">Refresh</Button>` on the intended action. The picker keeps its own sizing.
 

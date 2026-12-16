@@ -15,9 +15,11 @@ keywords:
 
 ## Rule
 
-Design props so callers cannot wire component-owned behavior to an unrelated control. Make each component either controlled or uncontrolled, never conditionally both.
+Design props so callers cannot wire component-owned behavior to an unrelated control. Give each state value one owner. Never switch the same value between controlled and uncontrolled modes within a component.
 
 ## Guidance
+
+Prefer the uncontrolled wrapper unless the caller needs to coordinate state. A picker can expose a controlled selection for a form while keeping its active keyboard option and popover visibility local.
 
 A tab accepts `menu={{ open }}` so a caller can accidentally mark tab A active when tab B’s menu opens. Give each tab its own menu and derive its active styling from that menu.
 

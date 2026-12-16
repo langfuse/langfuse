@@ -14,4 +14,6 @@ A second export format uses tabs instead of commas but has identical quoting and
 
 ## When this does not apply
 
+Keep a one-off interaction local to its feature when supporting it in a shared component would expose an option other callers should avoid. Compose existing primitives first. Promote the behavior when a shared use case becomes clear.
+
 Incompatible escaping rules may warrant a separate parser.
