@@ -26,8 +26,9 @@ function resources() {
 /**
  * Protected resource metadata (RFC 9728) for MCP and the AI gateway, which
  * clients read to find the authorization server. Served below
- * /.well-known/oauth-protected-resource at each resource's path, which the
- * rewrite passes as `path`; the bare well-known URL describes MCP.
+ * /.well-known/oauth-protected-resource at each resource's path, with or
+ * without the base path, which the rewrite passes as `path`; the bare
+ * well-known URL describes MCP.
  */
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!isOAuthServerEnabled()) {
@@ -40,13 +41,15 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     return;
   }
   const segments = [req.query.path ?? []].flat();
+  const path = `/${segments.join("/")}`;
   const all = resources();
   const metadata =
     segments.length === 0
       ? all[0]
       : all.find(
           ({ resource }) =>
-            new URL(resource).pathname === `/${segments.join("/")}`,
+            resource.slice(getIssuer().length) === path ||
+            new URL(resource).pathname === path,
         );
   if (!metadata) {
     res.status(404).json({ error: "not_found" });
