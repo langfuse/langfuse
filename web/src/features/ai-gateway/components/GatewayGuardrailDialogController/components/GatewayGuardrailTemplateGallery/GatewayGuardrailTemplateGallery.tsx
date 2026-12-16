@@ -170,7 +170,11 @@ function toCardPreview(
   preview: GatewayGuardrailTemplatePreview,
 ): GatewayTemplateCardPreview {
   if (preview.kind === "logo") {
-    return { kind: "icon", icon: PROVIDER_LOGOS[preview.provider] };
+    return {
+      kind: "icon",
+      icon: PROVIDER_LOGOS[preview.provider],
+      scale: preview.provider === "aws" ? "wordmark" : "default",
+    };
   }
   return { kind: "chip", label: preview.label, value: preview.value };
 }
