@@ -12,7 +12,6 @@ import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
 import {
   concat,
-  limitBy,
   literal,
   sha256Hex,
   toUnixTimestamp64Milli,
@@ -177,8 +176,8 @@ function sampledObservations(input: PreviewInput) {
 
 async function examples(input: PreviewInput, sampledCount: number) {
   if (!input.sampleLimit || !sampledCount) return [];
-  // Restrict the sort to a stable prefix of the same hash order used to
-  // choose examples. Aim for 256 candidates regardless of the requested limit.
+  // Only group the stable hash prefix, not the whole cohort. Reduce repeated
+  // observations before sorting so a single long trace cannot exhaust the sort.
   const target = 256;
   const query = sampledObservations(input)
     .$if(sampledCount > target, (qb) =>
@@ -190,18 +189,18 @@ async function examples(input: PreviewInput, sampledCount: number) {
         ),
       ),
     )
+    .groupBy("e.trace_id")
     .select((eb) =>
-      toUnixTimestamp64Milli(eb.ref("e.start_time")).as("startMs"),
+      toUnixTimestamp64Milli(eb.fn.min("e.start_time")).as("startMs"),
     )
     .orderBy((eb) => xxHash32(eb.ref("e.trace_id")))
     .orderBy("e.trace_id")
-    .orderBy("e.start_time")
-    .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.trace_id")] }))
     .limit(input.sampleLimit);
-  const rows = await queryClickhouseAst(
-    query,
-    previewOptions(input.projectId, "topics-trace-preview-examples"),
-  );
+  const rows = await queryClickhouseAst(query, {
+    ...previewOptions(input.projectId, "topics-trace-preview-examples"),
+    // The estimate sets an expected size, not a bound on actual cardinality.
+    clickhouseSettings: { ...previewSettings, max_rows_to_group_by: "4096" },
+  });
   return rows.map(({ trace_id, startMs }) => ({
     traceId: trace_id,
     startTime: new Date(Number(startMs)),
