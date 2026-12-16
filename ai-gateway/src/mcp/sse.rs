@@ -1,23 +1,46 @@
-use std::time::Duration;
+use std::{
+    collections::VecDeque,
+    pin::Pin,
+    task::{Context, Poll},
+    time::Duration,
+};
 
 use axum::{
+    body::Bytes,
     http::{HeaderName, HeaderValue, StatusCode, header},
     response::Response,
 };
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt, future::Either};
 use serde_json::Value;
 
 use crate::{
     capture::{MAX_OUTPUT_CAPTURE_BYTES, RelayOutcome, sse::SseDecoder},
     inference::MemoryReservation,
+    resolution::McpServerTarget,
     telemetry::McpObservationLevel,
     transport::{self, ProviderError, StreamObserver},
 };
 
 use super::{
-    errors::apply_mcp_response_headers, protocol::extract_response_outcome,
+    errors::apply_mcp_response_headers,
+    protocol::{extract_response_outcome, filter_upstream_json_response},
     telemetry::McpTelemetrySession,
 };
+
+const MAX_FILTERED_SSE_EVENT_BYTES: usize = 16 * 1024 * 1024;
+
+pub(super) struct SseResponseFilter {
+    pub(super) method: String,
+    pub(super) server: McpServerTarget,
+}
+
+pub(super) struct SseRelayConfig {
+    pub(super) protocol_version: Option<&'static str>,
+    pub(super) session_id: Option<HeaderValue>,
+    pub(super) filter: Option<SseResponseFilter>,
+    pub(super) max_execution_time: Duration,
+    pub(super) stall_timeout: Duration,
+}
 
 type SseOutcome = (bool, Option<String>, Option<Value>);
 
@@ -86,13 +109,12 @@ pub(super) fn relay_sse_response(
     upstream: reqwest::Response,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
-    protocol_version: Option<&'static str>,
-    session_id: Option<HeaderValue>,
-    max_execution_time: Duration,
-    stall_timeout: Duration,
+    config: SseRelayConfig,
 ) -> Response {
     let status = upstream.status();
-    let remaining = max_execution_time.saturating_sub(telemetry_session.started().elapsed());
+    let remaining = config
+        .max_execution_time
+        .saturating_sub(telemetry_session.started().elapsed());
     let deadline = tokio::time::Instant::now() + remaining;
     let observer = McpSseObserver {
         decoder: SseDecoder::default(),
@@ -112,12 +134,17 @@ pub(super) fn relay_sse_response(
         })
     });
 
+    let stream = match config.filter {
+        Some(filter) => Either::Right(FilteredSseStream::new(upstream_chunks, filter)),
+        None => Either::Left(upstream_chunks),
+    };
+
     let body = transport::relay_observed_stream(
-        upstream_chunks,
+        stream,
         "mcp",
         deadline,
         remaining,
-        stall_timeout,
+        config.stall_timeout,
         reservation,
         observer,
     );
@@ -134,6 +161,180 @@ pub(super) fn relay_sse_response(
         HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
     );
-    apply_mcp_response_headers(headers, protocol_version, session_id);
+    apply_mcp_response_headers(headers, config.protocol_version, config.session_id);
     response
+}
+
+struct FilteredSseStream<S> {
+    inner: Pin<Box<S>>,
+    filter: SseResponseFilter,
+    event_lines: Vec<Vec<u8>>,
+    current_line: Vec<u8>,
+    buffered_bytes: usize,
+    skip_lf: bool,
+    pending: VecDeque<Result<Bytes, ProviderError>>,
+    finished: bool,
+}
+
+impl<S> FilteredSseStream<S> {
+    fn new(inner: S, filter: SseResponseFilter) -> Self {
+        Self {
+            inner: Box::pin(inner),
+            filter,
+            event_lines: Vec::new(),
+            current_line: Vec::new(),
+            buffered_bytes: 0,
+            skip_lf: false,
+            pending: VecDeque::new(),
+            finished: false,
+        }
+    }
+
+    fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), ProviderError> {
+        let mut out = Vec::new();
+        for &byte in bytes {
+            if self.skip_lf {
+                self.skip_lf = false;
+                if byte == b'\n' {
+                    continue;
+                }
+            }
+            if byte == b'\r' || byte == b'\n' {
+                self.skip_lf = byte == b'\r';
+                if self.current_line.is_empty() {
+                    self.flush_event(&mut out)?;
+                } else {
+                    self.event_lines
+                        .push(std::mem::take(&mut self.current_line));
+                }
+            } else {
+                if self.buffered_bytes >= MAX_FILTERED_SSE_EVENT_BYTES {
+                    return Err(ProviderError::Transport);
+                }
+                self.current_line.push(byte);
+                self.buffered_bytes += 1;
+            }
+        }
+        if !out.is_empty() {
+            self.pending.push_back(Ok(Bytes::from(out)));
+        }
+        Ok(())
+    }
+
+    fn finish_eof(&mut self) -> Result<(), ProviderError> {
+        if !self.current_line.is_empty() {
+            self.event_lines
+                .push(std::mem::take(&mut self.current_line));
+        }
+        if !self.event_lines.is_empty() {
+            let mut out = Vec::new();
+            self.flush_event(&mut out)?;
+            if !out.is_empty() {
+                self.pending.push_back(Ok(Bytes::from(out)));
+            }
+        }
+        Ok(())
+    }
+
+    fn flush_event(&mut self, out: &mut Vec<u8>) -> Result<(), ProviderError> {
+        self.buffered_bytes = 0;
+        let lines = std::mem::take(&mut self.event_lines);
+        if lines.is_empty() {
+            out.push(b'\n');
+            return Ok(());
+        }
+
+        let mut data_payload = Vec::new();
+        let mut has_data = false;
+        for line in &lines {
+            if let Some(value) = line
+                .strip_prefix(b"data:")
+                .map(|value| value.strip_prefix(b" ").unwrap_or(value))
+            {
+                if has_data {
+                    data_payload.push(b'\n');
+                }
+                data_payload.extend_from_slice(value);
+                has_data = true;
+            } else if line.as_slice() == b"data" {
+                if has_data {
+                    data_payload.push(b'\n');
+                }
+                has_data = true;
+            }
+        }
+
+        if !has_data {
+            emit_raw_lines(&lines, out);
+            return Ok(());
+        }
+
+        let Ok(mut value) = serde_json::from_slice::<Value>(&data_payload) else {
+            return Err(ProviderError::Transport);
+        };
+        if !filter_upstream_json_response(&mut value, &self.filter.method, &self.filter.server) {
+            emit_raw_lines(&lines, out);
+            return Ok(());
+        }
+
+        let Ok(serialized) = serde_json::to_vec(&value) else {
+            return Err(ProviderError::Transport);
+        };
+        for line in &lines {
+            if line.starts_with(b"data:") || line.as_slice() == b"data" {
+                continue;
+            }
+            out.extend_from_slice(line);
+            out.push(b'\n');
+        }
+        out.extend_from_slice(b"data: ");
+        out.extend_from_slice(&serialized);
+        out.extend_from_slice(b"\n\n");
+        Ok(())
+    }
+}
+
+fn emit_raw_lines(lines: &[Vec<u8>], out: &mut Vec<u8>) {
+    for line in lines {
+        out.extend_from_slice(line);
+        out.push(b'\n');
+    }
+    out.push(b'\n');
+}
+
+impl<S> Stream for FilteredSseStream<S>
+where
+    S: Stream<Item = Result<Bytes, ProviderError>>,
+{
+    type Item = Result<Bytes, ProviderError>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        loop {
+            if let Some(item) = self.pending.pop_front() {
+                return Poll::Ready(Some(item));
+            }
+            if self.finished {
+                return Poll::Ready(None);
+            }
+            match self.inner.as_mut().poll_next(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Some(Ok(chunk))) => {
+                    if let Err(err) = self.push_bytes(&chunk) {
+                        self.finished = true;
+                        return Poll::Ready(Some(Err(err)));
+                    }
+                }
+                Poll::Ready(Some(Err(err))) => {
+                    self.finished = true;
+                    return Poll::Ready(Some(Err(err)));
+                }
+                Poll::Ready(None) => {
+                    self.finished = true;
+                    if let Err(err) = self.finish_eof() {
+                        return Poll::Ready(Some(Err(err)));
+                    }
+                }
+            }
+        }
+    }
 }

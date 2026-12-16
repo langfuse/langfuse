@@ -88,12 +88,16 @@ struct JsonRpcEnvelope {
     id: Option<Value>,
     method: Option<Value>,
     params: Option<Box<RawValue>>,
+    result: Option<Box<RawValue>>,
+    error: Option<Box<RawValue>>,
 }
 
 #[derive(Default, Deserialize)]
 struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
+    #[serde(rename = "protocolVersion")]
+    protocol_version: Option<Value>,
     #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
 }
@@ -101,6 +105,7 @@ struct McpParamsHead {
 pub(crate) struct ParsedMcpRequest {
     pub(crate) id: Option<Value>,
     pub(crate) method: String,
+    pub(crate) is_client_response: bool,
     pub(crate) target_name: Option<String>,
     pub(crate) era: McpProtocolEra,
     pub(crate) protocol_version: Option<&'static str>,
@@ -112,7 +117,7 @@ pub(crate) struct ParsedMcpRequest {
 
 impl ParsedMcpRequest {
     pub(crate) fn is_notification(&self) -> bool {
-        self.id.is_none()
+        self.id.is_none() || self.is_client_response
     }
 
     pub(crate) fn observation_kind(&self) -> Option<McpObservationKind> {
@@ -233,41 +238,7 @@ pub(crate) fn parse_mcp_request(
     headers: &HeaderMap,
     raw_body: Bytes,
 ) -> Result<ParsedMcpRequest, ProtocolRejection> {
-    let trimmed_start = raw_body.iter().find(|byte| !byte.is_ascii_whitespace());
-    if trimmed_start == Some(&b'[') {
-        return Err(ProtocolRejection::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            JSONRPC_INVALID_REQUEST,
-            "JSON-RPC batch requests are not supported in MCP 2026-07-28",
-            None,
-        ));
-    }
-    if trimmed_start != Some(&b'{') {
-        let message = if serde_json::from_slice::<Value>(&raw_body).is_ok() {
-            "JSON-RPC request must be a JSON object"
-        } else {
-            "Request body must be valid JSON"
-        };
-        return Err(ProtocolRejection::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            JSONRPC_INVALID_REQUEST,
-            message,
-            None,
-        ));
-    }
-
-    let envelope: JsonRpcEnvelope = serde_json::from_slice(&raw_body).map_err(|_| {
-        ProtocolRejection::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            &Value::Null,
-            JSONRPC_INVALID_REQUEST,
-            "Request body must be valid JSON",
-            None,
-        )
-    })?;
-
+    let envelope = parse_jsonrpc_envelope(&raw_body)?;
     let error_id = envelope.id.as_ref().unwrap_or(&Value::Null);
     if envelope.jsonrpc.as_ref().and_then(Value::as_str) != Some("2.0") {
         return Err(ProtocolRejection::jsonrpc(
@@ -286,6 +257,11 @@ pub(crate) fn parse_mcp_request(
         .filter(|method| !method.trim().is_empty())
         .map(str::to_owned)
     else {
+        if let Some(client_response) =
+            try_parse_legacy_client_response(headers, &envelope, &raw_body)?
+        {
+            return Ok(client_response);
+        }
         return Err(ProtocolRejection::jsonrpc(
             StatusCode::BAD_REQUEST,
             error_id,
@@ -309,10 +285,15 @@ pub(crate) fn parse_mcp_request(
     };
     let target_name = extract_target_name(&method, &params_head);
     let params_meta = params_head.meta.as_ref();
+    let params_protocol_version = params_head
+        .protocol_version
+        .as_ref()
+        .and_then(Value::as_str);
 
     let (era, protocol_version, session_id) = validate_protocol_and_metadata_headers(
         headers,
         params_meta,
+        params_protocol_version,
         &method,
         target_name.as_deref(),
         error_id,
@@ -323,6 +304,7 @@ pub(crate) fn parse_mcp_request(
     Ok(ParsedMcpRequest {
         id: envelope.id,
         method,
+        is_client_response: false,
         target_name,
         era,
         protocol_version,
@@ -333,9 +315,82 @@ pub(crate) fn parse_mcp_request(
     })
 }
 
+fn parse_jsonrpc_envelope(raw_body: &[u8]) -> Result<JsonRpcEnvelope, ProtocolRejection> {
+    let trimmed_start = raw_body.iter().find(|byte| !byte.is_ascii_whitespace());
+    if trimmed_start == Some(&b'[') {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            &Value::Null,
+            JSONRPC_INVALID_REQUEST,
+            "JSON-RPC batch requests are not supported in MCP 2026-07-28",
+            None,
+        ));
+    }
+    if trimmed_start != Some(&b'{') {
+        let message = if serde_json::from_slice::<Value>(raw_body).is_ok() {
+            "JSON-RPC request must be a JSON object"
+        } else {
+            "Request body must be valid JSON"
+        };
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            &Value::Null,
+            JSONRPC_INVALID_REQUEST,
+            message,
+            None,
+        ));
+    }
+    serde_json::from_slice::<JsonRpcEnvelope>(raw_body).map_err(|_| {
+        ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            &Value::Null,
+            JSONRPC_INVALID_REQUEST,
+            "Request body must be valid JSON",
+            None,
+        )
+    })
+}
+
+fn try_parse_legacy_client_response(
+    headers: &HeaderMap,
+    envelope: &JsonRpcEnvelope,
+    raw_body: &Bytes,
+) -> Result<Option<ParsedMcpRequest>, ProtocolRejection> {
+    if envelope.method.is_some() {
+        return Ok(None);
+    }
+    let has_valid_id = matches!(
+        envelope.id.as_ref(),
+        Some(Value::String(_) | Value::Number(_))
+    );
+    let has_response_payload = envelope.result.is_some() ^ envelope.error.is_some();
+    if !has_valid_id || !has_response_payload {
+        return Ok(None);
+    }
+    let header_version = single_optional_header(headers, MCP_PROTOCOL_VERSION_HEADER)?;
+    if header_version != Some(MCP_LEGACY_PROTOCOL_VERSION) {
+        return Ok(None);
+    }
+    let error_id = envelope.id.as_ref().unwrap_or(&Value::Null);
+    let session_id = optional_session_id_header(headers, error_id)?;
+    Ok(Some(ParsedMcpRequest {
+        id: envelope.id.clone(),
+        method: String::new(),
+        is_client_response: true,
+        target_name: None,
+        era: McpProtocolEra::Legacy,
+        protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
+        session_id,
+        raw_body: Some(raw_body.clone()),
+        params_raw: None,
+        trace_headers: headers.clone(),
+    }))
+}
+
 fn validate_protocol_and_metadata_headers(
     headers: &HeaderMap,
     params_meta: Option<&Map<String, Value>>,
+    params_protocol_version: Option<&str>,
     method: &str,
     target_name: Option<&str>,
     error_id: &Value,
@@ -370,6 +425,7 @@ fn validate_protocol_and_metadata_headers(
     if method == "initialize" || method == "notifications/initialized" {
         if header_version == Some(MCP_PROTOCOL_VERSION)
             || meta_version == Some(MCP_PROTOCOL_VERSION)
+            || (method == "initialize" && params_protocol_version == Some(MCP_PROTOCOL_VERSION))
         {
             return Err(ProtocolRejection::jsonrpc(
                 StatusCode::BAD_REQUEST,
@@ -377,6 +433,16 @@ fn validate_protocol_and_metadata_headers(
                 JSONRPC_INVALID_HEADER_METADATA,
                 "Legacy initialize handshake cannot use MCP-Protocol-Version: 2026-07-28",
                 None,
+            ));
+        }
+        if method == "initialize"
+            && let Some(requested_version) = params_protocol_version
+            && requested_version != MCP_LEGACY_PROTOCOL_VERSION
+        {
+            return Err(ProtocolRejection::unsupported_version(
+                error_id,
+                "Unsupported protocol version",
+                Some(requested_version),
             ));
         }
         let session_id = optional_session_id_header(headers, error_id)?;
@@ -510,18 +576,38 @@ pub(crate) fn check_request_capabilities(
 }
 
 pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {
-    matches!(method, "server/discover" | "initialize") && server.has_disabled_capabilities()
+    method == "initialize" || (method == "server/discover" && server.has_disabled_capabilities())
 }
 
-/// Strips disabled server capabilities from an upstream `server/discover` or
-/// `initialize` response in place. Returns `true` only when the payload was
-/// modified so callers can forward original bytes verbatim whenever no edit
-/// occurred.
+/// Validates negotiated `initialize` protocol versions and strips disabled
+/// server capabilities from an upstream `server/discover` or `initialize`
+/// response in place. Returns `true` only when the payload was modified so
+/// callers can forward original bytes verbatim whenever no edit occurred.
 pub(crate) fn filter_upstream_json_response(
     value: &mut Value,
     method: &str,
     server: &McpServerTarget,
 ) -> bool {
+    if method == "initialize"
+        && let Some(negotiated) = value
+            .get("result")
+            .and_then(|result| result.get("protocolVersion"))
+            .and_then(Value::as_str)
+        && negotiated != MCP_LEGACY_PROTOCOL_VERSION
+    {
+        let id = value.get("id").cloned().unwrap_or(Value::Null);
+        *value = jsonrpc_error(
+            &id,
+            JSONRPC_UNSUPPORTED_PROTOCOL_VERSION,
+            "Upstream MCP server negotiated an unsupported protocol version",
+            Some(json!({
+                "supported": SUPPORTED_MCP_PROTOCOL_VERSIONS,
+                "requested": negotiated,
+            })),
+        );
+        return true;
+    }
+
     if matches!(method, "server/discover" | "initialize")
         && let Some(capabilities) = value
             .get_mut("result")

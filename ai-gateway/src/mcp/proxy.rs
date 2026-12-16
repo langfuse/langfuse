@@ -37,7 +37,7 @@ use super::{
         needs_response_filtering, parse_mcp_request, validate_delete_headers,
         validate_http_headers,
     },
-    sse::relay_sse_response,
+    sse::{SseRelayConfig, SseResponseFilter, relay_sse_response},
     telemetry::McpTelemetrySession,
 };
 
@@ -53,6 +53,18 @@ enum ProcessedUpstreamBody {
     },
     UnparseableFiltered,
     Raw(Vec<u8>),
+}
+
+impl ProcessedUpstreamBody {
+    fn is_json_error(&self) -> bool {
+        matches!(
+            self,
+            Self::Json {
+                rpc_is_error: true,
+                ..
+            }
+        )
+    }
 }
 
 pub(crate) async fn handle_mcp_post(
@@ -353,13 +365,14 @@ async fn finalize_delete_response(
 struct ForwardRequestInfo {
     id: Option<Value>,
     method: String,
+    is_client_response: bool,
     era: McpProtocolEra,
     protocol_version: Option<&'static str>,
 }
 
 impl ForwardRequestInfo {
     fn is_notification(&self) -> bool {
-        self.id.is_none()
+        self.id.is_none() || self.is_client_response
     }
 }
 
@@ -443,6 +456,7 @@ async fn forward_mcp_request(
         let req_info = ForwardRequestInfo {
             id: parsed.id,
             method: parsed.method,
+            is_client_response: parsed.is_client_response,
             era: parsed.era,
             protocol_version: parsed.protocol_version,
         };
@@ -484,20 +498,26 @@ async fn forward_mcp_request(
     }
 
     if is_sse_content_type(upstream_response.headers()) {
-        let response_version = upstream_response
-            .status()
-            .is_success()
-            .then_some(req_info.protocol_version)
-            .flatten();
+        let is_success = upstream_response.status().is_success();
+        let response_version = is_success.then_some(req_info.protocol_version).flatten();
         let session_id = extract_response_session_id(upstream_response.headers(), req_info.era);
+        let sse_filter = (is_success
+            && needs_response_filtering(&req_info.method, resolved.server()))
+        .then(|| SseResponseFilter {
+            method: req_info.method.clone(),
+            server: resolved.server().clone(),
+        });
         return relay_sse_response(
             upstream_response,
             reservation,
             telemetry_session,
-            response_version,
-            session_id,
-            execution_limits.max_execution_time,
-            execution_limits.stall_timeout,
+            SseRelayConfig {
+                protocol_version: response_version,
+                session_id,
+                filter: sse_filter,
+                max_execution_time: execution_limits.max_execution_time,
+                stall_timeout: execution_limits.stall_timeout,
+            },
         );
     }
 
@@ -666,7 +686,7 @@ async fn handle_buffered_upstream_response(
     execution_limits: crate::config::ExecutionLimits,
 ) -> Response {
     let upstream_status = upstream_response.status();
-    let forwarded_headers = ForwardedResponseHeaders {
+    let mut forwarded_headers = ForwardedResponseHeaders {
         content_type: upstream_response
             .headers()
             .get(header::CONTENT_TYPE)
@@ -746,6 +766,10 @@ async fn handle_buffered_upstream_response(
         .saturating_sub(telemetry_session.started().elapsed());
     let delivery_deadline =
         tokio::time::Instant::now() + remaining_after_parse.max(execution_limits.stall_timeout);
+
+    if req_info.method == "initialize" && processed.is_json_error() {
+        forwarded_headers.session_id = None;
+    }
 
     finalize_buffered_response(
         processed,
@@ -880,7 +904,7 @@ fn process_buffered_response(
             .flatten();
         (is_error, error_message, bounded_output)
     } else {
-        (false, None, None)
+        (json_value.get("error").is_some(), None, None)
     };
     ProcessedUpstreamBody::Json {
         bytes: output_bytes,

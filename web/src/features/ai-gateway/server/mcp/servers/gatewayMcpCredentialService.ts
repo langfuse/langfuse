@@ -86,9 +86,10 @@ export async function postGatewayMcpToolsListRequest(params: {
     return { response: modernResponse, session: null };
   }
 
-  const errorBody = await readBoundedTextSafe(
+  const errorBody = await readBoundedMcpText(
     modernResponse,
     MAX_HANDSHAKE_RESPONSE_BYTES,
+    { truncateOnOverflow: true },
   );
   if (!shouldFallbackFromModern400(errorBody)) {
     const contentType = modernResponse.headers.get("content-type");
@@ -638,7 +639,42 @@ async function runLegacyToolsListHandshake(params: {
 
   const rawSessionId = initResponse.headers.get("mcp-session-id")?.trim() ?? "";
   const sessionId = rawSessionId.length > 0 ? rawSessionId : null;
-  const protocolVersion = await extractNegotiatedProtocolVersion(initResponse);
+  const initPayload = await readInitializePayload(initResponse);
+  if (
+    !initPayload ||
+    initPayload.error !== undefined ||
+    !isPlainRecord(initPayload.result)
+  ) {
+    if (sessionId) {
+      await closeGatewayMcpSession({
+        url: params.url,
+        authHeader: params.authHeader,
+        session: { protocolVersion: MCP_LEGACY_PROTOCOL_VERSION, sessionId },
+        logContext: "GatewayMcpCredentialService",
+        customFetchFn: params.fetchFn,
+      });
+    }
+    return {
+      response: new Response(
+        JSON.stringify(
+          initPayload ?? {
+            error: {
+              message:
+                "Upstream MCP server returned an invalid initialize response",
+            },
+          },
+        ),
+        { status: 400, headers: { "content-type": "application/json" } },
+      ),
+      session: null,
+    };
+  }
+
+  const rawNegotiated = initPayload.result.protocolVersion;
+  const protocolVersion =
+    typeof rawNegotiated === "string" && rawNegotiated.trim().length > 0
+      ? rawNegotiated.trim()
+      : MCP_LEGACY_PROTOCOL_VERSION;
   const session: GatewayMcpToolsListSession = { protocolVersion, sessionId };
 
   try {
@@ -713,61 +749,111 @@ function shouldFallbackFromModern400(rawBody: string): boolean {
   return true;
 }
 
-async function extractNegotiatedProtocolVersion(
-  response: Response,
-): Promise<string> {
-  const rawBody = await readBoundedTextSafe(
-    response,
-    MAX_HANDSHAKE_RESPONSE_BYTES,
+export class McpResponseTooLargeError extends Error {
+  constructor() {
+    super("Upstream MCP server response exceeded size limit");
+    this.name = "McpResponseTooLargeError";
+  }
+}
+
+export function isMcpSseContentType(contentType: string): boolean {
+  return (
+    contentType
+      .split(";")[0]
+      ?.trim()
+      .toLowerCase()
+      .startsWith("text/event-stream") ?? false
   );
-  const contentType = (
-    response.headers.get("content-type") ?? ""
-  ).toLowerCase();
-  const payload = contentType.includes("text/event-stream")
-    ? parseFirstSseResultPayload(rawBody)
-    : tryParseJsonRecord(rawBody);
-
-  const negotiated =
-    payload && isPlainRecord(payload.result)
-      ? payload.result.protocolVersion
-      : null;
-  if (typeof negotiated === "string" && negotiated.trim().length > 0) {
-    return negotiated.trim();
-  }
-  return MCP_LEGACY_PROTOCOL_VERSION;
 }
 
-function parseFirstSseResultPayload(
-  rawBody: string,
-): Record<string, unknown> | null {
-  const normalized = rawBody.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  for (const event of normalized.split("\n\n")) {
-    const dataLines: string[] = [];
-    for (const line of event.split("\n")) {
-      if (!line.startsWith("data:")) continue;
-      const value = line.slice(5);
-      dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
-    }
-    if (dataLines.length === 0) continue;
-    const parsed = tryParseJsonRecord(dataLines.join("\n"));
-    if (parsed && parsed.result !== undefined) {
-      return parsed;
-    }
-  }
-  return null;
-}
-
-async function readBoundedTextSafe(
+/**
+ * Streams SSE events incrementally and cancels the upstream body as soon as the
+ * matching JSON-RPC response arrives, so keep-alive streams do not stall until timeout.
+ */
+export async function readMcpSseJsonRpcPayload(
   response: Response,
   maxBytes: number,
-): Promise<string> {
-  if (!response.body) {
-    try {
-      const buffer = await response.arrayBuffer();
-      return new TextDecoder().decode(buffer.slice(0, maxBytes));
-    } catch {
-      return "";
+  expectedId: number | string,
+): Promise<Record<string, unknown> | null> {
+  let fallback: Record<string, unknown> | null = null;
+  const consumeEvents = (
+    events: readonly string[],
+  ): Record<string, unknown> | null => {
+    for (const event of events) {
+      const candidate = parseSingleSseEvent(event);
+      if (!candidate) continue;
+      if (candidate.id === expectedId) return candidate;
+      if (!fallback) fallback = candidate;
     }
+    return null;
+  };
+
+  if (!response.body) {
+    const rawText = await readBoundedMcpText(response, maxBytes);
+    return (
+      consumeEvents(normalizeLineEndings(rawText).split("\n\n")) ?? fallback
+    );
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let pending = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new McpResponseTooLargeError();
+      }
+
+      pending += decoder.decode(value, { stream: true });
+      const hasTrailingCr = pending.endsWith("\r");
+      const toProcess = hasTrailingCr ? pending.slice(0, -1) : pending;
+      const parts = normalizeLineEndings(toProcess).split("\n\n");
+      pending = (parts.pop() ?? "") + (hasTrailingCr ? "\r" : "");
+
+      const matched = consumeEvents(parts);
+      if (matched) {
+        await reader.cancel().catch(() => {});
+        return matched;
+      }
+    }
+
+    pending += decoder.decode();
+    if (pending.trim().length > 0) {
+      const matched = consumeEvents([normalizeLineEndings(pending)]);
+      if (matched) return matched;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return fallback;
+}
+
+export async function readBoundedMcpText(
+  response: Response,
+  maxBytes: number,
+  options?: { truncateOnOverflow?: boolean },
+): Promise<string> {
+  const truncate = options?.truncateOnOverflow ?? false;
+  if (!response.body) {
+    let buffer: ArrayBuffer;
+    try {
+      buffer = await response.arrayBuffer();
+    } catch (error) {
+      if (truncate) return "";
+      throw error;
+    }
+    if (buffer.byteLength > maxBytes) {
+      if (!truncate) throw new McpResponseTooLargeError();
+      return new TextDecoder().decode(buffer.slice(0, maxBytes));
+    }
+    return new TextDecoder().decode(buffer);
   }
 
   const reader = response.body.getReader();
@@ -778,18 +864,24 @@ async function readBoundedTextSafe(
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      const remaining = maxBytes - totalBytes;
-      if (value.byteLength >= remaining) {
-        chunks.push(value.subarray(0, remaining));
-        totalBytes += remaining;
+      if (totalBytes + value.byteLength > maxBytes) {
+        if (truncate) {
+          const remaining = maxBytes - totalBytes;
+          if (remaining > 0) {
+            chunks.push(value.subarray(0, remaining));
+            totalBytes += remaining;
+          }
+          await reader.cancel().catch(() => {});
+          break;
+        }
         await reader.cancel().catch(() => {});
-        break;
+        throw new McpResponseTooLargeError();
       }
       chunks.push(value);
       totalBytes += value.byteLength;
     }
-  } catch {
-    // Fall back to whatever bytes were read before cancellation/error.
+  } catch (error) {
+    if (!truncate) throw error;
   } finally {
     reader.releaseLock();
   }
@@ -801,6 +893,47 @@ async function readBoundedTextSafe(
     offset += chunk.byteLength;
   }
   return new TextDecoder().decode(combined);
+}
+
+async function readInitializePayload(
+  response: Response,
+): Promise<Record<string, unknown> | null> {
+  const contentType = response.headers.get("content-type") ?? "";
+  try {
+    if (isMcpSseContentType(contentType)) {
+      return await readMcpSseJsonRpcPayload(
+        response,
+        MAX_HANDSHAKE_RESPONSE_BYTES,
+        "init",
+      );
+    }
+    const rawBody = await readBoundedMcpText(
+      response,
+      MAX_HANDSHAKE_RESPONSE_BYTES,
+    );
+    return tryParseJsonRecord(rawBody);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeLineEndings(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+}
+
+function parseSingleSseEvent(event: string): Record<string, unknown> | null {
+  const dataLines: string[] = [];
+  for (const line of event.split("\n")) {
+    if (!line.startsWith("data:")) continue;
+    const value = line.slice(5);
+    dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
+  }
+  if (dataLines.length === 0) return null;
+
+  const parsed = tryParseJsonRecord(dataLines.join("\n"));
+  if (!parsed) return null;
+  if (parsed.result === undefined && parsed.error === undefined) return null;
+  return parsed;
 }
 
 function tryParseJsonRecord(rawText: string): Record<string, unknown> | null {

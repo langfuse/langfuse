@@ -1980,6 +1980,170 @@ async fn proxies_2025_11_25_handshake_sessions_delete_capabilities_and_telemetry
     }));
 }
 
+type CapturedClientResponses = Arc<Mutex<Vec<(Option<String>, Value)>>>;
+
+async fn start_sse_and_downgrade_upstream(
+    seen_client_response: CapturedClientResponses,
+) -> FakeServer {
+    FakeServer::start(move |req| {
+        let seen_ref = Arc::clone(&seen_client_response);
+        async move {
+            let sid = req
+                .headers()
+                .get("mcp-session-id")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let body: Value = serde_json::from_slice(
+                &axum::body::to_bytes(req.into_body(), 1024 * 64)
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            if body.get("method").is_none() {
+                seen_ref.lock().unwrap().push((sid.clone(), body));
+                return Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .header("mcp-session-id", sid.unwrap_or_default())
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let id = body["id"].clone();
+            if id == json!("downgrade") {
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("mcp-session-id", "sess-unusable")
+                    .body(Body::from(
+                        json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}}).to_string(),
+                    ))
+                    .unwrap();
+            }
+            let sse = format!(
+                ": keepalive\n\nevent: message\ndata: {}\n\n",
+                json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}, "prompts": {}}}})
+            );
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/event-stream")
+                .header("mcp-session-id", "sess-sse-1")
+                .body(Body::from(sse))
+                .unwrap()
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn filters_sse_initialize_forwards_legacy_client_responses_and_rejects_downgraded_versions() {
+    let seen_client_response = Arc::new(Mutex::new(Vec::<(Option<String>, Value)>::new()));
+    let upstream = start_sse_and_downgrade_upstream(Arc::clone(&seen_client_response)).await;
+
+    let web = start_dual_era_web_server(
+        upstream.url.clone(),
+        "https://cloud.langfuse.com/setup",
+        Arc::new(Mutex::new(Vec::new())),
+    )
+    .await;
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+
+    // 1. SSE initialize strips disabled prompts capability while preserving tools and Mcp-Session-Id.
+    let sse_init = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(sse_init.status(), StatusCode::OK);
+    assert_eq!(
+        sse_init.headers().get("mcp-session-id").unwrap(),
+        "sess-sse-1"
+    );
+    let sse_text = sse_init.text().await.unwrap();
+    let data_line = sse_text
+        .lines()
+        .find_map(|line| line.strip_prefix("data: "))
+        .unwrap();
+    let init_payload: Value = serde_json::from_str(data_line).unwrap();
+    assert!(
+        init_payload["result"]["capabilities"]
+            .get("tools")
+            .is_some()
+    );
+    assert!(
+        init_payload["result"]["capabilities"]
+            .get("prompts")
+            .is_none()
+    );
+
+    // 2. Legacy client JSON-RPC response forwards with Mcp-Session-Id and returns 202; modern rejects it.
+    let client_resp = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 99, "result": {"action": "accept"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2025-11-25")
+    .header("mcp-session-id", "sess-sse-1")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(client_resp.status(), StatusCode::ACCEPTED);
+    assert_eq!(
+        client_resp.headers().get("mcp-session-id").unwrap(),
+        "sess-sse-1"
+    );
+    assert_eq!(seen_client_response.lock().unwrap().len(), 1);
+    assert_eq!(
+        seen_client_response.lock().unwrap()[0].0.as_deref(),
+        Some("sess-sse-1")
+    );
+
+    let modern_resp = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 99, "result": {"action": "accept"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2026-07-28")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(modern_resp.status(), StatusCode::BAD_REQUEST);
+
+    // 3. Unsupported initialize params.protocolVersion fails before resolution, and upstream downgrade becomes -32022 without Mcp-Session-Id.
+    let bad_req_ver = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(bad_req_ver.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(read_json(bad_req_ver).await["error"]["code"], -32022);
+
+    let downgraded = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": "downgrade", "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(downgraded.status(), StatusCode::OK);
+    assert!(downgraded.headers().get("mcp-session-id").is_none());
+    let downgraded_json = read_json(downgraded).await;
+    assert_eq!(downgraded_json["error"]["code"], -32022);
+    assert_eq!(downgraded_json["error"]["data"]["requested"], "2025-06-18");
+}
+
 async fn start_oauth_resolve_web_server(
     upstream_url: String,
     setup_url: &'static str,

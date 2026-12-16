@@ -20,7 +20,11 @@ import {
   type DecryptedMcpAuthHeader,
   GatewayMcpCredentialService,
   type GatewayMcpToolsListSession,
+  isMcpSseContentType,
+  McpResponseTooLargeError,
   postGatewayMcpToolsListRequest,
+  readBoundedMcpText,
+  readMcpSseJsonRpcPayload,
 } from "./gatewayMcpCredentialService";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
@@ -461,7 +465,7 @@ export class GatewayMcpToolCatalogService {
         }
 
         const contentType = response.headers.get("content-type") ?? "";
-        const payload = isSseContentType(contentType)
+        const payload = isMcpSseContentType(contentType)
           ? await readSseJsonRpcPayload(response, MAX_RESPONSE_BYTES, page)
           : parseJsonPayload(
               await readBoundedText(response, MAX_RESPONSE_BYTES),
@@ -597,50 +601,14 @@ async function readBoundedText(
   response: Response,
   maxBytes: number,
 ): Promise<string> {
-  if (!response.body) {
-    const buffer = await response.arrayBuffer();
-    if (buffer.byteLength > maxBytes) {
+  try {
+    return await readBoundedMcpText(response, maxBytes);
+  } catch (error) {
+    if (error instanceof McpResponseTooLargeError) {
       throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
     }
-    return new TextDecoder().decode(buffer);
+    throw error;
   }
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel();
-        throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const combined = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(combined);
-}
-
-function isSseContentType(contentType: string): boolean {
-  return (
-    contentType
-      .split(";")[0]
-      ?.trim()
-      .toLowerCase()
-      .startsWith("text/event-stream") ?? false
-  );
 }
 
 function parseJsonPayload(rawText: string): Record<string, unknown> {
@@ -660,104 +628,26 @@ function parseJsonPayload(rawText: string): Record<string, unknown> {
   return parsed;
 }
 
-/**
- * Streams SSE events incrementally and cancels the upstream body as soon as the
- * matching JSON-RPC response arrives, so keep-alive streams do not stall until timeout.
- */
 async function readSseJsonRpcPayload(
   response: Response,
   maxBytes: number,
   expectedId: number,
 ): Promise<Record<string, unknown>> {
-  let fallback: Record<string, unknown> | null = null;
-  const consumeEvents = (
-    events: readonly string[],
-  ): Record<string, unknown> | null => {
-    for (const event of events) {
-      const candidate = parseSingleSseEvent(event);
-      if (!candidate) continue;
-      if (candidate.id === expectedId) return candidate;
-      if (!fallback) fallback = candidate;
+  let payload: Record<string, unknown> | null;
+  try {
+    payload = await readMcpSseJsonRpcPayload(response, maxBytes, expectedId);
+  } catch (error) {
+    if (error instanceof McpResponseTooLargeError) {
+      throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
     }
-    return null;
-  };
-
-  if (!response.body) {
-    const rawText = await readBoundedText(response, maxBytes);
-    const matched = consumeEvents(normalizeLineEndings(rawText).split("\n\n"));
-    if (matched) return matched;
-    if (fallback) return fallback;
+    throw error;
+  }
+  if (!payload) {
     throw new McpToolDiscoveryError(
       "Upstream MCP SSE stream ended without a tools/list response",
     );
   }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let totalBytes = 0;
-  let pending = "";
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel();
-        throw new McpToolDiscoveryError(RESPONSE_TOO_LARGE_ERROR);
-      }
-
-      pending += decoder.decode(value, { stream: true });
-      const hasTrailingCr = pending.endsWith("\r");
-      const toProcess = hasTrailingCr ? pending.slice(0, -1) : pending;
-      const parts = normalizeLineEndings(toProcess).split("\n\n");
-      pending = (parts.pop() ?? "") + (hasTrailingCr ? "\r" : "");
-
-      const matched = consumeEvents(parts);
-      if (matched) {
-        await reader.cancel();
-        return matched;
-      }
-    }
-
-    pending += decoder.decode();
-    if (pending.trim().length > 0) {
-      const matched = consumeEvents([normalizeLineEndings(pending)]);
-      if (matched) return matched;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  if (fallback) return fallback;
-
-  throw new McpToolDiscoveryError(
-    "Upstream MCP SSE stream ended without a tools/list response",
-  );
-}
-
-function normalizeLineEndings(text: string): string {
-  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-}
-
-function parseSingleSseEvent(event: string): Record<string, unknown> | null {
-  const dataLines: string[] = [];
-  for (const line of event.split("\n")) {
-    if (!line.startsWith("data:")) continue;
-    const value = line.slice(5);
-    dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
-  }
-  if (dataLines.length === 0) return null;
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(dataLines.join("\n"));
-  } catch {
-    return null;
-  }
-  if (!isPlainObject(parsed)) return null;
-  if (parsed.result === undefined && parsed.error === undefined) return null;
-  return parsed;
+  return payload;
 }
 
 function normalizeTool(raw: unknown): GatewayMcpTool | null {
