@@ -446,6 +446,11 @@ function encryptConfigHeadersForStorage(
 
   for (const [name, headerObj] of Object.entries(config.headers.set)) {
     if (!headerObj.secret) {
+      if (headerObj.value === "" && existingHeaders?.get(name)?.secret) {
+        throw new InvalidRequestError(
+          `Header "${name}" secret status can only be changed when providing a value`,
+        );
+      }
       storedSet[name] = { secret: false, value: headerObj.value };
       continue;
     }

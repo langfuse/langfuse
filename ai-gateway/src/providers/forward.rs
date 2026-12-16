@@ -828,11 +828,11 @@ impl AttemptRunner {
         }
         let now = Instant::now();
         let deadline = self.execution.permit.deadline;
-        if can_retry_same_target {
-            let delay = compute_retry_delay(step.retry_index, retry_after_ms);
-            if now.checked_add(delay).is_some_and(|wake| wake < deadline) {
-                return Some(AttemptOutcome::RetrySameTarget { delay });
-            }
+        if can_retry_same_target
+            && let Some(delay) = compute_retry_delay(step.retry_index, retry_after_ms)
+            && now.checked_add(delay).is_some_and(|wake| wake < deadline)
+        {
+            return Some(AttemptOutcome::RetrySameTarget { delay });
         }
         if !step.is_last_candidate && now < deadline {
             return Some(AttemptOutcome::NextCandidate);
@@ -841,11 +841,16 @@ impl AttemptRunner {
     }
 }
 
-fn compute_retry_delay(retry_index: usize, retry_after_ms: Option<u64>) -> Duration {
+fn compute_retry_delay(retry_index: usize, retry_after_ms: Option<u64>) -> Option<Duration> {
+    if let Some(retry_after_ms) = retry_after_ms {
+        return (retry_after_ms <= MAX_RETRY_DELAY_MS)
+            .then(|| Duration::from_millis(retry_after_ms));
+    }
     let shift = u32::try_from(retry_index).unwrap_or(u32::MAX).min(10);
-    let backoff_ms = RETRY_BASE_DELAY_MS.saturating_mul(1u64 << shift);
-    let delay_ms = retry_after_ms.unwrap_or(backoff_ms).min(MAX_RETRY_DELAY_MS);
-    Duration::from_millis(delay_ms)
+    let backoff_ms = RETRY_BASE_DELAY_MS
+        .saturating_mul(1u64 << shift)
+        .min(MAX_RETRY_DELAY_MS);
+    Some(Duration::from_millis(backoff_ms))
 }
 
 async fn send_one_attempt(

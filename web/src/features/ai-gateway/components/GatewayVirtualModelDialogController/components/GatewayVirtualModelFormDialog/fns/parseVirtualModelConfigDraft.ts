@@ -214,9 +214,11 @@ function parseHeaderRules(
         if (!errors.headers) errors.headers = `Duplicate header name: ${name}`;
         continue;
       }
-      if (rule.secret && !rule.hasStoredSecret && rule.value.length === 0) {
+      if (!rule.hasStoredSecret && rule.value.length === 0) {
         if (!errors.headers) {
-          errors.headers = `Enter a secret value for ${name}`;
+          errors.headers = rule.secret
+            ? `Enter a secret value for ${name}`
+            : `Enter a value for ${name}`;
         }
         continue;
       }
