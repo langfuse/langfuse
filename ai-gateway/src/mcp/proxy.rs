@@ -25,10 +25,10 @@ use crate::{
 
 use super::{
     errors::{
-        CredentialErrorReason, ForwardedResponseHeaders, UpstreamCredentialContext,
-        UpstreamReadError, accepted_response, buffered_mcp_response, http_error_response,
-        json_mcp_response, mcp_http_error, method_not_allowed_response, resolution_error_response,
-        upstream_credential_error_response, upstream_rejected_reason,
+        CredentialErrorReason, ForwardedResponseHeaders, PENDING_AUTH_SESSION_ID,
+        UpstreamCredentialContext, UpstreamReadError, accepted_response, buffered_mcp_response,
+        http_error_response, json_mcp_response, mcp_http_error, method_not_allowed_response,
+        resolution_error_response, upstream_credential_error_response, upstream_rejected_reason,
     },
     protocol::{
         CapabilityDecision, DeleteHeaderRejection, FilterOutcome, MCP_METHOD_HEADER,
@@ -528,6 +528,12 @@ async fn forward_mcp_request(
     correlation: &mut RequestCorrelation,
 ) -> Response {
     let session_binding = McpSessionBinding::new(inference.mcp_session_key(), &resolved);
+    if parsed.era == McpProtocolEra::Legacy
+        && parsed.method == "notifications/initialized"
+        && parsed.session_id.as_deref() == Some(PENDING_AUTH_SESSION_ID)
+    {
+        return accepted_response(parsed.protocol_version, None);
+    }
     if !session_binding.unwrap_request_session(&mut parsed) {
         return invalid_session_response(parsed.id.as_ref(), parsed.protocol_version);
     }

@@ -681,7 +681,13 @@ async function runLegacyToolsListHandshake(params: {
     protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
     sessionId,
   };
-  const initPayload = await readInitializePayload(initResponse);
+  let initPayload: Record<string, unknown> | null;
+  try {
+    initPayload = await readInitializePayload(initResponse);
+  } catch (error) {
+    if (sessionId) await closeSession(session);
+    throw error;
+  }
   const rawNegotiated =
     initPayload && isPlainRecord(initPayload.result)
       ? initPayload.result.protocolVersion
@@ -990,8 +996,11 @@ async function readInitializePayload(
       MAX_HANDSHAKE_RESPONSE_BYTES,
     );
     return tryParseJsonRecord(rawBody);
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof McpResponseTooLargeError) {
+      return null;
+    }
+    throw error;
   }
 }
 

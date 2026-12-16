@@ -956,5 +956,46 @@ describe("GatewayMcpToolCatalogService", () => {
       expect(res.error).toContain("HTTP 400");
       expect(methods).toEqual(expectedMethods);
     }
+
+    // 4. Timeout reading the initialize body surfaces as a timeout (not HTTP 400) and closes the session.
+    const timeoutMethods: string[] = [];
+    const timeoutFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      const httpMethod = init?.method ?? "GET";
+      const parsedBody =
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as { method?: string })
+          : null;
+      timeoutMethods.push(parsedBody?.method ?? httpMethod);
+      if (httpMethod === "DELETE") return new Response(null, { status: 204 });
+      if (parsedBody?.method === "initialize") {
+        const timeoutStream = new ReadableStream<Uint8Array>({
+          pull() {
+            const err = new Error("timed out");
+            err.name = "TimeoutError";
+            return Promise.reject(err);
+          },
+        });
+        return new Response(timeoutStream, {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "mcp-session-id": "sess-timeout",
+          },
+        });
+      }
+      return new Response("Unsupported protocol version", { status: 400 });
+    });
+    const timeoutSvc = new GatewayMcpToolCatalogService(
+      prisma,
+      redis,
+      timeoutFetch,
+    );
+    const timeoutRes = await timeoutSvc.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      forceRefresh: true,
+    });
+    expect(timeoutRes.error).toContain("Timed out");
+    expect(timeoutMethods).toEqual(["tools/list", "initialize", "DELETE"]);
   });
 });

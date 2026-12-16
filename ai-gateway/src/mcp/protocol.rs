@@ -99,17 +99,11 @@ struct JsonRpcEnvelope {
 }
 
 #[derive(Default, Deserialize)]
-struct McpCompletionRef {
-    #[serde(rename = "type")]
-    ref_type: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
 struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
     #[serde(rename = "ref")]
-    completion_ref: Option<McpCompletionRef>,
+    completion_ref: Option<Value>,
     #[serde(rename = "protocolVersion")]
     protocol_version: Option<Value>,
     #[serde(rename = "_meta")]
@@ -314,9 +308,16 @@ pub(crate) fn parse_mcp_request(
         None => McpParamsHead::default(),
     };
     let target_name = extract_target_name(&method, &params_head);
-    let completion_ref_type = params_head
-        .completion_ref
-        .and_then(|reference| reference.ref_type);
+    let completion_ref_type = (method == "completion/complete")
+        .then(|| {
+            params_head
+                .completion_ref
+                .as_ref()
+                .and_then(|reference| reference.get("type"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .flatten();
     let params_meta = params_head.meta.as_ref();
     let params_protocol_version = params_head
         .protocol_version

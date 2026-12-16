@@ -393,6 +393,8 @@ fn describe_rejected_credential(
     }
 }
 
+pub(super) const PENDING_AUTH_SESSION_ID: &str = "lf1-pending-auth";
+
 pub(super) fn upstream_credential_error_response(
     ctx: &UpstreamCredentialContext<'_>,
     correlation: &RequestCorrelation,
@@ -421,10 +423,17 @@ pub(super) fn upstream_credential_error_response(
     // receive 401 + WWW-Authenticate at connect time, while static gateway key clients
     // always stay on HTTP 200 MCP responses.
     let body = build_upstream_credential_body(ctx, &full_message, auth_data);
-    (
-        details.telemetry_reason,
-        json_mcp_response(StatusCode::OK, body, ctx.protocol_version),
-    )
+    let mut response = json_mcp_response(StatusCode::OK, body, ctx.protocol_version);
+    if ctx.method == "initialize" {
+        // Placeholder session ID so stateful 2025-11-25 clients carry a session
+        // header on subsequent requests and receive 404 (triggering automatic
+        // re-initialization per spec) once credentials become ready.
+        response.headers_mut().insert(
+            HeaderName::from_static(MCP_SESSION_ID_HEADER),
+            HeaderValue::from_static(PENDING_AUTH_SESSION_ID),
+        );
+    }
+    (details.telemetry_reason, response)
 }
 
 fn build_upstream_credential_body(

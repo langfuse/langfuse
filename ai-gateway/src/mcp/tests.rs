@@ -1961,6 +1961,14 @@ async fn assert_2025_missing_credential_hints(
     .await
     .unwrap();
     assert_eq!(missing_init.status(), StatusCode::OK);
+    let pending_sid = missing_init
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(pending_sid, "lf1-pending-auth");
     assert!(
         missing_init
             .headers()
@@ -1975,6 +1983,34 @@ async fn assert_2025_missing_credential_hints(
             .unwrap()
             .contains(setup_url)
     );
+
+    // Once credentials become Ready (lg_test_key), the placeholder session triggers 404 re-init
+    // (while notifications/initialized completes cleanly with 202).
+    let pending_notif = post_json(
+        client,
+        endpoint,
+        &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2025-11-25")
+    .header("mcp-session-id", &pending_sid)
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(pending_notif.status(), StatusCode::ACCEPTED);
+
+    let reinit_trigger = post_json(
+        client,
+        endpoint,
+        &json!({"jsonrpc": "2.0", "id": 41, "method": "tools/list"}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2025-11-25")
+    .header("mcp-session-id", &pending_sid)
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(reinit_trigger.status(), StatusCode::NOT_FOUND);
 
     let missing_call = read_json(
         post_json(
@@ -2771,6 +2807,21 @@ async fn assert_completion_and_client_response_gates(client: &reqwest::Client, e
         .unwrap();
         assert_eq!(read_json(completion).await["error"]["code"], -32601);
     }
+
+    // Non-object `params.ref` on non-completion methods is still forwarded cleanly.
+    let custom_ref = post_json(
+        client,
+        endpoint,
+        &json!({"jsonrpc": "2.0", "id": 11, "method": "tools/list", "params": {"ref": "not-an-object"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .header("mcp-protocol-version", "2025-11-25")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(custom_ref.status(), StatusCode::BAD_REQUEST);
+    // Upstream returned 400 with empty body (proving it was not rejected by parse_mcp_request -32602).
+    assert!(custom_ref.text().await.unwrap().is_empty());
 
     for bad_body in [
         json!({"jsonrpc": "2.0", "id": 1, "result": {}, "error": {"code": -1, "message": "x"}}),
