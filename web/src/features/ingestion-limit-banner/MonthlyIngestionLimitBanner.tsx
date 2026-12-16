@@ -62,8 +62,14 @@ export function MonthlyIngestionLimitBanner({
   billingSettingsHref?: string;
   ref?: Ref<HTMLDivElement>;
 }) {
-  const usage = formatNumber(currentUsage, { maximumFractionDigits: 0 });
-  const limit = formatNumber(monthlyLimit, { maximumFractionDigits: 0 });
+  const usage = formatNumber(currentUsage, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+  const limit = formatNumber(monthlyLimit, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
 
   return (
     <div

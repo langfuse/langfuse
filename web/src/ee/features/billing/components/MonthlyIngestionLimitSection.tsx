@@ -184,7 +184,7 @@ function MonthlyIngestionLimitForm({
                     {formatNumber(
                       (data.currentCycleUsage / data.monthlyIngestionLimit) *
                         100,
-                      { maximumFractionDigits: 1 },
+                      { minimumFractionDigits: 0, maximumFractionDigits: 1 },
                     )}
                     % of monthly cap
                   </span>
