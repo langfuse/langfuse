@@ -45,7 +45,7 @@ const meta = preview.meta({
   component: TopicTraceList,
   args: defaultArgs,
   render: (args) => (
-    <div className="flex h-96 w-[34rem] flex-col border">
+    <div className="flex h-96 w-[40rem] flex-col border">
       <TopicTraceList {...args} />
     </div>
   ),
