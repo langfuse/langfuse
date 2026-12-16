@@ -368,7 +368,7 @@ it("accepts unchanged titles but rejects renames and base revisions on new repor
       baseRevision: revision,
       draft,
     }),
-  ).resolves.toEqual({ reportId, revision: revision + 1 });
+  ).resolves.toEqual({ reportId, revision: revision + 1, title: "Report" });
 });
 
 it("classifies deeply nested document properties as invalid input", async () => {
