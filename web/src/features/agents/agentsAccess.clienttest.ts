@@ -3,9 +3,25 @@
 import { describe, expect, it } from "vitest";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import { canViewAgents } from "./agentsAccess";
+import { canViewAgents, shouldDiscardAgentNames } from "./agentsAccess";
 
 describe("employee Agents access", () => {
+  it("retains names through route hydration but discards them after sign-out or confirmed denial", () => {
+    const access = {
+      status: "authenticated" as const,
+      ready: false,
+      projectId: "project-1",
+      allowed: false,
+    };
+    expect(shouldDiscardAgentNames(access)).toBe(false);
+    expect(shouldDiscardAgentNames({ ...access, ready: true })).toBe(true);
+    expect(
+      shouldDiscardAgentNames({ ...access, ready: true, allowed: true }),
+    ).toBe(false);
+    expect(
+      shouldDiscardAgentNames({ ...access, status: "unauthenticated" }),
+    ).toBe(true);
+  });
   it("requires employee eligibility, Internal View, effective v4 and tracing permission together", () => {
     const session = createSession({
       user: {

@@ -64,3 +64,25 @@ export function mergeAgentNames(
 export function isCappedFacetValue(value: string) {
   return Array.from(value).length === 200;
 }
+
+/** A capped facet is only a prefix until its full names are confirmed. */
+export function exactAgentOptions(
+  agents: readonly Pick<AgentName, "name">[],
+  confirmations: ReadonlyMap<
+    string,
+    | { status: "loading" | "error" }
+    | { status: "success"; names: readonly Pick<AgentName, "name">[] }
+  >,
+) {
+  const names = new Set<string>();
+  for (const agent of agents) {
+    if (!isCappedFacetValue(agent.name)) {
+      names.add(agent.name);
+      continue;
+    }
+    const confirmation = confirmations.get(agent.name);
+    if (confirmation?.status === "success")
+      for (const confirmed of confirmation.names) names.add(confirmed.name);
+  }
+  return [...names];
+}

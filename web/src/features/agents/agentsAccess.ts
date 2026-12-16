@@ -5,6 +5,23 @@ import {
 } from "@/src/features/feature-flags/utils";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
+export function shouldDiscardAgentNames({
+  status,
+  ready,
+  projectId,
+  allowed,
+}: {
+  status: "authenticated" | "unauthenticated" | "loading";
+  ready: boolean;
+  projectId: string;
+  allowed: boolean;
+}) {
+  return (
+    status === "unauthenticated" ||
+    (ready && !!projectId && status === "authenticated" && !allowed)
+  );
+}
+
 /** Internal eligibility never grants project access. */
 export function canViewAgents(
   session: Session | null | undefined,

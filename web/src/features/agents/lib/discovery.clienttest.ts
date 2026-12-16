@@ -3,12 +3,35 @@
 import { describe, expect, it } from "vitest";
 import {
   AGENT_NAME_KEYS,
+  exactAgentOptions,
   isCappedFacetValue,
   mergeAgentNames,
   mergeExpandedAgentNames,
 } from "./discovery";
 
 describe("agent name discovery", () => {
+  it("offers exact confirmed values once and excludes unresolved prefixes", () => {
+    const prefix = "p".repeat(200);
+    const names = [
+      { name: "support" },
+      { name: prefix },
+      { name: "x".repeat(200) },
+    ];
+    expect(
+      exactAgentOptions(
+        names,
+        new Map([
+          [
+            prefix,
+            {
+              status: "success",
+              names: [{ name: prefix + " one" }, { name: prefix + " one" }],
+            },
+          ],
+        ]),
+      ),
+    ).toEqual(["support", prefix + " one"]);
+  });
   it("shows one card for overlapping confirmed names without summing sampled estimates", () => {
     const name = "Researcher ".repeat(25);
     expect(

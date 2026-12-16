@@ -7,7 +7,7 @@ import { rangeToString } from "@/src/utils/date-range-utils";
 import { useCanViewAgents } from "../hooks/useCanViewAgents";
 import { useAgentDiscovery } from "../hooks/useAgentDiscovery";
 import { useAgentNameConfirmation } from "../hooks/useAgentNameConfirmation";
-import { isCappedFacetValue } from "../lib/discovery";
+import { exactAgentOptions, isCappedFacetValue } from "../lib/discovery";
 import { agentNameSnapshotScope } from "../lib/nameSnapshot";
 import { MAX_AGENT_NAME_QUERY_LENGTH } from "../lib/agentLinks";
 
@@ -115,16 +115,7 @@ function AgentFilterOptions({
       : [],
     dateRange,
   );
-  const names = new Set<string>();
-  for (const agent of discovery.names) {
-    if (!isCappedFacetValue(agent.name)) {
-      names.add(agent.name);
-      continue;
-    }
-    const confirmation = confirmations.get(agent.name);
-    if (confirmation?.status === "success")
-      for (const confirmed of confirmation.names) names.add(confirmed.name);
-  }
+  const exactNames = exactAgentOptions(discovery.names, confirmations);
   const confirmationValues = [...confirmations.values()];
   const lookupLimited =
     discovery.capped ||
@@ -138,9 +129,8 @@ function AgentFilterOptions({
   );
   const loadingNames =
     (discovery.isPending && discovery.names.length === 0) ||
-    (names.size === 0 &&
+    (exactNames.length === 0 &&
       confirmationValues.some((result) => result.status === "loading"));
-  const exactNames = [...names];
   const observed = exactNames
     .filter(
       (name) => encodeURIComponent(name).length <= MAX_AGENT_NAME_QUERY_LENGTH,

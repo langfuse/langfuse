@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
+import { shouldDiscardAgentNames } from "../agentsAccess";
 import { useCanViewAgents } from "./useCanViewAgents";
 import { clearAgentNameSnapshots } from "../lib/nameSnapshot";
 
@@ -11,8 +12,12 @@ export function useAgentAccess(projectId: string) {
   const allowed = useCanViewAgents(projectId);
   useEffect(() => {
     if (
-      status === "unauthenticated" ||
-      (router.isReady && !!projectId && status === "authenticated" && !allowed)
+      shouldDiscardAgentNames({
+        status,
+        ready: router.isReady,
+        projectId,
+        allowed,
+      })
     )
       clearAgentNameSnapshots();
   }, [router.isReady, projectId, status, allowed]);

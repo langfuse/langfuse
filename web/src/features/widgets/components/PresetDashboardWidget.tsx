@@ -100,7 +100,7 @@ export function PresetDashboardWidget({
         onHeightChange: (placementId: string, height: number) => void;
       };
 }) {
-  const agentScope = useDashboardAgentScope();
+  const scoped = Boolean(useDashboardAgentScope());
   const metricsVersion: ViewVersion = readPath === "v4" ? "v2" : "v1";
   const touchActions = useMediaQuery({
     query: "(pointer: coarse), (hover: none)",
@@ -150,7 +150,7 @@ export function PresetDashboardWidget({
       resizeObserver.disconnect();
       mutationObserver.disconnect();
     };
-  }, [onHeightChange, placement.id]);
+  }, [onHeightChange, placement.id, scoped]);
 
   const ctx: PresetWidgetContext = useMemo(() => {
     const fromTimestamp = dateRange
@@ -255,23 +255,6 @@ export function PresetDashboardWidget({
     );
   }
 
-  if (agentScope) {
-    return (
-      <DataCard
-        title={
-          getHomePresetMetadata(
-            placement.presetId as HomeDashboardPresetId,
-            metricsVersion,
-          ).name
-        }
-        content={{
-          type: "empty",
-          message: "Clear the Agent filter to view this widget.",
-        }}
-      />
-    );
-  }
-
   const actionsForSelection: PresetSelectionActions = (selection) => {
     const duplicate =
       !readOnly && hasCUDAccess && onDuplicatePreset
@@ -354,13 +337,35 @@ export function PresetDashboardWidget({
             : "h-full w-full overflow-y-auto"
         }
       >
-        {renderPreset({
-          ...ctx,
-          contentRef:
-            heightBehavior.mode === "content" ? contentRef : undefined,
-          actions: actionsForSelection({}),
-          actionsForSelection,
-        })}
+        {scoped ? (
+          <div
+            ref={contentRef}
+            className={
+              heightBehavior.mode === "content" ? "w-full" : "h-full w-full"
+            }
+          >
+            <DataCard
+              title={
+                getHomePresetMetadata(
+                  placement.presetId as HomeDashboardPresetId,
+                  metricsVersion,
+                ).name
+              }
+              content={{
+                type: "empty",
+                message: "Clear the Agent filter to view this widget.",
+              }}
+            />
+          </div>
+        ) : (
+          renderPreset({
+            ...ctx,
+            contentRef:
+              heightBehavior.mode === "content" ? contentRef : undefined,
+            actions: actionsForSelection({}),
+            actionsForSelection,
+          })
+        )}
       </div>
     </div>
   );
