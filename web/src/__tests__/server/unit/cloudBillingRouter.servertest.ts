@@ -547,6 +547,7 @@ describe("cloudBillingRouter provider dispatch", () => {
             data: {
               cloudMonthlyIngestionLimit: 50_000,
               cloudMonthlyIngestionLimitState: "BLOCKED",
+              cloudCurrentCycleUsage: 100_000,
             },
           }),
         );
@@ -590,6 +591,7 @@ describe("cloudBillingRouter provider dispatch", () => {
             data: {
               cloudMonthlyIngestionLimit: null,
               cloudMonthlyIngestionLimitState: null,
+              cloudCurrentCycleUsage: 100_000,
             },
           }),
         );

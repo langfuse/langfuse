@@ -903,6 +903,7 @@ export const cloudBillingRouter = createTRPCRouter({
         data: {
           cloudMonthlyIngestionLimit: input.monthlyIngestionLimit,
           cloudMonthlyIngestionLimitState: nextState,
+          cloudCurrentCycleUsage: currentUsage,
         },
         select: {
           cloudMonthlyIngestionLimit: true,
