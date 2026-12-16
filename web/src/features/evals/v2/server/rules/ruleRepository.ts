@@ -19,9 +19,10 @@ import {
 } from "@langfuse/shared/src/server";
 import type {
   CreateRuleInput,
-  CreateTraceTranscriptRuleInput,
+  CreateTranscriptRuleInput,
   ListRulesInput,
   RuleAssignmentInput,
+  RuleFilterTarget,
   RuleSelectionInput,
   UpdateRuleInput,
 } from "./ruleTypes";
@@ -415,9 +416,7 @@ export async function findActiveRuleWithMatchingFilterAndSampling(params: {
   projectId: string;
   filter: FilterState;
   sampling: number;
-  targetObject?:
-    | typeof EvalTargetObject.EVENT
-    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+  targetObject?: RuleFilterTarget;
   visibility?: RuleVisibility;
 }) {
   const rules = await params.prisma.evaluationRule.findMany({
@@ -448,7 +447,7 @@ export async function findActiveRuleWithMatchingFilterAndSampling(params: {
 
 export function createRule(params: {
   prisma: RulePrisma;
-  input: CreateRuleInput | CreateTraceTranscriptRuleInput;
+  input: CreateRuleInput | CreateTranscriptRuleInput;
   createdByUserId: string | null;
 }) {
   return params.prisma.evaluationRule.create({
