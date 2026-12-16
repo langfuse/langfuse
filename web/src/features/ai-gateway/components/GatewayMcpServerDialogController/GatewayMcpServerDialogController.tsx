@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useRouter } from "next/router";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -15,8 +15,10 @@ import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gateway
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { toGatewayMcpServerTemplateFormValues } from "@/src/features/ai-gateway/fns/toGatewayMcpServerTemplateFormValues";
 import {
+  buildDefaultGatewayMcpServerFormValues,
   type GatewayMcpServerFormValues,
   toGatewayMcpAuthInput,
+  useGatewayMcpServerForm,
 } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import {
@@ -24,6 +26,8 @@ import {
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
+
+const DEFAULT_FORM_VALUES = buildDefaultGatewayMcpServerFormValues();
 
 const CUSTOM_SERVER_DESCRIPTION =
   "Connect a remote Streamable HTTP MCP server through the AI Gateway.";
@@ -111,7 +115,6 @@ export function GatewayMcpServerDialogController({
                 : null
             }
             onClearError={clearMutationError}
-            onCancel={closeDialog}
             onSubmit={handleSubmit}
           />
         );
@@ -128,7 +131,6 @@ type McpServerDialogContentProps = {
   isSubmitting: boolean;
   errorMessage: string | null;
   onClearError: () => void;
-  onCancel: () => void;
   onSubmit: (values: GatewayMcpServerFormValues) => void;
 };
 
@@ -138,21 +140,30 @@ function McpServerDialogContent({
   isSubmitting,
   errorMessage,
   onClearError,
-  onCancel,
   onSubmit,
 }: McpServerDialogContentProps) {
+  const formId = useId();
   const [selection, setSelection] = useState<TemplateSelection | null>(null);
   const [activeTab, setActiveTab] =
     useState<GatewayMcpServerTemplateGalleryTab>("all");
   const [search, setSearch] = useState("");
+  const { form, endpointUrl, submitDisabledReason, requiresSharedApiKey } =
+    useGatewayMcpServerForm({
+      initialValues: DEFAULT_FORM_VALUES,
+      gatewayBaseUrl,
+    });
 
   const handleSelectTemplate = (template: GatewayMcpServerTemplate) => {
+    if (isSubmitting) return;
     onClearError();
+    form.reset(toGatewayMcpServerTemplateFormValues(template));
     setSelection({ kind: "template", template });
   };
 
   const handleSelectCustom = () => {
+    if (isSubmitting) return;
     onClearError();
+    form.reset(toGatewayMcpServerTemplateFormValues(null));
     setSelection({ kind: "custom" });
   };
 
@@ -177,6 +188,20 @@ function McpServerDialogContent({
           ? { onClick: handleBack, label: "Back to MCP server templates" }
           : undefined
       }
+      actions={
+        selection !== null
+          ? [
+              {
+                label: "Create server",
+                type: "submit",
+                form: formId,
+                loading: isSubmitting,
+                disabled: Boolean(submitDisabledReason),
+                disabledReason: submitDisabledReason,
+              },
+            ]
+          : undefined
+      }
     >
       {selection === null ? (
         <GatewayMcpServerTemplateGallery
@@ -190,11 +215,11 @@ function McpServerDialogContent({
       ) : (
         <GatewayMcpServerFormDialog
           key={selection.kind === "template" ? selection.template.id : "custom"}
-          gatewayBaseUrl={gatewayBaseUrl}
+          formId={formId}
+          form={form}
+          endpointUrl={endpointUrl}
           oauthCallbackUrl={oauthCallbackUrl}
-          initialValues={toGatewayMcpServerTemplateFormValues(
-            selection.kind === "template" ? selection.template : null,
-          )}
+          requiresSharedApiKey={requiresSharedApiKey}
           setupNote={
             selection.kind === "template"
               ? selection.template.setupNote
@@ -205,9 +230,7 @@ function McpServerDialogContent({
               ? selection.template.docsUrl
               : undefined
           }
-          isSubmitting={isSubmitting}
           errorMessage={errorMessage}
-          onCancel={onCancel}
           onSubmit={onSubmit}
         />
       )}

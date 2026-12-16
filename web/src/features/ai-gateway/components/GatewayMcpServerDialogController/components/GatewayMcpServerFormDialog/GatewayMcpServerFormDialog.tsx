@@ -1,100 +1,52 @@
-import { useId } from "react";
 import { ArrowUpRight } from "@langfuse/icons";
+import type { UseFormReturn } from "react-hook-form";
 
-import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { GatewayMcpServerFormFields } from "@/src/features/ai-gateway/components/GatewayMcpServerFormFields/GatewayMcpServerFormFields";
-import {
-  useGatewayMcpServerForm,
-  type GatewayMcpServerFormValues,
-} from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
+import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 
 export type GatewayMcpServerFormDialogProps = {
-  gatewayBaseUrl: string;
+  formId: string;
+  form: UseFormReturn<GatewayMcpServerFormValues>;
+  endpointUrl: string;
   oauthCallbackUrl?: string;
-  initialValues: GatewayMcpServerFormValues;
+  requiresSharedApiKey: boolean;
   setupNote?: string;
   docsUrl?: string;
-  isSubmitting: boolean;
   errorMessage: string | null;
-  onCancel: () => void;
   onSubmit: (values: GatewayMcpServerFormValues) => void;
 };
 
-/** Create-server form body and footer rendered inside `Dialog`. */
+/** Create-server form body rendered inside a parent `Dialog` that owns the action footer. */
 export function GatewayMcpServerFormDialog({
-  gatewayBaseUrl,
+  formId,
+  form,
+  endpointUrl,
   oauthCallbackUrl,
-  initialValues,
+  requiresSharedApiKey,
   setupNote,
   docsUrl,
-  isSubmitting,
   errorMessage,
-  onCancel,
   onSubmit,
 }: GatewayMcpServerFormDialogProps) {
-  const formId = useId();
-  const { form, endpointUrl, submitDisabledReason, requiresSharedApiKey } =
-    useGatewayMcpServerForm({
-      initialValues,
-      gatewayBaseUrl,
-    });
-
   const handleSubmit = form.handleSubmit(onSubmit);
-  const isSubmitDisabled = Boolean(submitDisabledReason);
-
-  const submitButton = (
-    <Button
-      type="submit"
-      form={formId}
-      variant="primary"
-      text="Create server"
-      loading={isSubmitting}
-      disabled={isSubmitDisabled}
-      shouldFill={isSubmitDisabled}
-    />
-  );
 
   return (
-    <>
-      <Dialog.Body separators="top">
-        {setupNote || docsUrl ? (
-          <TemplateIntro setupNote={setupNote} docsUrl={docsUrl} />
-        ) : null}
-        <Form
-          id={formId}
-          density="compact"
-          actions={[]}
-          onSubmit={handleSubmit}
-        >
-          <GatewayMcpServerFormFields
-            form={form}
-            endpointUrl={endpointUrl}
-            oauthCallbackUrl={oauthCallbackUrl}
-            requiresSharedApiKey={requiresSharedApiKey}
-            errorMessage={errorMessage}
-          />
-        </Form>
-      </Dialog.Body>
-      <footer className="bg-modal flex shrink-0 flex-col-reverse gap-2 rounded-b-lg border-t p-4 sm:flex-row sm:items-center sm:justify-end [&>button]:w-full sm:[&>button]:w-auto">
-        <Button
-          type="button"
-          variant="secondary"
-          text="Cancel"
-          disabled={isSubmitting}
-          onClick={onCancel}
+    <Dialog.Body separators="both">
+      {setupNote || docsUrl ? (
+        <TemplateIntro setupNote={setupNote} docsUrl={docsUrl} />
+      ) : null}
+      <Form id={formId} density="compact" actions={[]} onSubmit={handleSubmit}>
+        <GatewayMcpServerFormFields
+          form={form}
+          endpointUrl={endpointUrl}
+          oauthCallbackUrl={oauthCallbackUrl}
+          requiresSharedApiKey={requiresSharedApiKey}
+          errorMessage={errorMessage}
         />
-        {submitDisabledReason ? (
-          <DisabledActionTooltip label={submitDisabledReason} shouldFill>
-            {submitButton}
-          </DisabledActionTooltip>
-        ) : (
-          submitButton
-        )}
-      </footer>
-    </>
+      </Form>
+    </Dialog.Body>
   );
 }
 
