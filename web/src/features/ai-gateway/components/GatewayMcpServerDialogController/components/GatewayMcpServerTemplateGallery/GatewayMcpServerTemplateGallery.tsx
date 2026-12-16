@@ -100,7 +100,7 @@ export function GatewayMcpServerTemplateGallery({
     !isSingleCategory && (trimmedSearch.length === 0 || !hasTemplates);
 
   const handleSelectCategory = (key: GatewayMcpServerTemplateGalleryTab) => {
-    if (key !== activeTab) onSearchChange("");
+    if (search.length > 0) onSearchChange("");
     onActiveTabChange(key);
     scrollContainerRef.current?.scrollTo({ top: 0 });
   };
@@ -222,7 +222,7 @@ function GallerySidebar({
         <SelectInput
           aria-label="Browse MCP server categories"
           placeholder="Browse categories"
-          value={activeTab}
+          value={isSearching ? "all" : activeTab}
           options={MOBILE_CATEGORY_OPTIONS}
           onValueChange={onMobileCategoryChange}
         />
