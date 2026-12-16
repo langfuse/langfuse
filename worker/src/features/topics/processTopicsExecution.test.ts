@@ -637,6 +637,11 @@ describe("Topics execution", () => {
     expect(state.executions.get("snapshot")?.status).toBe("completed");
     await refitContinuing("nightly", [facet], "project", { refresh: true });
     expect(state.runs.get("nightly")?.status).toBe("skipped");
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      1,
+      { outcome: "skipped", trigger: "automatic" },
+    );
 
     const manual = { refresh: true, manualRefresh: true };
     await refitContinuing("manual", [facet], "project", manual);
@@ -2571,6 +2576,7 @@ describe("Topics execution", () => {
             to: "2026-01-08T00:00:00.000Z",
           },
           refresh: true,
+          manualRefresh: true,
         },
       }),
       ruleId: "rule",

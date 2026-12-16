@@ -1919,6 +1919,7 @@ export async function processTopicRuleRefit({
   const run = await getTopicRun(projectId, runId);
   // Rule and its runs may have been deleted while this job was queued.
   if (!run?.ruleId) return;
+  const trigger = run.config.manualRefresh === true ? "manual" : "automatic";
   if (run.status === "running") {
     // A replayed job would rename the saved topics; the next slot refits instead.
     // Only a run still running is failed and counted, never one that finished meanwhile.
@@ -1930,11 +1931,7 @@ export async function processTopicRuleRefit({
         finishedAt: new Date(),
       },
     });
-    if (count)
-      new TopicMetrics().ruleFit(
-        "interrupted",
-        run.config.refresh === true ? "manual" : "automatic",
-      );
+    if (count) new TopicMetrics().ruleFit("interrupted", trigger);
     return;
   }
   if (run.status !== "pending") return;
@@ -2087,7 +2084,7 @@ export async function processTopicRuleRefit({
   if (deleted) return;
   metrics.ruleFit(
     skipped ? "skipped" : progress.outcome,
-    run.config.refresh === true ? "manual" : "automatic",
+    trigger,
     performance.now() - startedAt,
     failure,
   );
