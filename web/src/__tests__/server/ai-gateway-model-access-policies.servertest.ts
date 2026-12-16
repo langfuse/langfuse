@@ -1170,12 +1170,34 @@ describe("AI Gateway model access policies", () => {
 
   it("migrates legacy model access policy data into gateway_policies, enforces org-default uniqueness, and drops old tables", async () => {
     const schema = `test_gw_policy_mig_${randomUUID().replace(/-/g, "")}`;
-    const migrationsDir = path.resolve(
-      __dirname,
-      "../../../../packages/shared/prisma/migrations",
+    const legacyPoliciesSql = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../packages/shared/prisma/migrations/20261203140000_add_gateway_model_access_policies/migration.sql",
+      ),
+      "utf8",
     );
-    const loadMigration = (folder: string) =>
-      readFileSync(path.join(migrationsDir, folder, "migration.sql"), "utf8");
+    const legacyRequestOptionsSql = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../packages/shared/prisma/migrations/20261204150000_add_gateway_policy_request_options/migration.sql",
+      ),
+      "utf8",
+    );
+    const unifiedPoliciesSql = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../packages/shared/prisma/migrations/20261215150000_add_gateway_policies/migration.sql",
+      ),
+      "utf8",
+    );
+    const migrationSql = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../packages/shared/prisma/migrations/20261216150000_migrate_gateway_model_access_policies/migration.sql",
+      ),
+      "utf8",
+    );
 
     const runInSchema = <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
       prisma.$transaction(async (tx) => {
@@ -1211,18 +1233,9 @@ describe("AI Gateway model access policies", () => {
           `CREATE TABLE "gateway_ai_connections" ("organization_id" TEXT NOT NULL, "name" TEXT NOT NULL, "allowed_models" JSONB)`,
         );
 
-        await execSqlScript(
-          tx,
-          loadMigration("20261203140000_add_gateway_model_access_policies"),
-        );
-        await execSqlScript(
-          tx,
-          loadMigration("20261204150000_add_gateway_policy_request_options"),
-        );
-        await execSqlScript(
-          tx,
-          loadMigration("20261215150000_add_gateway_policies"),
-        );
+        await execSqlScript(tx, legacyPoliciesSql);
+        await execSqlScript(tx, legacyRequestOptionsSql);
+        await execSqlScript(tx, unifiedPoliciesSql);
 
         await tx.$executeRawUnsafe(
           `INSERT INTO "organizations" ("id") VALUES ('org-1'), ('org-2')`,
@@ -1278,9 +1291,6 @@ describe("AI Gateway model access policies", () => {
       });
 
       // Run the migration SQL verbatim.
-      const migrationSql = loadMigration(
-        "20261216150000_migrate_gateway_model_access_policies",
-      );
       await runInSchema((tx) => execSqlScript(tx, migrationSql));
 
       // Verify migrated policies, configs, timestamps, assignments, and dropped objects.
@@ -1476,7 +1486,8 @@ describe("AI Gateway model access policies", () => {
         }),
       ]);
 
-      // Partial unique index enforces at most one ORGANIZATION MODEL_ACCESS assignment per org.
+      // Partial unique index enforces at most one ORGANIZATION MODEL_ACCESS assignment per org,
+      // while allowing multiple ORGANIZATION MODEL_RATE_LIMIT assignments in the same org.
       await expect(
         runInSchema((tx) =>
           tx.$executeRawUnsafe(`
@@ -1484,7 +1495,26 @@ describe("AI Gateway model access policies", () => {
             VALUES ('assign-org1-dup-default', 'pol-org1-empty', 'MODEL_ACCESS', 'org-1', 'ORGANIZATION')
           `),
         ),
-      ).rejects.toThrow(/gateway_policy_assignments_org_model_access_key/);
+      ).rejects.toThrow(
+        /23505.*Key \(organization_id\)=\(org-1\) already exists/s,
+      );
+
+      await runInSchema(async (tx) => {
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "gateway_policies" ("id", "organization_id", "type", "name", "config")
+          VALUES (
+            'rl-org1-second',
+            'org-1',
+            'MODEL_RATE_LIMIT',
+            'Secondary ceiling',
+            '{"limits":[{"metric":"requests","window":"minute","value":120}],"modelPatterns":[],"callerScope":"shared","modelScope":"shared"}'::jsonb
+          )
+        `);
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "gateway_policy_assignments" ("id", "policy_id", "policy_type", "organization_id", "scope")
+          VALUES ('assign-rl-org1-second', 'rl-org1-second', 'MODEL_RATE_LIMIT', 'org-1', 'ORGANIZATION')
+        `);
+      });
 
       // Re-running the migration once old tables are dropped is a safe no-op.
       await runInSchema((tx) => execSqlScript(tx, migrationSql));

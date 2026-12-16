@@ -548,14 +548,18 @@ export class GatewayPolicyService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       ) {
-        const target = String(error.meta?.target ?? "");
-        if (
+        const target = Array.isArray(error.meta?.target)
+          ? error.meta.target.map(String)
+          : [String(error.meta?.target ?? "")];
+        const isDefaultPolicyViolation =
           spec.singleDefaultPolicy &&
-          (target.includes("org_model_access_key") ||
+          (error.meta?.modelName === "GatewayPolicyAssignment" ||
+            target.some((entry) => entry.includes("org_model_access_key")) ||
+            (target.length === 1 && target[0] === "organization_id") ||
             error.message.includes(
               "gateway_policy_assignments_org_model_access_key",
-            ))
-        ) {
+            ));
+        if (isDefaultPolicyViolation) {
           throw new LangfuseConflictError(
             spec.messages.duplicateDefaultPolicy ?? spec.messages.duplicateName,
           );
