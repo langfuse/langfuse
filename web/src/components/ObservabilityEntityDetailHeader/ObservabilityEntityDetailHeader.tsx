@@ -26,6 +26,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ScoreBadge } from "@/src/components/ScoreBadge/ScoreBadge";
+import { TopicSummaryBadge } from "@/src/features/topics/TopicSummaryBadge";
 import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -105,6 +106,8 @@ export type HeaderMetric = {
               text: string;
               caption?: string;
               color?: React.ComponentProps<typeof Badge>["color"];
+              leadingIcon?: IconComponent;
+              description?: string;
             }[];
             description?: string;
           }[];
@@ -740,11 +743,20 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
                           </span>
                         )}
                         <span className="flex min-w-0 justify-end">
-                          <Badge
-                            text={value.text}
-                            color={value.color}
-                            shouldWrap
-                          />
+                          {value.description ? (
+                            <TopicSummaryBadge
+                              badge={value}
+                              size="default"
+                              shouldWrap
+                            />
+                          ) : (
+                            <Badge
+                              text={value.text}
+                              color={value.color}
+                              leadingIcon={value.leadingIcon}
+                              shouldWrap
+                            />
+                          )}
                         </span>
                       </Fragment>
                     ))}

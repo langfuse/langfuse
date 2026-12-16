@@ -653,6 +653,7 @@ export async function listTopicTraces(input: {
         unitStartTime: row.timestamp.toISOString(),
         facetVersion: row.facetVersion,
         summary: row.summary,
+        ...(row.labels.length > 0 ? { labels: row.labels } : {}),
         outcome: row.assignment?.status ?? row.state,
         topicId: row.assignment?.topicId ?? null,
         topicName: topicVersionId ? (names.get(topicVersionId) ?? null) : null,
