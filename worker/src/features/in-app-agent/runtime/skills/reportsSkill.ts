@@ -1,10 +1,12 @@
 export type InternalSkill = {
   readonly name: string;
   readonly files: Readonly<Record<string, string>>;
+  readonly isAvailable: (tools: Record<string, unknown>) => boolean;
 };
 
 export const INTERNAL_REPORTS_SKILL: InternalSkill = {
   name: "reports",
+  isAvailable: (tools) => Object.hasOwn(tools, "langfuse_patchReportDraft"),
   files: {
     "SKILL.md": `---
 name: reports
