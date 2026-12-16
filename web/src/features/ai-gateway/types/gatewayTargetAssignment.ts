@@ -1,5 +1,7 @@
 import { z } from "zod/v4";
 
+import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
+
 const GatewayTargetAssignmentInputSchema = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("ORGANIZATION") }),
   z.object({ scope: z.literal("GROUP"), groupId: z.string().min(1) }),
@@ -54,4 +56,15 @@ export function createGatewayTargetAssignmentsInputSchema(params: {
       assignments.every((assignment) => assignment.scope !== "ORGANIZATION"),
     "Everyone cannot be combined with specific groups, users, or API keys",
   );
+}
+
+/** Form-side "Applies to" target-selection schema for react-hook-form `zodResolver`. */
+export function createGatewayTargetsFormSchema(params: {
+  emptyMessage: string;
+  maxTargets: number;
+}) {
+  return z
+    .array(z.custom<AsyncAutocompleteOption>())
+    .min(1, params.emptyMessage)
+    .max(params.maxTargets, `Select at most ${params.maxTargets} targets`);
 }

@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
@@ -27,12 +27,12 @@ import {
   GATEWAY_RATE_LIMIT_PATTERN_HELP,
 } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
-import { createGatewayModelPatternsFormSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
+import { GatewayModelPatternsFormSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
 import type {
   GatewayRateLimitCallerScope,
   GatewayRateLimitModelScope,
 } from "@/src/features/ai-gateway/types/gatewayRateLimit";
-import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetsFormSchema";
+import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
 const LIMIT_TYPE_OPTIONS = [
   { value: "requests" as const, label: "Requests" },
@@ -72,7 +72,7 @@ const formSchema = z.object({
       },
       `Limit must be at most ${GATEWAY_RATE_LIMIT_MAX_RPM.toLocaleString("en-US")}`,
     ),
-  modelPatterns: createGatewayModelPatternsFormSchema(),
+  modelPatterns: GatewayModelPatternsFormSchema,
   callerScope: z.enum(GATEWAY_RATE_LIMIT_CALLER_SCOPES),
   modelScope: z.enum(GATEWAY_RATE_LIMIT_MODEL_SCOPES),
   targets: createGatewayTargetsFormSchema({

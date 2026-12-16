@@ -13,7 +13,7 @@ import {
   useForm,
   type Control,
 } from "react-hook-form";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 import {
   ControlledMultiSelectTagInput,
@@ -106,7 +106,7 @@ import {
   type GatewayOpenAiModerationGuardrailConfig,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailScope } from "@langfuse/shared/src/db";
-import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetsFormSchema";
+import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { cn } from "@/src/utils/tailwind";
 
 function toActionOption(value: GatewayGuardrailUiAction) {

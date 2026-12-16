@@ -1,7 +1,7 @@
 import { useId, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -13,7 +13,7 @@ import type {
   GatewayTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { GATEWAY_GUARDRAIL_MAX_TARGETS } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
-import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetsFormSchema";
+import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
 function createBulkTargetsFormSchema(subjectPlural: string) {
   return z.object({

@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -31,8 +31,8 @@ import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import type { GatewayReasoningLevel } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
-import { createGatewayModelPatternsFormSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
-import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetsFormSchema";
+import { GatewayModelPatternsRequiredIncludeFormSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
+import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
 const formSchema = z.object({
   name: z
@@ -40,7 +40,7 @@ const formSchema = z.object({
     .trim()
     .min(1, "Policies need a name")
     .max(GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH),
-  allowedModels: createGatewayModelPatternsFormSchema({ requireInclude: true }),
+  allowedModels: GatewayModelPatternsRequiredIncludeFormSchema,
   onlyPricedModels: z.boolean(),
   allowFastMode: z.boolean(),
   maxReasoningLevel: z.enum(GATEWAY_REASONING_LEVELS).nullable(),
