@@ -21,6 +21,7 @@ import { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
 import { afterEach, expect, it } from "vitest";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { createInAppAgentMcpContext } from "@/src/__tests__/server/mcp-helpers";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import {
   canCallTool,
@@ -621,33 +622,17 @@ it("denies Reports MCP tools access to another project's report for the same use
   const createHaloContext = async (
     projectId: string,
   ): Promise<AuthorizedServerContext> => {
-    const key = await createApiKey(prisma, {
-      tenant: OrganizationId(orgId),
-      scope: ProjectId(projectId),
-      role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
-      createdBy: UserId(user.id),
-      isInAppAgentKey: true,
-    });
-    const authenticated = await authenticator.authenticate({
-      headers: {
-        authorization: `Basic ${Buffer.from(`${key.publicKey}:${key.secretKey}`).toString("base64")}`,
-      },
-      allowInAppAgentKey: true,
-    });
-    if (!authenticated.success) throw authenticated.error;
-    return {
+    const { context } = await createInAppAgentMcpContext({
       projectId,
       orgId,
-      apiKeyId: key.id,
-      publicKey: key.publicKey,
-      plan: "oss",
-      rateLimitOverrides: [],
-      accessAuditLogEnabled: false,
+      createdByUserId: user.id,
+    });
+    return {
+      ...context,
       inAppAgent: {
         permissions: "tool-allowlist",
         allowedToolNames: ["patchReportDraft"],
       },
-      auth: authenticated.context,
     };
   };
 
