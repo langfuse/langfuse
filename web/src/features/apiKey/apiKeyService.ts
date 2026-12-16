@@ -2,6 +2,7 @@ import { type Session } from "next-auth";
 
 import { type Prisma } from "@langfuse/shared/src/db";
 import {
+  afterCommit,
   invalidateCachedApiKeys,
   logger,
   withTransaction,
@@ -127,12 +128,12 @@ export async function setApiKeysDisabled(
       );
     }
 
+    afterCommit(tx, async () => {
+      await invalidateCachedApiKeys(apiKeys);
+    });
+
     return apiKeys;
   });
-
-  if (updatedKeys.length > 0) {
-    await invalidateCachedApiKeys(updatedKeys);
-  }
 
   return updatedKeys;
 }

@@ -34,12 +34,14 @@ const InvalidateAllApiKeysSchema = z.object({
   action: z.literal("invalidate-all"),
 });
 
+const maxBulkApiKeyBatchSize = 1000;
+
 const SetDisabledTargetSchema = z.union([
   z.object({
-    apiKeyIds: z.array(z.string().min(1)).min(1),
+    apiKeyIds: z.array(z.string().min(1)).min(1).max(maxBulkApiKeyBatchSize),
   }),
   z.object({
-    publicKeys: z.array(z.string().min(1)).min(1),
+    publicKeys: z.array(z.string().min(1)).min(1).max(maxBulkApiKeyBatchSize),
   }),
 ]);
 
@@ -145,10 +147,15 @@ export default async function handler(
           ? { ids: body.data.apiKeyIds }
           : { publicKeys: body.data.publicKeys };
 
-      const updatedKeys = await setApiKeysDisabled(withPrisma(adminContext()), {
-        disabled,
-        ...target,
-      });
+      const updatedKeys = await withTransaction(
+        withPrisma(adminContext()),
+        (txCtx) =>
+          setApiKeysDisabled(txCtx, {
+            disabled,
+            ...target,
+          }),
+        { timeout: deleteProjectApiKeysTimeoutMs },
+      );
 
       logger.info(
         `${disabled ? "Disabled" : "Enabled"} ${updatedKeys.length} API key(s)`,
