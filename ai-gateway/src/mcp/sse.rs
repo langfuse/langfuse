@@ -105,7 +105,7 @@ impl StreamObserver for McpSseObserver {
     }
 }
 
-pub(super) fn relay_sse_response(
+pub(super) async fn relay_sse_response(
     upstream: reqwest::Response,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
@@ -134,8 +134,21 @@ pub(super) fn relay_sse_response(
         })
     });
 
+    let mut session_id = config.session_id;
     let stream = match config.filter {
-        Some(filter) => Either::Right(FilteredSseStream::new(upstream_chunks, filter)),
+        Some(filter) => {
+            let inspect_session = filter.method == "initialize" && session_id.is_some();
+            let mut filtered = FilteredSseStream::new(upstream_chunks, filter);
+            if inspect_session {
+                filtered
+                    .peek_until_first_json_event(deadline, config.stall_timeout)
+                    .await;
+                if filtered.first_event != FirstEventState::Result {
+                    session_id = None;
+                }
+            }
+            Either::Right(filtered)
+        }
         None => Either::Left(upstream_chunks),
     };
 
@@ -161,8 +174,15 @@ pub(super) fn relay_sse_response(
         HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
     );
-    apply_mcp_response_headers(headers, config.protocol_version, config.session_id);
+    apply_mcp_response_headers(headers, config.protocol_version, session_id);
     response
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FirstEventState {
+    Pending,
+    Result,
+    Error,
 }
 
 struct FilteredSseStream<S> {
@@ -172,6 +192,7 @@ struct FilteredSseStream<S> {
     current_line: Vec<u8>,
     buffered_bytes: usize,
     skip_lf: bool,
+    first_event: FirstEventState,
     pending: VecDeque<Result<Bytes, ProviderError>>,
     finished: bool,
 }
@@ -185,6 +206,7 @@ impl<S> FilteredSseStream<S> {
             current_line: Vec::new(),
             buffered_bytes: 0,
             skip_lf: false,
+            first_event: FirstEventState::Pending,
             pending: VecDeque::new(),
             finished: false,
         }
@@ -272,7 +294,16 @@ impl<S> FilteredSseStream<S> {
         let Ok(mut value) = serde_json::from_slice::<Value>(&data_payload) else {
             return Err(ProviderError::Transport);
         };
-        if !filter_upstream_json_response(&mut value, &self.filter.method, &self.filter.server) {
+        let modified =
+            filter_upstream_json_response(&mut value, &self.filter.method, &self.filter.server);
+        if self.first_event == FirstEventState::Pending {
+            if value.get("error").is_some() {
+                self.first_event = FirstEventState::Error;
+            } else if value.get("result").is_some() {
+                self.first_event = FirstEventState::Result;
+            }
+        }
+        if !modified {
             emit_raw_lines(&lines, out);
             return Ok(());
         }
@@ -300,6 +331,60 @@ fn emit_raw_lines(lines: &[Vec<u8>], out: &mut Vec<u8>) {
         out.push(b'\n');
     }
     out.push(b'\n');
+}
+
+impl<S> FilteredSseStream<S>
+where
+    S: Stream<Item = Result<Bytes, ProviderError>>,
+{
+    async fn peek_until_first_json_event(
+        &mut self,
+        deadline: tokio::time::Instant,
+        stall_timeout: Duration,
+    ) {
+        let mut peeked_bytes = 0usize;
+        while self.first_event == FirstEventState::Pending && !self.finished {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                self.finished = true;
+                self.pending.push_back(Err(ProviderError::Timeout));
+                return;
+            }
+            let wait_until = (now + stall_timeout).min(deadline);
+            match tokio::time::timeout_at(wait_until, self.inner.as_mut().next()).await {
+                Err(_) => {
+                    self.finished = true;
+                    self.pending.push_back(Err(ProviderError::Timeout));
+                    return;
+                }
+                Ok(Some(Ok(chunk))) => {
+                    peeked_bytes = peeked_bytes.saturating_add(chunk.len());
+                    if peeked_bytes > MAX_FILTERED_SSE_EVENT_BYTES {
+                        self.finished = true;
+                        self.pending.push_back(Err(ProviderError::Transport));
+                        return;
+                    }
+                    if let Err(err) = self.push_bytes(&chunk) {
+                        self.finished = true;
+                        self.pending.push_back(Err(err));
+                        return;
+                    }
+                }
+                Ok(Some(Err(err))) => {
+                    self.finished = true;
+                    self.pending.push_back(Err(err));
+                    return;
+                }
+                Ok(None) => {
+                    self.finished = true;
+                    if let Err(err) = self.finish_eof() {
+                        self.pending.push_back(Err(err));
+                    }
+                    return;
+                }
+            }
+        }
+    }
 }
 
 impl<S> Stream for FilteredSseStream<S>

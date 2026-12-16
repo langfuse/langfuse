@@ -2018,19 +2018,33 @@ async fn start_sse_and_downgrade_upstream(
                     ))
                     .unwrap();
             }
+            let (proto, sid_out) = if id == json!("downgrade-sse") {
+                ("2025-06-18", "sess-unusable-sse")
+            } else {
+                ("2025-11-25", "sess-sse-1")
+            };
             let sse = format!(
                 ": keepalive\n\nevent: message\ndata: {}\n\n",
-                json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}, "prompts": {}}}})
+                json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": proto, "capabilities": {"tools": {}, "prompts": {}}}})
             );
             Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, "text/event-stream")
-                .header("mcp-session-id", "sess-sse-1")
+                .header("mcp-session-id", sid_out)
                 .body(Body::from(sse))
                 .unwrap()
         }
     })
     .await
+}
+
+async fn read_first_sse_json(response: reqwest::Response) -> Value {
+    let text = response.text().await.unwrap();
+    let data_line = text
+        .lines()
+        .find_map(|line| line.strip_prefix("data: "))
+        .unwrap();
+    serde_json::from_str(data_line).unwrap()
 }
 
 #[tokio::test]
@@ -2063,12 +2077,7 @@ async fn filters_sse_initialize_forwards_legacy_client_responses_and_rejects_dow
         sse_init.headers().get("mcp-session-id").unwrap(),
         "sess-sse-1"
     );
-    let sse_text = sse_init.text().await.unwrap();
-    let data_line = sse_text
-        .lines()
-        .find_map(|line| line.strip_prefix("data: "))
-        .unwrap();
-    let init_payload: Value = serde_json::from_str(data_line).unwrap();
+    let init_payload = read_first_sse_json(sse_init).await;
     assert!(
         init_payload["result"]["capabilities"]
             .get("tools")
@@ -2115,10 +2124,13 @@ async fn filters_sse_initialize_forwards_legacy_client_responses_and_rejects_dow
     .unwrap();
     assert_eq!(modern_resp.status(), StatusCode::BAD_REQUEST);
 
-    // 3. Unsupported initialize params.protocolVersion fails before resolution, and upstream downgrade becomes -32022 without Mcp-Session-Id.
+    assert_rejected_initialize_versions(&client, &endpoint).await;
+}
+
+async fn assert_rejected_initialize_versions(client: &reqwest::Client, endpoint: &str) {
     let bad_req_ver = post_json(
-        &client,
-        &endpoint,
+        client,
+        endpoint,
         &json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
     )
     .header(header::AUTHORIZATION, "Bearer lg_test_key")
@@ -2129,8 +2141,8 @@ async fn filters_sse_initialize_forwards_legacy_client_responses_and_rejects_dow
     assert_eq!(read_json(bad_req_ver).await["error"]["code"], -32022);
 
     let downgraded = post_json(
-        &client,
-        &endpoint,
+        client,
+        endpoint,
         &json!({"jsonrpc": "2.0", "id": "downgrade", "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
     )
     .header(header::AUTHORIZATION, "Bearer lg_test_key")
@@ -2142,6 +2154,21 @@ async fn filters_sse_initialize_forwards_legacy_client_responses_and_rejects_dow
     let downgraded_json = read_json(downgraded).await;
     assert_eq!(downgraded_json["error"]["code"], -32022);
     assert_eq!(downgraded_json["error"]["data"]["requested"], "2025-06-18");
+
+    let downgraded_sse = post_json(
+        client,
+        endpoint,
+        &json!({"jsonrpc": "2.0", "id": "downgrade-sse", "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_test_key")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(downgraded_sse.status(), StatusCode::OK);
+    assert!(downgraded_sse.headers().get("mcp-session-id").is_none());
+    let sse_err_json = read_first_sse_json(downgraded_sse).await;
+    assert_eq!(sse_err_json["error"]["code"], -32022);
+    assert_eq!(sse_err_json["error"]["data"]["requested"], "2025-06-18");
 }
 
 async fn start_oauth_resolve_web_server(

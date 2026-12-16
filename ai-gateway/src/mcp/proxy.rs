@@ -518,7 +518,8 @@ async fn forward_mcp_request(
                 max_execution_time: execution_limits.max_execution_time,
                 stall_timeout: execution_limits.stall_timeout,
             },
-        );
+        )
+        .await;
     }
 
     handle_buffered_upstream_response(
