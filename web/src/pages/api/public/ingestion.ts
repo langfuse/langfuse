@@ -61,7 +61,7 @@ const INGESTION_ROUTE = "POST /api/public/ingestion";
 export const config = {
   api: {
     bodyParser: {
-      sizeLimit: "4.5mb",
+      sizeLimit: 4_718_592, // 4.5 MiB
     },
   },
 };
@@ -260,7 +260,7 @@ export default async function handler(
         const result = await processEventBatch(
           authorized.batchForProcessing,
           authCheck,
-          { attribution },
+          { attribution, maxInputBytes: config.api.bodyParser.sizeLimit },
         );
         result.errors = [
           ...result.errors,

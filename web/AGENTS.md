@@ -20,6 +20,7 @@
 - tRPC router registry: `src/server/api/root.ts`
 - tRPC routers: `src/server/api/routers/*`, `src/features/*/server/*`
 - Public REST API routes: `src/pages/api/public/*`
+- Ingestion uploads use the decoded OTLP body length or the route's enforced `config.api.bodyParser.sizeLimit` in bytes. Pass the configured value directly so the serializer's bound tracks parser changes. Omit the bound if unknown.
 - Public eval APIs: `src/pages/api/public/v2/{evaluators,evaluation-rules}/*`
 - Feature modules: `src/features/*`
 - Topics: read [`src/features/topics/README.md`](src/features/topics/README.md) before changing access, result queries, run controls, or map interactions.
