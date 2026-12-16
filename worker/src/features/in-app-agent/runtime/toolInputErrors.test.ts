@@ -3,7 +3,10 @@ import { createTool } from "@mastra/core/tools";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { InAppAgentLanguageModel } from "./model";
-import { createToolInputRetry } from "./toolInputErrors";
+import {
+  createToolInputRetry,
+  TOOL_INPUT_PROCESSOR_RETRIES,
+} from "./toolInputErrors";
 
 type Part =
   ReturnType<
@@ -56,7 +59,7 @@ async function runAgent(...responses: Part[][]) {
     name: "Tool input test",
     instructions: "Create a dataset.",
     outputProcessors: [retry.processor],
-    maxProcessorRetries: 1,
+    maxProcessorRetries: TOOL_INPUT_PROCESSOR_RETRIES,
     model: {
       specificationVersion: "v3",
       provider: "test",
@@ -86,6 +89,7 @@ describe("tool input retry", () => {
     { input: undefined, outcome: finish, guidance: "cut off" },
     { input: '{"name":"', outcome: finish, guidance: "cut off" },
     { input: "{}", outcome: finish, guidance: "cut off" },
+    { input: "", outcome: finish, guidance: "cut off" },
     { input: '{"name":"', outcome: stop, guidance: "invalid JSON" },
   ])("retries a failed step with $guidance feedback", async (scenario) => {
     const parts: Part[] = [
@@ -119,16 +123,64 @@ describe("tool input retry", () => {
     ).toEqual(["retry"]);
   });
 
-  it("executes a legitimate empty object", async () => {
-    const { execute } = await runAgent([call, stop], [stop]);
+  it.each(["{}", "", " \t "])("executes empty arguments %j", async (input) => {
+    const { execute } = await runAgent([{ ...call, input }, stop], [stop]);
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0]?.[0]).toEqual({});
   });
 
-  it("stops after one retry if the arguments are still truncated", async () => {
+  it("returns an explanation if the arguments are still truncated", async () => {
     const truncated = [{ ...call, input: '{"name":"' }, finish];
-    const { doStream, execute } = await runAgent(truncated, truncated, [stop]);
+    const { chunks, doStream, execute } = await runAgent(truncated, truncated, [
+      stop,
+    ]);
     expect(doStream).toHaveBeenCalledTimes(2);
     expect(execute).not.toHaveBeenCalled();
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        type: "text-delta",
+        payload: expect.objectContaining({
+          text: expect.stringContaining("couldn't complete the tool call"),
+        }),
+      }),
+    );
+  });
+
+  it("only streams the successful attempt's text and reasoning", async () => {
+    function draft(delta: string): Part[] {
+      return [
+        { type: "text-start", id: "text" },
+        { type: "text-delta", id: "text", delta },
+        { type: "text-end", id: "text" },
+        { type: "reasoning-start", id: "reasoning" },
+        { type: "reasoning-delta", id: "reasoning", delta },
+        { type: "reasoning-end", id: "reasoning" },
+      ];
+    }
+    const { chunks } = await runAgent(
+      [...draft("discarded draft"), { ...call, input: '{"name":"' }, finish],
+      [...draft("successful draft"), stop],
+    );
+    const output = JSON.stringify(chunks);
+    expect(output).not.toContain("discarded draft");
+    expect(output).toContain("successful draft");
+  });
+
+  it.each(["error", "content-filter"] as const)(
+    "does not execute local calls on a %s finish",
+    async (unified) => {
+      const { execute, doStream } = await runAgent([
+        call,
+        { ...stop, finishReason: { unified, raw: unified } },
+      ]);
+      expect(execute).not.toHaveBeenCalled();
+      expect(doStream).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("reports a stream that closes without a finish event", async () => {
+    const { chunks, execute } = await runAgent([call]);
+    expect(execute).not.toHaveBeenCalled();
+    expect(chunks.some((chunk) => chunk.type === "error")).toBe(true);
   });
 });

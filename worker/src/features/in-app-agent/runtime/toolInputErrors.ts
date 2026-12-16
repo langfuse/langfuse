@@ -6,6 +6,8 @@ type ModelStream = Awaited<
 >["stream"];
 type Part = ModelStream extends ReadableStream<infer T> ? T : never;
 
+export const TOOL_INPUT_PROCESSOR_RETRIES = 1;
+
 function isValidJson(input: string): boolean {
   try {
     JSON.parse(input);
@@ -17,6 +19,7 @@ function isValidJson(input: string): boolean {
 
 export function createToolInputRetry() {
   let retryMessage: string | undefined;
+  let retries = 0;
 
   const processor = {
     id: "halo-tool-input-retry",
@@ -24,6 +27,7 @@ export function createToolInputRetry() {
       if (retryMessage) {
         const message = retryMessage;
         retryMessage = undefined;
+        retries++;
         abort(message, { retry: true });
       }
       return messageList;
@@ -35,60 +39,115 @@ export function createToolInputRetry() {
     createStreamGuard() {
       retryMessage = undefined;
       const pendingInputs = new Map<string, string[]>();
-      // Keep the whole step's local calls from executing or appearing in the
-      // transcript until we know we won't retry the step.
-      const toolParts: Part[] = [];
+      // A retry replaces the draft as well as its local tool calls.
+      const heldParts: { part: Part; localTool: boolean }[] = [];
       let invalidInput = false;
+      let finished = false;
+
+      function holdToolInput(part: Part): boolean {
+        if (part.type === "tool-input-start" && !part.providerExecuted) {
+          pendingInputs.set(part.id, []);
+        } else if (
+          part.type === "tool-input-delta" ||
+          part.type === "tool-input-end"
+        ) {
+          const input = pendingInputs.get(part.id);
+          if (!input) return false;
+          if (part.type === "tool-input-delta") input.push(part.delta);
+        } else {
+          return false;
+        }
+        heldParts.push({ part, localTool: true });
+        return true;
+      }
+
+      function acceptToolCall(part: Extract<Part, { type: "tool-call" }>) {
+        const input = part.input.trim() || "{}";
+        // Some providers emit an empty object after streaming partial JSON.
+        const streamedInput = /^\{\s*\}$/.test(input)
+          ? pendingInputs.get(part.toolCallId)?.join("").trim()
+          : undefined;
+        pendingInputs.delete(part.toolCallId);
+        if (
+          !isValidJson(input) ||
+          (streamedInput && !isValidJson(streamedInput))
+        ) {
+          invalidInput = true;
+          return;
+        }
+        heldParts.push({ part: { ...part, input }, localTool: true });
+      }
+
+      function settleStep(
+        part: Extract<Part, { type: "finish" }>,
+        controller: TransformStreamDefaultController<Part>,
+      ) {
+        const reason = part.finishReason.unified;
+        if (reason === "error" || reason === "content-filter") {
+          // Failed or filtered responses must never execute buffered calls.
+          for (const held of heldParts) {
+            if (!held.localTool) controller.enqueue(held.part);
+          }
+          controller.enqueue(part);
+          return;
+        }
+        if (!invalidInput && pendingInputs.size === 0) {
+          for (const held of heldParts) controller.enqueue(held.part);
+          controller.enqueue(part);
+          return;
+        }
+        if (retries < TOOL_INPUT_PROCESSOR_RETRIES) {
+          retryMessage =
+            reason === "length"
+              ? "Your tool arguments were cut off at the model output limit. Retry with a smaller payload or split the operation if the tool supports it."
+              : "Your tool arguments were incomplete or invalid JSON. Retry with a complete JSON object.";
+          controller.enqueue(part);
+          return;
+        }
+
+        const id = "halo-tool-input-failure";
+        controller.enqueue({ type: "text-start", id });
+        controller.enqueue({
+          type: "text-delta",
+          id,
+          delta:
+            "I couldn't complete the tool call after retrying. Try asking for a smaller operation.",
+        });
+        controller.enqueue({ type: "text-end", id });
+        controller.enqueue({
+          ...part,
+          finishReason: { unified: "stop", raw: part.finishReason.raw },
+        });
+      }
 
       return new TransformStream<Part, Part>({
         transform(part, controller) {
-          if (part.type === "tool-input-start" && !part.providerExecuted) {
-            pendingInputs.set(part.id, []);
-            toolParts.push(part);
-            return;
-          }
-          if (
-            part.type === "tool-input-delta" ||
-            part.type === "tool-input-end"
-          ) {
-            const input = pendingInputs.get(part.id);
-            if (input) {
-              if (part.type === "tool-input-delta") input.push(part.delta);
-              toolParts.push(part);
-              return;
-            }
-          }
+          if (holdToolInput(part)) return;
           if (part.type === "tool-call" && !part.providerExecuted) {
-            // Some providers emit {} after streaming only part of a JSON object.
-            const streamedInput = /^\{\s*\}$/.test(part.input.trim())
-              ? pendingInputs.get(part.toolCallId)?.join("").trim()
-              : undefined;
-            pendingInputs.delete(part.toolCallId);
-            if (
-              !isValidJson(part.input) ||
-              (streamedInput && !isValidJson(streamedInput))
-            ) {
-              invalidInput = true;
-              return;
-            }
-            toolParts.push(part);
+            acceptToolCall(part);
+            return;
+          }
+          if (part.type === "finish") {
+            finished = true;
+            settleStep(part, controller);
+            heldParts.length = 0;
             return;
           }
           if (
-            part.type === "finish" &&
-            part.finishReason.unified !== "error" &&
-            part.finishReason.unified !== "content-filter"
+            part.type.startsWith("text-") ||
+            part.type.startsWith("reasoning-")
           ) {
-            if (invalidInput || pendingInputs.size > 0) {
-              retryMessage =
-                part.finishReason.unified === "length"
-                  ? "Your tool arguments were cut off at the model output limit. Retry with a smaller payload or split the operation if the tool supports it."
-                  : "Your tool arguments were incomplete or invalid JSON. Retry with a complete JSON object.";
-            } else {
-              for (const chunk of toolParts) controller.enqueue(chunk);
-            }
+            heldParts.push({ part, localTool: false });
+            return;
           }
           controller.enqueue(part);
+        },
+        flush(controller) {
+          if (finished) return;
+          controller.enqueue({
+            type: "error",
+            error: new Error("The model stream ended without a finish event."),
+          });
         },
       });
     },

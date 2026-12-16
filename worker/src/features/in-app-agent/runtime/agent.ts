@@ -73,7 +73,10 @@ import { logger } from "@langfuse/shared/src/server";
 
 import type { InAppAgentModelConfig } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import { applyPromptCacheToCall } from "./promptCache";
-import { createToolInputRetry } from "./toolInputErrors";
+import {
+  createToolInputRetry,
+  TOOL_INPUT_PROCESSOR_RETRIES,
+} from "./toolInputErrors";
 import {
   createInAppAgentLanguageModel,
   getInAppAgentReasoningProviderOptions,
@@ -1336,7 +1339,7 @@ async function createMastraAdapter(params: {
       workspace,
       maxRetries: 2,
       outputProcessors: [toolInputRetry.processor],
-      maxProcessorRetries: 1,
+      maxProcessorRetries: TOOL_INPUT_PROCESSOR_RETRIES,
       inputProcessors: [
         {
           id: "workspace-tracing",
