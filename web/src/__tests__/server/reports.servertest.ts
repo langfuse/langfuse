@@ -452,3 +452,73 @@ it("opens an empty Inbox without exposing hidden documents and fails validation"
     code: "BAD_REQUEST",
   });
 });
+
+it("validates cross-document links and rejects dangling document references", async () => {
+  const { caller, projectId, save } = await prepare();
+  const makeLinkDoc = (documentId: string, title: string, hrefs: string[]) => ({
+    documentId,
+    title,
+    properties: {},
+    jsonl: JSON.stringify({
+      id: "links",
+      schema: "text@1",
+      props: {},
+      content: [
+        {
+          type: "paragraph",
+          content: hrefs.map((href, index) => ({
+            type: "text",
+            text: `link-${index}`,
+            marks: [{ type: "link", attrs: { href } }],
+          })),
+        },
+      ],
+    }),
+  });
+
+  const { reportId, revision } = await save({
+    projectId,
+    title: "Cross-linked inbox",
+    draft: {
+      layout: { kind: "inbox", documents: ["doc-a", "doc-b"] },
+      documents: [
+        makeLinkDoc("doc-a", "Doc A", ["doc:doc-b", "./doc-b#section"]),
+        makeLinkDoc("doc-b", "Doc B", ["doc:doc-a"]),
+      ],
+    },
+  });
+  const ref = { projectId, reportId };
+  await expect(caller.validate(ref)).resolves.toEqual({ revision });
+
+  const withFullUrl = await save({
+    ...ref,
+    baseRevision: revision,
+    draft: {
+      layout: { kind: "inbox", documents: ["doc-a", "doc-b"] },
+      documents: [
+        makeLinkDoc("doc-a", "Doc A", [
+          `/project/${projectId}/reports/${reportId}/doc-b`,
+        ]),
+        makeLinkDoc("doc-b", "Doc B", ["doc:doc-a"]),
+      ],
+    },
+  });
+  await expect(caller.validate(ref)).resolves.toEqual({
+    revision: withFullUrl.revision,
+  });
+
+  await save({
+    ...ref,
+    baseRevision: withFullUrl.revision,
+    draft: {
+      layout: { kind: "inbox", documents: ["doc-a", "doc-b"] },
+      documents: [
+        makeLinkDoc("doc-a", "Doc A", ["doc:missing-doc"]),
+        makeLinkDoc("doc-b", "Doc B", ["doc:doc-a"]),
+      ],
+    },
+  });
+  await expect(caller.validate(ref)).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+});

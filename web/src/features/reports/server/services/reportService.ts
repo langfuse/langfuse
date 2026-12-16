@@ -16,6 +16,8 @@ import {
 } from "@/src/features/audit-logs/auditLog";
 import { type z } from "zod";
 import { decodeReportBlockLine } from "../../fns/decodeReportBlockLine";
+import { collectReportBlockLinkHrefs } from "../../fns/collectReportBlockLinkHrefs";
+import { parseReportLink } from "../../fns/parseReportLink";
 import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   hasValidDocumentPropertyDepth,
@@ -153,9 +155,23 @@ async function validateRevision(
       "All documents must be reachable in the report layout.",
     );
   }
-  for (const { blocks } of revision.documents) {
+  const documentIds = new Set(
+    revision.documents.map(({ documentId }) => documentId),
+  );
+  const linkContext = { projectId, reportId: revision.reportId };
+  for (const { documentId, blocks } of revision.documents) {
     if (!Array.isArray(blocks)) throw new InternalServerError();
-    await validateDocument(blocks, projectId);
+    const validatedBlocks = await validateDocument(blocks, projectId);
+    for (const { blockId, href } of collectReportBlockLinkHrefs(
+      validatedBlocks,
+    )) {
+      const parsed = parseReportLink(href, linkContext);
+      if (parsed.kind === "document" && !documentIds.has(parsed.documentId)) {
+        throw new InvalidRequestError(
+          `Document '${documentId}' block '${blockId}' links to missing document '${parsed.documentId}'.`,
+        );
+      }
+    }
   }
 }
 
