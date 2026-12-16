@@ -63,7 +63,7 @@ import {
   type EvaluatorsTableStore,
 } from "../store/evaluatorsTableStore";
 import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { evaluatorExecutionsUrl } from "../fns/evaluators/evaluatorExecutionsUrl";
 import { evaluatorScoresUrl } from "../fns/evaluators/evaluatorScoresUrl";
@@ -491,7 +491,7 @@ function EvaluatorsPageContent({
         header: "Cost (7d)",
         size: 110,
         enableHiding: true,
-        formatter: (value) => usdFormatter(value, 2, 4),
+        formatter: (value) => formatUsd(value, 2, 4),
         getValue: (value) => {
           if (costs.isPending && hasExecutionReadAccess) {
             return { type: "loading" };

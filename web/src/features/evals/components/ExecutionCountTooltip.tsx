@@ -1,6 +1,6 @@
 import { type EvalFormType } from "@/src/features/evals/utils/evaluator-form-utils";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
 import { useEvalTargetCount } from "@/src/features/evals/hooks/useEvalTargetCount";
 
 type ExecutionCountTooltipProps = {
@@ -31,7 +31,7 @@ export const ExecutionCountTooltip = ({
       {isLoading ? (
         <span className="inline-block font-mono">...</span>
       ) : (
-        compactNumberFormatter(
+        formatCompactNumber(
           !globalConfig.data || (totalCount && totalCount < globalConfig.data)
             ? totalCount
             : globalConfig.data,

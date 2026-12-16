@@ -1,4 +1,4 @@
-export const compactNumberFormatter = (
+export const formatCompactNumber = (
   number?: number | bigint,
   maxFractionDigits?: number,
 ) => {

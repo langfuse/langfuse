@@ -16,8 +16,8 @@ import { EvaluatorCostCalculationTooltipContent } from "@/src/features/evals/v2/
 import type { ActivationEstimate } from "@/src/features/evals/v2/fns/requestRuleActivation";
 import { formatEvaluatorCostCalculation } from "@/src/features/evals/v2/fns/formatEvaluatorCostCalculation";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function EvaluatorSavedCostSummary({
   estimates,
@@ -107,10 +107,10 @@ export function EvaluatorSavedCostSummary({
           ) : (
             <>
               <p className="mt-1 font-mono text-base font-bold tabular-nums">
-                {compactNumberFormatter(matchingObservations, 1)} / week
+                {formatCompactNumber(matchingObservations, 1)} / week
               </p>
               <p className="text-muted-foreground text-xs tabular-nums">
-                {compactNumberFormatter(sampledObservations, 1)} sampled
+                {formatCompactNumber(sampledObservations, 1)} sampled
               </p>
             </>
           )}
@@ -133,7 +133,7 @@ export function EvaluatorSavedCostSummary({
                 <span className="font-mono text-lg font-bold tabular-nums">
                   {estimatedCostUsd === null
                     ? "Unavailable"
-                    : `≈ ${usdFormatter(estimatedCostUsd, 2, 2)}`}
+                    : `≈ ${formatUsd(estimatedCostUsd, 2, 2)}`}
                 </span>
                 <CustomTooltip
                   content={
@@ -190,7 +190,7 @@ export function EvaluatorSavedCostSummary({
               <div className="flex items-center gap-1.5">
                 <span className="font-mono text-lg font-bold tabular-nums">
                   {backfillEstimatedCostUsd !== null
-                    ? `≈ ${usdFormatter(backfillEstimatedCostUsd, 2, 2)}`
+                    ? `≈ ${formatUsd(backfillEstimatedCostUsd, 2, 2)}`
                     : "Unavailable"}
                 </span>
                 <CustomTooltip

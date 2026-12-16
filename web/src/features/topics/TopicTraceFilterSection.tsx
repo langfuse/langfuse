@@ -12,7 +12,7 @@ import { FilterModeToggle } from "@/src/features/evals/v2/components/Evaluators/
 import { ObservationFilterBuilder } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/components/ObservationFilterBuilder/ObservationFilterBuilder";
 import { SectionHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SectionHeader/SectionHeader";
 import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
 import { TopicInlineSelect } from "./TopicInlineSelect";
 import {
   topicsFilterQueryOnlyColumnIds,
@@ -236,8 +236,7 @@ function MatchSummary({
   const unit = preview.count === 1 ? "trace" : "traces";
   return (
     <span className="text-muted-foreground text-sm">
-      ~{compactNumberFormatter(preview.count)} matching {unit} in the last{" "}
-      {days}
+      ~{formatCompactNumber(preview.count)} matching {unit} in the last {days}
     </span>
   );
 }

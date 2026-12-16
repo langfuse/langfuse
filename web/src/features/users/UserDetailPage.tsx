@@ -6,8 +6,8 @@ import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { default as TracesTable } from "@/src/features/traces/TracesTable";
 import { default as ScoresTable } from "@/src/features/scores/ScoresTable";
 import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { StringParam, useQueryParam, withDefault } from "use-query-params";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { default as SessionsTable } from "@/src/features/sessions/SessionsTable";
@@ -129,19 +129,19 @@ function UserDetailView({
           <div className="flex flex-wrap gap-2 px-4 py-4">
             <Badge
               color="outline"
-              text={`Observations: ${compactNumberFormatter(user.data.totalObservations)}`}
+              text={`Observations: ${formatCompactNumber(user.data.totalObservations)}`}
             />
             <Badge
               color="outline"
-              text={`Traces: ${compactNumberFormatter(user.data.totalTraces)}`}
+              text={`Traces: ${formatCompactNumber(user.data.totalTraces)}`}
             />
             <Badge
               color="outline"
-              text={`Total Tokens: ${compactNumberFormatter(user.data.totalTokens)}`}
+              text={`Total Tokens: ${formatCompactNumber(user.data.totalTokens)}`}
             />
             <Badge
               color="outline"
-              text={`Total Cost: ${usdFormatter(user.data.sumCalculatedTotalCost)}`}
+              text={`Total Cost: ${formatUsd(user.data.sumCalculatedTotalCost)}`}
             />
             <Badge
               color="outline"

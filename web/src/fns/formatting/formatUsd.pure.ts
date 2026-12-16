@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 
-export const usdFormatter = (
+export const formatUsd = (
   number?: number | bigint | Decimal,
   minimumFractionDigits = 2,
   maximumFractionDigits = 6,

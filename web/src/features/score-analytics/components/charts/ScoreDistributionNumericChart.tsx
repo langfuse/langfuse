@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { GroupedBarChart } from "@/src/components/design-system/charts/GroupedBarChart/GroupedBarChart";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
 import { buildNumericDistributionChartData } from "../../lib/score-analytics-transformers";
 
 interface NumericChartProps {
@@ -52,7 +52,7 @@ export function ScoreDistributionNumericChart({
       series={series}
       tickFormatter={chart.labelForKey}
       tooltipFormatter={chart.labelForKey}
-      valueFormatter={(value) => compactNumberFormatter(value, 1)}
+      valueFormatter={(value) => formatCompactNumber(value, 1)}
       legend={{
         visibility: "visible",
         interaction: comparison ? "toggle" : "highlight",

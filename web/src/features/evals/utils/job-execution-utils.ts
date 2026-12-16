@@ -2,7 +2,7 @@ import {
   JobExecutionStatus,
   type EvaluatorExecutionStatusCount,
 } from "@langfuse/shared";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
 
 export const generateJobExecutionCounts = (
   executionCounts?: EvaluatorExecutionStatusCount[],
@@ -16,7 +16,7 @@ export const generateJobExecutionCounts = (
             executionCount.status === JobExecutionStatus.PENDING,
         )?.count || 0,
       symbol: "🕒",
-      customNumberFormatter: compactNumberFormatter,
+      customNumberFormatter: formatCompactNumber,
     },
     {
       level: "error",
@@ -26,7 +26,7 @@ export const generateJobExecutionCounts = (
             executionCount.status === JobExecutionStatus.ERROR,
         )?.count || 0,
       symbol: "❌",
-      customNumberFormatter: compactNumberFormatter,
+      customNumberFormatter: formatCompactNumber,
     },
     {
       level: "succeeded",
@@ -36,7 +36,7 @@ export const generateJobExecutionCounts = (
             executionCount.status === JobExecutionStatus.COMPLETED,
         )?.count || 0,
       symbol: "✅",
-      customNumberFormatter: compactNumberFormatter,
+      customNumberFormatter: formatCompactNumber,
     },
   ];
 };

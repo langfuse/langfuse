@@ -43,8 +43,8 @@ import { useTableViewFilterChange } from "@/src/components/table/table-view-pres
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import {
   DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -554,16 +554,16 @@ export function UsersTable({
       data: userRowData.rows?.map((t) => ({
         userId: t.id,
         environment: t.environment ?? undefined,
-        totalTraces: compactNumberFormatter(Number(t.traceCount)),
+        totalTraces: formatCompactNumber(Number(t.traceCount)),
         firstEvent: t.firstTrace?.toLocaleString() ?? "No event yet",
         lastEvent: t.lastTrace?.toLocaleString() ?? "No event yet",
-        totalEvents: compactNumberFormatter(
+        totalEvents: formatCompactNumber(
           isV4
             ? Number(t.totalObservations ?? 0)
             : Number(t.totalTraces ?? 0) + Number(t.totalObservations ?? 0),
         ),
-        totalTokens: compactNumberFormatter(t.totalTokens ?? 0),
-        totalCost: usdFormatter(t.sumCalculatedTotalCost ?? 0, 2, 2),
+        totalTokens: formatCompactNumber(t.totalTokens ?? 0),
+        totalCost: formatUsd(t.sumCalculatedTotalCost ?? 0, 2, 2),
       })),
     } as const;
   })();

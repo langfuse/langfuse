@@ -1,4 +1,4 @@
-export const numberFormatter = (
+export const formatNumber = (
   number?: number | bigint,
   fractionDigits?: number,
   maxFractionDigits?: number,

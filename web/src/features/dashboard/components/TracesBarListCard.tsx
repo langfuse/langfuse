@@ -1,6 +1,6 @@
 import { type FilterState } from "@langfuse/shared";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { formatMetric } from "@/src/features/widgets/chart-library/utils";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
@@ -130,7 +130,7 @@ export const TracesBarListCard = ({
           return undefined;
         })()}
         metric={{
-          value: compactNumberFormatter(
+          value: formatCompactNumber(
             totalTraces.data?.[0]?.[countField]
               ? Number(totalTraces.data[0][countField])
               : 0,

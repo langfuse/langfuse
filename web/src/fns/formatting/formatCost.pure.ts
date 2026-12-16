@@ -1,4 +1,4 @@
-import { usdFormatter } from "./usdFormatter.pure";
+import { formatUsd } from "./formatUsd.pure";
 
 /** Below this, two fraction digits would render a real cost as "$0.00". */
 const SUB_CENT_THRESHOLD = 0.01;
@@ -12,7 +12,7 @@ const subCentFractionDigits = (cost: number) =>
     MAX_SUB_CENT_FRACTION_DIGITS,
   );
 
-export const costFormatter = (totalCost?: number) => {
+export const formatCost = (totalCost?: number) => {
   const cost = totalCost ?? 0;
 
   if (
@@ -20,8 +20,8 @@ export const costFormatter = (totalCost?: number) => {
     cost !== 0 &&
     Math.abs(cost) < SUB_CENT_THRESHOLD
   ) {
-    return usdFormatter(cost, 2, subCentFractionDigits(cost));
+    return formatUsd(cost, 2, subCentFractionDigits(cost));
   }
 
-  return usdFormatter(cost, 2, 2);
+  return formatUsd(cost, 2, 2);
 };

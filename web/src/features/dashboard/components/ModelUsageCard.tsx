@@ -5,8 +5,8 @@ import {
   fillMissingValuesAndTransform,
 } from "@/src/features/dashboard/components/hooks";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatCost } from "@/src/fns/formatting/formatCost.pure";
 import { api } from "@/src/utils/api";
 import {
   type DashboardDateRangeAggregationOption,
@@ -319,7 +319,7 @@ export const ModelUsageCard = ({
     {
       tabTitle: "Cost by model",
       data: costByModel,
-      totalMetric: costFormatter(totalCost),
+      totalMetric: formatCost(totalCost),
       metricDescription: `Cost`,
       chartMetricLabel: "USD",
       chartUnit: "USD",
@@ -327,7 +327,7 @@ export const ModelUsageCard = ({
     {
       tabTitle: "Cost by type",
       data: costByType,
-      totalMetric: costFormatter(totalCost),
+      totalMetric: formatCost(totalCost),
       metricDescription: `Cost`,
       chartMetricLabel: "USD",
       chartUnit: "USD",
@@ -336,8 +336,8 @@ export const ModelUsageCard = ({
       tabTitle: "Usage by model",
       data: unitsByModel,
       totalMetric: totalTokens
-        ? compactNumberFormatter(totalTokens)
-        : compactNumberFormatter(0),
+        ? formatCompactNumber(totalTokens)
+        : formatCompactNumber(0),
       metricDescription: `Units`,
       chartMetricLabel: "Tokens",
       chartUnit: "tokens",
@@ -346,8 +346,8 @@ export const ModelUsageCard = ({
       tabTitle: "Usage by type",
       data: unitsByType,
       totalMetric: totalTokens
-        ? compactNumberFormatter(totalTokens)
-        : compactNumberFormatter(0),
+        ? formatCompactNumber(totalTokens)
+        : formatCompactNumber(0),
       metricDescription: `Units`,
       chartMetricLabel: "Tokens",
       chartUnit: "tokens",

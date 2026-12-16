@@ -52,8 +52,8 @@ import {
 } from "@/src/components/ObservationLevelTag";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   Copy,
   Folder,
@@ -395,7 +395,7 @@ function buildTraceColumns(
           <BreakdownTooltip details={row.original.costDetails} isCost>
             <div className="flex items-center gap-1">
               {cost ? (
-                <span>{usdFormatter(cost.toNumber())}</span>
+                <span>{formatUsd(cost.toNumber())}</span>
               ) : (
                 <span>-</span>
               )}
@@ -1076,7 +1076,7 @@ function buildGroupedColumns(
         accessorKey: "observationCount",
         header: "Observations",
         size: 110,
-        formatter: (value) => numberFormatter(value, 0, 0),
+        formatter: (value) => formatNumber(value, 0, 0),
       }),
       {
         accessorKey: "latency",
@@ -1097,14 +1097,14 @@ function buildGroupedColumns(
         accessorFn: (row) => row.totalCost.toNumber(),
         header: "Cost (USD)",
         size: 110,
-        formatter: (value) => usdFormatter(value),
+        formatter: (value) => formatUsd(value),
       }),
       createNumberTableColumn<TraceRow>({
         id: "totalTokensGrouped",
         accessorFn: (row) => row.usage.totalUsage,
         header: "Tokens",
         size: 100,
-        formatter: (value) => numberFormatter(value, 0, 0),
+        formatter: (value) => formatNumber(value, 0, 0),
       }),
     ] satisfies LangfuseColumnDef<TraceRow>[],
   };

@@ -5,7 +5,7 @@ import {
   SAMPLING_SLIDER_STEP,
 } from "@/src/features/evals/v2/constants/ruleSampling";
 import type { ActivationEstimate } from "@/src/features/evals/v2/fns/requestRuleActivation";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
 import { ActivationCostEstimateView } from "../ActivationCostEstimateView/ActivationCostEstimateView";
 
 export function ActivationCostEstimateDetails({
@@ -38,7 +38,7 @@ export function ActivationCostEstimateDetails({
     if (hasOnlyUnavailableEstimates) {
       return "Activating this rule may incur costs. Are you sure you want to continue?";
     }
-    return `${compactNumberFormatter(matchingObservations, 1)} observations matched this rule in the last 7 days.`;
+    return `${formatCompactNumber(matchingObservations, 1)} observations matched this rule in the last 7 days.`;
   })();
 
   return (
@@ -71,9 +71,9 @@ export function ActivationCostEstimateDetails({
               {estimates.length === 1 ? "This evaluator" : "Each evaluator"}{" "}
               would run on{" "}
               <span className="text-foreground font-bold tabular-nums">
-                {compactNumberFormatter(sampledObservations, 1)}
+                {formatCompactNumber(sampledObservations, 1)}
               </span>{" "}
-              of the {compactNumberFormatter(matchingObservations, 1)} matching
+              of the {formatCompactNumber(matchingObservations, 1)} matching
               observations.
             </p>
           </div>

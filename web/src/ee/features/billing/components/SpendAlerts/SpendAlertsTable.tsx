@@ -7,7 +7,7 @@ import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createStatusTableColumn } from "@/src/components/design-system/table/columns/createStatusTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+import { formatCost } from "@/src/fns/formatting/formatCost.pure";
 
 export type SpendAlertRow = Pick<
   RouterOutputs["spendAlerts"]["getSpendAlerts"][number],
@@ -36,7 +36,7 @@ export function SpendAlertsTable({
       id: "limit",
       header: "Limit (USD)",
       size: 140,
-      formatter: costFormatter,
+      formatter: formatCost,
     }),
     createStatusTableColumn<SpendAlertRow, Date>({
       id: "status",
