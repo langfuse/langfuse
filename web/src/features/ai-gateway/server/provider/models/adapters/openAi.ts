@@ -1,12 +1,15 @@
 import { z } from "zod/v4";
 
 import { getGatewayProviderDefinition } from "@/src/features/ai-gateway/server/provider/registry";
-import { requestJson, standardHttpError } from "./shared";
+import { requestProviderJson, standardHttpError } from "./shared";
 import type { ModelDiscoveryAdapter } from "../types";
 
 const UNKNOWN_CREATED_AT = new Date(0).toISOString();
 const MISSING_MODEL_READ_SCOPE =
   /missing scopes:\s*.*\b(?:api\.)?model\.read\b/i;
+const openAiErrorSchema = z.object({
+  error: z.union([z.string(), z.object({ message: z.string() })]),
+});
 // Unix seconds. A missing or malformed value must not fail discovery.
 const unixTimestampSchema = z
   .number()
@@ -33,10 +36,12 @@ const responseSchema = z.object({
 export const openAiModelDiscoveryAdapter: ModelDiscoveryAdapter = {
   async fetchCatalog({ credential, baseURL, extraHeaders, fetcher }) {
     const definition = getGatewayProviderDefinition("OPENAI");
-    const result = await requestJson({
+    const result = await requestProviderJson({
       fetcher,
       url: new URL(`${baseURL ?? definition.baseUrl}${definition.modelsPath}`),
-      headers: { ...extraHeaders, Authorization: `Bearer ${credential}` },
+      credential,
+      authType: definition.authType,
+      extraHeaders,
     });
     if (!result.success) return result;
 
@@ -93,23 +98,13 @@ export function isOpenAiModelListingDenied(
   body: unknown,
 ): boolean {
   if (response.status !== 403) return false;
-  const message = extractOpenAiErrorMessage(body);
-  return message !== null && MISSING_MODEL_READ_SCOPE.test(message);
-}
-
-function extractOpenAiErrorMessage(body: unknown): string | null {
-  if (!body || typeof body !== "object" || !("error" in body)) return null;
-  const { error } = body as { error?: unknown };
-  if (typeof error === "string") return error;
-  if (
-    error &&
-    typeof error === "object" &&
-    "message" in error &&
-    typeof (error as { message?: unknown }).message === "string"
-  ) {
-    return (error as { message: string }).message;
-  }
-  return null;
+  const parsed = openAiErrorSchema.safeParse(body);
+  if (!parsed.success) return false;
+  const message =
+    typeof parsed.data.error === "string"
+      ? parsed.data.error
+      : parsed.data.error.message;
+  return MISSING_MODEL_READ_SCOPE.test(message);
 }
 
 function toCreatedAt(createdSeconds: number | undefined) {

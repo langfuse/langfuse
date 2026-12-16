@@ -987,7 +987,7 @@ async function validateGatewayCredential(
     (params.provider === "OPENAI" &&
       isOpenAiModelListingDenied(response, body)) ||
     (Boolean(params.baseURL) &&
-      (params.provider === "OPENAI" || params.provider === "ANTHROPIC") &&
+      check.path === "/models" &&
       response.status === 404);
 
   return checkCredentialEndpoint({
