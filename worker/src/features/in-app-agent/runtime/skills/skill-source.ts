@@ -307,3 +307,41 @@ function findEntry(files: SkillVersionResponse["files"], path: string) {
     return { type: "directory" as const };
   return null;
 }
+
+export function filterSkillSource(
+  source: SkillSource,
+  isAllowed: (skillName: string) => boolean,
+): SkillSource {
+  const isHiddenPath = (path: string): boolean => {
+    const normalized = path.replace(/\/$/, "");
+    if (!normalized.startsWith("/skills/")) return false;
+    const name = normalized.slice("/skills/".length).split("/")[0];
+    return Boolean(name) && !isAllowed(name);
+  };
+
+  return {
+    async exists(path) {
+      if (isHiddenPath(path)) return false;
+      return source.exists(path);
+    },
+    async stat(path) {
+      if (isHiddenPath(path)) throw new Error(`Skill path not found: ${path}`);
+      return source.stat(path);
+    },
+    async readFile(path) {
+      if (isHiddenPath(path)) throw new Error(`Skill file not found: ${path}`);
+      return source.readFile(path);
+    },
+    async readdir(path) {
+      const normalized = path.replace(/\/$/, "");
+      if (normalized === "/skills") {
+        const entries = await source.readdir(path);
+        return entries.filter((entry) => isAllowed(entry.name));
+      }
+      if (isHiddenPath(path)) {
+        throw new Error(`Skill directory not found: ${path}`);
+      }
+      return source.readdir(path);
+    },
+  };
+}
