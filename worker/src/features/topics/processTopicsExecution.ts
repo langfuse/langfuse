@@ -131,7 +131,8 @@ type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig">;
 const MAX_CLUSTERING_ROWS = 20_000;
 // Share of a run's sources that must be readable before its map is published.
 const ASSIGNMENT_COVERAGE = 0.99;
-const MAX_CLUSTERING_BYTES = 256 * 1024 * 1024;
+// Sized so a full cohort keeps the per-row room it had at 10,000 summaries.
+const MAX_CLUSTERING_BYTES = 512 * 1024 * 1024;
 /** Naming calls in flight per map; first maps and rebuilds name hundreds of topics. */
 const NAMING_CONCURRENCY = 4;
 
