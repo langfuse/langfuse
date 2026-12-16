@@ -36,9 +36,8 @@ use super::{
         CapabilityDecision, JSONRPC_INVALID_PARAMS, MCP_METHOD_HEADER, MCP_NAME_HEADER,
         MCP_PARAM_HEADER_PREFIX, MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER,
         ObservedToolsPage, ParsedMcpRequest, check_request_capabilities, extract_response_outcome,
-        extract_tools_list_from_payload, filter_upstream_json_response,
-        filter_upstream_sse_response, jsonrpc_error, needs_response_filtering, parse_mcp_request,
-        validate_http_headers,
+        extract_tools_list_from_payload, filter_upstream_json_bytes, filter_upstream_sse_response,
+        jsonrpc_error, needs_response_filtering, parse_mcp_request, validate_http_headers,
     },
     sse::relay_sse_response,
     telemetry::McpTelemetrySession,
@@ -1079,9 +1078,9 @@ fn process_buffered_response(
             tool_policy,
             options.request_has_cursor,
         ) {
-            Ok((bytes, observed_tools)) => ProcessedUpstreamBody::FilteredSse {
-                bytes,
-                observed_tools,
+            Ok(outcome) => ProcessedUpstreamBody::FilteredSse {
+                bytes: outcome.rewritten_bytes.unwrap_or(body_bytes),
+                observed_tools: outcome.observed_tools,
             },
             Err(()) => ProcessedUpstreamBody::UnparseableFiltered,
         };
@@ -1095,47 +1094,56 @@ fn process_buffered_response(
     if !filter_required && !needs_telemetry {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
-    let Ok(mut json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
-        return if filter_required {
-            ProcessedUpstreamBody::UnparseableFiltered
-        } else {
-            ProcessedUpstreamBody::Raw(body_bytes)
-        };
-    };
-    let (output_bytes, observed_tools) = if filter_required {
-        let outcome = filter_upstream_json_response(
-            &mut json_value,
+    // Filtered responses (`tools/list`, `server/discover`) never record telemetry,
+    // so run the borrowed `&RawValue` filter without building a `Value` DOM.
+    if filter_required && !needs_telemetry {
+        return match filter_upstream_json_bytes(
+            &body_bytes,
             method,
             server,
             tool_policy,
             options.request_has_cursor,
-        );
-        if outcome.modified {
-            let Ok(bytes) = serde_json::to_vec(&json_value) else {
-                return ProcessedUpstreamBody::UnparseableFiltered;
-            };
-            (bytes, outcome.observed_tools)
-        } else {
-            (body_bytes, outcome.observed_tools)
-        }
+        ) {
+            Ok(outcome) => ProcessedUpstreamBody::Json {
+                bytes: outcome.rewritten_bytes.unwrap_or(body_bytes),
+                rpc_is_error: false,
+                rpc_error_message: None,
+                output: None,
+                observed_tools: outcome.observed_tools,
+            },
+            Err(()) => ProcessedUpstreamBody::UnparseableFiltered,
+        };
+    }
+    let (output_bytes, observed_tools) = if filter_required {
+        let Ok(outcome) = filter_upstream_json_bytes(
+            &body_bytes,
+            method,
+            server,
+            tool_policy,
+            options.request_has_cursor,
+        ) else {
+            return ProcessedUpstreamBody::UnparseableFiltered;
+        };
+        (
+            outcome.rewritten_bytes.unwrap_or(body_bytes),
+            outcome.observed_tools,
+        )
     } else {
         (body_bytes, None)
     };
-    let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
-        let (is_error, error_message, output) =
-            extract_response_outcome(&mut json_value, include_content);
-        let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
-            .then_some(output)
-            .flatten();
-        (is_error, error_message, bounded_output)
-    } else {
-        (false, None, None)
+    let Ok(mut json_value) = serde_json::from_slice::<Value>(&output_bytes) else {
+        return ProcessedUpstreamBody::Raw(output_bytes);
     };
+    let (rpc_is_error, rpc_error_message, output) =
+        extract_response_outcome(&mut json_value, include_content);
+    let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
+        .then_some(output)
+        .flatten();
     ProcessedUpstreamBody::Json {
         bytes: output_bytes,
         rpc_is_error,
         rpc_error_message,
-        output,
+        output: bounded_output,
         observed_tools,
     }
 }

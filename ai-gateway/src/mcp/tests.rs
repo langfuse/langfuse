@@ -1918,21 +1918,27 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     .unwrap();
     assert_eq!(sse_list.status(), StatusCode::OK);
     let sse_text = sse_list.text().await.unwrap();
+    assert!(
+        sse_text.starts_with("id: 1\ndata:\n\nevent: message\ndata: ")
+            && sse_text.ends_with("\n\n")
+    );
     assert!(sse_text.contains("list_issues"));
     assert!(!sse_text.contains("delete_issue"));
     assert!(!sse_text.contains("create_issue"));
 
+    let call_tool = |key: &str, id: i64, name: &str| {
+        call(
+            key,
+            json!({
+                "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": {"name": name, "arguments": {}}
+            }),
+        )
+    };
+
     // 4. Pattern-excluded tool is blocked without calling upstream.
     seen_calls.lock().unwrap().clear();
-    let blocked_delete = call(
-        "lg_ro",
-        json!({
-            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
-            "params": {"name": "delete_issue", "arguments": {}}
-        }),
-    )
-    .await
-    .unwrap();
+    let blocked_delete = call_tool("lg_ro", 4, "delete_issue").await.unwrap();
     assert_eq!(blocked_delete.status(), StatusCode::OK);
     let blocked_delete_json = read_json(blocked_delete).await;
     assert_eq!(blocked_delete_json["error"]["code"], -32602);
@@ -1944,40 +1950,18 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
 
     // 5. Cold read-only tools/call discovers annotations via upstream tools/list:
     //    allows readOnlyHint: true and blocks unannotated/write tools.
-    let cold_ok = call(
-        "lg_cold_ro",
-        json!({
-            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
-            "params": {"name": "list_issues", "arguments": {}}
-        }),
-    )
-    .await
-    .unwrap();
+    let cold_ok = call_tool("lg_cold_ro", 5, "list_issues").await.unwrap();
     assert_eq!(cold_ok.status(), StatusCode::OK);
     assert!(read_json(cold_ok).await["result"].is_object());
 
-    let cold_blocked = call(
-        "lg_cold_ro",
-        json!({
-            "jsonrpc": "2.0", "id": 6, "method": "tools/call",
-            "params": {"name": "unannotated_tool", "arguments": {}}
-        }),
-    )
-    .await
-    .unwrap();
+    let cold_blocked = call_tool("lg_cold_ro", 6, "unannotated_tool")
+        .await
+        .unwrap();
     assert_eq!(cold_blocked.status(), StatusCode::OK);
     assert_eq!(read_json(cold_blocked).await["error"]["code"], -32602);
 
     // 6. Union of read_only_only + specific write policy allows create_issue.
-    let union_write = call(
-        "lg_union",
-        json!({
-            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-            "params": {"name": "create_issue", "arguments": {}}
-        }),
-    )
-    .await
-    .unwrap();
+    let union_write = call_tool("lg_union", 7, "create_issue").await.unwrap();
     assert_eq!(union_write.status(), StatusCode::OK);
     assert!(read_json(union_write).await["result"].is_object());
 }

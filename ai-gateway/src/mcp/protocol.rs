@@ -1,8 +1,13 @@
+use std::borrow::Cow;
+
 use axum::{
     body::Bytes,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
 };
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{MapAccess, Visitor},
+};
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
@@ -381,8 +386,9 @@ pub(crate) struct ObservedToolsPage {
     pub(crate) is_complete_single_page: bool,
 }
 
-pub(crate) struct ResponseFilterOutcome {
-    pub(crate) modified: bool,
+pub(crate) struct FilteredBytesOutcome {
+    /// `Some(bytes)` only when the payload changed; `None` lets the caller forward original bytes verbatim.
+    pub(crate) rewritten_bytes: Option<Vec<u8>>,
     pub(crate) observed_tools: Option<ObservedToolsPage>,
 }
 
@@ -395,143 +401,145 @@ pub(crate) fn needs_response_filtering(
         || (method == "tools/list" && !tool_policy.is_unrestricted(server.name()))
 }
 
-/// Filters upstream JSON-RPC responses in place: strips disabled capabilities
-/// from `server/discover` and removes disallowed tools from `tools/list`.
-pub(crate) fn filter_upstream_json_response(
-    value: &mut Value,
+/// Filters upstream JSON-RPC response bytes without building a full `Value` DOM
+/// for `tools/list`: borrows each tool element as `&RawValue`, inspects only
+/// `name` + `annotations.readOnlyHint`, and copies kept slices verbatim.
+pub(crate) fn filter_upstream_json_bytes(
+    raw_bytes: &[u8],
     method: &str,
     server: &McpServerTarget,
     tool_policy: &McpToolPolicySet,
     request_has_cursor: bool,
-) -> ResponseFilterOutcome {
-    if method == "server/discover"
-        && let Some(capabilities) = value
+) -> Result<FilteredBytesOutcome, ()> {
+    if method == "tools/list" {
+        return filter_tools_list_raw(raw_bytes, server, tool_policy, request_has_cursor);
+    }
+
+    if method == "server/discover" {
+        let mut value: Value = serde_json::from_slice(raw_bytes).map_err(|_| ())?;
+        if let Some(capabilities) = value
             .get_mut("result")
             .and_then(Value::as_object_mut)
             .and_then(|result| result.get_mut("capabilities"))
             .and_then(Value::as_object_mut)
-    {
-        let mut modified = false;
-        for cap in McpCapability::ALL {
-            if server.is_disabled(cap) && capabilities.remove(cap.as_str()).is_some() {
-                modified = true;
+        {
+            let mut modified = false;
+            for cap in McpCapability::ALL {
+                if server.is_disabled(cap) && capabilities.remove(cap.as_str()).is_some() {
+                    modified = true;
+                }
+            }
+            if modified {
+                let bytes = serde_json::to_vec(&value).map_err(|_| ())?;
+                return Ok(FilteredBytesOutcome {
+                    rewritten_bytes: Some(bytes),
+                    observed_tools: None,
+                });
             }
         }
-        return ResponseFilterOutcome {
-            modified,
+        return Ok(FilteredBytesOutcome {
+            rewritten_bytes: None,
             observed_tools: None,
-        };
+        });
     }
 
-    if method == "tools/list"
-        && let Some(result) = value.get_mut("result").and_then(Value::as_object_mut)
-    {
-        let has_next_cursor = extract_next_cursor(result).is_some();
-        let lower_server = server.name().to_lowercase();
-        if let Some(tools) = result.get_mut("tools").and_then(Value::as_array_mut) {
-            let before_len = tools.len();
-            let mut observed = Vec::with_capacity(before_len);
-            tools.retain(|tool| {
-                let Some((name, is_read_only)) = parse_tool_entry(tool) else {
-                    return false;
-                };
-                observed.push((name.to_owned(), is_read_only));
-                tool_policy.allows_tool(&lower_server, name, is_read_only)
-            });
-            return ResponseFilterOutcome {
-                modified: tools.len() != before_len,
-                observed_tools: Some(ObservedToolsPage {
-                    tools: observed,
-                    is_complete_single_page: !request_has_cursor && !has_next_cursor,
-                }),
-            };
-        }
-    }
-
-    ResponseFilterOutcome {
-        modified: false,
+    Ok(FilteredBytesOutcome {
+        rewritten_bytes: None,
         observed_tools: None,
-    }
+    })
 }
 
-/// Filters JSON-RPC `data:` payloads inside a buffered SSE response (used for
-/// `tools/list` / `server/discover` when an upstream MCP server responds with SSE).
+/// Filters JSON-RPC `data:` payloads inside a buffered SSE response directly
+/// over `&str` slices (no `.replace()` full-body copies; allocates an output
+/// buffer lazily only when an event payload actually changes).
 pub(crate) fn filter_upstream_sse_response(
     raw_bytes: &[u8],
     method: &str,
     server: &McpServerTarget,
     tool_policy: &McpToolPolicySet,
     request_has_cursor: bool,
-) -> Result<(Vec<u8>, Option<ObservedToolsPage>), ()> {
+) -> Result<FilteredBytesOutcome, ()> {
     let raw_text = std::str::from_utf8(raw_bytes).map_err(|_| ())?;
-    let normalized = raw_text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut output = String::with_capacity(normalized.len());
+    let mut output: Option<Vec<u8>> = None;
     let mut observed_tools: Option<ObservedToolsPage> = None;
     let mut saw_json_event = false;
-    let mut any_modified = false;
 
-    for (index, block) in normalized.split("\n\n").enumerate() {
-        if index > 0 {
-            output.push_str("\n\n");
-        }
-        let mut non_data_lines = Vec::new();
-        let mut data_lines = Vec::new();
-        for line in block.split('\n') {
+    for sse_block in iter_sse_blocks(raw_text) {
+        let mut non_data_lines: Vec<&str> = Vec::new();
+        let mut data_lines: Vec<&str> = Vec::new();
+
+        for raw_line in sse_block.block.split('\n') {
+            let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
             if let Some(rest) = line.strip_prefix("data:") {
                 data_lines.push(rest.strip_prefix(' ').unwrap_or(rest));
-            } else {
+            } else if !line.is_empty() {
                 non_data_lines.push(line);
             }
         }
-        let payload_str = data_lines.join("\n");
-        if payload_str.trim().is_empty() {
-            // Preserve blank frames and MCP 2026 SSE priming events (`id: 1\ndata:\n\n`).
-            output.push_str(block);
-            continue;
-        }
-        let Ok(mut json_value) = serde_json::from_str::<Value>(&payload_str) else {
-            return Err(());
+
+        let payload: Cow<'_, str> = match data_lines.as_slice() {
+            [] => Cow::Borrowed(""),
+            [single] => Cow::Borrowed(single),
+            many => Cow::Owned(many.join("\n")),
         };
-        if json_value.get("result").is_none() && json_value.get("error").is_none() {
-            output.push_str(block);
+
+        if payload.trim().is_empty() {
+            // Preserve blank frames and MCP 2026 SSE priming events (`id: 1\ndata:\n\n`).
+            if let Some(buf) = output.as_mut() {
+                buf.extend_from_slice(sse_block.full_slice);
+            }
             continue;
         }
+
+        let probe: RawRpcProbe<'_> = serde_json::from_str(&payload).map_err(|_| ())?;
+        if probe.result.is_none() && probe.error.is_none() {
+            if let Some(buf) = output.as_mut() {
+                buf.extend_from_slice(sse_block.full_slice);
+            }
+            continue;
+        }
+
         saw_json_event = true;
-        let outcome = filter_upstream_json_response(
-            &mut json_value,
+        let outcome = filter_upstream_json_bytes(
+            payload.as_bytes(),
             method,
             server,
             tool_policy,
             request_has_cursor,
-        );
+        )?;
         if outcome.observed_tools.is_some() {
             observed_tools = outcome.observed_tools;
         }
-        if outcome.modified {
-            any_modified = true;
+        if let Some(rewritten) = outcome.rewritten_bytes {
+            let buf = output.get_or_insert_with(|| {
+                let mut vec = Vec::with_capacity(raw_bytes.len());
+                if let Some(prefix) = raw_bytes.get(..sse_block.start) {
+                    vec.extend_from_slice(prefix);
+                }
+                vec
+            });
             for line in non_data_lines {
-                output.push_str(line);
-                output.push('\n');
+                buf.extend_from_slice(line.as_bytes());
+                buf.push(b'\n');
             }
-            let serialized = serde_json::to_string(&json_value).map_err(|_| ())?;
-            output.push_str("data: ");
-            output.push_str(&serialized);
-        } else {
-            output.push_str(block);
+            buf.extend_from_slice(b"data: ");
+            buf.extend_from_slice(&rewritten);
+            if !sse_block.sep.is_empty() || sse_block.block.ends_with('\n') {
+                buf.push(b'\n');
+            }
+            buf.extend_from_slice(sse_block.sep);
+        } else if let Some(buf) = output.as_mut() {
+            buf.extend_from_slice(sse_block.full_slice);
         }
     }
 
     if !saw_json_event {
         return Err(());
     }
-    Ok((
-        if any_modified {
-            output.into_bytes()
-        } else {
-            raw_bytes.to_vec()
-        },
+    Ok(FilteredBytesOutcome {
+        rewritten_bytes: output,
         observed_tools,
-    ))
+    })
 }
 
 pub(crate) struct DiscoveredToolsPage {
@@ -540,7 +548,8 @@ pub(crate) struct DiscoveredToolsPage {
 }
 
 /// Extracts `(tool_name, is_read_only)` entries and optional `nextCursor` from
-/// an upstream `tools/list` JSON-RPC payload (JSON or SSE).
+/// an upstream `tools/list` JSON-RPC payload (JSON or SSE) without allocating
+/// a DOM for tool schemas or descriptions.
 pub(crate) fn extract_tools_list_from_payload(
     bytes: &[u8],
     is_sse: bool,
@@ -549,55 +558,276 @@ pub(crate) fn extract_tools_list_from_payload(
         let mut decoder = SseDecoder::default();
         let mut found = None;
         decoder.push(bytes, bytes.len(), |payload| {
-            if found.is_none()
-                && let Ok(value) = serde_json::from_slice::<Value>(payload)
-            {
-                found = extract_tools_list_from_json(&value);
+            if found.is_none() {
+                found = extract_tools_list_from_raw_bytes(payload);
             }
         });
         return found;
     }
 
-    let value: Value = serde_json::from_slice(bytes).ok()?;
-    extract_tools_list_from_json(&value)
+    extract_tools_list_from_raw_bytes(bytes)
 }
 
-fn extract_tools_list_from_json(value: &Value) -> Option<DiscoveredToolsPage> {
-    let result = value.get("result")?.as_object()?;
-    let tools = result.get("tools")?.as_array()?;
-    Some(DiscoveredToolsPage {
-        tools: tools
-            .iter()
-            .filter_map(|tool| {
-                let (name, is_read_only) = parse_tool_entry(tool)?;
-                Some((name.to_owned(), is_read_only))
-            })
-            .collect(),
-        next_cursor: extract_next_cursor(result),
+struct RawObjectEntries<'a>(Vec<(Cow<'a, str>, &'a RawValue)>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for RawObjectEntries<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct EntriesVisitor;
+        impl<'de> Visitor<'de> for EntriesVisitor {
+            type Value = RawObjectEntries<'de>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut entries = Vec::with_capacity(map.size_hint().unwrap_or(4));
+                while let Some((key, value)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
+                    entries.push((key, value));
+                }
+                Ok(RawObjectEntries(entries))
+            }
+        }
+        deserializer.deserialize_map(EntriesVisitor)
+    }
+}
+
+#[derive(Deserialize)]
+struct RawRpcProbe<'a> {
+    #[serde(borrow)]
+    result: Option<&'a RawValue>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct RawToolsListEnvelope<'a> {
+    #[serde(borrow)]
+    result: Option<RawToolsListResultHead<'a>>,
+}
+
+#[derive(Deserialize)]
+struct RawToolsListResultHead<'a> {
+    #[serde(borrow)]
+    tools: Option<Vec<&'a RawValue>>,
+    #[serde(rename = "nextCursor")]
+    next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ToolMetadataHead<'a> {
+    name: Option<Cow<'a, str>>,
+    annotations: Option<ToolAnnotationsHead>,
+}
+
+#[derive(Deserialize)]
+struct ToolAnnotationsHead {
+    #[serde(rename = "readOnlyHint")]
+    read_only_hint: Option<bool>,
+}
+
+fn filter_tools_list_raw(
+    raw_bytes: &[u8],
+    server: &McpServerTarget,
+    tool_policy: &McpToolPolicySet,
+    request_has_cursor: bool,
+) -> Result<FilteredBytesOutcome, ()> {
+    let RawObjectEntries(outer_entries) = serde_json::from_slice(raw_bytes).map_err(|_| ())?;
+    let Some(result_raw) = outer_entries
+        .iter()
+        .find(|(key, _)| key == "result")
+        .map(|(_, value)| *value)
+    else {
+        return Ok(FilteredBytesOutcome {
+            rewritten_bytes: None,
+            observed_tools: None,
+        });
+    };
+    let Ok(RawObjectEntries(result_entries)) = serde_json::from_str(result_raw.get()) else {
+        return Ok(FilteredBytesOutcome {
+            rewritten_bytes: None,
+            observed_tools: None,
+        });
+    };
+    let Some(tools_raw) = result_entries
+        .iter()
+        .find(|(key, _)| key == "tools")
+        .map(|(_, value)| *value)
+    else {
+        return Ok(FilteredBytesOutcome {
+            rewritten_bytes: None,
+            observed_tools: None,
+        });
+    };
+    let Ok(raw_tools) = serde_json::from_str::<Vec<&RawValue>>(tools_raw.get()) else {
+        return Ok(FilteredBytesOutcome {
+            rewritten_bytes: None,
+            observed_tools: None,
+        });
+    };
+
+    let has_next_cursor = result_entries
+        .iter()
+        .find(|(key, _)| key == "nextCursor")
+        .and_then(|(_, value)| serde_json::from_str::<String>(value.get()).ok())
+        .is_some_and(|cursor| !cursor.is_empty());
+
+    let lower_server = server.name().to_lowercase();
+    let mut observed = Vec::with_capacity(raw_tools.len());
+    let mut kept: Vec<&RawValue> = Vec::with_capacity(raw_tools.len());
+    for raw_tool in &raw_tools {
+        let Some((name, is_read_only)) = parse_raw_tool_metadata(raw_tool) else {
+            continue;
+        };
+        let allowed = tool_policy.allows_tool(&lower_server, &name, is_read_only);
+        observed.push((name, is_read_only));
+        if allowed {
+            kept.push(*raw_tool);
+        }
+    }
+
+    let observed_page = Some(ObservedToolsPage {
+        tools: observed,
+        is_complete_single_page: !request_has_cursor && !has_next_cursor,
+    });
+
+    if kept.len() == raw_tools.len() {
+        return Ok(FilteredBytesOutcome {
+            rewritten_bytes: None,
+            observed_tools: observed_page,
+        });
+    }
+
+    let rewritten =
+        rebuild_tools_list_bytes(&outer_entries, &result_entries, &kept, raw_bytes.len())?;
+    Ok(FilteredBytesOutcome {
+        rewritten_bytes: Some(rewritten),
+        observed_tools: observed_page,
     })
 }
 
-fn extract_next_cursor(result: &Map<String, Value>) -> Option<String> {
-    result
-        .get("nextCursor")
-        .and_then(Value::as_str)
-        .filter(|cursor| !cursor.is_empty())
-        .map(str::to_owned)
+fn rebuild_tools_list_bytes(
+    outer_entries: &[(Cow<'_, str>, &RawValue)],
+    result_entries: &[(Cow<'_, str>, &RawValue)],
+    kept_tools: &[&RawValue],
+    capacity_hint: usize,
+) -> Result<Vec<u8>, ()> {
+    let mut out = Vec::with_capacity(capacity_hint);
+    out.push(b'{');
+    for (index, (key, value)) in outer_entries.iter().enumerate() {
+        if index > 0 {
+            out.push(b',');
+        }
+        serde_json::to_writer(&mut out, key.as_ref()).map_err(|_| ())?;
+        out.push(b':');
+        if key == "result" {
+            write_result_with_filtered_tools(&mut out, result_entries, kept_tools)?;
+        } else {
+            out.extend_from_slice(value.get().as_bytes());
+        }
+    }
+    out.push(b'}');
+    Ok(out)
 }
 
-fn parse_tool_entry(tool: &Value) -> Option<(&str, bool)> {
-    let name = tool
-        .get("name")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|name| !name.is_empty())?;
-    let is_read_only = tool
-        .get("annotations")
-        .and_then(Value::as_object)
-        .and_then(|annotations| annotations.get("readOnlyHint"))
-        .and_then(Value::as_bool)
+fn write_result_with_filtered_tools(
+    out: &mut Vec<u8>,
+    result_entries: &[(Cow<'_, str>, &RawValue)],
+    kept_tools: &[&RawValue],
+) -> Result<(), ()> {
+    out.push(b'{');
+    for (index, (key, value)) in result_entries.iter().enumerate() {
+        if index > 0 {
+            out.push(b',');
+        }
+        serde_json::to_writer(&mut *out, key.as_ref()).map_err(|_| ())?;
+        out.push(b':');
+        if key == "tools" {
+            out.push(b'[');
+            for (tool_index, tool) in kept_tools.iter().enumerate() {
+                if tool_index > 0 {
+                    out.push(b',');
+                }
+                out.extend_from_slice(tool.get().as_bytes());
+            }
+            out.push(b']');
+        } else {
+            out.extend_from_slice(value.get().as_bytes());
+        }
+    }
+    out.push(b'}');
+    Ok(())
+}
+
+fn extract_tools_list_from_raw_bytes(bytes: &[u8]) -> Option<DiscoveredToolsPage> {
+    let envelope: RawToolsListEnvelope<'_> = serde_json::from_slice(bytes).ok()?;
+    let result = envelope.result?;
+    let raw_tools = result.tools?;
+    let tools = raw_tools
+        .into_iter()
+        .filter_map(parse_raw_tool_metadata)
+        .collect();
+    let next_cursor = result.next_cursor.filter(|cursor| !cursor.is_empty());
+    Some(DiscoveredToolsPage { tools, next_cursor })
+}
+
+fn parse_raw_tool_metadata(raw_tool: &RawValue) -> Option<(String, bool)> {
+    let head: ToolMetadataHead<'_> = serde_json::from_str(raw_tool.get()).ok()?;
+    let name = head.name?.trim().to_owned();
+    if name.is_empty() {
+        return None;
+    }
+    let is_read_only = head
+        .annotations
+        .and_then(|annotations| annotations.read_only_hint)
         == Some(true);
     Some((name, is_read_only))
+}
+
+struct SseBlock<'a> {
+    start: usize,
+    block: &'a str,
+    sep: &'a [u8],
+    full_slice: &'a [u8],
+}
+
+/// Yields blank-line-delimited SSE event blocks directly borrowed from `text`.
+fn iter_sse_blocks(text: &str) -> Vec<SseBlock<'_>> {
+    let bytes = text.as_bytes();
+    let mut ranges: Vec<(usize, usize, usize)> = Vec::new();
+    let mut block_start = 0;
+    let mut pos = 0;
+
+    for raw_line in text.split_inclusive('\n') {
+        let line_start = pos;
+        pos += raw_line.len();
+        let without_lf = raw_line.strip_suffix('\n').unwrap_or(raw_line);
+        let trimmed = without_lf.strip_suffix('\r').unwrap_or(without_lf);
+        if trimmed.is_empty() {
+            if line_start > block_start {
+                ranges.push((block_start, line_start, pos));
+            } else if let Some(last) = ranges.last_mut() {
+                last.2 = pos;
+            }
+            block_start = pos;
+        }
+    }
+
+    if block_start < bytes.len() {
+        ranges.push((block_start, bytes.len(), bytes.len()));
+    }
+
+    ranges
+        .into_iter()
+        .filter_map(|(start, end, sep_end)| {
+            Some(SseBlock {
+                start,
+                block: text.get(start..end)?,
+                sep: bytes.get(end..sep_end)?,
+                full_slice: bytes.get(start..sep_end)?,
+            })
+        })
+        .collect()
 }
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of
