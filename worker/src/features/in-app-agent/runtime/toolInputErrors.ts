@@ -42,7 +42,7 @@ export function createToolInputRetry() {
     processor,
     createStreamGuard() {
       retryMessage = undefined;
-      const pendingInputs = new Map<string, string[]>();
+      const pendingInputs = new Set<string>();
       // A retry replaces the draft as well as its local tool calls.
       const heldParts: { part: Part; localTool: boolean }[] = [];
       let invalidInput = false;
@@ -51,14 +51,12 @@ export function createToolInputRetry() {
 
       function holdToolInput(part: Part): boolean {
         if (part.type === "tool-input-start" && !part.providerExecuted) {
-          pendingInputs.set(part.id, []);
+          pendingInputs.add(part.id);
         } else if (
           part.type === "tool-input-delta" ||
           part.type === "tool-input-end"
         ) {
-          const input = pendingInputs.get(part.id);
-          if (!input) return false;
-          if (part.type === "tool-input-delta") input.push(part.delta);
+          if (!pendingInputs.has(part.id)) return false;
         } else {
           return false;
         }
@@ -70,15 +68,8 @@ export function createToolInputRetry() {
         const rawInput = part.input.trim();
         const input = rawInput || "{}";
         if (rawInput === "") blankToolInput = true;
-        // Some providers emit an empty object after streaming partial JSON.
-        const streamedInput = /^\{\s*\}$/.test(input)
-          ? pendingInputs.get(part.toolCallId)?.join("").trim()
-          : undefined;
         pendingInputs.delete(part.toolCallId);
-        if (
-          !isValidJson(input) ||
-          (streamedInput && !isValidJson(streamedInput))
-        ) {
+        if (!isValidJson(input)) {
           invalidInput = true;
           return;
         }

@@ -88,7 +88,6 @@ describe("tool input retry", () => {
   it.each([
     { input: undefined, outcome: finish, guidance: "cut off" },
     { input: '{"name":"', outcome: finish, guidance: "cut off" },
-    { input: "{}", outcome: finish, guidance: "cut off" },
     { input: "", outcome: finish, guidance: "cut off" },
     { input: '{"name":"', outcome: stop, guidance: "invalid JSON" },
   ])("retries a failed step with $guidance feedback", async (scenario) => {
