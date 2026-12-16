@@ -446,8 +446,11 @@ describe("current Topics summaries and assignments", () => {
         start_time: startTime,
         ...overrides,
       });
+    const beforeWindow = new Date(window.from.getTime() - 1);
     await createEventsCh([
       ...ids.map((id) => event(id)),
+      event(ids[0], { start_time: beforeWindow }),
+      event("before-only", { start_time: beforeWindow }),
       event(ids[0], { start_time: new Date(startTime.getTime() + 1000) }),
       event("split", { tags: [] }),
       event("split", { trace_name: "", name: "checkout", is_app_root: true }),
@@ -457,7 +460,10 @@ describe("current Topics summaries and assignments", () => {
       event(""),
     ]);
     await writeTopicSummaries([
-      summary(ids[0], issues, 2, { projectId }),
+      summary(ids[0], issues, 2, {
+        projectId,
+        unitStartTime: beforeWindow.toISOString(),
+      }),
       summary(ids[1], issues, 2, { projectId }),
       summary(ids[2], issues, 2, { projectId, embeddingModel: "old" }),
       summary(ids[3], issues, 2, { projectId }),

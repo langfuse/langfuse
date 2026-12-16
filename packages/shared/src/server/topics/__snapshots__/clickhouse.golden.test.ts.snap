@@ -177,15 +177,15 @@ exports[`golden: topics lookups > samples matching traces and checks pinned summ
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": "langfuse:evaluation-sampling:v1\\0",
-      "param11": "199999999999A000",
-      "param12": "golden-project",
-      "param13": "2026-01-01 00:00:00.000",
-      "param14": "2026-01-02 00:00:00.000",
-      "param15": [
+      "param10": "golden-project",
+      "param11": "2026-01-01 00:00:00.000",
+      "param12": "2026-01-02 00:00:00.000",
+      "param13": [
         "support",
       ],
-      "param2": "2026-01-01 00:00:00.000",
+      "param14": "langfuse:evaluation-sampling:v1\\0",
+      "param15": "199999999999A000",
+      "param2": "2025-12-30 00:00:00.000",
       "param3": "2026-01-02 00:00:00.000",
       "param4": [
         "golden-facet",
@@ -280,24 +280,16 @@ FROM
         AND (NOT startsWith(environment, {param8:String}))
         AND (environment NOT IN ({param9:Array(String)}))
         AND (trace_id IN (
-            SELECT t.trace_id
-            FROM
-            (
-                SELECT
-                    e.trace_id,
-                    hex(SHA256(concat({param10:String}, e.trace_id))) < {param11:String} AS selected,
-                    toUnixTimestamp64Milli(min(e.start_time)) AS startMs
-                FROM events_core AS e
-                WHERE (e.project_id = {param12:String})
-                    AND (e.start_time >= {param13:DateTime64(6)})
-                    AND (e.start_time < {param14:DateTime64(6)})
-                    AND (e.trace_id != '')
-                    AND (NOT startsWith(e.environment, 'langfuse'))
-                    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
-                    AND (e.trace_name IN ({param15:Array(String)}))
-                GROUP BY e.trace_id
-            ) AS t
-            WHERE t.selected
+            SELECT e.trace_id
+            FROM events_core AS e
+            WHERE (e.project_id = {param10:String})
+                AND (e.start_time >= {param11:DateTime64(6)})
+                AND (e.start_time < {param12:DateTime64(6)})
+                AND (e.trace_id != '')
+                AND (NOT startsWith(e.environment, 'langfuse'))
+                AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+                AND (e.trace_name IN ({param13:Array(String)}))
+                AND (hex(SHA256(concat({param14:String}, e.trace_id))) < {param15:String})
         ))
 )
 GROUP BY

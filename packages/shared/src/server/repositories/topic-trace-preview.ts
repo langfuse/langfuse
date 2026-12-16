@@ -24,6 +24,7 @@ import {
 import {
   excludeInternalEvalEnvironments,
   getTopicSummaryCounts,
+  TRACE_START_SLACK_MS,
 } from "../topics/clickhouse";
 import {
   lowerEventsFieldCondition,
@@ -109,21 +110,22 @@ export async function selectTopicTracePreview({
     throw new InvalidRequestError("Invalid Topics preview sampling.");
   }
   const db = getClickhouseKysely();
-  const traces = db
+  const observations = db
     .selectFrom("events as e")
     .where("e.start_time", ">=", window.from)
     .where("e.start_time", "<", window.to)
     .where("e.trace_id", "!=", literal(""))
     .$call(excludeInternalEvalEnvironments((eb) => eb.ref("e.environment")))
     .$if(filter.length > 0, (qb) => qb.where((eb) => matchesRule(eb, filter)))
-    .select("e.trace_id")
+    .select("e.trace_id");
+  const traces = observations
     .groupBy("e.trace_id")
     .select((eb) => sampled(eb, sampling).as("selected"))
     .select((eb) =>
       toUnixTimestamp64Milli(eb.fn.min("e.start_time")).as("startMs"),
     );
-  const matches = db.selectFrom(traces.as("t"));
-  const query = matches
+  const query = db
+    .selectFrom(traces.as("t"))
     .select((eb) => [
       count().as("matched"),
       countIf(eb.ref("t.selected")).as("sampled"),
@@ -149,14 +151,23 @@ export async function selectTopicTracePreview({
     if (!embeddingConfig) {
       throw new InvalidRequestError("Missing Topics embedding settings.");
     }
+    // IN deduplicates matching IDs; coverage needs no per-trace aggregation.
     const { sql, params } = compileClickhouseQuery(
-      matches.select("t.trace_id").where((eb) => eb.ref("t.selected")),
+      observations.where((eb) => sampled(eb, sampling)),
       projectId,
       "preview",
     );
-    return getTopicSummaryCounts(projectId, facets, embeddingConfig, window, {
-      traces: { query: sql, params },
-    });
+    // Summaries are keyed by trace start, not the first in-window match.
+    return getTopicSummaryCounts(
+      projectId,
+      facets,
+      embeddingConfig,
+      {
+        from: new Date(window.from.getTime() - TRACE_START_SLACK_MS),
+        to: window.to,
+      },
+      { traces: { query: sql, params } },
+    );
   };
   const [counts, [row]] = await Promise.all([
     summaryCounts(),
