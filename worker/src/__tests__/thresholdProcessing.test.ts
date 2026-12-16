@@ -11,6 +11,7 @@ vi.mock("@langfuse/shared/src/db", () => ({
   prisma: {
     organization: {
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     organizationMembership: {
       findMany: vi.fn(),

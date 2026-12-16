@@ -39,6 +39,12 @@ export const CloudIngestionLimitEmailTemplate = ({
   const pct = Math.round((currentUsage / limit) * 100);
   const usageStr = currentUsage.toLocaleString("en-US");
   const limitStr = limit.toLocaleString("en-US");
+  const resetDateStr = new Date(resetDate).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
   const preview = isBlocked
     ? `Ingestion paused: ${organizationName} reached its monthly cap of ${limitStr} billable units`
     : `${organizationName} reached ${pct}% of its monthly ingestion cap (${limitStr} units)`;
@@ -72,7 +78,7 @@ export const CloudIngestionLimitEmailTemplate = ({
                   <strong>{limitStr} billable units</strong> ({usageStr} used).
                   New traces, observations, scores, and facet results are
                   rejected until you raise or remove the cap or the cycle resets
-                  on <strong>{resetDate}</strong>.
+                  on <strong>{resetDateStr}</strong>.
                 </>
               ) : (
                 <>
@@ -81,7 +87,7 @@ export const CloudIngestionLimitEmailTemplate = ({
                   monthly billable-unit cap (<strong>{pct}%</strong>), counting
                   traces, observations, scores, and facet results. Ingestion
                   pauses at 100% until you raise or remove the cap or the cycle
-                  resets on <strong>{resetDate}</strong>.
+                  resets on <strong>{resetDateStr}</strong>.
                 </>
               )}
             </Text>

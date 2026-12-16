@@ -468,32 +468,32 @@ export async function processThresholds(
 
     let emailSent = false;
     let emailFailed = false;
+    let transitionVariant: "warning" | "blocked" | null = null;
     if (capFeatureEnabled && cap !== null && cap > 0) {
-      const resetDate = getBillingCycleEnd(org, new Date());
       if (previousCapState !== "BLOCKED" && currentCapState === "BLOCKED") {
-        recordIncrement(
-          "langfuse.queue.usage_threshold_queue.paid_cap_blocked_orgs_total",
-          1,
-          { unit: "organizations" },
-        );
-        const emailResult = await sendMonthlyIngestionLimitEmail(
-          org,
-          "blocked",
-          cap,
-          cumulativeUsage,
-          resetDate,
-        );
-        emailSent = emailResult.emailSent;
-        emailFailed = emailResult.emailFailed;
+        transitionVariant = "blocked";
       } else if (previousCapState === null && currentCapState === "WARNING") {
+        transitionVariant = "warning";
+      }
+    }
+
+    if (transitionVariant && cap !== null) {
+      const updated = await prisma.organization.updateMany({
+        where: { id: org.id, cloudMonthlyIngestionLimit: cap },
+        data: { cloudMonthlyIngestionLimitState: currentCapState },
+      });
+      if (updated.count > 0) {
+        const resetDate = getBillingCycleEnd(org, new Date());
         recordIncrement(
-          "langfuse.queue.usage_threshold_queue.paid_cap_warning_orgs_total",
+          transitionVariant === "blocked"
+            ? "langfuse.queue.usage_threshold_queue.paid_cap_blocked_orgs_total"
+            : "langfuse.queue.usage_threshold_queue.paid_cap_warning_orgs_total",
           1,
           { unit: "organizations" },
         );
         const emailResult = await sendMonthlyIngestionLimitEmail(
           org,
-          "warning",
+          transitionVariant,
           cap,
           cumulativeUsage,
           resetDate,
