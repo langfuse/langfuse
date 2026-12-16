@@ -204,7 +204,36 @@ export const GatewayVirtualModelConfigSchema = z
       .optional(),
     headers: GatewayVirtualModelHeaderConfigSchema.optional(),
   })
-  .strict();
+  .strict()
+  .transform((config) => {
+    const overrideParams =
+      config.overrideParams && Object.keys(config.overrideParams).length > 0
+        ? config.overrideParams
+        : undefined;
+    const dropParams = uniqueTrimmedStrings(config.dropParams, false);
+    const setEntries = Object.entries(config.headers?.set ?? {}).map(
+      ([name, value]) => [name.trim().toLowerCase(), value] as const,
+    );
+    const set =
+      setEntries.length > 0 ? Object.fromEntries(setEntries) : undefined;
+    const remove = uniqueTrimmedStrings(config.headers?.remove, true);
+    const headers =
+      set || remove
+        ? { ...(set ? { set } : {}), ...(remove ? { remove } : {}) }
+        : undefined;
+
+    return {
+      ...(overrideParams ? { overrideParams } : {}),
+      ...(dropParams ? { dropParams } : {}),
+      ...(config.timeoutMs !== undefined
+        ? { timeoutMs: config.timeoutMs }
+        : {}),
+      ...(config.retries !== undefined && config.retries > 0
+        ? { retries: config.retries }
+        : {}),
+      ...(headers ? { headers } : {}),
+    };
+  });
 export type GatewayVirtualModelConfig = z.infer<
   typeof GatewayVirtualModelConfigSchema
 >;
@@ -269,13 +298,18 @@ export const GatewayVirtualModelSlugSchema = z
     "Use lowercase letters, numbers, and hyphens only",
   );
 
-const GatewayVirtualModelStepTargetSchema = z.object({
-  id: z.string().trim().min(1).max(64).optional(),
-  connectionId: z.string().trim().min(1, "Select a model"),
-  model: z.string().trim().min(1, "Select a model"),
-  weight: z.number().int().min(1).max(100),
-  config: GatewayVirtualModelConfigSchema.optional(),
-});
+const GatewayVirtualModelStepTargetSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64).optional(),
+    connectionId: z.string().trim().min(1, "Select a model"),
+    model: z.string().trim().min(1, "Select a model"),
+    weight: z.number().int().min(1).max(100),
+    config: GatewayVirtualModelConfigSchema.optional(),
+  })
+  .transform(({ config, ...rest }) => ({
+    ...rest,
+    ...(config && Object.keys(config).length > 0 ? { config } : {}),
+  }));
 
 const GatewayVirtualModelStepSchema = z
   .object({
@@ -347,6 +381,24 @@ export type GatewayVirtualModelRow = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+function uniqueTrimmedStrings(
+  values: readonly string[] | undefined,
+  lowercase: boolean,
+): string[] | undefined {
+  if (!values || values.length === 0) return undefined;
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const normalized = lowercase ? trimmed.toLowerCase() : trimmed;
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    result.push(normalized);
+  }
+  return result.length > 0 ? result : undefined;
+}
 
 function getVirtualModelParamKeyError(
   key: string,

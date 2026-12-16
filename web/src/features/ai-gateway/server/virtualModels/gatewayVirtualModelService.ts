@@ -24,6 +24,7 @@ import {
 } from "./getServerVirtualModelTargetApiFormats";
 import {
   type GatewayVirtualModelConfig,
+  GatewayVirtualModelConfigSchema,
   type GatewayVirtualModelHeaderConfig,
   type GatewayVirtualModelHeaderValue,
   type GatewayVirtualModelRow,
@@ -55,34 +56,6 @@ export class GatewayVirtualModelService {
 
   constructor(private readonly prisma: PrismaClient) {
     this.repository = new GatewayVirtualModelRepository(prisma);
-  }
-
-  /** Strips empty sections, trims/lowercases header names, and deduplicates lists. */
-  static normalizeConfig(
-    config: GatewayVirtualModelConfig | undefined,
-  ): GatewayVirtualModelConfig | undefined {
-    if (!config) return undefined;
-
-    const overrideParams =
-      config.overrideParams && Object.keys(config.overrideParams).length > 0
-        ? config.overrideParams
-        : undefined;
-    const dropParams = normalizeUniqueStrings(config.dropParams, false);
-    const headers = normalizeHeaderConfig(config.headers);
-
-    const normalized: GatewayVirtualModelConfig = {
-      ...(overrideParams ? { overrideParams } : {}),
-      ...(dropParams && dropParams.length > 0 ? { dropParams } : {}),
-      ...(config.timeoutMs !== undefined
-        ? { timeoutMs: config.timeoutMs }
-        : {}),
-      ...(config.retries !== undefined && config.retries > 0
-        ? { retries: config.retries }
-        : {}),
-      ...(headers ? { headers } : {}),
-    };
-
-    return Object.keys(normalized).length > 0 ? normalized : undefined;
   }
 
   async list(params: {
@@ -425,9 +398,13 @@ function prepareStepsForStorage(
     targets: step.targets.map((target) => {
       const model = target.model.trim();
       const targetKey = `${target.connectionId}\0${model}`;
-      const normalizedConfig = GatewayVirtualModelService.normalizeConfig(
-        target.config,
-      );
+      const parsedConfig = target.config
+        ? GatewayVirtualModelConfigSchema.parse(target.config)
+        : undefined;
+      const normalizedConfig =
+        parsedConfig && Object.keys(parsedConfig).length > 0
+          ? parsedConfig
+          : undefined;
       let existingHeaders:
         | ReadonlyMap<string, GatewayVirtualModelHeaderValue>
         | undefined;
@@ -507,14 +484,13 @@ function encryptConfigHeadersForStorage(
 function sanitizeConfigForClient(
   config: GatewayVirtualModelConfig | undefined,
 ): GatewayVirtualModelConfig | undefined {
-  const normalized = GatewayVirtualModelService.normalizeConfig(config);
-  if (!normalized) return undefined;
+  if (!config) return undefined;
 
   let safeHeaders: GatewayVirtualModelHeaderConfig | undefined;
-  if (normalized.headers) {
-    const safeSet = normalized.headers.set
+  if (config.headers) {
+    const safeSet = config.headers.set
       ? Object.fromEntries(
-          Object.entries(normalized.headers.set).map(([name, headerObj]) => [
+          Object.entries(config.headers.set).map(([name, headerObj]) => [
             name,
             headerObj.secret
               ? { secret: true, value: "" }
@@ -524,27 +500,29 @@ function sanitizeConfigForClient(
       : undefined;
     safeHeaders = {
       ...(safeSet && Object.keys(safeSet).length > 0 ? { set: safeSet } : {}),
-      ...(normalized.headers.remove && normalized.headers.remove.length > 0
-        ? { remove: normalized.headers.remove }
+      ...(config.headers.remove && config.headers.remove.length > 0
+        ? { remove: config.headers.remove }
         : {}),
     };
   }
 
-  return {
-    ...(normalized.overrideParams
-      ? { overrideParams: normalized.overrideParams }
+  const sanitized: GatewayVirtualModelConfig = {
+    ...(config.overrideParams && Object.keys(config.overrideParams).length > 0
+      ? { overrideParams: config.overrideParams }
       : {}),
-    ...(normalized.dropParams ? { dropParams: normalized.dropParams } : {}),
-    ...(normalized.timeoutMs !== undefined
-      ? { timeoutMs: normalized.timeoutMs }
+    ...(config.dropParams && config.dropParams.length > 0
+      ? { dropParams: config.dropParams }
       : {}),
-    ...(normalized.retries !== undefined && normalized.retries > 0
-      ? { retries: normalized.retries }
+    ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
+    ...(config.retries !== undefined && config.retries > 0
+      ? { retries: config.retries }
       : {}),
     ...(safeHeaders && Object.keys(safeHeaders).length > 0
       ? { headers: safeHeaders }
       : {}),
   };
+
+  return Object.keys(sanitized).length > 0 ? sanitized : undefined;
 }
 
 function sanitizeStepsForClient(
@@ -598,44 +576,6 @@ function toVirtualModelRow(
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
-}
-
-function normalizeHeaderConfig(
-  headers: GatewayVirtualModelHeaderConfig | undefined,
-): GatewayVirtualModelHeaderConfig | undefined {
-  if (!headers) return undefined;
-
-  const setEntries = Object.entries(headers.set ?? {}).map(
-    ([name, value]) => [name.trim().toLowerCase(), value] as const,
-  );
-  const set =
-    setEntries.length > 0 ? Object.fromEntries(setEntries) : undefined;
-  const remove = normalizeUniqueStrings(headers.remove, true);
-
-  const normalized: GatewayVirtualModelHeaderConfig = {
-    ...(set ? { set } : {}),
-    ...(remove && remove.length > 0 ? { remove } : {}),
-  };
-
-  return Object.keys(normalized).length > 0 ? normalized : undefined;
-}
-
-function normalizeUniqueStrings(
-  values: readonly string[] | undefined,
-  lowercase: boolean,
-): string[] | undefined {
-  if (!values || values.length === 0) return undefined;
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of values) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const normalized = lowercase ? trimmed.toLowerCase() : trimmed;
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
-    result.push(normalized);
-  }
-  return result.length > 0 ? result : undefined;
 }
 
 function isUniqueConstraintError(error: unknown): boolean {

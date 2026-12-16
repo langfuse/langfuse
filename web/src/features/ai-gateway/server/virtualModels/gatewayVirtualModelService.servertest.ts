@@ -272,9 +272,9 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     }
   });
 
-  it("normalizes target configs and rejects virtual models exceeding the aggregate size cap", async () => {
+  it("normalizes target configs via Zod and rejects virtual models exceeding the aggregate size cap", async () => {
     expect(
-      GatewayVirtualModelService.normalizeConfig({
+      GatewayVirtualModelConfigSchema.parse({
         dropParams: [" thinking ", "thinking", "output_config"],
         retries: 0,
         headers: {
@@ -284,7 +284,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
               value: "context-1m-2025-08-07",
             },
           },
-          remove: [" X-Legacy ", "x-legacy"],
+          remove: [" X-Legacy "],
         },
       }),
     ).toEqual({

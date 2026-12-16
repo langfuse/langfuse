@@ -27,7 +27,6 @@ import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
-import { GatewayVirtualModelService } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelService";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -726,15 +725,14 @@ function parseAndNormalizeVirtualModelSteps(
   if (!steps) return undefined;
   return steps.map((step) => ({
     strategy: step.strategy,
-    targets: step.targets.map((target) => {
-      const config = GatewayVirtualModelService.normalizeConfig(target.config);
-      return {
-        connectionId: target.connectionId,
-        model: target.model,
-        weight: target.weight,
-        ...(config ? { config } : {}),
-      };
-    }),
+    targets: step.targets.map((target) => ({
+      connectionId: target.connectionId,
+      model: target.model,
+      weight: target.weight,
+      ...(target.config && Object.keys(target.config).length > 0
+        ? { config: target.config }
+        : {}),
+    })),
   }));
 }
 
