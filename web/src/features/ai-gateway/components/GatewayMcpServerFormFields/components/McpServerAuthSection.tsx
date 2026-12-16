@@ -3,11 +3,14 @@ import type { UseFormReturn } from "react-hook-form";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { CopyIconButton } from "@/src/components/design-system/CopyIconButton/CopyIconButton";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import {
   GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH,
@@ -301,14 +304,33 @@ export function McpServerAuthSection({
             </FormField>
 
             {!isAutomaticOAuth && oauthCallbackUrl ? (
-              <Form.CopyInputField
+              <FormField
                 label="Callback URL"
                 description="Register this redirect URI in your OAuth provider."
-                value={oauthCallbackUrl}
-                copyLabel="Copy callback URL"
-                disabled
-                noCapture
-              />
+              >
+                {({ id, inputDescribedById }) => (
+                  <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <DisabledActionTooltip
+                        label="Managed by Langfuse. Copy and register this redirect URI in your OAuth provider."
+                        isFullWidth
+                      >
+                        <Input
+                          id={id}
+                          aria-describedby={inputDescribedById}
+                          value={oauthCallbackUrl}
+                          disabled
+                          noCapture
+                        />
+                      </DisabledActionTooltip>
+                    </div>
+                    <CopyIconButton
+                      value={oauthCallbackUrl}
+                      tooltipLabel="Copy callback URL"
+                    />
+                  </div>
+                )}
+              </FormField>
             ) : null}
 
             {!isAutomaticOAuth ? (

@@ -152,10 +152,7 @@ function FormCopyInputField({
   description,
   ...inputProps
 }: Pick<ComponentProps<typeof FormField>, "label" | "description"> &
-  Pick<
-    ComponentProps<typeof CopyInput>,
-    "value" | "copyLabel" | "disabled" | "noCapture"
-  >) {
+  Pick<ComponentProps<typeof CopyInput>, "value" | "copyLabel" | "noCapture">) {
   const clipboard = useCopyToClipboard();
 
   return (
