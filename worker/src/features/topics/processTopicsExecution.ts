@@ -300,9 +300,6 @@ function evaluateClaimCarry(
   // Carried only when known not collapsed: finer topics inside a collapsed map's few large ones count as claimed.
   if (previous.config.collapsed !== false)
     return { applied: false, reason: "collapsed" };
-  // A map judged by an older collapse check (e.g. a legacy catch-all) refits fresh once, so the current check sees it.
-  if (previous.config.collapseCheck !== COLLAPSE_CHECK_VERSION)
-    return { applied: false, reason: "collapse_unchecked" };
   return { applied: true };
 }
 
@@ -361,6 +358,8 @@ function resolveClaim(input: {
   claimBase: ClaimBase | undefined;
   /** A carried map was replaced by this fresh fit. */
   rebased?: true;
+  /** Carried through an unusable fit before the current collapse check judged it. */
+  unchecked?: true;
 } {
   const {
     scope,
@@ -406,6 +405,7 @@ function resolveClaim(input: {
     return {
       claim: { applied: true },
       claimBase: decision.previousBase ?? undefined,
+      ...(decision.reason === "collapse_unchecked" && { unchecked: true }),
     };
 
   logger.info("Topics claim rule rebased map", {
@@ -883,7 +883,10 @@ async function clusterFacet(
       ...run,
       config: {
         ...run.config,
-        collapseCheck: COLLAPSE_CHECK_VERSION,
+        // A map carried before the current check judged it stays unchecked until a usable fit replaces it.
+        collapseCheck: resolved.some((entry) => entry.unchecked)
+          ? previous?.config.collapseCheck
+          : COLLAPSE_CHECK_VERSION,
         ...(perLabel
           ? labelConfig
           : {
