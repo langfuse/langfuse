@@ -1,9 +1,13 @@
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import { getOrgDailyBillableUnits } from "@/src/features/organization-usage/server/usageBreakdown";
 
-// CloudFreeTierUsageThresholdJob runs hourly at :35 past the hour, so a cache
-// older than two hours (or written before the current cycle started, or never
-// written) is stale and falls back to a live daily-bucket count.
+/**
+ * CloudFreeTierUsageThresholdJob runs hourly at :35 past the hour, so a cache
+ * older than two hours (or written before the current cycle started, or never
+ * written) is stale and falls back to a live daily-bucket count.
+ *
+ * @internal
+ */
 export const CACHED_CYCLE_USAGE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 const isCachedCycleUsageFresh = (
