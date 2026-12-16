@@ -440,7 +440,7 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
 
         <BreakdownTableCard
           title="Top 20 instrumentation scopes"
-          description="Observation counts per instrumentation scope, the SDK or integration that emitted them. Click a scope to inspect matching observations."
+          description="Observation counts per instrumentation scope, the SDK or integration that emitted them. Click a named scope to inspect matching observations."
           emptyLabel="No instrumentation scopes recorded in this time range."
           items={data?.byInstrumentationScope ?? []}
           isLoading={breakdown.isLoading}
