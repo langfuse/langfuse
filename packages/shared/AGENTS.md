@@ -41,6 +41,7 @@
   absence (`eventBased`) separate from transcript absence (`traceTranscriptBased`).
   Invalidate through `invalidateProjectEvalConfigCaches` after rule or assignment changes.
 - Trace evals gate: `src/server/evals/traceEvalsProcessingGate.ts` holds the cached "has an active judge rule" lookup, which fails closed like the Topics gate. It is a parallel copy of the Topics processing gate and shares no state with it; `invalidateProjectEvalConfigCaches` clears the lookup. Trace evals have no deployment gate: Langfuse Cloud and self-hosted run them alike.
+- Session evals gate: `isSessionEvalsProjectEnabled` checks the Langfuse Cloud project allowlist (`LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS`); self-hosted deployments fail closed. Web stamps it on each session project as `sessionEvalsEnabled`.
 - Transcript assembly: pass the enriched result of `orderObservations` into
   `assembleTranscript`. `currentTurn.nestingLevel` uses the first contributing
   generation after history is split off; it is not the depth of the first
@@ -207,8 +208,12 @@
   run requests/status/errors, approval events, constants, message helpers,
   interrupt parsing, and the questionnaire tool contract (`questionnaire.ts`:
   args, positional answers carried on `approvalDecision` requests, result, and
-  the shared resolver web and worker both validate with). Never re-export
-  server code here.
+  the shared resolver web and worker both validate with), and the batch tool
+  contract (`batch.ts`: steps, limits, and the result the drawer
+  renders). Never re-export server code here.
+- `mcpPolicy` also decides what a human approval unlocks:
+  `getInAppAgentApprovedMcpToolNames` expands an approved `langfuse_batch` call
+  into every step tool for that continuation's MCP run override.
 - In-app-agent server contracts use explicit subpaths only:
   `persistence`, `runLifecycle`, `tunables`, `eventCompaction`, `mcpPolicy`,
   `toolResults`, `toolErrors`, `systemPrompt`, and `modelProvider`. These are

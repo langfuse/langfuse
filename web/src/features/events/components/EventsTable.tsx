@@ -1606,12 +1606,13 @@ export default function ObservationsEventsTable({
             if (latency === undefined) return undefined;
             if (usage.outputUsage === 0 && usage.totalUsage === 0)
               return undefined;
-            if (!usage.outputUsage || !latency) return undefined;
+            if (!usage.outputUsage || !latency || latency <= 0)
+              return undefined;
 
             return Number((usage.outputUsage / latency).toFixed(1));
           },
           id: "tokensPerSecond",
-          header: "Tokens per second",
+          header: getEventsColumnName("tokensPerSecond"),
           size: 200,
           formatter: (value) => String(value),
           defaultHidden: true,

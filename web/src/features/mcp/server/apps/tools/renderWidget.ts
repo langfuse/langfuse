@@ -10,6 +10,7 @@ import {
 import {
   getResultUnit,
   getViewDeclaration,
+  measureLabelOverride,
   validateQuery,
   type QueryType,
 } from "@langfuse/shared/query";
@@ -191,7 +192,7 @@ const aggregationLabel = (aggregation: string) =>
 const metricLabel = (m: WidgetDefinition["metrics"][number]) =>
   m.agg === "count" && m.measure === "count"
     ? "Count"
-    : `${aggregationLabel(m.agg)} ${startCase(m.measure).toLowerCase()}`;
+    : `${aggregationLabel(m.agg)} ${startCase(measureLabelOverride(m.measure) ?? m.measure).toLowerCase()}`;
 
 const loadSavedWidget = async (
   widgetId: string,

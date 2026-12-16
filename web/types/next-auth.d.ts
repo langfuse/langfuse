@@ -54,6 +54,7 @@ declare module "next-auth" {
               hasTraces: PrismaProject["hasTraces"];
               scoreEditsDisabled?: boolean; // scores are read without dedup, so existing scores stay immutable; absent = off
               forceV3Experience?: boolean; // LANGFUSE_FORCE_V3_EXPERIENCE allowlist, resolved server-side; absent = off
+              sessionEvalsEnabled?: boolean; // LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS allowlist, resolved server-side; absent = off
               metadata: Record<string, unknown>;
               createdAt: string; // iso datetime string — JWT does not support Date objects
             }[];

@@ -17,21 +17,10 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
   const [isSecretShown, setIsSecretShown] = useState(false);
   return (
     <div>
-      <SetupStep
-        number={1}
-        title="Hand this prompt to your coding agent"
-        isDone={progress.done.prompt}
-        description={[
-          { type: "strong", text: "Recommended." },
-          {
-            type: "text",
-            text: " Your preferred coding agent takes about a minute to get you set up.",
-          },
-        ]}
-      >
+      <SetupStep number={1} title="Set up tracing with your coding agent">
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-2">
-            <BlockHeader label="Paste it into your coding agent">
+            <BlockHeader label="Paste this prompt into your coding agent">
               <PromptActions
                 prompt={props.prompt}
                 isCopied={progress.done.prompt && progress.via.copied}
@@ -69,13 +58,8 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
       </SetupStep>
       <SetupStep
         number={2}
-        title="Put your keys in .env"
-        description={keysStepDescription(
-          props.keys,
-          props.keyHint,
-          props.manageKeysHref,
-        )}
-        isDone={progress.done.env}
+        title="Add your keys to .env"
+        description={keysStepDescription(props.keys, props.keyHint)}
       >
         <KeysStep
           keys={props.keys}
@@ -93,9 +77,8 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
       </SetupStep>
       <SetupStep
         number={3}
-        title="Run your app: traces will appear here"
-        description="Once your app makes an LLM call, traces show up within seconds."
-        isDone={false}
+        title="Run your app, traces will appear here"
+        waitingText="Waiting for your first trace"
       />
     </div>
   );

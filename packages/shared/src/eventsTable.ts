@@ -349,11 +349,12 @@ const eventsTableColsDefinition = [
     nullable: true,
   },
   {
-    name: "Tokens per second",
+    name: "Output tokens per second",
     id: "tokensPerSecond",
     type: "number",
-    internal: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (date_diff('millisecond', start_time, end_time) / 1000))`,
+    internal: `(${sumMapValuesWhereKeyContainsSql("usage_details", "output")} / (nullIf(greatest(date_diff('millisecond', start_time, end_time), 0), 0) / 1000))`,
     nullable: true,
+    aliases: ["Tokens per second"],
   },
   {
     name: "Input",
