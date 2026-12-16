@@ -25,7 +25,13 @@ type StoryTopic = Omit<Facet["topics"][number], "groupId"> & {
 export function storyFacet(
   facet: Omit<
     Facet,
-    "counts" | "window" | "usableCount" | "awaitingCount" | "groups" | "topics"
+    | "counts"
+    | "window"
+    | "usableCount"
+    | "awaitingCount"
+    | "groups"
+    | "topics"
+    | "labelColors"
   > & { groups?: Facet["groups"]; topics: StoryTopic[] },
   rows: readonly StoryRow[],
 ): Facet {
@@ -34,6 +40,11 @@ export function storyFacet(
   return {
     ...facet,
     groups: facet.groups ?? [],
+    labelColors: Object.fromEntries(
+      (facet.groups ?? []).flatMap((group) =>
+        group.labelColor ? [[group.name, group.labelColor]] : [],
+      ),
+    ),
     topics: facet.topics.map((topic) => ({
       ...topic,
       groupId: topic.groupId ?? null,

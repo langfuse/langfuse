@@ -20,6 +20,9 @@ const result = (
   ruleName,
   summary: facet === "intent" ? intent : sentiment,
   label,
+  // Sentiment's default colors.
+  labelColor:
+    label === "Negative" ? "pink" : label === "Neutral" ? "blue" : null,
   outcome: "name" in topic ? "assigned" : topic.outcome,
   topicId: "name" in topic ? topic.name : null,
   topicName: "name" in topic ? topic.name : null,

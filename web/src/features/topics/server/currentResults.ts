@@ -254,6 +254,8 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
           },
       topics,
       groups: grouping.groups,
+      // Picked label colors, also for labels that have no group on this map.
+      labelColors: facet.outputConfig.display.labelColors ?? {},
       map: run
         ? {
             runId: run.id,
@@ -444,6 +446,7 @@ async function currentTopicRows(
         return {
           facetId: facet.id,
           name: facet.name,
+          display: facet.outputConfig.display,
           runId: map?.run.id ?? null,
           ruleName: map?.ruleId ? (ruleNames.get(map.ruleId) ?? null) : null,
           rows: summaries.map((summary) => {
@@ -500,6 +503,8 @@ export async function traceFacetResults(
           : null,
       summary: row?.summary ?? null,
       label: row?.label ?? null,
+      labelColor:
+        (row?.label && topicLabelColor(facet.display, row.label)) || null,
       outcome: row?.outcome ?? null,
       topicId: row?.topicId ?? null,
       topicName: row?.topicName ?? null,

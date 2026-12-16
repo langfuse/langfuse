@@ -7,6 +7,7 @@ import {
   type TopicSummaryState,
 } from "@langfuse/shared/topics";
 import { type Badge } from "@/src/components/design-system/Badge/Badge";
+import { type Facet } from "./facet-topics";
 import { type TopicGroupDisplay } from "./topic-groups";
 
 export type LabelColors = ReadonlyMap<string, TopicGroupDisplay["badgeColor"]>;
@@ -103,14 +104,17 @@ function fallbackLabelColor(label: string) {
   return TOPIC_LABEL_COLORS[hash % TOPIC_LABEL_COLORS.length];
 }
 
-export function labelColorsFromGroups(
+/** Picked colors, plus the automatic color of each label group on the map. */
+export function facetLabelColors(
+  facet: Pick<Facet, "labelColors">,
   groups: readonly TopicGroupDisplay[],
 ): LabelColors {
-  return new Map(
-    groups
+  return new Map([
+    ...Object.entries(facet.labelColors),
+    ...groups
       .filter((group) => group.kind === "label")
-      .map((group) => [group.name, group.badgeColor]),
-  );
+      .map((group) => [group.name, group.badgeColor] as const),
+  ]);
 }
 
 /** A status takes priority over a label. Keep real prose, not placeholder summaries. */
