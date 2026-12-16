@@ -13,6 +13,8 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { type RouterOutputs } from "@/src/utils/api";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import { cn } from "@/src/utils/tailwind";
 import { getReportProperties } from "../../fns/getReportProperties";
 
@@ -263,35 +265,49 @@ export function ReportInboxSidebar({
                     {title}
                   </span>
                   {entries.length > 0 && (
-                    <dl className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                      {entries.map(({ key, label, text, tone, inboxAlign }) => (
-                        <div
-                          key={key}
-                          className={cn(
-                            "flex max-w-full min-w-0 items-center gap-1",
-                            tone && "shrink-0",
-                            inboxAlign === "end" && "ml-auto shrink-0",
-                          )}
-                        >
-                          <dt className="text-muted-foreground shrink-0">
-                            {label}:
-                          </dt>
-                          <dd className="min-w-0">
-                            {tone ? (
-                              <Badge
-                                size="sm"
-                                text={text ?? ""}
-                                color={propertyBadgeColors[tone]}
-                              />
-                            ) : (
-                              <span className="block truncate" title={text}>
-                                {text}
+                    <div className="mt-1 min-w-0">
+                      <OverflowList
+                        additionalOverflowCount={0}
+                        spacing="compact"
+                        minVisible={1}
+                        items={entries}
+                        getKey={(entry) => entry.key}
+                        renderItem={(entry, { getItemProps }) => (
+                          <span {...getItemProps()}>
+                            {renderInboxProperty(entry)}
+                          </span>
+                        )}
+                        renderOverflow={({
+                          hiddenItems,
+                          overflowItemCount,
+                        }) => (
+                          <CustomTooltip
+                            content={
+                              <div className="flex flex-col gap-1">
+                                {hiddenItems.map((entry) => (
+                                  <div key={entry.key}>
+                                    {renderInboxProperty(entry)}
+                                  </div>
+                                ))}
+                              </div>
+                            }
+                          >
+                            {({ getTriggerProps }) => (
+                              <span
+                                {...getTriggerProps()}
+                                className="inline-flex"
+                              >
+                                <Badge
+                                  size="sm"
+                                  color="filled"
+                                  text={`+${overflowItemCount}`}
+                                />
                               </span>
                             )}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
+                          </CustomTooltip>
+                        )}
+                      />
+                    </div>
                   )}
                 </Link>
               </li>
@@ -322,6 +338,27 @@ export function ReportInboxSidebar({
         />
       </div>
     </div>
+  );
+}
+
+function renderInboxProperty(
+  entry: ReturnType<typeof getReportProperties>[number],
+) {
+  return (
+    <span className="text-muted-foreground flex max-w-full min-w-0 items-center gap-1 text-xs">
+      <span className="shrink-0">{entry.label}:</span>
+      {entry.tone ? (
+        <Badge
+          size="sm"
+          text={entry.text ?? ""}
+          color={propertyBadgeColors[entry.tone]}
+        />
+      ) : (
+        <span className="min-w-0 truncate" title={entry.text}>
+          {entry.text}
+        </span>
+      )}
+    </span>
   );
 }
 
