@@ -36,30 +36,6 @@ impl Check {
 /// `(path, check)` where each step lists equivalent JSON key spellings (`snake_case` / `camelCase`).
 pub(crate) type Rule = (&'static [&'static [&'static str]], Check);
 
-/// Enforces `limits` against a virtual-model target's effective `override_params`
-/// (excluding keys removed by `drop_params`) so target overrides cannot bypass
-/// `allow_fast_mode` or `max_reasoning_level` access policies.
-pub(crate) fn check_override_params(
-    route: Route,
-    limits: RequestPolicyLimits,
-    overrides: &serde_json::Map<String, serde_json::Value>,
-    drop_params: &[String],
-) -> Result<(), ResolutionError> {
-    if limits.allow_fast_mode && limits.max_reasoning_level.is_none() {
-        return Ok(());
-    }
-    let filtered: std::collections::BTreeMap<&str, &serde_json::Value> = overrides
-        .iter()
-        .filter(|(key, _)| !drop_params.iter().any(|dropped| dropped == *key))
-        .map(|(key, value)| (key.as_str(), value))
-        .collect();
-    if filtered.is_empty() {
-        return Ok(());
-    }
-    let bytes = serde_json::to_vec(&filtered).map_err(|_| ResolutionError::Configuration)?;
-    check_request(route, limits, &bytes)
-}
-
 /// Enforces `limits` against explicit request parameters only; omitted reasoning
 /// effort passes unchanged on every format.
 pub(crate) fn check_request(

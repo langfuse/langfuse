@@ -36,10 +36,7 @@ use crate::{
     correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
     cpu::{CpuClass, CpuJob},
     observability::{RequestObservation, Wait},
-    resolution::{
-        ModelPricing, ProviderConnection, ResolutionError, ResolvedRequestContext,
-        TargetRequestConfig,
-    },
+    resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext, TargetRequestConfig},
     transport,
 };
 
@@ -202,7 +199,7 @@ fn pre_resolve_direct(
 async fn dispatch_attempts(
     execution: InFlight,
     attempts: ForwardAttempts,
-    candidates: CandidatePlan,
+    candidates: Vec<CandidateTarget>,
     observation: &RequestObservation,
     started: Instant,
     correlation: &mut RequestCorrelation,
@@ -233,15 +230,6 @@ async fn dispatch_attempts(
     }
 }
 
-/// Pre-filtered ordered candidates for a request (1 for direct, up to 5 steps
-/// for virtual models). Policy-violating targets are excluded before weighted
-/// selection so compliant siblings serve restricted keys and `is_last_candidate`
-/// is exact even when a later fallback step is filtered out.
-struct CandidatePlan {
-    targets: Vec<CandidateTarget>,
-    last_policy_error: Option<ResolutionError>,
-}
-
 async fn prepare_candidates(
     transport: &ProviderTransport,
     context: &ResolvedRequestContext,
@@ -250,12 +238,9 @@ async fn prepare_candidates(
     body: &Bytes,
     capture: &capture::ExecutionCapture,
     correlation_id: &str,
-) -> CandidatePlan {
+) -> Vec<CandidateTarget> {
     let Some(plan) = context.routing_plan() else {
-        return CandidatePlan {
-            targets: vec![CandidateTarget::Direct],
-            last_policy_error: None,
-        };
+        return vec![CandidateTarget::Direct];
     };
     let routing_key = if plan.has_weighted_step() {
         resolve_routing_key(
@@ -272,40 +257,16 @@ async fn prepare_candidates(
         String::new()
     };
 
-    let limits = context.request_limits();
-    let mut targets = Vec::with_capacity(plan.step_count());
-    let mut last_policy_error = None;
-    for step_index in 0..plan.step_count() {
-        let Some((strategy, mut weights)) = plan.step_strategy_and_weights(step_index) else {
-            continue;
-        };
-        for (target_index, weight) in weights.iter_mut().enumerate() {
-            let request_config = plan
-                .target(step_index, target_index)
-                .and_then(|target| target.request_config.as_ref());
-            if let Err(error) = check_target_policy_limits(route, limits, request_config) {
-                last_policy_error = Some(error);
-                *weight = 0;
-            }
-        }
-        if let Some(target_index) = routing_policy::pick_step_target_from_weights(
-            plan,
-            step_index,
-            &routing_key,
-            strategy,
-            &weights,
-        ) {
-            targets.push(CandidateTarget::Routed {
-                step_index,
-                target_index,
-            });
-        }
-    }
-
-    CandidatePlan {
-        targets,
-        last_policy_error,
-    }
+    (0..plan.step_count())
+        .filter_map(|step_index| {
+            routing_policy::pick_step_target(plan, step_index, &routing_key).map(|target_index| {
+                CandidateTarget::Routed {
+                    step_index,
+                    target_index,
+                }
+            })
+        })
+        .collect()
 }
 
 async fn resolve_routing_key(
@@ -652,14 +613,14 @@ impl AttemptRunner {
 
     async fn run(
         mut self,
-        candidates: CandidatePlan,
+        candidates: Vec<CandidateTarget>,
         observation: &RequestObservation,
         started: Instant,
     ) -> SendResult {
-        let candidate_count = candidates.targets.len();
+        let candidate_count = candidates.len();
         let mut attempt_index = 0usize;
 
-        for (candidate_index, candidate) in candidates.targets.into_iter().enumerate() {
+        for (candidate_index, candidate) in candidates.into_iter().enumerate() {
             let is_last_candidate = candidate_index + 1 == candidate_count;
             let Some((connection, _, request_config)) =
                 resolve_candidate(&self.execution.context, candidate)
@@ -730,15 +691,6 @@ impl AttemptRunner {
         }
 
         let meta = Box::new(self.current_meta());
-        if let Some(error) = candidates.last_policy_error
-            && self.last_prepare_error.is_none()
-        {
-            self.execution
-                .capture
-                .record_rejection(crate::http::resolution_rejection(&error));
-            self.execution.capture.finish(RelayOutcome::Eof);
-            return Err((ForwardError::PolicyLimit(error), meta));
-        }
         Err((
             ForwardError::Provider(
                 self.last_prepare_error
@@ -889,23 +841,6 @@ impl AttemptRunner {
     }
 }
 
-fn check_target_policy_limits(
-    route: Route,
-    limits: crate::resolution::RequestPolicyLimits,
-    request_config: Option<&TargetRequestConfig>,
-) -> Result<(), ResolutionError> {
-    if !route.supports_param_edits() {
-        return Ok(());
-    }
-    let Some(config) = request_config else {
-        return Ok(());
-    };
-    let Some(overrides) = &config.override_params else {
-        return Ok(());
-    };
-    crate::policy_limits::check_override_params(route, limits, overrides, &config.drop_params)
-}
-
 fn compute_retry_delay(retry_index: usize, retry_after_ms: Option<u64>) -> Duration {
     let shift = u32::try_from(retry_index).unwrap_or(u32::MAX).min(10);
     let backoff_ms = RETRY_BASE_DELAY_MS.saturating_mul(1u64 << shift);
@@ -938,7 +873,7 @@ async fn send_one_attempt(
 async fn send_attempts_detached(
     execution: InFlight,
     attempts: ForwardAttempts,
-    candidates: CandidatePlan,
+    candidates: Vec<CandidateTarget>,
     observation: RequestObservation,
     started: Instant,
 ) -> SendResult {

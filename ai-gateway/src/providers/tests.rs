@@ -1886,7 +1886,6 @@ async fn forward_vm_with_headers(
     relay: &ProviderTransport,
     route: Route,
     steps: Value,
-    limits: Option<Value>,
     request_headers: &HeaderMap,
     body: &'static [u8],
 ) -> Result<Response<Body>, ForwardError> {
@@ -1899,7 +1898,7 @@ async fn forward_vm_with_headers(
         .unwrap()
         .as_secs()
         + 300;
-    let mut resolve_body = json!({
+    let resolve_body = json!({
         "version": 2,
         "attribution": { "organization_id": "org-1", "project_id": "project-1", "key_id": "key-1", "key_metadata": {}, "provider_connection_id": "conn-1" },
         "ingestion_mode": "usage",
@@ -1907,9 +1906,6 @@ async fn forward_vm_with_headers(
         "virtual_model": { "id": "vm-1", "slug": "coding" },
         "steps": steps
     });
-    if let Some(limits) = limits {
-        resolve_body["request_limits"] = limits;
-    }
     let web = FakeServer::start(move |_| {
         let body = resolve_body.clone();
         async move {
@@ -1951,11 +1947,10 @@ async fn forward_vm(
     relay: &ProviderTransport,
     route: Route,
     steps: Value,
-    limits: Option<Value>,
     body: &'static [u8],
 ) -> Result<Response<Body>, ForwardError> {
     let hdrs = headers(&[("content-type", "application/json")]);
-    forward_vm_with_headers(relay, route, steps, limits, &hdrs, body).await
+    forward_vm_with_headers(relay, route, steps, &hdrs, body).await
 }
 
 fn span_model_parameters_for_attempt(payload: &Value, routing_attempt: usize) -> Value {
@@ -2042,7 +2037,7 @@ async fn virtual_model_config_shapes_body_per_step_filters_telemetry_and_skips_c
             Some(json!({ "drop_params": ["thinking", "service_tier"] }))
         ),
     ]);
-    let res = forward_vm(&relay, Route::OpenAiResponses, steps, None, REQ)
+    let res = forward_vm(&relay, Route::OpenAiResponses, steps, REQ)
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
@@ -2055,16 +2050,10 @@ async fn virtual_model_config_shapes_body_per_step_filters_telemetry_and_skips_c
         Some(json!({ "override_params": { "max_tokens": 4096 } }))
     )]);
     assert_eq!(
-        forward_vm(
-            &relay,
-            Route::AnthropicCountTokens,
-            count_steps,
-            None,
-            COUNT_REQ
-        )
-        .await
-        .unwrap()
-        .status(),
+        forward_vm(&relay, Route::AnthropicCountTokens, count_steps, COUNT_REQ)
+            .await
+            .unwrap()
+            .status(),
         StatusCode::OK
     );
 
@@ -2139,16 +2128,9 @@ async fn virtual_model_config_applies_header_overrides_before_bedrock_sigv4() {
         ("anthropic-beta", "context-1m-2025-08-07"),
         ("x-unlisted-caller", "should-drop"),
     ]);
-    let response = forward_vm_with_headers(
-        &relay,
-        Route::AnthropicMessages,
-        steps,
-        None,
-        &hdrs,
-        REQUEST,
-    )
-    .await
-    .unwrap();
+    let response = forward_vm_with_headers(&relay, Route::AnthropicMessages, steps, &hdrs, REQUEST)
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
 
@@ -2248,88 +2230,11 @@ async fn virtual_model_config_retries_transient_statuses_and_clamps_timeouts() {
 
     for (target_relay, route, steps, body, expected_status, expected_calls) in cases {
         let started = Instant::now();
-        let res = forward_vm(target_relay, route, steps, None, body)
-            .await
-            .unwrap();
+        let res = forward_vm(target_relay, route, steps, body).await.unwrap();
         assert_eq!(
             (res.status(), calls.swap(0, Ordering::SeqCst)),
             (expected_status, expected_calls)
         );
         assert!(started.elapsed() < Duration::from_secs(1));
     }
-}
-
-#[tokio::test]
-async fn virtual_model_config_enforces_request_policy_limits_across_siblings_and_fallbacks() {
-    const REQ: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
-    let limits = Some(json!({ "allow_fast_mode": false, "max_reasoning_level": "low" }));
-    let fast = Some(json!({ "override_params": { "service_tier": "priority" } }));
-
-    let upstream = FakeServer::start(|req| async move {
-        let body = to_bytes(req.into_body(), 4096).await.unwrap();
-        let status = if serde_json::from_slice::<Value>(&body).unwrap()["model"] == "gpt-4.1-rate" {
-            StatusCode::TOO_MANY_REQUESTS
-        } else {
-            StatusCode::OK
-        };
-        Response::builder()
-            .status(status)
-            .body(Body::from(r#"{"id":"ok"}"#))
-            .unwrap()
-    })
-    .await;
-    let relay = provider(&upstream);
-
-    // 1) All steps violate policy -> refused before any upstream call.
-    let res = forward_vm(
-        &relay,
-        Route::OpenAiResponses,
-        json!([openai_step("c1", "gpt-5", fast.clone())]),
-        limits.clone(),
-        REQ,
-    )
-    .await;
-    assert!(matches!(
-        res,
-        Err(ForwardError::PolicyLimit(
-            crate::resolution::ResolutionError::FastModeNotAllowed
-        ))
-    ));
-    assert_eq!(upstream.calls(), 0);
-
-    // 2) Step 1 violates, Step 2 complies -> advances to Step 2.
-    let steps = json!([
-        openai_step("c1", "gpt-5", fast.clone()),
-        openai_step("c2", "gpt-4.1", None)
-    ]);
-    assert_eq!(
-        forward_vm(&relay, Route::OpenAiResponses, steps, limits.clone(), REQ)
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
-
-    // 3) Step 1 complies (429), Step 2 violates -> keeps Step 1's 429 (not 400).
-    let steps = json!([
-        openai_step("c1", "gpt-4.1-rate", None),
-        openai_step("c2", "gpt-5", fast.clone())
-    ]);
-    assert_eq!(
-        forward_vm(&relay, Route::OpenAiResponses, steps, limits.clone(), REQ)
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::TOO_MANY_REQUESTS
-    );
-
-    // 4) Weighted step with violating + compliant sibling picks the compliant sibling.
-    let steps = json!([{ "strategy": "weighted", "targets": [vm_target(false, "c1", "gpt-5", 50, fast), vm_target(false, "c2", "gpt-4o", 50, None)] }]);
-    assert_eq!(
-        forward_vm(&relay, Route::OpenAiResponses, steps, limits, REQ)
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
 }
