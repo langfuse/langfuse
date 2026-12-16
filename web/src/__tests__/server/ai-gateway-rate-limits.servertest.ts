@@ -172,9 +172,16 @@ describe("AI Gateway rate limits", () => {
       credential: "sk-test-credential",
       session: adminSession,
     });
-    await prisma.gatewayModelAccessPolicy.updateMany({
-      where: { organizationId: orgId },
-      data: { onlyPricedModels: false },
+    await prisma.gatewayPolicy.updateMany({
+      where: { organizationId: orgId, type: "MODEL_ACCESS" },
+      data: {
+        config: {
+          modelPatterns: ["*"],
+          onlyPricedModels: false,
+          allowFastMode: true,
+          maxReasoningLevel: null,
+        },
+      },
     });
 
     const memberKey = await createGatewayKey(orgId, member.id);

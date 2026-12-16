@@ -85,7 +85,7 @@ model User {
   tracingReadinessCreated   TracingReadinessSettings[]  @relation("CreatedByUser")
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
-  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy") @ignore
   gatewayPoliciesCreated            GatewayPolicy[]            @relation("GatewayPolicyCreatedBy")
   gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
   gatewayMcpServersCreated          GatewayMcpServer[]         @relation("GatewayMcpServerCreatedBy")
@@ -108,7 +108,7 @@ model User {
   haloAutomations                     HaloAutomation[]
   manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
-  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser") @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]            @relation("GatewayPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
@@ -164,8 +164,8 @@ model Organization {
   gatewaySpendLimits               GatewaySpendLimit[]
   gatewayGuardrails                GatewayGuardrail[]
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
-  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
-  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]           @ignore
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayPolicies                  GatewayPolicy[]
   gatewayPolicyAssignments         GatewayPolicyAssignment[]
   gatewayVirtualModels             GatewayVirtualModel[]
@@ -300,7 +300,7 @@ model ApiKey {
   gatewayAssociation  GatewayApiKeyAssociation?
   gatewaySpendLimits  GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
-  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]
   roleAssignments     RoleAssignment[]
 
@@ -629,6 +629,7 @@ model GatewayGuardrailAssignment {
   @@map("gateway_guardrail_assignments")
 }
 
+// Unused; kept until no deployed version selects from these legacy tables, then dropped.
 enum GatewayModelAccessAssignmentScope {
   ORGANIZATION
   GROUP
@@ -645,22 +646,14 @@ enum GatewayReasoningLevel {
   MAX
 }
 
-// A named set of allowed model patterns (glob `*` and `-` excludes) that grants
-// callers access to models. Policies assigned to a group, user, or API key
-// replace any ORGANIZATION ("Everyone") policy for that caller.
 model GatewayModelAccessPolicy {
   id                String                               @id @default(cuid())
   organizationId    String                               @map("organization_id")
   organization      Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name              String
-  // Model patterns granted by this policy; `[]` grants no models.
   allowedModels     Json                                 @default("[]") @map("allowed_models") @db.JsonB
-  // When true, models without an organization or Langfuse price are denied
-  // (unless the connection's provider reports billed cost directly).
   onlyPricedModels  Boolean                              @default(false) @map("only_priced_models")
-  // When false, requests asking for provider fast or priority tiers are denied.
   allowFastMode     Boolean                              @default(true) @map("allow_fast_mode")
-  // Null means no cap; when set, explicit reasoning levels above this are denied.
   maxReasoningLevel GatewayReasoningLevel?               @map("max_reasoning_level")
   createdBy         String?                              @map("created_by")
   createdByUser     User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
@@ -671,11 +664,9 @@ model GatewayModelAccessPolicy {
   @@unique([organizationId, name])
   @@index([organizationId])
   @@map("gateway_model_access_policies")
+  @@ignore
 }
 
-// Applies a model access policy to Everyone (ORGANIZATION), a Group, a User, or
-// one gateway API key. Each scope sets exactly its subject column (checked in
-// the database); each policy has at most one assignment per subject.
 model GatewayModelAccessPolicyAssignment {
   id             String                            @id @default(cuid())
   policyId       String                            @map("policy_id")
@@ -693,6 +684,7 @@ model GatewayModelAccessPolicyAssignment {
 
   @@index([organizationId, policyId], map: "gateway_model_access_policy_assignments_org_policy_idx")
   @@map("gateway_model_access_policy_assignments")
+  @@ignore
 }
 
 enum GatewayPolicyType {
@@ -1083,7 +1075,7 @@ model Group {
   roleAssignments             RoleAssignment[]
   gatewaySpendLimits          GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
-  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]
 
   @@index([orgId, displayName])

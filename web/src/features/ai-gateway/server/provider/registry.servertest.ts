@@ -352,7 +352,7 @@ describe("AI gateway provider registry", () => {
           };
         }),
       },
-      gatewayModelAccessPolicy: {
+      gatewayPolicy: {
         count: vi.fn().mockResolvedValue(0),
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "pol-default" }),

@@ -4,6 +4,7 @@ import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/
 import { GATEWAY_RATE_LIMIT_MAX_BULK_DELETE } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
 import { requireGatewayAdmin } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { requireGroupsEntitlementIfAssigned } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
+import { createGatewayPolicyBulkTargetInput } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
 import { GatewayRateLimitService } from "@/src/features/ai-gateway/server/rateLimits/gatewayRateLimitService";
 import { GatewayModelPatternsSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
 import {
@@ -30,19 +31,9 @@ const rateLimitWriteFields = {
   assignments: GatewayRateLimitAssignmentsInputSchema,
 };
 
-const bulkTargetInput = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("ids"),
-    ids: z
-      .array(z.string().min(1))
-      .min(1)
-      .max(GATEWAY_RATE_LIMIT_MAX_BULK_DELETE),
-  }),
-  z.object({
-    type: z.literal("matching"),
-    searchQuery: z.string().trim().optional(),
-  }),
-]);
+const bulkTargetInput = createGatewayPolicyBulkTargetInput(
+  GATEWAY_RATE_LIMIT_MAX_BULK_DELETE,
+);
 
 function requireRateLimitGroupsEntitlement(params: {
   sessionUser: Parameters<typeof throwIfNoEntitlement>[0]["sessionUser"];

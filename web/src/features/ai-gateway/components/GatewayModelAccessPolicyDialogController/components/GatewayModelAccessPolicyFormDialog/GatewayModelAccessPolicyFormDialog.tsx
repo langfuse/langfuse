@@ -18,13 +18,15 @@ import type {
 } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import {
-  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH,
-  GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
   GATEWAY_REASONING_LEVEL_DEFAULT_CAP,
   GATEWAY_REASONING_LEVEL_LABELS,
   GATEWAY_REASONING_LEVELS,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import {
+  GATEWAY_DEFAULT_EVERYONE_LABEL,
+  GATEWAY_TARGET_MAX_ASSIGNMENTS,
+} from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { GATEWAY_MODEL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayModelPatternHelp";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
@@ -45,7 +47,7 @@ const formSchema = z.object({
   maxReasoningLevel: z.enum(GATEWAY_REASONING_LEVELS).nullable(),
   targets: createGatewayTargetsFormSchema({
     emptyMessage: "Select who this policy applies to",
-    maxTargets: GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
+    maxTargets: GATEWAY_TARGET_MAX_ASSIGNMENTS,
   }),
 });
 
@@ -70,7 +72,7 @@ export function GatewayModelAccessPolicyFormDialog({
   enabledModels,
   pricedModels,
   targetPicker,
-  everyoneOption = { label: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL },
+  everyoneOption = { label: GATEWAY_DEFAULT_EVERYONE_LABEL },
   isSubmitting,
   errorMessage,
   onSubmit,
@@ -186,8 +188,8 @@ export function GatewayModelAccessPolicyFormDialog({
         >
           <p className="text-muted-foreground text-sm">
             Policies targeting a group, user, or API key replace the{" "}
-            {GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL} policy. If a caller
-            matches multiple policies, their allowed models are combined.
+            {GATEWAY_DEFAULT_EVERYONE_LABEL} policy. If a caller matches
+            multiple policies, their allowed models are combined.
           </p>
 
           <Form.InputField

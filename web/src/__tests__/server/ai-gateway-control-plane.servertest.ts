@@ -291,12 +291,17 @@ async function prepare(
     data: { name: "Gateway ingestion", orgId: org.id },
   });
   await createOrgMembership(prisma, { orgId: org.id, userId: user.id, role });
-  await prisma.gatewayModelAccessPolicy.create({
+  await prisma.gatewayPolicy.create({
     data: {
       organizationId: org.id,
+      type: "MODEL_ACCESS",
       name: "Default",
-      allowedModels: ["*"],
-      onlyPricedModels: false,
+      config: {
+        modelPatterns: ["*"],
+        onlyPricedModels: false,
+        allowFastMode: true,
+        maxReasoningLevel: null,
+      },
       assignments: {
         create: [{ organizationId: org.id, scope: "ORGANIZATION" }],
       },

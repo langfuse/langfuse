@@ -20,7 +20,6 @@ import {
 } from "@langfuse/shared/src/server";
 import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
-import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyRepository";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 import { GatewayPolicyRepository } from "@/src/features/ai-gateway/server/policies/gatewayPolicyRepository";
 
@@ -398,13 +397,6 @@ export class GatewayProviderService {
         );
         if (name !== undefined) {
           await this.apiKeyRepository.renameConnectionInModelPatterns(tx, {
-            organizationId: params.organizationId,
-            previousName: existing.name,
-            name,
-          });
-          await new GatewayModelAccessPolicyRepository(
-            tx,
-          ).renameConnectionInModelPatterns(tx, {
             organizationId: params.organizationId,
             previousName: existing.name,
             name,

@@ -8,10 +8,8 @@ import {
   GatewayModelAccessPolicyFormDialog,
   type GatewayModelAccessPolicyFormValues,
 } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/GatewayModelAccessPolicyFormDialog";
-import {
-  GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
-  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
-} from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
@@ -112,7 +110,7 @@ function buildEveryoneOption(
   defaultPolicyId: string | null,
 ): GatewayEveryoneOptionOverride {
   const base: GatewayEveryoneOptionOverride = {
-    label: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+    label: GATEWAY_DEFAULT_EVERYONE_LABEL,
   };
   if (state.mode === "bulkTargets") {
     if (state.selectedCount > 1) {
@@ -220,7 +218,7 @@ function PolicyDialogContent({
         initialTargets={
           state.initialAssignments
             ? assignmentsToTargetOptions(state.initialAssignments, {
-                everyoneLabel: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+                everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
               })
             : []
         }
@@ -286,7 +284,7 @@ function PolicyDialogContent({
           allowFastMode: state.policy.allowFastMode,
           maxReasoningLevel: state.policy.maxReasoningLevel,
           targets: assignmentsToTargetOptions(state.policy.assignments, {
-            everyoneLabel: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+            everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
           }),
         };
 
