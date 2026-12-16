@@ -11,6 +11,7 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 
 import { BillingUsageChart } from "./BillingUsageChart";
 import { BillingPlanCard } from "./BillingPlanCard";
+import { BillingMigrationNotice } from "./BillingMigrationNotice";
 import { BillingScheduleNotification } from "./BillingScheduleNotification";
 import {
   ChbCheckoutActivationBanner,
@@ -21,6 +22,7 @@ import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
 import { useBillingInformation } from "./useBillingInformation";
+import { useOpenBillingSupport } from "./useOpenBillingSupport";
 import { api } from "@/src/utils/api";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { MAX_EVENTS_FREE_PLAN } from "@/src/ee/features/billing/constants";
@@ -44,8 +46,13 @@ export const BillingSettings = () => {
     hasActiveSubscription,
     planLabel,
     cancellation,
+    migration,
     scheduledPlanSwitch,
   } = useBillingInformation();
+  const openSupport = useOpenBillingSupport({
+    organization,
+    billingProvider,
+  });
   const chbCheckoutActivation = useChbCheckoutActivation();
   const chbPlanChange = useChbPlanChange();
   const usage = api.cloudBilling.getUsage.useQuery(
@@ -64,9 +71,11 @@ export const BillingSettings = () => {
       },
     },
   );
+  // A promotion code would change the subscription a scheduled move ends.
   const showBillingDiscount = Boolean(
     organization?.cloudConfig?.stripe?.activeSubscriptionId &&
-    billingProvider !== "clickhouse",
+    billingProvider !== "clickhouse" &&
+    migration?.status !== "scheduled",
   );
 
   if (!hasAccess) {
@@ -79,6 +88,13 @@ export const BillingSettings = () => {
 
   return (
     <div>
+      {migration ? (
+        <BillingMigrationNotice
+          migration={migration}
+          planLabel={planLabel}
+          onContactSupport={() => openSupport("migration_notice")}
+        />
+      ) : null}
       {cancellation ? (
         <BillingScheduleNotification
           type="cancellation"

@@ -36,6 +36,7 @@ pub(crate) enum McpAuthType {
     None,
     ApiKeyShared,
     ApiKeyUser,
+    OauthUser,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]

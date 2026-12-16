@@ -3,7 +3,15 @@ import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 
 import type { Session } from "next-auth";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 import * as SharedServer from "@langfuse/shared/src/server";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
@@ -1469,6 +1477,89 @@ describe("AI gateway control plane", () => {
           orgId: setup.org.id,
         }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+  });
+
+  describe("feedback submissions", () => {
+    const feedbackWebhook = "https://hooks.slack.com/services/gateway-test";
+    const feedback = { topics: ["something_broken" as const] };
+    const originalFeedbackEnv = {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+      LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK:
+        env.LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK,
+    };
+    let sinkFetch: MockInstance<typeof fetch>;
+
+    beforeEach(() => {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+        LANGFUSE_FEEDBACK_INTAKE_SLACK_WEBHOOK: feedbackWebhook,
+      });
+      sinkFetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response("ok"));
+    });
+
+    afterEach(() => {
+      sinkFetch.mockRestore();
+      Object.assign(env, originalFeedbackEnv);
+    });
+
+    const expectPostedFor = (orgId: string) =>
+      expect(sinkFetch).toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.objectContaining({
+          body: expect.stringContaining(`Org: ${orgId}`),
+        }),
+      );
+
+    it("rejects another organization's owner without posting feedback", async () => {
+      const tenantA = await prepare();
+      const tenantB = await prepare();
+
+      await expect(
+        tenantB.caller.aiGateway.submitFeedback({
+          orgId: tenantA.org.id,
+          ...feedback,
+        }),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      });
+      expect(sinkFetch).not.toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.anything(),
+      );
+
+      await expect(
+        tenantB.caller.aiGateway.submitFeedback({
+          orgId: tenantB.org.id,
+          ...feedback,
+        }),
+      ).resolves.toEqual({ id: expect.any(String) });
+      expectPostedFor(tenantB.org.id);
+    });
+
+    it("requires gateway:read or gateway:invoke within the organization", async () => {
+      const setup = await prepare();
+      const none = await createCallerForOrganizationRole(setup, Role.NONE);
+
+      await expect(
+        none.aiGateway.submitFeedback({ orgId: setup.org.id, ...feedback }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(sinkFetch).not.toHaveBeenCalledWith(
+        feedbackWebhook,
+        expect.anything(),
+      );
+
+      // VIEWER holds only gateway:read; MEMBER also holds gateway:invoke.
+      for (const role of [Role.VIEWER, Role.MEMBER]) {
+        const caller = await createCallerForOrganizationRole(setup, role);
+        await expect(
+          caller.aiGateway.submitFeedback({ orgId: setup.org.id, ...feedback }),
+        ).resolves.toEqual({ id: expect.any(String) });
+      }
+      expectPostedFor(setup.org.id);
     });
   });
 

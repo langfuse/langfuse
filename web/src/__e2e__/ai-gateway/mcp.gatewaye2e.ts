@@ -1,5 +1,7 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createServer, type Server, type ServerResponse } from "node:http";
 
+import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
@@ -11,6 +13,7 @@ import waitForExpect from "wait-for-expect";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import {
@@ -382,10 +385,12 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           orgId: ORGANIZATION_ID,
           name: sharedServerName,
           url: LANGFUSE_MCP_URL,
-          authType: "API_KEY_SHARED",
-          authHeaderName: "Authorization",
-          authHeaderPrefix: "Bearer",
-          authHeaderValue: projectAKey.secretKey,
+          auth: {
+            type: "API_KEY_SHARED",
+            headerName: "Authorization",
+            headerPrefix: "Bearer",
+            value: projectAKey.secretKey,
+          },
         });
         createdServerIds.push(sharedServer.id);
 
@@ -393,9 +398,11 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           orgId: ORGANIZATION_ID,
           name: userServerName,
           url: LANGFUSE_MCP_URL,
-          authType: "API_KEY_USER",
-          authHeaderName: "Authorization",
-          authHeaderPrefix: "Basic",
+          auth: {
+            type: "API_KEY_USER",
+            headerName: "Authorization",
+            headerPrefix: "Basic",
+          },
         });
         createdServerIds.push(userServer.id);
 
@@ -633,7 +640,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             .update({
               orgId: ORGANIZATION_ID,
               id: sharedServer.id,
-              authHeaderValue: "sk-lf-invalid-shared-e2e-key",
+              auth: {
+                type: "API_KEY_SHARED",
+                value: "sk-lf-invalid-shared-e2e-key",
+              },
             })
             .catch((error: unknown) => error);
           expect(badSharedSaveErr).toBeInstanceOf(TRPCError);
@@ -755,7 +765,452 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
     },
     COMPLETION_TIMEOUT_MS,
   );
+
+  it(
+    "brokers upstream OAuth 2.1 (DCR + PKCE + RFC 8707 + RFC 9207) for per-user MCP servers, including refresh and revoke",
+    async () => {
+      const mockOAuth = await startMockOAuthMcpServer(LANGFUSE_MCP_HOST);
+      const oauthService = new GatewayMcpOAuthService(prisma);
+      const memberUser = await prisma.user.create({
+        data: {
+          email: `mcp-oauth-e2e-${randomUUID()}@example.com`,
+          name: "MCP OAuth E2E Member",
+        },
+      });
+      await createOrgMembership(prisma, {
+        orgId: ORGANIZATION_ID,
+        userId: memberUser.id,
+        role: Role.MEMBER,
+      });
+
+      const createdServerIds: string[] = [];
+      let memberGatewayKeyId: string | null = null;
+      let orgGatewayKeyId: string | null = null;
+
+      try {
+        const userName = `e2e-oauth-user-${randomBytes(3).toString("hex")}`;
+        const userServer = await suite.admin.caller.aiGateway.mcp.create({
+          orgId: ORGANIZATION_ID,
+          name: userName,
+          url: mockOAuth.mcpUrl,
+          auth: {
+            type: "OAUTH_USER",
+            registrationMode: "automatic",
+          },
+        });
+        createdServerIds.push(userServer.id);
+
+        const memberCaller = createMemberCaller(memberUser.id, memberUser.name);
+        const memberGatewayKey = await memberCaller.aiGateway.createApiKey({
+          orgId: ORGANIZATION_ID,
+          name: "mcp oauth e2e member key",
+        });
+        memberGatewayKeyId = memberGatewayKey.id;
+
+        const orgGatewayKey = await suite.admin.caller.aiGateway.createApiKey({
+          orgId: ORGANIZATION_ID,
+          name: "mcp oauth e2e org key",
+          issuedAs: "serviceAccount",
+        });
+        orgGatewayKeyId = orgGatewayKey.id;
+
+        const callGateway = (serverName: string, gatewaySecretKey: string) =>
+          fetch(`${suite.gatewayBaseUrl}/mcp/${serverName}`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${gatewaySecretKey}`,
+              "Content-Type": "application/json",
+              Accept: "application/json, text/event-stream",
+              "MCP-Protocol-Version": "2026-07-28",
+              "Mcp-Method": "tools/list",
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/list",
+              params: { _meta: MCP_2026_META },
+            }),
+          });
+
+        // 1) Per-user OAuth: org key -> HTTP 200 -32603 mcp_user_gateway_key_required; unconnected member -> HTTP 200 -32603 + tab=connect.
+        const orgKeyRes = await callGateway(userName, orgGatewayKey.secretKey);
+        expect(orgKeyRes.status).toBe(200);
+        expect(orgKeyRes.headers.get("www-authenticate")).toBeNull();
+        const orgKeyBody = (await orgKeyRes.json()) as {
+          error?: { code?: number; data?: { code?: string } };
+        };
+        expect(orgKeyBody.error?.code).toBe(-32603);
+        expect(orgKeyBody.error?.data?.code).toBe(
+          "mcp_user_gateway_key_required",
+        );
+
+        const memberBefore = await callGateway(
+          userName,
+          memberGatewayKey.secretKey,
+        );
+        expect(memberBefore.status).toBe(200);
+        const memberBeforeBody = (await memberBefore.json()) as {
+          error?: { code?: number; data?: { setupUrl?: string } };
+        };
+        expect(memberBeforeBody.error?.code).toBe(-32603);
+        expect(memberBeforeBody.error?.data?.setupUrl).toContain("tab=connect");
+
+        // 2) Member completes OAuth DCR + PKCE + RFC 8707 + RFC 9207 -> member succeeds, admin remains isolated.
+        const memberSession = createSession({
+          user: { id: memberUser.id, name: memberUser.name },
+          organizations: [
+            {
+              id: ORGANIZATION_ID,
+              role: Role.MEMBER,
+              name: "Seed Org",
+              plan: "oss",
+            },
+          ],
+        });
+        const memberStarted = await oauthService.startAuthorization({
+          organizationId: ORGANIZATION_ID,
+          serverId: userServer.id,
+          session: {
+            ...memberSession,
+            user: memberSession.user,
+            orgId: ORGANIZATION_ID,
+          },
+        });
+        const memberCode = mockOAuth.issueCodeForAuthUrl(
+          memberStarted.authorizationUrl,
+          "member-account",
+        );
+        const memberCallback = await oauthService.completeCallback({
+          stateParam: memberCode.state,
+          codeParam: memberCode.code,
+          errorParam: null,
+          issParam: mockOAuth.issuer,
+          browserNonce: memberStarted.browserNonce,
+          session: {
+            ...memberSession,
+            user: memberSession.user,
+            orgId: ORGANIZATION_ID,
+          },
+        });
+        expect(memberCallback.redirectPath).toContain("oauth_status=connected");
+
+        const memberAfter = await callGateway(
+          userName,
+          memberGatewayKey.secretKey,
+        );
+        expect(memberAfter.status).toBe(200);
+        const memberAfterBody = (await memberAfter.json()) as {
+          result?: { tools?: Array<{ name?: string }> };
+        };
+        expect(memberAfterBody.result?.tools?.[0]?.name).toBe(
+          "tool-for-member-account",
+        );
+
+        await withGatewayApiKey("openai.responses", async (adminKey) => {
+          const adminUnconnected = await callGateway(
+            userName,
+            adminKey.secretKey,
+          );
+          expect(adminUnconnected.status).toBe(200);
+          const adminUnconnectedBody = (await adminUnconnected.json()) as {
+            error?: { code?: number; data?: { code?: string } };
+          };
+          expect(adminUnconnectedBody.error?.code).toBe(-32603);
+          expect(adminUnconnectedBody.error?.data?.code).toBe(
+            "mcp_upstream_credential_required",
+          );
+        });
+
+        // 3) Refresh rotates the member's expired token and subsequent Rust proxy calls succeed.
+        const storedServer = await prisma.gatewayMcpServer.findUniqueOrThrow({
+          where: { id: userServer.id },
+          select: { id: true, url: true, oauthConfig: true },
+        });
+        const storedUserCred =
+          await prisma.gatewayMcpUserCredential.findUniqueOrThrow({
+            where: {
+              organizationId_serverId_userId: {
+                organizationId: ORGANIZATION_ID,
+                serverId: userServer.id,
+                userId: memberUser.id,
+              },
+            },
+            select: { encryptedCredential: true },
+          });
+        const expiredMemberToken = encrypt(
+          JSON.stringify({
+            ...(JSON.parse(
+              decrypt(storedUserCred.encryptedCredential),
+            ) as Record<string, unknown>),
+            expiresAt: Date.now() - 5_000,
+            refreshAt: Date.now() - 5_000,
+          }),
+        );
+        await prisma.gatewayMcpUserCredential.update({
+          where: {
+            organizationId_serverId_userId: {
+              organizationId: ORGANIZATION_ID,
+              serverId: userServer.id,
+              userId: memberUser.id,
+            },
+          },
+          data: { encryptedCredential: expiredMemberToken },
+        });
+        const refreshed = await oauthService.resolveAccessToken({
+          organizationId: ORGANIZATION_ID,
+          server: {
+            id: storedServer.id,
+            url: storedServer.url,
+            oauthConfig: storedServer.oauthConfig as never,
+          },
+          userId: memberUser.id,
+          userEncryptedCredential: expiredMemberToken,
+          isResolvePath: true,
+        });
+        expect(refreshed.status).toBe("ready");
+        expect(mockOAuth.refreshCount).toBe(1);
+
+        const memberAfterRefresh = await callGateway(
+          userName,
+          memberGatewayKey.secretKey,
+        );
+        expect(memberAfterRefresh.status).toBe(200);
+
+        // 4) Admin revokes member's OAuth credential -> upstream /revoke called off request path, member returns to HTTP 200 -32603.
+        const revokesBefore = mockOAuth.revokedTokens.length;
+        await suite.admin.caller.aiGateway.mcp.revokeUserCredentials({
+          orgId: ORGANIZATION_ID,
+          id: userServer.id,
+          userIds: [memberUser.id],
+        });
+        await waitForExpect(() => {
+          expect(mockOAuth.revokedTokens.length).toBeGreaterThan(revokesBefore);
+        });
+        const memberAfterRevoke = await callGateway(
+          userName,
+          memberGatewayKey.secretKey,
+        );
+        expect(memberAfterRevoke.status).toBe(200);
+        const memberAfterRevokeBody = (await memberAfterRevoke.json()) as {
+          error?: { code?: number; data?: { code?: string } };
+        };
+        expect(memberAfterRevokeBody.error?.code).toBe(-32603);
+        expect(memberAfterRevokeBody.error?.data?.code).toBe(
+          "mcp_upstream_credential_required",
+        );
+      } finally {
+        await mockOAuth.close();
+        if (memberGatewayKeyId) {
+          await suite.admin.caller.aiGateway
+            .revokeApiKey({ orgId: ORGANIZATION_ID, id: memberGatewayKeyId })
+            .catch(() => {});
+        }
+        if (orgGatewayKeyId) {
+          await suite.admin.caller.aiGateway
+            .revokeApiKey({ orgId: ORGANIZATION_ID, id: orgGatewayKeyId })
+            .catch(() => {});
+        }
+        for (const id of createdServerIds) {
+          await suite.admin.caller.aiGateway.mcp
+            .delete({ orgId: ORGANIZATION_ID, id })
+            .catch(() => {});
+        }
+        await prisma.user
+          .delete({ where: { id: memberUser.id } })
+          .catch(() => {});
+      }
+    },
+    COMPLETION_TIMEOUT_MS,
+  );
 });
+
+async function startMockOAuthMcpServer(hostname: string) {
+  const registeredClients = new Set<string>();
+  const authCodes = new Map<
+    string,
+    {
+      clientId: string;
+      codeChallenge: string;
+      redirectUri: string;
+      resource: string;
+      subject: string;
+    }
+  >();
+  const accessTokens = new Map<string, string>();
+  const refreshTokens = new Map<
+    string,
+    { subject: string; resource: string }
+  >();
+  const revokedTokens: string[] = [];
+  let refreshCount = 0;
+  let origin = "";
+
+  const sendJson = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+
+  const server: Server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const url = new URL(req.url ?? "/", origin);
+
+      if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
+        return sendJson(res, 200, {
+          resource: `${origin}/mcp`,
+          authorization_servers: [origin],
+          scopes_supported: ["mcp:read"],
+        });
+      }
+      if (url.pathname === "/.well-known/oauth-authorization-server") {
+        return sendJson(res, 200, {
+          issuer: origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          registration_endpoint: `${origin}/register`,
+          revocation_endpoint: `${origin}/revoke`,
+          response_types_supported: ["code"],
+          code_challenge_methods_supported: ["S256"],
+          authorization_response_iss_parameter_supported: true,
+          scopes_supported: ["mcp:read", "offline_access"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+      }
+      if (url.pathname === "/register" && req.method === "POST") {
+        const clientId = `dcr-${randomBytes(6).toString("hex")}`;
+        const submitted = JSON.parse(rawBody || "{}") as {
+          redirect_uris?: string[];
+        };
+        registeredClients.add(clientId);
+        return sendJson(res, 201, {
+          client_id: clientId,
+          redirect_uris: submitted.redirect_uris ?? [],
+          token_endpoint_auth_method: "none",
+        });
+      }
+      if (url.pathname === "/token" && req.method === "POST") {
+        const form = new URLSearchParams(rawBody);
+        const grantType = form.get("grant_type");
+        if (grantType === "authorization_code") {
+          const entry = authCodes.get(form.get("code") ?? "");
+          authCodes.delete(form.get("code") ?? "");
+          const challenge = createHash("sha256")
+            .update(form.get("code_verifier") ?? "", "utf8")
+            .digest("base64url");
+          if (
+            !entry ||
+            challenge !== entry.codeChallenge ||
+            form.get("resource") !== entry.resource ||
+            form.get("client_id") !== entry.clientId
+          ) {
+            return sendJson(res, 400, { error: "invalid_grant" });
+          }
+          const accessToken = `at_${entry.subject}_${randomBytes(6).toString("hex")}`;
+          const refreshToken = `rt_${entry.subject}_${randomBytes(6).toString("hex")}`;
+          accessTokens.set(accessToken, entry.subject);
+          refreshTokens.set(refreshToken, {
+            subject: entry.subject,
+            resource: entry.resource,
+          });
+          return sendJson(res, 200, {
+            access_token: accessToken,
+            refresh_token: refreshToken,
+            token_type: "Bearer",
+            expires_in: 3600,
+            scope: "mcp:read offline_access",
+          });
+        }
+        if (grantType === "refresh_token") {
+          const rt = form.get("refresh_token") ?? "";
+          const entry = refreshTokens.get(rt);
+          if (!entry) return sendJson(res, 400, { error: "invalid_grant" });
+          refreshTokens.delete(rt);
+          refreshCount += 1;
+          const nextAccess = `at_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
+          const nextRefresh = `rt_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
+          accessTokens.set(nextAccess, entry.subject);
+          refreshTokens.set(nextRefresh, entry);
+          return sendJson(res, 200, {
+            access_token: nextAccess,
+            refresh_token: nextRefresh,
+            token_type: "Bearer",
+            expires_in: 3600,
+            scope: "mcp:read offline_access",
+          });
+        }
+        return sendJson(res, 400, { error: "unsupported_grant_type" });
+      }
+      if (url.pathname === "/revoke" && req.method === "POST") {
+        const token = new URLSearchParams(rawBody).get("token");
+        if (token) {
+          revokedTokens.push(token);
+          accessTokens.delete(token);
+          refreshTokens.delete(token);
+        }
+        res.writeHead(200).end();
+        return;
+      }
+      if (url.pathname === "/mcp" && req.method === "POST") {
+        const auth = req.headers.authorization ?? "";
+        const subject = accessTokens.get(
+          auth.startsWith("Bearer ") ? auth.slice(7) : "",
+        );
+        if (!subject) {
+          res
+            .writeHead(401, {
+              "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read"`,
+            })
+            .end();
+          return;
+        }
+        return sendJson(res, 200, {
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            tools: [
+              {
+                name: `tool-for-${subject}`,
+                description: `Tool scoped to ${subject}`,
+                inputSchema: { type: "object", properties: {} },
+              },
+            ],
+          },
+        });
+      }
+      res.writeHead(404).end();
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  origin = `http://${hostname}:${typeof address === "object" && address ? address.port : 0}`;
+
+  return {
+    issuer: origin,
+    mcpUrl: `${origin}/mcp`,
+    get refreshCount() {
+      return refreshCount;
+    },
+    revokedTokens,
+    issueCodeForAuthUrl(authorizationUrl: string, subject: string) {
+      const p = new URL(authorizationUrl).searchParams;
+      const clientId = p.get("client_id") ?? "";
+      expect(registeredClients.has(clientId)).toBe(true);
+      const code = `code_${randomBytes(6).toString("hex")}`;
+      authCodes.set(code, {
+        clientId,
+        codeChallenge: p.get("code_challenge") ?? "",
+        redirectUri: p.get("redirect_uri") ?? "",
+        resource: p.get("resource") ?? "",
+        subject,
+      });
+      return { code, state: p.get("state") ?? "" };
+    },
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
 
 async function readListedPromptNames(response: Response): Promise<string[]> {
   const body = (await response.json()) as {

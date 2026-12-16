@@ -163,7 +163,6 @@
       "src/features/prompts/components/SetPromptVersionLabels/index.tsx: filename not PascalCase",
       "src/features/prompts/components/timeline.tsx: filename not PascalCase; 2 components: Timeline, TimelineItem",
       "src/features/public-api/components/LLMApiKeyList.tsx: component LlmApiKeyList != filename",
-      "src/features/score-analytics/components/charts/HeatmapCell.tsx: component HeatmapCellComponent != filename",
       "src/features/score-configs/components/ArchiveScoreConfigButton.tsx: component ArchiveScoreConfigPopoverController != filename",
       "src/features/scores/components/multi-select-key-values.tsx: filename not PascalCase",
       "src/features/traces/components/ObservationMetadataBadgesSimple/ObservationMetadataBadgesSimple.tsx: 5 components: LatencyBadge, TimeToFirstTokenBadge, EnvironmentBadge, ReleaseBadge, VersionBadge",

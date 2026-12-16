@@ -120,16 +120,21 @@ export type TopicGroupControls = {
   /** The group shown full size; null shows every shown group. */
   openGroupId: string | null;
   layout: TopicGroupLayout;
+  /** False lists the topics flat, without their groups. */
+  grouped: boolean;
   /** Unassigned drawn on the map; otherwise it waits in the rail. */
   showUnassigned: boolean;
   setGroupShown: (groupId: string, shown: boolean) => void;
   openGroup: (groupId: string | null) => void;
   setLayout: (layout: TopicGroupLayout) => void;
+  setGrouped: (grouped: boolean) => void;
   setShowUnassigned: (shown: boolean) => void;
   reset: () => void;
 };
 
 type GroupOverrides = Record<string, boolean>;
+/** Grouped or flat, stored beside the group switches. */
+const GROUPED_KEY = "__grouped";
 
 /** Shown groups: the user's switches, else the facet's defaults. Stale group IDs are ignored. */
 function resolveShownGroups(
@@ -145,8 +150,8 @@ function resolveShownGroups(
 
 /**
  * Group switches live for the session, per map and facet: group IDs change
- * with refits, and lasting defaults belong to the facet. The treemap layout is
- * a lasting preference.
+ * with refits, and lasting defaults belong to the facet. Grouped or flat is
+ * stored with them; the treemap layout is a lasting preference.
  */
 export function useTopicGroupView({
   projectId,
@@ -170,6 +175,7 @@ export function useTopicGroupView({
   const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
   const overrides = stored[viewKey];
   const shownGroupIds = resolveShownGroups(groups, overrides);
+  const grouped = overrides?.[GROUPED_KEY] ?? true;
   const openGroupId =
     open?.key === viewKey && groups.some((group) => group.id === open.id)
       ? open.id
@@ -197,10 +203,16 @@ export function useTopicGroupView({
     shownGroupIds,
     openGroupId,
     layout: layout === "topics" ? "topics" : "groups",
-    showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? false,
+    grouped,
+    // Grouped, Unassigned waits in the rail; flat has no rail, so it starts on the map.
+    showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? !grouped,
     setGroupShown,
     openGroup,
     setLayout,
+    setGrouped: (next) => {
+      setGroupShown(GROUPED_KEY, next);
+      if (!next) setOpen(null);
+    },
     setShowUnassigned: (shown) => setGroupShown(UNASSIGNED_TOPIC_ID, shown),
     reset,
   };

@@ -78,10 +78,9 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
+import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
 
 const AUTO_SCROLL_THRESHOLD_PX = 50;
-// Enter alone sends in the window; Shift+Enter breaks the line.
-const WINDOW_SUBMIT_SHORTCUT = { keys: ["Enter"] } as const;
 // A starter previews its prompt from the pointer or from keyboard focus.
 type StarterPreviewSource = "pointer" | "focus";
 const NO_STARTER_PREVIEW: Record<StarterPreviewSource, string | null> = {
@@ -1172,11 +1171,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     }}
                   />
                 ) : (
-                  <DsButton
+                  <InAppAgentAskButton
                     key="ask"
-                    text="Ask"
                     type="submit"
-                    shortcut={WINDOW_SUBMIT_SHORTCUT}
                     disabled={isSubmitDisabled || !input.trim()}
                   />
                 )}

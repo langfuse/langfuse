@@ -1,6 +1,6 @@
 import { InvalidRequestError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { env } from "@/src/env.mjs";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
@@ -109,26 +109,8 @@ describe("GatewayMcpServerService", () => {
     }
   });
 
-  it("rejects create and update URLs matching the gateway's own public origin", async () => {
-    const prisma = {
-      gatewayMcpServer: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "srv-1",
-          organizationId: "org-1",
-          name: "docs",
-          url: "https://mcp.example.com/mcp",
-          authType: "NONE",
-          authHeaderName: null,
-          authHeaderPrefix: null,
-          encryptedCredential: null,
-          disabledCapabilities: [],
-          createdBy: "user-1",
-          createdAt: new Date("2026-12-10T00:00:00.000Z"),
-          updatedAt: new Date("2026-12-10T00:00:00.000Z"),
-        }),
-      },
-    } as unknown as PrismaClient;
-    const service = new GatewayMcpServerService(prisma);
+  it("rejects create URLs matching the gateway's own public origin", async () => {
+    const service = new GatewayMcpServerService({} as PrismaClient);
 
     const mutableEnv = env as { LANGFUSE_AI_GATEWAY_PUBLIC_URL?: string };
     const originalPublicUrl = mutableEnv.LANGFUSE_AI_GATEWAY_PUBLIC_URL;
@@ -139,15 +121,6 @@ describe("GatewayMcpServerService", () => {
         service.create({
           organizationId: "org-1",
           name: "self-loop",
-          url: "https://gateway.cloud.langfuse.com/mcp/docs",
-          session: testSession,
-        }),
-      ).rejects.toThrow("AI Gateway URL cannot be used as an MCP server URL");
-
-      await expect(
-        service.update({
-          organizationId: "org-1",
-          id: "srv-1",
           url: "https://gateway.cloud.langfuse.com/mcp/docs",
           session: testSession,
         }),
@@ -165,21 +138,11 @@ describe("GatewayMcpServerService", () => {
         organizationId: "org-1",
         name: "shared-missing-key",
         url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_SHARED",
-        authHeaderName: "Authorization",
-        authHeaderPrefix: "Bearer",
-        session: testSession,
-      }),
-    ).rejects.toThrow(InvalidRequestError);
-
-    await expect(
-      service.create({
-        organizationId: "org-1",
-        name: "user-with-shared-key",
-        url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_USER",
-        authHeaderName: "X-API-Key",
-        authHeaderValue: "secret",
+        auth: {
+          type: "API_KEY_SHARED",
+          headerName: "Authorization",
+          headerPrefix: "Bearer",
+        },
         session: testSession,
       }),
     ).rejects.toThrow(InvalidRequestError);
@@ -189,8 +152,27 @@ describe("GatewayMcpServerService", () => {
         organizationId: "org-1",
         name: "reserved-header",
         url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_USER",
-        authHeaderName: "Host",
+        auth: {
+          type: "API_KEY_USER",
+          headerName: "Host",
+        },
+        session: testSession,
+      }),
+    ).rejects.toThrow(InvalidRequestError);
+  });
+
+  it("enforces OAuth configuration rules for per-user mode", async () => {
+    const service = new GatewayMcpServerService({} as PrismaClient);
+
+    await expect(
+      service.create({
+        organizationId: "org-1",
+        name: "oauth-static-missing-id",
+        url: "https://1.1.1.1/mcp",
+        auth: {
+          type: "OAUTH_USER",
+          registrationMode: "static",
+        },
         session: testSession,
       }),
     ).rejects.toThrow(InvalidRequestError);
