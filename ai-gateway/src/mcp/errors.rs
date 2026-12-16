@@ -51,6 +51,22 @@ pub(super) struct ForwardedResponseHeaders {
     pub(super) session_id: Option<HeaderValue>,
 }
 
+impl ForwardedResponseHeaders {
+    pub(super) fn from_upstream(
+        headers: &axum::http::HeaderMap,
+        protocol_version: Option<&'static str>,
+        session_id: Option<HeaderValue>,
+    ) -> Self {
+        Self {
+            content_type: headers.get(header::CONTENT_TYPE).cloned(),
+            retry_after: headers.get(header::RETRY_AFTER).cloned(),
+            allow: headers.get(header::ALLOW).cloned(),
+            protocol_version,
+            session_id,
+        }
+    }
+}
+
 pub(super) enum UpstreamReadError {
     Timeout,
     Capacity,

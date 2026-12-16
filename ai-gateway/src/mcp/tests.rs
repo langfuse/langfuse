@@ -1803,6 +1803,98 @@ async fn handles_oauth_user_auth_type_and_http_200_reauth_hints() {
     );
 }
 
+fn json_resp(status: StatusCode, sid: Option<&str>, body: impl Into<Body>) -> Response<Body> {
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(sid) = sid {
+        builder = builder.header("mcp-session-id", sid);
+    }
+    builder.body(body.into()).unwrap()
+}
+
+fn sse_resp(sid: Option<&str>, body: impl Into<Body>) -> Response<Body> {
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream");
+    if let Some(sid) = sid {
+        builder = builder.header("mcp-session-id", sid);
+    }
+    builder.body(body.into()).unwrap()
+}
+
+fn header_str(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned)
+}
+
+async fn read_sse_json(response: reqwest::Response) -> Value {
+    let text = response.text().await.unwrap();
+    let line = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .find(|line| line.contains("result") || line.contains("error"))
+        .unwrap();
+    serde_json::from_str(line).unwrap()
+}
+
+struct McpTestClient {
+    http: reqwest::Client,
+    endpoint: String,
+}
+
+impl McpTestClient {
+    fn new(gateway_url: &str) -> Self {
+        Self {
+            http: reqwest::Client::new(),
+            endpoint: format!("{gateway_url}/mcp/docs"),
+        }
+    }
+
+    async fn post(
+        &self,
+        key: &str,
+        proto: Option<&str>,
+        sid: Option<&str>,
+        body: &Value,
+    ) -> reqwest::Response {
+        let mut req = post_json(&self.http, &self.endpoint, body)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"));
+        if let Some(proto) = proto {
+            req = req.header("mcp-protocol-version", proto);
+        }
+        if let Some(sid) = sid {
+            req = req.header("mcp-session-id", sid);
+        }
+        req.send().await.unwrap()
+    }
+
+    async fn init(&self, key: &str, id: Value, ver: &str, sid: Option<&str>) -> reqwest::Response {
+        self.post(
+            key,
+            None,
+            sid,
+            &json!({"jsonrpc": "2.0", "id": id, "method": "initialize", "params": {"protocolVersion": ver}}),
+        )
+        .await
+    }
+
+    async fn del(&self, key: &str, sid: &str, extra_hop: Option<&str>) -> reqwest::Response {
+        let mut req = self
+            .http
+            .delete(&self.endpoint)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("mcp-protocol-version", "2025-11-25")
+            .header("mcp-session-id", sid);
+        if let Some(hop) = extra_hop {
+            req = req.header("langfuse-gateway-hop", hop);
+        }
+        req.send().await.unwrap()
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct SeenDualEraRequest {
     http_method: String,
@@ -1822,14 +1914,8 @@ async fn start_dual_era_upstream(seen_requests: CapturedDualEraRequests) -> Fake
             assert!(headers.get(header::AUTHORIZATION).is_none());
             seen_requests.lock().unwrap().push(SeenDualEraRequest {
                 http_method: req.method().as_str().to_owned(),
-                proto_header: headers
-                    .get("mcp-protocol-version")
-                    .and_then(|v| v.to_str().ok())
-                    .map(ToOwned::to_owned),
-                session_id: headers
-                    .get("mcp-session-id")
-                    .and_then(|v| v.to_str().ok())
-                    .map(ToOwned::to_owned),
+                proto_header: header_str(headers, "mcp-protocol-version"),
+                session_id: header_str(headers, "mcp-session-id"),
                 has_mcp_method: headers.contains_key("mcp-method"),
                 has_mcp_name: headers.contains_key("mcp-name"),
             });
@@ -1849,47 +1935,33 @@ async fn start_dual_era_upstream(seen_requests: CapturedDualEraRequests) -> Fake
             }
             let method = parsed["method"].as_str().unwrap();
             if method == "tools/call" && parsed["params"]["name"] == "sse_tool" {
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::CONTENT_TYPE, "text/event-stream")
-                    .header("mcp-session-id", "sess-2025-1")
-                    .body(Body::from(
-                        "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"SSE 2025 result\"}]}}\n\n",
-                    ))
-                    .unwrap();
+                return sse_resp(
+                    Some("sess-2025-1"),
+                    "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"SSE 2025 result\"}]}}\n\n",
+                );
             }
-            let mut builder = Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header("mcp-session-id", "sess-2025-1");
-            let body = match method {
-                "initialize" => json!({
-                    "jsonrpc": "2.0",
-                    "id": parsed["id"],
-                    "result": {
-                        "protocolVersion": "2025-11-25",
-                        "capabilities": {
-                            "tools": {"listChanged": true},
-                            "prompts": {"listChanged": true},
-                            "resources": {"subscribe": true}
-                        },
-                        "serverInfo": {"name": "legacy-upstream", "version": "1.0.0"}
-                    }
-                }),
-                "tools/call" => json!({
-                    "jsonrpc": "2.0",
-                    "id": parsed["id"],
-                    "result": {
-                        "content": [{"type": "text", "text": "Legacy 2025 result"}],
-                        "isError": false
-                    }
-                }),
-                _ => {
-                    builder = builder.header("mcp-session-id", "should-not-echo-in-modern");
-                    json!({"jsonrpc": "2.0", "id": parsed["id"], "result": {"tools": []}})
-                }
+            let (sid, body) = match method {
+                "initialize" => (
+                    "sess-2025-1",
+                    json!({
+                        "jsonrpc": "2.0", "id": parsed["id"],
+                        "result": {
+                            "protocolVersion": "2025-11-25",
+                            "capabilities": {"tools": {"listChanged": true}, "prompts": {"listChanged": true}, "resources": {"subscribe": true}},
+                            "serverInfo": {"name": "legacy-upstream", "version": "1.0.0"}
+                        }
+                    }),
+                ),
+                "tools/call" => (
+                    "sess-2025-1",
+                    json!({"jsonrpc": "2.0", "id": parsed["id"], "result": {"content": [{"type": "text", "text": "Legacy 2025 result"}], "isError": false}}),
+                ),
+                _ => (
+                    "should-not-echo-in-modern",
+                    json!({"jsonrpc": "2.0", "id": parsed["id"], "result": {"tools": []}}),
+                ),
             };
-            builder.body(Body::from(body.to_string())).unwrap()
+            json_resp(StatusCode::OK, Some(sid), body.to_string())
         }
     })
     .await
@@ -1906,27 +1978,40 @@ async fn start_dual_era_web_server(
         async move {
             match req.uri().path() {
                 "/api/internal/ai-gateway/v1/mcp/resolve" => {
-                    let is_missing = req
-                        .headers()
-                        .get(header::AUTHORIZATION)
-                        .and_then(|v| v.to_str().ok())
-                        == Some("Bearer lg_missing");
-                    let payload = if is_missing {
+                    let auth = header_str(req.headers(), "authorization").unwrap_or_default();
+                    let target_url = if auth.contains("lg_ssrf") {
+                        "http://169.254.169.254/latest/meta-data".to_owned()
+                    } else {
+                        upstream_url.clone()
+                    };
+                    let mut payload = if auth.contains("lg_missing") {
                         mcp_auth_resolve_payload(
-                            &upstream_url,
+                            &target_url,
                             "api_key_user",
                             "missing_user_credential",
                             None,
                             Some(setup_url),
                         )
                     } else {
-                        mcp_resolve_payload(&upstream_url, &["prompts", "resources"], "full")
+                        mcp_resolve_payload(&target_url, &["prompts", "resources"], "full")
                     };
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .header(header::CONTENT_TYPE, "application/json")
-                        .body(Body::from(payload.to_string()))
-                        .unwrap()
+                    if auth.contains("lg_user_b") {
+                        payload["attribution"]["user_id"] = json!("user-b");
+                        payload["attribution"]["key_id"] = json!("key-b");
+                    } else if auth.contains("lg_user_a")
+                        || auth.contains("lg_ssrf")
+                        || auth.contains("lg_auth_reject")
+                    {
+                        payload["attribution"]["user_id"] = json!("user-a");
+                        payload["attribution"]["key_id"] = json!("key-a");
+                    }
+                    if auth.contains("lg_auth_reject") {
+                        payload["server"]["auth_type"] = json!("api_key_shared");
+                        payload["server"]["credential_status"] = json!("ready");
+                        payload["server"]["auth_header"] =
+                            json!({"name": "X-API-Key", "value": "revoked-key"});
+                    }
+                    json_resp(StatusCode::OK, None, payload.to_string())
                 }
                 "/api/public/otel/v1/traces" => {
                     let bytes = req.into_body().collect().await.unwrap().to_bytes();
@@ -1946,28 +2031,10 @@ async fn start_dual_era_web_server(
     .await
 }
 
-async fn assert_2025_missing_credential_hints(
-    client: &reqwest::Client,
-    endpoint: &str,
-    setup_url: &str,
-) {
-    let missing_init = post_json(
-        client,
-        endpoint,
-        &json!({"jsonrpc": "2.0", "id": 4, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_missing")
-    .send()
-    .await
-    .unwrap();
+async fn assert_2025_missing_credential_hints(mcp: &McpTestClient, setup_url: &str) {
+    let missing_init = mcp.init("lg_missing", json!(4), "2025-11-25", None).await;
     assert_eq!(missing_init.status(), StatusCode::OK);
-    let pending_sid = missing_init
-        .headers()
-        .get("mcp-session-id")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_owned();
+    let pending_sid = header_str(missing_init.headers(), "mcp-session-id").unwrap();
     assert_eq!(pending_sid, "lf1-pending-auth");
     assert!(
         missing_init
@@ -1984,121 +2051,88 @@ async fn assert_2025_missing_credential_hints(
             .contains(setup_url)
     );
 
-    // Once credentials become Ready (lg_test_key), the placeholder session triggers 404 re-init
-    // (while notifications/initialized completes cleanly with 202).
-    let pending_notif = post_json(
-        client,
-        endpoint,
-        &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2025-11-25")
-    .header("mcp-session-id", &pending_sid)
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(pending_notif.status(), StatusCode::ACCEPTED);
-
-    let reinit_trigger = post_json(
-        client,
-        endpoint,
-        &json!({"jsonrpc": "2.0", "id": 41, "method": "tools/list"}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2025-11-25")
-    .header("mcp-session-id", &pending_sid)
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(reinit_trigger.status(), StatusCode::NOT_FOUND);
+    // Once credentials become Ready (lg_test_key), placeholder session allows notifications/initialized
+    // (202) and answers real calls with 404 to trigger spec-compliant client re-initialization.
+    assert_eq!(
+        mcp.post(
+            "lg_test_key",
+            Some("2025-11-25"),
+            Some(&pending_sid),
+            &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        )
+        .await
+        .status(),
+        StatusCode::ACCEPTED
+    );
+    assert_eq!(
+        mcp.post(
+            "lg_test_key",
+            Some("2025-11-25"),
+            Some(&pending_sid),
+            &json!({"jsonrpc": "2.0", "id": 41, "method": "tools/list"}),
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
 
     let missing_call = read_json(
-        post_json(
-            client,
-            endpoint,
+        mcp.post(
+            "lg_missing",
+            Some("2025-11-25"),
+            None,
             &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "get_weather", "arguments": {}}}),
         )
-        .header(header::AUTHORIZATION, "Bearer lg_missing")
-        .header("mcp-protocol-version", "2025-11-25")
-        .send()
-        .await
-        .unwrap(),
+        .await,
     )
     .await;
     assert_eq!(missing_call["result"]["isError"], true);
     assert!(missing_call["result"].get("resultType").is_none());
 
-    let missing_delete = client
-        .delete(endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_missing")
-        .header("mcp-protocol-version", "2025-11-25")
-        .header("mcp-session-id", "sess-2025-1")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(missing_delete.status(), StatusCode::OK);
+    let missing_del = mcp.del("lg_missing", "sess-2025-1", None).await;
+    assert_eq!(missing_del.status(), StatusCode::OK);
     assert!(
-        missing_delete
+        missing_del
             .headers()
             .get(header::WWW_AUTHENTICATE)
             .is_none()
     );
     assert_eq!(
-        read_json(missing_delete).await["error"]["data"]["code"],
+        read_json(missing_del).await["error"]["data"]["code"],
         "mcp_upstream_credential_required"
     );
 }
 
-async fn assert_2025_initialize_and_capabilities(
-    client: &reqwest::Client,
-    endpoint: &str,
-) -> String {
-    // Inbound Mcp-Session-Id on `initialize` must be stripped to prevent session fixation.
-    let init_res = post_json(
-        client,
-        endpoint,
-        &json!({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "c", "version": "1"}}
-        }),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-session-id", "attacker-fixated-sid")
-    .send()
-    .await
-    .unwrap();
+async fn assert_2025_init_and_raw_sid_rejected(mcp: &McpTestClient) -> String {
+    let init_res = mcp
+        .init(
+            "lg_test_key",
+            json!(1),
+            "2025-11-25",
+            Some("attacker-fixated-sid"),
+        )
+        .await;
     assert_eq!(init_res.status(), StatusCode::OK);
-    let wrapped_sid = init_res
-        .headers()
-        .get("mcp-session-id")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_owned();
-    assert!(wrapped_sid.starts_with("lf1."));
-    assert!(wrapped_sid.ends_with(".sess-2025-1"));
+    let wrapped_sid = header_str(init_res.headers(), "mcp-session-id").unwrap();
+    assert!(wrapped_sid.starts_with("lf1.") && wrapped_sid.ends_with(".sess-2025-1"));
     assert!(init_res.headers().get("mcp-protocol-version").is_none());
-    let init_body = read_json(init_res).await;
-    assert!(init_body["result"]["capabilities"].get("tools").is_some());
-    assert!(init_body["result"]["capabilities"].get("prompts").is_none());
+    let caps = read_json(init_res).await["result"]["capabilities"].clone();
     assert!(
-        init_body["result"]["capabilities"]
-            .get("resources")
-            .is_none()
+        caps.get("tools").is_some()
+            && caps.get("prompts").is_none()
+            && caps.get("resources").is_none()
     );
-    // Raw/unwrapped upstream session IDs are rejected with 404 before reaching upstream.
-    let raw_sid_res = post_json(
-        client,
-        endpoint,
-        &json!({"jsonrpc": "2.0", "id": 8, "method": "tools/list"}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2025-11-25")
-    .header("mcp-session-id", "sess-2025-1")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(raw_sid_res.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        mcp.post(
+            "lg_test_key",
+            Some("2025-11-25"),
+            Some("sess-2025-1"),
+            &json!({"jsonrpc": "2.0", "id": 8, "method": "tools/list"})
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     wrapped_sid
 }
 
@@ -2113,85 +2147,70 @@ async fn proxies_2025_11_25_handshake_sessions_delete_capabilities_and_telemetry
         start_dual_era_web_server(upstream.url.clone(), setup_url, Arc::clone(&uploaded_spans))
             .await;
     let mut gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/docs", gateway.url);
-
-    let wrapped_sid = assert_2025_initialize_and_capabilities(&client, &endpoint).await;
-    let send_2025 = |body: Value| {
-        post_json(&client, &endpoint, &body)
-            .header(header::AUTHORIZATION, "Bearer lg_test_key")
-            .header("mcp-protocol-version", "2025-11-25")
-            .header("mcp-session-id", &wrapped_sid)
-            .send()
-    };
+    let mcp = McpTestClient::new(&gateway.url);
+    let wrapped_sid = assert_2025_init_and_raw_sid_rejected(&mcp).await;
 
     assert_eq!(
-        send_2025(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-            .await
-            .unwrap()
-            .status(),
+        mcp.post(
+            "lg_test_key",
+            Some("2025-11-25"),
+            Some(&wrapped_sid),
+            &json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        )
+        .await
+        .status(),
         StatusCode::ACCEPTED
     );
-
     let prompts = read_json(
-        send_2025(json!({"jsonrpc": "2.0", "id": 2, "method": "prompts/list"}))
-            .await
-            .unwrap(),
+        mcp.post(
+            "lg_test_key",
+            Some("2025-11-25"),
+            Some(&wrapped_sid),
+            &json!({"jsonrpc": "2.0", "id": 2, "method": "prompts/list"}),
+        )
+        .await,
     )
     .await;
     assert_eq!(prompts["result"]["prompts"], json!([]));
 
-    let tool_res = send_2025(
-        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_weather", "arguments": {"city": "Berlin"}}}),
-    )
-    .await
-    .unwrap();
+    let tool_res = mcp
+        .post("lg_test_key", Some("2025-11-25"), Some(&wrapped_sid), &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_weather", "arguments": {"city": "Berlin"}}}))
+        .await;
     assert_eq!(
-        tool_res.headers().get("mcp-session-id").unwrap(),
-        wrapped_sid.as_str()
+        header_str(tool_res.headers(), "mcp-session-id").as_deref(),
+        Some(wrapped_sid.as_str())
     );
     assert_eq!(
         read_json(tool_res).await["result"]["content"][0]["text"],
         "Legacy 2025 result"
     );
 
-    let sse_res = send_2025(
-        json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "sse_tool", "arguments": {}}}),
-    )
-    .await
-    .unwrap();
+    let sse_res = mcp
+        .post("lg_test_key", Some("2025-11-25"), Some(&wrapped_sid), &json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "sse_tool", "arguments": {}}}))
+        .await;
     assert_eq!(
-        sse_res.headers().get("mcp-session-id").unwrap(),
-        wrapped_sid.as_str()
+        header_str(sse_res.headers(), "mcp-session-id").as_deref(),
+        Some(wrapped_sid.as_str())
     );
     assert!(sse_res.text().await.unwrap().contains("SSE 2025 result"));
 
     // Modern 2026-07-28 ignores inbound Mcp-Session-Id and does not echo upstream Mcp-Session-Id.
-    let modern_res = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 7, "method": "tools/list"}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .header("mcp-session-id", "stale-client-sid")
-    .send()
-    .await
-    .unwrap();
+    let modern_res = mcp
+        .post(
+            "lg_test_key",
+            Some("2026-07-28"),
+            Some("stale-client-sid"),
+            &json!({"jsonrpc": "2.0", "id": 7, "method": "tools/list"}),
+        )
+        .await;
     assert_eq!(modern_res.status(), StatusCode::OK);
     assert!(modern_res.headers().get("mcp-session-id").is_none());
 
-    let del_res = client
-        .delete(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_test_key")
-        .header("mcp-protocol-version", "2025-11-25")
-        .header("mcp-session-id", &wrapped_sid)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(del_res.status(), StatusCode::NO_CONTENT);
-
-    assert_2025_missing_credential_hints(&client, &endpoint, setup_url).await;
+    assert_eq!(
+        mcp.del("lg_test_key", &wrapped_sid, None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_2025_missing_credential_hints(&mcp, setup_url).await;
 
     if let Some(telemetry) = gateway.telemetry.take() {
         telemetry
@@ -2200,13 +2219,25 @@ async fn proxies_2025_11_25_handshake_sessions_delete_capabilities_and_telemetry
     }
     let seen = seen_requests.lock().unwrap();
     assert_eq!(seen.len(), 6);
-    assert_eq!(seen[0].proto_header, None);
-    assert_eq!(seen[0].session_id, None);
+    assert_eq!(
+        (
+            seen[0].proto_header.as_deref(),
+            seen[0].session_id.as_deref()
+        ),
+        (None, None)
+    );
     assert_eq!(seen[1].session_id.as_deref(), Some("sess-2025-1"));
-    assert_eq!(seen[4].proto_header.as_deref(), Some("2026-07-28"));
-    assert_eq!(seen[4].session_id, None);
-    assert_eq!(seen[5].http_method, "DELETE");
-    assert_eq!(seen[5].session_id.as_deref(), Some("sess-2025-1"));
+    assert_eq!(
+        (
+            seen[4].proto_header.as_deref(),
+            seen[4].session_id.as_deref()
+        ),
+        (Some("2026-07-28"), None)
+    );
+    assert_eq!(
+        (seen[5].http_method.as_str(), seen[5].session_id.as_deref()),
+        ("DELETE", Some("sess-2025-1"))
+    );
     assert!(uploaded_spans.lock().unwrap().iter().any(|b| {
         b.pointer("/resourceSpans/0/scopeSpans/0/spans")
             .and_then(Value::as_array)
@@ -2214,77 +2245,30 @@ async fn proxies_2025_11_25_handshake_sessions_delete_capabilities_and_telemetry
     }));
 }
 
-type CapturedClientResponses = Arc<Mutex<Vec<(Option<String>, Value)>>>;
-
-async fn start_sse_and_downgrade_upstream(
-    seen_client_response: CapturedClientResponses,
-) -> FakeServer {
-    FakeServer::start(move |req| {
-        let seen_ref = Arc::clone(&seen_client_response);
-        async move {
-            let sid = req
-                .headers()
-                .get("mcp-session-id")
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
-            let body: Value = serde_json::from_slice(
-                &axum::body::to_bytes(req.into_body(), 1024 * 64)
-                    .await
-                    .unwrap(),
-            )
-            .unwrap();
-            if body.get("method").is_none() {
-                seen_ref.lock().unwrap().push((sid.clone(), body));
-                return Response::builder()
-                    .status(StatusCode::ACCEPTED)
-                    .header("mcp-session-id", sid.unwrap_or_default())
-                    .body(Body::empty())
-                    .unwrap();
-            }
-            let id = body["id"].clone();
-            if id == json!("downgrade") {
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .header("mcp-session-id", "sess-unusable")
-                    .body(Body::from(
-                        json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}}).to_string(),
-                    ))
-                    .unwrap();
-            }
-            let (proto, sid_out) = if id == json!("downgrade-sse") {
-                ("2025-06-18", "sess-unusable-sse")
-            } else {
-                ("2025-11-25", "sess-sse-1")
-            };
-            let sse = format!(
-                ": keepalive\n\nevent: message\ndata: {}\n\n",
-                json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": proto, "capabilities": {"tools": {}, "prompts": {}}}})
-            );
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/event-stream")
-                .header("mcp-session-id", sid_out)
-                .body(Body::from(sse))
-                .unwrap()
-        }
-    })
-    .await
-}
-
-async fn read_first_sse_json(response: reqwest::Response) -> Value {
-    let text = response.text().await.unwrap();
-    let data_line = text
-        .lines()
-        .find_map(|line| line.strip_prefix("data: "))
-        .unwrap();
-    serde_json::from_str(data_line).unwrap()
-}
-
 #[tokio::test]
-async fn filters_sse_initialize_forwards_legacy_client_responses_and_rejects_downgraded_versions() {
-    let seen_client_response = Arc::new(Mutex::new(Vec::<(Option<String>, Value)>::new()));
-    let upstream = start_sse_and_downgrade_upstream(Arc::clone(&seen_client_response)).await;
+async fn enforces_delete_security_and_cross_user_hmac_session_isolation() {
+    let upstream = FakeServer::start(move |req| async move {
+        if header_str(req.headers(), "x-api-key").as_deref() == Some("revoked-key") {
+            return Response::builder()
+                .status(StatusCode::UNAUTHORIZED)
+                .header(header::WWW_AUTHENTICATE, "Bearer realm=\"upstream\"")
+                .body(Body::empty())
+                .unwrap();
+        }
+        if *req.method() == axum::http::Method::DELETE {
+            return Response::builder()
+                .status(StatusCode::FOUND)
+                .header(header::LOCATION, "https://evil.example/steal")
+                .body(Body::empty())
+                .unwrap();
+        }
+        json_resp(
+            StatusCode::OK,
+            Some("up-sess-a"),
+            json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}}).to_string(),
+        )
+    })
+    .await;
 
     let web = start_dual_era_web_server(
         upstream.url.clone(),
@@ -2293,289 +2277,50 @@ async fn filters_sse_initialize_forwards_legacy_client_responses_and_rejects_dow
     )
     .await;
     let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/docs", gateway.url);
-
-    // 1. SSE initialize strips disabled prompts capability while preserving tools and Mcp-Session-Id.
-    let sse_init = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(sse_init.status(), StatusCode::OK);
-    let wrapped_sse_sid = sse_init
-        .headers()
-        .get("mcp-session-id")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_owned();
-    assert!(wrapped_sse_sid.starts_with("lf1."));
-    assert!(wrapped_sse_sid.ends_with(".sess-sse-1"));
-    let init_payload = read_first_sse_json(sse_init).await;
-    assert!(
-        init_payload["result"]["capabilities"]
-            .get("tools")
-            .is_some()
-    );
-    assert!(
-        init_payload["result"]["capabilities"]
-            .get("prompts")
-            .is_none()
-    );
-
-    // 2. Legacy client JSON-RPC response forwards unwrapped Mcp-Session-Id and returns 202; modern rejects it.
-    let client_resp = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 99, "result": {"action": "accept"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2025-11-25")
-    .header("mcp-session-id", &wrapped_sse_sid)
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(client_resp.status(), StatusCode::ACCEPTED);
-    assert_eq!(
-        client_resp.headers().get("mcp-session-id").unwrap(),
-        wrapped_sse_sid.as_str()
-    );
-    assert_eq!(seen_client_response.lock().unwrap().len(), 1);
-    assert_eq!(
-        seen_client_response.lock().unwrap()[0].0.as_deref(),
-        Some("sess-sse-1")
-    );
-
-    let modern_resp = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 99, "result": {"action": "accept"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(modern_resp.status(), StatusCode::BAD_REQUEST);
-
-    assert_rejected_initialize_versions(&client, &endpoint).await;
-}
-
-async fn assert_rejected_initialize_versions(client: &reqwest::Client, endpoint: &str) {
-    let bad_req_ver = post_json(
-        client,
-        endpoint,
-        &json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(bad_req_ver.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(read_json(bad_req_ver).await["error"]["code"], -32022);
-
-    let downgraded = post_json(
-        client,
-        endpoint,
-        &json!({"jsonrpc": "2.0", "id": "downgrade", "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(downgraded.status(), StatusCode::OK);
-    assert!(downgraded.headers().get("mcp-session-id").is_none());
-    let downgraded_json = read_json(downgraded).await;
-    assert_eq!(downgraded_json["error"]["code"], -32022);
-    assert_eq!(downgraded_json["error"]["data"]["requested"], "2025-06-18");
-
-    let downgraded_sse = post_json(
-        client,
-        endpoint,
-        &json!({"jsonrpc": "2.0", "id": "downgrade-sse", "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(downgraded_sse.status(), StatusCode::OK);
-    assert!(downgraded_sse.headers().get("mcp-session-id").is_none());
-    let sse_err_json = read_first_sse_json(downgraded_sse).await;
-    assert_eq!(sse_err_json["error"]["code"], -32022);
-    assert_eq!(sse_err_json["error"]["data"]["requested"], "2025-06-18");
-}
-
-async fn start_delete_and_isolation_web_server(upstream_url: String) -> FakeServer {
-    FakeServer::start(move |req| {
-        let upstream_url = upstream_url.clone();
-        async move {
-            let auth = req
-                .headers()
-                .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("");
-            let target_url = if auth.contains("lg_ssrf") {
-                "http://169.254.169.254/latest/meta-data".to_owned()
-            } else {
-                upstream_url.clone()
-            };
-            let mut payload = mcp_resolve_payload(&target_url, &["prompts"], "none");
-            if auth.contains("lg_user_b") {
-                payload["attribution"]["user_id"] = json!("user-b");
-                payload["attribution"]["key_id"] = json!("key-b");
-            } else {
-                payload["attribution"]["user_id"] = json!("user-a");
-                payload["attribution"]["key_id"] = json!("key-a");
-            }
-            if auth.contains("lg_auth_reject") {
-                payload["server"]["auth_type"] = json!("api_key_shared");
-                payload["server"]["credential_status"] = json!("ready");
-                payload["server"]["auth_header"] =
-                    json!({"name": "X-API-Key", "value": "revoked-key"});
-            }
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(payload.to_string()))
-                .unwrap()
-        }
-    })
-    .await
-}
-
-async fn start_delete_and_isolation_upstream(
-    upstream_hits: Arc<std::sync::atomic::AtomicUsize>,
-) -> FakeServer {
-    FakeServer::start(move |req| {
-        let hits = Arc::clone(&upstream_hits);
-        async move {
-            hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            if req.headers().get("x-api-key").and_then(|v| v.to_str().ok()) == Some("revoked-key") {
-                return Response::builder()
-                    .status(StatusCode::UNAUTHORIZED)
-                    .header(header::WWW_AUTHENTICATE, "Bearer realm=\"upstream\"")
-                    .body(Body::empty())
-                    .unwrap();
-            }
-            if *req.method() == axum::http::Method::DELETE {
-                return Response::builder()
-                    .status(StatusCode::FOUND)
-                    .header(header::LOCATION, "https://evil.example/steal")
-                    .body(Body::empty())
-                    .unwrap();
-            }
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header("mcp-session-id", "up-sess-a")
-                .body(Body::from(
-                    json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}}).to_string(),
-                ))
-                .unwrap()
-        }
-    })
-    .await
-}
-
-#[tokio::test]
-async fn enforces_delete_security_and_cross_user_hmac_session_isolation() {
-    let upstream_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let upstream = start_delete_and_isolation_upstream(Arc::clone(&upstream_hits)).await;
-
-    let web = start_delete_and_isolation_web_server(upstream.url.clone()).await;
-    let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/docs", gateway.url);
+    let mcp = McpTestClient::new(&gateway.url);
 
     // 1. User A initializes a session; User B cannot hijack or DELETE it (404 before upstream).
-    let init_a = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+    let sid_a = header_str(
+        mcp.init("lg_user_a", json!(1), "2025-11-25", None)
+            .await
+            .headers(),
+        "mcp-session-id",
     )
-    .header(header::AUTHORIZATION, "Bearer lg_user_a")
-    .send()
-    .await
     .unwrap();
-    let sid_a = init_a
-        .headers()
-        .get("mcp-session-id")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_owned();
-    assert_eq!(upstream_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
-
-    let hijack_post = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_user_b")
-    .header("mcp-protocol-version", "2025-11-25")
-    .header("mcp-session-id", &sid_a)
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(hijack_post.status(), StatusCode::NOT_FOUND);
-
-    let hijack_del = client
-        .delete(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_user_b")
-        .header("mcp-protocol-version", "2025-11-25")
-        .header("mcp-session-id", &sid_a)
-        .send()
+    assert_eq!(upstream.calls(), 1);
+    assert_eq!(
+        mcp.post(
+            "lg_user_b",
+            Some("2025-11-25"),
+            Some(&sid_a),
+            &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        )
         .await
-        .unwrap();
-    assert_eq!(hijack_del.status(), StatusCode::NOT_FOUND);
-    assert_eq!(upstream_hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        mcp.del("lg_user_b", &sid_a, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(upstream.calls(), 1);
 
     // 2. DELETE enforces hop loop detection, SSRF, redirect blocking, and upstream 401 translation.
     let hop = crate::resolution::signing::hop_token("test-service-key");
-    let loop_del = client
-        .delete(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_user_a")
-        .header("langfuse-gateway-hop", hop)
-        .header("mcp-protocol-version", "2025-11-25")
-        .header("mcp-session-id", &sid_a)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(loop_del.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        mcp.del("lg_user_a", &sid_a, Some(&hop)).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        mcp.del("lg_ssrf", &sid_a, None).await.status(),
+        StatusCode::BAD_GATEWAY
+    );
+    assert_eq!(
+        mcp.del("lg_user_a", &sid_a, None).await.status(),
+        StatusCode::BAD_GATEWAY
+    );
 
-    let ssrf_del = client
-        .delete(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_ssrf")
-        .header("mcp-protocol-version", "2025-11-25")
-        .header("mcp-session-id", &sid_a)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(ssrf_del.status(), StatusCode::BAD_GATEWAY);
-
-    let redirect_del = client
-        .delete(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_user_a")
-        .header("mcp-protocol-version", "2025-11-25")
-        .header("mcp-session-id", &sid_a)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(redirect_del.status(), StatusCode::BAD_GATEWAY);
-
-    let unauth_del = client
-        .delete(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_auth_reject")
-        .header("mcp-protocol-version", "2025-11-25")
-        .header("mcp-session-id", &sid_a)
-        .send()
-        .await
-        .unwrap();
+    let unauth_del = mcp.del("lg_auth_reject", &sid_a, None).await;
     assert_eq!(unauth_del.status(), StatusCode::OK);
     assert!(unauth_del.headers().get(header::WWW_AUTHENTICATE).is_none());
     assert_eq!(
@@ -2584,123 +2329,93 @@ async fn enforces_delete_security_and_cross_user_hmac_session_isolation() {
     );
 
     // Upstream 401 on initialize must NOT emit a placeholder session ID (avoids 404 re-init loops).
-    let unauth_init = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_auth_reject")
-    .send()
-    .await
-    .unwrap();
+    let unauth_init = mcp
+        .init("lg_auth_reject", json!(3), "2025-11-25", None)
+        .await;
     assert_eq!(unauth_init.status(), StatusCode::OK);
     assert!(unauth_init.headers().get("mcp-session-id").is_none());
 }
 
-async fn start_malformed_mcp_upstream() -> FakeServer {
-    FakeServer::start(move |req| async move {
-        let body: Value = serde_json::from_slice(
-            &axum::body::to_bytes(req.into_body(), 1024 * 64)
-                .await
-                .unwrap(),
-        )
-        .unwrap();
-        let id = body["id"].as_str().unwrap_or("");
-        match id {
-            "non-2xx" => Response::builder()
-                .status(StatusCode::INTERNAL_SERVER_ERROR)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header("mcp-session-id", "sess-err")
-                .body(Body::from(r#"{"error":"boom"}"#))
-                .unwrap(),
-            "empty-200" => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header("mcp-session-id", "sess-empty")
-                .body(Body::empty())
-                .unwrap(),
-            "array-200" => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header("mcp-session-id", "sess-array")
-                .body(Body::from(
-                    json!([{"jsonrpc": "2.0", "id": "array-200", "result": {"protocolVersion": "2025-11-25", "capabilities": {"prompts": {}}}}]).to_string(),
-                ))
-                .unwrap(),
-            "dup-sid" => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header("mcp-session-id", "sid-1")
-                .header("mcp-session-id", "sid-2")
-                .body(Body::from(
-                    json!({"jsonrpc": "2.0", "id": "dup-sid", "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}}).to_string(),
-                ))
-                .unwrap(),
-            "priming-sse" => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/event-stream")
-                .header("mcp-session-id", "sess-primed")
-                .body(Body::from(format!(
-                    "id: 1\ndata:\n\ndata: {{}}\n\nevent: message\ndata: {}\n\n",
-                    json!({"jsonrpc": "2.0", "id": "priming-sse", "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}, "prompts": {}}}})
-                )))
-                .unwrap(),
-            "oversized-sse" => {
-                let huge_lines = "a\n".repeat(300_000);
-                Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::CONTENT_TYPE, "text/event-stream")
-                    .header("mcp-session-id", "sess-huge")
-                    .body(Body::from(format!("{huge_lines}\n")))
-                    .unwrap()
+async fn start_hardening_upstream(seen_client_sids: Arc<Mutex<Vec<Option<String>>>>) -> FakeServer {
+    FakeServer::start(move |req| {
+        let seen_sids = Arc::clone(&seen_client_sids);
+        async move {
+            let sid = header_str(req.headers(), "mcp-session-id");
+            let body: Value = serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
+            if body.get("method").is_none() {
+                seen_sids.lock().unwrap().push(sid.clone());
+                return Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .header("mcp-session-id", sid.unwrap_or_default())
+                    .body(Body::empty())
+                    .unwrap();
             }
-            "discover-sse" => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/event-stream")
-                .body(Body::from(format!(
-                    "\u{FEFF}data: {}\n\n",
-                    json!({"jsonrpc": "2.0", "id": "discover-sse", "result": {"capabilities": {"tools": {}, "prompts": {}}}})
-                )))
-                .unwrap(),
-            "bom-init-sse" => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/event-stream")
-                .header("mcp-session-id", "sess-bom")
-                .body(Body::from(format!(
-                    "\u{FEFF}data: {}\n\n",
-                    json!({"jsonrpc": "2.0", "id": "bom-init-sse", "result": {"protocolVersion": "2024-11-05", "capabilities": {"prompts": {}}}})
-                )))
-                .unwrap(),
-            "null-err-init" => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header("mcp-session-id", "sess-null-err")
-                .body(Body::from(
-                    json!({"jsonrpc": "2.0", "id": "null-err-init", "error": null, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}}}).to_string(),
-                ))
-                .unwrap(),
-            "decoy-sse" => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/event-stream")
-                .header("mcp-session-id", "sess-decoy")
-                .body(Body::from(format!(
-                    "data: {}\n\ndata: {}\n\n",
-                    json!({"jsonrpc": "2.0", "id": "wrong-id", "result": {"protocolVersion": "2025-11-25", "capabilities": {}}}),
-                    json!({"jsonrpc": "2.0", "id": "decoy-sse", "error": {"code": -32602, "message": "failed"}})
-                )))
-                .unwrap(),
-            _ => Response::builder()
-                .status(StatusCode::BAD_REQUEST)
-                .body(Body::empty())
-                .unwrap(),
+            let id = body["id"].as_str().unwrap_or("");
+            match id {
+                "sse-ok" => sse_resp(
+                    Some("sess-sse-1"),
+                    format!(": keepalive\n\nevent: message\ndata: {}\n\n", json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}, "prompts": {}}}})),
+                ),
+                "downgrade" => json_resp(
+                    StatusCode::OK,
+                    Some("sess-unusable"),
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}}).to_string(),
+                ),
+                "downgrade-sse" => sse_resp(
+                    Some("sess-unusable-sse"),
+                    format!("data: {}\n\n", json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "prompts": {}}}})),
+                ),
+                "non-2xx" => json_resp(StatusCode::INTERNAL_SERVER_ERROR, Some("sess-err"), r#"{"error":"boom"}"#),
+                "empty-200" => json_resp(StatusCode::OK, Some("sess-empty"), Body::empty()),
+                "array-200" => json_resp(
+                    StatusCode::OK,
+                    Some("sess-array"),
+                    json!([{"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-11-25", "capabilities": {"prompts": {}}}}]).to_string(),
+                ),
+                "dup-sid" => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("mcp-session-id", "sid-1")
+                    .header("mcp-session-id", "sid-2")
+                    .body(Body::from(json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}}).to_string()))
+                    .unwrap(),
+                "priming-sse" => sse_resp(
+                    Some("sess-primed"),
+                    format!("id: 1\ndata:\n\ndata: {{}}\n\nevent: message\ndata: {}\n\n", json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}, "prompts": {}}}})),
+                ),
+                "oversized-sse" => sse_resp(Some("sess-huge"), format!("{}\n", "a\n".repeat(300_000))),
+                "discover-sse" => sse_resp(
+                    None,
+                    format!("\u{FEFF}data: {}\n\n", json!({"jsonrpc": "2.0", "id": id, "result": {"capabilities": {"tools": {}, "prompts": {}}}})),
+                ),
+                "bom-init-sse" => sse_resp(
+                    Some("sess-bom"),
+                    format!("\u{FEFF}data: {}\n\n", json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": "2024-11-05", "capabilities": {"prompts": {}}}})),
+                ),
+                "null-err-init" => json_resp(
+                    StatusCode::OK,
+                    Some("sess-null-err"),
+                    json!({"jsonrpc": "2.0", "id": id, "error": null, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}}}).to_string(),
+                ),
+                "decoy-sse" => sse_resp(
+                    Some("sess-decoy"),
+                    format!(
+                        "data: {}\n\ndata: {}\n\n",
+                        json!({"jsonrpc": "2.0", "id": "wrong-id", "result": {"protocolVersion": "2025-11-25", "capabilities": {}}}),
+                        json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "failed"}})
+                    ),
+                ),
+                _ => Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap(),
+            }
         }
     })
     .await
 }
 
 #[tokio::test]
-async fn hardens_initialize_sse_filtering_completion_gate_and_client_response_validation() {
-    let upstream = start_malformed_mcp_upstream().await;
+async fn hardens_sse_filtering_legacy_client_responses_version_downgrades_and_gates() {
+    let seen_client_sids = Arc::new(Mutex::new(Vec::new()));
+    let upstream = start_hardening_upstream(Arc::clone(&seen_client_sids)).await;
     let web = start_dual_era_web_server(
         upstream.url.clone(),
         "https://cloud.langfuse.com/setup",
@@ -2708,132 +2423,124 @@ async fn hardens_initialize_sse_filtering_completion_gate_and_client_response_va
     )
     .await;
     let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/docs", gateway.url);
+    let mcp = McpTestClient::new(&gateway.url);
 
-    let init = |id: &str| {
-        post_json(
-            &client,
-            &endpoint,
-            &json!({"jsonrpc": "2.0", "id": id, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+    // 1. SSE initialize strips disabled prompts, keeps tools + HMAC-wrapped Mcp-Session-Id.
+    let sse_init = mcp
+        .init("lg_test_key", json!("sse-ok"), "2025-11-25", None)
+        .await;
+    let wrapped_sse_sid = header_str(sse_init.headers(), "mcp-session-id").unwrap();
+    assert!(wrapped_sse_sid.starts_with("lf1.") && wrapped_sse_sid.ends_with(".sess-sse-1"));
+    let sse_caps = read_sse_json(sse_init).await["result"]["capabilities"].clone();
+    assert!(sse_caps.get("tools").is_some() && sse_caps.get("prompts").is_none());
+
+    // 2. Legacy client JSON-RPC response forwards unwrapped Mcp-Session-Id (202); modern rejects (400).
+    let client_resp = mcp
+        .post(
+            "lg_test_key",
+            Some("2025-11-25"),
+            Some(&wrapped_sse_sid),
+            &json!({"jsonrpc": "2.0", "id": 99, "result": {"action": "accept"}}),
         )
-        .header(header::AUTHORIZATION, "Bearer lg_test_key")
-        .send()
-    };
-
-    let non_2xx = init("non-2xx").await.unwrap();
-    assert_eq!(non_2xx.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(non_2xx.headers().get("mcp-session-id").is_none());
-
+        .await;
+    assert_eq!(client_resp.status(), StatusCode::ACCEPTED);
     assert_eq!(
-        init("empty-200").await.unwrap().status(),
-        StatusCode::BAD_GATEWAY
+        header_str(client_resp.headers(), "mcp-session-id").as_deref(),
+        Some(wrapped_sse_sid.as_str())
     );
     assert_eq!(
-        init("array-200").await.unwrap().status(),
-        StatusCode::BAD_GATEWAY
+        seen_client_sids.lock().unwrap().as_slice(),
+        &[Some("sess-sse-1".to_owned())]
     );
-
-    let dup_sid = init("dup-sid").await.unwrap();
-    assert_eq!(dup_sid.status(), StatusCode::OK);
-    assert!(dup_sid.headers().get("mcp-session-id").is_none());
-
-    let primed = init("priming-sse").await.unwrap();
-    assert_eq!(primed.status(), StatusCode::OK);
-    assert!(primed.headers().get("mcp-session-id").is_some());
-    let primed_body = primed.text().await.unwrap();
-    let json_line = primed_body
-        .lines()
-        .filter_map(|line| line.strip_prefix("data: "))
-        .find(|line| line.contains("protocolVersion"))
-        .unwrap();
-    let primed_json: Value = serde_json::from_str(json_line).unwrap();
-    assert!(
-        primed_json["result"]["capabilities"]
-            .get("prompts")
-            .is_none()
-    );
-
-    let oversized = init("oversized-sse").await.unwrap();
-    assert!(oversized.headers().get("mcp-session-id").is_none());
-
-    // BOM-prefixed SSE initialize downgrade and decoy-id SSE result before error both drop Mcp-Session-Id.
-    let bom_init = init("bom-init-sse").await.unwrap();
-    assert!(bom_init.headers().get("mcp-session-id").is_none());
-    assert_eq!(read_first_sse_json(bom_init).await["error"]["code"], -32022);
-
-    let null_err = init("null-err-init").await.unwrap();
-    assert!(null_err.headers().get("mcp-session-id").is_none());
-    assert_eq!(read_json(null_err).await["error"]["code"], -32022);
-
-    let decoy = init("decoy-sse").await.unwrap();
-    assert!(decoy.headers().get("mcp-session-id").is_none());
-
-    // Notification-form initialize (missing id) is rejected with 400.
-    let notif_init = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .send()
-    .await
-    .unwrap();
-    assert_eq!(notif_init.status(), StatusCode::BAD_REQUEST);
-
-    let discover_sse = post_json(
-        &client,
-        &endpoint,
-        &json!({"jsonrpc": "2.0", "id": "discover-sse", "method": "server/discover"}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2026-07-28")
-    .send()
-    .await
-    .unwrap();
-    let discover_json = read_first_sse_json(discover_sse).await;
-    assert!(
-        discover_json["result"]["capabilities"]
-            .get("tools")
-            .is_some()
-    );
-    assert!(
-        discover_json["result"]["capabilities"]
-            .get("prompts")
-            .is_none()
-    );
-
-    assert_completion_and_client_response_gates(&client, &endpoint).await;
-}
-
-async fn assert_completion_and_client_response_gates(client: &reqwest::Client, endpoint: &str) {
-    for ref_type in ["ref/prompt", "ref/resource"] {
-        let completion = post_json(
-            client,
-            endpoint,
-            &json!({"jsonrpc": "2.0", "id": 10, "method": "completion/complete", "params": {"ref": {"type": ref_type, "name": "p"}}}),
+    assert_eq!(
+        mcp.post(
+            "lg_test_key",
+            Some("2026-07-28"),
+            None,
+            &json!({"jsonrpc": "2.0", "id": 99, "result": {"action": "accept"}})
         )
-        .header(header::AUTHORIZATION, "Bearer lg_test_key")
-        .header("mcp-protocol-version", "2025-11-25")
-        .send()
         .await
-        .unwrap();
-        assert_eq!(read_json(completion).await["error"]["code"], -32601);
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // 3. Unsupported requested/negotiated versions, BOM SSE, null error, decoy id, empty/array/oversized/dup-sid.
+    assert_eq!(
+        read_json(mcp.init("lg_test_key", json!(2), "2025-06-18", None).await).await["error"]["code"],
+        -32022
+    );
+    for (id, is_sse) in [
+        ("downgrade", false),
+        ("downgrade-sse", true),
+        ("bom-init-sse", true),
+        ("null-err-init", false),
+    ] {
+        let res = mcp.init("lg_test_key", json!(id), "2025-11-25", None).await;
+        assert!(res.headers().get("mcp-session-id").is_none());
+        let body = if is_sse {
+            read_sse_json(res).await
+        } else {
+            read_json(res).await
+        };
+        assert_eq!(body["error"]["code"], -32022);
+    }
+    for (id, expected_status) in [
+        ("non-2xx", StatusCode::INTERNAL_SERVER_ERROR),
+        ("empty-200", StatusCode::BAD_GATEWAY),
+        ("array-200", StatusCode::BAD_GATEWAY),
+        ("dup-sid", StatusCode::OK),
+        ("oversized-sse", StatusCode::OK),
+        ("decoy-sse", StatusCode::OK),
+    ] {
+        let res = mcp.init("lg_test_key", json!(id), "2025-11-25", None).await;
+        assert_eq!(res.status(), expected_status);
+        assert!(res.headers().get("mcp-session-id").is_none());
     }
 
-    // Non-object `params.ref` on non-completion methods is still forwarded cleanly.
-    let custom_ref = post_json(
-        client,
-        endpoint,
-        &json!({"jsonrpc": "2.0", "id": 11, "method": "tools/list", "params": {"ref": "not-an-object"}}),
-    )
-    .header(header::AUTHORIZATION, "Bearer lg_test_key")
-    .header("mcp-protocol-version", "2025-11-25")
-    .send()
-    .await
-    .unwrap();
+    let primed = mcp
+        .init("lg_test_key", json!("priming-sse"), "2025-11-25", None)
+        .await;
+    assert!(primed.headers().get("mcp-session-id").is_some());
+    assert!(
+        read_sse_json(primed).await["result"]["capabilities"]
+            .get("prompts")
+            .is_none()
+    );
+
+    let discover_sse = mcp
+        .post(
+            "lg_test_key",
+            Some("2026-07-28"),
+            None,
+            &json!({"jsonrpc": "2.0", "id": "discover-sse", "method": "server/discover"}),
+        )
+        .await;
+    let discover_caps = read_sse_json(discover_sse).await["result"]["capabilities"].clone();
+    assert!(discover_caps.get("tools").is_some() && discover_caps.get("prompts").is_none());
+
+    assert_protocol_and_completion_gates(&mcp).await;
+}
+
+async fn assert_protocol_and_completion_gates(mcp: &McpTestClient) {
+    // Notification-form initialize (missing id) returns 400.
+    assert_eq!(
+        mcp.post("lg_test_key", None, None, &json!({"jsonrpc": "2.0", "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    // completion/complete referencing disabled prompts or resources returns -32601.
+    for ref_type in ["ref/prompt", "ref/resource"] {
+        let res = mcp
+            .post("lg_test_key", Some("2025-11-25"), None, &json!({"jsonrpc": "2.0", "id": 10, "method": "completion/complete", "params": {"ref": {"type": ref_type, "name": "p"}}}))
+            .await;
+        assert_eq!(read_json(res).await["error"]["code"], -32601);
+    }
+    // Non-object `params.ref` on non-completion methods passes parse_mcp_request (reaches upstream 400).
+    let custom_ref = mcp
+        .post("lg_test_key", Some("2025-11-25"), None, &json!({"jsonrpc": "2.0", "id": 11, "method": "tools/list", "params": {"ref": "not-an-object"}}))
+        .await;
     assert_eq!(custom_ref.status(), StatusCode::BAD_REQUEST);
-    // Upstream returned 400 with empty body (proving it was not rejected by parse_mcp_request -32602).
     assert!(custom_ref.text().await.unwrap().is_empty());
 
     for bad_body in [
@@ -2841,12 +2548,11 @@ async fn assert_completion_and_client_response_gates(client: &reqwest::Client, e
         json!({"jsonrpc": "2.0", "id": null, "result": {}}),
         json!({"jsonrpc": "2.0", "id": 1, "method": "", "result": {}}),
     ] {
-        let res = post_json(client, endpoint, &bad_body)
-            .header(header::AUTHORIZATION, "Bearer lg_test_key")
-            .header("mcp-protocol-version", "2025-11-25")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            mcp.post("lg_test_key", Some("2025-11-25"), None, &bad_body)
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
     }
 }

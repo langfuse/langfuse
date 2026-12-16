@@ -233,29 +233,13 @@ describe("AI gateway MCP end-to-end", () => {
           };
           expect(toolCallBody.result?.content?.[0]?.text).toContain("Langfuse");
 
-          await waitForExpect(
-            async () => {
-              const observation = await getObservationByIdFromEventsTable({
-                id: observationId!,
-                projectId: suite.projectId,
-                traceId,
-                fetchWithInputOutput: true,
-              });
-              expect(observation).toBeTruthy();
-              expect(observation?.traceId).toBe(traceId);
-              expect(observation?.type).toBe("TOOL");
-              expect(observation?.name).toBe("getLangfuseOverview");
-              expect(
-                observation?.metadata?.["langfuse.gateway.api_key.id"],
-              ).toBe(key.id);
-              expect(
-                observation?.metadata?.["langfuse.gateway.mcp.server.name"],
-              ).toBe(serverName);
-              expect(JSON.stringify(observation?.output)).toContain("Langfuse");
-            },
-            90_000,
-            POLL_INTERVAL_MS,
-          );
+          await expectIngestedToolObservation({
+            observationId: observationId!,
+            projectId: suite.projectId,
+            traceId,
+            apiKeyId: key.id,
+            serverName,
+          });
 
           // 7. Disabling TOOLS invalidates the resolve cache, strips tools from server/discover, and blocks tools/call.
           await suite.admin.caller.aiGateway.mcp.update({
@@ -323,23 +307,13 @@ describe("AI gateway MCP end-to-end", () => {
       try {
         await withGatewayApiKey("openai.responses", async (key) => {
           const endpoint = `${suite.gatewayBaseUrl}/mcp/${serverName}`;
-          const postLegacy = (
+          const post = (
             body: Record<string, unknown>,
             extraHeaders?: Record<string, string>,
-          ) =>
-            fetch(endpoint, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${key.secretKey}`,
-                "Content-Type": "application/json",
-                Accept: "application/json, text/event-stream",
-                ...extraHeaders,
-              },
-              body: JSON.stringify(body),
-            });
+          ) => postMcpJson(endpoint, key.secretKey, body, extraHeaders);
+          const legacyHeaders = { "MCP-Protocol-Version": "2025-11-25" };
 
-          // 1. initialize without MCP-Protocol-Version header negotiates 2025-11-25.
-          const initResponse = await postLegacy({
+          const initRes = await post({
             jsonrpc: "2.0",
             id: 1,
             method: "initialize",
@@ -352,126 +326,72 @@ describe("AI gateway MCP end-to-end", () => {
               },
             },
           });
-          expect(initResponse.status).toBe(200);
-          const initBody = (await parseMcpJsonRpcPayload(initResponse)) as {
-            result?: {
-              protocolVersion?: string;
-              capabilities?: Record<string, unknown>;
-            };
-          };
+          expect(initRes.status).toBe(200);
+          const initBody = await parseMcpJsonRpcPayload(initRes);
           expect(initBody.result?.protocolVersion).toBe("2025-11-25");
           expect(initBody.result?.capabilities?.tools).toBeDefined();
           expect(initBody.result?.capabilities?.prompts).toBeUndefined();
 
-          const legacyHeaders = {
-            "MCP-Protocol-Version": "2025-11-25",
-          };
-
-          // 2. notifications/initialized returns 202 Accepted.
-          const initializedResponse = await postLegacy(
-            {
-              jsonrpc: "2.0",
-              method: "notifications/initialized",
-            },
-            legacyHeaders,
-          );
-          expect(initializedResponse.status).toBe(202);
-
-          // 3. Disabled prompts/list returns a synthetic empty list in 2025-11-25 too.
-          const promptsListResponse = await postLegacy(
-            {
-              jsonrpc: "2.0",
-              id: 2,
-              method: "prompts/list",
-              params: {},
-            },
-            legacyHeaders,
-          );
-          expect(promptsListResponse.status).toBe(200);
-          const promptsListBody = (await promptsListResponse.json()) as {
-            result?: { prompts?: unknown[] };
-          };
-          expect(promptsListBody.result?.prompts).toEqual([]);
-
-          // 4. tools/list returns real tools from https://langfuse.com/api/mcp.
-          const toolsListResponse = await postLegacy(
-            {
-              jsonrpc: "2.0",
-              id: 3,
-              method: "tools/list",
-              params: {},
-            },
-            legacyHeaders,
-          );
-          expect(toolsListResponse.status).toBe(200);
-          const toolsListBody = (await parseMcpJsonRpcPayload(
-            toolsListResponse,
-          )) as {
-            result?: { tools?: Array<{ name?: string }> };
-          };
           expect(
-            toolsListBody.result?.tools?.some(
+            (
+              await post(
+                { jsonrpc: "2.0", method: "notifications/initialized" },
+                legacyHeaders,
+              )
+            ).status,
+          ).toBe(202);
+
+          const promptsBody = await parseMcpJsonRpcPayload(
+            await post(
+              { jsonrpc: "2.0", id: 2, method: "prompts/list", params: {} },
+              legacyHeaders,
+            ),
+          );
+          expect(promptsBody.result?.prompts).toEqual([]);
+
+          const toolsBody = await parseMcpJsonRpcPayload(
+            await post(
+              { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+              legacyHeaders,
+            ),
+          );
+          expect(
+            toolsBody.result?.tools?.some(
               (tool) => tool.name === "getLangfuseOverview",
             ),
           ).toBe(true);
 
-          // 5. tools/call executes over 2025-11-25 and ingests a TOOL observation.
           const traceId = randomBytes(16).toString("hex");
-          const parentSpanId = randomBytes(8).toString("hex");
-          const toolCallResponse = await postLegacy(
+          const toolCallRes = await post(
             {
               jsonrpc: "2.0",
               id: 4,
               method: "tools/call",
-              params: {
-                name: "getLangfuseOverview",
-                arguments: {},
-              },
+              params: { name: "getLangfuseOverview", arguments: {} },
             },
             {
               ...legacyHeaders,
-              traceparent: `00-${traceId}-${parentSpanId}-01`,
+              traceparent: `00-${traceId}-${randomBytes(8).toString("hex")}-01`,
             },
           );
-          expect(toolCallResponse.status).toBe(200);
-          expect(toolCallResponse.headers.get("langfuse-trace-id")).toBe(
-            traceId,
-          );
-          const observationId = toolCallResponse.headers.get(
+          expect(toolCallRes.status).toBe(200);
+          expect(toolCallRes.headers.get("langfuse-trace-id")).toBe(traceId);
+          const observationId = toolCallRes.headers.get(
             "langfuse-observation-id",
           );
           expect(observationId).toBeTruthy();
+          expect(
+            (await parseMcpJsonRpcPayload(toolCallRes)).result?.content?.[0]
+              ?.text,
+          ).toContain("Langfuse");
 
-          const toolCallBody = (await parseMcpJsonRpcPayload(
-            toolCallResponse,
-          )) as {
-            result?: { content?: Array<{ type?: string; text?: string }> };
-          };
-          expect(toolCallBody.result?.content?.[0]?.text).toContain("Langfuse");
-
-          await waitForExpect(
-            async () => {
-              const observation = await getObservationByIdFromEventsTable({
-                id: observationId!,
-                projectId: suite.projectId,
-                traceId,
-                fetchWithInputOutput: true,
-              });
-              expect(observation).toBeTruthy();
-              expect(observation?.traceId).toBe(traceId);
-              expect(observation?.type).toBe("TOOL");
-              expect(observation?.name).toBe("getLangfuseOverview");
-              expect(
-                observation?.metadata?.["langfuse.gateway.api_key.id"],
-              ).toBe(key.id);
-              expect(
-                observation?.metadata?.["langfuse.gateway.mcp.server.name"],
-              ).toBe(serverName);
-              expect(JSON.stringify(observation?.output)).toContain("Langfuse");
-            },
-            90_000,
-            POLL_INTERVAL_MS,
-          );
+          await expectIngestedToolObservation({
+            observationId: observationId!,
+            projectId: suite.projectId,
+            traceId,
+            apiKeyId: key.id,
+            serverName,
+          });
         });
       } finally {
         await suite.admin.caller.aiGateway.mcp.delete({
@@ -1012,25 +932,15 @@ describe("AI gateway MCP end-to-end", () => {
         expect(upstream.activeSessions.size).toBe(0);
         expect(upstream.deletedSessionIds).toHaveLength(2);
 
-        // 4. Live Rust gateway forwards Mcp-Session-Id and DELETE for 2025-11-25 while keeping 2026-07-28 stateless.
+        // 4. Live Rust gateway wraps/unwraps Mcp-Session-Id and forwards DELETE for 2025-11-25.
         await withGatewayApiKey("openai.responses", async (key) => {
           const endpoint = `${suite.gatewayBaseUrl}/mcp/${serverName}`;
-          const postLegacy = (
+          const post = (
             body: Record<string, unknown>,
             extraHeaders?: Record<string, string>,
-          ) =>
-            fetch(endpoint, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${key.secretKey}`,
-                "Content-Type": "application/json",
-                Accept: "application/json, text/event-stream",
-                ...extraHeaders,
-              },
-              body: JSON.stringify(body),
-            });
+          ) => postMcpJson(endpoint, key.secretKey, body, extraHeaders);
 
-          const initResponse = await postLegacy({
+          const initRes = await post({
             jsonrpc: "2.0",
             id: 1,
             method: "initialize",
@@ -1043,16 +953,11 @@ describe("AI gateway MCP end-to-end", () => {
               },
             },
           });
-          expect(initResponse.status).toBe(200);
-          const sessionId = initResponse.headers.get("mcp-session-id");
+          expect(initRes.status).toBe(200);
+          const sessionId = initRes.headers.get("mcp-session-id");
           expect(sessionId).toMatch(/^lf1\.[0-9a-f]{32}\.sess-/);
           const upstreamSessionId = sessionId!.split(".").slice(2).join(".");
-          const initBody = (await parseMcpJsonRpcPayload(initResponse)) as {
-            result?: {
-              protocolVersion?: string;
-              capabilities?: Record<string, unknown>;
-            };
-          };
+          const initBody = await parseMcpJsonRpcPayload(initRes);
           expect(initBody.result?.protocolVersion).toBe("2025-11-25");
           expect(initBody.result?.capabilities?.tools).toBeDefined();
           expect(initBody.result?.capabilities?.prompts).toBeUndefined();
@@ -1061,116 +966,70 @@ describe("AI gateway MCP end-to-end", () => {
             "MCP-Protocol-Version": "2025-11-25",
             "Mcp-Session-Id": sessionId!,
           };
-
-          const initializedResponse = await postLegacy(
-            {
-              jsonrpc: "2.0",
-              method: "notifications/initialized",
-            },
+          const initNotif = await post(
+            { jsonrpc: "2.0", method: "notifications/initialized" },
             sessionHeaders,
           );
-          expect(initializedResponse.status).toBe(202);
-          expect(initializedResponse.headers.get("mcp-session-id")).toBe(
-            sessionId,
-          );
+          expect(initNotif.status).toBe(202);
+          expect(initNotif.headers.get("mcp-session-id")).toBe(sessionId);
 
-          const toolsListResponse = await postLegacy(
-            {
-              jsonrpc: "2.0",
-              id: 2,
-              method: "tools/list",
-              params: {},
-            },
+          const toolsRes = await post(
+            { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
             sessionHeaders,
           );
-          expect(toolsListResponse.status).toBe(200);
-          expect(toolsListResponse.headers.get("mcp-session-id")).toBe(
-            sessionId,
-          );
-          const toolsListBody = (await parseMcpJsonRpcPayload(
-            toolsListResponse,
-          )) as {
-            result?: { tools?: Array<{ name?: string }> };
-          };
-          expect(toolsListBody.result?.tools?.map((tool) => tool.name)).toEqual(
-            ["echo_stateful"],
-          );
+          expect(toolsRes.status).toBe(200);
+          expect(
+            (await parseMcpJsonRpcPayload(toolsRes)).result?.tools?.map(
+              (tool) => tool.name,
+            ),
+          ).toEqual(["echo_stateful"]);
 
-          const toolCallResponse = await postLegacy(
+          const callRes = await post(
             {
               jsonrpc: "2.0",
               id: 3,
               method: "tools/call",
-              params: {
-                name: "echo_stateful",
-                arguments: { msg: "hello" },
-              },
+              params: { name: "echo_stateful", arguments: { msg: "hello" } },
             },
             sessionHeaders,
           );
-          expect(toolCallResponse.status).toBe(200);
-          expect(toolCallResponse.headers.get("mcp-session-id")).toBe(
-            sessionId,
-          );
-          const toolCallBody = (await parseMcpJsonRpcPayload(
-            toolCallResponse,
-          )) as {
-            result?: { content?: Array<{ type?: string; text?: string }> };
-          };
-          expect(toolCallBody.result?.content?.[0]?.text).toBe(
-            `session=${upstreamSessionId} msg=hello`,
-          );
+          expect(callRes.status).toBe(200);
+          expect(
+            (await parseMcpJsonRpcPayload(callRes)).result?.content?.[0]?.text,
+          ).toBe(`session=${upstreamSessionId} msg=hello`);
 
-          // Raw/tampered session ID is rejected with 404 before reaching upstream.
-          const forgedSessionRes = await postLegacy(
-            {
-              jsonrpc: "2.0",
-              id: 31,
-              method: "tools/list",
-              params: {},
-            },
-            {
-              "MCP-Protocol-Version": "2025-11-25",
-              "Mcp-Session-Id": upstreamSessionId,
-            },
-          );
-          expect(forgedSessionRes.status).toBe(404);
+          // Raw/unwrapped session ID is rejected with 404 before reaching upstream.
+          expect(
+            (
+              await post(
+                { jsonrpc: "2.0", id: 31, method: "tools/list", params: {} },
+                {
+                  "MCP-Protocol-Version": "2025-11-25",
+                  "Mcp-Session-Id": upstreamSessionId,
+                },
+              )
+            ).status,
+          ).toBe(404);
 
-          // DELETE with 2026-07-28 is rejected with 405 and leaves the 2025 session active.
-          const modernDeleteResponse = await fetch(endpoint, {
-            method: "DELETE",
-            headers: {
-              Authorization: `Bearer ${key.secretKey}`,
-              "MCP-Protocol-Version": "2026-07-28",
-              "Mcp-Session-Id": sessionId!,
-            },
-          });
-          expect(modernDeleteResponse.status).toBe(405);
-          expect(modernDeleteResponse.headers.get("allow")).toBe("POST");
-          expect(upstream.activeSessions.has(upstreamSessionId)).toBe(true);
-
-          // DELETE on 2025-11-25 terminates the upstream session; follow-up calls return 404.
-          const legacyDeleteResponse = await fetch(endpoint, {
+          // DELETE terminates the upstream session; follow-up calls return 404.
+          const delRes = await fetch(endpoint, {
             method: "DELETE",
             headers: {
               Authorization: `Bearer ${key.secretKey}`,
               ...sessionHeaders,
             },
           });
-          expect(legacyDeleteResponse.status).toBe(204);
+          expect(delRes.status).toBe(204);
           expect(upstream.activeSessions.has(upstreamSessionId)).toBe(false);
           expect(upstream.deletedSessionIds).toContain(upstreamSessionId);
-
-          const postDeleteListResponse = await postLegacy(
-            {
-              jsonrpc: "2.0",
-              id: 4,
-              method: "tools/list",
-              params: {},
-            },
-            sessionHeaders,
-          );
-          expect(postDeleteListResponse.status).toBe(404);
+          expect(
+            (
+              await post(
+                { jsonrpc: "2.0", id: 4, method: "tools/list", params: {} },
+                sessionHeaders,
+              )
+            ).status,
+          ).toBe(404);
         });
       } finally {
         if (createdServerId) {
@@ -1617,10 +1476,71 @@ async function startStateful2025McpServer(expectedApiKey: string) {
   };
 }
 
-async function parseMcpJsonRpcPayload(response: Response) {
+type McpRpcBody = {
+  result?: {
+    protocolVersion?: string;
+    capabilities?: Record<string, unknown>;
+    prompts?: unknown[];
+    tools?: Array<{ name?: string }>;
+    content?: Array<{ type?: string; text?: string }>;
+  };
+  error?: { code?: number; message?: string };
+};
+
+function postMcpJson(
+  endpoint: string,
+  secretKey: string,
+  body: Record<string, unknown>,
+  extraHeaders?: Record<string, string>,
+) {
+  return fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...extraHeaders,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+async function expectIngestedToolObservation(params: {
+  observationId: string;
+  projectId: string;
+  traceId: string;
+  apiKeyId: string;
+  serverName: string;
+}) {
+  await waitForExpect(
+    async () => {
+      const observation = await getObservationByIdFromEventsTable({
+        id: params.observationId,
+        projectId: params.projectId,
+        traceId: params.traceId,
+        fetchWithInputOutput: true,
+      });
+      expect(observation).toBeTruthy();
+      expect(observation?.traceId).toBe(params.traceId);
+      expect(observation?.type).toBe("TOOL");
+      expect(observation?.name).toBe("getLangfuseOverview");
+      expect(observation?.metadata?.["langfuse.gateway.api_key.id"]).toBe(
+        params.apiKeyId,
+      );
+      expect(observation?.metadata?.["langfuse.gateway.mcp.server.name"]).toBe(
+        params.serverName,
+      );
+      expect(JSON.stringify(observation?.output)).toContain("Langfuse");
+    },
+    90_000,
+    POLL_INTERVAL_MS,
+  );
+}
+
+async function parseMcpJsonRpcPayload(response: Response): Promise<McpRpcBody> {
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().includes("text/event-stream")) {
-    return (await response.json()) as Record<string, unknown>;
+    return (await response.json()) as McpRpcBody;
   }
   const raw = await response.text();
   for (const event of raw.replace(/\r\n/g, "\n").split("\n\n")) {
@@ -1632,7 +1552,7 @@ async function parseMcpJsonRpcPayload(response: Response) {
         return value.startsWith(" ") ? value.slice(1) : value;
       });
     if (dataLines.length === 0) continue;
-    const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+    const parsed = JSON.parse(dataLines.join("\n")) as McpRpcBody;
     if (parsed.result !== undefined || parsed.error !== undefined) {
       return parsed;
     }

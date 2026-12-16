@@ -211,20 +211,18 @@ pub(crate) async fn handle_mcp_post(
         Err(rejection) => return json_mcp_response(rejection.status, rejection.body, None),
     };
 
-    let resolved = match inference
-        .resolve_mcp(gateway_key, server_name, request_bytes, correlation)
-        .await
+    let resolved = match resolve_mcp_context(
+        inference,
+        gateway_key,
+        server_name,
+        request_bytes,
+        correlation,
+    )
+    .await
     {
         Ok(resolved) => resolved,
-        Err(error) => {
-            if let ResolutionError::RateLimited(limit) = &error {
-                correlation.record_rate_limit(limit);
-            }
-            return resolution_error_response(error, correlation);
-        }
+        Err(error) => return resolution_error_response(error, correlation),
     };
-
-    correlation.record_mcp_resolution(&resolved);
 
     let (mut parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
         inference,
@@ -295,23 +293,14 @@ pub(crate) async fn handle_mcp_delete(
         Err(error) => return resolution_error_response(error, correlation),
     };
 
-    let resolved = match inference
-        .resolve_mcp(gateway_key, server_name, 0, correlation)
-        .await
-    {
-        Ok(resolved) => resolved,
-        Err(error) => {
-            if let ResolutionError::RateLimited(limit) = &error {
-                correlation.record_rate_limit(limit);
-            }
-            return resolution_error_response(error, correlation);
-        }
-    };
-
-    correlation.record_mcp_resolution(&resolved);
+    let resolved =
+        match resolve_mcp_context(inference, gateway_key, server_name, 0, correlation).await {
+            Ok(resolved) => resolved,
+            Err(error) => return resolution_error_response(error, correlation),
+        };
 
     if resolved.server().credential_status() != McpCredentialStatus::Ready {
-        let (_, response) = upstream_credential_error_response(
+        return upstream_credential_error_response(
             &UpstreamCredentialContext {
                 server: resolved.server(),
                 request_id: &Value::Null,
@@ -321,8 +310,8 @@ pub(crate) async fn handle_mcp_delete(
                 reason: CredentialErrorReason::Missing,
             },
             correlation,
-        );
-        return response;
+        )
+        .1;
     }
 
     let session_binding = McpSessionBinding::new(inference.mcp_session_key(), &resolved);
@@ -360,7 +349,7 @@ pub(crate) async fn handle_mcp_delete(
         Err((status, code, message)) => return mcp_http_error(status, code, message, correlation),
     };
 
-    finalize_delete_response(
+    finish_delete_response(
         upstream_response,
         resolved.server(),
         &session_binding,
@@ -375,9 +364,9 @@ pub(crate) async fn handle_mcp_delete(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "handles upstream DELETE response validation, session wrapping, and bounded body relay"
+    reason = "checks redirect/auth rejection and relays bounded DELETE response"
 )]
-async fn finalize_delete_response(
+async fn finish_delete_response(
     upstream_response: reqwest::Response,
     server: &McpServerTarget,
     session_binding: &McpSessionBinding<'_>,
@@ -388,54 +377,32 @@ async fn finalize_delete_response(
     correlation: &RequestCorrelation,
 ) -> Response {
     let status = upstream_response.status();
-    if status.is_redirection() {
-        return mcp_http_error(
-            StatusCode::BAD_GATEWAY,
-            "upstream_redirect",
-            "Configured MCP server URL returned a redirect; configure the final URL",
-            correlation,
-        );
-    }
-    if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-        && server.auth_type() != McpAuthType::None
-    {
-        let (_, response) = upstream_credential_error_response(
-            &UpstreamCredentialContext {
-                server,
-                request_id: &Value::Null,
-                method: "",
-                era: McpProtocolEra::Legacy,
-                protocol_version: parsed.protocol_version,
-                reason: CredentialErrorReason::UpstreamRejected(status),
-            },
-            correlation,
-        );
+    if let Some((_, _, _, response)) = check_redirect_or_auth_rejection(
+        status,
+        server,
+        &Value::Null,
+        "",
+        McpProtocolEra::Legacy,
+        parsed.protocol_version,
+        false,
+        correlation,
+    ) {
         return response;
     }
-
-    let forwarded_headers = ForwardedResponseHeaders {
-        content_type: upstream_response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .cloned(),
-        retry_after: upstream_response
-            .headers()
-            .get(header::RETRY_AFTER)
-            .cloned(),
-        allow: upstream_response.headers().get(header::ALLOW).cloned(),
-        protocol_version: status
+    let forwarded_headers = ForwardedResponseHeaders::from_upstream(
+        upstream_response.headers(),
+        status
             .is_success()
             .then_some(parsed.protocol_version)
             .flatten(),
-        session_id: session_binding.wrap_from_headers(
+        session_binding.wrap_from_headers(
             upstream_response.headers(),
             McpProtocolEra::Legacy,
             status.is_success(),
             false,
             Some(&parsed.session_id),
         ),
-    };
-
+    );
     let remaining_budget = execution_limits
         .max_execution_time
         .saturating_sub(started.elapsed());
@@ -449,21 +416,41 @@ async fn finalize_delete_response(
                 return mcp_http_error(err_status, code, message, correlation);
             }
         };
-
-    let remaining = execution_limits
-        .max_execution_time
-        .saturating_sub(started.elapsed());
-    let delivery_deadline =
-        tokio::time::Instant::now() + remaining.max(execution_limits.stall_timeout);
-
     buffered_mcp_response(
         status,
         body_bytes,
         forwarded_headers,
-        delivery_deadline,
+        delivery_deadline(started, execution_limits),
         execution_limits.stall_timeout,
         reservation,
     )
+}
+
+async fn resolve_mcp_context(
+    inference: &InferenceService,
+    gateway_key: &str,
+    server_name: &str,
+    request_bytes: usize,
+    correlation: &mut RequestCorrelation,
+) -> Result<McpResolvedContext, ResolutionError> {
+    let resolved = inference
+        .resolve_mcp(gateway_key, server_name, request_bytes, correlation)
+        .await
+        .inspect_err(|error| {
+            if let ResolutionError::RateLimited(limit) = error {
+                correlation.record_rate_limit(limit);
+            }
+        })?;
+    correlation.record_mcp_resolution(&resolved);
+    Ok(resolved)
+}
+
+fn delivery_deadline(
+    started: Instant,
+    limits: crate::config::ExecutionLimits,
+) -> tokio::time::Instant {
+    let remaining = limits.max_execution_time.saturating_sub(started.elapsed());
+    tokio::time::Instant::now() + remaining.max(limits.stall_timeout)
 }
 
 fn missing_credential_response(
@@ -653,6 +640,50 @@ fn handle_upstream_short_circuit(
     session_binding: &McpSessionBinding<'_>,
     correlation: &RequestCorrelation,
 ) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
+    if let Some(early) = check_redirect_or_auth_rejection(
+        status,
+        server,
+        req_info.id.as_ref().unwrap_or(&Value::Null),
+        &req_info.method,
+        req_info.era,
+        req_info.protocol_version,
+        req_info.is_notification(),
+        correlation,
+    ) {
+        return Some(early);
+    }
+    if req_info.is_notification() && status == StatusCode::ACCEPTED {
+        let session_id = session_binding.wrap_from_headers(
+            upstream_headers,
+            req_info.era,
+            true,
+            false,
+            req_info.session_id.as_deref(),
+        );
+        return Some((
+            StatusCode::ACCEPTED.as_u16(),
+            McpObservationLevel::Default,
+            None,
+            accepted_response(req_info.protocol_version, session_id),
+        ));
+    }
+    None
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared redirect and upstream 401/403 short-circuit for POST and DELETE"
+)]
+fn check_redirect_or_auth_rejection(
+    status: StatusCode,
+    server: &McpServerTarget,
+    request_id: &Value,
+    method: &str,
+    era: McpProtocolEra,
+    protocol_version: Option<&'static str>,
+    is_notification: bool,
+    correlation: &RequestCorrelation,
+) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
     if status.is_redirection() {
         let message = "Configured MCP server URL returned a redirect; configure the final URL";
         return Some((
@@ -670,19 +701,19 @@ fn handle_upstream_short_circuit(
     if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
         && server.auth_type() != McpAuthType::None
     {
-        let (telemetry_reason, response) = if req_info.is_notification() {
+        let (telemetry_reason, response) = if is_notification {
             (
                 upstream_rejected_reason(status),
-                accepted_response(req_info.protocol_version, None),
+                accepted_response(protocol_version, None),
             )
         } else {
             upstream_credential_error_response(
                 &UpstreamCredentialContext {
                     server,
-                    request_id: req_info.id.as_ref().unwrap_or(&Value::Null),
-                    method: &req_info.method,
-                    era: req_info.era,
-                    protocol_version: req_info.protocol_version,
+                    request_id,
+                    method,
+                    era,
+                    protocol_version,
                     reason: CredentialErrorReason::UpstreamRejected(status),
                 },
                 correlation,
@@ -693,21 +724,6 @@ fn handle_upstream_short_circuit(
             McpObservationLevel::Error,
             Some(telemetry_reason.to_owned()),
             response,
-        ));
-    }
-    if req_info.is_notification() && status == StatusCode::ACCEPTED {
-        let session_id = session_binding.wrap_from_headers(
-            upstream_headers,
-            req_info.era,
-            true,
-            false,
-            req_info.session_id.as_deref(),
-        );
-        return Some((
-            StatusCode::ACCEPTED.as_u16(),
-            McpObservationLevel::Default,
-            None,
-            accepted_response(req_info.protocol_version, session_id),
         ));
     }
     None
@@ -788,25 +804,17 @@ async fn handle_buffered_upstream_response(
 ) -> Response {
     let upstream_status = upstream_response.status();
     let is_success = upstream_status.is_success();
-    let mut forwarded_headers = ForwardedResponseHeaders {
-        content_type: upstream_response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .cloned(),
-        retry_after: upstream_response
-            .headers()
-            .get(header::RETRY_AFTER)
-            .cloned(),
-        allow: upstream_response.headers().get(header::ALLOW).cloned(),
-        protocol_version: is_success.then_some(req_info.protocol_version).flatten(),
-        session_id: session_binding.wrap_from_headers(
+    let mut forwarded_headers = ForwardedResponseHeaders::from_upstream(
+        upstream_response.headers(),
+        is_success.then_some(req_info.protocol_version).flatten(),
+        session_binding.wrap_from_headers(
             upstream_response.headers(),
             req_info.era,
             is_success,
             req_info.method == "initialize",
             req_info.session_id.as_deref(),
         ),
-    };
+    );
     let remaining_budget = execution_limits
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
@@ -866,11 +874,7 @@ async fn handle_buffered_upstream_response(
     };
 
     // Always grant at least `stall_timeout` to deliver an already-complete buffered body.
-    let remaining_after_parse = execution_limits
-        .max_execution_time
-        .saturating_sub(telemetry_session.started().elapsed());
-    let delivery_deadline =
-        tokio::time::Instant::now() + remaining_after_parse.max(execution_limits.stall_timeout);
+    let delivery_deadline = delivery_deadline(telemetry_session.started(), execution_limits);
 
     if req_info.method == "initialize" && !processed.is_valid_json_result() {
         forwarded_headers.session_id = None;

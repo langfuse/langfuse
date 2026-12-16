@@ -37,111 +37,210 @@ export type DecryptedMcpAuthHeader = {
   value: string;
 };
 
-export type GatewayMcpToolsListSession = {
-  protocolVersion: string;
-  sessionId: string | null;
+type McpToolsClient = {
+  listTools: (options?: {
+    requestId?: number;
+    cursor?: string;
+  }) => Promise<Response>;
 };
 
-export type GatewayMcpToolsListResult = {
-  response: Response;
-  session: GatewayMcpToolsListSession | null;
-};
-
-export async function postGatewayMcpToolsListRequest(params: {
-  url: string;
-  authHeader: DecryptedMcpAuthHeader | null;
-  logContext: string;
-  requestId?: number;
-  cursor?: string;
-  timeoutMs?: number;
-  deadlineMs?: number;
-  session?: GatewayMcpToolsListSession | null;
-  customFetchFn?: typeof fetch;
-}): Promise<GatewayMcpToolsListResult> {
-  const fetchFn = resolveMcpFetch(params);
-  const timeoutMs = params.timeoutMs ?? VERIFY_TIMEOUT_MS;
-  const deadlineMs = params.deadlineMs ?? Date.now() + timeoutMs;
-  const requestId = params.requestId ?? 1;
-
-  if (params.session) {
-    const response = await sendToolsList({
-      fetchFn,
-      url: params.url,
-      authHeader: params.authHeader,
-      session: params.session,
-      requestId,
-      cursor: params.cursor,
-      timeoutMs: remainingTimeoutMs(deadlineMs, timeoutMs),
+export async function withMcpToolsClient<T>(
+  params: {
+    url: string;
+    authHeader: DecryptedMcpAuthHeader | null;
+    logContext: string;
+    timeoutMs?: number;
+    totalTimeoutMs?: number;
+    customFetchFn?: typeof fetch;
+  },
+  run: (client: McpToolsClient) => Promise<T>,
+): Promise<T> {
+  const fetchFn =
+    params.customFetchFn ??
+    getGatewayFetch({
+      baseURL: params.url,
+      extraHeaders: params.authHeader
+        ? { [params.authHeader.name]: params.authHeader.value }
+        : {},
+      logContext: params.logContext,
+      followRedirects: false,
     });
-    return { response, session: params.session };
-  }
+  const timeoutMs = params.timeoutMs ?? VERIFY_TIMEOUT_MS;
+  const deadlineMs = Date.now() + (params.totalTimeoutMs ?? timeoutMs);
+  const authHeaders: Record<string, string> = params.authHeader
+    ? { [params.authHeader.name]: params.authHeader.value }
+    : {};
+  const sessionState: {
+    current: { protocolVersion: string; sessionId: string | null } | null;
+  } = { current: null };
 
-  const modernResponse = await sendToolsList({
-    fetchFn,
-    url: params.url,
-    authHeader: params.authHeader,
-    session: null,
-    requestId,
-    cursor: params.cursor,
-    timeoutMs: remainingTimeoutMs(deadlineMs, timeoutMs),
-  });
+  const postRpc = (
+    body: Record<string, unknown>,
+    extraHeaders?: Record<string, string>,
+  ) =>
+    fetchFn(params.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...extraHeaders,
+        ...authHeaders,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+      signal: AbortSignal.timeout(remainingTimeoutMs(deadlineMs, timeoutMs)),
+    });
 
-  if (modernResponse.status !== 400) {
-    return { response: modernResponse, session: null };
-  }
+  const sendToolsList = (
+    requestId: number,
+    cursor: string | undefined,
+    session: { protocolVersion: string; sessionId: string | null } | null,
+  ) => {
+    const rpcParams: Record<string, unknown> = cursor ? { cursor } : {};
+    if (!session) {
+      rpcParams._meta = {
+        "io.modelcontextprotocol/protocolVersion": GATEWAY_MCP_PROTOCOL_VERSION,
+        "io.modelcontextprotocol/clientInfo": MCP_CLIENT_INFO,
+        "io.modelcontextprotocol/clientCapabilities": {},
+      };
+    }
+    const extraHeaders: Record<string, string> = session
+      ? {
+          "mcp-protocol-version": session.protocolVersion,
+          ...(session.sessionId ? { "mcp-session-id": session.sessionId } : {}),
+        }
+      : {
+          "mcp-protocol-version": GATEWAY_MCP_PROTOCOL_VERSION,
+          "mcp-method": "tools/list",
+        };
+    return postRpc(
+      { id: requestId, method: "tools/list", params: rpcParams },
+      extraHeaders,
+    );
+  };
 
-  const errorBody = await readBoundedMcpText(
-    modernResponse,
-    MAX_HANDSHAKE_RESPONSE_BYTES,
-    { truncateOnOverflow: true },
-  );
-  if (!shouldFallbackFromModern400(errorBody)) {
-    const contentType = modernResponse.headers.get("content-type");
-    return {
-      response: new Response(errorBody, {
+  const listTools: McpToolsClient["listTools"] = async (options) => {
+    const requestId = options?.requestId ?? 1;
+    const cursor = options?.cursor;
+    if (sessionState.current) {
+      return sendToolsList(requestId, cursor, sessionState.current);
+    }
+
+    const modernResponse = await sendToolsList(requestId, cursor, null);
+    if (modernResponse.status !== 400) return modernResponse;
+
+    const errorBody = await readBoundedMcpText(
+      modernResponse,
+      MAX_HANDSHAKE_RESPONSE_BYTES,
+      { truncateOnOverflow: true },
+    );
+    if (!shouldFallbackFromModern400(errorBody)) {
+      const contentType = modernResponse.headers.get("content-type");
+      return new Response(errorBody, {
         status: modernResponse.status,
         headers: contentType ? { "content-type": contentType } : undefined,
-      }),
-      session: null,
-    };
-  }
+      });
+    }
 
-  return runLegacyToolsListHandshake({
-    fetchFn,
-    url: params.url,
-    authHeader: params.authHeader,
-    requestId,
-    cursor: params.cursor,
-    timeoutMs,
-    deadlineMs,
-  });
-}
-
-export async function closeGatewayMcpSession(params: {
-  url: string;
-  authHeader: DecryptedMcpAuthHeader | null;
-  session: GatewayMcpToolsListSession | null;
-  logContext: string;
-  customFetchFn?: typeof fetch;
-}): Promise<void> {
-  const sessionId = params.session?.sessionId;
-  if (!sessionId || !params.session) return;
-  const fetchFn = resolveMcpFetch(params);
-  try {
-    const response = await fetchFn(params.url, {
-      method: "DELETE",
-      headers: {
-        "mcp-protocol-version": params.session.protocolVersion,
-        "mcp-session-id": sessionId,
-        ...(params.authHeader
-          ? { [params.authHeader.name]: params.authHeader.value }
-          : {}),
+    const initResponse = await postRpc({
+      id: "init",
+      method: "initialize",
+      params: {
+        protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: MCP_CLIENT_INFO,
       },
-      signal: AbortSignal.timeout(DELETE_TIMEOUT_MS),
     });
-    await response.body?.cancel().catch(() => {});
-  } catch {
-    // Session teardown is best-effort; upstream idle TTL cleans up if DELETE fails or is unsupported.
+    if (!initResponse.ok) return initResponse;
+
+    const trimmedSessionId =
+      initResponse.headers.get("mcp-session-id")?.trim() ?? "";
+    if (
+      trimmedSessionId.length > 0 &&
+      !MCP_SESSION_ID_PATTERN.test(trimmedSessionId)
+    ) {
+      await initResponse.body?.cancel().catch(() => {});
+      return Response.json(
+        {
+          error: {
+            message: "Upstream MCP server returned an invalid Mcp-Session-Id",
+          },
+        },
+        { status: 400 },
+      );
+    }
+    const sessionId = trimmedSessionId.length > 0 ? trimmedSessionId : null;
+    const session = {
+      protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
+      sessionId,
+    };
+    // Register before reading body so the outer finally tears down the session
+    // even if initialize payload validation fails or body reading times out.
+    sessionState.current = session;
+
+    const initPayload = await readInitializePayload(initResponse);
+    const rawNegotiated =
+      initPayload && isPlainRecord(initPayload.result)
+        ? initPayload.result.protocolVersion
+        : null;
+    const hasError =
+      initPayload?.error !== undefined && initPayload?.error !== null;
+    if (
+      !initPayload ||
+      hasError ||
+      !isPlainRecord(initPayload.result) ||
+      typeof rawNegotiated !== "string" ||
+      rawNegotiated.trim() !== MCP_LEGACY_PROTOCOL_VERSION
+    ) {
+      return Response.json(
+        initPayload ?? {
+          error: {
+            message:
+              "Upstream MCP server returned an invalid or unsupported initialize response",
+          },
+        },
+        { status: 400 },
+      );
+    }
+
+    const notifResponse = await postRpc(
+      { method: "notifications/initialized" },
+      {
+        "mcp-protocol-version": session.protocolVersion,
+        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+      },
+    );
+    if (
+      notifResponse.status === 401 ||
+      notifResponse.status === 403 ||
+      (notifResponse.status >= 300 && notifResponse.status < 400)
+    ) {
+      return notifResponse;
+    }
+    await notifResponse.body?.cancel().catch(() => {});
+
+    return sendToolsList(requestId, cursor, session);
+  };
+
+  try {
+    return await run({ listTools });
+  } finally {
+    const activeSession = sessionState.current;
+    if (activeSession?.sessionId) {
+      try {
+        const res = await fetchFn(params.url, {
+          method: "DELETE",
+          headers: {
+            "mcp-protocol-version": activeSession.protocolVersion,
+            "mcp-session-id": activeSession.sessionId,
+            ...authHeaders,
+          },
+          signal: AbortSignal.timeout(DELETE_TIMEOUT_MS),
+        });
+        await res.body?.cancel().catch(() => {});
+      } catch {
+        // Session teardown is best-effort; upstream idle TTL cleans up if DELETE fails or is unsupported.
+      }
+    }
   }
 }
 
@@ -176,64 +275,58 @@ export class GatewayMcpCredentialService {
     url: string;
     header: DecryptedMcpAuthHeader;
   }): Promise<void> {
-    let result: GatewayMcpToolsListResult;
-    try {
-      result = await postGatewayMcpToolsListRequest({
+    await withMcpToolsClient(
+      {
         url: params.url,
         authHeader: params.header,
         logContext: "GatewayMcpCredentialService",
-      });
-    } catch (error) {
-      if (error instanceof LLMValidationError) {
-        throw new InvalidRequestError(
-          "Configured MCP server URL is blocked or unreachable.",
-        );
-      }
-      if (
-        error instanceof Error &&
-        (error.name === "TimeoutError" || error.name === "AbortError")
-      ) {
-        throw new ServiceUnavailableError(
-          "Timed out reaching the upstream MCP server to verify this API key. Try again.",
-        );
-      }
-      throw new ServiceUnavailableError(
-        "Could not reach the upstream MCP server to verify this API key. Try again.",
-      );
-    }
+      },
+      async (client) => {
+        let response: Response;
+        try {
+          response = await client.listTools();
+        } catch (error) {
+          if (error instanceof LLMValidationError) {
+            throw new InvalidRequestError(
+              "Configured MCP server URL is blocked or unreachable.",
+            );
+          }
+          if (
+            error instanceof Error &&
+            (error.name === "TimeoutError" || error.name === "AbortError")
+          ) {
+            throw new ServiceUnavailableError(
+              "Timed out reaching the upstream MCP server to verify this API key. Try again.",
+            );
+          }
+          throw new ServiceUnavailableError(
+            "Could not reach the upstream MCP server to verify this API key. Try again.",
+          );
+        }
 
-    const { response, session } = result;
-    try {
-      await response.body?.cancel().catch(() => {});
-
-      if (response.status >= 300 && response.status < 400) {
-        throw new InvalidRequestError(
-          "Configured MCP server URL returned a redirect; configure the final URL.",
-        );
-      }
-      if (response.status === 401 || response.status === 403) {
-        throw new InvalidRequestError(
-          `Upstream MCP server rejected this API key (HTTP ${response.status}). Check your key and try again.`,
-        );
-      }
-      if (response.status >= 500) {
-        throw new ServiceUnavailableError(
-          `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Try again.`,
-        );
-      }
-      if (!response.ok) {
-        throw new InvalidRequestError(
-          `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Check the server URL and key, then try again.`,
-        );
-      }
-    } finally {
-      await closeGatewayMcpSession({
-        url: params.url,
-        authHeader: params.header,
-        session,
-        logContext: "GatewayMcpCredentialService",
-      });
-    }
+        await response.body?.cancel().catch(() => {});
+        if (response.status >= 300 && response.status < 400) {
+          throw new InvalidRequestError(
+            "Configured MCP server URL returned a redirect; configure the final URL.",
+          );
+        }
+        if (response.status === 401 || response.status === 403) {
+          throw new InvalidRequestError(
+            `Upstream MCP server rejected this API key (HTTP ${response.status}). Check your key and try again.`,
+          );
+        }
+        if (response.status >= 500) {
+          throw new ServiceUnavailableError(
+            `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Try again.`,
+          );
+        }
+        if (!response.ok) {
+          throw new InvalidRequestError(
+            `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Check the server URL and key, then try again.`,
+          );
+        }
+      },
+    );
   }
 
   decryptHeader(params: {
@@ -526,25 +619,6 @@ function parseSecretValue(rawValue: string): string {
   return parsed.data;
 }
 
-function resolveMcpFetch(params: {
-  url: string;
-  authHeader: DecryptedMcpAuthHeader | null;
-  logContext: string;
-  customFetchFn?: typeof fetch;
-}): typeof fetch {
-  return (
-    params.customFetchFn ??
-    getGatewayFetch({
-      baseURL: params.url,
-      extraHeaders: params.authHeader
-        ? { [params.authHeader.name]: params.authHeader.value }
-        : {},
-      logContext: params.logContext,
-      followRedirects: false,
-    })
-  );
-}
-
 function remainingTimeoutMs(deadlineMs: number, maxMs: number): number {
   const remaining = deadlineMs - Date.now();
   if (remaining <= 0) {
@@ -553,205 +627,6 @@ function remainingTimeoutMs(deadlineMs: number, maxMs: number): number {
     throw error;
   }
   return Math.min(maxMs, remaining);
-}
-
-function postMcpJsonRpc(params: {
-  fetchFn: typeof fetch;
-  url: string;
-  authHeader: DecryptedMcpAuthHeader | null;
-  extraHeaders?: Record<string, string>;
-  body: Record<string, unknown>;
-  timeoutMs: number;
-}): Promise<Response> {
-  return params.fetchFn(params.url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      ...params.extraHeaders,
-      ...(params.authHeader
-        ? { [params.authHeader.name]: params.authHeader.value }
-        : {}),
-    },
-    body: JSON.stringify({ jsonrpc: "2.0", ...params.body }),
-    signal: AbortSignal.timeout(params.timeoutMs),
-  });
-}
-
-function sendToolsList(params: {
-  fetchFn: typeof fetch;
-  url: string;
-  authHeader: DecryptedMcpAuthHeader | null;
-  session: GatewayMcpToolsListSession | null;
-  requestId: number;
-  cursor?: string;
-  timeoutMs: number;
-}): Promise<Response> {
-  const isLegacy = Boolean(params.session);
-  const extraHeaders: Record<string, string> = isLegacy
-    ? {
-        "mcp-protocol-version": params.session!.protocolVersion,
-        ...(params.session!.sessionId
-          ? { "mcp-session-id": params.session!.sessionId }
-          : {}),
-      }
-    : {
-        "mcp-protocol-version": GATEWAY_MCP_PROTOCOL_VERSION,
-        "mcp-method": "tools/list",
-      };
-  const rpcParams: Record<string, unknown> = params.cursor
-    ? { cursor: params.cursor }
-    : {};
-  if (!isLegacy) {
-    rpcParams._meta = {
-      "io.modelcontextprotocol/protocolVersion": GATEWAY_MCP_PROTOCOL_VERSION,
-      "io.modelcontextprotocol/clientInfo": MCP_CLIENT_INFO,
-      "io.modelcontextprotocol/clientCapabilities": {},
-    };
-  }
-  return postMcpJsonRpc({
-    fetchFn: params.fetchFn,
-    url: params.url,
-    authHeader: params.authHeader,
-    extraHeaders,
-    body: { id: params.requestId, method: "tools/list", params: rpcParams },
-    timeoutMs: params.timeoutMs,
-  });
-}
-
-async function runLegacyToolsListHandshake(params: {
-  fetchFn: typeof fetch;
-  url: string;
-  authHeader: DecryptedMcpAuthHeader | null;
-  requestId: number;
-  cursor?: string;
-  timeoutMs: number;
-  deadlineMs: number;
-}): Promise<GatewayMcpToolsListResult> {
-  const closeSession = (session: GatewayMcpToolsListSession) =>
-    closeGatewayMcpSession({
-      url: params.url,
-      authHeader: params.authHeader,
-      session,
-      logContext: "GatewayMcpCredentialService",
-      customFetchFn: params.fetchFn,
-    });
-
-  const initResponse = await postMcpJsonRpc({
-    fetchFn: params.fetchFn,
-    url: params.url,
-    authHeader: params.authHeader,
-    body: {
-      id: "init",
-      method: "initialize",
-      params: {
-        protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
-        capabilities: {},
-        clientInfo: MCP_CLIENT_INFO,
-      },
-    },
-    timeoutMs: remainingTimeoutMs(params.deadlineMs, params.timeoutMs),
-  });
-
-  if (!initResponse.ok) {
-    return { response: initResponse, session: null };
-  }
-
-  const trimmedSessionId =
-    initResponse.headers.get("mcp-session-id")?.trim() ?? "";
-  if (
-    trimmedSessionId.length > 0 &&
-    !MCP_SESSION_ID_PATTERN.test(trimmedSessionId)
-  ) {
-    await initResponse.body?.cancel().catch(() => {});
-    return {
-      response: Response.json(
-        {
-          error: {
-            message: "Upstream MCP server returned an invalid Mcp-Session-Id",
-          },
-        },
-        { status: 400 },
-      ),
-      session: null,
-    };
-  }
-  const sessionId = trimmedSessionId.length > 0 ? trimmedSessionId : null;
-  const session: GatewayMcpToolsListSession = {
-    protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
-    sessionId,
-  };
-  let initPayload: Record<string, unknown> | null;
-  try {
-    initPayload = await readInitializePayload(initResponse);
-  } catch (error) {
-    if (sessionId) await closeSession(session);
-    throw error;
-  }
-  const rawNegotiated =
-    initPayload && isPlainRecord(initPayload.result)
-      ? initPayload.result.protocolVersion
-      : null;
-  const hasError =
-    initPayload?.error !== undefined && initPayload?.error !== null;
-  if (
-    !initPayload ||
-    hasError ||
-    !isPlainRecord(initPayload.result) ||
-    typeof rawNegotiated !== "string" ||
-    rawNegotiated.trim() !== MCP_LEGACY_PROTOCOL_VERSION
-  ) {
-    if (sessionId) await closeSession(session);
-    return {
-      response: Response.json(
-        initPayload ?? {
-          error: {
-            message:
-              "Upstream MCP server returned an invalid or unsupported initialize response",
-          },
-        },
-        { status: 400 },
-      ),
-      session: null,
-    };
-  }
-
-  try {
-    const notifResponse = await postMcpJsonRpc({
-      fetchFn: params.fetchFn,
-      url: params.url,
-      authHeader: params.authHeader,
-      extraHeaders: {
-        "mcp-protocol-version": session.protocolVersion,
-        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
-      },
-      body: { method: "notifications/initialized" },
-      timeoutMs: remainingTimeoutMs(params.deadlineMs, params.timeoutMs),
-    });
-
-    if (
-      notifResponse.status === 401 ||
-      notifResponse.status === 403 ||
-      (notifResponse.status >= 300 && notifResponse.status < 400)
-    ) {
-      return { response: notifResponse, session };
-    }
-    await notifResponse.body?.cancel().catch(() => {});
-
-    const response = await sendToolsList({
-      fetchFn: params.fetchFn,
-      url: params.url,
-      authHeader: params.authHeader,
-      session,
-      requestId: params.requestId,
-      cursor: params.cursor,
-      timeoutMs: remainingTimeoutMs(params.deadlineMs, params.timeoutMs),
-    });
-    return { response, session };
-  } catch (error) {
-    await closeSession(session);
-    throw error;
-  }
 }
 
 function shouldFallbackFromModern400(rawBody: string): boolean {
@@ -807,23 +682,21 @@ export async function readMcpSseJsonRpcPayload(
   expectedId: number | string,
 ): Promise<Record<string, unknown> | null> {
   let fallback: Record<string, unknown> | null = null;
-  const consumeEvents = (
-    events: readonly string[],
-  ): Record<string, unknown> | null => {
-    for (const event of events) {
-      const candidate = parseSingleSseEvent(event);
-      if (!candidate) continue;
-      if (candidate.id === expectedId) return candidate;
-      if (!fallback) fallback = candidate;
-    }
+  const consume = (event: string): Record<string, unknown> | null => {
+    const candidate = parseSingleSseEvent(event);
+    if (!candidate) return null;
+    if (candidate.id === expectedId) return candidate;
+    if (!fallback) fallback = candidate;
     return null;
   };
 
   if (!response.body) {
     const rawText = await readBoundedMcpText(response, maxBytes);
-    return (
-      consumeEvents(normalizeLineEndings(rawText).split("\n\n")) ?? fallback
-    );
+    for (const event of normalizeLineEndings(rawText).split("\n\n")) {
+      const matched = consume(event);
+      if (matched) return matched;
+    }
+    return fallback;
   }
 
   const reader = response.body.getReader();
@@ -833,12 +706,14 @@ export async function readMcpSseJsonRpcPayload(
   let endedWithNewline = false;
   let skipLeadingLf = false;
 
-  const consumeEvent = (event: string): Record<string, unknown> | null => {
-    const candidate = parseSingleSseEvent(event);
-    if (!candidate) return null;
-    if (candidate.id === expectedId) return candidate;
-    if (!fallback) fallback = candidate;
-    return null;
+  const normalizeChunk = (raw: string): string => {
+    let text = raw;
+    if (skipLeadingLf) {
+      skipLeadingLf = false;
+      if (text.startsWith("\n")) text = text.slice(1);
+    }
+    if (text.endsWith("\r")) skipLeadingLf = true;
+    return normalizeLineEndings(text);
   };
 
   try {
@@ -851,64 +726,48 @@ export async function readMcpSseJsonRpcPayload(
         throw new McpResponseTooLargeError();
       }
 
-      let chunk = decoder.decode(value, { stream: true });
-      if (skipLeadingLf) {
-        skipLeadingLf = false;
-        if (chunk.startsWith("\n")) {
-          chunk = chunk.slice(1);
-        }
-      }
-      if (chunk.endsWith("\r")) {
-        skipLeadingLf = true;
-      }
-      const normalized = normalizeLineEndings(chunk);
+      const normalized = normalizeChunk(
+        decoder.decode(value, { stream: true }),
+      );
       if (normalized.length === 0) continue;
 
-      let offset = 0;
-      if (endedWithNewline && normalized.startsWith("\n")) {
-        const joined = eventParts.join("");
+      let chunk = normalized;
+      if (endedWithNewline && chunk.startsWith("\n")) {
+        const boundaryEvent = eventParts.join("").slice(0, -1);
         eventParts = [];
         endedWithNewline = false;
-        offset = 1;
-        const matched = consumeEvent(joined.slice(0, -1));
+        chunk = chunk.slice(1);
+        const matched = consume(boundaryEvent);
         if (matched) {
           await reader.cancel().catch(() => {});
           return matched;
         }
       }
 
-      let sepIdx = normalized.indexOf("\n\n", offset);
-      while (sepIdx !== -1) {
-        const tail = normalized.slice(offset, sepIdx);
-        const event = eventParts.length > 0 ? eventParts.join("") + tail : tail;
+      const segments = chunk.split("\n\n");
+      const trailing = segments.pop() ?? "";
+      for (const seg of segments) {
+        const event = eventParts.length > 0 ? eventParts.join("") + seg : seg;
         eventParts = [];
         endedWithNewline = false;
-        offset = sepIdx + 2;
-        const matched = consumeEvent(event);
+        const matched = consume(event);
         if (matched) {
           await reader.cancel().catch(() => {});
           return matched;
         }
-        sepIdx = normalized.indexOf("\n\n", offset);
       }
-
-      if (offset < normalized.length) {
-        const rem = normalized.slice(offset);
-        eventParts.push(rem);
-        endedWithNewline = rem.endsWith("\n");
+      if (trailing.length > 0) {
+        eventParts.push(trailing);
+        endedWithNewline = trailing.endsWith("\n");
       }
     }
 
-    const tail = decoder.decode();
-    if (tail.length > 0) {
-      const adjustedTail =
-        skipLeadingLf && tail.startsWith("\n") ? tail.slice(1) : tail;
-      eventParts.push(normalizeLineEndings(adjustedTail));
-    }
-    if (eventParts.length > 0) {
-      const remaining = eventParts.join("");
-      if (remaining.trim().length > 0) {
-        const matched = consumeEvents(remaining.split("\n\n"));
+    const tail = normalizeChunk(decoder.decode());
+    if (tail.length > 0) eventParts.push(tail);
+    const remaining = eventParts.join("");
+    if (remaining.trim().length > 0) {
+      for (const event of remaining.split("\n\n")) {
+        const matched = consume(event);
         if (matched) return matched;
       }
     }

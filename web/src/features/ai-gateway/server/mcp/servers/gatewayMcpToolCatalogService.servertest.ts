@@ -585,12 +585,7 @@ describe("GatewayMcpToolCatalogService", () => {
       encryptedCredential: encrypt("shared-secret"),
     });
     const { redis } = createFakeRedis();
-    const calls: Array<{
-      method: string;
-      proto: string | null;
-      sessionId: string | null;
-      rpcMethod: string | null;
-    }> = [];
+    const calls: string[] = [];
 
     let initSseCancelled = false;
     const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
@@ -605,16 +600,11 @@ describe("GatewayMcpToolCatalogService", () => {
               params?: { cursor?: string };
             })
           : null;
-      calls.push({
-        method: httpMethod,
-        proto: headers.get("mcp-protocol-version"),
-        sessionId: headers.get("mcp-session-id"),
-        rpcMethod: parsedBody?.method ?? null,
-      });
+      calls.push(
+        `${httpMethod} ${headers.get("mcp-protocol-version") ?? "-"} ${headers.get("mcp-session-id") ?? "-"} ${parsedBody?.method ?? "-"}`,
+      );
 
-      if (httpMethod === "DELETE") {
-        return new Response(null, { status: 204 });
-      }
+      if (httpMethod === "DELETE") return new Response(null, { status: 204 });
       if (headers.get("mcp-protocol-version") === "2026-07-28") {
         return new Response("Unsupported protocol version", { status: 400 });
       }
@@ -646,26 +636,18 @@ describe("GatewayMcpToolCatalogService", () => {
       if (headers.get("mcp-session-id") !== "sess-2025-1") {
         return new Response("Missing session ID", { status: 400 });
       }
-      if (parsedBody?.params?.cursor === "p2") {
-        return new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: parsedBody.id,
-            result: { tools: [{ name: "tool_page_2" }] },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: parsedBody?.id,
-          result: {
-            tools: [{ name: "tool_page_1" }],
-            nextCursor: "p2",
-          },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
+      return Response.json(
+        parsedBody?.params?.cursor === "p2"
+          ? {
+              jsonrpc: "2.0",
+              id: parsedBody.id,
+              result: { tools: [{ name: "tool_page_2" }] },
+            }
+          : {
+              jsonrpc: "2.0",
+              id: parsedBody?.id,
+              result: { tools: [{ name: "tool_page_1" }], nextCursor: "p2" },
+            },
       );
     });
 
@@ -682,37 +664,12 @@ describe("GatewayMcpToolCatalogService", () => {
       "tool_page_2",
     ]);
     expect(calls).toEqual([
-      {
-        method: "POST",
-        proto: "2026-07-28",
-        sessionId: null,
-        rpcMethod: "tools/list",
-      },
-      { method: "POST", proto: null, sessionId: null, rpcMethod: "initialize" },
-      {
-        method: "POST",
-        proto: "2025-11-25",
-        sessionId: "sess-2025-1",
-        rpcMethod: "notifications/initialized",
-      },
-      {
-        method: "POST",
-        proto: "2025-11-25",
-        sessionId: "sess-2025-1",
-        rpcMethod: "tools/list",
-      },
-      {
-        method: "POST",
-        proto: "2025-11-25",
-        sessionId: "sess-2025-1",
-        rpcMethod: "tools/list",
-      },
-      {
-        method: "DELETE",
-        proto: "2025-11-25",
-        sessionId: "sess-2025-1",
-        rpcMethod: null,
-      },
+      "POST 2026-07-28 - tools/list",
+      "POST - - initialize",
+      "POST 2025-11-25 sess-2025-1 notifications/initialized",
+      "POST 2025-11-25 sess-2025-1 tools/list",
+      "POST 2025-11-25 sess-2025-1 tools/list",
+      "DELETE 2025-11-25 sess-2025-1 -",
     ]);
 
     // 403 must never trigger the initialize fallback.
@@ -896,8 +853,8 @@ describe("GatewayMcpToolCatalogService", () => {
       expect(noFallbackFetch).toHaveBeenCalledTimes(1);
     }
 
-    // 3. Failed/invalid/downgraded initialize responses fail closed without notifications/initialized or tools/list.
-    for (const { initResFactory, expectedMethods } of [
+    // 3. Failed/invalid/downgraded/timed-out initialize responses fail closed and clean up valid sessions.
+    for (const { initResFactory, expectedMethods, expectedError } of [
       {
         initResFactory: () =>
           Response.json(
@@ -909,6 +866,7 @@ describe("GatewayMcpToolCatalogService", () => {
             { headers: { "mcp-session-id": "sess-failed-init" } },
           ),
         expectedMethods: ["tools/list", "initialize", "DELETE"],
+        expectedError: "HTTP 400",
       },
       {
         initResFactory: () =>
@@ -921,6 +879,7 @@ describe("GatewayMcpToolCatalogService", () => {
             { headers: { "mcp-session-id": "sid-1, sid-2" } },
           ),
         expectedMethods: ["tools/list", "initialize"],
+        expectedError: "HTTP 400",
       },
       {
         initResFactory: () =>
@@ -933,6 +892,28 @@ describe("GatewayMcpToolCatalogService", () => {
             { headers: { "mcp-session-id": "sess-old-ver" } },
           ),
         expectedMethods: ["tools/list", "initialize", "DELETE"],
+        expectedError: "HTTP 400",
+      },
+      {
+        initResFactory: () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              pull() {
+                const err = new Error("timed out");
+                err.name = "TimeoutError";
+                return Promise.reject(err);
+              },
+            }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "mcp-session-id": "sess-timeout",
+              },
+            },
+          ),
+        expectedMethods: ["tools/list", "initialize", "DELETE"],
+        expectedError: "Timed out",
       },
     ]) {
       const methods: string[] = [];
@@ -953,49 +934,8 @@ describe("GatewayMcpToolCatalogService", () => {
         serverId: "srv-1",
         forceRefresh: true,
       });
-      expect(res.error).toContain("HTTP 400");
+      expect(res.error).toContain(expectedError);
       expect(methods).toEqual(expectedMethods);
     }
-
-    // 4. Timeout reading the initialize body surfaces as a timeout (not HTTP 400) and closes the session.
-    const timeoutMethods: string[] = [];
-    const timeoutFetch = vi.fn<typeof fetch>(async (_input, init) => {
-      const httpMethod = init?.method ?? "GET";
-      const parsedBody =
-        typeof init?.body === "string"
-          ? (JSON.parse(init.body) as { method?: string })
-          : null;
-      timeoutMethods.push(parsedBody?.method ?? httpMethod);
-      if (httpMethod === "DELETE") return new Response(null, { status: 204 });
-      if (parsedBody?.method === "initialize") {
-        const timeoutStream = new ReadableStream<Uint8Array>({
-          pull() {
-            const err = new Error("timed out");
-            err.name = "TimeoutError";
-            return Promise.reject(err);
-          },
-        });
-        return new Response(timeoutStream, {
-          status: 200,
-          headers: {
-            "content-type": "application/json",
-            "mcp-session-id": "sess-timeout",
-          },
-        });
-      }
-      return new Response("Unsupported protocol version", { status: 400 });
-    });
-    const timeoutSvc = new GatewayMcpToolCatalogService(
-      prisma,
-      redis,
-      timeoutFetch,
-    );
-    const timeoutRes = await timeoutSvc.listTools({
-      organizationId: "org-1",
-      serverId: "srv-1",
-      forceRefresh: true,
-    });
-    expect(timeoutRes.error).toContain("Timed out");
-    expect(timeoutMethods).toEqual(["tools/list", "initialize", "DELETE"]);
   });
 });

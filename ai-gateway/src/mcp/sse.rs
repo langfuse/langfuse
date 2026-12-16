@@ -1,16 +1,11 @@
-use std::{
-    collections::VecDeque,
-    pin::Pin,
-    task::{Context, Poll},
-    time::Duration,
-};
+use std::time::Duration;
 
 use axum::{
     body::Bytes,
     http::{HeaderName, HeaderValue, StatusCode, header},
     response::Response,
 };
-use futures_util::{Stream, StreamExt, future::Either};
+use futures_util::{Stream, StreamExt, future::Either, stream};
 use serde_json::Value;
 
 use crate::{
@@ -149,18 +144,38 @@ pub(super) async fn relay_sse_response(
 
     let mut session_id = config.session_id;
     let stream = match config.filter {
-        Some(filter) => {
-            let inspect_session = filter.method == "initialize" && session_id.is_some();
-            let mut filtered = FilteredSseStream::new(upstream_chunks, filter);
+        Some(filter_cfg) => {
+            let inspect_session = filter_cfg.method == "initialize" && session_id.is_some();
+            let mut upstream = Box::pin(upstream_chunks);
+            let mut filter = SseEventFilter::new(filter_cfg);
+            let mut prefetched = Vec::new();
+            let mut done = false;
             if inspect_session {
-                filtered
-                    .peek_until_first_json_event(deadline, config.stall_timeout)
-                    .await;
-                if filtered.first_event != FirstEventState::Result {
+                done = peek_initialize_session(
+                    &mut upstream,
+                    &mut filter,
+                    &mut prefetched,
+                    deadline,
+                    config.stall_timeout,
+                )
+                .await;
+                if filter.session_eligible != Some(true) {
                     session_id = None;
                 }
             }
-            Either::Right(filtered)
+            let tail = stream::unfold(
+                (upstream, filter, done),
+                |(mut up, mut flt, finished)| async move {
+                    if finished {
+                        return None;
+                    }
+                    let (item, eof) = next_filtered_chunk(&mut up, &mut flt).await;
+                    let item = item?;
+                    let next_done = eof || item.is_err();
+                    Some((item, (up, flt, next_done)))
+                },
+            );
+            Either::Right(stream::iter(prefetched).chain(tail))
         }
         None => Either::Left(upstream_chunks),
     };
@@ -191,41 +206,28 @@ pub(super) async fn relay_sse_response(
     response
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FirstEventState {
-    Pending,
-    Result,
-    Error,
-}
-
-struct FilteredSseStream<S> {
-    inner: Pin<Box<S>>,
-    filter: SseResponseFilter,
+struct SseEventFilter {
+    config: SseResponseFilter,
     bom: BomStripper,
     event_buf: Vec<u8>,
     total_bytes: usize,
     total_events: usize,
     line_has_bytes: bool,
     skip_lf: bool,
-    first_event: FirstEventState,
-    pending: VecDeque<Result<Bytes, ProviderError>>,
-    finished: bool,
+    session_eligible: Option<bool>,
 }
 
-impl<S> FilteredSseStream<S> {
-    fn new(inner: S, filter: SseResponseFilter) -> Self {
+impl SseEventFilter {
+    fn new(config: SseResponseFilter) -> Self {
         Self {
-            inner: Box::pin(inner),
-            filter,
+            config,
             bom: BomStripper::default(),
             event_buf: Vec::new(),
             total_bytes: 0,
             total_events: 0,
             line_has_bytes: false,
             skip_lf: false,
-            first_event: FirstEventState::Pending,
-            pending: VecDeque::new(),
-            finished: false,
+            session_eligible: None,
         }
     }
 
@@ -237,7 +239,7 @@ impl<S> FilteredSseStream<S> {
         Ok(())
     }
 
-    fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), ProviderError> {
+    fn feed(&mut self, bytes: &[u8]) -> Result<Vec<u8>, ProviderError> {
         self.total_bytes = self.total_bytes.saturating_add(bytes.len());
         if self.total_bytes > MAX_FILTERED_SSE_TOTAL_BYTES {
             return Err(ProviderError::Transport);
@@ -248,10 +250,7 @@ impl<S> FilteredSseStream<S> {
             self.push_decoded(prefix, &mut out)?;
         }
         self.push_decoded(rest, &mut out)?;
-        if !out.is_empty() {
-            self.pending.push_back(Ok(Bytes::from(out)));
-        }
-        Ok(())
+        Ok(out)
     }
 
     fn push_decoded(&mut self, bytes: &[u8], out: &mut Vec<u8>) -> Result<(), ProviderError> {
@@ -278,7 +277,7 @@ impl<S> FilteredSseStream<S> {
         Ok(())
     }
 
-    fn finish_eof(&mut self) -> Result<(), ProviderError> {
+    fn finish(&mut self) -> Result<Vec<u8>, ProviderError> {
         let mut out = Vec::new();
         let prefix = self.bom.finish();
         if !prefix.is_empty() {
@@ -291,10 +290,7 @@ impl<S> FilteredSseStream<S> {
         if !self.event_buf.is_empty() {
             self.flush_event(&mut out)?;
         }
-        if !out.is_empty() {
-            self.pending.push_back(Ok(Bytes::from(out)));
-        }
-        Ok(())
+        Ok(out)
     }
 
     fn flush_event(&mut self, out: &mut Vec<u8>) -> Result<(), ProviderError> {
@@ -320,7 +316,6 @@ impl<S> FilteredSseStream<S> {
                 has_data = true;
             }
         }
-
         if !has_data || data_payload.is_empty() {
             emit_raw_event(&raw_event, out);
             return Ok(());
@@ -329,25 +324,26 @@ impl<S> FilteredSseStream<S> {
         let Ok(mut value) = serde_json::from_slice::<Value>(&data_payload) else {
             return Err(ProviderError::Transport);
         };
-        if is_non_response_object(&value) {
+        if value.is_object() && !jsonrpc_has_result(&value) && !jsonrpc_has_error(&value) {
             emit_raw_event(&raw_event, out);
             return Ok(());
         }
 
         let outcome =
-            filter_upstream_json_response(&mut value, &self.filter.method, &self.filter.server);
+            filter_upstream_json_response(&mut value, &self.config.method, &self.config.server);
         if outcome == FilterOutcome::Invalid {
             return Err(ProviderError::Transport);
         }
-        let id_matches = match self.filter.expected_id.as_ref() {
-            Some(expected) => value.get("id") == Some(expected),
-            None => true,
-        };
-        if self.first_event == FirstEventState::Pending && id_matches {
+        let id_matches = self
+            .config
+            .expected_id
+            .as_ref()
+            .is_none_or(|expected| value.get("id") == Some(expected));
+        if self.session_eligible.is_none() && id_matches {
             if jsonrpc_has_error(&value) {
-                self.first_event = FirstEventState::Error;
+                self.session_eligible = Some(false);
             } else if jsonrpc_has_result(&value) {
-                self.first_event = FirstEventState::Result;
+                self.session_eligible = Some(true);
             }
         }
         if outcome == FilterOutcome::Unchanged {
@@ -372,79 +368,72 @@ impl<S> FilteredSseStream<S> {
     }
 }
 
-fn is_non_response_object(value: &Value) -> bool {
-    value.is_object() && !jsonrpc_has_result(value) && !jsonrpc_has_error(value)
-}
-
 fn emit_raw_event(raw_event: &[u8], out: &mut Vec<u8>) {
     out.extend_from_slice(raw_event);
     out.push(b'\n');
 }
 
-impl<S> FilteredSseStream<S>
+async fn next_filtered_chunk<S>(
+    upstream: &mut S,
+    filter: &mut SseEventFilter,
+) -> (Option<Result<Bytes, ProviderError>>, bool)
 where
-    S: Stream<Item = Result<Bytes, ProviderError>>,
+    S: Stream<Item = Result<Bytes, ProviderError>> + Unpin,
 {
-    fn fail(&mut self, err: ProviderError) {
-        self.finished = true;
-        self.pending.push_back(Err(err));
-    }
-
-    fn handle_upstream_item(&mut self, item: Option<Result<Bytes, ProviderError>>) {
-        match item {
-            Some(Ok(chunk)) => {
-                if let Err(err) = self.push_bytes(&chunk) {
-                    self.fail(err);
-                }
-            }
-            Some(Err(err)) => self.fail(err),
+    loop {
+        match upstream.next().await {
+            Some(Ok(chunk)) => match filter.feed(&chunk) {
+                Ok(out) if !out.is_empty() => return (Some(Ok(Bytes::from(out))), false),
+                Ok(_) => {}
+                Err(err) => return (Some(Err(err)), true),
+            },
+            Some(Err(err)) => return (Some(Err(err)), true),
             None => {
-                self.finished = true;
-                if let Err(err) = self.finish_eof() {
-                    self.pending.push_back(Err(err));
-                }
-            }
-        }
-    }
-
-    async fn peek_until_first_json_event(
-        &mut self,
-        deadline: tokio::time::Instant,
-        stall_timeout: Duration,
-    ) {
-        while self.first_event == FirstEventState::Pending && !self.finished {
-            let now = tokio::time::Instant::now();
-            if now >= deadline {
-                self.fail(ProviderError::Timeout);
-                return;
-            }
-            let wait_until = (now + stall_timeout).min(deadline);
-            match tokio::time::timeout_at(wait_until, self.inner.as_mut().next()).await {
-                Err(_) => self.fail(ProviderError::Timeout),
-                Ok(item) => self.handle_upstream_item(item),
+                let item = match filter.finish() {
+                    Ok(out) if !out.is_empty() => Some(Ok(Bytes::from(out))),
+                    Ok(_) => None,
+                    Err(err) => Some(Err(err)),
+                };
+                return (item, true);
             }
         }
     }
 }
 
-impl<S> Stream for FilteredSseStream<S>
+async fn peek_initialize_session<S>(
+    upstream: &mut S,
+    filter: &mut SseEventFilter,
+    prefetched: &mut Vec<Result<Bytes, ProviderError>>,
+    deadline: tokio::time::Instant,
+    stall_timeout: Duration,
+) -> bool
 where
-    S: Stream<Item = Result<Bytes, ProviderError>>,
+    S: Stream<Item = Result<Bytes, ProviderError>> + Unpin,
 {
-    type Item = Result<Bytes, ProviderError>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        loop {
-            if let Some(item) = self.pending.pop_front() {
-                return Poll::Ready(Some(item));
+    while filter.session_eligible.is_none() {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            prefetched.push(Err(ProviderError::Timeout));
+            return true;
+        }
+        let wait_until = (now + stall_timeout).min(deadline);
+        match tokio::time::timeout_at(wait_until, next_filtered_chunk(upstream, filter)).await {
+            Err(_) => {
+                prefetched.push(Err(ProviderError::Timeout));
+                return true;
             }
-            if self.finished {
-                return Poll::Ready(None);
+            Ok((Some(Ok(bytes)), eof)) => {
+                prefetched.push(Ok(bytes));
+                if eof {
+                    return true;
+                }
             }
-            match self.inner.as_mut().poll_next(cx) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(item) => self.handle_upstream_item(item),
+            Ok((Some(Err(err)), _)) => {
+                prefetched.push(Err(err));
+                return true;
             }
+            Ok((None, _)) => return true,
         }
     }
+    false
 }

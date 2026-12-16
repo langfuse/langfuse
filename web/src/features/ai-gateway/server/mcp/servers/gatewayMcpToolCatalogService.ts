@@ -16,15 +16,13 @@ import {
   type GatewayMcpToolType,
 } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 import {
-  closeGatewayMcpSession,
   type DecryptedMcpAuthHeader,
   GatewayMcpCredentialService,
-  type GatewayMcpToolsListSession,
   isMcpSseContentType,
   McpResponseTooLargeError,
-  postGatewayMcpToolsListRequest,
   readBoundedMcpText,
   readMcpSseJsonRpcPayload,
+  withMcpToolsClient,
 } from "./gatewayMcpCredentialService";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
@@ -428,108 +426,98 @@ export class GatewayMcpToolCatalogService {
     const seenToolNames = new Set<string>();
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
-    let session: GatewayMcpToolsListSession | null = null;
-    const deadlineMs = Date.now() + CATALOG_TOTAL_TIMEOUT_MS;
 
-    try {
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const result = await postGatewayMcpToolsListRequest({
-          url,
-          authHeader,
-          logContext: "GatewayMcpToolCatalogService",
-          requestId: page,
-          cursor,
-          timeoutMs: REQUEST_TIMEOUT_MS,
-          deadlineMs,
-          session,
-          customFetchFn: this.customFetchFn,
-        });
-        session = result.session ?? session;
-        const { response } = result;
-
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => {});
-          if (response.status >= 300 && response.status < 400) {
-            throw new McpToolDiscoveryError(
-              "Configured MCP server URL returned a redirect; configure the final URL.",
-            );
-          }
-          if (
-            (response.status === 401 || response.status === 403) &&
-            authHeader
-          ) {
-            let authErrorMessage = `Upstream MCP server rejected the configured API key (HTTP ${response.status})`;
-            if (authType === "OAUTH_USER") {
-              authErrorMessage = `Upstream MCP server rejected the OAuth token (HTTP ${response.status}). Reconnect in Langfuse.`;
-            } else if (authType === "OAUTH_CLIENT_CREDENTIALS") {
-              authErrorMessage = `Upstream MCP server rejected the organization's OAuth token (HTTP ${response.status}). Check OAuth client credentials in Settings.`;
-            }
-            throw new McpToolDiscoveryError(authErrorMessage, {
-              isAuthError: true,
-            });
-          }
-          throw new McpToolDiscoveryError(
-            `Upstream MCP server returned HTTP ${response.status}`,
-          );
-        }
-
-        const contentType = response.headers.get("content-type") ?? "";
-        const payload = isMcpSseContentType(contentType)
-          ? await readSseJsonRpcPayload(response, MAX_RESPONSE_BYTES, page)
-          : parseJsonPayload(
-              await readBoundedMcpText(response, MAX_RESPONSE_BYTES),
-            );
-
-        if (payload.error !== undefined) {
-          const message = extractJsonRpcErrorMessage(payload.error);
-          throw new McpToolDiscoveryError(
-            message
-              ? `Upstream MCP server returned error: ${message}`
-              : "Upstream MCP server returned a JSON-RPC error",
-          );
-        }
-
-        const rpcResult = isPlainObject(payload.result) ? payload.result : null;
-        if (!rpcResult || !Array.isArray(rpcResult.tools)) {
-          throw new McpToolDiscoveryError(
-            "Upstream MCP server returned an invalid tools/list response",
-          );
-        }
-
-        for (const rawTool of rpcResult.tools) {
-          if (tools.length >= MAX_TOOLS) {
-            return tools;
-          }
-          const normalized = normalizeTool(rawTool);
-          if (!normalized || seenToolNames.has(normalized.name)) {
-            continue;
-          }
-          seenToolNames.add(normalized.name);
-          tools.push(normalized);
-        }
-
-        const nextCursor =
-          typeof rpcResult.nextCursor === "string" &&
-          rpcResult.nextCursor.length > 0
-            ? rpcResult.nextCursor
-            : undefined;
-        if (!nextCursor || seenCursors.has(nextCursor)) {
-          break;
-        }
-        seenCursors.add(nextCursor);
-        cursor = nextCursor;
-      }
-
-      return tools;
-    } finally {
-      await closeGatewayMcpSession({
+    return withMcpToolsClient(
+      {
         url,
         authHeader,
-        session,
         logContext: "GatewayMcpToolCatalogService",
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        totalTimeoutMs: CATALOG_TOTAL_TIMEOUT_MS,
         customFetchFn: this.customFetchFn,
-      });
-    }
+      },
+      async (client) => {
+        for (let page = 1; page <= MAX_PAGES; page++) {
+          const response = await client.listTools({ requestId: page, cursor });
+
+          if (!response.ok) {
+            await response.body?.cancel().catch(() => {});
+            if (response.status >= 300 && response.status < 400) {
+              throw new McpToolDiscoveryError(
+                "Configured MCP server URL returned a redirect; configure the final URL.",
+              );
+            }
+            if (
+              (response.status === 401 || response.status === 403) &&
+              authHeader
+            ) {
+              let authErrorMessage = `Upstream MCP server rejected the configured API key (HTTP ${response.status})`;
+              if (authType === "OAUTH_USER") {
+                authErrorMessage = `Upstream MCP server rejected the OAuth token (HTTP ${response.status}). Reconnect in Langfuse.`;
+              } else if (authType === "OAUTH_CLIENT_CREDENTIALS") {
+                authErrorMessage = `Upstream MCP server rejected the organization's OAuth token (HTTP ${response.status}). Check OAuth client credentials in Settings.`;
+              }
+              throw new McpToolDiscoveryError(authErrorMessage, {
+                isAuthError: true,
+              });
+            }
+            throw new McpToolDiscoveryError(
+              `Upstream MCP server returned HTTP ${response.status}`,
+            );
+          }
+
+          const contentType = response.headers.get("content-type") ?? "";
+          const payload = isMcpSseContentType(contentType)
+            ? await readSseJsonRpcPayload(response, MAX_RESPONSE_BYTES, page)
+            : parseJsonPayload(
+                await readBoundedMcpText(response, MAX_RESPONSE_BYTES),
+              );
+
+          if (payload.error !== undefined) {
+            const message = extractJsonRpcErrorMessage(payload.error);
+            throw new McpToolDiscoveryError(
+              message
+                ? `Upstream MCP server returned error: ${message}`
+                : "Upstream MCP server returned a JSON-RPC error",
+            );
+          }
+
+          const rpcResult = isPlainObject(payload.result)
+            ? payload.result
+            : null;
+          if (!rpcResult || !Array.isArray(rpcResult.tools)) {
+            throw new McpToolDiscoveryError(
+              "Upstream MCP server returned an invalid tools/list response",
+            );
+          }
+
+          for (const rawTool of rpcResult.tools) {
+            if (tools.length >= MAX_TOOLS) {
+              return tools;
+            }
+            const normalized = normalizeTool(rawTool);
+            if (!normalized || seenToolNames.has(normalized.name)) {
+              continue;
+            }
+            seenToolNames.add(normalized.name);
+            tools.push(normalized);
+          }
+
+          const nextCursor =
+            typeof rpcResult.nextCursor === "string" &&
+            rpcResult.nextCursor.length > 0
+              ? rpcResult.nextCursor
+              : undefined;
+          if (!nextCursor || seenCursors.has(nextCursor)) {
+            break;
+          }
+          seenCursors.add(nextCursor);
+          cursor = nextCursor;
+        }
+
+        return tools;
+      },
+    );
   }
 
   private async readCache(
