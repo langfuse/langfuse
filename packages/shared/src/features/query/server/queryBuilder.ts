@@ -1,5 +1,8 @@
 import { type z } from "zod";
-import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
+import {
+  shouldAllowLargeGroupings,
+  shouldSkipScoresDedup,
+} from "../../../server/clickhouse/queryOptions";
 import {
   type QueryType,
   type ViewDeclarationType,
@@ -67,6 +70,7 @@ export class QueryBuilder {
       chartConfig: this.chartConfig,
       enableSingleLevelOptimization,
       skipScoresFinal: shouldSkipScoresDedup(projectId),
+      allowLargeGroupings: shouldAllowLargeGroupings(projectId),
       rootEventConditionMaxWindowHours: this.rootEventConditionMaxWindowHours,
     };
   }

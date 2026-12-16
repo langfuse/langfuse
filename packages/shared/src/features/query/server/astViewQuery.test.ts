@@ -98,6 +98,7 @@ describe("AST view dispatch", () => {
           chartConfig: undefined,
           enableSingleLevelOptimization: false,
           skipScoresFinal: false,
+          allowLargeGroupings: false,
           rootEventConditionMaxWindowHours: 0,
         },
       );

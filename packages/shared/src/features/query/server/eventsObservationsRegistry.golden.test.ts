@@ -312,6 +312,7 @@ describe("v2 observations registry", () => {
         chartConfig: undefined,
         enableSingleLevelOptimization: true,
         skipScoresFinal: false,
+        allowLargeGroupings: false,
         rootEventConditionMaxWindowHours: 24,
       },
     );
@@ -352,6 +353,7 @@ describe("v2 observations registry", () => {
         chartConfig: undefined,
         enableSingleLevelOptimization: true,
         skipScoresFinal: false,
+        allowLargeGroupings: false,
         rootEventConditionMaxWindowHours: 24,
       },
     );

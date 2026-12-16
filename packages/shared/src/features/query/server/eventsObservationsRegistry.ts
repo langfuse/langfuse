@@ -398,7 +398,8 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   // so it outlives the key's deletion. The first entry of the key wins.
   // Routing keeps its `=`, `any of`, `starts with` and `is [not] null`
   // filters on events_core for short values: every owner-scoped gateway
-  // analytics query carries one.
+  // analytics query carries one. Owner ids are short: `SHORT_METADATA_KEYS`
+  // lists the key, so grouping by it passes the large-grouping check.
   aiGatewayKeyOwnerUserId: nullableStringDimension((eb) =>
     ifElse(
       viaAiGateway(eb),

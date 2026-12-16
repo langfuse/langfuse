@@ -3,7 +3,10 @@
 
 import type { SqlBool } from "kysely";
 
-import type { ClickhouseCompilable } from "../../compile";
+import type {
+  ClickhouseCompilable,
+  ClickhouseCompileOptions,
+} from "../../compile";
 import { getClickhouseKysely } from "../../dialect";
 import {
   arrayJoin,
@@ -29,6 +32,8 @@ export type CatalogEntry = {
   /** Hand-written reference SQL the compiler must match after `clickhouse format`. */
   referenceSql: string;
   build: () => ClickhouseCompilable;
+  /** The opt-ins the shape compiles with; none when unset. */
+  compileOptions?: ClickhouseCompileOptions;
 };
 
 const PROJECT_ID = "golden-project";
@@ -369,9 +374,11 @@ export const CATALOG: CatalogEntry[] = [
   {
     // Metadata-map access in projection and GROUP BY. `metadata[key]` lowers to
     // a subscript of the reversed name/value map (ArrayIndexNode), so the last
-    // duplicate key wins, aliased and then grouped by that alias.
+    // duplicate key wins, aliased and then grouped by that alias. Grouping by
+    // a metadata value needs the large-grouping opt-in.
     id: "metadata_group_by",
     tier: 6,
+    compileOptions: { allowLargeGroupings: true },
     referenceSql: `
       SELECT mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values))[{p1:String}] AS model, count(*) AS n
       FROM events_core AS e

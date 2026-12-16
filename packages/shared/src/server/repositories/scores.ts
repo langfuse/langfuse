@@ -2455,6 +2455,14 @@ const aggregatedScoresForPromptsFromEventsQuery = (
       "s.metadata",
     ]);
 
+/**
+ * The prompts score read groups by `s.metadata` next to `s.id`, so each
+ * group is one score and its metadata adds key size only.
+ */
+const AGGREGATED_SCORES_FOR_PROMPTS_COMPILE_OPTIONS = {
+  allowLargeGroupings: true,
+} as const;
+
 export const buildAggregatedScoresForPromptsFromEventsQuery = (
   projectId: string,
   promptIds: string[],
@@ -2469,6 +2477,8 @@ export const buildAggregatedScoresForPromptsFromEventsQuery = (
       shouldSkipScoresDedup(projectId),
     ),
     projectId,
+    "p",
+    AGGREGATED_SCORES_FOR_PROMPTS_COMPILE_OPTIONS,
   );
   return { query: compiled.sql, params: compiled.params };
 };
@@ -2492,6 +2502,7 @@ export const getAggregatedScoresForPromptsFromEvents = async (
         route: "scores.getAggregatedScoresForPromptsFromEvents",
       },
       preferredClickhouseService: "EventsReadOnly",
+      compileOptions: AGGREGATED_SCORES_FOR_PROMPTS_COMPILE_OPTIONS,
     },
   );
 

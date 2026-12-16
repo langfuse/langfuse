@@ -93,6 +93,11 @@ export type BuildContext = {
   enableSingleLevelOptimization: boolean;
   /** The project never updates its scores, so they are read without `FINAL`. */
   skipScoresFinal: boolean;
+  /**
+   * The project is on the large-grouping allowlist: its query may group by a
+   * metadata value or payload column (`ClickhouseCompileOptions`).
+   */
+  allowLargeGroupings: boolean;
   /** Read by the v2 traces view only: the longest window it restricts to root events on; 0: every window. */
   rootEventConditionMaxWindowHours: number;
 };
@@ -423,17 +428,20 @@ function buildAstViewQuery<
     bucket,
     bins: ctx.chartConfig?.bins,
   };
+  const compileOptions = { allowLargeGroupings: ctx.allowLargeGroupings };
   if (perEntity === undefined) {
     return compileWithOuterClauses(
       ctx.projectId,
       outerClauses,
       singleLevelSelect(spec, selectInput),
+      compileOptions,
     );
   }
   return compileWithOuterClauses(
     ctx.projectId,
     outerClauses,
     twoLevelSelect(spec, perEntity, selectInput),
+    compileOptions,
   );
 }
 

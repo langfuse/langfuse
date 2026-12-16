@@ -347,6 +347,13 @@ export type ClickhouseCompileOptions = {
    * identifier (DR-007).
    */
   quotedOutputAliases?: boolean;
+  /**
+   * GROUP BY, DISTINCT, LIMIT BY and PARTITION BY keys may carry a metadata
+   * value or payload column (`largeGroupings.ts`). Set it only for a project
+   * on `LANGFUSE_METADATA_BREAKDOWN_PROJECT_IDS`, or at a call site that
+   * bounds the number of groups or the key length and says why.
+   */
+  allowLargeGroupings?: boolean;
 };
 
 /**
@@ -529,6 +536,11 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
       node.name,
       "Rename it, or list the columns instead of a star.",
     );
+    if (isAllKeyword(node.name)) {
+      throw new QueryCompileError(
+        `Identifier "${node.name}" is rejected: unquoted, ClickHouse reads it as the ALL keyword in GROUP BY, LIMIT BY and ORDER BY ("group by all" groups by every non-aggregate output). Rename it.`,
+      );
+    }
     super.compileUnwrappedIdentifier(node);
   }
 
@@ -892,14 +904,15 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   /**
    * Under {@link ClickhouseCompileOptions.quotedOutputAliases}, a root output
    * alias that is not a plain identifier is written quoted and escaped:
-   * `as Answer Relevance` → ``as `Answer Relevance` ``. Every other alias, and
-   * a plain output alias, compiles as usual.
+   * `as Answer Relevance` → ``as `Answer Relevance` ``. So is `all`, which
+   * unquoted would be the ALL keyword, so a score named "all" still exports.
+   * Every other alias, and a plain output alias, compiles as usual.
    */
   protected override visitAlias(node: AliasNode): void {
     if (
       node !== this.outputAlias ||
       !IdentifierNode.is(node.alias) ||
-      PLAIN_IDENTIFIER.test(node.alias.name)
+      (PLAIN_IDENTIFIER.test(node.alias.name) && !isAllKeyword(node.alias.name))
     ) {
       super.visitAlias(node);
       return;
@@ -1324,6 +1337,11 @@ function quotedOutputAlias(name: string): string {
     );
   }
   return backtickQuoted(name);
+}
+
+/** `all` in any case: ClickHouse's ALL keyword where a key may stand. */
+function isAllKeyword(name: string): boolean {
+  return name.toLowerCase() === "all";
 }
 
 function assertPlainName(kind: string, name: string, fix: string): void {

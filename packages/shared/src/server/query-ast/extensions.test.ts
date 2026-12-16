@@ -101,6 +101,7 @@ import {
   withoutDedup,
 } from "./extensions";
 import { FunctionAllowlistPlugin } from "./functionGuard";
+import { LargeGroupingPlugin } from "./largeGroupings";
 import {
   ArrayIndexNode,
   GroupingSetsNode,
@@ -936,6 +937,7 @@ describe("compiler passes in production", () => {
       CteNamePlugin,
       NameShadowingPlugin,
       FunctionAllowlistPlugin,
+      LargeGroupingPlugin,
       EventsTableRoutingPlugin,
       DedupChoicePlugin,
       DedupLoweringPlugin,

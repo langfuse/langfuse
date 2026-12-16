@@ -30,6 +30,7 @@ import { QueryCompileError } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import { PARAM_NAME } from "./extensions";
 import { FunctionAllowlistPlugin, assertAllowedCalls } from "./functionGuard";
+import { LargeGroupingPlugin } from "./largeGroupings";
 import { FinalTableNode, type ClickHouseSelectQueryNode } from "./nodes";
 import { DuplicateOutputNamePlugin } from "./outputNames";
 import { selectRelations } from "./relations";
@@ -70,6 +71,9 @@ export type ClickhouseCompilable = {
  *   expression (`outputNames.ts`).
  * - CTE names that could mean two relations are rejected (`ctes.ts`), and so
  *   are names ClickHouse would read before a relation's (`shadowing.ts`).
+ * - No GROUP BY, DISTINCT, LIMIT BY or PARTITION BY key carries a metadata
+ *   value or payload column, unless `options.allowLargeGroupings` is set
+ *   (`largeGroupings.ts`).
  * - The logical `events` relation is routed to `events_core` or
  *   `events_full`.
  * - Every read of a `perRead` table (traces, observations, scores, the topic
@@ -99,7 +103,7 @@ export function compileClickhouseQuery(
   options: ClickhouseCompileOptions = {},
 ): CompiledClickhouseQuery {
   assertParamPrefix(paramPrefix);
-  const stamped = applyCompilerPasses(query, projectId);
+  const stamped = applyCompilerPasses(query, projectId, options);
   const compiler = new ClickHouseQueryCompiler(paramPrefix, options);
   const compiled = compiler.compileQuery(stamped, createQueryId());
   return {
@@ -111,16 +115,22 @@ export function compileClickhouseQuery(
 /**
  * Every compiler pass, in the order it runs. Both entry points apply this
  * list through {@link applyCompilerPasses}, so a pass added here reaches
- * compiled queries and spliced conditions alike.
+ * compiled queries and spliced conditions alike. `options` are the opt-ins
+ * of {@link compileClickhouseQuery}; {@link compileClickhouseCondition}
+ * passes none.
  * @internal
  */
-export function compilerPasses(projectId: string): KyselyPlugin[] {
+export function compilerPasses(
+  projectId: string,
+  options: ClickhouseCompileOptions = {},
+): KyselyPlugin[] {
   return [
     new SchemaReferencePlugin(),
     new DuplicateOutputNamePlugin(),
     new CteNamePlugin(),
     new NameShadowingPlugin(),
     new FunctionAllowlistPlugin(),
+    new LargeGroupingPlugin(options.allowLargeGroupings === true),
     new EventsTableRoutingPlugin(),
     new DedupChoicePlugin(),
     // Before tenancy, which scopes the selects this pass generates.
@@ -133,6 +143,7 @@ export function compilerPasses(projectId: string): KyselyPlugin[] {
 function applyCompilerPasses(
   query: ClickhouseCompilable,
   projectId: string,
+  options: ClickhouseCompileOptions = {},
 ): RootOperationNode {
   // Behind an `any` boundary a delete/update/insert root still gets here.
   if (!SelectQueryNode.is(query.toOperationNode())) {
@@ -140,7 +151,7 @@ function applyCompilerPasses(
       "Only select queries compile: the compiler passes scope the relations a select reads, not the rows a delete, update or insert writes.",
     );
   }
-  return compilerPasses(projectId)
+  return compilerPasses(projectId, options)
     .reduce((plugged, pass) => plugged.withPlugin(pass), query)
     .toOperationNode();
 }
