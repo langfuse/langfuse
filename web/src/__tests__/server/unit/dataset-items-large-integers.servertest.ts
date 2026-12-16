@@ -1,8 +1,8 @@
 import { Readable } from "node:stream";
-import type { NextApiRequest } from "next";
-import { describe, expect, it } from "vitest";
+import type { NextApiRequest, NextApiResponse } from "next";
+import { describe, expect, it, vi } from "vitest";
 
-import { InvalidRequestError, PayloadTooLargeError } from "@langfuse/shared";
+import { BaseError, InvalidRequestError } from "@langfuse/shared";
 import {
   config,
   parseDatasetItemsBody,
@@ -53,13 +53,23 @@ describe("POST /api/public/dataset-items body parsing", () => {
     );
   });
 
-  it("throws PayloadTooLargeError when body exceeds 4.5mb", async () => {
+  it("throws 413 BaseError, resumes stream, and closes connection when body exceeds 4.5mb", async () => {
     const oversized = `{"datasetName":"d","input":"${"a".repeat(5 * 1024 * 1024)}"}`;
     const req = makeStreamRequest(oversized);
+    const resumeSpy = vi.spyOn(req, "resume");
+    const setHeader = vi.fn();
+    const res = { setHeader } as unknown as NextApiResponse;
 
-    await expect(parseDatasetItemsBody(req)).rejects.toThrow(
-      PayloadTooLargeError,
+    await expect(parseDatasetItemsBody(req, res)).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof BaseError &&
+        err.httpCode === 413 &&
+        err.name === "PayloadTooLargeError" &&
+        err.message === "Request body exceeds the 4.5mb limit",
     );
+    expect(resumeSpy).toHaveBeenCalled();
+    expect(req.isPaused()).toBe(false);
+    expect(setHeader).toHaveBeenCalledWith("Connection", "close");
   });
 
   it("returns undefined for an empty body", async () => {

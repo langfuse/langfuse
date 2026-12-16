@@ -120,7 +120,7 @@ export type AuthedProjectAPIRouteConfig<
    * Optional custom body parser for routes that disable Next's built-in
    * `bodyParser` (e.g. to preserve raw JSON number precision).
    */
-  parseBody?: (req: NextApiRequest) => Promise<unknown>;
+  parseBody?: (req: NextApiRequest, res: NextApiResponse) => Promise<unknown>;
   responseSchema: TResponse;
   successStatusCode?: number;
   rateLimitResource?: z.infer<typeof RateLimitResource>; // defaults to public-api
@@ -376,7 +376,7 @@ export const createAuthedProjectAPIRoute = <
     let body: z.infer<TBody>;
     try {
       const rawBody = routeConfig.parseBody
-        ? await routeConfig.parseBody(req)
+        ? await routeConfig.parseBody(req, res)
         : req.body;
       body = routeConfig.bodySchema
         ? routeConfig.bodySchema.parse(rawBody)

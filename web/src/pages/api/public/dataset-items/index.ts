@@ -1,8 +1,8 @@
-import type { NextApiRequest } from "next";
+import type { NextApiRequest, NextApiResponse } from "next";
 import getRawBody from "raw-body";
 import {
+  BaseError,
   InvalidRequestError,
-  PayloadTooLargeError,
   parsePreservingPrecision,
 } from "@langfuse/shared";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
@@ -34,6 +34,7 @@ const MAX_BODY_SIZE = "4.5mb";
  */
 export async function parseDatasetItemsBody(
   req: NextApiRequest,
+  res?: NextApiResponse,
 ): Promise<unknown> {
   let raw: string;
   if (typeof req.body === "string") {
@@ -56,7 +57,16 @@ export async function parseDatasetItemsBody(
         err.statusCode === 413 ||
         err.type === "entity.too.large"
       ) {
-        throw new PayloadTooLargeError();
+        // raw-body pauses and unpipes on overflow; drain remaining bytes and
+        // close the connection so keep-alive clients do not stall.
+        req.resume();
+        res?.setHeader("Connection", "close");
+        throw new BaseError(
+          "PayloadTooLargeError",
+          413,
+          `Request body exceeds the ${MAX_BODY_SIZE} limit`,
+          true,
+        );
       }
       throw new InvalidRequestError("Invalid request body");
     }
