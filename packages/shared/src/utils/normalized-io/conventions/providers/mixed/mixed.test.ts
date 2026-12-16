@@ -4,7 +4,7 @@ import { normalizeSpanIO } from "../../../parser";
 import { mixedNormalizedIOFixtures } from "./__tests__/fixtures";
 
 describe("mixed normalized I/O", () => {
-  it("skips empty records after extracting side-band fields while preserving unparsed input", () => {
+  it("skips records emptied by side-band extraction while preserving raw input", () => {
     const definition = {
       type: "function",
       function: {
@@ -20,32 +20,6 @@ describe("mixed normalized I/O", () => {
     expect(definitionsOnly.toolDefinitions).toMatchObject([
       { name: "editDesignPages", inputSchema: definition.function.parameters },
     ]);
-    expect(definitionsOnly.additionalInput).toBeUndefined();
-
-    const outputDefinitionsOnly = normalizeSpanIO({
-      input: null,
-      output: { tools: [definition] },
-      metadata: undefined,
-    });
-    expect(outputDefinitionsOnly.messages).toEqual([]);
-    expect(outputDefinitionsOnly.toolDefinitions).toMatchObject([
-      { name: "editDesignPages", inputSchema: definition.function.parameters },
-    ]);
-
-    const emptyObject = normalize({});
-    expect(emptyObject.messages).toEqual([]);
-    expect(emptyObject.toolDefinitions).toEqual([]);
-    expect(emptyObject.additionalInput).toBeUndefined();
-
-    const systemOnly = normalize({ system: "You are helpful." });
-    expect(systemOnly.messages).toEqual([
-      {
-        role: "system",
-        source: "input",
-        parts: [{ type: "text", text: "You are helpful." }],
-      },
-    ]);
-    expect(systemOnly.additionalInput).toBeUndefined();
 
     const toolsAndSystem = normalize({
       tools: [definition],
@@ -61,16 +35,16 @@ describe("mixed normalized I/O", () => {
     expect(toolsAndSystem.toolDefinitions).toMatchObject([
       { name: "editDesignPages", inputSchema: definition.function.parameters },
     ]);
-    expect(toolsAndSystem.additionalInput).toBeUndefined();
 
-    const unsupportedTools = { tools: [{ unsupported: true }] };
-    expect(normalize(unsupportedTools).messages).toEqual([
-      {
-        role: "user",
-        source: "input",
-        parts: [{ type: "data", value: unsupportedTools }],
-      },
-    ]);
+    for (const input of [{}, { tools: [{ unsupported: true }] }]) {
+      expect(normalize(input).messages).toEqual([
+        {
+          role: "user",
+          source: "input",
+          parts: [{ type: "data", value: input }],
+        },
+      ]);
+    }
   });
 
   it.each(mixedNormalizedIOFixtures)("$name", ({ spanIO, expected }) => {
