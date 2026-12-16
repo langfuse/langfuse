@@ -359,8 +359,6 @@ impl<'a> EventSource<'a> {
         let mut row = OtelStorageRow::from_attributes(&mut attributes);
         if claude_managed_agent_session_id(&self.attributes, self.scope_name).is_some() {
             row.session_id = attributes.identity(CLAUDE_SESSION_SOURCES);
-        } else if parent_span_id.is_none() {
-            row.session_id = attributes.identity(ROOT_SESSION_SOURCES);
         }
         apply_context_fields(
             &mut row,
@@ -521,16 +519,6 @@ const CLAUDE_SESSION_SOURCES: &[AttributeSource] = &[
     AttributeSource::Span("langfuse.session.id"),
     AttributeSource::Span("session.id"),
     AttributeSource::Span("anthropic.session.id"),
-];
-
-const ROOT_SESSION_SOURCES: &[AttributeSource] = &[
-    AttributeSource::Span("langfuse.session.id"),
-    AttributeSource::Span("session.id"),
-    AttributeSource::Span("gen_ai.conversation.id"),
-    AttributeSource::Span("mcp.session.id"),
-    AttributeSource::Span("langfuse.observation.metadata.langfuse_session_id"),
-    AttributeSource::Span("langfuse.trace.metadata.langfuse_session_id"),
-    AttributeSource::Span("ai.telemetry.metadata.sessionId"),
 ];
 
 const PROMPT_NAME_KEYS: &[&str] = &["langfuse.observation.prompt.name", "langfuse.prompt.name"];

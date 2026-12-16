@@ -738,7 +738,6 @@ export class OtelIngestionProcessor {
                     spanAttributes,
                     decodeMetadataValues,
                     scopeSpan.scope?.name,
-                    !parentSpanId,
                   ),
                   release: this.extractRelease(
                     spanAttributes,
@@ -1229,7 +1228,6 @@ export class OtelIngestionProcessor {
           attributes,
           decodeMetadataValues,
           undefined,
-          false,
         ),
         public: this.extractPublic(attributes),
         tags: this.extractTags(attributes, decodeMetadataValues),
@@ -2908,7 +2906,6 @@ export class OtelIngestionProcessor {
     attributes: Record<string, unknown>,
     decodeMetadataValues: boolean,
     instrumentationScopeName: string | undefined,
-    isRootSpan = true,
   ): string | undefined {
     const sessionIdKeys = ["langfuse.session.id", "session.id"];
 
@@ -2917,17 +2914,11 @@ export class OtelIngestionProcessor {
       sessionIdKeys.push("anthropic.session.id");
     }
 
-    sessionIdKeys.push("gen_ai.conversation.id");
-
-    /** Only root MCP spans set sessionId so linked child spans do not overwrite a parent agent's session. */
-    if (isRootSpan) {
-      sessionIdKeys.push("mcp.session.id");
-    }
-
     return this.extractStringAttribute(
       attributes,
       [
         ...sessionIdKeys,
+        "gen_ai.conversation.id",
         `${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_session_id`,
         `${LangfuseOtelSpanAttributes.TRACE_METADATA}.langfuse_session_id`,
         `ai.telemetry.metadata.sessionId`,

@@ -890,53 +890,48 @@ fn preserves_truncated_per_key_values_while_decoding_valid_siblings() {
 }
 
 #[test]
-fn maps_mcp_session_on_root_spans_and_error_type_fallback() {
-    let root_input = json!([{"scopeSpans": [{
+fn falls_back_to_error_type_for_status_message_on_error_spans() {
+    let fallback_input = json!([{"scopeSpans": [{
         "scope": {"name": "@modelcontextprotocol/server", "version": "2.0.0"},
         "spans": [{
             "traceId": "trace-mcp",
-            "spanId": "span-mcp-root",
+            "spanId": "span-mcp-error",
             "name": "tools/call search_docs",
             "status": {"code": 2, "message": ""},
             "attributes": [
                 string_attribute("gen_ai.operation.name", "execute_tool"),
                 string_attribute("gen_ai.tool.name", "search_docs"),
-                string_attribute("mcp.session.id", "mcp-sess-123"),
                 string_attribute("error.type", "tool_error"),
             ]
         }]
     }]}]);
-    let root_event = process_json(&root_input, &EventBuildConfig::default())
+    let fallback_event = process_json(&fallback_input, &EventBuildConfig::default())
         .unwrap()
         .remove(0);
-    assert_eq!(root_event.event_type, "TOOL");
-    assert_eq!(root_event.name, "search_docs");
-    assert_eq!(root_event.session_id.as_deref(), Some("mcp-sess-123"));
-    assert_eq!(root_event.level, "ERROR");
-    assert_eq!(root_event.status_message.as_deref(), Some("tool_error"));
+    assert_eq!(fallback_event.event_type, "TOOL");
+    assert_eq!(fallback_event.name, "search_docs");
+    assert_eq!(fallback_event.level, "ERROR");
+    assert_eq!(fallback_event.status_message.as_deref(), Some("tool_error"));
 
-    let child_input = json!([{"scopeSpans": [{
+    let explicit_input = json!([{"scopeSpans": [{
         "scope": {"name": "@modelcontextprotocol/server", "version": "2.0.0"},
         "spans": [{
             "traceId": "trace-mcp",
-            "spanId": "span-mcp-child",
-            "parentSpanId": "span-agent-parent",
+            "spanId": "span-mcp-explicit",
             "name": "tools/call search_docs",
             "status": {"code": 2, "message": "upstream timeout"},
             "attributes": [
                 string_attribute("gen_ai.operation.name", "execute_tool"),
                 string_attribute("gen_ai.tool.name", "search_docs"),
-                string_attribute("mcp.session.id", "mcp-sess-child"),
                 string_attribute("error.type", "-32603"),
             ]
         }]
     }]}]);
-    let child_event = process_json(&child_input, &EventBuildConfig::default())
+    let explicit_event = process_json(&explicit_input, &EventBuildConfig::default())
         .unwrap()
         .remove(0);
-    assert_eq!(child_event.session_id, None);
     assert_eq!(
-        child_event.status_message.as_deref(),
+        explicit_event.status_message.as_deref(),
         Some("upstream timeout")
     );
 }
