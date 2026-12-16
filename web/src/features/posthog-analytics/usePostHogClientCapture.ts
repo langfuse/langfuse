@@ -570,7 +570,6 @@ const events = {
   // Sidebar presentation, using state flags and static sources.
   app_shell: ["sidebar_pin_toggled", "sidebar_expansion_toggled"],
   spend_alert: ["created", "updated", "deleted"],
-  usage_threshold_alert: ["created", "updated", "deleted"],
   billing_coupon: ["submitted"],
   // Who asks for help from the billing page. Props are the plan, the billing
   // provider and which control was used.

@@ -16,7 +16,6 @@ import { userAccountRouter } from "@/src/server/api/routers/userAccount";
 import { datasetRouter } from "@/src/features/datasets/server/dataset-router";
 import { cloudBillingRouter } from "@/src/ee/features/billing/server/cloudBillingRouter";
 import { spendAlertRouter } from "@/src/ee/features/billing/server/spendAlertRouter";
-import { usageThresholdAlertRouter } from "@/src/features/usage-threshold-alerts/server/usageThresholdAlertRouter";
 import { observationsRouter } from "@/src/server/api/routers/observations";
 import { sessionRouter } from "@/src/server/api/routers/sessions";
 import { sessionViewsRouter } from "@/src/features/sessions/server/sessionViewsRouter";
@@ -112,7 +111,6 @@ export const appRouter = createTRPCRouter({
   datasets: datasetRouter,
   cloudBilling: cloudBillingRouter,
   spendAlerts: spendAlertRouter,
-  usageThresholdAlerts: usageThresholdAlertRouter,
   observations: observationsRouter,
   prompts: promptRouter,
   models: modelRouter,

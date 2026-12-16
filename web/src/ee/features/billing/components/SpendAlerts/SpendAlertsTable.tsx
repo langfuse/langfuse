@@ -13,18 +13,22 @@ export type SpendAlertRow = Pick<
   RouterOutputs["spendAlerts"]["getSpendAlerts"][number],
   "id" | "title" | "triggeredAt"
 > & {
-  threshold: number; // USD
+  type?: "SPEND" | "UNITS";
+  threshold: number; // USD or billable units depending on type
 };
 
 export function SpendAlertsTable({
   data,
+  alertType = "SPEND",
   onEdit,
   onDelete,
 }: {
   data: AsyncTableData<SpendAlertRow[]>;
+  alertType?: "SPEND" | "UNITS";
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
+  const isUnits = alertType === "UNITS";
   const columns: LangfuseColumnDef<SpendAlertRow>[] = [
     createTextTableColumn<SpendAlertRow>({
       accessorKey: "title",
@@ -34,9 +38,12 @@ export function SpendAlertsTable({
     createNumberTableColumn<SpendAlertRow>({
       accessorFn: (row) => row.threshold,
       id: "limit",
-      header: "Limit (USD)",
-      size: 140,
-      formatter: (amount) => formatUsd(amount, { style: "adaptive" }),
+      header: isUnits ? "Limit (billable units)" : "Limit (USD)",
+      size: 160,
+      formatter: (amount) =>
+        isUnits
+          ? Math.round(amount).toLocaleString("en-US")
+          : formatUsd(amount, { style: "adaptive" }),
     }),
     createStatusTableColumn<SpendAlertRow, Date>({
       id: "status",

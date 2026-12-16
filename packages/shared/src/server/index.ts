@@ -36,8 +36,6 @@ export * from "./services/email/getEmailAppBaseUrl";
 export * from "./services/email/batchExportSuccess/sendBatchExportSuccessEmail";
 export * from "./services/email/passwordReset/sendResetPasswordVerificationRequest";
 export * from "./services/email/cloudSpendAlert/sendCloudSpendAlertEmail";
-export * from "./services/email/usageThresholdAlert/sendUsageThresholdAlertEmail";
-export type { UsageThresholdProjectBreakdownItem } from "./services/email/usageThresholdAlert/UsageThresholdAlertEmailTemplate";
 export * from "./services/email/usageThresholdWarning/sendUsageThresholdWarningEmail";
 export * from "./services/email/usageThresholdSuspension/sendUsageThresholdSuspensionEmail";
 export type { UsageThresholdPlan } from "./services/email/usageThresholdPlan";
@@ -138,7 +136,6 @@ export * from "./llm/getInternalTracingHandler";
 export * from "./utils/DatabaseReadStream";
 export * from "./utils/transforms";
 export * from "./utils/billingCycleHelpers";
-export * from "./utils/usageThresholdPeriod";
 export * from "./utils/compareVersions";
 export * from "./utils/withTransaction";
 export * from "./utils/withSerializableRetry";
@@ -203,7 +200,6 @@ export * from "./redis/traceUpsert";
 export * from "./redis/createEvalQueue";
 export * from "./redis/cloudUsageMeteringQueue";
 export * from "./redis/cloudSpendAlertQueue";
-export * from "./redis/usageThresholdAlertQueue";
 export * from "./redis/cloudFreeTierUsageThresholdQueue";
 export * from "./redis/getQueue";
 export * from "./redis/webhookQueue";
@@ -686,6 +682,7 @@ export {
   bucketStartSql,
   getBillableEventsLedgerStart,
   getBillableUnitCountsByProjectAndBucket,
+  getBillableUnitCountsByProjectInRange,
   getBillableUnitCountsByProjectInWindow,
   getBillableUnitCountsForAllProjectsInRange,
 } from "./repositories/billable-events";

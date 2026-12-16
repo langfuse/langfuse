@@ -6,7 +6,6 @@ const entitlements = [
   "rbac-project-roles",
   "cloud-billing",
   "cloud-spend-alerts",
-  "usage-threshold-alerts",
   "cloud-multi-tenant-sso",
   "self-host-ui-customization",
   "self-host-allowed-organization-creators",
@@ -35,7 +34,6 @@ const selfHostedAllPlansEntitlements: Entitlement[] = [
   "trace-deletion",
   "scheduled-blob-exports",
   "in-app-agent",
-  "usage-threshold-alerts",
 ];
 
 // Shared by self-hosted enterprise and government, which adds to it
@@ -86,7 +84,6 @@ const cloudEnterpriseAccess: {
     "admin-api",
     "scheduled-blob-exports",
     "cloud-spend-alerts",
-    "usage-threshold-alerts",
     "external-media-storage",
     "storage-iam-role-auth",
     "bedrock-iam-role-auth",
@@ -121,11 +118,7 @@ export const entitlementAccess: Record<
     },
   },
   "cloud:core": {
-    entitlements: [
-      ...cloudAllPlansEntitlements,
-      "cloud-spend-alerts",
-      "usage-threshold-alerts",
-    ],
+    entitlements: [...cloudAllPlansEntitlements, "cloud-spend-alerts"],
     entitlementLimits: {
       "organization-member-count": false,
       "data-access-days": 90,
@@ -139,7 +132,6 @@ export const entitlementAccess: Record<
     entitlements: [
       ...cloudAllPlansEntitlements,
       "cloud-spend-alerts",
-      "usage-threshold-alerts",
       "data-retention",
     ],
     entitlementLimits: {
@@ -161,7 +153,6 @@ export const entitlementAccess: Record<
       "admin-api",
       "scheduled-blob-exports",
       "cloud-spend-alerts",
-      "usage-threshold-alerts",
       "public-sharing-controls",
     ],
     entitlementLimits: {

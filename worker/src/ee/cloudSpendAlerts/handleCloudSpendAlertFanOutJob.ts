@@ -6,53 +6,75 @@ import {
   recordIncrement,
 } from "@langfuse/shared/src/server";
 
+import { env } from "../../env";
 import { isChbConfigured } from "./chbApiClient";
 
 /**
- * Hourly trigger for ClickHouse-billed organizations' spend alerts.
+ * Hourly trigger for ClickHouse-billed organizations' spend alerts and for
+ * unit-based usage alerts (manual/marketplace/committed-spend orgs).
  *
- * Stripe-billed orgs get theirs from the usage metering job, which enqueues a
- * per-org alert job after pushing the hour's meter events. That job iterates
- * orgs by Stripe customer id, so it never sees a CHB org — CHB meters by
- * polling our metrics API instead, and there is no corresponding local loop.
- * This fan-out is that loop: it finds CHB orgs with alerts configured and
- * enqueues one evaluation job each.
- *
- * Scoped to CHB orgs on purpose. Stripe orgs are already covered, and
- * including them here would double their preview-invoice calls.
+ * Stripe-billed orgs get their $ spend alerts from the usage metering job,
+ * which enqueues a per-org alert job after pushing the hour's meter events.
+ * Neither CHB orgs nor manual/marketplace orgs pass through that loop, so this
+ * fan-out enqueues one evaluation job per matching org each hour.
  */
 export const handleCloudSpendAlertFanOutJob = async () => {
-  if (!isChbConfigured()) {
-    // A Stripe-only deployment still runs this schedule; there is simply
-    // nothing for it to do.
+  const chbEnabled = isChbConfigured();
+  const unitAlertsGloballyEnabled =
+    env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true";
+  const unitAlertsOptInOrgIds =
+    env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS ?? [];
+  const unitAlertsEnabled =
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
+    (unitAlertsGloballyEnabled || unitAlertsOptInOrgIds.length > 0);
+
+  if (!chbEnabled && !unitAlertsEnabled) {
     logger.debug(
-      "[CLOUD SPEND ALERTS] CHB is not configured, nothing to fan out",
+      "[CLOUD SPEND ALERTS] Neither CHB nor unit alerts are configured, nothing to fan out",
     );
     return;
   }
 
-  const orgs = await prisma.organization.findMany({
-    where: {
-      // Carrying an attached plan is what makes an org CHB-billed and paying.
-      // A cancelled org keeps `clickhouse.organizationId` but loses this.
-      cloudConfig: {
-        path: ["clickhouse", "attachedPlanId"],
-        not: Prisma.DbNull,
-      },
-      cloudSpendAlerts: { some: {} },
-    },
-    select: { id: true },
-  });
+  const orgIds = new Set<string>();
 
-  if (orgs.length === 0) {
+  if (chbEnabled) {
+    const chbOrgs = await prisma.organization.findMany({
+      where: {
+        // Carrying an attached plan is what makes an org CHB-billed and paying.
+        // A cancelled org keeps `clickhouse.organizationId` but loses this.
+        cloudConfig: {
+          path: ["clickhouse", "attachedPlanId"],
+          not: Prisma.DbNull,
+        },
+        cloudSpendAlerts: { some: {} },
+      },
+      select: { id: true },
+    });
+    for (const org of chbOrgs) orgIds.add(org.id);
+  }
+
+  if (unitAlertsEnabled) {
+    const unitOrgs = await prisma.organization.findMany({
+      where: {
+        ...(unitAlertsGloballyEnabled
+          ? {}
+          : { id: { in: unitAlertsOptInOrgIds } }),
+        cloudSpendAlerts: { some: { type: "UNITS" } },
+      },
+      select: { id: true },
+    });
+    for (const org of unitOrgs) orgIds.add(org.id);
+  }
+
+  if (orgIds.size === 0) {
     logger.debug(
-      "[CLOUD SPEND ALERTS] No ClickHouse-billed orgs with spend alerts",
+      "[CLOUD SPEND ALERTS] No CHB or unit-alert orgs with alerts configured",
     );
     return;
   }
 
   logger.info(
-    `[CLOUD SPEND ALERTS] Fanning out to ${orgs.length} ClickHouse-billed organizations`,
+    `[CLOUD SPEND ALERTS] Fanning out to ${orgIds.size} organizations`,
   );
 
   const queue = CloudSpendAlertQueue.getInstance();
@@ -64,14 +86,14 @@ export const handleCloudSpendAlertFanOutJob = async () => {
   }
 
   let enqueued = 0;
-  for (const org of orgs) {
+  for (const orgId of orgIds) {
     try {
-      await queue.add(QueueJobs.CloudSpendAlertJob, { orgId: org.id });
+      await queue.add(QueueJobs.CloudSpendAlertJob, { orgId });
       enqueued += 1;
     } catch (error) {
       // One org failing to enqueue must not cost the rest their hour.
       logger.error(
-        `[CLOUD SPEND ALERTS] Failed to enqueue spend alert job for org ${org.id}`,
+        `[CLOUD SPEND ALERTS] Failed to enqueue spend alert job for org ${orgId}`,
         error,
       );
     }

@@ -2,17 +2,24 @@ import { getBillingProvider, parseDbOrg, Role } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import Stripe from "stripe";
 import { env } from "../../env";
-import { logger } from "@langfuse/shared/src/server";
+import {
+  getBillableUnitCountsByProjectInRange,
+  getBillingCycleEnd,
+  getBillingCycleStart,
+  logger,
+  recordIncrement,
+  sendCloudSpendAlertEmail,
+  traceException,
+  type CloudSpendAlertProjectBreakdownItem,
+} from "@langfuse/shared/src/server";
 import {
   CHB_USAGE_CURRENCY,
   ChbApiError,
   chbBillPlanAmountUSD,
   chbBillUsageAmountUSD,
 } from "@langfuse/shared/src/server/ee/clickhouseBilling";
-import { recordIncrement, traceException } from "@langfuse/shared/src/server";
 import { Job } from "bullmq";
 import { backOff } from "exponential-backoff";
-import { sendCloudSpendAlertEmail } from "@langfuse/shared/src/server";
 
 import { getChbApiClient } from "./chbApiClient";
 
@@ -241,18 +248,223 @@ const readClickhouseSpend = async (
   };
 };
 
-export const handleCloudSpendAlertJob = async (job: Job<{ orgId: string }>) => {
+const isUnitAlertsEnabledForOrg = (orgId: string) =>
+  env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true" ||
+  (env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS ?? []).includes(orgId);
+
+const formatUtcDate = (date: Date) =>
+  date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+
+const formatBillingPeriodLabel = (start: Date, end: Date) => {
+  // getBillingCycleEnd returns the start of the next cycle (exclusive); display inclusive end day.
+  const inclusiveEnd = new Date(end.getTime() - 24 * 60 * 60 * 1000);
+  return `${formatUtcDate(start)} – ${formatUtcDate(inclusiveEnd)}, UTC`;
+};
+
+const evaluateUnitAlerts = async ({
+  orgId,
+  orgData,
+  unitAlerts,
+  getAdminEmails,
+  now,
+}: {
+  orgId: string;
+  orgData: Parameters<typeof getBillingCycleStart>[0] & {
+    name: string;
+    projects?: Array<{ id: string; name: string }>;
+  };
+  unitAlerts: Array<{
+    id: string;
+    title: string;
+    thresholdUnits: bigint | null;
+    triggeredAt: Date | null;
+  }>;
+  getAdminEmails: () => Promise<string[]>;
+  now: Date;
+}) => {
+  if (
+    !isUnitAlertsEnabledForOrg(orgId) ||
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
+  ) {
+    return;
+  }
+
+  if (!env.EMAIL_FROM_ADDRESS || !env.SMTP_CONNECTION_URL) {
+    logger.warn(
+      `[CLOUD SPEND ALERTS] SMTP not configured, skipping unit alerts for org ${orgId}`,
+    );
+    return;
+  }
+
+  const currentPeriodStart = getBillingCycleStart(orgData, now);
+  const currentPeriodEnd = getBillingCycleEnd(orgData, now);
+  const periodLabel = formatBillingPeriodLabel(
+    currentPeriodStart,
+    currentPeriodEnd,
+  );
+  const projects = orgData.projects ?? [];
+  const byProjectId = new Map<string, number>();
+  let orgTotal = 0;
+
+  if (projects.length > 0 && currentPeriodStart < now) {
+    const rangeEnd = new Date(
+      Math.min(currentPeriodEnd.getTime(), now.getTime()),
+    );
+    const rows = await getBillableUnitCountsByProjectInRange({
+      projectIds: projects.map((p) => p.id),
+      from: currentPeriodStart,
+      to: rangeEnd,
+    });
+    for (const row of rows) {
+      orgTotal += row.count;
+      byProjectId.set(
+        row.projectId,
+        (byProjectId.get(row.projectId) ?? 0) + row.count,
+      );
+    }
+  }
+
+  const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+  const projectBreakdown: CloudSpendAlertProjectBreakdownItem[] = Array.from(
+    byProjectId.entries(),
+  )
+    .filter(([, usage]) => usage > 0)
+    .map(([projectId, usage]) => ({
+      projectId,
+      projectName: projectNameById.get(projectId) ?? projectId,
+      usage,
+    }))
+    .sort((a, b) => b.usage - a.usage);
+
+  logger.info(
+    `[CLOUD SPEND ALERTS] Org ${orgId} current billable units: ${orgTotal} (period ${periodLabel})`,
+  );
+
+  for (const alert of unitAlerts) {
+    const thresholdUnits = Number(alert.thresholdUnits ?? 0);
+    if (thresholdUnits <= 0) continue;
+
+    if (orgTotal >= thresholdUnits) {
+      const alreadyTriggered =
+        alert.triggeredAt && alert.triggeredAt >= currentPeriodStart;
+      if (alreadyTriggered) {
+        logger.debug(
+          `[CLOUD SPEND ALERTS] Unit alert ${alert.id} for org ${orgId} already triggered this billing cycle`,
+        );
+        continue;
+      }
+
+      const adminEmails = await getAdminEmails();
+      if (adminEmails.length === 0) {
+        logger.warn(
+          `[CLOUD SPEND ALERTS] No recipients found for unit alert ${alert.id} in org ${orgId}; skipping claim`,
+        );
+        continue;
+      }
+
+      const detectedAt = now;
+      const claim = await prisma.cloudSpendAlert.updateMany({
+        where: {
+          id: alert.id,
+          OR: [
+            { triggeredAt: null },
+            { triggeredAt: { lt: currentPeriodStart } },
+          ],
+        },
+        data: { triggeredAt: detectedAt },
+      });
+
+      if (claim.count === 0) {
+        logger.debug(
+          `[CLOUD SPEND ALERTS] Unit alert ${alert.id} for org ${orgId} already claimed concurrently`,
+        );
+        continue;
+      }
+
+      const rollbackClaim = async () => {
+        await prisma.cloudSpendAlert.update({
+          where: { id: alert.id },
+          data: { triggeredAt: alert.triggeredAt },
+        });
+      };
+
+      const detectedAtUtc = detectedAt.toISOString().replace(".000Z", "Z");
+      try {
+        const sent = await sendCloudSpendAlertEmail({
+          env,
+          orgId,
+          orgName: orgData.name,
+          alertTitle: alert.title,
+          alertType: "UNITS",
+          currentSpend: orgTotal,
+          threshold: thresholdUnits,
+          periodLabel,
+          projectBreakdown,
+          detectedAtUtc,
+          recipients: adminEmails,
+        });
+
+        if (!sent) {
+          await rollbackClaim();
+          continue;
+        }
+
+        recordIncrement(
+          "langfuse.queue.cloud_spend_alert_queue.emails_sent",
+          1,
+          { unit: "emails" },
+        );
+      } catch (e) {
+        await rollbackClaim();
+        recordIncrement(
+          "langfuse.queue.cloud_spend_alert_queue.email_failures",
+          1,
+          { unit: "emails" },
+        );
+        throw e;
+      }
+
+      recordIncrement(
+        "langfuse.queue.cloud_spend_alert_queue.triggered_alerts",
+        1,
+        {
+          unit: "alerts",
+          billing_provider: "units",
+        },
+      );
+    } else if (alert.triggeredAt && alert.triggeredAt < currentPeriodStart) {
+      await prisma.cloudSpendAlert.update({
+        where: { id: alert.id },
+        data: { triggeredAt: null },
+      });
+    }
+  }
+};
+
+export const handleCloudSpendAlertJob = async (
+  job: Job<{ orgId: string }>,
+  referenceDate?: Date,
+) => {
   const { orgId } = job.data;
 
   logger.info(`[CLOUD SPEND ALERTS] Processing org ${orgId}`);
 
-  // Fetch organization with spend alerts
+  // Fetch organization with spend alerts and active projects (for unit breakdown)
   const orgData = await prisma.organization.findFirst({
     where: {
       id: orgId,
     },
     include: {
       cloudSpendAlerts: true,
+      projects: {
+        where: { deletedAt: null },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      },
     },
   });
 
@@ -280,15 +492,65 @@ export const handleCloudSpendAlertJob = async (job: Job<{ orgId: string }>) => {
     return;
   }
 
-  // Which provider bills this org decides where its accrued spend is read
-  // from. A CHB org has no Stripe subscription to preview, and a Stripe org is
-  // unknown to CHB, so this is a hard fork rather than a fallback chain.
-  const billingProvider = getBillingProvider(org, {
-    cutoff: env.LANGFUSE_CLOUD_BILLING_CHB_CUTOFF_DATE,
-    optInOrgIds: env.LANGFUSE_CLOUD_BILLING_CHB_OPT_IN_ORG_IDS,
-  });
+  const spendAlerts = org.spendAlerts.filter((a) => a.type !== "UNITS");
+  const unitAlerts = org.spendAlerts.filter((a) => a.type === "UNITS");
+
+  let adminEmailsCache: string[] | null = null;
+  const getAdminEmails = async () => {
+    if (adminEmailsCache !== null) return adminEmailsCache;
+    const adminMemberships = await prisma.organizationMembership.findMany({
+      where: {
+        orgId: orgId,
+        role: { in: [Role.OWNER, Role.ADMIN] },
+      },
+      include: {
+        user: {
+          select: { email: true },
+        },
+      },
+    });
+    adminEmailsCache = Array.from(
+      new Set(
+        adminMemberships
+          .map((m) => m.user?.email)
+          .filter((email): email is string => Boolean(email)),
+      ),
+    );
+    return adminEmailsCache;
+  };
 
   try {
+    if (unitAlerts.length > 0) {
+      await evaluateUnitAlerts({
+        orgId,
+        orgData,
+        unitAlerts,
+        getAdminEmails,
+        now: referenceDate ?? new Date(),
+      });
+    }
+
+    if (spendAlerts.length === 0) {
+      recordIncrement(
+        "langfuse.queue.cloud_spend_alert_queue.processed_orgs",
+        1,
+        {
+          unit: "organizations",
+          billing_provider: "units",
+        },
+      );
+      logger.info(`[CLOUD SPEND ALERTS] Completed job for org ${orgId}`);
+      return;
+    }
+
+    // Which provider bills this org decides where its accrued spend is read
+    // from. A CHB org has no Stripe subscription to preview, and a Stripe org is
+    // unknown to CHB, so this is a hard fork rather than a fallback chain.
+    const billingProvider = getBillingProvider(org, {
+      cutoff: env.LANGFUSE_CLOUD_BILLING_CHB_CUTOFF_DATE,
+      optInOrgIds: env.LANGFUSE_CLOUD_BILLING_CHB_OPT_IN_ORG_IDS,
+    });
+
     const spend =
       billingProvider === "clickhouse"
         ? await readClickhouseSpend(org)
@@ -303,25 +565,10 @@ export const handleCloudSpendAlertJob = async (job: Job<{ orgId: string }>) => {
       `[CLOUD SPEND ALERTS] Org ${orgId} current spend: $${currentSpendUSD.toFixed(2)} (provider: ${billingProvider})`,
     );
 
-    // Get org admins and owners for email notifications (fetch once for all alerts)
-    const adminMemberships = await prisma.organizationMembership.findMany({
-      where: {
-        orgId: orgId,
-        role: { in: [Role.OWNER, Role.ADMIN] },
-      },
-      include: {
-        user: {
-          select: { email: true },
-        },
-      },
-    });
-
-    const adminEmails = adminMemberships
-      .map((m) => m.user?.email)
-      .filter((email): email is string => Boolean(email));
+    const adminEmails = await getAdminEmails();
 
     // Check each spend alert for this org
-    for (const alert of org.spendAlerts) {
+    for (const alert of spendAlerts) {
       const thresholdUSD = parseFloat(alert.threshold.toString());
 
       // Check if threshold is breached

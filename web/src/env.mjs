@@ -587,6 +587,21 @@ export const env = createEnv({
           .map((id) => id.trim())
           .filter(Boolean),
       ),
+    // Feature flag for billable-unit usage alerts on paid Cloud orgs without a
+    // Stripe/CHB $ subscription (AWS Marketplace, annual/committed-spend).
+    // Defaults to off; keep in sync with worker/src/env.ts.
+    LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: z
+      .enum(["true", "false"])
+      .default("false"),
+    LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS: z
+      .string()
+      .default("")
+      .transform((value) =>
+        value
+          .split(",")
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
     // Coupon codes for the self-serve credit programs (Langfuse Cloud only), as
     // a JSON object from code to the program name ClickHouse's credit-request
     // form expects, e.g. {"CODE-1":"Startup"}. Codes are shared per program, so
@@ -1387,6 +1402,10 @@ export const env = createEnv({
       process.env.LANGFUSE_CLOUD_BILLING_CHB_CUTOFF_DATE,
     LANGFUSE_CLOUD_BILLING_CHB_OPT_IN_ORG_IDS:
       process.env.LANGFUSE_CLOUD_BILLING_CHB_OPT_IN_ORG_IDS,
+    LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED:
+      process.env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED,
+    LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS:
+      process.env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS,
     LANGFUSE_CLOUD_COUPON_CODES: process.env.LANGFUSE_CLOUD_COUPON_CODES,
     CLICKHOUSE_BILLING_METRICS_API_KEY:
       process.env.CLICKHOUSE_BILLING_METRICS_API_KEY,

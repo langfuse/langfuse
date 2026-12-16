@@ -7,6 +7,7 @@ import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { type Plan } from "@langfuse/shared";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { env } from "@/src/env.mjs";
 
 const orgIds: string[] = [];
 
@@ -170,6 +171,56 @@ describe("spend alerts trpc", () => {
     ).toEqual([
       { id: alert.id, title: "Existing", threshold: alert.threshold },
     ]);
+  });
+
+  it("gates billable-unit alerts behind the feature flag and computes billing period for manual plans", async () => {
+    const { orgId, caller } = await prepare("cloud:enterprise");
+
+    // Feature flag is off by default: config returns null and create is rejected.
+    expect(await caller.spendAlerts.getAlertConfig({ orgId })).toMatchObject({
+      alertType: null,
+      currentPeriod: null,
+    });
+    await expect(
+      caller.spendAlerts.createSpendAlert({
+        orgId,
+        title: "Monthly units",
+        type: "UNITS",
+        thresholdUnits: 500_000,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    // Opt the org in via the per-org gate.
+    const prevOptIn = [...env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS];
+    env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.push(orgId);
+    try {
+      const config = await caller.spendAlerts.getAlertConfig({ orgId });
+      expect(config.alertType).toBe("UNITS");
+      expect(config.currentPeriod?.start).toBeInstanceOf(Date);
+      expect(config.currentPeriod?.end).toBeInstanceOf(Date);
+
+      const created = await caller.spendAlerts.createSpendAlert({
+        orgId,
+        title: "Monthly units",
+        type: "UNITS",
+        thresholdUnits: 500_000,
+      });
+      expect(created.type).toBe("UNITS");
+      expect(created.thresholdUnits).toBe(500_000);
+
+      const updated = await caller.spendAlerts.updateSpendAlert({
+        orgId,
+        id: created.id,
+        thresholdUnits: 750_000,
+      });
+      expect(updated.thresholdUnits).toBe(750_000);
+
+      await caller.spendAlerts.deleteSpendAlert({ orgId, id: created.id });
+      expect(await prisma.cloudSpendAlert.count({ where: { orgId } })).toBe(0);
+    } finally {
+      env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.length = 0;
+      env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.push(...prevOptIn);
+    }
   });
 });
 

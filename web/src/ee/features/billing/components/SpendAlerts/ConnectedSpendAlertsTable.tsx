@@ -1,11 +1,20 @@
 import { useMemo, type ComponentProps } from "react";
+import { type Plan } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { SpendAlertsTable } from "./SpendAlertsTable";
 import { ConnectedSpendAlertDialogController } from "./ConnectedSpendAlertDialogController";
 import { ConnectedDeleteSpendAlertDialogController } from "./ConnectedDeleteSpendAlertDialogController";
 
-export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
+export function ConnectedSpendAlertsTable({
+  orgId,
+  alertType = "SPEND",
+  plan,
+}: {
+  orgId: string;
+  alertType?: "SPEND" | "UNITS";
+  plan?: Plan;
+}) {
   const hasAccess = useHasOrganizationAccess({
     organizationId: orgId,
     scope: "langfuseCloudBilling:CRUD",
@@ -29,7 +38,11 @@ export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
       data: (spendAlerts ?? []).map((alert) => ({
         id: alert.id,
         title: alert.title,
-        threshold: parseFloat(alert.threshold.toString()),
+        type: alert.type,
+        threshold:
+          alert.type === "UNITS"
+            ? (alert.thresholdUnits ?? 0)
+            : parseFloat(alert.threshold.toString()),
         triggeredAt: alert.triggeredAt,
       })),
     };
@@ -45,6 +58,8 @@ export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
       {({ openDialog: openDeleteDialog }) => (
         <ConnectedSpendAlertDialogController
           orgId={orgId}
+          alertType={alertType}
+          plan={plan}
           onSuccess={() => {
             refetch();
           }}
@@ -52,6 +67,7 @@ export function ConnectedSpendAlertsTable({ orgId }: { orgId: string }) {
           {({ openDialog }) => (
             <SpendAlertsTable
               data={data}
+              alertType={alertType}
               onEdit={(id) => {
                 const alert = spendAlerts?.find((alert) => alert.id === id);
                 if (!alert) return;

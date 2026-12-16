@@ -5,6 +5,7 @@ const {
   mockQueueAdd,
   mockGetQueueInstance,
   mockIsChbConfigured,
+  mockEnv,
   mockLoggerInfo,
   mockLoggerError,
   mockLoggerDebug,
@@ -14,6 +15,11 @@ const {
   mockQueueAdd: vi.fn(),
   mockGetQueueInstance: vi.fn(),
   mockIsChbConfigured: vi.fn(),
+  mockEnv: {
+    LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: "false",
+    LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS: [] as string[],
+    LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
+  },
   mockLoggerInfo: vi.fn(),
   mockLoggerError: vi.fn(),
   mockLoggerDebug: vi.fn(),
@@ -41,6 +47,10 @@ vi.mock("../chbApiClient", () => ({
   isChbConfigured: mockIsChbConfigured,
 }));
 
+vi.mock("../../../env", () => ({
+  env: mockEnv,
+}));
+
 import { Prisma } from "@langfuse/shared/src/db";
 
 import { handleCloudSpendAlertFanOutJob } from "../handleCloudSpendAlertFanOutJob";
@@ -48,6 +58,9 @@ import { handleCloudSpendAlertFanOutJob } from "../handleCloudSpendAlertFanOutJo
 describe("handleCloudSpendAlertFanOutJob", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "false";
+    mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS = [];
+    mockEnv.LANGFUSE_MIGRATION_V4_WRITE_MODE = "events_only";
     mockIsChbConfigured.mockReturnValue(true);
     mockGetQueueInstance.mockReturnValue({ add: mockQueueAdd });
     mockQueueAdd.mockResolvedValue({});
@@ -126,5 +139,24 @@ describe("handleCloudSpendAlertFanOutJob", () => {
     await handleCloudSpendAlertFanOutJob();
 
     expect(mockGetQueueInstance).not.toHaveBeenCalled();
+  });
+
+  it("fans out opted-in unit-alert orgs even without CHB configured", async () => {
+    mockIsChbConfigured.mockReturnValue(false);
+    mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS = ["org-aws"];
+    mockOrganizationFindMany.mockResolvedValue([{ id: "org-aws" }]);
+
+    await handleCloudSpendAlertFanOutJob();
+
+    expect(mockOrganizationFindMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["org-aws"] },
+        cloudSpendAlerts: { some: { type: "UNITS" } },
+      },
+      select: { id: true },
+    });
+    expect(mockQueueAdd).toHaveBeenCalledWith("cloud-spend-alert-job", {
+      orgId: "org-aws",
+    });
   });
 });

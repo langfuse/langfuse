@@ -2,6 +2,7 @@ import { useId, type ComponentProps } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
+import { type Plan } from "@langfuse/shared";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import {
@@ -18,7 +19,13 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showToast } from "@/src/features/notifications/showToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { pricingPlans } from "@/src/ee/features/billing/constants/pricingPlans";
 import { Info } from "@langfuse/icons";
+
+const MAX_UNIT_THRESHOLD = 1_000_000_000_000;
+const LIST_PRICE_USD_PER_100K_UNITS = 8;
+const DEFAULT_INCLUDED_UNITS = 100_000;
 
 const spendAlertSchema = z.object({
   title: z
@@ -31,6 +38,18 @@ const spendAlertSchema = z.object({
     .max(1000000, "Limit must be less than $1,000,000"),
 });
 
+const unitAlertSchema = z.object({
+  title: z
+    .string()
+    .min(1, "Title is required")
+    .max(100, "Title must be less than 100 characters"),
+  limit: z.coerce
+    .number()
+    .int("Limit must be a whole number")
+    .positive("Limit must be positive")
+    .max(MAX_UNIT_THRESHOLD, "Limit must be at most 1,000,000,000,000"),
+});
+
 type SpendAlertFormInput = z.input<typeof spendAlertSchema>;
 type SpendAlertFormOutput = z.output<typeof spendAlertSchema>;
 
@@ -40,16 +59,48 @@ type SpendAlertDialogState =
       mode: "edit";
       alert: Pick<
         RouterOutputs["spendAlerts"]["getSpendAlerts"][number],
-        "id" | "title" | "threshold"
+        "id" | "title" | "type" | "threshold" | "thresholdUnits"
       >;
     };
 
+const getIncludedUnitsForPlan = (plan?: Plan): number => {
+  if (!plan || !(plan in pricingPlans)) return DEFAULT_INCLUDED_UNITS;
+  const planConfig = pricingPlans[plan as keyof typeof pricingPlans];
+  return typeof planConfig.limits.units === "number"
+    ? planConfig.limits.units
+    : DEFAULT_INCLUDED_UNITS;
+};
+
+const getDefaultLimit = (
+  state: SpendAlertDialogState,
+  isUnits: boolean,
+): number | undefined => {
+  if (state.mode !== "edit") return undefined;
+  return isUnits
+    ? (state.alert.thresholdUnits ?? undefined)
+    : parseFloat(state.alert.threshold.toString());
+};
+
+const getDialogTitle = (
+  mode: SpendAlertDialogState["mode"],
+  isUnits: boolean,
+): string => {
+  if (mode === "edit") {
+    return isUnits ? "Edit usage alert" : "Edit Spend Alert";
+  }
+  return isUnits ? "Create usage alert" : "Create Spend Alert";
+};
+
 export function ConnectedSpendAlertDialogController({
   orgId,
+  alertType = "SPEND",
+  plan,
   onSuccess,
   children,
 }: {
   orgId: string;
+  alertType?: "SPEND" | "UNITS";
+  plan?: Plan;
   onSuccess: () => void;
   children: ComponentProps<
     typeof DialogController<SpendAlertDialogState>
@@ -65,13 +116,19 @@ export function ConnectedSpendAlertDialogController({
     data: SpendAlertFormOutput,
     closeDialog: () => void,
   ) => {
+    const effectiveType = state.mode === "edit" ? state.alert.type : alertType;
+    const isUnits = effectiveType === "UNITS";
+    const label = isUnits ? "usage" : "spend";
+
     try {
       if (state.mode === "edit") {
         await updateMutation.mutateAsync({
           orgId,
           id: state.alert.id,
           title: data.title,
-          threshold: data.limit,
+          ...(isUnits
+            ? { thresholdUnits: data.limit }
+            : { threshold: data.limit }),
         });
         capture("spend_alert:updated", {
           orgId,
@@ -80,14 +137,17 @@ export function ConnectedSpendAlertDialogController({
         });
         showSuccessToast({
           operation: "spend_alert.update",
-          title: "Spend alert updated successfully",
+          title: `${isUnits ? "Usage" : "Spend"} alert updated successfully`,
           description: "",
         });
       } else {
         await createMutation.mutateAsync({
           orgId,
           title: data.title,
-          threshold: data.limit,
+          type: effectiveType,
+          ...(isUnits
+            ? { thresholdUnits: data.limit }
+            : { threshold: data.limit }),
         });
         capture("spend_alert:created", {
           orgId,
@@ -95,7 +155,7 @@ export function ConnectedSpendAlertDialogController({
         });
         showSuccessToast({
           operation: "spend_alert.create",
-          title: "Spend alert created successfully",
+          title: `${isUnits ? "Usage" : "Spend"} alert created successfully`,
           description: "",
         });
       }
@@ -105,7 +165,7 @@ export function ConnectedSpendAlertDialogController({
       reportNonTrpcError(error, "billing");
       showToast({
         type: "ERROR",
-        title: `Failed to ${state.mode === "edit" ? "update" : "create"} spend alert. Please try again.`,
+        title: `Failed to ${state.mode === "edit" ? "update" : "create"} ${label} alert. Please try again.`,
         analytics: classifyTrpcToastError(
           error,
           state.mode === "edit" ? "spend_alert.update" : "spend_alert.create",
@@ -120,6 +180,8 @@ export function ConnectedSpendAlertDialogController({
       renderDialog={({ state, closeDialog }) => (
         <SpendAlertDialog
           state={state}
+          alertType={state.mode === "edit" ? state.alert.type : alertType}
+          plan={plan}
           isSubmitting={isSubmitting}
           onSubmit={(data) => onSubmit(state, data, closeDialog)}
         />
@@ -132,29 +194,46 @@ export function ConnectedSpendAlertDialogController({
 
 function SpendAlertDialog({
   state,
+  alertType,
+  plan,
   isSubmitting,
   onSubmit,
 }: {
   state: SpendAlertDialogState;
+  alertType: "SPEND" | "UNITS";
+  plan?: Plan;
   isSubmitting: boolean;
   onSubmit: (data: SpendAlertFormOutput) => Promise<void>;
 }) {
   const formId = useId();
+  const isUnits = alertType === "UNITS";
+  const includedUnits = getIncludedUnitsForPlan(plan);
+
+  const defaultLimit = getDefaultLimit(state, isUnits);
+  const dialogTitle = getDialogTitle(state.mode, isUnits);
+
   const form = useForm<SpendAlertFormInput, undefined, SpendAlertFormOutput>({
-    resolver: zodResolver(spendAlertSchema),
+    resolver: zodResolver(isUnits ? unitAlertSchema : spendAlertSchema),
     defaultValues: {
       title: state.mode === "edit" ? state.alert.title : "",
-      limit:
-        state.mode === "edit"
-          ? parseFloat(state.alert.threshold.toString())
-          : undefined,
+      limit: defaultLimit,
     },
   });
+
+  const watchedLimit = form.watch("limit");
+  const numericLimit = Number(watchedLimit);
+  const showUnitEstimate =
+    isUnits && Number.isFinite(numericLimit) && numericLimit > 0;
+  const overageUnits = showUnitEstimate
+    ? Math.max(0, numericLimit - includedUnits)
+    : 0;
+  const estimatedUsageUsd =
+    (overageUnits / 100_000) * LIST_PRICE_USD_PER_100K_UNITS;
 
   return (
     <Dialog
       size="sm"
-      title={state.mode === "edit" ? "Edit Spend Alert" : "Create Spend Alert"}
+      title={dialogTitle}
       actions={[
         {
           label: state.mode === "edit" ? "Update Alert" : "Create Alert",
@@ -166,7 +245,9 @@ function SpendAlertDialog({
     >
       <Dialog.Body>
         <p className="text-muted-foreground">
-          Get notified when your organization&apos;s spending exceeds a limit.
+          {isUnits
+            ? "Get notified by email when your organization's billable units (traces, observations, scores, and facet results) exceed a threshold."
+            : "Get notified when your organization's spending exceeds a limit."}
         </p>
         <Form {...form}>
           <form
@@ -192,14 +273,16 @@ function SpendAlertDialog({
               name="limit"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Limit (USD)</FormLabel>
+                  <FormLabel>
+                    {isUnits ? "Limit (billable units)" : "Limit (USD)"}
+                  </FormLabel>
                   <FormControl>
                     <Input
                       type="number"
-                      min="0.01"
-                      step="0.01"
-                      max="1000000"
-                      placeholder="100.00"
+                      min={isUnits ? "1" : "0.01"}
+                      step={isUnits ? "1" : "0.01"}
+                      max={isUnits ? MAX_UNIT_THRESHOLD : 1000000}
+                      placeholder={isUnits ? "100000" : "100.00"}
                       name={field.name}
                       onBlur={field.onBlur}
                       ref={field.ref}
@@ -212,6 +295,11 @@ function SpendAlertDialog({
                       }
                     />
                   </FormControl>
+                  {showUnitEstimate ? (
+                    <p className="text-muted-foreground text-xs">
+                      {`≈ ${formatUsd(estimatedUsageUsd, { style: "adaptive" })} list-price usage estimate ($${LIST_PRICE_USD_PER_100K_UNITS} / 100k units above ${includedUnits.toLocaleString("en-US")} included; committed-spend or custom rates may differ).`}
+                    </p>
+                  ) : null}
                   <FormMessage />
                 </FormItem>
               )}
@@ -222,13 +310,33 @@ function SpendAlertDialog({
                 <span className="font-bold">How it works</span>
               </div>
               <ul className="list-disc pl-5">
-                <li>
-                  The limit is evaluated against your upcoming invoice total,
-                  including base fee, running usage fees, discounts, and taxes.
-                </li>
-                <li>Alerts trigger once per billing cycle.</li>
-                <li>You will receive an email when the alert is triggered.</li>
-                <li>Alerts are evaluated with a 90 minute delay.</li>
+                {isUnits ? (
+                  <>
+                    <li>
+                      Evaluated against billable units in the usage ledger
+                      (traces, observations, scores, and facet results).
+                    </li>
+                    <li>Triggers once per billing period.</li>
+                    <li>
+                      Emails organization owners and admins with a per-project
+                      breakdown.
+                    </li>
+                    <li>Evaluated hourly; ingestion is never interrupted.</li>
+                  </>
+                ) : (
+                  <>
+                    <li>
+                      The limit is evaluated against your upcoming invoice
+                      total, including base fee, running usage fees, discounts,
+                      and taxes.
+                    </li>
+                    <li>Alerts trigger once per billing cycle.</li>
+                    <li>
+                      You will receive an email when the alert is triggered.
+                    </li>
+                    <li>Alerts are evaluated with a 90 minute delay.</li>
+                  </>
+                )}
               </ul>
             </div>
           </form>

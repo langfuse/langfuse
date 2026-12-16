@@ -5,6 +5,9 @@ const {
   mockOrganizationFindFirst,
   mockMembershipFindMany,
   mockSpendAlertUpdate,
+  mockSpendAlertUpdateMany,
+  mockGetBillableUnitCountsByProjectInRange,
+  mockEnv,
   mockLoggerInfo,
   mockLoggerWarn,
   mockLoggerError,
@@ -18,6 +21,18 @@ const {
   mockOrganizationFindFirst: vi.fn(),
   mockMembershipFindMany: vi.fn(),
   mockSpendAlertUpdate: vi.fn(),
+  mockSpendAlertUpdateMany: vi.fn(),
+  mockGetBillableUnitCountsByProjectInRange: vi.fn(),
+  mockEnv: {
+    STRIPE_SECRET_KEY: "sk_test",
+    LANGFUSE_CLOUD_BILLING_CHB_CUTOFF_DATE: null,
+    EMAIL_FROM_ADDRESS: "alerts@langfuse.com",
+    SMTP_CONNECTION_URL: "smtp://localhost:1025",
+    NEXTAUTH_URL: "http://localhost:3000",
+    LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
+    LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: "false",
+    LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS: [] as string[],
+  },
   mockLoggerInfo: vi.fn(),
   mockLoggerWarn: vi.fn(),
   mockLoggerError: vi.fn(),
@@ -57,6 +72,7 @@ vi.mock("@langfuse/shared/src/db", () => ({
     },
     cloudSpendAlert: {
       update: mockSpendAlertUpdate,
+      updateMany: mockSpendAlertUpdateMany,
     },
   },
 }));
@@ -67,27 +83,32 @@ vi.mock("@langfuse/shared/src/db", () => ({
  * encode the major-unit/USD-only contract these cases exist to pin, and `ChbApiError` is what the job's status
  * branching uses `instanceof` against.
  */
-vi.mock("@langfuse/shared/src/server", () => ({
-  logger: {
-    info: mockLoggerInfo,
-    warn: mockLoggerWarn,
-    error: mockLoggerError,
-    debug: mockLoggerDebug,
-  },
-  recordIncrement: mockRecordIncrement,
-  traceException: mockTraceException,
-  sendCloudSpendAlertEmail: mockSendCloudSpendAlertEmail,
-}));
+vi.mock("@langfuse/shared/src/server", async () => {
+  const { getBillingCycleStart, getBillingCycleEnd } =
+    await import("../../../../../packages/shared/src/server/utils/billingCycleHelpers");
+  return {
+    getBillingCycleStart,
+    getBillingCycleEnd,
+    getBillableUnitCountsByProjectInRange:
+      mockGetBillableUnitCountsByProjectInRange,
+    logger: {
+      info: mockLoggerInfo,
+      warn: mockLoggerWarn,
+      error: mockLoggerError,
+      debug: mockLoggerDebug,
+    },
+    recordIncrement: mockRecordIncrement,
+    traceException: mockTraceException,
+    sendCloudSpendAlertEmail: mockSendCloudSpendAlertEmail,
+  };
+});
 
 vi.mock("../chbApiClient", () => ({
   getChbApiClient: mockGetChbApiClient,
 }));
 
 vi.mock("../../../env", () => ({
-  env: {
-    STRIPE_SECRET_KEY: "sk_test",
-    LANGFUSE_CLOUD_BILLING_CHB_CUTOFF_DATE: null,
-  },
+  env: mockEnv,
 }));
 
 import { ChbApiError } from "@langfuse/shared/src/server/ee/clickhouseBilling";
@@ -438,6 +459,97 @@ describe("handleCloudSpendAlertJob", () => {
         1,
         { unit: "organizations" },
       );
+    });
+  });
+
+  describe("billable unit alerts (manual / marketplace orgs)", () => {
+    const manualOrg = (triggeredAt: Date | null = null) => ({
+      id: "org-aws",
+      name: "Acme Marketplace",
+      createdAt: new Date("2026-01-03T00:00:00.000Z"),
+      cloudBillingCycleAnchor: null,
+      cloudConfig: { plan: "Enterprise" },
+      projects: [
+        { id: "proj-a", name: "Prod API" },
+        { id: "proj-b", name: "Staging" },
+      ],
+      cloudSpendAlerts: [
+        {
+          id: "unit-alert-1",
+          title: "Monthly unit cap",
+          type: "UNITS",
+          threshold: { toString: () => "0" },
+          thresholdUnits: BigInt(1000),
+          triggeredAt,
+        },
+      ],
+    });
+
+    beforeEach(() => {
+      mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "false";
+      mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS = [];
+      mockSpendAlertUpdateMany.mockResolvedValue({ count: 1 });
+      mockSendCloudSpendAlertEmail.mockResolvedValue(true);
+    });
+
+    it("does nothing when the feature flag is off by default", async () => {
+      mockOrganizationFindFirst.mockResolvedValue(manualOrg());
+
+      await handleCloudSpendAlertJob(
+        createJob("org-aws"),
+        new Date("2026-12-16T12:00:00.000Z"),
+      );
+
+      expect(mockGetBillableUnitCountsByProjectInRange).not.toHaveBeenCalled();
+      expect(mockSendCloudSpendAlertEmail).not.toHaveBeenCalled();
+    });
+
+    it("triggers once per billing cycle with per-project breakdown when opted in", async () => {
+      mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS = ["org-aws"];
+      mockOrganizationFindFirst.mockResolvedValue(manualOrg());
+      mockGetBillableUnitCountsByProjectInRange.mockResolvedValue([
+        { projectId: "proj-a", eventType: "observation", count: 800 },
+        { projectId: "proj-b", eventType: "trace", count: 400 },
+      ]);
+
+      await handleCloudSpendAlertJob(
+        createJob("org-aws"),
+        new Date("2026-12-16T12:00:00.000Z"),
+      );
+
+      expect(mockSendCloudSpendAlertEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orgId: "org-aws",
+          alertType: "UNITS",
+          currentSpend: 1200,
+          threshold: 1000,
+          periodLabel: "Dec 3 – Jan 2, UTC",
+          projectBreakdown: [
+            { projectId: "proj-a", projectName: "Prod API", usage: 800 },
+            { projectId: "proj-b", projectName: "Staging", usage: 400 },
+          ],
+        }),
+      );
+    });
+
+    it("rolls back the period claim if sending email returns false", async () => {
+      mockEnv.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED = "true";
+      mockOrganizationFindFirst.mockResolvedValue(manualOrg(null));
+      mockGetBillableUnitCountsByProjectInRange.mockResolvedValue([
+        { projectId: "proj-a", eventType: "trace", count: 1500 },
+      ]);
+      mockSendCloudSpendAlertEmail.mockResolvedValue(false);
+
+      await handleCloudSpendAlertJob(
+        createJob("org-aws"),
+        new Date("2026-12-16T12:00:00.000Z"),
+      );
+
+      expect(mockSpendAlertUpdateMany).toHaveBeenCalledTimes(1);
+      expect(mockSpendAlertUpdate).toHaveBeenCalledWith({
+        where: { id: "unit-alert-1" },
+        data: { triggeredAt: null },
+      });
     });
   });
 });

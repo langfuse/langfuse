@@ -20,7 +20,6 @@ import { installProcessErrorHandlers } from "@langfuse/shared/src/server";
 import helmet from "helmet";
 import { cloudUsageMeteringQueueProcessor } from "./queues/cloudUsageMeteringQueue";
 import { cloudSpendAlertQueueProcessor } from "./queues/cloudSpendAlertQueue";
-import { usageThresholdAlertQueueProcessor } from "./queues/usageThresholdAlertQueue";
 import { isChbConfigured } from "./ee/cloudSpendAlerts/chbApiClient";
 import { cloudFreeTierUsageThresholdQueueProcessor } from "./queues/cloudFreeTierUsageThresholdQueue";
 import { monitorQueueProcessor } from "./queues/monitorQueue";
@@ -43,7 +42,6 @@ import {
   TraceUpsertQueue,
   CloudFreeTierUsageThresholdQueue,
   CloudSpendAlertQueue,
-  UsageThresholdAlertQueue,
   CloudUsageMeteringQueue,
   V4LegacyApiUsageQueue,
   EventPropagationQueue,
@@ -538,11 +536,15 @@ if (
 }
 
 // Cloud Spend Alert Queue: cloud only, and only where at least one billing
-// provider can be reached — Stripe for legacy orgs, ClickHouse Billing for
-// orgs billed through CHB.
+// provider can be reached (Stripe / ClickHouse Billing) or unit alerts are
+// enabled for manual/marketplace orgs.
+const isCloudUnitAlertsConfigured =
+  env.LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED === "true" ||
+  env.LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS.length > 0;
+
 if (
   env.QUEUE_CONSUMER_CLOUD_SPEND_ALERT_QUEUE_IS_ENABLED === "true" &&
-  (env.STRIPE_SECRET_KEY || isChbConfigured())
+  (env.STRIPE_SECRET_KEY || isChbConfigured() || isCloudUnitAlertsConfigured)
 ) {
   // Instantiate the queue to trigger scheduled jobs — this is what installs
   // the hourly CHB fan-out. Without it the schedule only ever appeared as a
@@ -562,23 +564,6 @@ if (
         max: 900,
         duration: 60_000,
       },
-    },
-  );
-}
-
-// Usage Threshold Alert Queue: works on both Cloud (Stripe, CHB/AWS Marketplace)
-// and self-hosted deployments whenever billable_events is populated.
-if (
-  env.QUEUE_CONSUMER_USAGE_THRESHOLD_ALERT_QUEUE_IS_ENABLED === "true" &&
-  env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy"
-) {
-  UsageThresholdAlertQueue.getInstance();
-
-  WorkerManager.register(
-    QueueName.UsageThresholdAlertQueue,
-    usageThresholdAlertQueueProcessor,
-    {
-      concurrency: env.LANGFUSE_USAGE_THRESHOLD_ALERT_QUEUE_CONCURRENCY,
     },
   );
 }

@@ -203,6 +203,63 @@ export const getBillableUnitCountsByProjectAndBucket = async ({
 
 /**
  * Approximate distinct billable units per project and event type ingested in
+ * `[from, to)` of `billable_events.ingested_at` for a given set of projects.
+ * Deduplicates each `event_id` across the entire range rather than per bucket,
+ * avoiding double-counting traces or observations updated on multiple days.
+ */
+export const getBillableUnitCountsByProjectInRange = async ({
+  projectIds,
+  from,
+  to,
+}: {
+  projectIds: string[];
+  from: Date;
+  to: Date;
+}): Promise<
+  Array<{ projectId: string; eventType: BillableEventType; count: number }>
+> => {
+  if (to.getTime() <= from.getTime()) {
+    throw new Error(
+      `Usage range must end after it starts, got ${from.toISOString()} to ${to.toISOString()}`,
+    );
+  }
+  if (projectIds.length === 0) return [];
+
+  const rows = await queryClickhouse<{
+    project_id: string;
+    event_type: BillableEventType;
+    count: string;
+  }>({
+    query: `
+      SELECT
+        project_id,
+        event_type,
+        uniqCombined(event_id) AS count
+      FROM billable_events
+      WHERE project_id IN {projectIds: Array(String)}
+      AND ingested_at >= {from: DateTime64(3, 'UTC')}
+      AND ingested_at < {to: DateTime64(3, 'UTC')}
+      GROUP BY project_id, event_type
+    `,
+    params: {
+      projectIds,
+      from: convertDateToClickhouseDateTime(from),
+      to: convertDateToClickhouseDateTime(to),
+    },
+    clickhouseConfigs: {
+      request_timeout: 120_000,
+    },
+  });
+
+  return rows.map((row) => ({
+    projectId: row.project_id,
+    eventType: row.event_type,
+    count: Number(row.count),
+  }));
+};
+
+/**
+ * Approximate distinct billable units per project and event type ingested in
  * `[from, to)` of `billable_events.ingested_at`, across every project. The
  * free-tier threshold job reads one UTC day at a time and adds the days up, so
  * a unit counts once in every day it appears in, as it does in the Usage tab

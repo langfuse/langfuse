@@ -75,6 +75,21 @@ const EnvSchema = z.object({
         .map((id) => id.trim())
         .filter(Boolean),
     ),
+  // Feature flag for billable-unit usage alerts on paid Cloud orgs without a
+  // Stripe/CHB $ subscription (AWS Marketplace, annual/committed-spend).
+  // Defaults to off; keep in sync with web/src/env.mjs.
+  LANGFUSE_CLOUD_UNIT_ALERTS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
+  LANGFUSE_CLOUD_UNIT_ALERTS_OPT_IN_ORG_IDS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
 
   // CHB REST credentials, mirroring web/src/env.mjs. The worker needs them for
   // one read: the spend-alert job asks for the open period's accrued usage.
@@ -386,13 +401,6 @@ const EnvSchema = z.object({
   QUEUE_CONSUMER_CLOUD_SPEND_ALERT_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
-  QUEUE_CONSUMER_USAGE_THRESHOLD_ALERT_QUEUE_IS_ENABLED: z
-    .enum(["true", "false"])
-    .default("true"),
-  LANGFUSE_USAGE_THRESHOLD_ALERT_QUEUE_CONCURRENCY: z.coerce
-    .number()
-    .positive()
-    .default(5),
   QUEUE_CONSUMER_FREE_TIER_USAGE_THRESHOLD_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),

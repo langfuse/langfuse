@@ -71,7 +71,6 @@ type AuditableResource =
   | "report"
   | "slackIntegration"
   | "cloudSpendAlert"
-  | "usageThresholdAlert"
   | "verifiedDomain"
   | "ssoConfig"
   | "gatewayConfig"

@@ -25,7 +25,6 @@ import { useBillingInformation } from "./useBillingInformation";
 import { useOpenBillingSupport } from "./useOpenBillingSupport";
 import { api } from "@/src/utils/api";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
-import { OrganizationUsageThresholdAlertsSection } from "@/src/features/usage-threshold-alerts/components/OrganizationUsageThresholdAlertsSection";
 import { MAX_EVENTS_FREE_PLAN } from "@/src/ee/features/billing/constants";
 import { ENTERPRISE_TRIAL_UNIT_LIMIT } from "@langfuse/shared";
 
@@ -40,9 +39,6 @@ export const BillingSettings = () => {
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const isCloudBillingEntitled = useHasEntitlement("cloud-billing");
   const isSpendAlertEntitled = useHasEntitlement("cloud-spend-alerts");
-  const isUsageThresholdAlertEntitled = useHasEntitlement(
-    "usage-threshold-alerts",
-  );
   const spendAlertsLock = useLock("spend-alerts", { hasAccess: true });
   const {
     organization,
@@ -73,6 +69,18 @@ export const BillingSettings = () => {
           skipBatch: true,
         },
       },
+    },
+  );
+  const alertConfig = api.spendAlerts.getAlertConfig.useQuery(
+    { orgId: orgId ?? "" },
+    {
+      enabled: Boolean(
+        orgId &&
+        isCloudBillingAvailable &&
+        isCloudBillingEntitled &&
+        isSpendAlertEntitled &&
+        hasAccess,
+      ),
     },
   );
   // A promotion code would change the subscription a scheduled move ends.
@@ -157,20 +165,26 @@ export const BillingSettings = () => {
             organization.cloudConfig?.stripe?.customerId ??
             organization.cloudConfig?.clickhouse?.organizationId,
           ) && <ConnectedBillingInvoiceTable key={organization.id} />}
-        {isSpendAlertEntitled && orgId && hasActiveSubscription && (
-          <SpendAlertsSection orgId={orgId} />
-        )}
+        {isSpendAlertEntitled &&
+          orgId &&
+          (hasActiveSubscription ||
+            alertConfig.data?.alertType === "UNITS") && (
+            <SpendAlertsSection
+              orgId={orgId}
+              alertType={
+                hasActiveSubscription
+                  ? "SPEND"
+                  : (alertConfig.data?.alertType ?? "SPEND")
+              }
+              currentPeriod={alertConfig.data?.currentPeriod ?? null}
+              plan={organization?.plan}
+            />
+          )}
         {!isSpendAlertEntitled && (
           <div className="space-y-2 pt-4">
             <h3 className="font-bold">Spend Alerts</h3>
             <LockedPage id="spend-alerts" size="section" {...spendAlertsLock} />
           </div>
-        )}
-        {organization && isUsageThresholdAlertEntitled && (
-          <OrganizationUsageThresholdAlertsSection
-            orgId={organization.id}
-            projects={organization.projects.filter((p) => !p.deletedAt)}
-          />
         )}
       </div>
     </div>
