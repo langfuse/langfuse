@@ -50,6 +50,7 @@ import type { SettledActivityOutcome } from "@/src/features/in-app-agent/lib/bac
 import { ConversationActivityIndicator } from "@/src/features/in-app-agent/components/ConversationActivityIndicator";
 import { InAppAgentBackgroundHint } from "@/src/features/in-app-agent/components/InAppAgentBackgroundHint";
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
+import { commitsImeComposition } from "@/src/features/in-app-agent/lib/commitsImeComposition";
 import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/useInAppAgentBackgroundHint";
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
 import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
@@ -1116,7 +1117,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   if (
                     event.key === "Enter" &&
                     !event.shiftKey &&
-                    !event.nativeEvent.isComposing
+                    !commitsImeComposition(event.nativeEvent)
                   ) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();

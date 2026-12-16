@@ -11,6 +11,7 @@ import {
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
+import { commitsImeComposition } from "@/src/features/in-app-agent/lib/commitsImeComposition";
 import { IN_APP_AGENT_REQUEST_MAX_LENGTH } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
 import {
   IN_APP_AGENT_HOME_STARTER_GROUPS,
@@ -82,7 +83,7 @@ export function InAppAgentHomeComposerView({
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
-      !event.nativeEvent.isComposing
+      !commitsImeComposition(event.nativeEvent)
     ) {
       event.preventDefault();
       onAsk();
