@@ -216,8 +216,6 @@ export default async function handler(
             ? [bearer(oauth ? "invalid_token" : undefined), basic]
             : basic,
         );
-      } else if (status === 403 && oauth) {
-        res.setHeader("WWW-Authenticate", bearer("insufficient_scope"));
       }
 
       res.status(status).json({
