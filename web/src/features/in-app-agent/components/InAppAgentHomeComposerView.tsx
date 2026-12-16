@@ -1,6 +1,12 @@
 "use client";
 
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { CornerDownLeft } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -14,6 +20,7 @@ import {
   type InAppAgentQuickActionContext,
   type InAppAgentStarter,
 } from "@/src/features/in-app-agent/quickActions";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver.pure";
 
 const HOME_STARTERS = IN_APP_AGENT_HOME_STARTER_GROUPS.flatMap(
   ({ starters }) => starters,
@@ -43,22 +50,17 @@ export function InAppAgentHomeComposerView({
   const askFieldId = useId();
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
 
-  useEffect(() => {
+  const reportFieldGrowth = useCallback(() => {
     const field = fieldRef.current;
     if (!field || !onFieldGrowthChange) {
       return;
     }
 
-    const restingHeight = parseFloat(getComputedStyle(field).minHeight);
-    const observer = new ResizeObserver(() => {
-      onFieldGrowthChange(Math.max(0, field.offsetHeight - restingHeight));
-    });
-    observer.observe(field);
-
-    return () => {
-      observer.disconnect();
-    };
+    const restingHeight = parseFloat(getComputedStyle(field).minHeight) || 0;
+    onFieldGrowthChange(Math.max(0, field.offsetHeight - restingHeight));
   }, [onFieldGrowthChange]);
+  useResizeObserver(fieldRef, reportFieldGrowth);
+
   // The starter under the pointer or keyboard focus. Its prompt stands in for
   // the placeholder, so it only shows while the field is empty.
   const [activeStarter, setActiveStarter] = useState<{
