@@ -62,7 +62,7 @@ import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { commitsImeComposition } from "@/src/features/in-app-agent/lib/commitsImeComposition";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
 
 type IdNavigationItem = {
   type: "trace_id" | "observation_id";

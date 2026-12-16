@@ -4,6 +4,7 @@ import * as React from "react";
 import { Search, X } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { cva, type VariantProps } from "class-variance-authority";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
 
 import {
   DropdownMenu,
@@ -28,15 +29,6 @@ const searchInputVariants = cva(
 /** The square actions pinned to either end of the field. */
 const edgeActionClassName =
   "text-foreground-tertiary hover:bg-accent hover:text-accent-foreground flex aspect-square shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50";
-
-function commitsImeComposition(event: {
-  isComposing: boolean;
-  keyCode?: number;
-}) {
-  // Safari reports the Enter that confirms an IME composition with
-  // isComposing already false and keyCode 229.
-  return event.isComposing || event.keyCode === 229;
-}
 
 type SearchInputProps = {
   value: string;
