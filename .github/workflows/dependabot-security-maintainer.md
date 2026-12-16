@@ -37,7 +37,7 @@ model: claude-opus-5-5
 
 engine:
   id: claude
-  version: "2.1.280"
+  version: "2.1.345"
   max-turns: 180
   env:
     ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic

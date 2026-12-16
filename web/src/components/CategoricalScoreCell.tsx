@@ -1,6 +1,6 @@
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { type CategoricalAggregate } from "@langfuse/shared";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 const COLLAPSE_CATEGORICAL_SCORES_AFTER = 2;
 
@@ -8,7 +8,7 @@ function formatScoreValueCount({
   value,
   count,
 }: CategoricalAggregate["valueCounts"][number]): string {
-  return `${value}: ${numberFormatter(count, 0)}`;
+  return `${value}: ${formatNumber(count, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 }
 
 function ScoreValueBreakdown({
@@ -24,7 +24,10 @@ function ScoreValueBreakdown({
             {entry.value}:
           </span>
           <span className="shrink-0 tabular-nums">
-            {numberFormatter(entry.count, 0)}
+            {formatNumber(entry.count, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            })}
           </span>
         </div>
       ))}

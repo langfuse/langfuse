@@ -27,7 +27,7 @@ import {
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
-import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
 
 export type GatewayGuardrailPresetGroup =
   | "pii"

@@ -8,7 +8,7 @@ import { api } from "@/src/utils/api";
 import { formatIntervalSeconds } from "@/src/utils/dates";
 import { cn } from "@/src/utils/tailwind";
 import { ClockIcon, ListTree } from "@langfuse/icons";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type EnrichedDatasetRunItem } from "@langfuse/shared/src/server";
 import type { ScoreColumn } from "@/src/features/scores/types";
 import { ScoreRow } from "@/src/features/scores/components/ScoreRow";
@@ -248,11 +248,16 @@ const DatasetAggregateCellContent = ({
                   <DiffLabel
                     diff={totalCostDiff}
                     preferNegativeDiff={true}
-                    formatValue={(value) => usdFormatter(value, 2, 4)}
+                    formatValue={(value) =>
+                      formatUsd(value, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 4,
+                      })
+                    }
                   />
                 </span>
               ) : (
-                <Badge color="filled" text={usdFormatter(totalCost)} />
+                <Badge color="filled" text={formatUsd(totalCost)} />
               ))}
           </div>
           {!(isSilentError || isLoading) && (

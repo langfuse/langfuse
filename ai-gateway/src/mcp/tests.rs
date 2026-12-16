@@ -2004,6 +2004,9 @@ async fn start_oauth_resolve_web_server(
                 payload["server"]["credential_status"] = json!("ready");
                 payload["server"]["auth_header"] =
                     json!({"name": "Authorization", "value": "Bearer oauth_revoked"});
+            } else if auth.contains("lg_oauth_m2m_missing") {
+                payload["server"]["auth_type"] = json!("oauth_client_credentials");
+                payload["server"]["credential_status"] = json!("missing_shared_credential");
             } else {
                 payload["server"]["auth_type"] = json!("oauth_user");
                 payload["server"]["credential_status"] = json!("missing_user_credential");
@@ -2131,5 +2134,22 @@ async fn handles_oauth_user_auth_type_and_http_200_reauth_hints() {
             .as_str()
             .unwrap()
             .contains("OAuth")
+    );
+
+    let m2m_missing_res = call(
+        "lg_oauth_m2m_missing",
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(m2m_missing_res.status(), StatusCode::OK);
+    let m2m_missing_json = read_json(m2m_missing_res).await;
+    assert_eq!(m2m_missing_json["error"]["code"], -32603);
+    assert_eq!(m2m_missing_json["error"]["data"]["authScope"], "shared");
+    assert!(
+        m2m_missing_json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("OAuth client credentials")
     );
 }

@@ -59,6 +59,7 @@ Use their technical rules, not their implementation or handoff workflows.
 
 ### Control flow and files
 
+- In `fns/` directories, use verb-led names for functions and match each filename to its exported function. For example, `formatNumber`, `parseTimestamp`, or `collectMetadataPaths`.
 - Replace conditionals deeper than two levels with early returns.
 - Handle every switch variant explicitly. Compare `.length` explicitly.
 - Comments must add information beyond the name. Keep them terse, without commentary or speculation.

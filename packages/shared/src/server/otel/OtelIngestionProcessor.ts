@@ -54,6 +54,7 @@ import {
 } from "../clickhouse/client";
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
+import { stringifyWithSizeHint } from "../utils/stringifyWithSizeHint";
 
 const STANDARD_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const URL_SAFE_BASE64_RE = /^[A-Za-z0-9\-_]+={0,2}$/;
@@ -122,6 +123,8 @@ interface TraceState {
 }
 
 export interface OtelIngestionProcessorConfig {
+  /** Byte length of the worker batch after masking, before media extraction. */
+  postMaskingBytes?: number;
   projectId: string;
   publicKey: string;
   orgId?: string;
@@ -359,6 +362,7 @@ export class OtelIngestionProcessor {
   private readonly isLangfuseInternal?: boolean;
   private readonly fileKey?: string;
   private readonly fallbackTime?: string;
+  private readonly postMaskingBytes?: number;
 
   constructor(config: OtelIngestionProcessorConfig) {
     this.projectId = config.projectId;
@@ -375,6 +379,7 @@ export class OtelIngestionProcessor {
     this.isLangfuseInternal = config.isLangfuseInternal;
     this.fileKey = config.fileKey;
     this.fallbackTime = config.fallbackTime;
+    this.postMaskingBytes = config.postMaskingBytes;
   }
 
   /**
@@ -389,13 +394,19 @@ export class OtelIngestionProcessor {
    * Uploads a batch of resourceSpans to blob storage and adds a job to process them
    * into the otel-ingestion-queue.
    */
-  async publishToOtelIngestionQueue(resourceSpans: ResourceSpan[]) {
+  async publishToOtelIngestionQueue(
+    resourceSpans: ResourceSpan[],
+    decodedBodyBytes?: number,
+  ) {
     const fileKey = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}otel/${this.projectId}/${this.getCurrentTimePath()}/${randomUUID()}.json`;
 
-    // Upload to S3
     await getS3EventStorageClient(
       env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
-    ).uploadJson(fileKey, resourceSpans as Record<string, unknown>[]);
+    ).uploadJson(
+      fileKey,
+      resourceSpans as Record<string, unknown>[],
+      decodedBodyBytes,
+    );
 
     // Add queue job
     const queue = OtelIngestionQueue.getInstance({
@@ -549,7 +560,10 @@ export class OtelIngestionProcessor {
                 const scopeName = scopeSpan?.scope?.name;
                 const scopeVersion = scopeSpan?.scope?.version;
 
-                const stringifiedSpan = JSON.stringify(span);
+                const stringifiedSpan = stringifyWithSizeHint(
+                  span,
+                  this.postMaskingBytes,
+                );
                 const eventBytes = Buffer.byteLength(stringifiedSpan, "utf8");
 
                 recordDistribution(

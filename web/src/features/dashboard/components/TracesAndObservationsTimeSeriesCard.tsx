@@ -2,7 +2,7 @@
 import { type FilterState } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   type DashboardDateRangeAggregationOption,
   dashboardDateRangeAggregationSettings,
@@ -214,8 +214,8 @@ export const TracesAndObservationsTimeSeriesCard = ({
         metric={{
           description: item.metricDescription,
           value: item.totalMetric
-            ? compactNumberFormatter(item.totalMetric)
-            : compactNumberFormatter(0),
+            ? formatNumber(item.totalMetric, { notation: "compact" })
+            : formatNumber(0, { notation: "compact" }),
         }}
         data={chartData}
         label={item.chartMetricLabel}

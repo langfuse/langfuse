@@ -9,7 +9,7 @@ import {
   DecisionModelResultView,
   type DecisionModelQuestionResult,
 } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelResultView/DecisionModelResultView";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export type TestResultPanelState =
   | { status: "empty" }
@@ -86,7 +86,7 @@ function TestResultHeader({
             icon={Coins}
             title="Estimated cost of the test call — also feeds the daily projection when saving"
           >
-            {usdFormatter(estimatedCostUsd)}
+            {formatUsd(estimatedCostUsd)}
           </ResultStat>
         ) : null}
       </div>

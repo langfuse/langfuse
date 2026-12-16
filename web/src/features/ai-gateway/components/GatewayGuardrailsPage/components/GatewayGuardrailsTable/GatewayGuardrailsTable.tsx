@@ -25,7 +25,7 @@ import {
   resolveGuardrailTemplate,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export type GatewayGuardrailsTableProps = Pick<
   TableProps<GatewayGuardrailRow>,
@@ -185,7 +185,10 @@ function createFlaggedColumn({
     enableResizing: false,
     getCell: (count, { row }) => {
       if (count === null || count === undefined) return { type: "empty" };
-      const formatted = numberFormatter(count, 0);
+      const formatted = formatNumber(count, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      });
       if (count <= 0 || !ingestionProjectId) {
         return { type: "text", value: formatted };
       }

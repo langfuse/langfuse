@@ -1,4 +1,9 @@
-/* eslint-disable @repo/export-rules */
+import {
+  MAX_PATHS_PER_PROJECT,
+  MAX_VALUES_PER_KEY,
+} from "@/src/constants/observedMetadata";
+import { mergePathType } from "./mergePathType";
+
 // Client-side metadata structure analysis feeding the bar's `metadata.<key>`
 // key suggestions. The API does not enumerate metadata keys (see
 // observed-options.ts) and backend structure analysis is deferred, so the map
@@ -26,7 +31,12 @@
 // are rejected), so a key observed with more than one type simply drops its
 // hint rather than changing any filter behavior.
 
-type MetadataLeafType = "string" | "number" | "boolean" | "array" | "object";
+export type MetadataLeafType =
+  | "string"
+  | "number"
+  | "boolean"
+  | "array"
+  | "object";
 
 /**
  * Stored per-key type: one observed value type, `"mixed"` once more than one
@@ -47,18 +57,6 @@ export type StoredKeyInfo = {
   values?: string[];
 };
 
-// Bounds — metadata is user-shaped and unbounded, so every axis is capped:
-// sampled rows per fetch, key string length, keys kept per project, values
-// kept per key, and values kept per project in total (the store enforces the
-// per-project caps on merge; entries beyond a cap are dropped, first-observed
-// wins).
-export const METADATA_SAMPLE_ROWS = 30;
-export const MAX_PATHS_PER_PROJECT = 200;
-export const MAX_VALUES_PER_KEY = 5;
-// Hard per-project total. With today's caps the effective bound is the
-// product 200 × 5 = 1000; this backstop binds only against drifted persisted
-// state (older schema, tampered localStorage) or a future per-key cap raise.
-export const MAX_VALUES_PER_PROJECT = 1024;
 const MAX_PATH_LENGTH = 100;
 // Values longer than this are SKIPPED, never truncated — a truncated value
 // would insert a filter that confidently matches nothing.
@@ -80,20 +78,6 @@ function valueType(v: unknown): MetadataLeafType | null {
   if (t === "string" || t === "number" || t === "boolean") return t;
   if (t === "object" && v !== null) return "object";
   return null;
-}
-
-/**
- * Merge an already-stored key type with a newly observed one. `"mixed"` is
- * absorbing; null-only observations (`""`) never demote a known type.
- */
-export function mergePathType(
-  prev: StoredPathType | undefined,
-  next: StoredPathType | null,
-): StoredPathType {
-  const observed = next ?? "";
-  if (prev === undefined || prev === "") return observed;
-  if (observed === "" || observed === prev) return prev;
-  return "mixed";
 }
 
 /** Suggestible scalar value, stringified — or null when not suggestible. */
@@ -138,38 +122,6 @@ export function collectMetadataPathTypes(
         values = [...(values ?? []), value];
       }
       out.set(key, values === undefined ? { type } : { type, values });
-    }
-  }
-  return out;
-}
-
-/** One offered metadata key or value; `type` is the display-only hint. */
-export type MetadataSuggestion = { value: string; type?: MetadataLeafType };
-
-/**
- * Project the persisted per-project key map into option-map entries, keyed the
- * way both suggestion surfaces look them up: observed keys under `metadata`,
- * each key's observed values under `metadata.<key>`. Keys are sorted so
- * related dotted keys group together; `"mixed"`/null-only keys carry no type
- * hint. Empty when nothing has been observed, so callers can skip the merge.
- */
-export function observedMetadataOptions(
-  paths: Record<string, StoredKeyInfo> | undefined,
-): Record<string, MetadataSuggestion[]> {
-  const entries = Object.entries(paths ?? {});
-  if (entries.length === 0) return {};
-  const out: Record<string, MetadataSuggestion[]> = {
-    metadata: [...entries]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([path, { type }]) =>
-        type === "" || type === "mixed"
-          ? { value: path }
-          : { value: path, type },
-      ),
-  };
-  for (const [path, { values }] of entries) {
-    if (values !== undefined && values.length > 0) {
-      out[`metadata.${path}`] = values.map((v) => ({ value: v }));
     }
   }
   return out;
