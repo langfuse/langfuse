@@ -22,6 +22,7 @@ import {
   buildGatewayResolveIngestionPayload,
   requireGatewayIngestionConfig,
 } from "@/src/features/ai-gateway/server/resolve/resolveService";
+import { OAUTH_GRANT_KEY_PREFIX } from "@/src/features/oauth/server/config";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
 const GatewayMcpCapabilityWireSchema = z.enum([
@@ -103,6 +104,16 @@ export class GatewayMcpResolveService {
       fastHashedSecretKey: params.fastHashedSecretKey,
       apiFormat: "openai.responses",
     });
+
+    // An OAuth grant for the gateway lets a client call models as the user,
+    // which is all the consent screen promises; MCP servers need an API key.
+    if (context.apiKeyId.startsWith(OAUTH_GRANT_KEY_PREFIX)) {
+      throw new GatewayControlPlaneError(
+        "OAuth access tokens cannot use gateway MCP servers",
+        403,
+        "invalid_gateway_authorization",
+      );
+    }
 
     if (!isGatewayMcpEnabledForOrganization(context.organizationId)) {
       throw new GatewayControlPlaneError(
