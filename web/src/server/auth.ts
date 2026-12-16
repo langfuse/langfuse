@@ -813,7 +813,8 @@ const createExtendedPrismaAdapter = (
  * Options for NextAuth.js used to configure adapters, providers, callbacks, etc.
  *
  * @param signupAttribution - the request's sign-up attribution, for the event
- * of a user it creates. Only the NextAuth API route passes it.
+ * and starter organization of a user it creates. Only the NextAuth API route
+ * passes it.
  * @param requestContext - the email-code request's captcha material and code
  * lifetime; without it, a code gets the password reset's lifetime.
  *
