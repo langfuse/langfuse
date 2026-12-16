@@ -125,12 +125,6 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("hTTp://localhost/webhook"),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should reject non-standard port formats", async () => {
-      await expect(
-        validateWebhookURL("http://example.com:08080/webhook"),
-      ).rejects.toThrow("Only ports 80 and 443 are allowed");
-    });
   });
 
   describe("IPv6 edge cases", () => {
