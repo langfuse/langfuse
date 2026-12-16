@@ -45,7 +45,7 @@ type TopicErrorReason =
 export type TopicClaimSkipReason =
   | "flag_off"
   | "not_allowlisted"
-  | "per_label"
+  | "single_topic"
   | "incompatible"
   | "provisional"
   | "exploratory"
@@ -54,7 +54,12 @@ export type TopicClaimSkipReason =
   | ClaimRebaseReason;
 
 export type TopicRefitMapMetrics = {
-  claim: { applied: true } | { applied: false; reason: TopicClaimSkipReason };
+  /** One decision per map, or per label of a per-label map. */
+  claims: (
+    | { applied: true }
+    | { applied: false; reason: TopicClaimSkipReason }
+  )[];
+  perLabel: boolean;
   claimCounts?: {
     carried: number;
     added: number;
@@ -65,7 +70,8 @@ export type TopicRefitMapMetrics = {
   freshTopicCount: number;
   topicCount: number;
   largestTopicShare: number;
-  collapsed: boolean;
+  /** The rule behind each collapsed fit, and whether its map was published or a carried one kept. */
+  collapsed: { rule: string; published: boolean }[];
 };
 
 /** Who has to act on a failure. Topics builds the request, so rejected input is ours; a trace over the size limit or unusable output from the customer's model is the customer's. */
@@ -292,11 +298,14 @@ export class TopicMetrics {
 
   /** Per-refit claim decision, topic transitions, and published map shape. */
   refitMap(input: TopicRefitMapMetrics): void {
-    const claimApplied = String(input.claim.applied);
-    recordIncrement("langfuse.topics.refit_claim", 1, {
-      applied: claimApplied,
-      ...(input.claim.applied ? {} : { reason: input.claim.reason }),
-    });
+    const per_label = String(input.perLabel);
+    for (const claim of input.claims)
+      recordIncrement("langfuse.topics.refit_claim", 1, {
+        applied: String(claim.applied),
+        per_label,
+        ...(claim.applied ? {} : { reason: claim.reason }),
+      });
+    const claimApplied = String(input.claims.some((claim) => claim.applied));
     if (input.claimCounts) {
       const actions = [
         ["carried", input.claimCounts.carried],
@@ -324,7 +333,12 @@ export class TopicMetrics {
       input.largestTopicShare,
       { claim_applied: claimApplied },
     );
-    if (input.collapsed) recordIncrement("langfuse.topics.refit_collapsed", 1);
+    for (const { rule, published } of input.collapsed)
+      recordIncrement("langfuse.topics.refit_collapsed", 1, {
+        rule,
+        published: String(published),
+        per_label,
+      });
   }
 
   clusteringWorkload(vectors: number, dimensions: number): void {

@@ -1204,6 +1204,30 @@ describe("Topics naming boundary", () => {
     }
   });
 
+  it("packs shorter evidence as at most 10 truncated members and no contrasts", async () => {
+    state.encoding = {
+      encode: vi.fn((text: string) => ({ length: text.length })),
+      free: vi.fn(),
+    };
+    // The 200th UTF-16 unit is the first half of a surrogate pair.
+    const summary = `${"a".repeat(199)}😀${"b".repeat(100)}`;
+    const prepared = await prepareTopicNamingGroup(
+      {
+        members: Array.from({ length: 30 }, () => ({ summary })),
+        contrasts: [{ id: "c1", summary: "Contrast summary" }],
+      },
+      "seed",
+      true,
+    );
+    expect(prepared.members).toHaveLength(10);
+    expect(prepared.sampled).toBe(true);
+    for (const member of prepared.members) {
+      expect(member.summary).toBe("a".repeat(199));
+      expect(member.source.summary).toBe(summary);
+    }
+    expect(JSON.parse(prepared.input).contrasts).toEqual([]);
+  });
+
   it("trims names and rejects whitespace-only descriptions", async () => {
     state.call.mockResolvedValueOnce({
       output: {
