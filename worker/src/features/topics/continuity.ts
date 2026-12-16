@@ -555,6 +555,9 @@ export type CollapsedFit = {
   largestShare: number;
 };
 
+/** Bump when the collapse rules change: maps judged by an older check refit fresh once before they are carried. */
+export const COLLAPSE_CHECK_VERSION = 2;
+
 /**
  * A fit that collapsed, by the rule that fired:
  * - few_topics: at least 500 summaries, at most 5 topics, the largest holding at least half of the clustered

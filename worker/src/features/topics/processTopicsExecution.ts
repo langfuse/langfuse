@@ -91,6 +91,7 @@ import {
   type ClaimCarryCounts,
   type ClaimTopicState,
   collapsedFit,
+  COLLAPSE_CHECK_VERSION,
   type CollapsedFit,
   evaluateClaimBase,
   matchTopicContinuity,
@@ -299,6 +300,9 @@ function evaluateClaimCarry(
   // Carried only when known not collapsed: finer topics inside a collapsed map's few large ones count as claimed.
   if (previous.config.collapsed !== false)
     return { applied: false, reason: "collapsed" };
+  // A map judged by an older collapse check (e.g. a legacy catch-all) refits fresh once, so the current check sees it.
+  if (previous.config.collapseCheck !== COLLAPSE_CHECK_VERSION)
+    return { applied: false, reason: "collapse_unchecked" };
   return { applied: true };
 }
 
@@ -879,6 +883,7 @@ async function clusterFacet(
       ...run,
       config: {
         ...run.config,
+        collapseCheck: COLLAPSE_CHECK_VERSION,
         ...(perLabel
           ? labelConfig
           : {

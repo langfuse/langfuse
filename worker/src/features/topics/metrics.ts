@@ -49,6 +49,7 @@ export type TopicClaimSkipReason =
   | "provisional"
   | "exploratory"
   | "collapsed"
+  | "collapse_unchecked"
   | "no_previous_topics"
   | ClaimRebaseReason;
 

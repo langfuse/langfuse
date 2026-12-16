@@ -2153,6 +2153,41 @@ describe("Topics execution", () => {
     }
   });
 
+  it("with the claim rule, refits a map judged by an older collapse check fresh once, then carries", async () => {
+    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
+    try {
+      seedSummaries(300);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      expect(first.config.collapseCheck).toBeDefined();
+      // As published before the current collapse check: a base and "not collapsed" by the old rule only.
+      delete first.config.collapseCheck;
+
+      // The refit splits group 0 in two: a carried map would keep 2 topics.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 2) : 1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("fresh");
+      const fresh = state.runs.get("fresh")!;
+      expect(fresh.status).toBe("completed");
+      expect(fresh.topics).toHaveLength(3);
+      expect(fresh.config.claimState).toBeUndefined();
+
+      await refitContinuing("carried");
+      const carried = state.runs.get("carried")!;
+      expect(carried.config.claimState).toBeDefined();
+      expect(carried.topics.map((topic) => topic.topicId).sort()).toEqual(
+        fresh.topics.map((topic) => topic.topicId).sort(),
+      );
+    } finally {
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
+    }
+  });
+
   it("with the claim rule, rebases a legacy carried map without claimBase once and stores a base", async () => {
     sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
     try {
