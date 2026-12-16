@@ -36,6 +36,9 @@
   `src/server/services/StorageService.ts` takes one `credentials` value:
   access keys, an S3 role provider, or `undefined` for the deployment's default
   credentials. Build keys with `storageKeys`; GCS uses `googleCloudCredentials`.
+  All `uploadJson` implementations use `stringifyWithSizeHint`. Pass an upper
+  bound on any key or string value's UTF-16 length, such as the decoded input
+  byte count for unmodified JSON. Omit the hint when unknown.
 - Media download URLs: sign Langfuse-managed media only through `getMediaDownloadUrl` in `src/server/media/getMediaDownloadUrl.ts`, never `getSignedUrl` directly. It serves the recorded Content-Type and forces a download for anything outside its safe-inline allowlist, so stored HTML or SVG never renders on the bucket's origin. `getSignedUrl`'s `responseContentType` overrides the stored type per URL. Providers without `canOverrideResponseHeaders` (OCI) get no link at all unless both the recorded and the stored type are on the allowlist: the helper returns `null`, and callers show it as unavailable.
 - Eval-rule caches: `src/server/evalJobConfigCache.ts` keeps observation/experiment
   absence (`eventBased`) separate from transcript absence (`traceTranscriptBased`).
