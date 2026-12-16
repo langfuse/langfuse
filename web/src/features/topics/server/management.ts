@@ -52,6 +52,8 @@ import {
   getPublicTopicFacet,
   getPublicTopicMap,
   parseTopicMapId,
+  readPublicSnapshot,
+  toLiveMapId,
 } from "./publicApi";
 import { previewTopicSelection } from "./managementPreview";
 import { readRefreshReceipt, withTopicReceipt } from "./managementReceipt";
@@ -111,12 +113,14 @@ export async function getTopicFacet(
   { projectId }: Actor,
   { facetId }: FacetRef,
 ) {
-  const automaticProcessing = await assertTopicsConfigured(projectId);
-  const facet = await getPublicTopicFacet({ projectId, facetId });
+  const [facet, models] = await Promise.all([
+    getPublicTopicFacet({ projectId, facetId }),
+    getTopicsModels(projectId),
+  ]);
   return {
     ...facet,
     revision: topicFacetRevision(facet),
-    automaticProcessing,
+    automaticProcessing: models?.enabled ?? false,
     url: `${topicsUrl(projectId)}/facets/${encodeURIComponent(facet.id)}`,
   };
 }
@@ -127,7 +131,7 @@ async function refreshAttempts(actor: Actor, mapId: string, requestId: string) {
     requestId,
     RefreshTopicMapResponse,
   );
-  if (receipt?.mapId !== mapId)
+  if (receipt?.mapId.toLowerCase() !== mapId)
     throw new LangfuseNotFoundError("Refresh request not found for this map.");
   const rows = await getTopicRunRows(
     actor.projectId,
@@ -148,8 +152,10 @@ export async function getTopicMap(
   { mapId, refreshRequestId }: MapRef & { refreshRequestId?: string },
 ) {
   const { projectId } = actor;
-  const automaticProcessing = await assertTopicsConfigured(projectId);
-  const map = await getPublicTopicMap({ projectId, mapId });
+  const [map, models] = await Promise.all([
+    getPublicTopicMap({ projectId, mapId }),
+    getTopicsModels(projectId),
+  ]);
   const parsed = parseMap(map.id);
   if (refreshRequestId && parsed.kind !== "live")
     throw new InvalidRequestError("Only live maps have manual refreshes.");
@@ -161,7 +167,7 @@ export async function getTopicMap(
     ...map,
     url: buildTopicMapUrl({ projectId, mapId: map.id }),
     revision: map.updatedAt.toISOString(),
-    automaticProcessing,
+    automaticProcessing: models?.enabled ?? false,
     refresh: refresh && {
       ...refresh,
       runs: refreshRequestId
@@ -360,7 +366,6 @@ export async function deleteTopicMap(
   input: MapRef & z.infer<typeof DeleteTopicMapBody>,
 ) {
   const { projectId } = actor;
-  await assertTopicsConfigured(projectId);
   const { kind, rawId } = parseMap(input.mapId);
   if (kind === "live") {
     if (
@@ -372,6 +377,15 @@ export async function deleteTopicMap(
       );
     await deleteTopicRule(projectId, rawId, input.ifRevision);
   } else {
+    const { execution, busy } = await readPublicSnapshot(projectId, rawId);
+    if (execution.updatedAt !== input.ifRevision)
+      throw new LangfuseConflictError(
+        "The snapshot changed. Read it again before deleting.",
+      );
+    if (busy)
+      throw new LangfuseConflictError(
+        "The snapshot is still running or its queue state is unavailable.",
+      );
     await deleteTopicAnalysis(projectId, rawId, input.ifRevision);
   }
   await auditLog({
@@ -390,10 +404,11 @@ export async function refreshTopicMap(
   const { projectId } = actor;
   await assertTopicsConfigured(projectId, true);
   const ruleId = liveId(input.mapId);
+  const request = { requestId: input.requestId, mapId: toLiveMapId(ruleId) };
   return withTopicReceipt(
     actor,
     "refreshMap",
-    input,
+    request,
     RefreshTopicMapResponse,
     async () => {
       const result = await startTopicRuleRefresh({ projectId, ruleId }).catch(
@@ -414,7 +429,7 @@ export async function refreshTopicMap(
         action: "refresh",
       });
       return {
-        mapId: input.mapId,
+        mapId: request.mapId,
         availableAt: new Date(result.availableAt),
         runs: result.runs,
       };

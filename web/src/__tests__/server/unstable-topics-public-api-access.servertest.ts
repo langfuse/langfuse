@@ -6,12 +6,18 @@ import { createMocks } from "node-mocks-http";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { LLMAdapter } from "@langfuse/shared";
 import { EvaluatorBlockReason, prisma } from "@langfuse/shared/src/db";
-import { TOPICS_ANALYSIS_SMALL_SAMPLE_MIN_TRACES } from "@langfuse/shared/topics";
 import {
+  topicEmbeddingConfigSchema,
+  TOPICS_ANALYSIS_SMALL_SAMPLE_MIN_TRACES,
+} from "@langfuse/shared/topics";
+import {
+  createTopicExecution,
+  getTopicExecutionQueueState,
   getTopicRule,
   listTopicRules,
   readTopicExecution,
   readTopicRuleSetup,
+  STALE_OPEN_RUN_MS,
   updateTopicFacetOutputConfig,
 } from "@langfuse/shared/topics/server";
 import {
@@ -51,6 +57,7 @@ vi.mock("@langfuse/shared/src/server/topics/queue", async (importOriginal) => ({
   enqueueTopicRuleRefit: vi.fn(),
   enqueueTopicSnapshotSetup: vi.fn(),
   enqueueTopicExecution: vi.fn(),
+  getTopicExecutionQueueState: vi.fn().mockResolvedValue("missing"),
 }));
 
 type Handler = (req: NextApiRequest, res: NextApiResponse) => Promise<void>;
@@ -276,27 +283,29 @@ describe("unstable Topics public API access", () => {
     }
   });
 
-  it("requires model setup after authorization for management but keeps lists available", async () => {
+  it("keeps reads and deletion available without model setup but blocks other management actions", async () => {
     const project = await topicsProject();
     const { auth } = project;
     const facetId = project.facetId;
     const mapId = `live_${project.ruleId}`;
     expect((await get(facetsHandler, auth)).status).toBe(200);
     expect((await get(mapsHandler, auth)).status).toBe(200);
+    expect(await get(facetHandler, auth, { facetId })).toMatchObject({
+      status: 200,
+      body: { id: facetId, automaticProcessing: false },
+    });
+    const map = await get(mapHandler, auth, { mapId });
+    expect(map).toMatchObject({
+      status: 200,
+      body: { id: mapId, automaticProcessing: false },
+    });
     const viewer = await projectKey(project, "VIEWER");
     expect(
       (await call(facetsHandler, viewer, "POST", {}, facetInput())).status,
     ).toBe(403);
-    for (const response of [
-      await get(facetHandler, auth, { facetId }),
-      await get(mapHandler, auth, { mapId }),
-      ...(await Promise.all(
-        managementRequests(project).map(([handler, method, query, body]) =>
-          call(handler, auth, method, query, body),
-        ),
-      )),
-    ]) {
-      expect(response).toMatchObject({
+    for (const [handler, method, query, body] of managementRequests(project)) {
+      if (method === "DELETE") continue;
+      expect(await call(handler, auth, method, query, body)).toMatchObject({
         status: 409,
         body: {
           code: "conflict",
@@ -304,6 +313,18 @@ describe("unstable Topics public API access", () => {
         },
       });
     }
+    expect(
+      await call(
+        mapHandler,
+        auth,
+        "DELETE",
+        { mapId },
+        {
+          ifRevision: map.body.revision,
+          confirm: true,
+        },
+      ),
+    ).toEqual({ status: 200, body: { id: mapId } });
   });
 
   it("serves a snapshot map and its results only from the key's own project", async () => {
@@ -927,12 +948,58 @@ describe("unstable Topics public API access", () => {
     expect(pinned.body.facets).toMatchObject([{ facetId, facetVersion: 1 }]);
   });
 
+  it("only allows deleting an interrupted snapshot once its job has stopped or gone stale", async () => {
+    const { auth, projectId, facetId } = owner;
+    const execution = await createTopicExecution(
+      {
+        projectId,
+        requestId: randomUUID(),
+        operation: "update",
+        facets: [{ facetId, version: 1 }],
+        timeRange: { from: new Date(Date.now() - 60_000), to: new Date() },
+        exploratory: false,
+        embeddingConfig: topicEmbeddingConfigSchema.parse({}),
+        analysis: { label: "Interrupted snapshot", filter: [], seed: "seed" },
+      },
+      undefined,
+      "user",
+    );
+    const query = { mapId: `snapshot_${execution.id}` };
+    const remove = (ifRevision: string) =>
+      call(mapHandler, auth, "DELETE", query, { ifRevision, confirm: true });
+    const queue = vi.mocked(getTopicExecutionQueueState);
+    queue.mockResolvedValueOnce("missing");
+    expect((await remove(execution.updatedAt)).status).toBe(409);
+    queue.mockResolvedValueOnce("failed");
+    expect((await get(mapHandler, auth, query)).body.status).toBe("failed");
+
+    const stale = await prisma.batchAction.update({
+      where: { projectId, id: execution.id },
+      data: { updatedAt: new Date(Date.now() - STALE_OPEN_RUN_MS - 1) },
+    });
+    const revision = stale.updatedAt.toISOString();
+    for (const state of ["unknown", "active", "waiting"] as const) {
+      queue.mockResolvedValueOnce(state);
+      expect((await remove(revision)).status).toBe(409);
+    }
+    queue.mockResolvedValue("missing");
+    expect((await get(mapHandler, auth, query)).body.status).toBe("failed");
+    expect((await remove(execution.updatedAt)).status).toBe(409);
+    expect((await remove(revision)).status).toBe(200);
+  });
+
   it("replays an accepted refresh while busy without replacing the published run or resuming intake", async () => {
     const project = await configuredProject();
     const { auth, projectId, ruleId, facetId, runId } = project;
     const query = { mapId: `live_${ruleId}` };
     const input = { requestId: randomUUID() };
-    const accepted = await call(refreshHandler, auth, "POST", query, input);
+    const accepted = await call(
+      refreshHandler,
+      auth,
+      "POST",
+      { mapId: query.mapId.toUpperCase() },
+      input,
+    );
     expect(accepted).toMatchObject({
       status: 202,
       body: { ...query, runs: [{ facetId, runId: expect.any(String) }] },

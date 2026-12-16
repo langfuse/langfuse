@@ -8892,9 +8892,10 @@ paths:
         Use its `revision` for edits or deletion. Live maps also report manual
         refresh availability.
 
-        Requires `topics:read` in the selected project.
+        Poll snapshot detail for the latest status, including interrupted jobs
+        reported as `failed`.
 
-        Returns 409 `conflict` if Topics model setup is incomplete.
+        Requires `topics:read` in the selected project.
       operationId: unstable_topics_getMap
       tags:
         - UnstableTopics
@@ -8945,12 +8946,6 @@ paths:
           content:
             application/json:
               schema: {}
-        '409':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unstablePublicApiError'
         '429':
           description: ''
           content:
@@ -9043,8 +9038,8 @@ paths:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         Delete a live map or snapshot and its runs. Shared summaries, source
-        traces and past charges are unaffected. Returns 409 if the map is busy
-        or `ifRevision` is stale.
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
         Requires `topics:read` and `topics:CUD`.
       operationId: unstable_topics_deleteMap
       tags:
@@ -9471,8 +9466,6 @@ paths:
         before editing and pass `revision` as `ifRevision` to update it.
 
         Requires `topics:read` in the selected project.
-
-        Returns 409 `conflict` if Topics model setup is incomplete.
       operationId: unstable_topics_getFacet
       tags:
         - UnstableTopics
@@ -9514,12 +9507,6 @@ paths:
           content:
             application/json:
               schema: {}
-        '409':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unstablePublicApiError'
         '429':
           description: ''
           content:
@@ -19100,7 +19087,7 @@ components:
           type: boolean
           description: >-
             Project-wide automatic processing setting, independent of the map's
-            `enabled` flag.
+            `enabled` flag. False if Topics model setup is incomplete.
         refresh:
           $ref: '#/components/schemas/unstableTopicMapRefresh'
           nullable: true
@@ -19715,7 +19702,9 @@ components:
           $ref: '#/components/schemas/unstableTopicFacetOutputConfig'
         automaticProcessing:
           type: boolean
-          description: Whether automatic processing is on for the project.
+          description: >-
+            Whether automatic processing is on for the project. False if Topics
+            model setup is incomplete.
       required:
         - url
         - revision

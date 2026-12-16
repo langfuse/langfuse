@@ -62,8 +62,8 @@ service:
 
         Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
         Use its `revision` for edits or deletion. Live maps also report manual refresh availability.
+        Poll snapshot detail for the latest status, including interrupted jobs reported as `failed`.
         Requires `topics:read` in the selected project.
-        Returns 409 `conflict` if Topics model setup is incomplete.
       method: GET
       path: /topic-maps/{mapId}
       path-parameters:
@@ -81,7 +81,6 @@ service:
         - errors.AccessDeniedError
         - errors.NotFoundError
         - errors.MethodNotAllowedError
-        - errors.ConflictError
         - errors.TooManyRequestsError
         - errors.InternalServerError
     previewMap:
@@ -189,8 +188,8 @@ service:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         Delete a live map or snapshot and its runs. Shared summaries, source
-        traces and past charges are unaffected. Returns 409 if the map is busy
-        or `ifRevision` is stale.
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
         Requires `topics:read` and `topics:CUD`.
       method: DELETE
       path: /topic-maps/{mapId}
@@ -255,7 +254,6 @@ service:
         Get one Topics facet by id, including inactive facets. Check `liveMapIds`
         before editing and pass `revision` as `ifRevision` to update it.
         Requires `topics:read` in the selected project.
-        Returns 409 `conflict` if Topics model setup is incomplete.
       method: GET
       path: /topic-facets/{facetId}
       path-parameters:
@@ -267,7 +265,6 @@ service:
         - errors.AccessDeniedError
         - errors.NotFoundError
         - errors.MethodNotAllowedError
-        - errors.ConflictError
         - errors.TooManyRequestsError
         - errors.InternalServerError
     createFacet:
@@ -687,7 +684,7 @@ types:
         docs: Opaque token for the next update or deletion.
       automaticProcessing:
         type: boolean
-        docs: Project-wide automatic processing setting, independent of the map's `enabled` flag.
+        docs: Project-wide automatic processing setting, independent of the map's `enabled` flag. False if Topics model setup is incomplete.
       refresh:
         type: nullable<TopicMapRefresh>
         docs: Manual refresh state for a live map. Null for snapshots.
@@ -1000,7 +997,7 @@ types:
       outputConfig: TopicFacetOutputConfig
       automaticProcessing:
         type: boolean
-        docs: Whether automatic processing is on for the project.
+        docs: Whether automatic processing is on for the project. False if Topics model setup is incomplete.
   # Source: packages/shared/src/topics/index.ts - topicFacetOutputDefinitionSchema
   TopicFacetOutputDefinition:
     properties:

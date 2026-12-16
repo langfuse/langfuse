@@ -415,17 +415,11 @@ export async function deleteTopicAnalysis(
       throw new LangfuseNotFoundError(
         "Topics snapshot not found in this project.",
       );
-    if (ifRevision !== undefined) {
-      if (ifRevision !== row.updatedAt.toISOString())
-        throw new LangfuseConflictError(
-          "The snapshot changed. Read it again before deleting.",
-        );
-      if (
-        row.status === BatchActionStatus.Queued ||
-        row.status === BatchActionStatus.Processing
-      )
-        throw new LangfuseConflictError("The snapshot is still running.");
-    }
+    // Recheck the revision under lock after the caller's queue probe.
+    if (ifRevision !== undefined && ifRevision !== row.updatedAt.toISOString())
+      throw new LangfuseConflictError(
+        "The snapshot changed. Read it again before deleting.",
+      );
     await tx.batchAction.delete({ where: { projectId, id: executionId } });
     // TopicClusteringRun has no FK on batchActionId, so delete its rows explicitly.
     await tx.topicClusteringRun.deleteMany({
