@@ -479,7 +479,7 @@ The gateway connects to Redis at startup. Each Redis call times out after 500 ms
 
 Customer-configured requests-per-minute (RPM) rules are returned by Web `/resolve` (including in `none` ingestion mode) and enforced in the gateway right after policy checks, before spend checks and guardrails. Every rule matching the caller and model must pass: if any counter is exhausted, no counter is decremented and the gateway returns a protocol-native `429` (`rate_limit_exceeded` on OpenAI routes, `rate_limit_error` on Anthropic routes) with `Retry-After` from the latest-resetting breached rule and `x-ratelimit-{limit,remaining,reset}-requests` headers.
 
-Counters live in the same dedicated Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, under Cluster-safe keys prefixed `gateway-rl:{<organizationId>}:...`. Each write sets a 120-second TTL so idle counters always expire on the `noeviction` Redis. Rejected requests increment `gateway.rate_limit.exceeded`. If `LANGFUSE_AI_GATEWAY_REDIS_URL` is not configured, rate limit rules are not enforced (a warning is logged); transient Redis outages fail open and increment `gateway.rate_limit.unavailable`.
+Counters live in the same dedicated Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, under Cluster-safe keys prefixed `gateway-rl:{<organizationId>}:...`. Each counter stores a single GCRA theoretical arrival time and expires dynamically via `PX` once its bucket refills (at most 60 seconds) on the `noeviction` Redis. Rejected requests increment `gateway.rate_limit.exceeded`. If `LANGFUSE_AI_GATEWAY_REDIS_URL` is not configured, rate limit rules are not enforced (a warning is logged); transient Redis outages fail open and increment `gateway.rate_limit.unavailable`.
 
 ## Langfuse uploads
 

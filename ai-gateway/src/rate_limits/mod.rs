@@ -1,9 +1,13 @@
 //! Per-request rate limits (RPM) enforced on the gateway's dedicated Redis
 //! (`LANGFUSE_AI_GATEWAY_REDIS_URL`). Every matching rule must admit the
 //! request; all keys for an organization share a `{organizationId}` hash tag
-//! so one Cluster-safe Lua token-bucket call checks and updates every counter
+//! so one Cluster-safe Lua GCRA call checks and updates every counter
 //! atomically in a single round trip.
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use serde::Deserialize;
 use tokio::sync::OnceCell;
@@ -13,53 +17,55 @@ use crate::{
     resolution::{GatewayRateLimitExceeded, ResolutionError, ResolvedRequestContext},
 };
 
-/// Twice the 60-second bucket refill period. Every write sets this TTL so idle
-/// counters always expire on the `noeviction` gateway Redis.
-const COUNTER_TTL_SECONDS: u64 = 120;
+/// Rolling minute window in microseconds.
+const MINUTE_WINDOW_MICROS: u64 = 60_000_000;
 
-/// Atomic all-or-nothing token-bucket admission with continuous lazy refill.
+/// Fixed epoch (`2023-11-14T22:13:20Z` in microseconds) subtracted from Unix
+/// timestamps before passing them to Lua so microsecond values stay well within
+/// IEEE 754 double's exact 53-bit integer range (`< 9e15`).
+const GCRA_EPOCH_MICROS: u64 = 1_700_000_000_000_000;
+
+/// Atomic all-or-nothing GCRA admission across all matched rules.
+///
+/// Each key stores a single scalar — the theoretical arrival time (`tat`) in
+/// microseconds relative to `GCRA_EPOCH_MICROS` — and expires dynamically via
+/// `PX` at `tat - now` (at most one window, `<= 60s`) so idle counters always
+/// reclaim memory on `noeviction` Redis. `now_us` is passed from the gateway
+/// clock rather than calling Redis `TIME` so the script works on managed
+/// deployments (such as AWS `ElastiCache` Serverless) that disallow `TIME` in Lua.
 ///
 /// `KEYS`: `gateway-rl:{<orgId>}:<counter_key>` for each matched rule.
-/// `ARGV`: `[ttl_secs, rpm_1, rpm_2, ...]`.
+/// `ARGV`: `[now_us, period_us, limit_1, limit_2, ...]`.
 ///
 /// Returns `{admitted (1|0), denied_index_1based, retry_after_ms}`.
-/// When any rule is denied, no counter is decremented and `retry_after_ms` comes
+/// When any rule is denied, no counter is updated and `retry_after_ms` comes
 /// from the latest-resetting breached rule.
-const TOKEN_BUCKET_LUA: &str = r"
-local t = redis.call('TIME')
-local now_ms = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-local ttl = tonumber(ARGV[1])
+const GCRA_LUA: &str = r"
+local now_us = tonumber(ARGV[1])
+local period_us = tonumber(ARGV[2])
 local count = #KEYS
 
-local tokens_list = {}
+local next_tats = {}
 local denied_index = 0
 local max_retry_ms = 0
 
 for i = 1, count do
-  local rpm = tonumber(ARGV[i + 1])
+  local limit = tonumber(ARGV[i + 2])
+  local emission = math.max(1, math.floor(period_us / limit))
   local raw = redis.call('GET', KEYS[i])
-  local tokens = rpm
-  if raw then
-    local sep = string.find(raw, ' ', 1, true)
-    if sep then
-      local stored = tonumber(string.sub(raw, 1, sep - 1))
-      local last_ms = tonumber(string.sub(raw, sep + 1))
-      if stored and last_ms then
-        local elapsed = now_ms - last_ms
-        if elapsed < 0 then elapsed = 0 end
-        tokens = math.min(rpm, stored + elapsed * (rpm / 60000.0))
-      end
-    end
-  end
-  tokens_list[i] = tokens
-  if tokens < 1.0 then
-    local needed = 1.0 - tokens
-    local retry_ms = math.ceil((needed * 60000.0) / rpm)
+  local tat = (raw and tonumber(raw)) or now_us
+  if tat < now_us then tat = now_us end
+
+  local new_tat = tat + emission
+  local allow_at = new_tat - period_us
+  if now_us < allow_at then
+    local retry_ms = math.ceil((allow_at - now_us) / 1000)
     if retry_ms > max_retry_ms or denied_index == 0 then
       max_retry_ms = retry_ms
       denied_index = i
     end
   end
+  next_tats[i] = new_tat
 end
 
 if denied_index > 0 then
@@ -67,8 +73,8 @@ if denied_index > 0 then
 end
 
 for i = 1, count do
-  local remaining = math.max(0.0, tokens_list[i] - 1.0)
-  redis.call('SET', KEYS[i], string.format('%.6f %d', remaining, now_ms), 'EX', ttl)
+  local ttl_ms = math.max(1, math.ceil((next_tats[i] - now_us) / 1000))
+  redis.call('SET', KEYS[i], string.format('%.0f', next_tats[i]), 'PX', ttl_ms)
 end
 
 return {1, 0, 0}
@@ -150,12 +156,12 @@ impl RateLimits {
         };
 
         let limits = deduplicate_limits(raw_limits);
-        let (keys, args) = build_eval_args(organization_id, &limits);
+        let (keys, args) = build_eval_args(organization_id, &limits, now_gcra_micros());
         let outcome: Result<(i64, i64, i64), _> = redis
             .eval_lua(
                 &self.breaker,
                 "rate_limit.check",
-                TOKEN_BUCKET_LUA,
+                GCRA_LUA,
                 &self.script_sha,
                 &keys,
                 &args,
@@ -218,13 +224,25 @@ fn deduplicate_limits(limits: &[GatewayRateLimit]) -> Vec<&GatewayRateLimit> {
     result
 }
 
-fn build_eval_args(organization_id: &str, limits: &[&GatewayRateLimit]) -> (Vec<String>, Vec<u64>) {
+fn now_gcra_micros() -> u64 {
+    let unix_micros = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX));
+    unix_micros.saturating_sub(GCRA_EPOCH_MICROS)
+}
+
+fn build_eval_args(
+    organization_id: &str,
+    limits: &[&GatewayRateLimit],
+    now_us: u64,
+) -> (Vec<String>, Vec<u64>) {
     let keys = limits
         .iter()
         .map(|limit| counter_key(organization_id, &limit.key))
         .collect();
-    let mut args = Vec::with_capacity(limits.len() + 1);
-    args.push(COUNTER_TTL_SECONDS);
+    let mut args = Vec::with_capacity(limits.len() + 2);
+    args.push(now_us);
+    args.push(MINUTE_WINDOW_MICROS);
     for limit in limits {
         args.push(u64::from(limit.limit));
     }

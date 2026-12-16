@@ -4084,7 +4084,7 @@ async fn gateway_rate_limits_return_429_over_http_with_redis() {
         "rate-limited request must not reach upstream"
     );
 
-    // Verify written keys carry short TTLs for noeviction Redis, then clean up.
+    // Verify written keys carry dynamic PX TTLs (fast 60 RPM rule expires much sooner than slow 2 RPM rule), then clean up.
     let redis = crate::redis_store::GatewayRedis::new(crate::config::SpendCountersConfig {
         nodes: vec![redis_url],
         cluster: false,
@@ -4095,13 +4095,23 @@ async fn gateway_rate_limits_return_429_over_http_with_redis() {
     let slow_key =
         crate::rate_limits::counter_key(&org_id, "rl-slow:key:key-1:all:requests:minute");
     let mut ttl_pipe = redis::pipe();
-    ttl_pipe.cmd("TTL").arg(&fast_key).cmd("TTL").arg(&slow_key);
-    let (fast_ttl, slow_ttl): (i64, i64) = redis
-        .query_pipeline(&breaker, "test.ttl", &ttl_pipe)
+    ttl_pipe
+        .cmd("PTTL")
+        .arg(&fast_key)
+        .cmd("PTTL")
+        .arg(&slow_key);
+    let (fast_pttl, slow_pttl): (i64, i64) = redis
+        .query_pipeline(&breaker, "test.pttl", &ttl_pipe)
         .await
         .unwrap();
-    assert!(fast_ttl > 0 && fast_ttl <= 120);
-    assert!(slow_ttl > 0 && slow_ttl <= 120);
+    assert!(
+        fast_pttl > 0 && fast_pttl <= 5_000,
+        "fast 60 RPM key should expire in ~2s, got {fast_pttl}ms"
+    );
+    assert!(
+        slow_pttl > 50_000 && slow_pttl <= 60_000,
+        "slow 2 RPM key should expire in ~60s, got {slow_pttl}ms"
+    );
 
     let mut del_pipe = redis::pipe();
     del_pipe.cmd("DEL").arg(&fast_key).arg(&slow_key).ignore();
