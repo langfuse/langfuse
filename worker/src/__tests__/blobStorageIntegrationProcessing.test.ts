@@ -800,8 +800,8 @@ describe("BlobStorageIntegrationProcessingJob", () => {
     });
   });
 
-  // A run advances the watermark only if no other run or settings save touched
-  // the row since the run claimed it.
+  // A run writes its result only while it still owns the export: no settings
+  // save reset it and no other run claimed it since.
   describe("integration changed mid-run", () => {
     // The rows point at a fake endpoint: remove them, so no scheduler run
     // tries to export them later.
@@ -894,6 +894,121 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       );
       expect(integration.lastSyncAt).toBeNull();
       expect(integration.runStartedAt).toBeNull();
+      expect(integration.lastError).toBe("newer run failed");
+    });
+
+    it("advances the watermark despite a save that does not reset the export", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      createdProjectIds.push(projectId);
+      const startedFrom = new Date(
+        Date.now() - BLOB_STORAGE_LAG_BUFFER_MS - 30 * 60 * 1000,
+      );
+      await createIntegration(projectId, {
+        exportFrequency: "hourly",
+        lastSyncAt: startedFrom,
+      });
+      mockValidateBlobStorageEndpoint.mockImplementationOnce(async () => {
+        await prisma.blobStorageIntegration.update({
+          where: { projectId },
+          data: { prefix: `${projectId}-renamed`, runStartedAt: null },
+        });
+      });
+      const storageSpy = stubStorage();
+
+      try {
+        await handleBlobStorageIntegrationProjectJob({
+          data: { payload: { projectId } },
+        } as Job);
+      } finally {
+        storageSpy.mockRestore();
+      }
+
+      const integration = await prisma.blobStorageIntegration.findUniqueOrThrow(
+        { where: { projectId } },
+      );
+      expect(integration.lastSyncAt!.getTime()).toBeGreaterThan(
+        startedFrom.getTime(),
+      );
+    });
+
+    it("leaves the export to another run that claimed it", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      createdProjectIds.push(projectId);
+      const startedFrom = new Date(
+        Date.now() - BLOB_STORAGE_LAG_BUFFER_MS - 30 * 60 * 1000,
+      );
+      await createIntegration(projectId, {
+        exportFrequency: "hourly",
+        lastSyncAt: startedFrom,
+      });
+      const otherRunStart = new Date(Date.now() + 1000);
+      mockValidateBlobStorageEndpoint.mockImplementationOnce(async () => {
+        await prisma.blobStorageIntegration.update({
+          where: { projectId },
+          data: { runStartedAt: otherRunStart },
+        });
+      });
+      const storageSpy = stubStorage();
+
+      try {
+        await handleBlobStorageIntegrationProjectJob({
+          data: { payload: { projectId } },
+        } as Job);
+      } finally {
+        storageSpy.mockRestore();
+      }
+
+      const integration = await prisma.blobStorageIntegration.findUniqueOrThrow(
+        { where: { projectId } },
+      );
+      expect(integration.lastSyncAt).toEqual(startedFrom);
+      expect(integration.runStartedAt).toEqual(otherRunStart);
+    });
+
+    it("leaves the export to another run that claimed it while this run found an empty window", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      createdProjectIds.push(projectId);
+      // Already exported up to the frontier, so the window is empty.
+      await createIntegration(projectId, {
+        exportFrequency: "hourly",
+        lastSyncAt: new Date(
+          Date.now() - BLOB_STORAGE_LAG_BUFFER_MS + 60 * 1000,
+        ),
+      });
+      await prisma.blobStorageIntegration.update({
+        where: { projectId },
+        data: { lastError: "newer run failed", lastErrorAt: new Date() },
+      });
+      const otherRunStart = new Date(Date.now() + 1000);
+      // Another run claims the export right after this run's claim.
+      const updateMany = prisma.blobStorageIntegration.updateMany.bind(
+        prisma.blobStorageIntegration,
+      );
+      const updateManySpy = vi
+        .spyOn(prisma.blobStorageIntegration, "updateMany")
+        .mockImplementationOnce((async (
+          args: Parameters<typeof updateMany>[0],
+        ) => {
+          const result = await updateMany(args);
+          await prisma.blobStorageIntegration.update({
+            where: { projectId },
+            data: { runStartedAt: otherRunStart },
+          });
+          return result;
+        }) as never);
+
+      try {
+        await handleBlobStorageIntegrationProjectJob({
+          data: { payload: { projectId } },
+        } as Job);
+      } finally {
+        updateManySpy.mockRestore();
+      }
+
+      const integration = await prisma.blobStorageIntegration.findUniqueOrThrow(
+        { where: { projectId } },
+      );
+      expect(integration.runStartedAt).toEqual(otherRunStart);
       expect(integration.lastError).toBe("newer run failed");
     });
 

@@ -277,6 +277,15 @@ export const handleBlobStorageIntegrationProjectJob = async (
     );
     return;
   }
+  // This run's writes apply only while it still owns the export: a save that
+  // resets the export changes lastSyncAt or exportMode, and another run's
+  // claim changes runStartedAt (saves and finished runs set it to null).
+  const ownedByThisRun = {
+    projectId,
+    lastSyncAt: blobStorageIntegration.lastSyncAt,
+    exportMode: blobStorageIntegration.exportMode,
+    OR: [{ runStartedAt: runStartTime }, { runStartedAt: null }],
+  };
 
   // Sync between lastSyncAt and now minus the lag buffer
   // Cap the export to one frequency period to enable chunked historic exports
@@ -317,8 +326,8 @@ export const handleBlobStorageIntegrationProjectJob = async (
     logger.info(
       `[BLOB INTEGRATION] Skipping export for project ${projectId}: time window is empty (min: ${minTimestamp.toISOString()}, max: ${maxTimestamp.toISOString()})`,
     );
-    await prisma.blobStorageIntegration.updateMany({
-      where: { projectId },
+    const { count: skipped } = await prisma.blobStorageIntegration.updateMany({
+      where: ownedByThisRun,
       data: {
         runStartedAt: null,
         nextSyncAt: getNextBlobExportSyncAt(minTimestamp, frequencyIntervalMs),
@@ -330,7 +339,9 @@ export const handleBlobStorageIntegrationProjectJob = async (
           : {}),
       },
     });
-    await setLastError(projectId, null);
+    if (skipped > 0) {
+      await setLastError(projectId, null);
+    }
     return;
   }
 
@@ -555,15 +566,9 @@ export const handleBlobStorageIntegrationProjectJob = async (
       );
     }
 
-    // Advance only if no other run or settings save touched the row since this
-    // run claimed it (both overwrite runStartedAt); otherwise the job is obsolete.
     const { count: persisted } = await prisma.blobStorageIntegration.updateMany(
       {
-        where: {
-          projectId,
-          lastSyncAt: blobStorageIntegration.lastSyncAt,
-          runStartedAt: runStartTime,
-        },
+        where: ownedByThisRun,
         data: {
           lastSyncAt: maxTimestamp,
           nextSyncAt,
@@ -576,7 +581,7 @@ export const handleBlobStorageIntegrationProjectJob = async (
     );
     if (persisted === 0) {
       logger.info(
-        `[BLOB INTEGRATION] Blob storage integration for project ${projectId} was changed or deleted during the run; dropping obsolete job after successful export`,
+        `[BLOB INTEGRATION] Blob storage integration for project ${projectId} was reset, claimed by another run or deleted during the run; dropping obsolete job after successful export`,
       );
       return;
     }
