@@ -9,7 +9,7 @@ import {
   TOPICS_MAX_SELECTION_RANGE_MS,
 } from "../../topics";
 import { redis } from "../redis/redis";
-import { getEnabledTopicsModels } from "./model-config";
+import { getTopicsModels } from "./model-config";
 import {
   createTopicRun,
   getTopicRule,
@@ -97,11 +97,17 @@ export async function startTopicRuleRefresh({
   const rule = await getTopicRule(projectId, ruleId);
   if (!rule) throw new LangfuseNotFoundError("Topic rule not found.");
   if (rule.enabled === false)
-    throw new InvalidRequestError("Turn on live updates to refresh this map.");
-  const models = (await getEnabledTopicsModels([projectId])).get(projectId);
+    throw new LangfuseConflictError(
+      "Turn on live updates to refresh this map.",
+    );
+  const models = await getTopicsModels(projectId);
   if (!models)
-    throw new InvalidRequestError(
-      "Turn on automatic processing to refresh this map.",
+    throw new LangfuseConflictError(
+      "Choose Topics models before refreshing this map.",
+    );
+  if (models.blockedAt)
+    throw new LangfuseConflictError(
+      "Topics processing is blocked. Check the project's model connections.",
     );
   if (isTopicRuleSetupActive(await readTopicRuleSetup(projectId, ruleId)))
     throw new LangfuseConflictError(
@@ -180,6 +186,8 @@ export async function startTopicRuleRefresh({
           },
           // Lets the fit fall back to small-sample mode instead of skipping.
           refresh: true,
+          // Nightly fits and backfills can also use the small-sample fallback.
+          manualRefresh: true,
           // A provisional map still awaits seeded summaries; the next nightly refit must include them.
           ...((current?.config as Record<string, unknown> | undefined)
             ?.provisional === true && { provisional: true }),

@@ -26,11 +26,16 @@ export function GatewayMcpServerFormDialog({
   onSubmit,
 }: GatewayMcpServerFormDialogProps) {
   const formId = useId();
-  const { form, endpointUrl, submitDisabledReason, requiresSharedApiKey } =
-    useGatewayMcpServerForm({
-      initialValues,
-      gatewayBaseUrl,
-    });
+  const {
+    form,
+    endpointUrl,
+    submitDisabledReason,
+    requiresSharedApiKey,
+    requiresOAuthClientSecret,
+  } = useGatewayMcpServerForm({
+    initialValues,
+    gatewayBaseUrl,
+  });
 
   const handleSubmit = form.handleSubmit(onSubmit);
 
@@ -63,6 +68,7 @@ export function GatewayMcpServerFormDialog({
             endpointUrl={endpointUrl}
             oauthCallbackUrl={oauthCallbackUrl}
             requiresSharedApiKey={requiresSharedApiKey}
+            requiresOAuthClientSecret={requiresOAuthClientSecret}
             errorMessage={errorMessage}
           />
         </Form>

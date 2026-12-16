@@ -51,8 +51,8 @@ import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFil
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { api } from "@/src/utils/api";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import type Decimal from "decimal.js";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
@@ -148,11 +148,10 @@ export default function SessionsTable({
   isPeekHeld = false,
 }: SessionTableProps) {
   const router = useRouter();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
-  const useSessionPeek = isV4 && unifiedTraceSessionViewEnabled;
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
+  const useSessionPeek = isV4 && sessionTimelineEnabled;
   const { openPeek, closePeek, expandPeek, resolveDetailNavigationPath } =
     usePeekNavigation({
       tableName: "sessions",
@@ -727,7 +726,11 @@ export default function SessionsTable({
       },
       enableHiding: true,
       enableSorting: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -743,7 +746,7 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       enableSorting: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -759,7 +762,7 @@ export default function SessionsTable({
       enableHiding: true,
       enableSorting: true,
       defaultHidden: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -774,7 +777,7 @@ export default function SessionsTable({
       size: 110,
       enableHiding: true,
       enableSorting: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -789,7 +792,11 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       enableSorting: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -804,7 +811,11 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       enableSorting: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -819,7 +830,11 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       enableSorting: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;

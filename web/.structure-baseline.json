@@ -277,7 +277,6 @@
       "src/features/v4-migration/useV4UpgradeAssistantSupport.ts: no export named useV4UpgradeAssistantSupport",
       "src/features/widgets/hooks/useWidgetQuery.ts: no export named useWidgetQuery",
       "src/features/widgets/hooks/useWidgetQueryErrorCapture.ts: no export named useWidgetQueryErrorCapture",
-      "src/fns/observedMetadata/metadataPaths.ts: no export named metadataPaths",
       "src/hooks/parsedIoCacheKey.ts: no export named parsedIoCacheKey",
       "src/hooks/parserWorkerError.ts: no export named parserWorkerError",
       "src/hooks/use-environment-filter-options-cache.tsx: filename not camelCase",
@@ -312,8 +311,7 @@
       "src/features/traces/fns/timeline/viewTransform.ts: 8 exports: MAX_ZOOM_PRECISION_MS, clamp, traceSpaceOf, fitView, clampView, createViewTransform, zoomView, zoomToSpan (one per file, or a module folder here)",
       "src/features/traces/fns/traceAggregation.ts: 2 exports: aggregateTraceMetrics, getDescendantIds (one per file, or a module folder here)",
       "src/features/traces/fns/treeBuilding.ts: 5 exports: traceNodeId, getObservationLevels, dedupeObservationsById, buildTraceUiData, removeHiddenNodes (one per file, or a module folder here)",
-      "src/features/traces/fns/visualDepth.ts: 3 exports: TREE_VISUAL_DEPTH, GUTTER_VISUAL_DEPTH, computeMaxVisualDepth (one per file, or a module folder here)",
-      "src/fns/observedMetadata/metadataPaths.ts: 7 exports: METADATA_SAMPLE_ROWS, MAX_PATHS_PER_PROJECT, MAX_VALUES_PER_KEY, MAX_VALUES_PER_PROJECT, mergePathType, collectMetadataPathTypes, observedMetadataOptions (one per file, or a module folder here)"
+      "src/features/traces/fns/visualDepth.ts: 3 exports: TREE_VISUAL_DEPTH, GUTTER_VISUAL_DEPTH, computeMaxVisualDepth (one per file, or a module folder here)"
     ],
     "5": [
       "src/ee/features/billing/utils: 'utils' is not a kind folder (components|hooks|contexts|stores|fns|server|constants|types)",

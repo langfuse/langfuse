@@ -75,6 +75,7 @@ export function defaultStoredOAuthConfig(
     clientId: null,
     hasClientSecret: false,
     scopes: null,
+    tokenUrlOverride: null,
     tokenEndpointAuthMethod: null,
     revocationEndpointAuthMethod: null,
     resolvedRegistrationType: null,
@@ -523,34 +524,31 @@ export async function revokeTokensBestEffort(
   }
 }
 
-async function assertSafeOAuthEndpointUrl(
+export async function assertSafeOAuthEndpointUrl(
   rawUrl: string,
   label: string,
+  prefix = "Discovered OAuth",
 ): Promise<void> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new InvalidRequestError(
-      `Discovered OAuth ${label} is not a valid URL.`,
-    );
+    throw new InvalidRequestError(`${prefix} ${label} is not a valid URL.`);
   }
   if (parsed.username || parsed.password || parsed.hash) {
     throw new InvalidRequestError(
-      `Discovered OAuth ${label} must not contain credentials or a fragment.`,
+      `${prefix} ${label} must not contain credentials or a fragment.`,
     );
   }
   try {
     assertSecureTokenEndpoint(rawUrl);
   } catch {
     throw new InvalidRequestError(
-      `Discovered OAuth ${label} must use HTTPS (or localhost).`,
+      `${prefix} ${label} must use HTTPS (or localhost).`,
     );
   }
   await validateLlmConnectionBaseURL(rawUrl).catch(() => {
-    throw new InvalidRequestError(
-      `Discovered OAuth ${label} is blocked or invalid.`,
-    );
+    throw new InvalidRequestError(`${prefix} ${label} is blocked or invalid.`);
   });
 }
 

@@ -51,6 +51,8 @@ export type TopicsModel = {
 export type TopicsModels = {
   projectId: string;
   enabled: boolean;
+  /** A provider block also stops explicit work, unlike a user pause. */
+  blockedAt?: Date | null;
   summary: TopicsModel;
   embedding: TopicsModel & { dimensions: number };
   clustering: TopicsModel;
@@ -167,6 +169,7 @@ function resolveModels(
   return {
     projectId: row.projectId,
     enabled: row.enabled,
+    blockedAt: row.blockedAt,
     summary,
     embedding: { ...embedding, dimensions: row.embeddingDimensions },
     clustering,
@@ -239,7 +242,7 @@ async function findEnabledTopicsModels(
   where: Prisma.TopicConfigWhereInput,
 ): Promise<Map<string, TopicsModels>> {
   const rows = await prisma.topicConfig.findMany({
-    where: { ...where, enabled: true },
+    where: { ...where, enabled: true, blockedAt: null },
     include: withStoredProviders,
   });
   return new Map(
@@ -247,14 +250,13 @@ async function findEnabledTopicsModels(
   );
 }
 
-/** Turns automatic processing off and records why, for the Topics page. */
-/** Returns whether this call paused an enabled configuration. */
+/** Records the first provider block, including when a manual job fails during a user pause. */
 export async function pauseTopicsModels(
   projectId: string,
   block: { blockReason: EvaluatorBlockReason; blockMessage: string },
 ): Promise<boolean> {
   const { count } = await prisma.topicConfig.updateMany({
-    where: { projectId, enabled: true },
+    where: { projectId, blockedAt: null },
     data: {
       enabled: false,
       blockedAt: new Date(),
