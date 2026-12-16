@@ -22,7 +22,7 @@ import { fetchEvalRules } from "../../features/evaluation/fetchEvalRules";
 import { scheduleObservationEvals } from "../../features/evaluation/observationEval/scheduleObservationEvals";
 import { createObservationEvalSchedulerDeps } from "../../features/evaluation/observationEval/createSchedulerDeps";
 import { Prisma } from "@langfuse/shared/src/db";
-import { observationForEvalSchema, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, observationForEvalSchema } from "@langfuse/shared";
 import {
   getTraceEvalsProcessingSampling,
   isTraceEvalsProcessingActive,
@@ -168,6 +168,8 @@ describe("Rust OTEL events-only queue path", () => {
         } as unknown as ReturnType<typeof getS3EventStorageClient>);
         vi.mocked(prepareOtelBatch).mockResolvedValue({
           batch: batch as never,
+          sourceUnchanged: false,
+          postMaskingBytes: 2,
         });
         vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
           {} as ClickhouseWriter,
@@ -707,7 +709,7 @@ describe("trace-rule recording at the evaluation stage", () => {
               id: "trace-rule",
               ruleId: "trace-rule",
               projectId,
-              targetObject: TopicsTargetObject,
+              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               status: "ACTIVE",
               sampling: new Prisma.Decimal(1),
               filter: [
@@ -1005,7 +1007,11 @@ describe("early media extraction rollout", () => {
             }
             return parse(text, reviver);
           });
-          return { batch: nativeBatch, sourceUnchanged: true };
+          return {
+            batch: nativeBatch,
+            sourceUnchanged: true,
+            postMaskingBytes: bytes.byteLength,
+          };
         },
       );
       vi.spyOn(

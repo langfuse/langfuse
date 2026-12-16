@@ -1,5 +1,5 @@
 import { useReducer, useState } from "react";
-import { expect, fn, waitFor } from "storybook/test";
+import { expect, fn, spyOn, waitFor } from "storybook/test";
 
 import preview from "@/.storybook/preview";
 import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
@@ -214,6 +214,9 @@ export const CodingAgentCodex = meta.story({
         "Trust the Langfuse hook when Codex asks. Your next session shows up within seconds.",
       ),
     ).toBeVisible();
+    await expect(
+      canvas.getByText("Waiting for your first trace"),
+    ).toBeVisible();
   },
 });
 
@@ -271,7 +274,7 @@ export const KeyReadyExplainsTheKey = meta.story({
   name: "(Test) A ready key says what it can do",
   args: { ...base, state: setup({}), keys: READY },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText("What a Developer key can do")).toBeVisible();
+    await expect(canvas.getByText("What the key can do")).toBeVisible();
   },
 });
 
@@ -331,8 +334,16 @@ export const TestWalkthrough = meta.story({
     );
     await expect(
       canvas.getByRole("heading", {
-        name: "Hand this prompt to your coding agent",
+        name: "Set up tracing with your coding agent",
       }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("heading", { name: "Add your keys to .env" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Copy these keys before leaving this page. The secret is shown only once.",
+      ),
     ).toBeVisible();
     // The picked card is gone, so focus moves to the setup's title, not the top of the page.
     await waitFor(() =>
@@ -349,6 +360,7 @@ export const TestWalkthrough = meta.story({
 
     await userEvent.click(canvas.getByRole("button", { name: "Copy prompt" }));
     await expect(canvas.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(canvas.queryByLabelText("Completed")).toBeNull();
 
     // "Pick target" goes back to the cards; the same card resumes where the setup was.
     await userEvent.click(canvas.getByRole("button", { name: /Pick target/ }));
@@ -368,8 +380,11 @@ export const TestWalkthrough = meta.story({
     // Step 3 says what happens next.
     await expect(
       canvas.getByRole("heading", {
-        name: "Run your app: traces will appear here",
+        name: "Run your app, traces will appear here",
       }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText("Waiting for your first trace"),
     ).toBeVisible();
 
     await userEvent.click(canvas.getByRole("button", { name: /Pick target/ }));
@@ -411,9 +426,38 @@ export const TestSecretStaysMasked = meta.story({
     await expect(canvasElement).not.toHaveTextContent(
       "sk-lf-e53b07a1-4c2b-6a09",
     );
-    await expect(
-      canvas.getByRole("button", { name: "Copy .env" }),
-    ).toBeVisible();
+    const writeText = spyOn(
+      navigator.clipboard,
+      "writeText",
+    ).mockResolvedValue();
+    try {
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Copy LANGFUSE_SECRET_KEY" }),
+      );
+      await expect(writeText).toHaveBeenLastCalledWith(
+        "sk-lf-e53b07a1-4c2b-6a09",
+      );
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Copy LANGFUSE_PUBLIC_KEY" }),
+      );
+      await expect(writeText).toHaveBeenLastCalledWith(PROJECT_ID);
+      await userEvent.click(
+        canvas.getByRole("button", { name: "Copy LANGFUSE_BASE_URL" }),
+      );
+      await expect(writeText).toHaveBeenLastCalledWith(
+        "https://cloud.langfuse.com",
+      );
+      await userEvent.click(canvas.getByRole("button", { name: "Copy .env" }));
+      await expect(writeText).toHaveBeenLastCalledWith(
+        [
+          'LANGFUSE_SECRET_KEY="sk-lf-e53b07a1-4c2b-6a09"',
+          `LANGFUSE_PUBLIC_KEY="${PROJECT_ID}"`,
+          'LANGFUSE_BASE_URL="https://cloud.langfuse.com"',
+        ].join("\n"),
+      );
+    } finally {
+      writeText.mockRestore();
+    }
     await userEvent.click(canvas.getByRole("button", { name: "Show secret" }));
     await expect(canvasElement).toHaveTextContent("sk-lf-e53b07a1-4c2b-6a09");
   },

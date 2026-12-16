@@ -3,7 +3,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 export type CopyIconButtonProps = {
   value: string;

@@ -5,7 +5,7 @@ import { SearchInput } from "@/src/components/design-system/fields/SearchInput/S
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { rankFacetOptions } from "../lib/facet-display";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { cn } from "@/src/utils/tailwind";
 
 export type CategoricalFilterSelectProps = {
@@ -380,7 +380,10 @@ function FilterValueCheckbox({
       )}
       {count !== null && count > 0 ? (
         <span className="text-muted-foreground ml-auto w-7 shrink-0 pl-1 text-right text-xs">
-          {compactNumberFormatter(count, 0)}
+          {formatNumber(count, {
+            notation: "compact",
+            maximumFractionDigits: 0,
+          })}
         </span>
       ) : null}
     </>

@@ -199,6 +199,23 @@ describe("chbProjectEvents", () => {
     expect(mocks.clientRegions).toContain("eu-central-1");
   });
 
+  it("dates a create at its effective time, not at the send", async () => {
+    // A migration start, in the past by the time the switch sends
+    const effectiveAt = new Date("2026-06-14T09:30:00Z");
+
+    await sendChbProjectEvent({
+      type: "LANGFUSE_PROJECT_CREATED",
+      chbOrganizationId: CHB_ORG_ID,
+      projectId: PROJECT_ID,
+      effectiveAt,
+    });
+
+    // CHB meters the project from createdAt.
+    const detail = JSON.parse(publishedEntries()[0].Detail);
+    expect(detail.payload.createdAt).toBe(effectiveAt.toISOString());
+    expect(detail.timestamp).toBeGreaterThan(effectiveAt.getTime());
+  });
+
   it("does not emit for an org without CHB state", async () => {
     mocks.findOrg.mockResolvedValue(
       orgRow({ stripe: { customerId: "cus_1" } }),

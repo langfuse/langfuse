@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use hdbscan_rs::{ClusterSelectionMethod, Hdbscan, HdbscanParams, Metric as ClusterMetric};
 use holomap::{Holomap, Init, Metric, NeighborGraph};
+use napi::bindgen_prelude::{Float32Array, Int32Array};
 use napi::{Error, Result, Status};
 use napi_derive::napi;
 use ndarray::Array2;
@@ -22,41 +23,70 @@ pub struct TopicClusteringSettings {
 const MIN_DISTINCT_LAYOUT_ROWS: usize = 20;
 
 #[napi(object)]
-#[derive(Debug, PartialEq)]
 pub struct TopicClusteringResult {
     pub status: String,
-    pub labels: Vec<i32>,
-    pub coordinates: Vec<Vec<f64>>,
+    pub labels: Int32Array,
+    /// Interleaved x, y per row.
+    pub coordinates: Float32Array,
 }
 
 /// Fits topic clusters and a separate 2D display projection in memory.
+/// `embeddings` holds the rows back to back, `dimensions` values each.
 /// This is CPU-bound and synchronous; call it in a killable child process.
 #[napi]
 pub fn cluster_topic_embeddings(
-    embeddings: Vec<Vec<f64>>,
+    embeddings: Float32Array,
+    dimensions: u32,
     settings: TopicClusteringSettings,
 ) -> Result<TopicClusteringResult> {
+    let fit = fit_topics(&embeddings, dimensions as usize, &settings)?;
+    Ok(TopicClusteringResult {
+        status: fit.status.to_owned(),
+        labels: Int32Array::new(fit.labels),
+        coordinates: Float32Array::new(fit.coordinates),
+    })
+}
+
+#[derive(Debug, PartialEq)]
+struct TopicFit {
+    status: &'static str,
+    labels: Vec<i32>,
+    coordinates: Vec<f32>,
+}
+
+fn fit_topics(
+    embeddings: &[f32],
+    dimensions: usize,
+    settings: &TopicClusteringSettings,
+) -> Result<TopicFit> {
     if settings.minimum_count < 3 || settings.min_cluster_size < 2 || settings.min_samples < 1 {
         return Err(invalid("Invalid topic clustering settings"));
     }
-    let count = embeddings.len();
-    let dimensions = embeddings.first().map_or(0, Vec::len);
-    let mut vectors = Vec::new();
+    if (dimensions == 0 && !embeddings.is_empty())
+        || (dimensions > 0 && !embeddings.len().is_multiple_of(dimensions))
+    {
+        return Err(invalid(
+            "Expected a finite embedding matrix with equal dimensions",
+        ));
+    }
+    let count = embeddings.len().checked_div(dimensions).unwrap_or(0);
+    let mut vectors = Vec::with_capacity(embeddings.len());
     let mut first_rounded = Vec::new();
     let mut all_identical = true;
-    for (row_index, row) in embeddings.into_iter().enumerate() {
-        if dimensions == 0 || row.len() != dimensions || row.iter().any(|value| !value.is_finite())
-        {
+    for (row_index, row) in embeddings.chunks(dimensions.max(1)).enumerate() {
+        if row.iter().any(|value| !value.is_finite()) {
             return Err(invalid(
                 "Expected a finite embedding matrix with equal dimensions",
             ));
         }
-        let norm = row.iter().fold(0.0_f64, |norm, value| norm.hypot(*value));
+        let norm = row
+            .iter()
+            .fold(0.0_f64, |norm, value| norm.hypot(f64::from(*value)));
         if !norm.is_finite() || norm < 1e-12 {
             return Err(invalid("Expected nonzero embedding vectors"));
         }
-        for (column, value) in row.into_iter().enumerate() {
-            let normalized = value / norm;
+        for (column, value) in row.iter().enumerate() {
+            let normalized = f64::from(*value) / norm;
             let rounded = (normalized * 1e8).round_ties_even();
             if row_index == 0 {
                 first_rounded.push(rounded);
@@ -67,17 +97,17 @@ pub fn cluster_topic_embeddings(
         }
     }
     if count < settings.minimum_count as usize {
-        return Ok(TopicClusteringResult {
-            status: "insufficient_data".to_owned(),
+        return Ok(TopicFit {
+            status: "insufficient_data",
             labels: Vec::new(),
             coordinates: Vec::new(),
         });
     }
     if all_identical {
-        return Ok(TopicClusteringResult {
-            status: "no_topics".to_owned(),
+        return Ok(TopicFit {
+            status: "no_topics",
             labels: vec![-1; count],
-            coordinates: vec![vec![0.0, 0.0]; count],
+            coordinates: vec![0.0; count * 2],
         });
     }
 
@@ -149,16 +179,15 @@ pub fn cluster_topic_embeddings(
     };
     let coordinates = twin
         .iter()
-        .map(|&row| vec![f64::from(layout[row * 2]), f64::from(layout[row * 2 + 1])])
+        .flat_map(|&row| [layout[row * 2], layout[row * 2 + 1]])
         .collect();
 
-    Ok(TopicClusteringResult {
+    Ok(TopicFit {
         status: if labels.iter().any(|label| *label >= 0) {
             "complete"
         } else {
             "no_topics"
-        }
-        .to_owned(),
+        },
         labels,
         coordinates,
     })
@@ -283,13 +312,14 @@ mod tests {
         }
     }
 
-    fn separated_groups() -> Vec<Vec<f64>> {
+    /// 60 rows of 6 dimensions, back to back.
+    fn separated_groups() -> Vec<f32> {
         (0..60)
-            .map(|index| {
+            .flat_map(|index| {
                 let mut vector = vec![0.02; 6];
                 vector[index / 20] = 1.0;
-                vector[3] = (index % 20) as f64 * 0.001;
-                vector[4] = ((index * 7) % 19) as f64 * 0.001;
+                vector[3] = (index % 20) as f32 * 0.001;
+                vector[4] = ((index * 7) % 19) as f32 * 0.001;
                 vector
             })
             .collect()
@@ -297,15 +327,15 @@ mod tests {
 
     #[test]
     fn rejects_malformed_embeddings_before_reduction() {
-        for embeddings in [
-            vec![vec![0.0, 0.0]; 10],
-            vec![vec![f64::NAN, 1.0]; 10],
-            vec![vec![f64::INFINITY, 1.0]; 10],
-            vec![vec![]; 10],
-            vec![vec![1.0, 0.0], vec![1.0]],
+        for (embeddings, dimensions) in [
+            (vec![0.0; 20], 2),
+            ([f32::NAN, 1.0].repeat(10), 2),
+            ([f32::INFINITY, 1.0].repeat(10), 2),
+            (vec![1.0; 10], 0),
+            (vec![1.0, 0.0, 1.0], 2),
         ] {
             assert_eq!(
-                cluster_topic_embeddings(embeddings, settings())
+                fit_topics(&embeddings, dimensions, &settings())
                     .unwrap_err()
                     .status,
                 Status::InvalidArg
@@ -315,10 +345,11 @@ mod tests {
 
     #[test]
     fn produces_reproducible_clusters_and_projection_with_either_layout_mode() {
-        let sequential = cluster_topic_embeddings(separated_groups(), settings()).unwrap();
-        let parallel = cluster_topic_embeddings(
-            separated_groups(),
-            TopicClusteringSettings {
+        let sequential = fit_topics(&separated_groups(), 6, &settings()).unwrap();
+        let parallel = fit_topics(
+            &separated_groups(),
+            6,
+            &TopicClusteringSettings {
                 parallel_layouts: Some(true),
                 ..settings()
             },
@@ -330,11 +361,7 @@ mod tests {
 
     #[test]
     fn shared_neighbor_graph_matches_independent_reductions() {
-        let vectors: Vec<f32> = separated_groups()
-            .into_iter()
-            .flatten()
-            .map(|value| value as f32)
-            .collect();
+        let vectors = separated_groups();
         let graph = reducer(4, 15, 0.0).neighbor_graph(&vectors, 6).unwrap();
         for (output_dimensions, min_dist) in [(4, 0.0), (2, 0.1)] {
             let independent = reducer(output_dimensions, 15, min_dist)
@@ -348,14 +375,17 @@ mod tests {
     #[test]
     fn duplicates_share_their_twin_topic_and_position() {
         let distinct = separated_groups();
-        let embeddings: Vec<Vec<f64>> = (0..3).flat_map(|_| distinct.iter().cloned()).collect();
-        let result = cluster_topic_embeddings(embeddings, settings()).unwrap();
+        let rows = distinct.len() / 6;
+        let result = fit_topics(&distinct.repeat(3), 6, &settings()).unwrap();
         assert_eq!(result.status, "complete");
-        for row in 0..distinct.len() {
+        for row in 0..rows {
             for copy in 1..3 {
-                let other = copy * distinct.len() + row;
+                let other = copy * rows + row;
                 assert_eq!(result.labels[other], result.labels[row]);
-                assert_eq!(result.coordinates[other], result.coordinates[row]);
+                assert_eq!(
+                    result.coordinates[other * 2..other * 2 + 2],
+                    result.coordinates[row * 2..row * 2 + 2]
+                );
             }
         }
     }
@@ -364,9 +394,9 @@ mod tests {
     fn minimum_cluster_size_can_leave_every_point_unassigned() {
         let mut settings = settings();
         settings.min_cluster_size = 100;
-        let result = cluster_topic_embeddings(separated_groups(), settings).unwrap();
+        let result = fit_topics(&separated_groups(), 6, &settings).unwrap();
         assert_eq!(result.status, "no_topics");
         assert_eq!(result.labels, vec![-1; 60]);
-        assert_eq!(result.coordinates.len(), 60);
+        assert_eq!(result.coordinates.len(), 120);
     }
 }

@@ -89,6 +89,25 @@ describe("experiment rule normalization", () => {
     ).toBe(true);
   });
 
+  it.each([
+    EvalTargetObject.TRACE_TRANSCRIPT,
+    EvalTargetObject.SESSION_TRANSCRIPT,
+  ])(
+    "leaves %s rules untouched, even with an experiment root filter",
+    (targetObject) => {
+      const filter = [
+        { ...datasetFilter, column: "Dataset" },
+        ...ensureExperimentRootFilter([]),
+      ];
+
+      expect(isExperimentEvaluationRule({ targetObject, filter })).toBe(false);
+      expect(normalizeEvaluationRuleTarget({ targetObject, filter })).toEqual({
+        targetObject,
+        filter,
+      });
+    },
+  );
+
   it("replaces duplicate or conflicting root filters idempotently", () => {
     const filter = [
       datasetFilter,

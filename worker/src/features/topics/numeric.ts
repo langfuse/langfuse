@@ -2,15 +2,15 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import type { TopicClusteringSettings } from "@langfuse/native";
-import { z } from "zod";
 import { env } from "../../env";
 
-const numericResultSchema = z.object({
-  status: z.enum(["complete", "insufficient_data", "no_topics"]),
-  labels: z.array(z.number().int().min(-1)),
-  coordinates: z.array(z.tuple([z.number(), z.number()])),
-});
-type NumericResult = z.infer<typeof numericResultSchema>;
+// The child writes the status as its index here, then int32 labels and float32 x, y pairs.
+const STATUSES = ["complete", "insufficient_data", "no_topics"] as const;
+type NumericResult = {
+  status: (typeof STATUSES)[number];
+  labels: number[];
+  coordinates: [number, number][];
+};
 
 /** Where a fit spent its time: native step durations, wall time, and CPU time the child got. */
 export type TopicFitProfile = {
@@ -29,6 +29,9 @@ export class TopicsFitTimeout extends Error {
   }
 }
 
+/** The fit process was ended by a signal, as on a deploy or by the out-of-memory killer. */
+export class TopicsFitKilled extends Error {}
+
 // Linux only; the clock tick is USER_HZ, 100 on every supported platform.
 function childCpuMs(pid: number | undefined): number | null {
   try {
@@ -42,32 +45,46 @@ function childCpuMs(pid: number | undefined): number | null {
 }
 
 export const TOPICS_NUMERIC_VERSION =
-  "5-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked";
+  "7-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked-minsize";
+
+/** The smallest topic a fit forms: 0.1% of its rows above 15,000 rows, so larger fits do not re-cut more topics. */
+const minimumTopicSize = (rows: number) =>
+  Math.max(15, Math.round(0.001 * rows));
 
 export const topicClusterSettings = (
   exploratory: boolean,
   minimumCount = exploratory ? 10 : 100,
+  rows = 0,
 ): TopicClusteringSettings => ({
   minimumCount,
-  minClusterSize: exploratory ? 3 : 15,
+  minClusterSize: exploratory ? 3 : minimumTopicSize(rows),
   minSamples: exploratory ? 2 : 5,
 });
 
 // Only this small bootstrap runs in the child. The addon ships with the worker;
 // no source-file path, development loader, or inherited credentials are needed.
+// Embeddings arrive on stdin as float32 rows, so no JSON copy of the matrix exists on either side.
 const numericChildProgram = `
 const { clusterTopicEmbeddings } = require(process.argv[1]);
-let input = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => { input += chunk; });
+const { dimensions, values, ...settings } = JSON.parse(process.argv[2]);
+const embeddings = new Float32Array(values);
+const input = new Uint8Array(embeddings.buffer);
+let received = 0;
+process.stdin.on("data", (chunk) => {
+  if (received + chunk.length <= input.length) input.set(chunk, received);
+  received += chunk.length;
+});
 process.stdin.on("end", () => {
   try {
-    const { embeddings, ...settings } = JSON.parse(input);
-    input = "";
-    const result = clusterTopicEmbeddings(embeddings, settings);
+    if (received !== input.length) throw new Error("Truncated embedding input");
+    const result = clusterTopicEmbeddings(embeddings, dimensions, settings);
     const cpu = process.cpuUsage();
     process.stderr.write("topics-cpu " + Math.round((cpu.user + cpu.system) / 1000) + "\\n");
-    process.stdout.write(JSON.stringify(result));
+    const status = Buffer.alloc(4);
+    status.writeInt32LE(${JSON.stringify(STATUSES)}.indexOf(result.status));
+    process.stdout.write(status);
+    process.stdout.write(new Uint8Array(result.labels.buffer, result.labels.byteOffset, result.labels.byteLength));
+    process.stdout.write(new Uint8Array(result.coordinates.buffer, result.coordinates.byteOffset, result.coordinates.byteLength));
   } catch (error) {
     process.stderr.write(error instanceof Error ? error.message : "Numerical fit failed");
     process.exitCode = 1;
@@ -75,10 +92,40 @@ process.stdin.on("end", () => {
 });
 `;
 
+function packEmbeddings(embeddings: (number[] | Float32Array)[]) {
+  const dimensions = embeddings[0]?.length ?? 0;
+  if (embeddings.some((row) => row.length !== dimensions || dimensions === 0))
+    throw new Error("Expected an embedding matrix with equal dimensions");
+  // Stored embeddings are BFloat16, so float32 carries them exactly.
+  const values = new Float32Array(embeddings.length * dimensions);
+  embeddings.forEach((row, index) => values.set(row, index * dimensions));
+  return { dimensions, values };
+}
+
+/** Reads the child's status index, int32 labels, then float32 x, y pairs. */
+function decodeNumericResult(bytes: Buffer, count: number): NumericResult {
+  const status = bytes.length >= 4 ? STATUSES[bytes.readInt32LE(0)] : null;
+  const members = status === "insufficient_data" ? 0 : count;
+  if (!status || bytes.length !== 4 + members * 12)
+    throw new Error("Numeric result population mismatch");
+  const labels: number[] = [];
+  const coordinates: [number, number][] = [];
+  for (let index = 0; index < members; index++) {
+    labels.push(bytes.readInt32LE(4 + index * 4));
+    const offset = 4 + members * 4 + index * 8;
+    coordinates.push([
+      bytes.readFloatLE(offset),
+      bytes.readFloatLE(offset + 4),
+    ]);
+  }
+  return { status, labels, coordinates };
+}
+
 export async function runTopicClustering(
-  embeddings: number[][],
+  embeddings: (number[] | Float32Array)[],
   settings: TopicClusteringSettings,
 ): Promise<NumericResult & { profile: TopicFitProfile }> {
+  const { dimensions, values } = packEmbeddings(embeddings);
   // A fit on two threads would take CPU from ingestion where this worker also ingests.
   const parallelLayouts = [
     env.QUEUE_CONSUMER_INGESTION_QUEUE_IS_ENABLED,
@@ -86,17 +133,27 @@ export async function runTopicClustering(
     env.QUEUE_CONSUMER_OTEL_INGESTION_QUEUE_IS_ENABLED,
     env.QUEUE_CONSUMER_OTEL_INGESTION_SECONDARY_QUEUE_IS_ENABLED,
   ].every((enabled) => enabled === "false");
-  const payload = JSON.stringify({ embeddings, ...settings, parallelLayouts });
   return await new Promise((resolveResult, reject) => {
     const child = spawn(
       process.execPath,
-      ["-e", numericChildProgram, require.resolve("@langfuse/native")],
+      [
+        "-e",
+        numericChildProgram,
+        require.resolve("@langfuse/native"),
+        JSON.stringify({
+          dimensions,
+          values: values.length,
+          ...settings,
+          parallelLayouts,
+        }),
+      ],
       {
         env: { NODE_ENV: "production" },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
-    let output = "";
+    const output: Buffer[] = [];
+    let outputLength = 0;
     let errorOutput = "";
     let pendingStderr = "";
     const startedAt = performance.now();
@@ -107,9 +164,8 @@ export async function runTopicClustering(
       cpuModel: cpus()[0]?.model ?? null,
       cores: cpus().length,
     };
-    // Each member produces one label and two finite JSON numbers. Allow ample
-    // per-member space without imposing a second, implicit cohort-size limit.
-    const maximumOutputLength = 4096 + embeddings.length * 256;
+    // A status, then one int32 label and two float32 coordinates per member.
+    const maximumOutputLength = 4 + embeddings.length * 12;
     let outputExceeded = false;
     const timeout = setTimeout(() => {
       profile.wallMs = performance.now() - startedAt;
@@ -119,8 +175,9 @@ export async function runTopicClustering(
     }, FIT_DEADLINE_MS);
     child.stdout.on("data", (data: Buffer) => {
       if (outputExceeded) return;
-      output += data.toString();
-      if (output.length > maximumOutputLength) {
+      output.push(data);
+      outputLength += data.length;
+      if (outputLength > maximumOutputLength) {
         outputExceeded = true;
         child.kill("SIGKILL");
       }
@@ -149,21 +206,15 @@ export async function runTopicClustering(
       }
       if (code !== 0) {
         // A kill (e.g. out of memory) leaves no stderr; the signal names it.
-        reject(
-          new Error(
-            `Topics numerical fit failed (exit code ${code}, signal ${signal}): ${errorOutput}`,
-          ),
-        );
+        const message = `Topics numerical fit failed (exit code ${code}, signal ${signal}): ${errorOutput}`;
+        reject(signal ? new TopicsFitKilled(message) : new Error(message));
         return;
       }
       try {
-        const result = numericResultSchema.parse(JSON.parse(output));
-        if (
-          result.status !== "insufficient_data" &&
-          (result.labels.length !== embeddings.length ||
-            result.coordinates.length !== embeddings.length)
-        )
-          throw new Error("Numeric result population mismatch");
+        const result = decodeNumericResult(
+          Buffer.concat(output),
+          embeddings.length,
+        );
         resolveResult({ ...result, profile });
       } catch (error) {
         reject(error);
@@ -172,7 +223,7 @@ export async function runTopicClustering(
     child.stdin.on("error", () => {
       /* Process errors are reported by close/error. */
     });
-    child.stdin.end(payload);
+    child.stdin.end(new Uint8Array(values.buffer));
   });
 }
 
@@ -180,11 +231,18 @@ export async function runTopicClustering(
 export const isSmallPartition = (size: number, exploratory: boolean) =>
   exploratory || size < 100;
 
+/** A smaller label partition is one topic: it cannot hold two standard clusters, and its fits fragment. */
+export const SINGLE_TOPIC_PARTITION_SIZE = 30;
+
 export const partitionClusterSettings = (
   partitionSize: number,
   exploratory: boolean,
 ): TopicClusteringSettings =>
-  topicClusterSettings(isSmallPartition(partitionSize, exploratory));
+  topicClusterSettings(
+    isSmallPartition(partitionSize, exploratory),
+    undefined,
+    partitionSize,
+  );
 
 export type LabelIslandCoordinates = {
   label: string;

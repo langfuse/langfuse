@@ -1,3 +1,4 @@
+/* oxlint-disable no-lonely-if -- baseline before rule enablement */
 /**
  * Hook for copy JSON functionality in LogView.
  *

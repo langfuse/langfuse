@@ -7,6 +7,7 @@ import {
   ClickHouseResourceError,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
+  agentScopeConditions,
   logger,
 } from "@langfuse/shared/src/server";
 
@@ -136,7 +137,7 @@ export default async function handler(
   try {
     const prepared = await prepareExecuteQuery({
       projectId,
-      agentScope,
+      extraEventsConditions: agentScopeConditions(agentScope),
       query: planHistory
         ? clampQueryToDataAccess(query, sessionProject.organization.plan)
         : query,

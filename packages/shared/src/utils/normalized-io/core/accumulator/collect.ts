@@ -237,6 +237,7 @@ function claimMessages(
 
 function collectRecordMessages(
   root: Record<string, unknown>,
+  hadOriginalKeys: boolean,
   parserContext: ParserContext,
   accumulator: NormalizedIOAccumulator,
 ): void {
@@ -280,12 +281,14 @@ function collectRecordMessages(
       messages,
       accumulator,
     );
-  } else {
+  } else if (Object.keys(root).length > 0 || !hadOriginalKeys) {
     const recordMessage = normalizeMessage(root, fallbackRole, parserContext);
     if (recordMessage) {
       addMessage(messages, recordMessage, parserContext);
       delete accumulator.unparsedKeys[source];
     }
+  } else {
+    delete accumulator.unparsedKeys[source];
   }
 
   // System instructions supplement the selected input conversation. Defer
@@ -333,10 +336,11 @@ export function collectIO(
   }
 
   if (parsedValue.record) {
+    const hadOriginalKeys = Object.keys(parsedValue.record).length > 0;
     const unparsedKeys = { ...parsedValue.record };
     accumulator.unparsedKeys[source] = unparsedKeys;
     collectRootToolDefinitions(unparsedKeys, accumulator);
-    collectRecordMessages(unparsedKeys, context, accumulator);
+    collectRecordMessages(unparsedKeys, hadOriginalKeys, context, accumulator);
     return;
   }
 

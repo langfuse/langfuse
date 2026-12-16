@@ -22,6 +22,7 @@ import {
   type StorageService,
 } from "@langfuse/shared/src/server";
 import { metricAggregations, viewDeclarations } from "@langfuse/shared/query";
+import { IN_APP_AGENT_AUTO_MODE_GRANT } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   prisma,
   Prisma,
@@ -436,7 +437,10 @@ const mapInAppAgentConversationToCoreDataRow = ({
   ...conversation
 }: InAppAgentConversationCoreDataInput) => ({
   ...conversation,
-  alwaysAllowedToolCount: alwaysAllowedTools.length,
+  // The auto mode grant is not a tool, so it is not counted.
+  alwaysAllowedToolCount: alwaysAllowedTools.filter(
+    (grant) => grant !== IN_APP_AGENT_AUTO_MODE_GRANT,
+  ).length,
 });
 
 type InAppAgentRunCoreDataInput = {

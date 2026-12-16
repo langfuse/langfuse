@@ -16,9 +16,16 @@ export function formatAgentSetupMarkdown(instructions: AgentSetupInstructions) {
       .join("\n\n"),
   );
 
+  const hasKeyPlaceholder = instructions.steps.some((step) =>
+    step.code?.includes(GATEWAY_KEY_PLACEHOLDER),
+  );
+  const keyGuidance = hasKeyPlaceholder
+    ? `Ask the user for their Langfuse gateway key and use it in place of \`${GATEWAY_KEY_PLACEHOLDER}\`. Never write the key into a repository or a shared file.`
+    : "Never write the user's Langfuse gateway key into a repository or a shared file.";
+
   return [
     `# ${instructions.heading}`,
-    `${instructions.summary} Ask the user for their Langfuse gateway key and use it in place of \`${GATEWAY_KEY_PLACEHOLDER}\`. Never write the key into a repository or a shared file.`,
+    `${instructions.summary} ${keyGuidance}`,
     instructions.warning ? `> Note: ${instructions.warning}` : undefined,
     ...steps,
     `Docs: ${instructions.docsUrl}`,

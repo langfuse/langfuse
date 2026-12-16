@@ -4,6 +4,7 @@ import {
   buildNamingEvidence,
   buildTopicPrototypes,
   classifyTopic,
+  createTopicClassifier,
   normalizeVector,
   retainPopulatedTopics,
 } from "./classifier";
@@ -32,6 +33,34 @@ describe("Topics original-space classifier", () => {
       expect(readsWhenScheduledWorkRan).toBeLessThan(summaries.length);
     } finally {
       clearImmediate(scheduled);
+    }
+  });
+
+  it("gives float32 vectors and batched prototypes the distances of one dot product each", () => {
+    // 7 prototypes cover a batch of four and the remainder.
+    let state = 1;
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
+    const vector = () =>
+      Array.from({ length: 37 }, () => Math.fround(random() - 0.5));
+    const prototypes = Array.from({ length: 7 }, (_, index) => ({
+      id: `topic-${index}`,
+      centroid: normalizeVector(vector()),
+      radius: 2,
+    }));
+    const { classify, distances } = createTopicClassifier(prototypes);
+    for (let row = 0; row < 20; row++) {
+      const embedding = vector();
+      const unit = normalizeVector(embedding);
+      const expected = prototypes.map(({ centroid }) =>
+        Math.max(
+          0,
+          Math.min(2, 1 - unit.reduce((sum, x, i) => sum + x * centroid[i], 0)),
+        ),
+      );
+      const result = classify(Float32Array.from(embedding));
+      expect([...distances]).toEqual(expected);
+      expect(result.distance).toBe(Math.min(...expected));
+      expect(result).toEqual(classifyTopic(embedding, prototypes));
     }
   });
 

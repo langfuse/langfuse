@@ -145,8 +145,8 @@ async function writeModelsAndReadiness<T>(
 
 /**
  * Turns automatic processing of new traces on or off. Turning it on requires all
- * three stored models and re-tests them after a pause; either direction clears
- * a pause. It needs the saved setup, not a rule: a project whose maps were all
+ * three stored models and re-tests them before clearing a provider block.
+ * It needs the saved setup, not a rule: a project whose maps were all
  * deleted turns it on before creating the next map.
  * Sampling is written only to the rule named by `ruleId`.
  */
@@ -179,9 +179,9 @@ export async function setTopicsAutomaticProcessing(
       where: { projectId },
       data: {
         enabled,
-        blockedAt: null,
-        blockReason: null,
+        // "Keep off" dismisses the notice without authorizing paid work.
         blockMessage: null,
+        ...(enabled ? { blockedAt: null, blockReason: null } : {}),
         updatedBy: userId,
       },
     });

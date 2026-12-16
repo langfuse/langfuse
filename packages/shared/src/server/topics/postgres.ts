@@ -9,6 +9,7 @@ import {
   topicFacetLabelValues,
   topicFacetOutputDefinitionSchema,
   topicFacetOutputConfigSchema,
+  topicLabelColorSchema,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
@@ -29,7 +30,7 @@ import {
 } from "./clickhouse";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
-import { TopicsTargetObject } from "../../features/evals/types";
+import { EvalTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
 import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
@@ -37,6 +38,7 @@ import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
 import { clearTopicRuleSetup } from "./rule-setup";
 import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
+import { facetLabelsEnabled } from "./facet-labels";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{
@@ -48,7 +50,21 @@ const storedClusteringSchema = z
   .object({ mode: z.enum(["per_label", "global"]).optional() })
   .catch({});
 const storedDisplaySchema = z
-  .object({ hiddenLabels: z.array(z.string()).optional() })
+  .object({
+    hiddenLabels: z.array(z.string()).optional(),
+    // A color this build does not know leaves its label on the automatic color.
+    labelColors: z
+      .record(z.string(), z.unknown())
+      .transform((colors) =>
+        Object.fromEntries(
+          Object.entries(colors).flatMap(([label, color]) => {
+            const parsed = topicLabelColorSchema.safeParse(color);
+            return parsed.success ? [[label, parsed.data] as const] : [];
+          }),
+        ),
+      )
+      .optional(),
+  })
   .catch({});
 type RunRow = Prisma.TopicClusteringRunGetPayload<object>;
 
@@ -122,7 +138,12 @@ function serializeFacetOutputConfig(
 ): { clustering: Prisma.InputJsonValue; display: Prisma.InputJsonValue } {
   const parsed = topicFacetOutputConfigSchema.parse(outputConfig);
   const values = topicFacetLabelValues(outputDefinition);
-  if (parsed.display.hiddenLabels.some((label) => !values.includes(label)))
+  if (
+    [
+      ...parsed.display.hiddenLabels,
+      ...Object.keys(parsed.display.labelColors ?? {}),
+    ].some((label) => !values.includes(label))
+  )
     throw new InvalidRequestError(
       "The output config names a label the facet lacks.",
     );
@@ -329,7 +350,10 @@ export async function ensureDefaultTopicFacets(
       select: { name: true },
     });
     for (const preset of presets) {
-      const latest = latestReleasedBuiltInTopicFacetVersion(preset);
+      const latest = latestReleasedBuiltInTopicFacetVersion(
+        preset,
+        facetLabelsEnabled(projectId),
+      );
       if (!existing.some((facet) => facet.name === preset.name))
         await tx.evaluator.create({
           data: {
@@ -537,7 +561,7 @@ export async function writeTopicRule(
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,
     sampling: config.sampling,
     delay: 0,
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     timeScope: ["NEW"],
   };
   const assignments = facetIds.map((evaluatorId) => ({

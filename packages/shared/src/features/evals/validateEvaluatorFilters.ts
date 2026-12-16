@@ -12,7 +12,6 @@ import { traceTranscriptFilterDefinition } from "./traceTranscriptFilters";
 import { COMPATIBLE_FILTER_TYPES } from "../../server/clickhouse/filterTypeCompatibility";
 import {
   EvalTargetObject,
-  TopicsTargetObject,
   type EvalTargetObject as EvalTargetObjectType,
 } from "./types";
 
@@ -38,27 +37,27 @@ export type EvaluatorFilterValidationResult = {
 
 const parsedFilterSchema = singleFilterList.nullable();
 
-const TARGET_LABELS: Record<
-  EvalTargetObjectType | typeof TopicsTargetObject,
-  string
-> = {
+const TARGET_LABELS: Record<EvalTargetObjectType, string> = {
   [EvalTargetObject.EVENT]: "observation",
   [EvalTargetObject.EXPERIMENT]: "experiment",
-  [TopicsTargetObject]: "trace",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "session",
   [EvalTargetObject.TRACE]: "legacy trace",
   [EvalTargetObject.DATASET]: "legacy dataset",
 };
 
 const getFilterDefinitionForTarget = (
-  targetObject: EvalTargetObjectType | typeof TopicsTargetObject,
+  targetObject: EvalTargetObjectType,
 ): EvalFilterDefinition => {
   switch (targetObject) {
     case EvalTargetObject.TRACE:
       return { columns: evalTraceTableCols };
     case EvalTargetObject.DATASET:
       return { columns: evalDatasetFormFilterCols };
-    case TopicsTargetObject:
+    case EvalTargetObject.TRACE_TRANSCRIPT:
       return traceTranscriptFilterDefinition;
+    case EvalTargetObject.SESSION_TRANSCRIPT:
+      return { columns: [] };
     case EvalTargetObject.EVENT:
       return eventFilterDefinition;
     case EvalTargetObject.EXPERIMENT:
@@ -78,7 +77,7 @@ const findMatchingColumnDefinition = (
   );
 
 export function validateEvaluatorFiltersForTarget(params: {
-  targetObject: EvalTargetObjectType | typeof TopicsTargetObject;
+  targetObject: EvalTargetObjectType;
   filter: unknown;
 }): EvaluatorFilterValidationResult {
   const definition = getFilterDefinitionForTarget(params.targetObject);

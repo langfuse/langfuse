@@ -73,9 +73,10 @@ export declare class ValidatedOtelJson {
 
 /**
  * Fits topic clusters and a separate 2D display projection in memory.
+ * `embeddings` holds the rows back to back, `dimensions` values each.
  * This is CPU-bound and synchronous; call it in a killable child process.
  */
-export declare function clusterTopicEmbeddings(embeddings: Array<Array<number>>, settings: TopicClusteringSettings): TopicClusteringResult
+export declare function clusterTopicEmbeddings(embeddings: Float32Array, dimensions: number, settings: TopicClusteringSettings): TopicClusteringResult
 
 /**
  * Encode prepared event handles as Native blocks.
@@ -287,8 +288,9 @@ export interface TelemetryOptions {
 
 export interface TopicClusteringResult {
   status: string
-  labels: Array<number>
-  coordinates: Array<Array<number>>
+  labels: Int32Array
+  /** Interleaved x, y per row. */
+  coordinates: Float32Array
 }
 
 export interface TopicClusteringSettings {

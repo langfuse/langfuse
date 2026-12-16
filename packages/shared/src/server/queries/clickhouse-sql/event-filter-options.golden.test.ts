@@ -53,6 +53,7 @@ import {
   getEventsFilterOptionsForColumns,
   getEventsFilterOptionValuesPage,
 } from "../../repositories/events";
+import { agentScopeConditions } from "../../../features/agentScope/server/agentScopeConditions";
 import type { FilterState } from "../../../types";
 
 const FIXED_PROJECT_ID = "golden-project";
@@ -62,9 +63,11 @@ const FIXED_TO_TIMESTAMP = new Date("2026-01-01T00:30:00.000Z");
 
 // One column of each kind so the snapshot exercises every aggregate branch:
 // scalar (userId), labeledScalar (experimentId), array (traceTags), and
-// boolean (isRootObservation).
+// boolean (isRootObservation). traceName is a second scalar: its expression
+// and includeWhen are the trace-name fallback over the root observation.
 const COLUMNS: readonly EventFilterOptionColumn[] = [
   "userId",
+  "traceName",
   "experimentId",
   "traceTags",
   "isRootObservation",
@@ -179,7 +182,7 @@ describeWithClickhouse("golden: events filter options, filtered", () => {
   it("getEventsFilterOptionsForColumns filter=native agentScope=set", async () => {
     await getEventsFilterOptionsForColumns({
       projectId: FIXED_PROJECT_ID,
-      agentScope: { name: "Researcher" },
+      extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
       filter: NATIVE_FILTER,
       columns: COLUMNS,
     });

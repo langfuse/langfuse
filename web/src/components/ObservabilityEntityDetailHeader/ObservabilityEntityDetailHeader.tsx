@@ -8,7 +8,7 @@ import { ControlledDropdownMenu } from "@/src/components/design-system/Controlle
 import { HeaderActionButton } from "@/src/components/HeaderActionButton";
 import { EntityTitle } from "@/src/components/EntityTitle";
 import { EntityTitleTabs } from "@/src/components/EntityTitleTabs";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { staleProps } from "@/src/features/traces/fns/staleProps";
 import { cn } from "@/src/utils/tailwind";
 import {
@@ -26,6 +26,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ScoreBadge } from "@/src/components/ScoreBadge/ScoreBadge";
+import { TopicSummaryBadge } from "@/src/features/topics/TopicSummaryBadge";
 import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -105,6 +106,8 @@ export type HeaderMetric = {
               text: string;
               caption?: string;
               color?: React.ComponentProps<typeof Badge>["color"];
+              leadingIcon?: IconComponent;
+              description?: string;
             }[];
             description?: string;
           }[];
@@ -271,6 +274,7 @@ function EntityDetailHeaderChrome({
     actions = [],
   } = headerProps;
   const [isMenuOpen, setMenuOpen] = useState(false);
+  const [activeMenuItemId, setActiveMenuItemId] = useState<string | null>(null);
   const [headerRef, headerSize] = useElementSize<HTMLDivElement>();
   // Controls can resize as data loads without changing the available header width.
   const [clusterRef, clusterSize] = useElementSize<HTMLDivElement>();
@@ -557,6 +561,8 @@ function EntityDetailHeaderChrome({
               items={overflowItems}
               open={isMenuOpen}
               onOpenChange={setMenuOpen}
+              activeItemId={activeMenuItemId}
+              onActiveItemChange={setActiveMenuItemId}
               placement="bottom-end"
               maxHeight="24rem"
             >
@@ -737,11 +743,20 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
                           </span>
                         )}
                         <span className="flex min-w-0 justify-end">
-                          <Badge
-                            text={value.text}
-                            color={value.color}
-                            shouldWrap
-                          />
+                          {value.description ? (
+                            <TopicSummaryBadge
+                              badge={value}
+                              size="default"
+                              shouldWrap
+                            />
+                          ) : (
+                            <Badge
+                              text={value.text}
+                              color={value.color}
+                              leadingIcon={value.leadingIcon}
+                              shouldWrap
+                            />
+                          )}
                         </span>
                       </Fragment>
                     ))}

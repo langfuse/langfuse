@@ -11,7 +11,7 @@ import { mockServerContext } from "./mcp-helpers";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
 import { ProtocolErrorCode } from "@modelcontextprotocol/server";
 import * as queryServer from "@langfuse/shared/query/server";
-import * as dashboardRouter from "@/src/features/dashboard/server/dashboard-router";
+import * as scoreAggregate from "@/src/features/dashboard/server/getScoreAggregateV2";
 
 vi.mock("@langfuse/shared/query/server", async (importOriginal) => {
   const actual = await importOriginal<typeof queryServer>();
@@ -25,7 +25,7 @@ describe("renderWidget", () => {
       .mocked(queryServer.executeQuery)
       .mockRejectedValueOnce(new Error(privateDetails));
     const homeFailure = vi
-      .spyOn(dashboardRouter, "getScoreAggregateV2")
+      .spyOn(scoreAggregate, "getScoreAggregateV2")
       .mockRejectedValueOnce(
         new ClickHouseResourceError("TIMEOUT", new Error(privateDetails)),
       );

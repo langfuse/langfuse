@@ -9,7 +9,7 @@ const plexMono = localFont({
     },
     {
       path: "../../public/fonts/IBMPlexMono-Bold.woff2",
-      weight: "480",
+      weight: "460",
       style: "normal",
     },
   ],

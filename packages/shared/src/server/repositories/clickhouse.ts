@@ -46,6 +46,7 @@ import {
   CLICKHOUSE_RESOURCE_ERROR_OUTCOMES,
   type ClickHouseQueryOutcome,
   clickHouseQueryErrorCode,
+  clickHouseQueryFailureOutcome,
   clickHouseQueryShape,
   clickHouseQueryTableLabel,
   recordClickHouseQueryOutcome,
@@ -809,7 +810,7 @@ export async function queryClickhouse<T>(
         recordClickHouseQueryOutcome(
           wrapped instanceof ClickHouseResourceError
             ? CLICKHOUSE_RESOURCE_ERROR_OUTCOMES[wrapped.errorType]
-            : "error",
+            : clickHouseQueryFailureOutcome(error),
           normalizedTags,
           table,
           shape,
@@ -1117,7 +1118,8 @@ function clickHouseProgressFailureOutcome(
   if (error instanceof ClickHouseQueryAbortedError) {
     return error.isClientTimeout ? "deadline" : "client_closed";
   }
-  if (!(wrapped instanceof ClickHouseResourceError)) return "error";
+  if (!(wrapped instanceof ClickHouseResourceError))
+    return clickHouseQueryFailureOutcome(error);
   if (
     callerDeadline &&
     clickHouseQueryErrorCode(error) === "timeout_exceeded"

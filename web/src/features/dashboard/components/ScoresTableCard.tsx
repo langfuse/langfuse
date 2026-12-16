@@ -10,7 +10,7 @@ import {
 } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { cn } from "@/src/utils/tailwind";
 import { createTracesTimeFilter } from "@/src/features/dashboard/lib/dashboard-utils";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
@@ -27,7 +27,7 @@ const dropValuesForCategoricalScores = (
 ): string => {
   if (isCategoricalDataType(scoreDataType)) return "-";
   if (isBooleanDataType(scoreDataType) || isNumericDataType(scoreDataType)) {
-    return compactNumberFormatter(value);
+    return formatNumber(value, { notation: "compact" });
   }
   return "-";
 };
@@ -240,7 +240,9 @@ export const ScoresTableCard = ({
                 },
                 {
                   columnId: "count",
-                  value: compactNumberFormatter(item.countScoreId as number),
+                  value: formatNumber(item.countScoreId as number, {
+                    notation: "compact",
+                  }),
                 },
                 {
                   columnId: "average",
@@ -269,7 +271,9 @@ export const ScoresTableCard = ({
           };
         })()}
         metric={{
-          value: totalScores ? compactNumberFormatter(totalScores) : "0",
+          value: totalScores
+            ? formatNumber(totalScores, { notation: "compact" })
+            : "0",
           description: "Total scores tracked",
         }}
       />
