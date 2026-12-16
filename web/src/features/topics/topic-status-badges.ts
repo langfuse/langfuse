@@ -1,90 +1,74 @@
 import { type ComponentProps } from "react";
-import {
-  Ban,
-  Bot,
-  CircleAlert,
-  Info,
-  TriangleAlert,
-  type IconComponent,
-} from "@langfuse/icons";
+import { Ban, Bot, CircleAlert, Info, TriangleAlert } from "@langfuse/icons";
 import {
   primaryTopicLabel,
   stripLeadingTopicLabel,
+  type TopicSummaryState,
 } from "@langfuse/shared/topics";
 import { type Badge } from "@/src/components/design-system/Badge/Badge";
+import { type TopicGroupDisplay } from "./topic-groups";
 import { groupColors } from "./topic-map-colors";
 
-type BadgeColor = NonNullable<ComponentProps<typeof Badge>["color"]>;
-export type CategoryBadgeColor = ReturnType<typeof groupColors>["badge"];
-
-export type TopicStatusMeta = {
-  label: string;
-  color: BadgeColor;
-  icon: IconComponent;
-  description: string;
+export type LabelColors = ReadonlyMap<string, TopicGroupDisplay["badgeColor"]>;
+export type TopicRowBadge = Pick<
+  ComponentProps<typeof Badge>,
+  "text" | "color" | "leadingIcon"
+> & {
+  description?: string;
 };
 
-type TopicSummaryStatusKey =
-  | "not_applicable"
-  | "insufficient_input"
-  | "input_too_large"
-  | "empty_input"
+type SummaryStatus =
+  | Exclude<TopicSummaryState, "complete">
   | "invalid_output"
   | "failed";
 
-type TopicTraceDetailStatusKey = TopicSummaryStatusKey | "outlier";
-
-const SUMMARY_STATUS_METADATA: Record<TopicSummaryStatusKey, TopicStatusMeta> =
-  {
+const statuses = new Map<string, TopicRowBadge>(
+  Object.entries({
     not_applicable: {
-      label: "Not applicable",
+      text: "Not applicable",
       color: "outline",
-      icon: Bot,
+      leadingIcon: Bot,
       description: "Model found nothing applicable for this facet.",
     },
     insufficient_input: {
-      label: "Insufficient input",
+      text: "Insufficient input",
       color: "outline",
-      icon: Bot,
+      leadingIcon: Bot,
       description: "Not enough readable trace content to summarize.",
     },
     input_too_large: {
-      label: "Input too large",
+      text: "Input too large",
       color: "warning",
-      icon: TriangleAlert,
+      leadingIcon: TriangleAlert,
       description: "Trace exceeded the 800k-char limit.",
     },
     empty_input: {
-      label: "Empty input",
+      text: "Empty input",
       color: "filled",
-      icon: Ban,
+      leadingIcon: Ban,
       description: "Trace had no readable content.",
     },
     invalid_output: {
-      label: "Invalid output",
+      text: "Invalid output",
       color: "error",
-      icon: CircleAlert,
+      leadingIcon: CircleAlert,
       description: "Model output failed validation and was dropped.",
     },
     failed: {
-      label: "Failed",
+      text: "Failed",
       color: "error",
-      icon: CircleAlert,
+      leadingIcon: CircleAlert,
       description: "Summarization or embedding failed due to a provider error.",
     },
-  };
+  } satisfies Record<SummaryStatus, Required<TopicRowBadge>>),
+);
 
-const TRACE_DETAIL_STATUS_METADATA: Record<
-  TopicTraceDetailStatusKey,
-  TopicStatusMeta
-> = {
-  ...SUMMARY_STATUS_METADATA,
-  outlier: {
-    label: "Unassigned",
-    color: "filled",
-    icon: Info,
-    description: "Summary did not fit closely into any topic cluster.",
-  },
+// In trace lists the Topic column already shows this, not the summary badge.
+export const unassignedBadge: TopicRowBadge = {
+  text: "Unassigned",
+  color: "filled",
+  leadingIcon: Info,
+  description: "Summary did not fit closely into any topic cluster.",
 };
 
 function normalizeSentinel(value: string) {
@@ -103,36 +87,15 @@ const SENTINEL_STRINGS = new Set([
   "none",
   "no applicable summary",
   "no summary",
-  ...Object.entries(TRACE_DETAIL_STATUS_METADATA).flatMap(([key, meta]) => [
+  "outlier",
+  normalizeSentinel(unassignedBadge.text),
+  ...Array.from(statuses).flatMap(([key, badge]) => [
     normalizeSentinel(key),
-    normalizeSentinel(meta.label),
+    normalizeSentinel(badge.text),
   ]),
 ]);
 
-/** Returns metadata for non-complete summary states only (`complete`, `assigned`, `outlier`, `awaiting_map` return null). */
-export function getTopicSummaryStatus(
-  outcome: string | null | undefined,
-): TopicStatusMeta | null {
-  if (!outcome || !Object.hasOwn(SUMMARY_STATUS_METADATA, outcome)) return null;
-  return SUMMARY_STATUS_METADATA[outcome as TopicSummaryStatusKey];
-}
-
-/** Returns metadata for trace-detail hover rows (includes `outlier`, still excludes `awaiting_map` and `complete`). */
-export function getTopicTraceDetailStatus(
-  outcome: string | null | undefined,
-): TopicStatusMeta | null {
-  if (!outcome || !Object.hasOwn(TRACE_DETAIL_STATUS_METADATA, outcome)) {
-    return null;
-  }
-  return TRACE_DETAIL_STATUS_METADATA[outcome as TopicTraceDetailStatusKey];
-}
-
-export function categoryLabelColor(
-  label: string,
-  labelColors?: ReadonlyMap<string, CategoryBadgeColor>,
-): CategoryBadgeColor {
-  const mapped = labelColors?.get(label);
-  if (mapped) return mapped;
+function fallbackLabelColor(label: string) {
   let hash = 0;
   for (let i = 0; i < label.length; i += 1) {
     hash = (hash * 31 + label.charCodeAt(i)) % 2147483647;
@@ -141,12 +104,8 @@ export function categoryLabelColor(
 }
 
 export function labelColorsFromGroups(
-  groups: ReadonlyArray<{
-    kind: string;
-    name: string;
-    badgeColor: CategoryBadgeColor;
-  }>,
-): Map<string, CategoryBadgeColor> {
+  groups: readonly TopicGroupDisplay[],
+): LabelColors {
   return new Map(
     groups
       .filter((group) => group.kind === "label")
@@ -154,47 +113,30 @@ export function labelColorsFromGroups(
   );
 }
 
-export type TopicRowBadge =
-  | { kind: "status"; meta: TopicStatusMeta }
-  | { kind: "category"; text: string; color: CategoryBadgeColor };
-
-/** Resolves at most one badge per row: non-complete status OR categorical label. */
-export function resolveTopicRowBadge(params: {
-  outcome: string | null | undefined;
-  labels?: readonly string[] | null;
-  labelColors?: ReadonlyMap<string, CategoryBadgeColor>;
-}): TopicRowBadge | null {
-  const status = getTopicSummaryStatus(params.outcome);
-  if (status) return { kind: "status", meta: status };
-  const label = primaryTopicLabel(params.labels ?? undefined);
-  if (label) {
+/** A status takes priority over a label. Keep real prose, not placeholder summaries. */
+export function topicSummary(
+  row: {
+    outcome: string | null;
+    summary: string | null;
+    labels?: readonly string[];
+  },
+  labelColors?: LabelColors,
+): { badge?: TopicRowBadge; summary?: string } {
+  const raw = row.summary?.trim() ?? "";
+  const status = statuses.get(row.outcome ?? "");
+  if (status) {
     return {
-      kind: "category",
-      text: label,
-      color: categoryLabelColor(label, params.labelColors),
+      badge: status,
+      summary: SENTINEL_STRINGS.has(normalizeSentinel(raw)) ? undefined : raw,
     };
   }
-  return null;
-}
-
-/**
- * Returns displayable summary prose, or `null` when empty or sentinel-only.
- * Complete rows strip a redundant leading `<Label>: ` prefix when labeled;
- * non-complete rows preserve real non-sentinel prose alongside their badge.
- */
-export function resolveTopicDisplaySummary(params: {
-  summary: string | null | undefined;
-  outcome: string | null | undefined;
-  labels?: readonly string[] | null;
-}): string | null {
-  const raw = params.summary?.trim() ?? "";
-  if (!raw) return null;
-  if (!getTopicSummaryStatus(params.outcome)) {
-    const cleaned = stripLeadingTopicLabel(
-      raw,
-      params.labels ?? undefined,
-    ).trim();
-    return cleaned || null;
-  }
-  return SENTINEL_STRINGS.has(normalizeSentinel(raw)) ? null : raw;
+  const label = primaryTopicLabel(row.labels);
+  if (!label) return { summary: raw || undefined };
+  return {
+    badge: {
+      text: label,
+      color: labelColors?.get(label) ?? fallbackLabelColor(label),
+    },
+    summary: stripLeadingTopicLabel(raw, row.labels) || undefined,
+  };
 }

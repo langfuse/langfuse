@@ -8,11 +8,7 @@ import { formatCompactRelativeTime } from "@/src/utils/dates";
 import { cn } from "@/src/utils/tailwind";
 import { type TopicTracesResult } from "./facet-topics";
 import { TopicSummaryBadge } from "./TopicSummaryBadge";
-import {
-  type CategoryBadgeColor,
-  resolveTopicDisplaySummary,
-  resolveTopicRowBadge,
-} from "./topic-status-badges";
+import { type LabelColors, topicSummary } from "./topic-status-badges";
 import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
 
@@ -23,7 +19,7 @@ type TopicMobileTraceListProps = {
   children: ReactNode;
   filterKey: string;
   traces: TopicTracesResult;
-  labelColors?: ReadonlyMap<string, CategoryBadgeColor>;
+  labelColors?: LabelColors;
   selectedTraceId: string | null;
   onOpenTrace: (traceId: string) => void;
 };
@@ -136,16 +132,7 @@ export function TopicMobileTraceList({
         {children}
         <ul className="divide-y">
           {pageRows.map((row) => {
-            const badge = resolveTopicRowBadge({
-              outcome: row.outcome,
-              labels: row.labels,
-              labelColors,
-            });
-            const summary = resolveTopicDisplaySummary({
-              summary: row.summary,
-              outcome: row.outcome,
-              labels: row.labels,
-            });
+            const { badge, summary } = topicSummary(row, labelColors);
             const topicLabel =
               row.topicName ??
               (row.outcome === "outlier" ? "Unassigned" : null);

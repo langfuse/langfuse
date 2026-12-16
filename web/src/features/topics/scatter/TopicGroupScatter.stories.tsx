@@ -1,27 +1,20 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
 import { TopicGroupsMenu } from "../TopicGroupsMenu";
 import { TopicTraceList } from "../TopicTraceList";
 import { TopicsSplit } from "../TopicsSplit";
+import { type TopicTraceQuery } from "../facet-topics";
 import { UNASSIGNED_TOPIC_ID } from "../prepare-topic-display";
-import { topicGroup } from "../topic-groups";
 import { labelColorsFromGroups } from "../topic-status-badges";
 import { TopicGroupScatter } from "./TopicGroupScatter";
 import {
   outcomeGroupsStory,
   resetTopicGroupView,
   sentimentGroupsStory,
-  staticTopicTraces,
   statusAndLabelBadgesStory,
   useStoryGroupView,
 } from "@/.storybook/fixtures/topic-story-traces";
-
-const storyTraces = new Map(
-  [sentimentGroupsStory, outcomeGroupsStory, statusAndLabelBadgesStory].map(
-    (story) => [story, staticTopicTraces(story.rows)],
-  ),
-);
 
 function GroupedScatter({
   story,
@@ -33,41 +26,19 @@ function GroupedScatter({
   const { groups, unassigned, controls } = useStoryGroupView(story.facet);
   const [pickedTopic, setPickedTopic] = useState<string | null>(null);
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
-  const allTopics = useMemo(
-    () => [
-      ...groups.flatMap((group) => group.topics),
-      ...(unassigned ? [unassigned] : []),
-    ],
-    [groups, unassigned],
-  );
-  const selected = allTopics.find((topic) => topic.id === pickedTopic);
-  const selectedGroup = topicGroup(groups, selected?.id);
-  const openGroup = selected
-    ? undefined
-    : groups.find((group) => group.id === controls.openGroupId);
-  const traceQuery = (() => {
-    if (selected) {
-      return selected.id === UNASSIGNED_TOPIC_ID
-        ? { assigned: false }
-        : { topicIds: { operator: "any of" as const, values: [selected.id] } };
-    }
-    if (openGroup) {
-      return {
-        topicIds: {
-          operator: "any of" as const,
-          values: openGroup.topics.map((topic) => topic.id),
-        },
-      };
-    }
-    return {};
-  })();
-  const useTraces = storyTraces.get(story)!;
-  const traces = useTraces(showTraceList ? traceQuery : null);
-  const topicColors = useMemo(
-    () => new Map(allTopics.map((topic) => [topic.id, topic.color])),
-    [allTopics],
-  );
-  const labelColors = useMemo(() => labelColorsFromGroups(groups), [groups]);
+  const open = groups.find((group) => group.id === controls.openGroupId);
+  const selected =
+    pickedTopic === UNASSIGNED_TOPIC_ID
+      ? unassigned
+      : open?.topics.find((topic) => topic.id === pickedTopic);
+  const listed = selected ?? open;
+  const topics = groups.flatMap((group) => group.topics);
+  if (unassigned) topics.push(unassigned);
+  const ids = selected ? [selected.id] : open?.topics.map((topic) => topic.id);
+  const query: TopicTraceQuery = {};
+  if (selected?.id === UNASSIGNED_TOPIC_ID) query.assigned = false;
+  else if (ids) query.topicIds = { operator: "any of", values: ids };
+  const traces = story.useTraces(showTraceList ? query : null);
 
   const scatter = (
     <TopicGroupScatter
@@ -103,30 +74,27 @@ function GroupedScatter({
           topics={scatter}
           traces={
             <TopicTraceList
-              key={selected?.id ?? openGroup?.id ?? "all"}
+              key={listed?.id}
               rowHeightKey="topicTracesScatterStory"
               projectId="storybook-topics"
-              title={selected?.name ?? openGroup?.name ?? "All traces"}
+              title={listed?.name ?? "All traces"}
               description={selected?.description}
-              swatchColor={selected?.color ?? openGroup?.color}
+              swatchColor={listed?.color}
               titleBadge={
-                selectedGroup
-                  ? {
-                      text: selectedGroup.name,
-                      color: selectedGroup.badgeColor,
-                      ownLine: true,
-                    }
-                  : undefined
+                selected &&
+                open && {
+                  text: open.name,
+                  color: open.badgeColor,
+                  ownLine: true,
+                }
               }
               traces={traces}
-              totalCount={
-                selected?.count ?? openGroup?.count ?? story.facet.counts.total
+              totalCount={traces.rows.length}
+              shareOf={listed && story.facet.counts.total}
+              topicColors={
+                new Map(topics.map((topic) => [topic.id, topic.color]))
               }
-              shareOf={
-                selected || openGroup ? story.facet.counts.total : undefined
-              }
-              topicColors={topicColors}
-              labelColors={labelColors}
+              labelColors={labelColorsFromGroups(groups)}
               peekView={{
                 itemType: "TRACE",
                 tableName: "topics-scatter-traces",

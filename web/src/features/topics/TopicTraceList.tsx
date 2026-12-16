@@ -34,11 +34,7 @@ import { FacetTraceSource } from "./useFacetTopicTraces";
 import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
 import { TopicsTraceToolbar } from "./TopicsTraceToolbar";
 import { TopicSummaryBadge } from "./TopicSummaryBadge";
-import {
-  type CategoryBadgeColor,
-  resolveTopicDisplaySummary,
-  resolveTopicRowBadge,
-} from "./topic-status-badges";
+import { type LabelColors, topicSummary } from "./topic-status-badges";
 
 /** With the table's own 4px (8px on the first column), cells end up 16px from each edge. */
 const CELL = "block px-3";
@@ -238,16 +234,7 @@ export function TopicTraceList({
       size: summaryWidth,
       minSize: 180,
       cell: ({ row }) => {
-        const badge = resolveTopicRowBadge({
-          outcome: row.original.outcome,
-          labels: row.original.labels,
-          labelColors,
-        });
-        const summary = resolveTopicDisplaySummary({
-          summary: row.original.summary,
-          outcome: row.original.outcome,
-          labels: row.original.labels,
-        });
+        const { badge, summary } = topicSummary(row.original, labelColors);
         const stackInSummary = wrapsSummary && summaryWidth < 420;
         let summaryLayoutClass = "items-center gap-2";
         if (stackInSummary) summaryLayoutClass = "flex-col items-start gap-1";
@@ -434,7 +421,7 @@ type TopicTraceListProps = {
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
   /** Maps categorical facet label names to their group badge hues. */
-  labelColors?: ReadonlyMap<string, CategoryBadgeColor>;
+  labelColors?: LabelColors;
 };
 
 function countLabel(count: number, shareOf: number | undefined) {

@@ -1,152 +1,73 @@
 import { describe, expect, it } from "vitest";
-import {
-  getTopicSummaryStatus,
-  resolveTopicDisplaySummary,
-  resolveTopicRowBadge,
-} from "./topic-status-badges";
+import { topicSummary } from "./topic-status-badges";
 import { traceTopicRows } from "./trace/trace-topic-rows";
 
-describe("topic status and categorical label badges", () => {
-  it("maps non-complete summary states with concise descriptions and excludes complete/awaiting_map", () => {
-    expect(getTopicSummaryStatus("not_applicable")).toMatchObject({
-      label: "Not applicable",
-      description: "Model found nothing applicable for this facet.",
-    });
-    expect(getTopicSummaryStatus("insufficient_input")).toMatchObject({
-      label: "Insufficient input",
-      description: "Not enough readable trace content to summarize.",
-    });
-    expect(getTopicSummaryStatus("input_too_large")).toMatchObject({
-      label: "Input too large",
-      description: "Trace exceeded the 800k-char limit.",
-    });
-    expect(getTopicSummaryStatus("empty_input")).toMatchObject({
-      label: "Empty input",
-      description: "Trace had no readable content.",
-    });
-    expect(getTopicSummaryStatus("complete")).toBeNull();
-    expect(getTopicSummaryStatus("assigned")).toBeNull();
-    expect(getTopicSummaryStatus("outlier")).toBeNull();
-    expect(getTopicSummaryStatus("awaiting_map")).toBeNull();
-  });
-
-  it("enforces at most one badge per row and keeps unlabeled complete rows badge-free", () => {
+describe("topic summaries", () => {
+  it("shows a status instead of a label without hiding real prose", () => {
+    const summary = "Automated sync finished cleanly.";
     expect(
-      resolveTopicRowBadge({ outcome: "assigned", labels: [] }),
-    ).toBeNull();
-    expect(
-      resolveTopicRowBadge({ outcome: "awaiting_map", labels: [] }),
-    ).toBeNull();
-    expect(
-      resolveTopicRowBadge({
-        outcome: "awaiting_map",
-        labels: ["Negative"],
-      }),
-    ).toMatchObject({ kind: "category", text: "Negative" });
-    expect(
-      resolveTopicRowBadge({
+      topicSummary({
         outcome: "not_applicable",
         labels: ["Negative"],
+        summary,
       }),
-    ).toMatchObject({ kind: "status", meta: { label: "Not applicable" } });
+    ).toMatchObject({
+      badge: { text: "Not applicable", description: expect.any(String) },
+      summary,
+    });
   });
 
-  it("preserves real non-sentinel prose alongside non-complete states and strips sentinels or leading labels", () => {
+  it("hides placeholder prose only for non-complete summaries", () => {
+    const summary = "No applicable summary.";
     expect(
-      resolveTopicDisplaySummary({
-        summary: "Negative: user corrected the SQL query.",
-        outcome: "assigned",
-        labels: ["Negative"],
-      }),
-    ).toBe("user corrected the SQL query.");
+      topicSummary({ outcome: "insufficient_input", summary }).summary,
+    ).toBeUndefined();
     expect(
-      resolveTopicDisplaySummary({
-        summary: "Automated job succeeded with no user-facing error.",
-        outcome: "not_applicable",
-      }),
-    ).toBe("Automated job succeeded with no user-facing error.");
-    expect(
-      resolveTopicDisplaySummary({
-        summary: "not_applicable",
-        outcome: "not_applicable",
-      }),
-    ).toBeNull();
-    expect(
-      resolveTopicDisplaySummary({
-        summary: "No applicable summary.",
-        outcome: "insufficient_input",
-      }),
-    ).toBeNull();
+      topicSummary({ outcome: "empty_input", summary: "Empty input" }).summary,
+    ).toBeUndefined();
+    for (const outcome of ["assigned", "complete", "awaiting_map", "outlier"]) {
+      expect(topicSummary({ outcome, summary })).toEqual({ summary });
+    }
   });
 
-  it("maps trace peek rows with concise status tooltips, no awaiting_map badge, and real summary prose", () => {
+  it("keeps the label and group color but removes the repeated prefix", () => {
+    const labels = ["Negative"];
+    const summary = "Negative: User corrected the SQL query.";
+    const colors = new Map([["Negative", "teal"]] as const);
+    for (const outcome of ["assigned", "awaiting_map"]) {
+      expect(topicSummary({ outcome, labels, summary }, colors)).toEqual({
+        badge: { text: "Negative", color: "teal" },
+        summary: "User corrected the SQL query.",
+      });
+    }
+  });
+
+  it("keeps trace peek status explanations separate from the facet summary", () => {
+    const facet = {
+      name: "Intent",
+      runId: null,
+      ruleName: null,
+      label: null,
+      topicId: null,
+      topicName: null,
+      topicIndex: -1,
+    };
+    const summary = "Asked how to rotate API keys.";
     const rows = traceTopicRows([
-      {
-        facetId: "issues",
-        name: "Issues",
-        runId: null,
-        ruleName: null,
-        summary: "Automated sync finished cleanly without errors.",
-        label: null,
-        outcome: "not_applicable",
-        topicId: null,
-        topicName: null,
-        topicIndex: -1,
-      },
-      {
-        facetId: "outcome",
-        name: "Outcome",
-        runId: null,
-        ruleName: null,
-        summary: "",
-        label: null,
-        outcome: "input_too_large",
-        topicId: null,
-        topicName: null,
-        topicIndex: -1,
-      },
-      {
-        facetId: "intent",
-        name: "Intent",
-        runId: null,
-        ruleName: null,
-        summary: "Asked how to rotate API keys.",
-        label: null,
-        outcome: "awaiting_map",
-        topicId: null,
-        topicName: null,
-        topicIndex: -1,
-      },
+      { ...facet, facetId: "issues", outcome: "not_applicable", summary },
+      { ...facet, facetId: "outcome", outcome: "input_too_large", summary: "" },
+      { ...facet, facetId: "intent", outcome: "awaiting_map", summary },
     ]);
-
-    expect(rows[0]).toMatchObject({
-      label: "Issues",
-      description: "Automated sync finished cleanly without errors.",
-      values: [
-        {
-          text: "Not applicable",
-          tooltip: {
-            description: "Model found nothing applicable for this facet.",
-          },
-        },
-      ],
-    });
-    expect(rows[1]).toMatchObject({
-      label: "Outcome",
-      description: undefined,
-      values: [
-        {
-          text: "Input too large",
-          tooltip: {
-            description: "Trace exceeded the 800k-char limit.",
-          },
-        },
-      ],
-    });
-    expect(rows[2]).toMatchObject({
-      label: "Intent",
-      description: "Asked how to rotate API keys.",
-      values: [],
-    });
+    expect(rows).toMatchObject([
+      {
+        description: summary,
+        values: [{ text: "Not applicable", description: expect.any(String) }],
+      },
+      {
+        description: undefined,
+        values: [{ text: "Input too large", description: expect.any(String) }],
+      },
+      { description: summary, values: [] },
+    ]);
   });
 });

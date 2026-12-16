@@ -1,11 +1,6 @@
 import { type RouterOutputs } from "@/src/utils/api";
 import { treemapBadgeColor } from "@/src/features/topics/topic-map-colors";
-import {
-  categoryLabelColor,
-  getTopicSummaryStatus,
-  getTopicTraceDetailStatus,
-  resolveTopicDisplaySummary,
-} from "@/src/features/topics/topic-status-badges";
+import { topicSummary, unassignedBadge } from "../topic-status-badges";
 
 type TraceTopicFacet = RouterOutputs["topics"]["forTrace"][number];
 
@@ -17,41 +12,18 @@ export const labeledTopicName = (
     ? `${result.label}: ${result.topicName}`
     : (result.topicName ?? result.label);
 
+function facetSummary({ summary, outcome, label }: TraceTopicFacet) {
+  return topicSummary({
+    summary,
+    outcome,
+    labels: label ? [label] : undefined,
+  });
+}
+
 function unassignedRowValues(status: TraceTopicFacet) {
-  const nonComplete = getTopicSummaryStatus(status.outcome);
-  if (nonComplete) {
-    return [
-      {
-        text: nonComplete.label,
-        color: nonComplete.color,
-        leadingIcon: nonComplete.icon,
-        tooltip: {
-          description: nonComplete.description,
-        },
-      },
-    ];
-  }
-  if (status.label) {
-    return [
-      {
-        text: status.label,
-        color: categoryLabelColor(status.label),
-      },
-    ];
-  }
-  const detailStatus = getTopicTraceDetailStatus(status.outcome);
-  if (detailStatus) {
-    return [
-      {
-        text: detailStatus.label,
-        color: detailStatus.color,
-        leadingIcon: detailStatus.icon,
-        tooltip: {
-          description: detailStatus.description,
-        },
-      },
-    ];
-  }
+  const { badge } = facetSummary(status);
+  if (badge) return [badge];
+  if (status.outcome === "outlier") return [unassignedBadge];
   if (status.outcome === "awaiting_map") return [];
   return [{ text: "Not analyzed yet", color: "filled" as const }];
 }
@@ -70,17 +42,10 @@ export function traceTopicRows(facets: TraceTopicFacet[]) {
     const status =
       results.find((result) => result.outcome !== "awaiting_map") ?? results[0];
     const summarySource = results.find((result) => result.summary) ?? status;
-    const description =
-      resolveTopicDisplaySummary({
-        summary: summarySource.summary,
-        outcome: summarySource.outcome,
-        labels: summarySource.label ? [summarySource.label] : undefined,
-      }) ?? undefined;
-
     return {
       id: facetId,
       label: results[0].name,
-      description,
+      description: facetSummary(summarySource).summary,
       values:
         assigned.length > 0
           ? assigned.map((result) => ({

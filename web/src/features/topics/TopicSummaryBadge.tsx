@@ -1,40 +1,35 @@
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import { BadgeTooltipContent } from "@/src/components/ObservabilityEntityDetailHeader/BadgeTooltipContent";
 import { type TopicRowBadge } from "./topic-status-badges";
 
 type TopicSummaryBadgeProps = {
   badge: TopicRowBadge;
-  size?: "sm" | "md" | "default";
+  size?: "sm" | "default";
   shouldWrap?: boolean;
 };
 
-/**
- * Renders a single Topics non-summary status badge or categorical label badge
- * with a concise hover tooltip showing the full untruncated label and, for
- * status badges, a short description.
- */
+/** The portaled tooltip needs its own replay mask for customer labels. */
 export function TopicSummaryBadge({
-  badge,
+  badge: { text, color, leadingIcon: Icon, description },
   size = "sm",
   shouldWrap = false,
 }: TopicSummaryBadgeProps) {
-  const title = badge.kind === "category" ? badge.text : badge.meta.label;
-  const color = badge.kind === "category" ? badge.color : badge.meta.color;
-  const leadingIcon = badge.kind === "category" ? undefined : badge.meta.icon;
-  const description =
-    badge.kind === "category" ? undefined : badge.meta.description;
-
   return (
     <CustomTooltip
       width="compact"
       padding="uniform"
       content={
-        <BadgeTooltipContent
-          title={title}
-          leadingIcon={leadingIcon}
-          description={description}
-        />
+        <div className="ph-no-capture flex min-w-0 flex-col gap-1 text-xs">
+          <span className="text-foreground flex max-w-full min-w-0 items-center gap-1.5 font-bold">
+            {Icon && <Icon aria-hidden size="sm" />}
+            <span className="min-w-0 wrap-anywhere">{text}</span>
+          </span>
+          {description && (
+            <p className="text-muted-foreground leading-snug text-pretty">
+              {description}
+            </p>
+          )}
+        </div>
       }
     >
       {({ getTriggerProps }) => (
@@ -43,10 +38,10 @@ export function TopicSummaryBadge({
           className="inline-flex max-w-full min-w-0 cursor-help"
         >
           <Badge
-            text={title}
+            text={text}
             color={color}
             size={size}
-            leadingIcon={leadingIcon}
+            leadingIcon={Icon}
             shouldWrap={shouldWrap}
             title=""
           />

@@ -375,12 +375,6 @@ export const DescriptionTooltipWhenClipped = meta.story({
   },
 });
 
-const storyTraces = new Map(
-  [sentimentGroupsStory, outcomeGroupsStory, statusAndLabelBadgesStory].map(
-    (story) => [story, staticTopicTraces(story.rows)],
-  ),
-);
-
 function GroupedTreemap({
   story,
   height,
@@ -408,7 +402,7 @@ function GroupedTreemap({
       <TopicTreemapView
         {...args}
         facet={story.facet}
-        useTraces={storyTraces.get(story) ?? args.useTraces}
+        useTraces={story.useTraces}
         showUnassigned={controls.grouped || controls.showUnassigned}
         groupControls={controls.grouped ? controls : undefined}
       />
