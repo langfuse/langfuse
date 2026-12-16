@@ -133,10 +133,11 @@ const toCsvRows = (breakdown: UsageBreakdown) => {
 };
 
 /**
- * Subtitle for the chart total. A billing-period total is the daily-bucket
- * sum. Anywhere else, weekly, monthly, and hourly bars are an approximation
- * of that sum. A Stripe headline is the preview-invoice quantity, which can
- * differ from the daily sum even when the bars are daily.
+ * Subtitle for the chart total. The billing period is counted in daily
+ * buckets, and its bars are daily too, so the legend matches that total.
+ * Weekly, monthly, and hourly bars are an approximation of a daily sum.
+ * A Stripe headline is the preview-invoice quantity, which can differ from
+ * the daily sum even when the bars are daily.
  */
 const usageTotalLabel = ({
   total,
@@ -186,12 +187,22 @@ export const OrganizationUsageBreakdown = ({
     () => toAbsoluteTimeRange(timeRange),
     [timeRange],
   );
+  // The billing period stays on daily buckets even when it is only a day or
+  // two old (auto granularity would pick hours) or longer than two months
+  // (auto granularity would pick weeks).
+  const countedByDay = Boolean(
+    billingPeriod &&
+    absoluteTimeRange &&
+    absoluteTimeRange.from.getTime() === billingPeriod.start.getTime() &&
+    absoluteTimeRange.to.getTime() === billingPeriod.end.getTime(),
+  );
 
   const breakdown = api.organizationUsage.breakdown.useQuery(
     {
       orgId,
       from: absoluteTimeRange?.from ?? new Date(),
       to: absoluteTimeRange?.to ?? new Date(),
+      ...(countedByDay ? { granularity: "day" as const } : {}),
     },
     {
       enabled: Boolean(absoluteTimeRange),
@@ -202,12 +213,6 @@ export const OrganizationUsageBreakdown = ({
   const chart = useMemo(
     () => (breakdown.data ? toChartData(breakdown.data, groupBy) : null),
     [breakdown.data, groupBy],
-  );
-  const countedByDay = Boolean(
-    billingPeriod &&
-    absoluteTimeRange &&
-    absoluteTimeRange.from.getTime() === billingPeriod.start.getTime() &&
-    absoluteTimeRange.to.getTime() === billingPeriod.end.getTime(),
   );
   const { shouldWarn, proceed } = useLargeDatasetGuard(
     breakdown.data
@@ -252,7 +257,7 @@ export const OrganizationUsageBreakdown = ({
                   countedByDay,
                   approximate:
                     (countedByDay && headlineIsInvoiceQuantity) ||
-                    (!countedByDay && breakdown.data.granularity !== "day"),
+                    breakdown.data.granularity !== "day",
                 })
               : "Units (traces, observations, scores)"}
           </p>

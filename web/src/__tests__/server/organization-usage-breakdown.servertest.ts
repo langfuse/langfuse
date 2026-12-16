@@ -397,6 +397,18 @@ describe("billing period totals", () => {
     expect(breakdown.granularity).toBe("week");
     expect(breakdown.projects.map((project) => project.id)).toEqual([live]);
     expect(headline).toBe(3);
+
+    const daily = await getOrgUsageBreakdown({
+      prisma,
+      orgId,
+      from,
+      to,
+      granularity: "day",
+      writeMode: "events_only",
+    });
+    expect(daily.granularity).toBe("day");
+    expect(sumCounts(daily.rows)).toBe(headline);
+    expect(daily.dayTotal).toBe(headline);
     // The number shown for the billing period stays on daily buckets, even
     // when the bars switch to weeks past 62 days.
     expect(breakdown.dayTotal).toBe(headline);

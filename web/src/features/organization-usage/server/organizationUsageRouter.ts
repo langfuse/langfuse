@@ -16,6 +16,10 @@ export const organizationUsageRouter = createTRPCRouter({
           orgId: z.string(),
           from: z.date(),
           to: z.date(),
+          // The billing page asks for days so the bars, legend, and period
+          // total count the same buckets. Omitted ranges pick a granularity
+          // from their length.
+          granularity: z.enum(["hour", "day", "week", "month"]).optional(),
         })
         .refine((input) => input.from < input.to, {
           message: "from must be before to",
@@ -39,6 +43,7 @@ export const organizationUsageRouter = createTRPCRouter({
         orgId: input.orgId,
         from: input.from,
         to: input.to,
+        granularity: input.granularity,
       });
     }),
 });
