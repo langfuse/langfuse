@@ -30,9 +30,6 @@ vi.mock("@/src/features/ai-gateway/server/provider/getGatewayFetch", () => ({
 const getVertexAccessToken = vi.hoisted(() =>
   vi.fn(async () => "vertex-access-token"),
 );
-const testModelCall = vi.hoisted(() =>
-  vi.fn<typeof SharedServer.testModelCall>(),
-);
 const assumeGatewayBedrockRole = vi.hoisted(() =>
   vi.fn(async () => ({
     accessKeyId: "ASIA-DISCOVERY-KEY",
@@ -52,7 +49,6 @@ vi.mock(
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof SharedServer>()),
   generateVertexAccessTokenForServiceAccount: getVertexAccessToken,
-  testModelCall,
 }));
 
 const openAiModels = [
@@ -939,17 +935,11 @@ describe("AI Gateway path credential check", () => {
   });
 });
 
-describe("AI Gateway model credential check", () => {
-  const modelNotServed = Object.assign(new Error("Not Found"), {
-    statusCode: 404,
-    responseBody: JSON.stringify({
-      error: { message: "The model `gpt-4o-mini` does not exist." },
-    }),
-  });
-
+describe("AI Gateway model-list credential check", () => {
   const testKey = (params: {
     provider: "OPENAI" | "ANTHROPIC";
     baseURL: string | null;
+    extraHeaders?: Record<string, string>;
     fetcher: typeof fetch;
   }) => {
     vi.mocked(getGatewayFetch).mockReturnValue(params.fetcher);
@@ -958,28 +948,22 @@ describe("AI Gateway model credential check", () => {
       provider: params.provider,
       credential: "sk-test",
       baseURL: params.baseURL,
+      extraHeaders: params.extraHeaders,
     });
   };
 
-  beforeEach(() => {
-    testModelCall.mockReset();
-  });
-
-  it("accepts a key an OpenAI-compatible base URL lists its models for when it does not serve the test model", async () => {
-    testModelCall.mockRejectedValue(modelNotServed);
-    const fetcher = vi.fn<typeof fetch>(async () =>
-      Response.json({
-        object: "list",
-        data: [
-          {
-            id: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-            object: "model",
-            created: 1763251200,
-            owned_by: "vllm",
-          },
-        ],
-      }),
-    );
+  it("checks an OpenAI key with GET /v1/models and rejects non-list 2xx responses", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          object: "list",
+          data: [{ id: "deepseek-ai/DeepSeek-V4.1-Flash-1017" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("<html>not an api</html>", { status: 200 }),
+      );
 
     await expect(
       testKey({
@@ -994,22 +978,111 @@ describe("AI Gateway model credential check", () => {
     expect(
       new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("authorization"),
     ).toBe("Bearer sk-test");
+
+    await expect(
+      testKey({
+        provider: "OPENAI",
+        baseURL: "https://93.184.215.14/v1",
+        fetcher,
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 200 },
+    });
   });
 
-  it("accepts a key an Anthropic-compatible base URL lists its models for when it does not serve the test model", async () => {
-    testModelCall.mockRejectedValue(modelNotServed);
-    const fetcher = vi.fn<typeof fetch>(async () =>
-      Response.json({
-        data: [
-          {
-            id: "claude-sonnet-4-5",
-            display_name: "Claude Sonnet 4.5",
-            created_at: "2026-09-29T00:00:00Z",
-          },
-        ],
-        has_more: false,
-      }),
+  it("checks an official Anthropic key with x-api-key and anthropic-version without falling back to Bearer", async () => {
+    const invalidKeyBody = {
+      type: "error",
+      error: { type: "authentication_error", message: "invalid x-api-key" },
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            {
+              id: "claude-sonnet-4-5",
+              display_name: "Claude Sonnet 4.5",
+              created_at: "2026-09-29T00:00:00Z",
+            },
+          ],
+          has_more: false,
+        }),
+      )
+      .mockResolvedValueOnce(Response.json(invalidKeyBody, { status: 401 }));
+
+    await expect(
+      testKey({ provider: "ANTHROPIC", baseURL: null, fetcher }),
+    ).resolves.toEqual({ modelListingDenied: false });
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
+      "https://api.anthropic.com/v1/models",
     );
+    const firstHeaders = new Headers(fetcher.mock.calls[0]?.[1]?.headers);
+    expect(firstHeaders.get("x-api-key")).toBe("sk-test");
+    expect(firstHeaders.get("anthropic-version")).toBe("2023-06-01");
+    expect(firstHeaders.get("authorization")).toBeNull();
+
+    await expect(
+      testKey({ provider: "ANTHROPIC", baseURL: null, fetcher }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 401, body: JSON.stringify(invalidKeyBody) },
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to Bearer auth on /models for a custom Anthropic base URL that rejects x-api-key with 401", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      if (headers.get("authorization") === "Bearer sk-test") {
+        return Response.json({
+          object: "list",
+          data: [{ id: "claude-haiku-4-5", object: "model", created: 0 }],
+        });
+      }
+      return Response.json(
+        { error: { message: "missing bearer token" } },
+        { status: 401 },
+      );
+    });
+
+    await expect(
+      testKey({
+        provider: "ANTHROPIC",
+        baseURL: "https://93.184.215.14",
+        fetcher,
+      }),
+    ).resolves.toEqual({ modelListingDenied: false });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
+      "https://93.184.215.14/v1/models",
+    );
+    expect(
+      new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("x-api-key"),
+    ).toBe("sk-test");
+    expect(
+      new Headers(fetcher.mock.calls[1]?.[1]?.headers).get("authorization"),
+    ).toBe("Bearer sk-test");
+    expect(
+      new Headers(fetcher.mock.calls[1]?.[1]?.headers).get("x-api-key"),
+    ).toBeNull();
+  });
+
+  it("keeps the primary x-api-key rejection when a custom Anthropic base URL also rejects Bearer", async () => {
+    const primaryBody = {
+      type: "error",
+      error: { type: "authentication_error", message: "invalid x-api-key" },
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(primaryBody, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: { message: "invalid bearer token" } },
+          { status: 401 },
+        ),
+      );
 
     await expect(
       testKey({
@@ -1017,40 +1090,28 @@ describe("AI Gateway model credential check", () => {
         baseURL: "https://93.184.215.14/v1",
         fetcher,
       }),
-    ).resolves.toEqual({ modelListingDenied: false });
-    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
-      "https://93.184.215.14/v1/models?limit=1000",
-    );
-    expect(
-      new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("x-api-key"),
-    ).toBe("sk-test");
-  });
-
-  it("keeps the test model's answer when a custom base URL also refuses to list models", async () => {
-    testModelCall.mockRejectedValue(modelNotServed);
-
-    await expect(
-      testKey({
-        provider: "OPENAI",
-        baseURL: "https://93.184.215.14/v1",
-        fetcher: async () => new Response(null, { status: 401 }),
-      }),
     ).rejects.toMatchObject({
       httpCode: 400,
-      providerResponse: { status: 404, body: modelNotServed.responseBody },
+      providerResponse: { status: 401, body: JSON.stringify(primaryBody) },
     });
   });
 
-  it("does not list models when the official OpenAI endpoint rejects the test model call", async () => {
-    testModelCall.mockRejectedValue(modelNotServed);
+  it("preserves a custom anthropic-version header without duplicating the default", async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
-      Response.json({ data: [] }),
+      Response.json({ data: [], has_more: false }),
     );
 
     await expect(
-      testKey({ provider: "OPENAI", baseURL: null, fetcher }),
-    ).rejects.toMatchObject({ providerResponse: { status: 404 } });
-    expect(fetcher).not.toHaveBeenCalled();
+      testKey({
+        provider: "ANTHROPIC",
+        baseURL: "https://93.184.215.14/v1",
+        extraHeaders: { "Anthropic-Version": "2026-01-01" },
+        fetcher,
+      }),
+    ).resolves.toEqual({ modelListingDenied: false });
+    expect(
+      new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("anthropic-version"),
+    ).toBe("2026-01-01");
   });
 
   it("discovers Bedrock models with SigV4 headers when authenticated by IAM role", async () => {

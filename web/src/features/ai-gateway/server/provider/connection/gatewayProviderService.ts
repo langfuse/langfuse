@@ -15,9 +15,7 @@ import {
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
-  LLMAdapter,
   resolveUpdatedExtraHeaders,
-  testModelCall,
   validateLlmConnectionBaseURL,
 } from "@langfuse/shared/src/server";
 import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
@@ -75,10 +73,7 @@ import { GatewayModelCatalogService } from "../models/gatewayModelCatalogService
 import { getModelDiscoveryAdapter } from "../models/modelDiscoveryRegistry";
 import { requestJson } from "../models/adapters/shared";
 import type { ModelDiscoveryError } from "../models/types";
-import {
-  getProviderAnswerFromCallError,
-  ProviderCredentialRejectedError,
-} from "./ProviderCredentialRejectedError";
+import { ProviderCredentialRejectedError } from "./ProviderCredentialRejectedError";
 
 /** The AWS SDK's answer is not kept by model discovery, only its category. */
 const BEDROCK_FAILURE_DESCRIPTIONS: Record<ModelDiscoveryError, string> = {
@@ -984,79 +979,55 @@ async function validateGatewayCredential(
 
   const definition = getGatewayProviderDefinition(params.provider);
   const check = definition.credentialCheck;
-  if ("path" in check) {
-    return checkCredentialEndpoint({
-      url: new URL(`${params.baseURL ?? definition.baseUrl}${check.path}`),
+  const url = new URL(`${params.baseURL ?? definition.baseUrl}${check.path}`);
+  const defaultHeaders: Record<string, string> | undefined =
+    params.provider === "ANTHROPIC"
+      ? { "anthropic-version": "2023-06-01" }
+      : undefined;
+
+  try {
+    return await checkCredentialEndpoint({
+      url,
       credential: params.credential,
+      authType: definition.authType,
+      defaultHeaders,
       baseURL: params.baseURL,
       extraHeaders: params.extraHeaders,
       usable: check.usable,
     });
-  }
-
-  const adapter =
-    params.provider === "ANTHROPIC" ? LLMAdapter.Anthropic : LLMAdapter.OpenAI;
-
-  try {
-    await testModelCall({
-      provider: params.provider.toLowerCase(),
-      model: check.model,
-      apiKey: {
-        id: "gateway-credential-validation",
-        projectId: "gateway-credential-validation",
-        createdAt: new Date(0),
-        updatedAt: new Date(0),
-        adapter,
-        provider: params.provider.toLowerCase(),
-        displaySecretKey: "",
-        secretKey: encrypt(params.credential),
-        ...toStoredEndpoint(params),
-        baseURL: params.baseURL ?? definition.baseUrl,
-        customModels: [],
-        withDefaultModels: true,
-        config: null,
-      },
-      timeout: 10_000,
-    });
   } catch (error) {
-    // A compatible proxy may not serve the test model. A custom base URL that
-    // lists its models for the key has accepted the key all the same.
-    if (params.baseURL && (await listsModelsForKey(params))) {
-      return { modelListingDenied: false };
+    // Multi-protocol gateways behind a custom Anthropic base URL may accept
+    // `x-api-key` on `/messages` while authenticating `/models` with Bearer.
+    if (
+      params.provider === "ANTHROPIC" &&
+      params.baseURL &&
+      error instanceof ProviderCredentialRejectedError &&
+      error.providerResponse.status === 401
+    ) {
+      try {
+        return await checkCredentialEndpoint({
+          url,
+          credential: params.credential,
+          authType: "bearer",
+          defaultHeaders,
+          baseURL: params.baseURL,
+          extraHeaders: params.extraHeaders,
+          usable: check.usable,
+        });
+      } catch {
+        throw error;
+      }
     }
-    throw new ProviderCredentialRejectedError(
-      getProviderAnswerFromCallError(error),
-    );
+    throw error;
   }
-  return { modelListingDenied: false };
-}
-
-async function listsModelsForKey(
-  params: {
-    provider: GatewayProviderName;
-    credential: string;
-    config: GatewayProviderConfig | null;
-  } & ConnectionEndpoint,
-): Promise<boolean> {
-  const extraHeaders = params.extraHeaders ?? {};
-  const result = await getModelDiscoveryAdapter(params.provider).fetchCatalog({
-    credential: params.credential,
-    config: params.config,
-    baseURL: params.baseURL,
-    extraHeaders,
-    fetcher: getGatewayFetch({
-      baseURL: params.baseURL,
-      extraHeaders,
-      logContext: "AI Gateway credential validation",
-    }),
-  });
-  return result.success;
 }
 
 async function checkCredentialEndpoint(
   params: {
     url: URL;
     credential: string;
+    authType?: "bearer" | "x-api-key";
+    defaultHeaders?: Record<string, string>;
     usable?: (body: unknown) => boolean;
   } & ConnectionEndpoint,
 ): Promise<GatewayCredentialValidation> {
@@ -1068,7 +1039,12 @@ async function checkCredentialEndpoint(
       logContext: "AI Gateway credential validation",
     }),
     url: params.url,
-    headers: { ...extraHeaders, Authorization: `Bearer ${params.credential}` },
+    headers: buildCredentialCheckHeaders({
+      credential: params.credential,
+      authType: params.authType ?? "bearer",
+      defaultHeaders: params.defaultHeaders,
+      extraHeaders,
+    }),
   });
   // Providers answer a bad key with any 4xx, so only an outage is retryable.
   // A user-supplied endpoint that cannot be reached or fails is a bad input.
@@ -1091,6 +1067,30 @@ async function checkCredentialEndpoint(
     });
   }
   return { modelListingDenied: false };
+}
+
+function buildCredentialCheckHeaders(params: {
+  credential: string;
+  authType: "bearer" | "x-api-key";
+  defaultHeaders?: Record<string, string>;
+  extraHeaders: Record<string, string>;
+}) {
+  const headers: Record<string, string> = {};
+  const extraLowerNames = new Set(
+    Object.keys(params.extraHeaders).map((name) => name.toLowerCase()),
+  );
+  for (const [name, value] of Object.entries(params.defaultHeaders ?? {})) {
+    if (!extraLowerNames.has(name.toLowerCase())) {
+      headers[name] = value;
+    }
+  }
+  Object.assign(headers, params.extraHeaders);
+  if (params.authType === "x-api-key") {
+    headers["x-api-key"] = params.credential;
+  } else {
+    headers.Authorization = `Bearer ${params.credential}`;
+  }
+  return headers;
 }
 
 type CredentialValidator = (
