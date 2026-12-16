@@ -13,7 +13,41 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 
+import styles from "./GatewayMcpServerTemplateGallery.module.css";
+
 const REQUEST_MCP_SERVER_URL = buildGatewayFeatureRequestUrl("mcp");
+
+const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
+  linear: styles.linear,
+  atlassian: styles.atlassian,
+  sentry: styles.sentry,
+  posthog: styles.posthog,
+  stripe: styles.stripe,
+  cloudflare: styles.cloudflare,
+  supabase: styles.supabase,
+  neon: styles.neon,
+  clerk: styles.clerk,
+  prisma: styles.prisma,
+  semgrep: styles.semgrep,
+  hubspot: styles.hubspot,
+  asana: styles.asana,
+  paypal: styles.paypal,
+  intercom: styles.intercom,
+  pylon: styles.pylon,
+  miro: styles.miro,
+  monday: styles.monday,
+  box: styles.box,
+  square: styles.square,
+  wix: styles.wix,
+  netlify: styles.netlify,
+  upstash: styles.upstash,
+  context7: styles.context7,
+  deepwiki: styles.deepwiki,
+  huggingface: styles.huggingface,
+  tavily: styles.tavily,
+  firecrawl: styles.firecrawl,
+  apify: styles.apify,
+};
 
 const ALL_TABS: readonly GatewayMcpServerTemplateGalleryTab[] = [
   "all",
@@ -175,7 +209,6 @@ type McpTemplateCardProps = {
 };
 
 function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
-  const Icon = template.icon;
   const handleSelect = () => onSelect(template);
 
   return (
@@ -183,7 +216,7 @@ function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
       name={template.name}
       description={template.description}
       previewHue="neutral"
-      preview={<Icon size="xl" aria-hidden />}
+      preview={<McpTemplateIcon template={template} />}
       onSelect={handleSelect}
     />
   );
@@ -194,15 +227,23 @@ function McpTemplateSizerCard({
 }: {
   template: GatewayMcpServerTemplate;
 }) {
-  const Icon = template.icon;
-
   return (
     <GatewayTemplateCard
       name={template.name}
       description={template.description}
       previewHue="neutral"
-      preview={<Icon size="xl" aria-hidden />}
+      preview={<McpTemplateIcon template={template} />}
     />
+  );
+}
+
+function McpTemplateIcon({ template }: { template: GatewayMcpServerTemplate }) {
+  const Icon = template.icon;
+
+  return (
+    <span className={ICON_COLOR_CLASSES[template.id]}>
+      <Icon size="xl" aria-hidden />
+    </span>
   );
 }
 

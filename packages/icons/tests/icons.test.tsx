@@ -8,12 +8,15 @@ import {
   AwsColorMark,
   AzureColorMark,
   AzureMark,
+  FigmaColorMark,
   GeminiColorMark,
   GoogleCloudColorMark,
   HaloMark,
   LakeraMark,
   LangfuseMark,
+  MicrosoftColorMark,
   OpenRouterMark,
+  SlackColorMark,
   XaiMark,
 } from "@langfuse/icons/brand";
 
@@ -32,6 +35,9 @@ test("semantic sizes apply across icon libraries", () => {
     GoogleCloudColorMark,
     GeminiColorMark,
     HaloMark,
+    FigmaColorMark,
+    SlackColorMark,
+    MicrosoftColorMark,
   ]) {
     for (const [size, pixels] of [
       ["sm", 12],
@@ -70,6 +76,9 @@ test("icons do not shrink in flex layouts by default", () => {
     GoogleCloudColorMark,
     GeminiColorMark,
     HaloMark,
+    FigmaColorMark,
+    SlackColorMark,
+    MicrosoftColorMark,
   ]) {
     assert.match(renderToStaticMarkup(<Icon />), /flex-shrink:0/);
   }

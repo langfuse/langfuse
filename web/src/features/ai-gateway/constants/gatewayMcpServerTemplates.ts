@@ -1,7 +1,6 @@
 import {
   BookOpen,
   Database,
-  FileCode,
   Flame,
   Globe,
   Headset,
@@ -11,14 +10,18 @@ import {
   ShieldCheck,
   type IconComponent,
 } from "@langfuse/icons";
-import { LangfuseMark } from "@langfuse/icons/brand";
+import {
+  FigmaColorMark,
+  LangfuseMark,
+  MicrosoftColorMark,
+  SlackColorMark,
+} from "@langfuse/icons/brand";
 import {
   SiAsana,
   SiAtlassian,
   SiBox,
   SiClerk,
   SiCloudflare,
-  SiFigma,
   SiGithub,
   SiHubspot,
   SiHuggingface,
@@ -31,7 +34,6 @@ import {
   SiPosthog,
   SiPrisma,
   SiSentry,
-  SiSlack,
   SiSquare,
   SiStripe,
   SiSupabase,
@@ -155,7 +157,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Slack",
       description: "Search messages, read channels and post replies.",
       category: "productivity",
-      icon: SiSlack,
+      icon: SlackColorMark,
       docsUrl: "https://docs.slack.dev/ai/slack-mcp-server/",
       setupNote:
         "Slack requires a pre-registered Slack app for OAuth (automatic client discovery is not supported).",
@@ -219,7 +221,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Figma",
       description: "Design context, frames, variables and Code Connect.",
       category: "developer",
-      icon: SiFigma,
+      icon: FigmaColorMark,
       docsUrl:
         "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
       setupNote:
@@ -537,7 +539,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Microsoft Learn",
       description: "Official Microsoft and Azure documentation search.",
       category: "productivity",
-      icon: FileCode,
+      icon: MicrosoftColorMark,
       docsUrl: "https://learn.microsoft.com/en-us/training/support/mcp",
       defaultName: "microsoft-learn",
       url: "https://learn.microsoft.com/api/mcp",

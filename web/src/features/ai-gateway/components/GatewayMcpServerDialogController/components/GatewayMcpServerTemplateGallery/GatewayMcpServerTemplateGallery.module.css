@@ -1,0 +1,194 @@
+/* Brand icon colors for single-color marks on the neutral TemplatePreview well. */
+.linear {
+  color: #5e6ad2;
+}
+:global(.dark) .linear {
+  color: #7a86f5;
+}
+
+.atlassian {
+  color: #0052cc;
+}
+:global(.dark) .atlassian {
+  color: #4c9aff;
+}
+
+.sentry {
+  color: #6c5fc7;
+}
+:global(.dark) .sentry {
+  color: #9e8cfc;
+}
+
+.posthog {
+  color: #f54e00;
+}
+:global(.dark) .posthog {
+  color: #ff6b2b;
+}
+
+.stripe {
+  color: #635bff;
+}
+:global(.dark) .stripe {
+  color: #8079ff;
+}
+
+.cloudflare {
+  color: #f38020;
+}
+:global(.dark) .cloudflare {
+  color: #f6821f;
+}
+
+.supabase {
+  color: #3ecf8e;
+}
+
+.neon {
+  color: #00b87c;
+}
+:global(.dark) .neon {
+  color: #00e599;
+}
+
+.clerk {
+  color: #6c47ff;
+}
+:global(.dark) .clerk {
+  color: #8b6dff;
+}
+
+.prisma {
+  color: #5a67d8;
+}
+:global(.dark) .prisma {
+  color: #7f9cf5;
+}
+
+.semgrep {
+  color: #00a67e;
+}
+:global(.dark) .semgrep {
+  color: #2ecc87;
+}
+
+.hubspot {
+  color: #ff7a59;
+}
+
+.asana {
+  color: #f06a6a;
+}
+
+.paypal {
+  color: #0070ba;
+}
+:global(.dark) .paypal {
+  color: #009cde;
+}
+
+.intercom {
+  color: #286efa;
+}
+:global(.dark) .intercom {
+  color: #5b92ff;
+}
+
+.pylon {
+  color: #4f46e5;
+}
+:global(.dark) .pylon {
+  color: #818cf8;
+}
+
+.miro {
+  color: #d99b00;
+}
+:global(.dark) .miro {
+  color: #ffd02f;
+}
+
+.monday {
+  color: #ff3d57;
+}
+:global(.dark) .monday {
+  color: #ff5c72;
+}
+
+.box {
+  color: #0061d5;
+}
+:global(.dark) .box {
+  color: #4d94ff;
+}
+
+.square {
+  color: #006aff;
+}
+:global(.dark) .square {
+  color: #3e8bff;
+}
+
+.wix {
+  color: #0c6efc;
+}
+:global(.dark) .wix {
+  color: #4d96ff;
+}
+
+.netlify {
+  color: #00ad9f;
+}
+:global(.dark) .netlify {
+  color: #20c6b7;
+}
+
+.upstash {
+  color: #00b884;
+}
+:global(.dark) .upstash {
+  color: #00e9a3;
+}
+
+.context7 {
+  color: #059669;
+}
+:global(.dark) .context7 {
+  color: #34d399;
+}
+
+.deepwiki {
+  color: #0ea5e9;
+}
+:global(.dark) .deepwiki {
+  color: #38bdf8;
+}
+
+.huggingface {
+  color: #e88b00;
+}
+:global(.dark) .huggingface {
+  color: #ffd21e;
+}
+
+.tavily {
+  color: #2563eb;
+}
+:global(.dark) .tavily {
+  color: #60a5fa;
+}
+
+.firecrawl {
+  color: #ff4c00;
+}
+:global(.dark) .firecrawl {
+  color: #ff6929;
+}
+
+.apify {
+  color: #00a88f;
+}
+:global(.dark) .apify {
+  color: #2dd4bf;
+}
