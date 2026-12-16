@@ -35,14 +35,28 @@ Use this guide when creating, editing, or reviewing reports with `getReport`, `g
    - If a patch fails with a revision conflict, reload with `getReport` before retrying.
 4. Run `validateReport` after your final edit.
 
-## Layouts and properties
+## Report layouts
 
-- **Replacing `layout`:** Supplying `layout` in `patchReportDraft` replaces the entire layout object. Include every field you want to keep (`kind`, `documentIds`, `propertySchema`, `propertyDisplay`). Omit `layout` when only editing document blocks.
-- **Deleting visible documents:** If you delete a document listed in `layout.documentIds`, remove its ID from `layout.documentIds` in the same patch; otherwise the patch is rejected for referencing a missing document.
-- **`default` layout:** Displays only `documentId: "main"`. Cannot specify `documentIds` or `propertyDisplay`.
-- **`inbox` layout:** Displays `layout.documentIds` in order.
-  - `propertySchema`: optional map of property key to rule (`string`, `boolean`, `number` with optional `min`/`max`, or `enum` with `values`; optional `required`). When set, undeclared document properties are rejected.
-  - `propertyDisplay`: optional array of `{ key, label, inboxAlign?: "start" | "end", options?: [{ value, tone }] }` where `tone` is `"neutral" | "info" | "success" | "warning" | "danger"`.
+Every report revision has a `layout` object that defines how the report renders in the UI, which stored documents are visible (and in what order), and how document `properties` are validated and displayed. Only documents reachable from the layout are shown to readers; any other stored document is hidden (allowed temporarily while drafting, but rejected by `validateReport`).
+
+### Layout kinds
+
+- **`default` (single-document reading view):** Displays only `documentId: "main"` in a centered reading column with no sidebar and no header property badges. Use for single-page narratives, executive summaries, or post-mortems.
+  - Shape: `{ kind: "default", propertySchema?: ... }` (`documentIds` and `propertyDisplay` are not allowed).
+- **`inbox` (multi-document sidebar + detail view):** Displays a sortable `Documents` sidebar listing `layout.documentIds` in order (opening the first document by default) next to a wide reading pane. Use for multi-item reports that readers browse or triage, such as issue lists, failure taxonomies, or per-workflow findings.
+  - Shape: `{ kind: "inbox", documentIds: string[], propertySchema?: ..., propertyDisplay?: ... }`.
+
+### Document properties (`propertySchema` and `propertyDisplay`)
+
+- **`propertySchema`** (optional, max 32 keys, supported on both layouts): maps property keys to typed rules — `string`, `boolean`, `number` (optional `min`/`max`), or `enum` (non-empty unique `values`), each with optional `required: true`. When declared, any undeclared property key on a document is rejected.
+- **`propertyDisplay`** (optional, max 16 unique keys, `inbox` only): controls which document properties appear in sidebar cards and the document header, in order, with custom labels, sidebar alignment (`inboxAlign?: "start" | "end"` — use `"end"` to right-align compact fields like priority or severity), and colored badges (`options?: [{ value, tone }]` where `tone` is `"neutral" | "info" | "success" | "warning" | "danger"`). Readers can sort the sidebar by any displayed field or by report order. When omitted on an `inbox` layout, all document properties render as plain pills and appear as sort fields.
+
+### Creating and updating layouts
+
+- **Choose the layout upfront** in the first `patchReportDraft` call (`default` for a single page, `inbox` for multiple navigable documents).
+- **Full replacement on update:** Passing `layout` in `patchReportDraft` replaces the entire layout object, so include every field you want to keep (`kind`, `documentIds`, `propertySchema`, `propertyDisplay`). Omit `layout` when only editing document blocks or properties.
+- **Keep `layout.documentIds` in sync with documents:** Every ID in `layout.documentIds` must exist in the revision (already stored or upserted in the same patch). When deleting a visible document, remove its ID from `layout.documentIds` in the same patch.
+- **Reordering and switching layouts:** Reorder inbox documents by patching `layout` with the new `documentIds` order. You can switch between `default` and `inbox` by passing the new `layout` — ensure `documentId: "main"` exists when switching to `default`, and delete any documents that are no longer reachable before running `validateReport`.
 
 ## Blocks
 
