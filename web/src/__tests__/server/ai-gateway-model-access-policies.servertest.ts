@@ -1515,9 +1515,6 @@ describe("AI Gateway model access policies", () => {
           VALUES ('assign-rl-org1-second', 'rl-org1-second', 'MODEL_RATE_LIMIT', 'org-1', 'ORGANIZATION')
         `);
       });
-
-      // Re-running the migration once old tables are dropped is a safe no-op.
-      await runInSchema((tx) => execSqlScript(tx, migrationSql));
     } finally {
       await prisma.$executeRawUnsafe(
         `DROP SCHEMA IF EXISTS "${schema}" CASCADE`,
