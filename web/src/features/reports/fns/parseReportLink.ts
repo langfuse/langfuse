@@ -2,6 +2,7 @@ export type ReportLinkContext = {
   projectId?: string;
   reportId?: string;
   origin?: string;
+  basePath?: string;
 };
 
 export type ParsedReportLink =
@@ -42,24 +43,37 @@ function splitTargetAndHash(raw: string): { target: string; hash?: string } {
   };
 }
 
+function stripBasePathPrefix(
+  pathname: string,
+  basePath: string | undefined,
+): string {
+  const normalized = basePath?.trim().replace(/\/+$/, "");
+  if (!normalized || !normalized.startsWith("/")) return pathname;
+  if (pathname === normalized) return "/";
+  if (pathname.startsWith(`${normalized}/`)) {
+    return pathname.slice(normalized.length);
+  }
+  return pathname;
+}
+
 function parseProjectEntityPath(
+  pathname: string,
   url: URL,
   href: string,
   context: ReportLinkContext | undefined,
 ): ParsedReportLink | undefined {
-  const segments = url.pathname.split("/").filter(Boolean);
-  const projectIndex = segments.indexOf("project");
-  if (projectIndex === -1) return undefined;
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments[0] !== "project") return undefined;
 
-  const rawProjectId = segments[projectIndex + 1];
-  const section = segments[projectIndex + 2];
+  const rawProjectId = segments[1];
+  const section = segments[2];
   if (!rawProjectId || !section) return undefined;
 
   const projectId = decodeSegment(rawProjectId);
   if (!projectId) return undefined;
   if (context?.projectId && projectId !== context.projectId) return undefined;
 
-  const rest = segments.slice(projectIndex + 3);
+  const rest = segments.slice(3);
 
   if (section === "reports" && rest.length === 2) {
     const reportId = decodeSegment(rest[0]);
@@ -174,8 +188,17 @@ export function parseReportLink(
     const isSameOrigin =
       context?.origin !== undefined && url.origin === context.origin;
     if (isRelative || isSameOrigin) {
-      const normalizedHref = `${url.pathname}${url.search}${url.hash}`;
-      const entity = parseProjectEntityPath(url, normalizedHref, context);
+      const strippedPathname = stripBasePathPrefix(
+        url.pathname,
+        context?.basePath,
+      );
+      const normalizedHref = `${strippedPathname}${url.search}${url.hash}`;
+      const entity = parseProjectEntityPath(
+        strippedPathname,
+        url,
+        normalizedHref,
+        context,
+      );
       if (entity) return entity;
     }
     return { kind: "external", href: trimmed };

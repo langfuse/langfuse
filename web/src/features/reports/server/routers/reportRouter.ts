@@ -43,7 +43,7 @@ const ref = projectInput.extend({ reportId: ReportDocumentIdSchema });
 const viewInput = ref.extend({
   documentId: ReportDocumentIdSchema.optional(),
   revision: ReportVersionSchema.optional(),
-  // Keeps client caches separate across read paths; the session selects the source.
+  // Selects the entity-title read path (capped to v3 when write mode is legacy) and keeps client caches separate.
   readPath: z.enum(["v3", "v4"]).optional(),
 });
 
@@ -92,8 +92,6 @@ const read = project.use(({ ctx, input, next }) => {
 const blockInput = viewInput.extend({
   blockId: ReportDocumentIdSchema,
   expectedRevision: ReportVersionSchema,
-  // Keeps client caches separate across read paths; the session selects the source.
-  readPath: z.enum(["v3", "v4"]).optional(),
 });
 
 function requireLiveReportAccess(v4BetaEnabled: boolean | undefined) {
@@ -147,6 +145,7 @@ export const reportRouter = createTRPCRouter({
       projectId: input.projectId,
       reportId: input.reportId,
       origin: appOrigin,
+      basePath: env.NEXT_PUBLIC_BASE_PATH,
     });
     const canReadTraces = hasProjectAccess({
       session: ctx.session,
@@ -159,10 +158,10 @@ export const reportRouter = createTRPCRouter({
       scope: "skills:read",
     });
     const useV4 =
-      input.readPath === "v4" ||
-      (input.readPath === undefined &&
-        ctx.session.user.v4BetaEnabled === true &&
-        env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy");
+      env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
+      (input.readPath === "v4" ||
+        (input.readPath === undefined &&
+          ctx.session.user.v4BetaEnabled === true));
     const resolvedEntities = await resolveReportEntityLinks({
       projectId: input.projectId,
       useV4,

@@ -1,12 +1,17 @@
 import { InvalidRequestError, LangfuseConflictError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
+import {
+  createOrgProjectAndApiKey,
+  createTrace,
+  createTracesCh,
+} from "@langfuse/shared/src/server";
 import { randomUUID } from "crypto";
 import { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
 import { afterEach, expect, it } from "vitest";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { MAX_REPORT_NESTING } from "@/src/features/reports/schema";
+import { EMPTY_RESOLVED_REPORT_ENTITY_LINKS } from "@/src/features/reports/server/services/reportEntityLinksService";
 import {
   readLatestDraft,
   saveDraft,
@@ -521,4 +526,116 @@ it("validates cross-document links and rejects dangling document references", as
   await expect(caller.validate(ref)).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
+});
+
+it("withholds resolved trace and skill names in view without traces:read and skills:read", async () => {
+  const { caller, projectId, save, session, user } = await prepare();
+  const traceId = `trace-${randomUUID()}`;
+  const skillName = `triage-skill-${randomUUID().slice(0, 8)}`;
+
+  await createTracesCh([
+    createTrace({
+      id: traceId,
+      project_id: projectId,
+      name: "Refund escalation trace",
+    }),
+  ]);
+  const skill = await prisma.skill.create({
+    data: {
+      projectId,
+      createdBy: user.id,
+      name: skillName,
+      description: "Triage workflow",
+      version: 1,
+    },
+  });
+
+  const { reportId } = await save({
+    projectId,
+    title: "RBAC entity links",
+    draft: {
+      layout: { kind: "default" },
+      documents: [
+        {
+          documentId: "main",
+          title: "Main",
+          properties: {},
+          jsonl: JSON.stringify({
+            id: "links",
+            schema: "text@1",
+            props: {},
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  {
+                    type: "text",
+                    text: "trace",
+                    marks: [
+                      {
+                        type: "link",
+                        attrs: {
+                          href: `/project/${projectId}/traces/${traceId}`,
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    type: "text",
+                    text: "skill",
+                    marks: [
+                      {
+                        type: "link",
+                        attrs: {
+                          href: `/project/${projectId}/skills/${skill.id}`,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      ],
+    },
+  });
+
+  const fullView = await caller.view({
+    projectId,
+    reportId,
+    readPath: "v3",
+  });
+  expect(fullView.resolvedEntities).toEqual({
+    traces: { [traceId]: "Refund escalation trace" },
+    observations: {},
+    skills: { [skill.id]: skillName, [skillName]: skillName },
+  });
+
+  const restricted = appRouter.createCaller({
+    ...createInnerTRPCContext({
+      session: {
+        ...session,
+        policies: session.policies.map((policies) =>
+          policies.map((policy) => ({
+            ...policy,
+            actions: policy.actions.filter(
+              (action) => action !== "traces:read" && action !== "skills:read",
+            ),
+          })),
+        ),
+      },
+      headers: {},
+    }),
+    prisma,
+  }).reports;
+
+  const restrictedView = await restricted.view({
+    projectId,
+    reportId,
+    readPath: "v3",
+  });
+  expect(restrictedView.resolvedEntities).toEqual(
+    EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
+  );
 });

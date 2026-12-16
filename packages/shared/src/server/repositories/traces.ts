@@ -1,4 +1,7 @@
 import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
+import { getClickhouseKysely } from "../query-ast/dialect";
+import { queryClickhouseAst } from "../query-ast/exec";
+import { limitBy } from "../query-ast/extensions";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
@@ -280,23 +283,21 @@ export const getTraceNamesByIds = async (
 ) => {
   if (traceIds.length === 0) return [];
 
-  const query = `
-    SELECT id, name
-    FROM traces
-    WHERE id IN ({traceIds: Array(String)})
-    AND project_id = {projectId: String}
-    ${timestamp ? `AND timestamp >= {timestamp: DateTime64(3)}` : ""}
-    ORDER BY event_ts DESC
-    LIMIT 1 by id, project_id;
-  `;
-  return queryClickhouse<{ id: string; name: string | null }>({
-    query,
-    params: {
-      traceIds,
-      projectId,
-      timestamp: timestamp ? convertDateToClickhouseDateTime(timestamp) : null,
-    },
-    tags: { projectId },
+  const builder = getClickhouseKysely()
+    .selectFrom("traces as t")
+    .select(["t.id as id", "t.name as name"])
+    .where("t.id", "in", traceIds)
+    .$if(timestamp != null, (qb) => qb.where("t.timestamp", ">=", timestamp!))
+    .orderBy("t.event_ts", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [eb.ref("t.id"), eb.ref("t.project_id")],
+      }),
+    );
+
+  return queryClickhouseAst(builder, {
+    projectId,
     clickhouseConfigs,
   });
 };

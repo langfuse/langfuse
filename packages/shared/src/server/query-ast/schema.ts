@@ -353,7 +353,9 @@ const TABLE_REGISTRY = {
       environment: "String",
       project_id: "String",
       timestamp: "DateTime64(3)",
+      event_ts: "DateTime64(3)",
       id: "String",
+      name: "String",
     },
   }),
   observations: defineTable({

@@ -283,7 +283,7 @@ export function ReportInboxSidebar({
                         }) => (
                           <CustomTooltip
                             content={
-                              <div className="flex flex-col gap-1">
+                              <div className="ph-no-capture flex flex-col gap-1">
                                 {hiddenItems.map((entry) => (
                                   <div key={entry.key}>
                                     {renderInboxProperty(entry)}

@@ -1,5 +1,6 @@
 import { useRouter } from "next/router";
 import { type ComponentProps } from "react";
+import { env } from "@/src/env.mjs";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
 import { ConnectedReportEntityPeek } from "./components/ConnectedReportEntityPeek/ConnectedReportEntityPeek";
@@ -41,7 +42,12 @@ export function ConnectedReportReader({
   const origin =
     view.data?.appOrigin ??
     (typeof window !== "undefined" ? window.location.origin : undefined);
-  const linkContext = { projectId, reportId, origin };
+  const linkContext = {
+    projectId,
+    reportId,
+    origin,
+    basePath: env.NEXT_PUBLIC_BASE_PATH,
+  };
   const reportsPath = `/project/${encodeURIComponent(projectId)}/reports`;
   const reportPath = `${reportsPath}/${encodeURIComponent(reportId)}`;
   const listSearch = new URLSearchParams(search);

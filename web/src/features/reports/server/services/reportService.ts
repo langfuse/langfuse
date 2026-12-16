@@ -10,6 +10,7 @@ import { planReportChart } from "../../fns/planReportChart";
 import { reportTextSchema } from "../../reportTextSchema";
 import { prepareExecuteQuery } from "@langfuse/shared/query/server";
 import { validatePublicApiObservationsFilters } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 import {
   auditLog,
   type AuditLogActor,
@@ -163,6 +164,7 @@ async function validateRevision(
     projectId,
     reportId: revision.reportId,
     origin: getReportAppOrigin(),
+    basePath: env.NEXT_PUBLIC_BASE_PATH,
   };
   for (const { documentId, blocks } of revision.documents) {
     if (!Array.isArray(blocks)) throw new InternalServerError();
