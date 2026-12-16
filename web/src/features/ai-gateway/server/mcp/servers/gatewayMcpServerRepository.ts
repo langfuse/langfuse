@@ -99,6 +99,16 @@ export class GatewayMcpServerRepository {
     });
   }
 
+  async listAllNames(
+    organizationId: string,
+  ): Promise<{ id: string; name: string }[]> {
+    return this.prisma.gatewayMcpServer.findMany({
+      where: { organizationId },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { id: true, name: true },
+    });
+  }
+
   async findByNameWithCredentials(params: {
     organizationId: string;
     name: string;
@@ -165,23 +175,29 @@ export class GatewayMcpServerRepository {
     return row ? toRecordWithCredentials(row) : null;
   }
 
-  async countByOrganization(organizationId: string): Promise<number> {
-    return this.prisma.gatewayMcpServer.count({ where: { organizationId } });
+  async countByOrganization(
+    organizationId: string,
+    db: PrismaClient | Prisma.TransactionClient = this.prisma,
+  ): Promise<number> {
+    return db.gatewayMcpServer.count({ where: { organizationId } });
   }
 
-  async create(params: {
-    organizationId: string;
-    name: string;
-    url: string;
-    authType: GatewayMcpAuthType;
-    authHeaderName: string | null;
-    authHeaderPrefix: string | null;
-    oauthConfig?: GatewayMcpStoredOAuthConfig | null;
-    encryptedCredential: string | null;
-    disabledCapabilities: GatewayMcpCapability[];
-    createdBy: string | null;
-  }): Promise<GatewayMcpServerRecord> {
-    const row = await this.prisma.gatewayMcpServer.create({
+  async create(
+    params: {
+      organizationId: string;
+      name: string;
+      url: string;
+      authType: GatewayMcpAuthType;
+      authHeaderName: string | null;
+      authHeaderPrefix: string | null;
+      oauthConfig?: GatewayMcpStoredOAuthConfig | null;
+      encryptedCredential: string | null;
+      disabledCapabilities: GatewayMcpCapability[];
+      createdBy: string | null;
+    },
+    db: PrismaClient | Prisma.TransactionClient = this.prisma,
+  ): Promise<GatewayMcpServerRecord> {
+    const row = await db.gatewayMcpServer.create({
       data: {
         organizationId: params.organizationId,
         name: params.name,

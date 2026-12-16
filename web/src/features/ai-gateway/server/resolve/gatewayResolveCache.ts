@@ -118,6 +118,16 @@ export const CachedResolveContext = z.object({
     )
     .nullable(),
   /**
+   * Required, so entries cached before MCP access policies existed are
+   * refetched instead of bypassing MCP access enforcement.
+   */
+  mcpAccessPolicies: z.array(
+    z.object({
+      patterns: z.array(z.string()),
+      readOnlyOnly: z.boolean(),
+    }),
+  ),
+  /**
    * Required, so entries cached before spend limits existed are refetched
    * instead of letting the key spend without its limits.
    */

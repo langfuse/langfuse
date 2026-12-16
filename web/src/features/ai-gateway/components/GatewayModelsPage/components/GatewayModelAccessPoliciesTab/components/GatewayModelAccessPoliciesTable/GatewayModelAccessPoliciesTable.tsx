@@ -1,11 +1,8 @@
 import { Pencil, Trash2 } from "@langfuse/icons";
 
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
-import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
-import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import {
   TableCard,
   type TableCardProps,
@@ -13,6 +10,7 @@ import {
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GATEWAY_REASONING_LEVEL_LABELS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
+import { createGatewayPolicyNameColumn } from "@/src/features/ai-gateway/fns/createGatewayPolicyNameColumn";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 export type GatewayModelAccessPoliciesTableProps = {
@@ -31,34 +29,8 @@ type PolicyModelBadge = {
   value: string;
 };
 
-const policyNameColumn = createTableColumn<GatewayModelAccessPolicyRow, string>(
-  {
-    accessorFn: (row) => row.name,
-    id: "name",
-    header: "Policy",
-    size: 240,
-    minSize: 160,
-    enableResizing: false,
-    loadingCell: <SkeletonText length={16} />,
-    renderCell: (_name, { row }) => {
-      const isDefaultPolicy = row.original.assignments.some(
-        (assignment) => assignment.scope === "ORGANIZATION",
-      );
-      const showDefaultBadge =
-        isDefaultPolicy && row.original.name.trim().toLowerCase() !== "default";
-      return (
-        <span className="ph-no-capture flex min-w-0 items-center gap-2">
-          <span className="block truncate" title={row.original.name}>
-            {row.original.name}
-          </span>
-          {showDefaultBadge ? (
-            <Badge color="outline" size="sm" text="Default" />
-          ) : null}
-        </span>
-      );
-    },
-  },
-);
+const policyNameColumn =
+  createGatewayPolicyNameColumn<GatewayModelAccessPolicyRow>();
 
 function toPolicyModelBadges(
   row: GatewayModelAccessPolicyRow,

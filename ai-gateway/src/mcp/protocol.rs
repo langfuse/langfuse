@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
+    mcp::policy::McpToolPolicySet,
     resolution::{McpCapability, McpServerTarget},
     telemetry::McpObservationKind,
 };
@@ -20,7 +21,7 @@ const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
-const JSONRPC_INVALID_PARAMS: i64 = -32602;
+pub(crate) const JSONRPC_INVALID_PARAMS: i64 = -32602;
 const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
@@ -69,6 +70,7 @@ struct JsonRpcEnvelope {
 struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
+    cursor: Option<Value>,
     #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
 }
@@ -77,6 +79,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) id: Option<Value>,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
+    pub(crate) has_cursor: bool,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -225,6 +228,11 @@ pub(crate) fn parse_mcp_request(
         None => McpParamsHead::default(),
     };
     let target_name = extract_target_name(&method, &params_head);
+    let has_cursor = params_head
+        .cursor
+        .as_ref()
+        .and_then(Value::as_str)
+        .is_some_and(|cursor| !cursor.is_empty());
     let params_meta = params_head.meta.as_ref();
 
     validate_protocol_and_metadata_headers(
@@ -241,6 +249,7 @@ pub(crate) fn parse_mcp_request(
         id: envelope.id,
         method,
         target_name,
+        has_cursor,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
         trace_headers,
@@ -366,18 +375,34 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {
-    method == "server/discover" && server.has_disabled_capabilities()
+pub(crate) struct ObservedToolsPage {
+    pub(crate) tools: Vec<(String, bool)>,
+    pub(crate) is_complete_single_page: bool,
 }
 
-/// Strips disabled server capabilities from an upstream `server/discover`
-/// response in place. Returns `true` only when the payload was modified so
-/// callers can forward original bytes verbatim whenever no edit occurred.
+pub(crate) struct ResponseFilterOutcome {
+    pub(crate) modified: bool,
+    pub(crate) observed_tools: Option<ObservedToolsPage>,
+}
+
+pub(crate) fn needs_response_filtering(
+    method: &str,
+    server: &McpServerTarget,
+    tool_policy: &McpToolPolicySet,
+) -> bool {
+    (method == "server/discover" && server.has_disabled_capabilities())
+        || (method == "tools/list" && !tool_policy.is_unrestricted(server.name()))
+}
+
+/// Filters upstream JSON-RPC responses in place: strips disabled capabilities
+/// from `server/discover` and removes disallowed tools from `tools/list`.
 pub(crate) fn filter_upstream_json_response(
     value: &mut Value,
     method: &str,
     server: &McpServerTarget,
-) -> bool {
+    tool_policy: &McpToolPolicySet,
+    request_has_cursor: bool,
+) -> ResponseFilterOutcome {
     if method == "server/discover"
         && let Some(capabilities) = value
             .get_mut("result")
@@ -391,10 +416,201 @@ pub(crate) fn filter_upstream_json_response(
                 modified = true;
             }
         }
-        return modified;
+        return ResponseFilterOutcome {
+            modified,
+            observed_tools: None,
+        };
     }
 
-    false
+    if method == "tools/list"
+        && let Some(result) = value.get_mut("result").and_then(Value::as_object_mut)
+    {
+        let has_next_cursor = result
+            .get("nextCursor")
+            .and_then(Value::as_str)
+            .is_some_and(|cursor| !cursor.is_empty());
+        if let Some(tools) = result.get_mut("tools").and_then(Value::as_array_mut) {
+            let before_len = tools.len();
+            let mut observed = Vec::with_capacity(before_len);
+            tools.retain(|tool| {
+                let Some(name) = tool
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                else {
+                    return false;
+                };
+                let is_read_only = tool_is_annotated_read_only(tool);
+                observed.push((name.to_owned(), is_read_only));
+                tool_policy.allows_tool(server.name(), name, is_read_only)
+            });
+            return ResponseFilterOutcome {
+                modified: tools.len() != before_len,
+                observed_tools: Some(ObservedToolsPage {
+                    tools: observed,
+                    is_complete_single_page: !request_has_cursor && !has_next_cursor,
+                }),
+            };
+        }
+    }
+
+    ResponseFilterOutcome {
+        modified: false,
+        observed_tools: None,
+    }
+}
+
+/// Filters JSON-RPC `data:` payloads inside a buffered SSE response (used for
+/// `tools/list` / `server/discover` when an upstream MCP server responds with SSE).
+pub(crate) fn filter_upstream_sse_response(
+    raw_bytes: &[u8],
+    method: &str,
+    server: &McpServerTarget,
+    tool_policy: &McpToolPolicySet,
+    request_has_cursor: bool,
+) -> Result<(Vec<u8>, Option<ObservedToolsPage>), ()> {
+    let raw_text = std::str::from_utf8(raw_bytes).map_err(|_| ())?;
+    let normalized = raw_text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut output = String::with_capacity(normalized.len());
+    let mut observed_tools: Option<ObservedToolsPage> = None;
+    let mut saw_json_event = false;
+    let mut any_modified = false;
+
+    for (index, block) in normalized.split("\n\n").enumerate() {
+        if index > 0 {
+            output.push_str("\n\n");
+        }
+        if block.trim().is_empty() {
+            output.push_str(block);
+            continue;
+        }
+        let mut non_data_lines = Vec::new();
+        let mut data_lines = Vec::new();
+        for line in block.split('\n') {
+            if let Some(rest) = line.strip_prefix("data:") {
+                data_lines.push(rest.strip_prefix(' ').unwrap_or(rest));
+            } else {
+                non_data_lines.push(line);
+            }
+        }
+        if data_lines.is_empty() {
+            output.push_str(block);
+            continue;
+        }
+        let payload_str = data_lines.join("\n");
+        let Ok(mut json_value) = serde_json::from_str::<Value>(&payload_str) else {
+            return Err(());
+        };
+        if json_value.get("result").is_none() && json_value.get("error").is_none() {
+            output.push_str(block);
+            continue;
+        }
+        saw_json_event = true;
+        let outcome = filter_upstream_json_response(
+            &mut json_value,
+            method,
+            server,
+            tool_policy,
+            request_has_cursor,
+        );
+        if outcome.observed_tools.is_some() {
+            observed_tools = outcome.observed_tools;
+        }
+        if outcome.modified {
+            any_modified = true;
+            for line in non_data_lines {
+                output.push_str(line);
+                output.push('\n');
+            }
+            let serialized = serde_json::to_string(&json_value).map_err(|_| ())?;
+            output.push_str("data: ");
+            output.push_str(&serialized);
+        } else {
+            output.push_str(block);
+        }
+    }
+
+    if !saw_json_event {
+        return Err(());
+    }
+    if any_modified {
+        Ok((output.into_bytes(), observed_tools))
+    } else {
+        Ok((raw_bytes.to_vec(), observed_tools))
+    }
+}
+
+pub(crate) struct DiscoveredToolsPage {
+    pub(crate) tools: Vec<(String, bool)>,
+    pub(crate) next_cursor: Option<String>,
+}
+
+/// Extracts `(tool_name, is_read_only)` entries and optional `nextCursor` from
+/// an upstream `tools/list` JSON-RPC payload (JSON or SSE).
+pub(crate) fn extract_tools_list_from_payload(
+    bytes: &[u8],
+    is_sse: bool,
+) -> Option<DiscoveredToolsPage> {
+    if is_sse {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        for block in normalized.split("\n\n") {
+            let data: Vec<&str> = block
+                .split('\n')
+                .filter_map(|line| {
+                    line.strip_prefix("data:")
+                        .map(|rest| rest.strip_prefix(' ').unwrap_or(rest))
+                })
+                .collect();
+            if data.is_empty() {
+                continue;
+            }
+            if let Ok(value) = serde_json::from_str::<Value>(&data.join("\n"))
+                && let Some(parsed) = extract_tools_list_from_json(&value)
+            {
+                return Some(parsed);
+            }
+        }
+        return None;
+    }
+
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    extract_tools_list_from_json(&value)
+}
+
+fn extract_tools_list_from_json(value: &Value) -> Option<DiscoveredToolsPage> {
+    let result = value.get("result")?.as_object()?;
+    let tools = result.get("tools")?.as_array()?;
+    let mut parsed = Vec::with_capacity(tools.len());
+    for tool in tools {
+        let Some(name) = tool
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        else {
+            continue;
+        };
+        parsed.push((name.to_owned(), tool_is_annotated_read_only(tool)));
+    }
+    let next_cursor = result
+        .get("nextCursor")
+        .and_then(Value::as_str)
+        .filter(|cursor| !cursor.is_empty())
+        .map(str::to_owned);
+    Some(DiscoveredToolsPage {
+        tools: parsed,
+        next_cursor,
+    })
+}
+
+fn tool_is_annotated_read_only(tool: &Value) -> bool {
+    tool.get("annotations")
+        .and_then(Value::as_object)
+        .and_then(|annotations| annotations.get("readOnlyHint"))
+        .and_then(Value::as_bool)
+        == Some(true)
 }
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of

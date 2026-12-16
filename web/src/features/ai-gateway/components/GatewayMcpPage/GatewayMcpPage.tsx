@@ -16,6 +16,7 @@ import {
   toAbsoluteTimeRange,
   type TimeRange,
 } from "@/src/utils/date-range-utils";
+import { GatewayMcpAccessPoliciesTab } from "./components/GatewayMcpAccessPoliciesTab/GatewayMcpAccessPoliciesTab";
 import { GatewayMcpCallsChart } from "./components/GatewayMcpCallsChart/GatewayMcpCallsChart";
 import { GatewayMcpServersEmptyState } from "./components/GatewayMcpServersEmptyState/GatewayMcpServersEmptyState";
 import { ConnectedGatewayMcpServersTable } from "./components/GatewayMcpServersTable/ConnectedGatewayMcpServersTable";
@@ -58,6 +59,10 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
 
   if (activeTab === GATEWAY_MCP_TABS.virtualServers) {
     return <GatewayMcpVirtualServersEmptyState />;
+  }
+
+  if (activeTab === GATEWAY_MCP_TABS.policies && canManageGateway) {
+    return <GatewayMcpAccessPoliciesTab organizationId={organizationId} />;
   }
 
   if (table.servers.isPending) return <McpPageSkeleton />;

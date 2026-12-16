@@ -1746,3 +1746,237 @@ async fn handles_oauth_user_auth_type_and_http_200_reauth_hints() {
             .contains("OAuth client credentials")
     );
 }
+
+async fn start_policy_upstream_server(seen_calls: Arc<Mutex<Vec<String>>>) -> FakeServer {
+    FakeServer::start(move |req| {
+        let seen_calls = Arc::clone(&seen_calls);
+        async move {
+            let is_sse = req.uri().to_string().contains("sse=1");
+            let body_bytes = req.into_body().collect().await.unwrap().to_bytes();
+            let body: Value = serde_json::from_slice(&body_bytes).unwrap();
+            let method = body["method"].as_str().unwrap_or_default().to_owned();
+            let id = body["id"].clone();
+
+            if method == "tools/list" {
+                seen_calls.lock().unwrap().push("tools/list".to_owned());
+                let tools_payload = json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "tools": [
+                            { "name": "list_issues", "annotations": { "readOnlyHint": true } },
+                            { "name": "create_issue", "annotations": { "readOnlyHint": false } },
+                            { "name": "delete_issue", "annotations": { "destructiveHint": true } },
+                            { "name": "unannotated_tool" }
+                        ]
+                    }
+                });
+                if is_sse {
+                    let sse = format!("event: message\ndata: {tools_payload}\n\n");
+                    return Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "text/event-stream")
+                        .body(Body::from(sse))
+                        .unwrap();
+                }
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(tools_payload.to_string()))
+                    .unwrap();
+            }
+
+            let tool_name = body["params"]["name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            seen_calls
+                .lock()
+                .unwrap()
+                .push(format!("tools/call:{tool_name}"));
+            let ok = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "content": [{ "type": "text", "text": tool_name }] }
+            });
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(ok.to_string()))
+                .unwrap()
+        }
+    })
+    .await
+}
+
+async fn start_policy_control_plane(upstream_base_url: &str) -> FakeServer {
+    let upstream_json_url = format!("{upstream_base_url}/mcp");
+    let upstream_sse_url = format!("{upstream_base_url}/mcp?sse=1");
+    FakeServer::start(move |req| {
+        let upstream_json_url = upstream_json_url.clone();
+        let upstream_sse_url = upstream_sse_url.clone();
+        async move {
+            let auth = req
+                .headers()
+                .get(header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default();
+            if auth.contains("lg_denied_server") {
+                return Response::builder()
+                    .status(StatusCode::FORBIDDEN)
+                    .header("langfuse-gateway-error-code", "mcp_server_not_allowed")
+                    .body(Body::from("denied"))
+                    .unwrap();
+            }
+            let mut payload = mcp_resolve_payload(
+                if auth.contains("lg_sse") {
+                    &upstream_sse_url
+                } else {
+                    &upstream_json_url
+                },
+                &[],
+                "none",
+            );
+            payload["server"]["id"] = json!(if auth.contains("lg_cold_ro") {
+                "srv_cold_ro"
+            } else {
+                "srv_policy"
+            });
+            payload["server"]["name"] = json!("github");
+            payload["tool_policies"] = if auth.contains("lg_union") {
+                json!([
+                    { "patterns": ["github:*", "-*:delete_*"], "read_only_only": true },
+                    { "patterns": ["github:create_issue"], "read_only_only": false }
+                ])
+            } else {
+                json!([
+                    { "patterns": ["github:*", "-*:delete_*"], "read_only_only": true }
+                ])
+            };
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap()
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
+    let seen_calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let upstream = start_policy_upstream_server(Arc::clone(&seen_calls)).await;
+    let control_plane = start_policy_control_plane(&upstream.url).await;
+
+    let gateway = TestGateway::start(&control_plane.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/github", gateway.url);
+    let call = |key: &str, body: Value| {
+        post_json(&client, &endpoint, &body)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("mcp-protocol-version", "2026-07-28")
+            .send()
+    };
+
+    // 1. Server denied by /resolve returns 403 mcp_server_not_allowed.
+    let denied_server = call(
+        "lg_denied_server",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(denied_server.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        read_json(denied_server).await["error"]["code"],
+        "mcp_server_not_allowed"
+    );
+
+    // 2. JSON tools/list filters out excluded and non-read-only tools.
+    let ro_list = call(
+        "lg_ro",
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ro_list.status(), StatusCode::OK);
+    let ro_tools: Vec<String> = read_json(ro_list).await["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ro_tools, vec!["list_issues"]);
+
+    // 3. SSE tools/list is also filtered.
+    let sse_list = call(
+        "lg_sse",
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sse_list.status(), StatusCode::OK);
+    let sse_text = sse_list.text().await.unwrap();
+    assert!(sse_text.contains("list_issues"));
+    assert!(!sse_text.contains("delete_issue"));
+    assert!(!sse_text.contains("create_issue"));
+
+    // 4. Pattern-excluded tool is blocked without calling upstream.
+    seen_calls.lock().unwrap().clear();
+    let blocked_delete = call(
+        "lg_ro",
+        json!({
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "delete_issue", "arguments": {}}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(blocked_delete.status(), StatusCode::OK);
+    let blocked_delete_json = read_json(blocked_delete).await;
+    assert_eq!(blocked_delete_json["error"]["code"], -32602);
+    assert_eq!(
+        blocked_delete_json["error"]["data"]["code"],
+        "mcp_tool_not_allowed"
+    );
+    assert!(seen_calls.lock().unwrap().is_empty());
+
+    // 5. Cold read-only tools/call discovers annotations via upstream tools/list:
+    //    allows readOnlyHint: true and blocks unannotated/write tools.
+    let cold_ok = call(
+        "lg_cold_ro",
+        json!({
+            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            "params": {"name": "list_issues", "arguments": {}}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cold_ok.status(), StatusCode::OK);
+    assert!(read_json(cold_ok).await["result"].is_object());
+
+    let cold_blocked = call(
+        "lg_cold_ro",
+        json!({
+            "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+            "params": {"name": "unannotated_tool", "arguments": {}}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cold_blocked.status(), StatusCode::OK);
+    assert_eq!(read_json(cold_blocked).await["error"]["code"], -32602);
+
+    // 6. Union of read_only_only + specific write policy allows create_issue.
+    let union_write = call(
+        "lg_union",
+        json!({
+            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": {"name": "create_issue", "arguments": {}}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(union_write.status(), StatusCode::OK);
+    assert!(read_json(union_write).await["result"].is_object());
+}

@@ -2,8 +2,12 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
   GATEWAY_REASONING_LEVELS,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
-import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
+import {
+  compileGatewayPatternLists,
+  type CompiledGatewayPatternLists,
+} from "@/src/features/ai-gateway/fns/gatewayPatterns/compileGatewayPatternLists";
+import { compiledGatewayPatternListsMatchSlug } from "@/src/features/ai-gateway/fns/gatewayPatterns/compiledGatewayPatternListsMatchSlug";
+import { rawGatewayPatternsMatchSlug } from "@/src/features/ai-gateway/fns/gatewayPatterns/rawGatewayPatternsMatchSlug";
 import type {
   GatewayPolicyRequestOptions,
   GatewayReasoningLevel,
@@ -33,10 +37,7 @@ export type GatewayModelAccessPolicyMatcher = {
 };
 
 type CompiledPolicy = {
-  exactIncludes: Set<string>;
-  globIncludes: string[];
-  exactExcludes: Set<string>;
-  globExcludes: string[];
+  lists: CompiledGatewayPatternLists;
   onlyPricedModels: boolean;
   allowFastMode: boolean;
   maxReasoningLevel: GatewayReasoningLevel | null;
@@ -95,7 +96,7 @@ export function compileGatewayModelAccessPolicies(
           "allowedModels" in entry ? entry.onlyPricedModels : false;
         if (onlyPriced && !allowPricedOnly) continue;
         const patterns = "allowedModels" in entry ? entry.allowedModels : entry;
-        if (rawPatternsMatchSlug(patterns, slug)) return true;
+        if (rawGatewayPatternsMatchSlug(patterns, slug)) return true;
       }
       return false;
     }
@@ -103,7 +104,7 @@ export function compileGatewayModelAccessPolicies(
     return list.some(
       (policy) =>
         (!policy.onlyPricedModels || allowPricedOnly) &&
-        policyMatchesSlug(policy, slug),
+        compiledGatewayPatternListsMatchSlug(policy.lists, slug),
     );
   };
 
@@ -114,7 +115,7 @@ export function compileGatewayModelAccessPolicies(
       let needsPrice = false;
       for (const entry of policies) {
         const patterns = "allowedModels" in entry ? entry.allowedModels : entry;
-        if (!rawPatternsMatchSlug(patterns, slug)) continue;
+        if (!rawGatewayPatternsMatchSlug(patterns, slug)) continue;
         const onlyPriced =
           "allowedModels" in entry ? entry.onlyPricedModels : false;
         if (!onlyPriced) return "allowed";
@@ -125,7 +126,7 @@ export function compileGatewayModelAccessPolicies(
     const list = ensureCompiled();
     let needsPrice = false;
     for (const policy of list) {
-      if (!policyMatchesSlug(policy, slug)) continue;
+      if (!compiledGatewayPatternListsMatchSlug(policy.lists, slug)) continue;
       if (!policy.onlyPricedModels) return "allowed";
       needsPrice = true;
     }
@@ -141,7 +142,7 @@ export function compileGatewayModelAccessPolicies(
     const matching = ensureCompiled().filter(
       (policy) =>
         (!policy.onlyPricedModels || allowPricedOnly) &&
-        policyMatchesSlug(policy, slug),
+        compiledGatewayPatternListsMatchSlug(policy.lists, slug),
     );
     if (matching.length === 0) {
       return GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS;
@@ -156,26 +157,6 @@ export function compileGatewayModelAccessPolicies(
   return { matches, evaluate, resolveRequestOptions };
 }
 
-function rawPatternsMatchSlug(
-  patterns: readonly string[],
-  lowerSlug: string,
-): boolean {
-  let included = false;
-  for (const pattern of patterns) {
-    if (pattern.length === 0) continue;
-    const lower = pattern.toLowerCase();
-    if (isGatewayModelExcludePattern(lower)) {
-      const term = lower.slice(1);
-      if (term.length > 0 && matchesGatewayGlob(term, lowerSlug)) {
-        return false;
-      }
-    } else if (!included && matchesGatewayGlob(lower, lowerSlug)) {
-      included = true;
-    }
-  }
-  return included;
-}
-
 function compilePolicies(
   policies: readonly GatewayModelAccessPolicyMatcherInput[],
 ): CompiledPolicy[] {
@@ -188,34 +169,10 @@ function compilePolicies(
       "allowedModels" in entry ? (entry.allowFastMode ?? true) : true;
     const maxReasoningLevel =
       "allowedModels" in entry ? (entry.maxReasoningLevel ?? null) : null;
-    const exactIncludes = new Set<string>();
-    const globIncludes: string[] = [];
-    const exactExcludes = new Set<string>();
-    const globExcludes: string[] = [];
-    for (const pattern of patterns) {
-      const lower = pattern.toLowerCase();
-      if (isGatewayModelExcludePattern(lower)) {
-        const term = lower.slice(1);
-        if (term.length === 0) continue;
-        if (term.includes("*")) {
-          globExcludes.push(term);
-        } else {
-          exactExcludes.add(term);
-        }
-      } else if (lower.length > 0) {
-        if (lower.includes("*")) {
-          globIncludes.push(lower);
-        } else {
-          exactIncludes.add(lower);
-        }
-      }
-    }
-    if (exactIncludes.size > 0 || globIncludes.length > 0) {
+    const lists = compileGatewayPatternLists(patterns);
+    if (lists !== null) {
       compiled.push({
-        exactIncludes,
-        globIncludes,
-        exactExcludes,
-        globExcludes,
+        lists,
         onlyPricedModels,
         allowFastMode,
         maxReasoningLevel,
@@ -239,19 +196,4 @@ function maxReasoningLevelOf(
     }
   }
   return highest;
-}
-
-function policyMatchesSlug(policy: CompiledPolicy, lowerSlug: string) {
-  const isIncluded =
-    policy.exactIncludes.has(lowerSlug) ||
-    policy.globIncludes.some((pattern) =>
-      matchesGatewayGlob(pattern, lowerSlug),
-    );
-  if (!isIncluded) return false;
-  return (
-    !policy.exactExcludes.has(lowerSlug) &&
-    !policy.globExcludes.some((pattern) =>
-      matchesGatewayGlob(pattern, lowerSlug),
-    )
-  );
 }

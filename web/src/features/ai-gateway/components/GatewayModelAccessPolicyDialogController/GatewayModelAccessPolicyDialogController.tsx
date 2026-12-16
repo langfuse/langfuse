@@ -3,7 +3,6 @@ import { type ReactNode } from "react";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { GatewayBulkTargetsDialog } from "@/src/features/ai-gateway/components/GatewayBulkTargetsDialog/GatewayBulkTargetsDialog";
-import type { GatewayEveryoneOptionOverride } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import {
   GatewayModelAccessPolicyFormDialog,
   type GatewayModelAccessPolicyFormValues,
@@ -11,6 +10,7 @@ import {
 import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
+import { buildGatewaySingleDefaultEveryoneOption } from "@/src/features/ai-gateway/fns/buildGatewaySingleDefaultEveryoneOption";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
 import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGatewayEnabledModels";
@@ -108,39 +108,27 @@ export function GatewayModelAccessPolicyDialogController({
 function buildEveryoneOption(
   state: ModelAccessPolicyDialogState,
   defaultPolicyId: string | null,
-): GatewayEveryoneOptionOverride {
-  const base: GatewayEveryoneOptionOverride = {
-    label: GATEWAY_DEFAULT_EVERYONE_LABEL,
-  };
+) {
   if (state.mode === "bulkTargets") {
-    if (state.selectedCount > 1) {
-      return {
-        ...base,
-        disabled: true,
-        secondaryLabel: "Only one policy can be default",
-      };
-    }
-    if (
-      defaultPolicyId !== null &&
-      defaultPolicyId !== state.singleSelectedPolicyId
-    ) {
-      return {
-        ...base,
-        disabled: true,
-        secondaryLabel: "Already set on another policy",
-      };
-    }
-    return base;
+    return buildGatewaySingleDefaultEveryoneOption(
+      {
+        mode: "bulkTargets",
+        selectedCount: state.selectedCount,
+        singleSelectedPolicyId: state.singleSelectedPolicyId,
+      },
+      defaultPolicyId,
+    );
   }
-  const editingId = state.mode === "edit" ? state.policy.id : null;
-  if (defaultPolicyId !== null && defaultPolicyId !== editingId) {
-    return {
-      ...base,
-      disabled: true,
-      secondaryLabel: "Already set on another policy",
-    };
+  if (state.mode === "edit") {
+    return buildGatewaySingleDefaultEveryoneOption(
+      { mode: "edit", policyId: state.policy.id },
+      defaultPolicyId,
+    );
   }
-  return base;
+  return buildGatewaySingleDefaultEveryoneOption(
+    { mode: "create" },
+    defaultPolicyId,
+  );
 }
 
 function PolicyDialogContent({

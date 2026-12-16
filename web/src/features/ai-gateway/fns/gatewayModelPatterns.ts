@@ -1,6 +1,9 @@
 /* eslint-disable @repo/export-rules */
 import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
-import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
+import { addGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/addGatewayPatterns";
+import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
+import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 
 const EXCLUDE_PREFIX = "-";
 
@@ -9,18 +12,12 @@ const EXCLUDE_PREFIX = "-";
  * connection, virtual model, or uses a wildcard, keeping a leading `-`. Null for blank text.
  */
 export function toTypedGatewayModelPattern(text: string) {
-  const trimmed = text.trim();
-  const prefix = trimmed.startsWith(EXCLUDE_PREFIX) ? EXCLUDE_PREFIX : "";
-  const term = trimmed.slice(prefix.length);
-  if (!term) return null;
-  return term.includes("*") || term.includes(":")
-    ? `${prefix}${term}`
-    : `${prefix}*${term}*`;
+  return toTypedGatewayPattern(text);
 }
 
 /** Whether a pattern excludes models instead of including them. */
 export function isGatewayModelExcludePattern(pattern: string) {
-  return pattern.startsWith(EXCLUDE_PREFIX);
+  return isGatewayExcludePattern(pattern);
 }
 
 /** A sentence describing what a pattern does, e.g. "Exclude all models from the openai connection". */
@@ -58,15 +55,7 @@ export function addGatewayModelPatterns(
   patterns: readonly string[],
   draft: string,
 ) {
-  return [
-    ...new Set([
-      ...patterns,
-      ...draft.split(",").flatMap((text) => {
-        const pattern = toTypedGatewayModelPattern(text);
-        return pattern === null ? [] : [pattern];
-      }),
-    ]),
-  ];
+  return addGatewayPatterns(patterns, draft);
 }
 
 /**
@@ -79,19 +68,5 @@ export function matchesGatewayModelPatterns(
   patterns: readonly string[] | null,
   modelSlug: string,
 ) {
-  if (patterns === null) return true;
-  const slug = modelSlug.toLowerCase();
-  const lowerCasePatterns = patterns.map((pattern) => pattern.toLowerCase());
-  const includes = lowerCasePatterns.filter(
-    (pattern) => !isGatewayModelExcludePattern(pattern),
-  );
-  const excludes = lowerCasePatterns
-    .filter(isGatewayModelExcludePattern)
-    .map((pattern) => pattern.slice(EXCLUDE_PREFIX.length));
-  const isIncluded =
-    includes.length === 0 ||
-    includes.some((pattern) => matchesGatewayGlob(pattern, slug));
-  return (
-    isIncluded && !excludes.some((pattern) => matchesGatewayGlob(pattern, slug))
-  );
+  return matchesGatewayPatterns(patterns, modelSlug);
 }

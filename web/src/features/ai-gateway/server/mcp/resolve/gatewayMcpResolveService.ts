@@ -2,6 +2,7 @@ import type { PrismaClient } from "@langfuse/shared/src/db";
 import { z } from "zod/v4";
 
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
+import { canGatewayPatternsMatchServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/canGatewayPatternsMatchServer";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -80,6 +81,13 @@ const GatewayMcpAuthHeaderWireSchema = z
   })
   .strict();
 
+const GatewayMcpToolPolicyWireSchema = z
+  .object({
+    patterns: z.array(z.string()),
+    read_only_only: z.boolean(),
+  })
+  .strict();
+
 export const GatewayMcpResolveResponseSchema = z
   .object({
     version: z.literal(1),
@@ -95,6 +103,7 @@ export const GatewayMcpResolveResponseSchema = z
         disabled_capabilities: z.array(GatewayMcpCapabilityWireSchema),
       })
       .strict(),
+    tool_policies: z.array(GatewayMcpToolPolicyWireSchema),
     attribution: GatewayResolveBaseAttributionSchema,
     ...gatewayResolveIngestionFields,
   })
@@ -172,17 +181,27 @@ export class GatewayMcpResolveService {
       );
     }
 
+    const { server } = resolvedServer;
+    const matchingToolPolicies = context.mcpAccessPolicies.filter((policy) =>
+      canGatewayPatternsMatchServer(policy.patterns, server.name),
+    );
+    if (matchingToolPolicies.length === 0) {
+      throw new GatewayControlPlaneError(
+        `MCP server '${server.name}' is not allowed by your access policy`,
+        403,
+        "mcp_server_not_allowed",
+      );
+    }
+
     const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
       requireGatewayIngestionConfig(context);
 
     const credential = await this.resolveCredential({
       organizationId: context.organizationId,
       userId: context.userId,
-      server: resolvedServer.server,
+      server,
       loadedUserCredential: resolvedServer.userCredential,
     });
-
-    const { server } = resolvedServer;
 
     return {
       version: 1,
@@ -198,6 +217,10 @@ export class GatewayMcpResolveService {
             >,
         ),
       },
+      tool_policies: matchingToolPolicies.map((policy) => ({
+        patterns: policy.patterns,
+        read_only_only: policy.readOnlyOnly,
+      })),
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,

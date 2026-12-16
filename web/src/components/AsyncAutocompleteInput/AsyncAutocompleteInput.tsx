@@ -8,6 +8,7 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from "react";
 import { Command as CommandPrimitive } from "cmdk";
@@ -59,6 +60,8 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
     icon?: IconComponent;
     onRemove?: () => void;
   };
+  /** Optional notice banner rendered above options inside the dropdown popover. */
+  notice?: ReactNode;
   /** Enables clicking or pressing Enter on a chip to edit it inline. */
   onEditItem?: (item: AsyncAutocompleteOption<V>) => void;
   onBlur?: (query: string) => void;
@@ -84,6 +87,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
   "aria-describedby": ariaDescribedBy,
   loading,
   emptyTag,
+  notice,
   onEditItem,
   onBlur,
   inputRef,
@@ -354,6 +358,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
             aria-busy={Boolean(loading)}
             className="ph-no-capture max-h-96 p-1.5"
           >
+            {notice ? <div className="mb-1.5">{notice}</div> : null}
             {options.map((option) => (
               <AsyncAutocompleteOptionItem
                 key={option.value}
