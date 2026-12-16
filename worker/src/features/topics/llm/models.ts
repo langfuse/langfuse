@@ -249,12 +249,9 @@ async function structuredCall<T>(
     return priced;
   }
   const trace = await topicTraceSink(traceName, projectId, metadata);
-  const kind: TopicModelCallKind =
-    traceName === "topics-merge-judge"
-      ? "merge_judge"
-      : traceName === "topics-hierarchy"
-        ? "hierarchy"
-        : stage;
+  let kind: TopicModelCallKind = stage;
+  if (traceName === "topics-merge-judge") kind = "merge_judge";
+  if (traceName === "topics-hierarchy") kind = "hierarchy";
   const result = await topicModelCall(
     stage,
     model,

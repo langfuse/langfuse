@@ -22,6 +22,11 @@ const INHERIT_SIMILARITY = 0.9;
 /** Share of the map's summaries above which a parent is too broad and the parents are rebuilt. */
 const MAX_PARENT_SHARE = 0.35;
 
+const line = (leaf: TopicDefinition) => `${leaf.name}: ${leaf.description}`;
+
+const PLACE_RULE =
+  'Answer "new" when the topic is a distinct area that someone browsing these topics would want to see as its own group, even if a broad parent could technically hold it. Consider the new topics together: several related new topics usually mean a new area.';
+
 export type HierarchyStats = {
   method: "rebuild" | "placement" | "sticky";
   rebuildReason?: "no_parents" | "broad_parent";
@@ -530,11 +535,6 @@ function nearest(leaf: TopicDefinition, parents: TopicDefinition[]) {
   }
   return best;
 }
-
-const line = (leaf: TopicDefinition) => `${leaf.name}: ${leaf.description}`;
-
-const PLACE_RULE =
-  'Answer "new" when the topic is a distinct area that someone browsing these topics would want to see as its own group, even if a broad parent could technically hold it. Consider the new topics together: several related new topics usually mean a new area.';
 
 /**
  * Names each group from its largest leaves. A group with a previous name keeps it when it still fits.
