@@ -1,6 +1,12 @@
 "use client";
 
-import { type KeyboardEvent, useId, useState } from "react";
+import {
+  type KeyboardEvent,
+  useCallback,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
@@ -14,6 +20,7 @@ import {
   type InAppAgentQuickActionContext,
   type InAppAgentStarter,
 } from "@/src/features/in-app-agent/quickActions";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver.pure";
 
 const HOME_STARTERS = IN_APP_AGENT_HOME_STARTER_GROUPS.flatMap(
   ({ starters }) => starters,
@@ -25,12 +32,15 @@ export function InAppAgentHomeComposerView({
   onRequestChange,
   onAsk,
   askInputRef,
+  onFieldGrowthChange,
   onStarterPick,
 }: {
   request: string;
   onRequestChange: (request: string) => void;
   onAsk: () => void;
   askInputRef?: (input: HTMLTextAreaElement | null) => void;
+  /** Height the field has grown past its resting size, in px. */
+  onFieldGrowthChange?: (growthPx: number) => void;
   /** A picked starter replaces the request; the owner of the request does that. */
   onStarterPick: (
     starter: InAppAgentStarter,
@@ -38,6 +48,19 @@ export function InAppAgentHomeComposerView({
   ) => void;
 }) {
   const askFieldId = useId();
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const reportFieldGrowth = useCallback(() => {
+    const field = fieldRef.current;
+    if (!field || !onFieldGrowthChange) {
+      return;
+    }
+
+    const restingHeight = parseFloat(getComputedStyle(field).minHeight) || 0;
+    onFieldGrowthChange(Math.max(0, field.offsetHeight - restingHeight));
+  }, [onFieldGrowthChange]);
+  useResizeObserver(fieldRef, reportFieldGrowth);
+
   // The starter under the pointer or keyboard focus. Its prompt stands in for
   // the placeholder, so it only shows while the field is empty.
   const [activeStarter, setActiveStarter] = useState<{
@@ -96,8 +119,12 @@ export function InAppAgentHomeComposerView({
                   {promptPreview}
                 </p>
               ) : null}
+              {/* Grows with the question up to eight lines, then scrolls. */}
               <textarea
-                ref={askInputRef}
+                ref={(field) => {
+                  fieldRef.current = field;
+                  askInputRef?.(field);
+                }}
                 id={askFieldId}
                 aria-label="Question for Langfuse"
                 autoComplete="off"
@@ -112,7 +139,7 @@ export function InAppAgentHomeComposerView({
                   onRequestChange(event.target.value);
                 }}
                 onKeyDown={handleKeyDown}
-                className="ph-no-capture placeholder:text-foreground-tertiary block h-12 w-full resize-none border-0 bg-transparent p-0 text-base outline-none focus:ring-0"
+                className="ph-no-capture placeholder:text-foreground-tertiary block field-sizing-content max-h-42 min-h-12 w-full resize-none border-0 bg-transparent p-0 text-base outline-none focus:ring-0"
               />
             </div>
           </div>
