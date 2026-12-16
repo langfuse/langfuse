@@ -169,24 +169,7 @@ const getOrganizationSettingsPages = ({
         <RenameOrganization />
         <div>
           <Header title="Debug Information" />
-          <Card className="mb-4 p-3">
-            <JSONView
-              title="Metadata"
-              json={{
-                name: organization.name,
-                id: organization.id,
-                ...organization.metadata,
-                ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
-                  cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-                }),
-                ...(organization.cloudConfig?.clickhouse?.organizationId && {
-                  clickhouseOrganizationId:
-                    organization.cloudConfig.clickhouse.organizationId,
-                }),
-              }}
-              borderless
-            />
-          </Card>
+          <OrganizationDebugMetadata organization={organization} />
         </div>
         <AIFeatureSwitch />
         <PublicSharingSettings orgId={organization.id} />
@@ -376,6 +359,61 @@ const getOrganizationSettingsPages = ({
     show: showV4Migration,
   },
 ];
+
+type DebugMetadataOrganization = Parameters<
+  typeof getOrganizationSettingsPages
+>[0]["organization"];
+
+const INSTANCE_ID_FALLBACKS = {
+  "telemetry-disabled": "Telemetry is disabled",
+  "not-assigned": "Assigned after the first telemetry run",
+};
+
+function OrganizationDebugMetadata({
+  organization,
+}: {
+  organization: DebugMetadataOrganization;
+}) {
+  const isSelfHosted = !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+  const instanceIdQuery = api.telemetry.instanceId.useQuery(
+    { orgId: organization.id },
+    {
+      enabled: isSelfHosted,
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      throwOnError: false,
+      meta: { silentAllErrors: true },
+    },
+  );
+  // Omitted while loading or on error; a readable reason replaces the id when telemetry cannot provide one.
+  const instanceIdResult = instanceIdQuery.data;
+  const instanceId =
+    instanceIdResult?.status === "available"
+      ? instanceIdResult.instanceId
+      : instanceIdResult && INSTANCE_ID_FALLBACKS[instanceIdResult.status];
+
+  return (
+    <Card className="mb-4 p-3">
+      <JSONView
+        title="Metadata"
+        json={{
+          name: organization.name,
+          id: organization.id,
+          ...organization.metadata,
+          ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
+            cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+          }),
+          ...(organization.cloudConfig?.clickhouse?.organizationId && {
+            clickhouseOrganizationId:
+              organization.cloudConfig.clickhouse.organizationId,
+          }),
+          ...(instanceId && { instanceId }),
+        }}
+        borderless
+      />
+    </Card>
+  );
+}
 
 function OrganizationMembersSettings({ orgId }: { orgId: string }) {
   const [invitesPagination, setInvitesPagination] = useSessionStorage(
