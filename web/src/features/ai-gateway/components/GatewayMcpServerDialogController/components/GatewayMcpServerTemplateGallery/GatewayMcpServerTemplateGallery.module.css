@@ -26,13 +26,6 @@
   color: #9e8cfc;
 }
 
-.posthog {
-  color: #f54e00;
-}
-:global(.dark) .posthog {
-  color: #ff6b2b;
-}
-
 .stripe {
   color: #635bff;
 }
@@ -51,13 +44,6 @@
   color: #3ecf8e;
 }
 
-.neon {
-  color: #00b87c;
-}
-:global(.dark) .neon {
-  color: #00e599;
-}
-
 .clerk {
   color: #6c47ff;
 }
@@ -70,13 +56,6 @@
 }
 :global(.dark) .prisma {
   color: #7f9cf5;
-}
-
-.semgrep {
-  color: #00a67e;
-}
-:global(.dark) .semgrep {
-  color: #2ecc87;
 }
 
 .hubspot {
@@ -101,13 +80,6 @@
   color: #5b92ff;
 }
 
-.pylon {
-  color: #4f46e5;
-}
-:global(.dark) .pylon {
-  color: #818cf8;
-}
-
 .miro {
   color: #d99b00;
 }
@@ -115,32 +87,11 @@
   color: #ffd02f;
 }
 
-.monday {
-  color: #ff3d57;
-}
-:global(.dark) .monday {
-  color: #ff5c72;
-}
-
 .box {
   color: #0061d5;
 }
 :global(.dark) .box {
   color: #4d94ff;
-}
-
-.square {
-  color: #006aff;
-}
-:global(.dark) .square {
-  color: #3e8bff;
-}
-
-.wix {
-  color: #0c6efc;
-}
-:global(.dark) .wix {
-  color: #4d96ff;
 }
 
 .netlify {
@@ -155,13 +106,6 @@
 }
 :global(.dark) .upstash {
   color: #00e9a3;
-}
-
-.context7 {
-  color: #059669;
-}
-:global(.dark) .context7 {
-  color: #34d399;
 }
 
 .deepwiki {
@@ -183,11 +127,4 @@
 }
 :global(.dark) .firecrawl {
   color: #ff6929;
-}
-
-.apify {
-  color: #00a88f;
-}
-:global(.dark) .apify {
-  color: #2dd4bf;
 }
