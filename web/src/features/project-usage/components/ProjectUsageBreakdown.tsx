@@ -77,8 +77,8 @@ const GRANULARITY_LABELS: Record<
 
 const SAMPLING_DOCS_URL =
   "https://langfuse.com/docs/observability/features/sampling";
-const DROP_NON_LLM_SPANS_DOCS_URL =
-  "https://langfuse.com/docs/administration/drop-non-llm-spans";
+const REDUCE_BILLABLE_UNITS_DOCS_URL =
+  "https://langfuse.com/faq/all/unwanted-http-database-spans#reduce-billable-units";
 
 const parseInitialTimeRange = (
   query: Record<string, string | string[] | undefined>,
@@ -396,7 +396,7 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
               Reduce usage by{" "}
               <InlineButton href={SAMPLING_DOCS_URL} text="sampling" /> or{" "}
               <InlineButton
-                href={DROP_NON_LLM_SPANS_DOCS_URL}
+                href={REDUCE_BILLABLE_UNITS_DOCS_URL}
                 text="filtering noisy spans"
               />{" "}
               in your SDK.
