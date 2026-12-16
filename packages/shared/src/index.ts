@@ -12,6 +12,7 @@ export * from "./interfaces/orderBy";
 export * from "./interfaces/cloudConfigSchema";
 export * from "./interfaces/parseDbOrg";
 export * from "./interfaces/billingProvider";
+export * from "./features/billing/usageProjection";
 export * from "./interfaces/customLLMProviderConfigSchemas";
 export { sessionsViewCols } from "./tableDefinitions/sessionsView";
 export { sessionsEventsViewCols } from "./tableDefinitions/sessionsView";

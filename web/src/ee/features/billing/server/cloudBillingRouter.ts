@@ -33,6 +33,7 @@ import {
   type CloudBillingService,
 } from "./resolveBillingService";
 import { redeemEnterpriseTrial } from "./enterpriseTrial";
+import { getOrgUsageProjection } from "./usageProjection";
 import { isCloudBillingEnabled } from "../utils/isCloudBillingEnabled";
 import { env } from "@/src/env.mjs";
 import { CouponCodeSchema } from "../utils/coupons";
@@ -549,7 +550,21 @@ export const cloudBillingRouter = createTRPCRouter({
 
       const { service } = await resolveBillingService(ctx, input.orgId);
 
-      return await service.getUsage(input.orgId);
+      const usage = await service.getUsage(input.orgId);
+      const projection = await getOrgUsageProjection({
+        prisma: ctx.prisma,
+        orgId: input.orgId,
+        usageCount: usage.usageCount,
+        billingPeriod: usage.billingPeriod,
+      }).catch((error) => {
+        logger.error("cloudBilling.getUsage: projection failed", {
+          orgId: input.orgId,
+          error,
+        });
+        return null;
+      });
+
+      return { ...usage, projection };
     }),
   applyPromotionCode: protectedOrganizationProcedure
     .input(

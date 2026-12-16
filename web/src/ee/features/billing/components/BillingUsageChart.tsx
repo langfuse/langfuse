@@ -2,6 +2,7 @@
 
 import { Card } from "@/src/components/ui/card";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 import { type Plan } from "@langfuse/shared";
 import type { RouterOutput } from "@/src/utils/types";
@@ -36,6 +37,25 @@ export const BillingUsageChart = ({
                 maximumFractionDigits: 0,
               })}
             </div>
+            {usage.projection ? (
+              <p className="text-muted-foreground mt-1 text-sm">
+                {usage.projection.projectedUsageUsd !== null
+                  ? `At the last 24h rate, this period ends at ≈ ${formatUsd(
+                      usage.projection.projectedUsageUsd,
+                      { style: "cents" },
+                    )} (${formatNumber(usage.projection.projectedUnits, {
+                      minimumFractionDigits: 0,
+                      maximumFractionDigits: 0,
+                    })} units)`
+                  : `At the last 24h rate, this period ends at ≈ ${formatNumber(
+                      usage.projection.projectedUnits,
+                      {
+                        minimumFractionDigits: 0,
+                        maximumFractionDigits: 0,
+                      },
+                    )} units`}
+              </p>
+            ) : null}
             {(plan === "cloud:hobby" || plan === "cloud:enterprise-trial") && (
               <>
                 <div className="mt-4 flex justify-between">
