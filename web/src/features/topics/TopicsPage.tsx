@@ -661,7 +661,7 @@ function TopicsWorkspaceContent({
     const stored = facets.data?.find((facet) => facet.id === facetId);
     if (!stored) return "";
     const version = Math.max(0, ...stored.versions.map((v) => v.version));
-    return stored.isBuiltIn ? "built-in" : `custom · v${version}`;
+    return stored.isBuiltIn ? "built-in" : `custom, v${version}`;
   };
   const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
   const customFacets = api.topics.customFacetsEnabled.useQuery({ projectId });
