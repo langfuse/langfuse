@@ -139,7 +139,10 @@ describe("/api/public/v2/observations API Endpoint", () => {
         createObservation(childId, sharedTraceId, false),
         createObservation(unsharedId, randomUUID(), false),
       ]);
-      const idsFor = async (filter?: { operator: "="; value: boolean }) => {
+      const idsFor = async (filter?: {
+        operator: "=" | "<>";
+        value: boolean;
+      }) => {
         const query = filter
           ? `?filter=${encodeURIComponent(
               JSON.stringify([
@@ -158,6 +161,9 @@ describe("/api/public/v2/observations API Endpoint", () => {
       };
 
       expect(await idsFor({ operator: "=", value: true })).toEqual(
+        [publicId, childId].sort(),
+      );
+      expect(await idsFor({ operator: "<>", value: false })).toEqual(
         [publicId, childId].sort(),
       );
       expect(await idsFor()).toEqual([]);
