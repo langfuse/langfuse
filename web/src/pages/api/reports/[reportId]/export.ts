@@ -1,4 +1,5 @@
 import {
+  assertUnreachable,
   ForbiddenError,
   InvalidRequestError,
   type Plan,
@@ -25,7 +26,7 @@ export const config = {
   },
 };
 
-const querySchema = z.object({
+const ExportQuerySchema = z.object({
   reportId: ReportDocumentIdSchema,
   projectId: z.string().min(1),
   format: z.enum(["markdown"]).default("markdown"),
@@ -67,7 +68,7 @@ export default withMiddlewares({
       throw new UnauthorizedError("Unauthorized");
     }
 
-    const parsed = querySchema.safeParse({
+    const parsed = ExportQuerySchema.safeParse({
       reportId: req.query.reportId,
       projectId: req.query.projectId,
       format: req.query.format,
@@ -148,10 +149,14 @@ export default withMiddlewares({
       return res.status(200).send(Buffer.from(artifact.bytes));
     }
 
-    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
-    if (mode === "download") {
-      setAttachmentDisposition(res, artifact.filename);
+    if (artifact.kind === "markdown") {
+      res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+      if (mode === "download") {
+        setAttachmentDisposition(res, artifact.filename);
+      }
+      return res.status(200).send(artifact.markdown);
     }
-    return res.status(200).send(artifact.markdown);
+
+    return assertUnreachable(artifact);
   },
 });

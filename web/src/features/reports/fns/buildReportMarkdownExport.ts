@@ -1,3 +1,4 @@
+import { assertUnreachable } from "@langfuse/shared";
 import { strToU8, zipSync } from "fflate";
 import { type z } from "zod";
 import {
@@ -16,7 +17,7 @@ export type ReportExportSnapshot = {
   revision: number;
   editedAt: Date | null;
   layout: z.output<typeof ReportLayoutSchema>;
-  documents: ReportExportDocument[];
+  documents: [ReportExportDocument, ...ReportExportDocument[]];
 };
 
 type ReportMarkdownExportArtifact =
@@ -129,10 +130,6 @@ function buildInboxReadme({
   entries: InboxReadmeEntry[];
 }): string {
   const heading = `# ${snapshot.title}`;
-  if (entries.length === 0) {
-    return `${heading}\n\n_This Inbox has no visible documents._\n`;
-  }
-
   const propertyDisplay = getInboxPropertyDisplay(snapshot.layout);
   const propertyColumns = resolveInboxPropertyColumns(entries, propertyDisplay);
   const headers = ["Document", ...propertyColumns.map(({ label }) => label)];
@@ -173,15 +170,7 @@ function buildCopyExport({
   snapshot: ReportExportSnapshot;
   reportSlug: string;
 }): ReportMarkdownExportArtifact {
-  const document = snapshot.documents[0];
-  if (!document) {
-    return {
-      kind: "markdown",
-      filename: `${reportSlug}.md`,
-      markdown: `# ${snapshot.title}\n\n_This Inbox has no visible documents._\n`,
-    };
-  }
-
+  const [document] = snapshot.documents;
   const { markdown } = serializeReportDocumentToMarkdown({
     reportTitle: snapshot.title,
     includeReportTitleHeading: snapshot.layout.kind === "default",
@@ -208,15 +197,7 @@ function buildDefaultDownloadExport({
   reportSlug: string;
   mtime: Date;
 }): ReportMarkdownExportArtifact {
-  const document = snapshot.documents[0];
-  if (!document) {
-    return {
-      kind: "markdown",
-      filename: `${reportSlug}.md`,
-      markdown: `# ${snapshot.title}\n`,
-    };
-  }
-
+  const [document] = snapshot.documents;
   const { markdown, assets } = serializeReportDocumentToMarkdown({
     reportTitle: snapshot.title,
     includeReportTitleHeading: true,
@@ -297,10 +278,16 @@ export function buildReportMarkdownExport({
     return buildCopyExport({ snapshot, reportSlug });
   }
 
-  const mtime = snapshot.editedAt ?? new Date();
-  if (snapshot.layout.kind === "default") {
-    return buildDefaultDownloadExport({ snapshot, reportSlug, mtime });
+  if (mode === "download") {
+    const mtime = snapshot.editedAt ?? new Date();
+    if (snapshot.layout.kind === "default") {
+      return buildDefaultDownloadExport({ snapshot, reportSlug, mtime });
+    }
+    if (snapshot.layout.kind === "inbox") {
+      return buildInboxDownloadExport({ snapshot, reportSlug, mtime });
+    }
+    return assertUnreachable(snapshot.layout);
   }
 
-  return buildInboxDownloadExport({ snapshot, reportSlug, mtime });
+  return assertUnreachable(mode);
 }

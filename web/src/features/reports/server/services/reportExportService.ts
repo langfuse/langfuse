@@ -1,5 +1,7 @@
 import {
+  assertUnreachable,
   type AuditLogResourceRef,
+  InvalidRequestError,
   LangfuseNotFoundError,
   type Plan,
 } from "@langfuse/shared";
@@ -103,7 +105,7 @@ function selectExportDocuments(
   visible: RevisionDocument[],
   layout: ReportLayout,
   target: ReportExportTarget,
-): RevisionDocument[] {
+): [RevisionDocument, ...RevisionDocument[]] {
   if (target.kind === "single") {
     if (target.documentId !== undefined) {
       const match = visible.find((doc) => doc.documentId === target.documentId);
@@ -112,16 +114,30 @@ function selectExportDocuments(
       }
       return [match];
     }
-    if (visible[0]) return [visible[0]];
-    if (layout.kind !== "inbox") {
+    const [first] = visible;
+    if (!first) {
+      if (layout.kind === "inbox") {
+        throw new InvalidRequestError(
+          "This report has no visible documents to export.",
+        );
+      }
       throw new LangfuseNotFoundError("Report document not found.");
     }
-    return [];
+    return [first];
   }
-  if (visible.length === 0 && layout.kind !== "inbox") {
-    throw new LangfuseNotFoundError("Report document not found.");
+  if (target.kind === "all") {
+    const [first, ...rest] = visible;
+    if (!first) {
+      if (layout.kind === "inbox") {
+        throw new InvalidRequestError(
+          "This report has no visible documents to export.",
+        );
+      }
+      throw new LangfuseNotFoundError("Report document not found.");
+    }
+    return [first, ...rest];
   }
-  return visible;
+  return assertUnreachable(target);
 }
 
 function getPreconditionFailure(
@@ -150,21 +166,25 @@ function getPreconditionFailure(
     return null;
   }
 
-  if (!access.liveAccessEnabled) {
-    return {
-      kind: "liveTable",
-      status: "unavailable",
-      reason: "Observations unavailable (requires v4 events mode).",
-    };
+  if (block.schema === "table@1") {
+    if (!access.liveAccessEnabled) {
+      return {
+        kind: "liveTable",
+        status: "unavailable",
+        reason: "Observations unavailable (requires v4 events mode).",
+      };
+    }
+    if (!access.hasTracesRead) {
+      return {
+        kind: "liveTable",
+        status: "unavailable",
+        reason: "Observations unavailable (missing traces:read permission).",
+      };
+    }
+    return null;
   }
-  if (!access.hasTracesRead) {
-    return {
-      kind: "liveTable",
-      status: "unavailable",
-      reason: "Observations unavailable (missing traces:read permission).",
-    };
-  }
-  return null;
+
+  return assertUnreachable(block);
 }
 
 function getBudgetExceededResult(
@@ -177,11 +197,14 @@ function getBudgetExceededResult(
       reason: "Chart unavailable (export live-block limit reached).",
     };
   }
-  return {
-    kind: "liveTable",
-    status: "unavailable",
-    reason: "Observations unavailable (export live-block limit reached).",
-  };
+  if (block.schema === "table@1") {
+    return {
+      kind: "liveTable",
+      status: "unavailable",
+      reason: "Observations unavailable (export live-block limit reached).",
+    };
+  }
+  return assertUnreachable(block);
 }
 
 async function resolveChartBlock({
@@ -360,15 +383,18 @@ export async function resolveReportExportSnapshot({
   });
   const selectedDocuments = selectExportDocuments(visible, layout, target);
 
-  const exportDocuments: ReportExportDocument[] = selectedDocuments.map(
-    (doc) => ({
-      documentId: doc.documentId,
-      title: doc.title,
-      properties: doc.properties,
-      blocks: Array.isArray(doc.blocks) ? doc.blocks : [],
-      resolvedBlocks: {},
-    }),
-  );
+  const [firstDoc, ...restDocs] = selectedDocuments;
+  const toExportDocument = (doc: RevisionDocument): ReportExportDocument => ({
+    documentId: doc.documentId,
+    title: doc.title,
+    properties: doc.properties,
+    blocks: Array.isArray(doc.blocks) ? doc.blocks : [],
+    resolvedBlocks: {},
+  });
+  const exportDocuments: [ReportExportDocument, ...ReportExportDocument[]] = [
+    toExportDocument(firstDoc),
+    ...restDocs.map(toExportDocument),
+  ];
 
   const tasks: LiveBlockTask[] = [];
   for (const [documentIndex, doc] of exportDocuments.entries()) {
@@ -433,15 +459,20 @@ export async function resolveReportExportSnapshot({
         return;
       }
 
-      queriedObservations = true;
-      targetDoc.resolvedBlocks[block.id] = await resolveLiveTableBlock({
-        projectId,
-        reportId,
-        documentId: targetDoc.documentId,
-        block,
-        plan,
-        audit: createTableAuditRecorder(),
-      });
+      if (block.schema === "table@1") {
+        queriedObservations = true;
+        targetDoc.resolvedBlocks[block.id] = await resolveLiveTableBlock({
+          projectId,
+          reportId,
+          documentId: targetDoc.documentId,
+          block,
+          plan,
+          audit: createTableAuditRecorder(),
+        });
+        return;
+      }
+
+      assertUnreachable(block);
     },
   );
 

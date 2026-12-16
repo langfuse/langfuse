@@ -61,7 +61,20 @@ type ReportExportActions = {
   onCopyMarkdown: () => void;
 };
 
+function getDownloadDisabled(state: ReaderState, isExportBusy: boolean) {
+  if (state.type === "ready" && state.report.documents.length === 0) {
+    return { reason: "No visible documents to export." };
+  }
+  if (isExportBusy) {
+    return { reason: "Preparing Markdown export." };
+  }
+  return undefined;
+}
+
 function getCopyDisabled(state: ReaderState, isExportBusy: boolean) {
+  if (state.type === "ready" && state.report.documents.length === 0) {
+    return { reason: "No visible documents to export." };
+  }
   if (state.type === "ready" && !state.document) {
     return { reason: "No document selected." };
   }
@@ -91,6 +104,7 @@ export function ReportReader({
   const isExportBusy =
     exportActions?.status === "downloading" ||
     exportActions?.status === "copying";
+  const downloadDisabled = getDownloadDisabled(state, isExportBusy);
   const copyDisabled = getCopyDisabled(state, isExportBusy);
   const hasHeaderActions =
     state.type === "ready" &&
@@ -108,9 +122,7 @@ export function ReportReader({
               id: "download-markdown",
               title: DOWNLOAD_MARKDOWN_TITLES[exportActions.status],
               icon: Download,
-              disabled: isExportBusy
-                ? { reason: "Preparing Markdown export." }
-                : undefined,
+              disabled: downloadDisabled,
               onClick: exportActions.onDownloadMarkdown,
             },
             {

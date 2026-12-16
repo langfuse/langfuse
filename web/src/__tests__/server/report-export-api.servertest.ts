@@ -451,4 +451,57 @@ describe("GET /api/reports/[reportId]/export", () => {
     expect(body).not.toContain("export live-block limit reached");
     expect(body).toContain("Chart unavailable (requires v4 events mode).");
   });
+
+  it("rejects exporting an inbox report that has no visible documents", async () => {
+    const owner = await createTestUser();
+    const ownerSession = sessionFor({ userId: owner.id, orgId, projectId });
+
+    const { reportId } = await saveDraft({
+      projectId,
+      ownerId: owner.id,
+      title: "Empty Inbox",
+      actor: { session: { ...ownerSession, orgId, projectId } },
+      draft: {
+        layout: {
+          kind: "inbox",
+          documents: [],
+        },
+        documents: [
+          {
+            documentId: "hidden-only",
+            title: "Hidden",
+            properties: {},
+            jsonl: toJsonl([
+              {
+                id: "text-1",
+                schema: "text@1",
+                props: {},
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "Not visible." }],
+                  },
+                ],
+              },
+            ]),
+          },
+        ],
+      },
+    });
+
+    mockGetServerAuthSession.mockResolvedValueOnce(
+      sessionFor({ userId: owner.id, orgId, projectId }),
+    );
+    const downloadRes = await requestExport(reportId, { projectId });
+    expect(downloadRes.status).toBe(400);
+
+    mockGetServerAuthSession.mockResolvedValueOnce(
+      sessionFor({ userId: owner.id, orgId, projectId }),
+    );
+    const copyRes = await requestExport(reportId, {
+      projectId,
+      mode: "copy",
+    });
+    expect(copyRes.status).toBe(400);
+  });
 });

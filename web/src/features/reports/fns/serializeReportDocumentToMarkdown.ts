@@ -471,14 +471,16 @@ function serializeTableBlock(
   if (resolved.status === "unavailable") {
     return `_${resolved.reason}_`;
   }
-
-  const table = formatMarkdownTable(
-    resolved.columns,
-    resolved.rows.map((row) => row.cells),
-  );
-  return resolved.rows.length > 0
-    ? table
-    : `${table}\n\n_No observations found._`;
+  if (resolved.status === "ready") {
+    const table = formatMarkdownTable(
+      resolved.columns,
+      resolved.rows.map((row) => row.cells),
+    );
+    return resolved.rows.length > 0
+      ? table
+      : `${table}\n\n_No observations found._`;
+  }
+  return assertUnreachable(resolved);
 }
 
 function serializeChartBlock(
@@ -495,6 +497,9 @@ function serializeChartBlock(
   }
   if (resolved.status === "unavailable") {
     return [heading, rangeLine, `_${resolved.reason}_`].join("\n\n");
+  }
+  if (resolved.status !== "ready") {
+    return assertUnreachable(resolved);
   }
   if (resolved.config.display.chartType === "PIVOT_TABLE") {
     return [
