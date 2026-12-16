@@ -105,7 +105,10 @@ export function toRuleTargetObjects(
     : Object.values(RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET).flat();
 }
 
-/** The public REST API and MCP read session rules but only delete them. */
+/**
+ * Session rules stay readable and deletable; other rule writes must call
+ * `assertRuleChangeableViaPublicApi` first.
+ */
 export const PUBLIC_API_RULE_VISIBILITY = {
   includeTraceTranscriptRules: true,
   includeSessionTranscriptRules: true,

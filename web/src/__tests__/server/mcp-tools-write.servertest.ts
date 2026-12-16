@@ -1406,6 +1406,15 @@ describe("MCP Write Tools", () => {
         }),
       ).resolves.toEqual({ ...sessionRule, assignments: [] });
 
+      const fetched = await handleGetEvaluationRule(
+        { evaluationRuleId: sessionRule.id },
+        setup.context,
+      );
+      expect(fetched).toMatchObject({ id: sessionRule.id });
+      expect(fetched).toEqual(
+        expect.not.objectContaining({ target: expect.anything() }),
+      );
+
       await expect(
         handleListEvaluationRules({ page: 1, limit: 50 }, setup.context),
       ).resolves.toMatchObject({ data: [], meta: { totalItems: 0 } });
