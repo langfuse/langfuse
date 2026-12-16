@@ -40,7 +40,10 @@ export const openAiModelDiscoveryAdapter: ModelDiscoveryAdapter = {
     });
     if (!result.success) return result;
 
-    if (isOpenAiModelListingDenied(result.response, result.value)) {
+    if (
+      isOpenAiModelListingDenied(result.response, result.value) ||
+      (Boolean(baseURL) && result.response.status === 404)
+    ) {
       return { success: true, models: [], modelListingDenied: true };
     }
 

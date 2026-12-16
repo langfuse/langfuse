@@ -983,6 +983,13 @@ async function validateGatewayCredential(
 
   const definition = getGatewayProviderDefinition(params.provider);
   const check = definition.credentialCheck;
+  const isModelListingDenied = (response: Response, body: unknown) =>
+    (params.provider === "OPENAI" &&
+      isOpenAiModelListingDenied(response, body)) ||
+    (Boolean(params.baseURL) &&
+      (params.provider === "OPENAI" || params.provider === "ANTHROPIC") &&
+      response.status === 404);
+
   return checkCredentialEndpoint({
     url: new URL(`${params.baseURL ?? definition.baseUrl}${check.path}`),
     credential: params.credential,
@@ -993,8 +1000,7 @@ async function validateGatewayCredential(
         : undefined,
     fallbackToBearerOn401:
       params.provider === "ANTHROPIC" && Boolean(params.baseURL),
-    isModelListingDenied:
-      params.provider === "OPENAI" ? isOpenAiModelListingDenied : undefined,
+    isModelListingDenied,
     baseURL: params.baseURL,
     extraHeaders: params.extraHeaders,
     usable: check.usable,

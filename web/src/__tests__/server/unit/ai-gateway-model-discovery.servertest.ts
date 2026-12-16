@@ -1261,6 +1261,96 @@ describe("AI Gateway model-list credential check", () => {
     ).toBe("2026-01-01");
   });
 
+  it("treats 404 from /models as modelListingDenied only for custom OpenAI and Anthropic base URLs", async () => {
+    const notFoundFetcher = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 404 }),
+    );
+
+    for (const provider of ["OPENAI", "ANTHROPIC"] as const) {
+      await expect(
+        testKey({
+          provider,
+          baseURL: "https://93.184.215.14/v1",
+          fetcher: notFoundFetcher,
+        }),
+      ).resolves.toEqual({ modelListingDenied: true });
+
+      await expect(
+        testKey({ provider, baseURL: null, fetcher: notFoundFetcher }),
+      ).rejects.toMatchObject({
+        httpCode: 400,
+        providerResponse: { status: 404 },
+      });
+    }
+
+    await expect(
+      openAiModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-test",
+        config: null,
+        baseURL: "https://93.184.215.14/v1",
+        extraHeaders: {},
+        fetcher: notFoundFetcher,
+      }),
+    ).resolves.toEqual({
+      success: true,
+      models: [],
+      modelListingDenied: true,
+    });
+    await expect(
+      anthropicModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-test",
+        config: null,
+        baseURL: "https://93.184.215.14/v1",
+        extraHeaders: {},
+        fetcher: notFoundFetcher,
+      }),
+    ).resolves.toEqual({
+      success: true,
+      models: [],
+      modelListingDenied: true,
+    });
+
+    // Official endpoints and non-404 custom-URL failures remain rejected.
+    await expect(
+      openAiModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-test",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: notFoundFetcher,
+      }),
+    ).resolves.toEqual({ success: false, error: "provider_error" });
+    await expect(
+      anthropicModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-test",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: notFoundFetcher,
+      }),
+    ).resolves.toEqual({ success: false, error: "provider_error" });
+    await expect(
+      testKey({
+        provider: "ANTHROPIC",
+        baseURL: "https://93.184.215.14/v1",
+        fetcher: async () => new Response(null, { status: 403 }),
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 403 },
+    });
+    await expect(
+      testKey({
+        provider: "OPENAI",
+        baseURL: "https://93.184.215.14/v1",
+        fetcher: async () => new Response(null, { status: 500 }),
+      }),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      providerResponse: { status: 500 },
+    });
+  });
+
   it("discovers Bedrock models with SigV4 headers when authenticated by IAM role", async () => {
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);

@@ -48,6 +48,10 @@ export const anthropicModelDiscoveryAdapter: ModelDiscoveryAdapter = {
       });
       if (!result.success) return result;
 
+      if (baseURL && page === 0 && result.response.status === 404) {
+        return { success: true, models: [], modelListingDenied: true };
+      }
+
       const error = standardHttpError(result.response);
       if (error) return { success: false, error };
 
