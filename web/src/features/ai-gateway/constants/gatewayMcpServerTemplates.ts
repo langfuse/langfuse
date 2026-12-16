@@ -80,6 +80,7 @@ export type GatewayMcpServerTemplate = {
   name: string;
   description: string;
   category: GatewayMcpServerTemplateCategory;
+  recommended?: boolean;
   icon: IconComponent;
   docsUrl: string;
   setupNote?: string;
@@ -109,6 +110,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "GitHub",
       description: "Repositories, pull requests, issues and code search.",
       category: "developer",
+      recommended: true,
       icon: SiGithub,
       docsUrl:
         "https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server",
@@ -123,6 +125,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Linear",
       description: "Find, create and update issues, cycles and projects.",
       category: "productivity",
+      recommended: true,
       icon: SiLinear,
       docsUrl: "https://linear.app/docs/mcp",
       defaultName: "linear",
@@ -134,6 +137,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Notion",
       description: "Search, read and update workspace pages and databases.",
       category: "productivity",
+      recommended: true,
       icon: SiNotion,
       docsUrl: "https://developers.notion.com/guides/mcp/build-mcp-client",
       defaultName: "notion",

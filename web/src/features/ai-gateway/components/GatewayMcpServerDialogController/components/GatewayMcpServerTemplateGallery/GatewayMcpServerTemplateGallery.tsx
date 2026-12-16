@@ -1,9 +1,8 @@
-import { ArrowUpRight, Plus } from "@langfuse/icons";
+import { useRef } from "react";
+import { ArrowUpRight, Plug } from "@langfuse/icons";
 
-import { Button } from "@/src/components/design-system/Button/Button";
-import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { GatewayTemplateCard } from "@/src/features/ai-gateway/components/GatewayTemplateCard/GatewayTemplateCard";
 import {
   GATEWAY_MCP_SERVER_TEMPLATES,
@@ -12,10 +11,31 @@ import {
   type GatewayMcpServerTemplateCategory,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
+import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayMcpServerTemplateGallery.module.css";
 
 const REQUEST_MCP_SERVER_URL = buildGatewayFeatureRequestUrl("mcp");
+
+const RECOMMENDED_TEMPLATES = GATEWAY_MCP_SERVER_TEMPLATES.filter(
+  (template) => template.recommended,
+);
+
+const SIDEBAR_ITEMS: readonly SidebarCategoryItem[] = [
+  { key: "all", label: "All", count: GATEWAY_MCP_SERVER_TEMPLATES.length },
+  ...GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES.map((category) => ({
+    key: category.id,
+    label: category.label,
+    count: GATEWAY_MCP_SERVER_TEMPLATES.filter(
+      (template) => template.category === category.id,
+    ).length,
+  })),
+];
+
+const MOBILE_CATEGORY_OPTIONS = SIDEBAR_ITEMS.map((item) => ({
+  value: item.key,
+  label: `${item.label} (${item.count})`,
+}));
 
 const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
   linear: styles.linear,
@@ -49,24 +69,6 @@ const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
   apify: styles.apify,
 };
 
-const ALL_TABS: readonly GatewayMcpServerTemplateGalleryTab[] = [
-  "all",
-  ...GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES.map((category) => category.id),
-];
-
-const VALID_TABS = new Set<string>(ALL_TABS);
-
-const CATEGORY_COUNTS: Record<GatewayMcpServerTemplateCategory, number> = {
-  developer: countByCategory("developer"),
-  cloud: countByCategory("cloud"),
-  observability: countByCategory("observability"),
-  productivity: countByCategory("productivity"),
-  business: countByCategory("business"),
-};
-
-/** Six cards (two rows on desktop) keep modal height stable when filtering or switching tabs. */
-const SIZING_TEMPLATES = GATEWAY_MCP_SERVER_TEMPLATES.slice(0, 6);
-
 export type GatewayMcpServerTemplateGalleryTab =
   | "all"
   | GatewayMcpServerTemplateCategory;
@@ -80,7 +82,7 @@ export type GatewayMcpServerTemplateGalleryProps = {
   onSelectCustom: () => void;
 };
 
-/** Preconfigured remote MCP server template picker rendered inside `Dialog`. */
+/** Preconfigured remote MCP server template picker with a category rail, rendered inside `Dialog`. */
 export function GatewayMcpServerTemplateGallery({
   activeTab,
   onActiveTabChange,
@@ -89,17 +91,28 @@ export function GatewayMcpServerTemplateGallery({
   onSelectTemplate,
   onSelectCustom,
 }: GatewayMcpServerTemplateGalleryProps) {
-  const handleTabChange = (nextValue: string) => {
-    if (VALID_TABS.has(nextValue)) {
-      onActiveTabChange(nextValue as GatewayMcpServerTemplateGalleryTab);
-    }
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const trimmedSearch = search.trim();
+  const isSingleCategory = activeTab !== "all";
+  const sections = buildVisibleSections(activeTab, trimmedSearch);
+  const hasTemplates = sections.length > 0;
+  const showStartFromScratch =
+    !isSingleCategory && (trimmedSearch.length === 0 || !hasTemplates);
+
+  const handleSelectCategory = (key: GatewayMcpServerTemplateGalleryTab) => {
+    if (key !== activeTab) onSearchChange("");
+    onActiveTabChange(key);
+    scrollContainerRef.current?.scrollTo({ top: 0 });
   };
 
-  const visibleTemplates = filterTemplates(activeTab, search);
+  const handleMobileCategoryChange = (value: string) => {
+    const matched = SIDEBAR_ITEMS.find((item) => item.key === value);
+    if (matched) handleSelectCategory(matched.key);
+  };
 
   return (
     <>
-      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 px-4 pb-3 text-sm">
+      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 border-b px-4 pb-3 text-sm">
         Pick a template or start from scratch, or{" "}
         <a
           href={REQUEST_MCP_SERVER_URL}
@@ -113,93 +126,208 @@ export function GatewayMcpServerTemplateGallery({
           <ArrowUpRight size="sm" aria-hidden />
         </a>
       </p>
-      <Tabs value={activeTab} onValueChange={handleTabChange} layout="fill">
-        <Tabs.List variant="underline" aria-label="MCP server categories">
-          <Tabs.Trigger
-            value="all"
-            label="All"
-            count={GATEWAY_MCP_SERVER_TEMPLATES.length}
+      <div className="@container flex h-[70vh] min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden @2xl:flex-row">
+          <GallerySidebar
+            activeTab={activeTab}
+            search={search}
+            onSearchChange={onSearchChange}
+            onSelectCategory={handleSelectCategory}
+            onMobileCategoryChange={handleMobileCategoryChange}
           />
-          {GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES.map((category) => (
-            <Tabs.Trigger
-              key={category.id}
-              value={category.id}
-              label={category.label}
-              count={CATEGORY_COUNTS[category.id]}
-            />
-          ))}
-        </Tabs.List>
-        <div className="bg-modal flex shrink-0 flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1 sm:max-w-xs">
-            <SearchInput
-              value={search}
-              onChange={onSearchChange}
-              onSubmit={onSearchChange}
-              placeholder="Search templates"
-              aria-label="Search MCP server templates"
-            />
-          </div>
-          <Button
-            variant="outline"
-            icon={Plus}
-            text="Custom server"
-            onClick={onSelectCustom}
-          />
-        </div>
-        <Dialog.Body>
-          <div className="grid">
+          <div className="bg-surface-sunken @container flex min-w-0 flex-1 flex-col overflow-hidden">
             <div
-              aria-hidden="true"
-              className="pointer-events-none invisible col-start-1 row-start-1 grid auto-rows-fr grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              ref={scrollContainerRef}
+              className="min-h-0 flex-1 overflow-y-auto"
             >
-              {SIZING_TEMPLATES.map((template) => (
-                <McpTemplateSizerCard key={template.id} template={template} />
-              ))}
-            </div>
-            <div className="col-start-1 row-start-1">
-              {ALL_TABS.map((tab) => (
-                <Tabs.Content key={tab} value={tab}>
-                  <McpTemplateGrid
-                    templates={tab === activeTab ? visibleTemplates : []}
-                    onSelectTemplate={onSelectTemplate}
-                  />
-                </Tabs.Content>
-              ))}
+              <div className="flex flex-col gap-10 p-5">
+                {showStartFromScratch ? (
+                  <StartFromScratchSection onSelectCustom={onSelectCustom} />
+                ) : null}
+                {hasTemplates ? (
+                  sections.map((section) => (
+                    <McpTemplateSection
+                      key={section.key}
+                      label={section.label}
+                      templates={section.templates}
+                      onSelectTemplate={onSelectTemplate}
+                    />
+                  ))
+                ) : (
+                  <div className="text-muted-foreground py-8 text-center text-sm">
+                    No MCP server templates match your search.
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </Dialog.Body>
-      </Tabs>
+        </div>
+      </div>
     </>
   );
 }
 
-type McpTemplateGridProps = {
+type GallerySidebarProps = {
+  activeTab: GatewayMcpServerTemplateGalleryTab;
+  search: string;
+  onSearchChange: (search: string) => void;
+  onSelectCategory: (key: GatewayMcpServerTemplateGalleryTab) => void;
+  onMobileCategoryChange: (value: string) => void;
+};
+
+function GallerySidebar({
+  activeTab,
+  search,
+  onSearchChange,
+  onSelectCategory,
+  onMobileCategoryChange,
+}: GallerySidebarProps) {
+  const isSearching = search.trim().length > 0;
+
+  return (
+    <>
+      <nav
+        aria-label="MCP server categories"
+        className="hidden w-56 shrink-0 flex-col gap-0.5 overflow-y-auto border-r p-4 @2xl:flex"
+      >
+        <div className="pb-2">
+          <SearchInput
+            value={search}
+            onChange={onSearchChange}
+            onSubmit={onSearchChange}
+            placeholder="Search templates"
+            aria-label="Search MCP server templates"
+          />
+        </div>
+        {SIDEBAR_ITEMS.map((item) => (
+          <SidebarCategoryButton
+            key={item.key}
+            item={item}
+            isActive={!isSearching && activeTab === item.key}
+            onSelect={onSelectCategory}
+          />
+        ))}
+      </nav>
+      <nav
+        aria-label="MCP server categories"
+        className="flex flex-col gap-2 border-b p-3 @2xl:hidden"
+      >
+        <SearchInput
+          value={search}
+          onChange={onSearchChange}
+          onSubmit={onSearchChange}
+          placeholder="Search templates"
+          aria-label="Search MCP server templates"
+        />
+        <SelectInput
+          aria-label="Browse MCP server categories"
+          placeholder="Browse categories"
+          value={activeTab}
+          options={MOBILE_CATEGORY_OPTIONS}
+          onValueChange={onMobileCategoryChange}
+        />
+      </nav>
+    </>
+  );
+}
+
+type SidebarCategoryButtonProps = {
+  item: SidebarCategoryItem;
+  isActive: boolean;
+  onSelect: (key: GatewayMcpServerTemplateGalleryTab) => void;
+};
+
+function SidebarCategoryButton({
+  item,
+  isActive,
+  onSelect,
+}: SidebarCategoryButtonProps) {
+  const handleClick = () => onSelect(item.key);
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      aria-current={isActive ? "page" : undefined}
+      className={cn(
+        "focus-visible:ring-ring flex h-8 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+        isActive
+          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+          : "text-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+      )}
+    >
+      <span className="truncate" title={item.label}>
+        {item.label}
+      </span>
+      <span className="text-muted-foreground shrink-0 font-mono text-xs tabular-nums">
+        {item.count}
+      </span>
+    </button>
+  );
+}
+
+type StartFromScratchSectionProps = {
+  onSelectCustom: () => void;
+};
+
+function StartFromScratchSection({
+  onSelectCustom,
+}: StartFromScratchSectionProps) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h4 className="text-foreground text-base font-bold">
+        Start from scratch
+      </h4>
+      <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
+        <button
+          type="button"
+          onClick={onSelectCustom}
+          className={cn(
+            styles.startCard,
+            "bg-popover focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-shadow focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+          )}
+        >
+          <span className="bg-light-violet text-dark-violet inline-flex size-10 shrink-0 items-center justify-center rounded-md">
+            <Plug size="base" aria-hidden />
+          </span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-foreground text-sm font-bold">
+              Remote server
+            </span>
+            <span className="text-muted-foreground text-xs leading-snug">
+              Enter URL and authentication yourself.
+            </span>
+          </span>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+type McpTemplateSectionProps = {
+  label: string;
   templates: readonly GatewayMcpServerTemplate[];
   onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
 };
 
-function McpTemplateGrid({
+function McpTemplateSection({
+  label,
   templates,
   onSelectTemplate,
-}: McpTemplateGridProps) {
-  if (templates.length === 0) {
-    return (
-      <div className="text-muted-foreground flex flex-col items-center gap-2 py-12 text-center text-sm">
-        <p>No MCP server templates match your search.</p>
-      </div>
-    );
-  }
-
+}: McpTemplateSectionProps) {
   return (
-    <div className="grid auto-rows-fr grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {templates.map((template) => (
-        <McpTemplateCard
-          key={template.id}
-          template={template}
-          onSelect={onSelectTemplate}
-        />
-      ))}
-    </div>
+    <section className="flex flex-col gap-3">
+      <h4 className="text-foreground text-base font-bold">{label}</h4>
+      <div className="grid auto-rows-fr grid-cols-1 gap-3 sm:grid-cols-2 @2xl:grid-cols-3">
+        {templates.map((template) => (
+          <McpTemplateCard
+            key={template.id}
+            template={template}
+            onSelect={onSelectTemplate}
+          />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -222,21 +350,6 @@ function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
   );
 }
 
-function McpTemplateSizerCard({
-  template,
-}: {
-  template: GatewayMcpServerTemplate;
-}) {
-  return (
-    <GatewayTemplateCard
-      name={template.name}
-      description={template.description}
-      previewHue="neutral"
-      preview={<McpTemplateIcon template={template} />}
-    />
-  );
-}
-
 function McpTemplateIcon({ template }: { template: GatewayMcpServerTemplate }) {
   const Icon = template.icon;
 
@@ -247,26 +360,63 @@ function McpTemplateIcon({ template }: { template: GatewayMcpServerTemplate }) {
   );
 }
 
-function countByCategory(category: GatewayMcpServerTemplateCategory): number {
-  return GATEWAY_MCP_SERVER_TEMPLATES.filter(
-    (template) => template.category === category,
-  ).length;
+function buildVisibleSections(
+  activeTab: GatewayMcpServerTemplateGalleryTab,
+  trimmedSearch: string,
+): readonly TemplateGallerySection[] {
+  if (trimmedSearch.length > 0) {
+    const needle = trimmedSearch.toLowerCase();
+    const matches = GATEWAY_MCP_SERVER_TEMPLATES.filter(
+      (template) =>
+        template.name.toLowerCase().includes(needle) ||
+        template.description.toLowerCase().includes(needle) ||
+        template.defaultName.toLowerCase().includes(needle),
+    );
+    if (matches.length === 0) return [];
+    return [
+      {
+        key: "search-results",
+        label: matches.length === 1 ? "1 result" : `${matches.length} results`,
+        templates: matches,
+      },
+    ];
+  }
+
+  if (activeTab !== "all") {
+    const category = GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES.find(
+      (entry) => entry.id === activeTab,
+    );
+    if (!category) return [];
+    const templates = GATEWAY_MCP_SERVER_TEMPLATES.filter(
+      (template) => template.category === category.id,
+    );
+    return [{ key: category.id, label: category.label, templates }];
+  }
+
+  return [
+    {
+      key: "recommended",
+      label: "Recommended templates",
+      templates: RECOMMENDED_TEMPLATES,
+    },
+    ...GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES.map((category) => ({
+      key: category.id,
+      label: category.label,
+      templates: GATEWAY_MCP_SERVER_TEMPLATES.filter(
+        (template) => template.category === category.id,
+      ),
+    })),
+  ];
 }
 
-function filterTemplates(
-  activeTab: GatewayMcpServerTemplateGalleryTab,
-  search: string,
-): readonly GatewayMcpServerTemplate[] {
-  const needle = search.trim().toLowerCase();
-  return GATEWAY_MCP_SERVER_TEMPLATES.filter((template) => {
-    if (activeTab !== "all" && template.category !== activeTab) {
-      return false;
-    }
-    if (needle.length === 0) return true;
-    return (
-      template.name.toLowerCase().includes(needle) ||
-      template.description.toLowerCase().includes(needle) ||
-      template.defaultName.toLowerCase().includes(needle)
-    );
-  });
-}
+type SidebarCategoryItem = {
+  key: GatewayMcpServerTemplateGalleryTab;
+  label: string;
+  count: number;
+};
+
+type TemplateGallerySection = {
+  key: string;
+  label: string;
+  templates: readonly GatewayMcpServerTemplate[];
+};

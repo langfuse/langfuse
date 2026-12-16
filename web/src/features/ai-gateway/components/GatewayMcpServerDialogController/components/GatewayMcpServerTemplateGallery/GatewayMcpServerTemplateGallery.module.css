@@ -1,3 +1,9 @@
+.startCard:hover {
+  box-shadow:
+    0 1px 2px 0 rgb(0 0 0 / 0.06),
+    0 6px 14px -2px rgb(0 0 0 / 0.12);
+}
+
 /* Brand icon colors for single-color marks on the neutral TemplatePreview well. */
 .linear {
   color: #5e6ad2;
