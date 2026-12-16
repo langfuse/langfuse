@@ -13,6 +13,7 @@ import type { GatewayMcpServerTemplate } from "@/src/features/ai-gateway/constan
 import { GATEWAY_MCP_OAUTH_CALLBACK_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
+import { parseGatewayMcpServerImportJson } from "@/src/features/ai-gateway/fns/parseGatewayMcpServerImportJson";
 import { toGatewayMcpServerTemplateFormValues } from "@/src/features/ai-gateway/fns/toGatewayMcpServerTemplateFormValues";
 import {
   buildDefaultGatewayMcpServerFormValues,
@@ -34,7 +35,8 @@ const CUSTOM_SERVER_DESCRIPTION =
 
 type TemplateSelection =
   | { kind: "template"; template: GatewayMcpServerTemplate }
-  | { kind: "custom" };
+  | { kind: "custom" }
+  | { kind: "import"; summary: string; setupNote?: string };
 
 export type GatewayMcpServerDialogControllerProps = {
   organizationId: string;
@@ -157,6 +159,9 @@ function McpServerDialogContent({
   const [activeTab, setActiveTab] =
     useState<GatewayMcpServerTemplateGalleryTab>("all");
   const [search, setSearch] = useState("");
+  const [isImportingJson, setIsImportingJson] = useState(false);
+  const [importJson, setImportJson] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
   const {
     form,
     endpointUrl,
@@ -171,6 +176,8 @@ function McpServerDialogContent({
   const handleSelectTemplate = (template: GatewayMcpServerTemplate) => {
     if (isSubmitting) return;
     onClearError();
+    setIsImportingJson(false);
+    setImportError(null);
     form.reset(
       toGatewayMcpServerTemplateFormValues(template, { langfuseMcpUrl }),
     );
@@ -180,8 +187,44 @@ function McpServerDialogContent({
   const handleSelectCustom = () => {
     if (isSubmitting) return;
     onClearError();
+    setIsImportingJson(false);
+    setImportError(null);
     form.reset(toGatewayMcpServerTemplateFormValues(null));
     setSelection({ kind: "custom" });
+  };
+
+  const handleOpenImportJson = () => {
+    if (isSubmitting) return;
+    setImportError(null);
+    setIsImportingJson(true);
+  };
+
+  const handleCloseImportJson = () => {
+    if (isSubmitting) return;
+    setImportError(null);
+    setIsImportingJson(false);
+  };
+
+  const handleImportJsonChange = (nextValue: string) => {
+    setImportJson(nextValue);
+    if (importError !== null) setImportError(null);
+  };
+
+  const handleSubmitImportJson = () => {
+    if (isSubmitting) return;
+    const result = parseGatewayMcpServerImportJson(importJson);
+    if (!result.ok) {
+      setImportError(result.error);
+      return;
+    }
+    onClearError();
+    setImportError(null);
+    form.reset(result.values);
+    setSelection({
+      kind: "import",
+      summary: result.summary,
+      setupNote: result.setupNote,
+    });
   };
 
   const handleBack = () => {
@@ -191,19 +234,24 @@ function McpServerDialogContent({
   };
 
   const dialogHeader = getDialogHeader(selection);
+  const formMeta = getSelectionFormMeta(selection);
+  const backLabel =
+    selection?.kind === "import"
+      ? "Back to JSON import"
+      : "Back to MCP server templates";
+  const backAction =
+    selection !== null && !isSubmitting
+      ? { onClick: handleBack, label: backLabel }
+      : undefined;
 
   return (
     <Dialog
       title={dialogHeader.title}
       description={dialogHeader.description}
       size="xl"
-      closeOnInteractionOutside={selection === null}
-      noCapture={selection !== null}
-      back={
-        selection !== null && !isSubmitting
-          ? { onClick: handleBack, label: "Back to MCP server templates" }
-          : undefined
-      }
+      closeOnInteractionOutside={selection === null && !isImportingJson}
+      noCapture={selection !== null || isImportingJson}
+      back={backAction}
       actions={
         selection !== null
           ? [
@@ -225,33 +273,28 @@ function McpServerDialogContent({
           onActiveTabChange={setActiveTab}
           search={search}
           onSearchChange={setSearch}
+          isImportingJson={isImportingJson}
+          importJson={importJson}
+          importError={importError}
+          onImportJsonChange={handleImportJsonChange}
+          onOpenImportJson={handleOpenImportJson}
+          onCloseImportJson={handleCloseImportJson}
+          onSubmitImportJson={handleSubmitImportJson}
           onSelectTemplate={handleSelectTemplate}
           onSelectCustom={handleSelectCustom}
         />
       ) : (
         <GatewayMcpServerFormDialog
-          key={selection.kind === "template" ? selection.template.id : "custom"}
+          key={formMeta.key}
           formId={formId}
           form={form}
           endpointUrl={endpointUrl}
           oauthCallbackUrl={oauthCallbackUrl}
           requiresSharedApiKey={requiresSharedApiKey}
           requiresOAuthClientSecret={requiresOAuthClientSecret}
-          description={
-            selection.kind === "template"
-              ? selection.template.description
-              : undefined
-          }
-          setupNote={
-            selection.kind === "template"
-              ? selection.template.setupNote
-              : undefined
-          }
-          docsUrl={
-            selection.kind === "template"
-              ? selection.template.docsUrl
-              : undefined
-          }
+          description={formMeta.description}
+          setupNote={formMeta.setupNote}
+          docsUrl={formMeta.docsUrl}
           errorMessage={errorMessage}
           onSubmit={onSubmit}
         />
@@ -267,14 +310,55 @@ function getDialogHeader(selection: TemplateSelection | null) {
       description: undefined,
     };
   }
-  if (selection.kind === "custom") {
+  switch (selection.kind) {
+    case "custom":
+      return {
+        title: "Custom MCP server",
+        description: CUSTOM_SERVER_DESCRIPTION,
+      };
+    case "import":
+      return {
+        title: "Imported server",
+        description: undefined,
+      };
+    case "template":
+      return {
+        title: selection.template.name,
+        description: undefined,
+      };
+  }
+}
+
+function getSelectionFormMeta(selection: TemplateSelection | null) {
+  if (selection === null) {
     return {
-      title: "Custom MCP server",
-      description: CUSTOM_SERVER_DESCRIPTION,
+      key: "none",
+      description: undefined,
+      setupNote: undefined,
+      docsUrl: undefined,
     };
   }
-  return {
-    title: selection.template.name,
-    description: undefined,
-  };
+  switch (selection.kind) {
+    case "custom":
+      return {
+        key: "custom",
+        description: undefined,
+        setupNote: undefined,
+        docsUrl: undefined,
+      };
+    case "import":
+      return {
+        key: "import",
+        description: selection.summary,
+        setupNote: selection.setupNote,
+        docsUrl: undefined,
+      };
+    case "template":
+      return {
+        key: selection.template.id,
+        description: selection.template.description,
+        setupNote: selection.template.setupNote,
+        docsUrl: selection.template.docsUrl,
+      };
+  }
 }

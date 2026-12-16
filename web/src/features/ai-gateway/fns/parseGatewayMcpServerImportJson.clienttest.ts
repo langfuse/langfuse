@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+
+import { parseGatewayMcpServerImportJson } from "./parseGatewayMcpServerImportJson";
+
+describe("parseGatewayMcpServerImportJson", () => {
+  it("parses an mcpServers Bearer config into shared API key form values", () => {
+    const result = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          grafana: {
+            type: "http",
+            url: "https://grafana-mcp.internal.example.com/mcp",
+            headers: {
+              Authorization: "Bearer glsa_xxxxxxxxxxxxxxxx",
+            },
+          },
+        },
+      }),
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      sourceName: "grafana",
+      summary:
+        'Imported "grafana" from JSON. The Authorization header became a shared credential.',
+      setupNote: undefined,
+      values: expect.objectContaining({
+        name: "grafana",
+        url: "https://grafana-mcp.internal.example.com/mcp",
+        authType: "API_KEY_SHARED",
+        authHeaderName: "Authorization",
+        authHeaderPrefix: "Bearer",
+        authHeaderValue: "glsa_xxxxxxxxxxxxxxxx",
+        disabledCapabilities: [],
+      }),
+    });
+  });
+
+  it("parses VS Code servers format and clears placeholder header values with a note", () => {
+    const result = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        servers: {
+          internal_docs: {
+            type: "http",
+            url: "https://docs.internal.example.com/mcp",
+            headers: {
+              Authorization: "Bearer ${input:docs-token}",
+            },
+          },
+        },
+        inputs: [{ type: "promptString", id: "docs-token" }],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.values).toMatchObject({
+      name: "internal_docs",
+      url: "https://docs.internal.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
+    });
+    expect(result.setupNote).toContain("${input:docs-token}");
+  });
+
+  it("skips reserved headers, prefers Authorization, and reports extra headers", () => {
+    const result = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          "My Analytics__Server": {
+            serverUrl: "https://analytics.example.com/mcp",
+            headers: {
+              "Content-Type": "application/json",
+              "X-API-Key": "secret-123",
+              "X-Tenant": "acme",
+            },
+          },
+        },
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.values).toMatchObject({
+      name: "my-analytics-server",
+      url: "https://analytics.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "X-API-Key",
+      authHeaderPrefix: "",
+      authHeaderValue: "secret-123",
+    });
+    expect(result.setupNote).toContain("X-Tenant");
+  });
+
+  it("loads the first remote server when preceded by stdio entries", () => {
+    const result = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          local: {
+            command: "npx",
+            args: ["-y", "some-local-mcp"],
+          },
+          context7: {
+            url: "https://mcp.context7.com/mcp",
+          },
+          extra: {
+            url: "https://extra.example.com/mcp",
+          },
+        },
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.values).toMatchObject({
+      name: "context7",
+      url: "https://mcp.context7.com/mcp",
+      authType: "NONE",
+    });
+    expect(result.summary).toBe(
+      'Imported "context7" from JSON (2 more skipped).',
+    );
+  });
+
+  it("rejects stdio-only and legacy SSE configs with clear errors", () => {
+    const stdio = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          filesystem: {
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+          },
+        },
+      }),
+    );
+    expect(stdio).toEqual({
+      ok: false,
+      error:
+        'Only remote Streamable HTTP servers can go through the gateway. "filesystem" runs a local command (stdio).',
+    });
+
+    const sse = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          legacy: {
+            type: "sse",
+            url: "https://legacy.example.com/sse",
+          },
+        },
+      }),
+    );
+    expect(sse).toEqual({
+      ok: false,
+      error:
+        'Only remote Streamable HTTP servers can go through the gateway. "legacy" uses legacy SSE transport.',
+    });
+  });
+
+  it("rejects invalid JSON, empty configs, and non-HTTP URLs", () => {
+    expect(parseGatewayMcpServerImportJson("{not json")).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("Invalid JSON:"),
+    });
+
+    expect(
+      parseGatewayMcpServerImportJson(JSON.stringify({ mcpServers: {} })),
+    ).toEqual({
+      ok: false,
+      error: 'No server found. Expected an object under "mcpServers".',
+    });
+
+    expect(
+      parseGatewayMcpServerImportJson(
+        JSON.stringify({
+          mcpServers: {
+            bad: { url: "ws://example.com/mcp" },
+          },
+        }),
+      ),
+    ).toEqual({
+      ok: false,
+      error: "Server URL must start with https:// or http://.",
+    });
+  });
+});

@@ -1,9 +1,10 @@
 import { useRef } from "react";
-import { Plug } from "@langfuse/icons";
+import { Braces, Plug, type IconComponent } from "@langfuse/icons";
 
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { GatewayDialogDescription } from "@/src/features/ai-gateway/components/GatewayDialogDescription/GatewayDialogDescription";
+import { McpServerJsonImportPanel } from "@/src/features/ai-gateway/components/GatewayMcpServerDialogController/components/GatewayMcpServerTemplateGallery/components/McpServerJsonImportPanel";
 import { GatewayTemplateCard } from "@/src/features/ai-gateway/components/GatewayTemplateCard/GatewayTemplateCard";
 import {
   GATEWAY_MCP_SERVER_TEMPLATES,
@@ -72,6 +73,11 @@ const WIDE_ICON_IDS = new Set([
   "wix",
 ]);
 
+const START_OPTION_TONE_CLASSES: Record<StartOptionTone, string> = {
+  violet: "bg-light-violet text-dark-violet",
+  yellow: "bg-light-yellow text-dark-yellow",
+};
+
 export type GatewayMcpServerTemplateGalleryTab =
   | "all"
   | GatewayMcpServerTemplateCategory;
@@ -81,6 +87,13 @@ export type GatewayMcpServerTemplateGalleryProps = {
   onActiveTabChange: (tab: GatewayMcpServerTemplateGalleryTab) => void;
   search: string;
   onSearchChange: (search: string) => void;
+  isImportingJson: boolean;
+  importJson: string;
+  importError: string | null;
+  onImportJsonChange: (value: string) => void;
+  onOpenImportJson: () => void;
+  onCloseImportJson: () => void;
+  onSubmitImportJson: () => void;
   onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
   onSelectCustom: () => void;
 };
@@ -91,6 +104,13 @@ export function GatewayMcpServerTemplateGallery({
   onActiveTabChange,
   search,
   onSearchChange,
+  isImportingJson,
+  importJson,
+  importError,
+  onImportJsonChange,
+  onOpenImportJson,
+  onCloseImportJson,
+  onSubmitImportJson,
   onSelectTemplate,
   onSelectCustom,
 }: GatewayMcpServerTemplateGalleryProps) {
@@ -103,6 +123,7 @@ export function GatewayMcpServerTemplateGallery({
     !isSingleCategory && (trimmedSearch.length === 0 || !hasTemplates);
 
   const handleSearchChange = (nextSearch: string) => {
+    if (isImportingJson) onCloseImportJson();
     if (nextSearch.trim().length > 0 && activeTab !== "all") {
       onActiveTabChange("all");
     }
@@ -110,6 +131,7 @@ export function GatewayMcpServerTemplateGallery({
   };
 
   const handleSelectCategory = (key: GatewayMcpServerTemplateGalleryTab) => {
+    if (isImportingJson) onCloseImportJson();
     if (search.length > 0) onSearchChange("");
     onActiveTabChange(key);
     scrollContainerRef.current?.scrollTo({ top: 0 });
@@ -118,6 +140,11 @@ export function GatewayMcpServerTemplateGallery({
   const handleMobileCategoryChange = (value: string) => {
     const matched = SIDEBAR_ITEMS.find((item) => item.key === value);
     if (matched) handleSelectCategory(matched.key);
+  };
+
+  const handleOpenImportJson = () => {
+    onOpenImportJson();
+    scrollContainerRef.current?.scrollTo({ top: 0 });
   };
 
   return (
@@ -132,6 +159,7 @@ export function GatewayMcpServerTemplateGallery({
           <GallerySidebar
             activeTab={activeTab}
             search={search}
+            isImportingJson={isImportingJson}
             onSearchChange={handleSearchChange}
             onSelectCategory={handleSelectCategory}
             onMobileCategoryChange={handleMobileCategoryChange}
@@ -142,22 +170,22 @@ export function GatewayMcpServerTemplateGallery({
               className="min-h-0 flex-1 overflow-y-auto"
             >
               <div className="flex flex-col gap-10 p-5">
-                {showStartFromScratch ? (
-                  <StartFromScratchSection onSelectCustom={onSelectCustom} />
-                ) : null}
-                {hasTemplates ? (
-                  sections.map((section) => (
-                    <McpTemplateSection
-                      key={section.key}
-                      label={section.label}
-                      templates={section.templates}
-                      onSelectTemplate={onSelectTemplate}
-                    />
-                  ))
+                {isImportingJson ? (
+                  <McpServerJsonImportPanel
+                    value={importJson}
+                    error={importError}
+                    onChange={onImportJsonChange}
+                    onBack={onCloseImportJson}
+                    onSubmit={onSubmitImportJson}
+                  />
                 ) : (
-                  <div className="text-muted-foreground py-8 text-center text-sm">
-                    No MCP server templates match your search.
-                  </div>
+                  <GalleryBrowseContent
+                    showStartFromScratch={showStartFromScratch}
+                    sections={sections}
+                    onSelectCustom={onSelectCustom}
+                    onSelectImportJson={handleOpenImportJson}
+                    onSelectTemplate={onSelectTemplate}
+                  />
                 )}
               </div>
             </div>
@@ -168,9 +196,51 @@ export function GatewayMcpServerTemplateGallery({
   );
 }
 
+type GalleryBrowseContentProps = {
+  showStartFromScratch: boolean;
+  sections: readonly TemplateGallerySection[];
+  onSelectCustom: () => void;
+  onSelectImportJson: () => void;
+  onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
+};
+
+function GalleryBrowseContent({
+  showStartFromScratch,
+  sections,
+  onSelectCustom,
+  onSelectImportJson,
+  onSelectTemplate,
+}: GalleryBrowseContentProps) {
+  return (
+    <>
+      {showStartFromScratch ? (
+        <StartFromScratchSection
+          onSelectCustom={onSelectCustom}
+          onSelectImportJson={onSelectImportJson}
+        />
+      ) : null}
+      {sections.length > 0 ? (
+        sections.map((section) => (
+          <McpTemplateSection
+            key={section.key}
+            label={section.label}
+            templates={section.templates}
+            onSelectTemplate={onSelectTemplate}
+          />
+        ))
+      ) : (
+        <div className="text-muted-foreground py-8 text-center text-sm">
+          No MCP server templates match your search.
+        </div>
+      )}
+    </>
+  );
+}
+
 type GallerySidebarProps = {
   activeTab: GatewayMcpServerTemplateGalleryTab;
   search: string;
+  isImportingJson: boolean;
   onSearchChange: (search: string) => void;
   onSelectCategory: (key: GatewayMcpServerTemplateGalleryTab) => void;
   onMobileCategoryChange: (value: string) => void;
@@ -179,11 +249,13 @@ type GallerySidebarProps = {
 function GallerySidebar({
   activeTab,
   search,
+  isImportingJson,
   onSearchChange,
   onSelectCategory,
   onMobileCategoryChange,
 }: GallerySidebarProps) {
   const isSearching = search.trim().length > 0;
+  const hasActiveCategory = !isSearching && !isImportingJson;
 
   return (
     <>
@@ -204,7 +276,7 @@ function GallerySidebar({
           <SidebarCategoryButton
             key={item.key}
             item={item}
-            isActive={!isSearching && activeTab === item.key}
+            isActive={hasActiveCategory && activeTab === item.key}
             onSelect={onSelectCategory}
           />
         ))}
@@ -223,7 +295,7 @@ function GallerySidebar({
         <SelectInput<GatewayMcpServerTemplateGalleryTab | "">
           aria-label="Browse MCP server categories"
           placeholder="Browse categories"
-          value={isSearching ? "" : activeTab}
+          value={hasActiveCategory ? activeTab : ""}
           options={MOBILE_CATEGORY_OPTIONS}
           onValueChange={onMobileCategoryChange}
         />
@@ -269,39 +341,79 @@ function SidebarCategoryButton({
 
 type StartFromScratchSectionProps = {
   onSelectCustom: () => void;
+  onSelectImportJson: () => void;
 };
 
 function StartFromScratchSection({
   onSelectCustom,
+  onSelectImportJson,
 }: StartFromScratchSectionProps) {
   return (
     <section className="flex flex-col gap-3">
       <h4 className="text-foreground text-base font-bold">
         Start from scratch
       </h4>
-      <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
-        <button
-          type="button"
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 @2xl:grid-cols-3">
+        <StartOptionCard
+          icon={Plug}
+          tone="violet"
+          title="Remote server"
+          description="Enter URL and authentication yourself."
           onClick={onSelectCustom}
-          className={cn(
-            styles.startCard,
-            "bg-popover focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-shadow focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
-          )}
-        >
-          <span className="bg-light-violet text-dark-violet inline-flex size-10 shrink-0 items-center justify-center rounded-md">
-            <Plug size="base" aria-hidden />
-          </span>
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-foreground text-sm font-bold">
-              Remote server
-            </span>
-            <span className="text-muted-foreground text-xs leading-snug">
-              Enter URL and authentication yourself.
-            </span>
-          </span>
-        </button>
+        />
+        <StartOptionCard
+          icon={Braces}
+          tone="yellow"
+          title="Import JSON"
+          description="Paste an mcpServers config from any client."
+          onClick={onSelectImportJson}
+        />
       </div>
     </section>
+  );
+}
+
+type StartOptionTone = "violet" | "yellow";
+
+type StartOptionCardProps = {
+  icon: IconComponent;
+  tone: StartOptionTone;
+  title: string;
+  description: string;
+  onClick: () => void;
+};
+
+function StartOptionCard({
+  icon: Icon,
+  tone,
+  title,
+  description,
+  onClick,
+}: StartOptionCardProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        styles.startCard,
+        "bg-popover focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-shadow focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+      )}
+    >
+      <span
+        className={cn(
+          START_OPTION_TONE_CLASSES[tone],
+          "inline-flex size-10 shrink-0 items-center justify-center rounded-md",
+        )}
+      >
+        <Icon size="base" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-foreground text-sm font-bold">{title}</span>
+        <span className="text-muted-foreground text-xs leading-snug">
+          {description}
+        </span>
+      </span>
+    </button>
   );
 }
 
