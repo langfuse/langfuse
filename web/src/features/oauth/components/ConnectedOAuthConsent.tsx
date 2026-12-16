@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
+import { useRouter } from "next/router";
 import { useState } from "react";
 
 import { Form } from "@/src/components/design-system/Form/Form";
@@ -95,6 +96,7 @@ function ConsentForm({
   request: ConsentRequest;
 }) {
   const session = useSession();
+  const router = useRouter();
   const [organizationId, setOrganizationId] = useState("");
   const [access, setAccess] = useState<AccessLevel>("read");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
@@ -114,8 +116,7 @@ function ConsentForm({
           ? { approve, organizationId, access: level }
           : { approve: false },
       );
-      // The resume URL redirects to the client, so it must be a top-level load.
-      window.location.assign(redirectTo);
+      await router.push(redirectTo);
     } catch (decisionError) {
       setError(
         decisionError instanceof Error
