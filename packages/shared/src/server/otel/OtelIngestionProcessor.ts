@@ -54,6 +54,8 @@ import {
 } from "../clickhouse/client";
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
+import { normalizeXaiChatCompletionUsage } from "../../domain/normalizeXaiChatCompletionUsage";
+import { isXaiModel } from "../../domain/isXaiModel";
 
 const STANDARD_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const URL_SAFE_BASE64_RE = /^[A-Za-z0-9\-_]+={0,2}$/;
@@ -598,13 +600,19 @@ export class OtelIngestionProcessor {
                   span.name,
                 );
 
+                const modelName = skipModelUsageAndCost
+                  ? undefined
+                  : this.extractModelName(spanAttributes);
                 const usageDetails = UsageDetails.safeParse(
                   skipModelUsageAndCost
                     ? {}
-                    : this.extractUsageDetails(
-                        spanAttributes,
-                        scopeSpan?.scope?.name ?? "",
-                        spanContext,
+                    : normalizeXaiChatCompletionUsage(
+                        modelName,
+                        this.extractUsageDetails(
+                          spanAttributes,
+                          scopeSpan?.scope?.name ?? "",
+                          spanContext,
+                        ),
                       ),
                 );
                 if (!usageDetails.success) {
@@ -707,9 +715,7 @@ export class OtelIngestionProcessor {
                     spanAttributes,
                     scopeSpan?.scope?.name ?? "",
                   ),
-                  modelName: skipModelUsageAndCost
-                    ? undefined
-                    : this.extractModelName(spanAttributes),
+                  modelName,
                   completionStartTime: this.extractCompletionStartTime(
                     spanAttributes,
                     startTimeISO,
@@ -3579,6 +3585,13 @@ export class OtelIngestionProcessor {
       rawUsageDetails["reasoning.output_tokens"] ??
       rawUsageDetails["completion_details.reasoning"];
     const outputAudioTokens = rawUsageDetails["completion_details.audio"];
+    // xAI leaves reasoning out of the completion count; its total counts both.
+    const reasoningCountedApart =
+      isXaiModel(this.extractModelName(attributes)) &&
+      inputTokens !== undefined &&
+      outputTokens !== undefined &&
+      totalTokens !== undefined &&
+      totalTokens >= inputTokens + outputTokens + (outputReasoningTokens ?? 0);
 
     const normalizedUsageDetails = Object.entries(rawUsageDetails).reduce(
       (acc: Record<string, number>, [key, value]) => {
@@ -3639,7 +3652,9 @@ export class OtelIngestionProcessor {
 
     if (outputTokens !== undefined) {
       normalizedUsageDetails.output = Math.max(
-        outputTokens - (outputReasoningTokens ?? 0) - (outputAudioTokens ?? 0),
+        outputTokens -
+          (reasoningCountedApart ? 0 : (outputReasoningTokens ?? 0)) -
+          (outputAudioTokens ?? 0),
         0,
       );
     }
