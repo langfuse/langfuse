@@ -238,6 +238,12 @@ export function arraySizeRecipe(
 ): void {
   // #region array-size
   db.selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "example: reads every row version",
+      ),
+    )
     .select("s.trace_id")
     .where((eb) =>
       eb(

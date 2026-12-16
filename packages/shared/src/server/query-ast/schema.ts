@@ -596,7 +596,7 @@ const TABLE_REGISTRY = {
     dedup: { strategy: "perRead" },
   }),
   // Narrow copy of `topic_assignments` ordered by unit time, filled by
-  // `topic_assignments_by_trace_mv`. No dedup: the reads key the latest row
+  // `topic_assignments_by_trace_mv`. Per read: the reads key the latest row
   // per facet, rule and trace themselves (`LIMIT 1 BY`).
   topic_assignments_by_trace: defineTable({
     columns: {
@@ -612,6 +612,10 @@ const TABLE_REGISTRY = {
       origin: "Enum8('initial' = 1, 'online' = 2)",
       created_at: "DateTime64(3, 'UTC')",
     },
+    // `0059_finalize_topic_tables`: ReplacingMergeTree(created_at), ORDER BY
+    // (project_id, toStartOfMinute(unit_start_time), …). The engine key
+    // holds a `toStartOfMinute` item, which `LatestKeyItem` cannot spell.
+    dedup: { strategy: "perRead" },
   }),
   // Append-only billing ledger, one row per ingestion of a billable unit
   // (`0057_create_billable_events`, a plain MergeTree, so no versions to

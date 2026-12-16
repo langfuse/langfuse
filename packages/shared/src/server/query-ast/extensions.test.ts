@@ -1573,6 +1573,7 @@ describe("time buckets", () => {
     const { sql: compiled } = compileClickhouseQuery(
       getClickhouseKysely()
         .selectFrom("topic_facet_summaries as s")
+        .$call(withoutDedup(["topic_facet_summaries"], "test fixture"))
         .select((eb) => [
           toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
         ]),

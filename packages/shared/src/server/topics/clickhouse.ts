@@ -53,6 +53,7 @@ import {
   startsWith,
   toUnixTimestamp64Milli,
   typedValue,
+  withoutDedup,
 } from "../query-ast/extensions";
 
 const sourceKeySql =
@@ -172,6 +173,12 @@ function latestTopicVersions(ids: string[], timeRange: TopicTimeRange) {
   const { from, to } = topicTimeRangeSchema.parse(timeRange);
   return getClickhouseKysely()
     .selectFrom("topics as t")
+    .$call(
+      withoutDedup(
+        ["topics"],
+        "LIMIT 1 BY project_id, id over created_at desc keeps each id's newest version in the window",
+      ),
+    )
     .where("t.id", "in", ids)
     .where("t.created_at", ">=", from)
     .where("t.created_at", "<", to)
@@ -802,6 +809,12 @@ export async function hasTopicEmbeddings(
 ): Promise<boolean> {
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "existence check: any stored version of a complete summary answers it",
+      ),
+    )
     .select(literal(1).as("found"))
     .where("s.processing_state", "=", literal("complete"))
     .where("s.embedding_model", "=", embeddingConfig.embeddingModel)
@@ -902,6 +915,12 @@ export async function hasStoredTopicSummaries(
   }
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "existence check: any stored version of a complete summary answers it",
+      ),
+    )
     .select(literal(1).as("found"))
     .where("s.unit_type", "=", literal("trace"))
     .where("s.processing_state", "=", literal("complete"))
@@ -1645,6 +1664,12 @@ export async function getTopicTraceUnitTimeRange(
   const { from, to } = topicTimeRangeSchema.parse(timeRange);
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "min and max of unit_start_time, which every version of a summary shares",
+      ),
+    )
     .select((eb) => [
       count().as("found"),
       toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),

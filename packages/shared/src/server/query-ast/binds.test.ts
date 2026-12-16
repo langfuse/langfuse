@@ -218,6 +218,7 @@ describe("typed params from the column registry", () => {
       "an enum on the by-trace assignments copy",
       getClickhouseKysely()
         .selectFrom("topic_assignments_by_trace as a")
+        .$call(withoutDedup(["topic_assignments_by_trace"], "test fixture"))
         .select("a.topic_id")
         .where("a.origin", "=", "online"),
       /a\.project_id = \{p\d+:String\}.*a\.origin = \{p\d+:String\}/,

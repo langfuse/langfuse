@@ -99,7 +99,7 @@ must carry the `.golden.test.ts` suffix to run there.
   - `none`: nothing to collapse. `events_core` and `events_full` (immutable at read time) and `billable_events` (a plain MergeTree). No LIMIT BY, no FINAL; `dedup` and `withoutDedup` do not take them.
   - `perRead`: a ReplacingMergeTree whose reads collapse versions differently per query: `traces`, `observations`, `scores` and the three topic tables. Every select that reads one states its choice, or the compile throws `QueryCompileError` naming the relation (`dedupChoice.ts`):
     - `$call(dedup(["scores"], "final"))`, FINAL on that table;
-    - `$call(dedup(["scores"], "latest"))`: `dedup.ts` turns each FROM or JOIN item of the table into a subquery that keeps the latest version of each row, so the caller's WHERE, ON, aggregates, ARRAY JOIN and LIMIT BY run on one row per key, like FINAL. The key is the engine ORDER BY without `project_id`, the version the engine's (`latest` in `schema.ts`). The subquery seeks the keys with some version that passes the item's own conjuncts (`<alias>.<column>` only): the WHERE's when no join null-extends the item, and its own ON's for an inner or left join. `topic_facet_summaries` and `topic_assignments` declare no key and take no `"latest"`; `compileClickhouseCondition` rejects it. Where it differs from FINAL:
+    - `$call(dedup(["scores"], "latest"))`: `dedup.ts` turns each FROM or JOIN item of the table into a subquery that keeps the latest version of each row, so the caller's WHERE, ON, aggregates, ARRAY JOIN and LIMIT BY run on one row per key, like FINAL. The key is the engine ORDER BY without `project_id`, the version the engine's (`latest` in `schema.ts`). The subquery seeks the keys with some version that passes the item's own conjuncts (`<alias>.<column>` only): the WHERE's when no join null-extends the item, and its own ON's for an inner or left join. `topic_facet_summaries`, `topic_assignments` and `topic_assignments_by_trace` declare no key and take no `"latest"`; `compileClickhouseCondition` rejects it. Where it differs from FINAL:
       - a version tie (two versions with one version value): FINAL keeps the last inserted, `"latest"` either one;
       - `is_deleted`: FINAL drops a key whose latest version has `is_deleted = 1`, `"latest"` keeps it; nothing writes `is_deleted = 1`;
       - a reference qualified by the table name of an aliased item (`sql.ref("scores.value")` on `scores as s`) compiles under FINAL and throws under `"latest"`, whose subquery takes only the alias: qualify by the alias;
@@ -393,6 +393,12 @@ db.selectFrom("events as e").select((eb) => [
 
 ```ts
 db.selectFrom("topic_facet_summaries as s")
+  .$call(
+    withoutDedup(
+      ["topic_facet_summaries"],
+      "example: reads every row version",
+    ),
+  )
   .select("s.trace_id")
   .where((eb) =>
     eb(

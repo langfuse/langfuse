@@ -1602,6 +1602,7 @@ describe("names the compiler writes verbatim", () => {
     const outputs = (...names: string[]) =>
       db
         .selectFrom("scores as s")
+        .$call(withoutDedup(["scores"], "test fixture"))
         .select((eb) => names.map((name) => eb.ref("s.id").as(name)));
 
     it("quotes and escapes a non-plain root output alias, and leaves a plain one", () => {
@@ -1634,6 +1635,7 @@ describe("names the compiler writes verbatim", () => {
           .selectFrom(
             db
               .selectFrom("scores as s")
+              .$call(withoutDedup(["scores"], "test fixture"))
               .select((eb) => eb.ref("s.id").as("a b"))
               .as("sub"),
           )
@@ -1645,6 +1647,7 @@ describe("names the compiler writes verbatim", () => {
           .with("c", (qb) =>
             qb
               .selectFrom("scores as s")
+              .$call(withoutDedup(["scores"], "test fixture"))
               .select((eb) => eb.ref("s.id").as("a b")),
           )
           .selectFrom("c")
@@ -1655,22 +1658,28 @@ describe("names the compiler writes verbatim", () => {
         "union operand alias",
         db
           .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], "test fixture"))
           .select((eb) => eb.ref("s.id").as("a b"))
           .unionAll(
             db
               .selectFrom("scores as s")
+              .$call(withoutDedup(["scores"], "test fixture"))
               .select((eb) => eb.ref("s.id").as("a b")),
           ),
       ],
       [
         "scalar subquery alias in a root select item",
-        db.selectFrom("scores as s").select((eb) =>
-          eb
-            .selectFrom("scores as t")
-            .select((inner) => inner.ref("t.id").as("a b"))
-            .limit(1)
-            .as("first"),
-        ),
+        db
+          .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], "test fixture"))
+          .select((eb) =>
+            eb
+              .selectFrom("scores as t")
+              .$call(withoutDedup(["scores"], "test fixture"))
+              .select((inner) => inner.ref("t.id").as("a b"))
+              .limit(1)
+              .as("first"),
+          ),
       ],
     ])("keeps the plain-name check on a %s", (_kind, qb) => {
       expect(() => compileClickhouseQuery(qb, projectId, "p", quoted)).toThrow(
