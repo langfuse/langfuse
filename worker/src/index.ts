@@ -9,7 +9,7 @@ import { delayStartupByJitter } from "./utils/startupJitter";
 export let server: Server | undefined;
 
 const startWorker = async (): Promise<void> => {
-  await initializeWorker();
+  const closeStartupProbeServer = await initializeWorker();
 
   await delayStartupByJitter(env.LANGFUSE_WORKER_STARTUP_JITTER_MAX_MS);
 
@@ -20,6 +20,7 @@ const startWorker = async (): Promise<void> => {
   const app: AppDefault =
     typeof mod.default === "function" ? mod.default : mod.default.default;
 
+  await closeStartupProbeServer();
   server = app.listen(env.PORT, env.HOSTNAME, () => {
     logger.info(`Listening: http://${env.HOSTNAME}:${env.PORT}`);
   });

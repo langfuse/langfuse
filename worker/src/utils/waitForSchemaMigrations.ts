@@ -107,14 +107,15 @@ const readAppliedPostgres = async (): Promise<string[]> => {
 };
 
 /**
- * Answers the worker's probes while it waits: alive, but not ready, so an
- * orchestrator keeps the previous worker and does not restart this one.
+ * Answers the worker's probes from the wait until the worker's own server
+ * listens: alive, but not ready, so an orchestrator keeps the previous worker
+ * and does not restart this one.
  */
 const startWaitingProbeServer = (): Server => {
   const server = createServer((req, res) => {
     res.statusCode = req.url?.startsWith("/api/health") ? 200 : 503;
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ status: "waiting for database migrations" }));
+    res.end(JSON.stringify({ status: "starting" }));
   });
   server.on("error", (error) => {
     logger.warn("Could not serve probes while waiting for migrations", {
@@ -136,15 +137,26 @@ const closeServer = (server: Server): Promise<void> =>
  * Holds worker startup until Postgres and ClickHouse have every migration
  * bundled with this worker. Web applies the migrations at its start, so a
  * worker started next to it would otherwise run against the old schema.
+ *
+ * If it had to wait, a probe server keeps answering on the worker port until
+ * the returned function closes it; call that right before the worker's own
+ * server listens, so liveness probes never find the port closed.
  */
-export const waitForSchemaMigrations = async (): Promise<void> => {
-  if (env.LANGFUSE_WORKER_WAIT_FOR_MIGRATIONS === "false") return;
+export const waitForSchemaMigrations = async (): Promise<
+  () => Promise<void>
+> => {
+  if (env.LANGFUSE_WORKER_WAIT_FOR_MIGRATIONS === "false") {
+    return async () => {};
+  }
 
   const bundled = readBundledMigrations();
   const clickhouseState = openClickhouseMigrationStateReader();
   const start = Date.now();
   let probeServer: Server | undefined;
   let lastMessage: string | undefined;
+  const closeProbeServer = async (): Promise<void> => {
+    if (probeServer) await closeServer(probeServer);
+  };
 
   try {
     for (;;) {
@@ -173,7 +185,7 @@ export const waitForSchemaMigrations = async (): Promise<void> => {
             `Database migrations are applied after ${Math.round((Date.now() - start) / 1000)} s; starting the worker`,
           );
         }
-        return;
+        return closeProbeServer;
       }
 
       if (!probeServer) probeServer = startWaitingProbeServer();
@@ -185,8 +197,10 @@ export const waitForSchemaMigrations = async (): Promise<void> => {
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
     }
+  } catch (error) {
+    await closeProbeServer();
+    throw error;
   } finally {
     await clickhouseState.close();
-    if (probeServer) await closeServer(probeServer);
   }
 };

@@ -13,19 +13,24 @@ import { env, v4WritesToEventsTable } from "./env";
 import { assertEncryptionConfig } from "@langfuse/shared/src/server/ee/encryption/policy";
 import { waitForSchemaMigrations } from "./utils/waitForSchemaMigrations";
 
-export const initializeWorker = async (): Promise<void> => {
+/**
+ * Prepares the worker before it consumes queues. Returns the function that
+ * frees the worker port for the worker's own server.
+ */
+export const initializeWorker = async (): Promise<() => Promise<void>> => {
   // Stop instead of writing plaintext when encryption is on without its key or license.
   assertEncryptionConfig();
   initializeNativeAddon();
 
   await initializeClickhouseAuth();
-  await waitForSchemaMigrations();
+  const closeStartupProbeServer = await waitForSchemaMigrations();
   await initializeClickhouseCompatibility();
   if (v4WritesToEventsTable(env)) {
     await initializeEventByteAccounting();
   }
 
   await Promise.all([upsertDefaultModelPrices(), upsertLangfuseDashboards()]);
+  return closeStartupProbeServer;
 };
 
 // Two separate success signals. The addon must load and run, or the build is
