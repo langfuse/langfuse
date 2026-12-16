@@ -2,6 +2,7 @@ import {
   API_SCOPE_NAMES,
   apiScopeActions,
   MCP_SCOPES,
+  offersReadOnly,
   scopesForAccessLevel,
 } from "@/src/features/oauth/scopes";
 
@@ -20,5 +21,11 @@ describe("OAuth scopes", () => {
         scope.endsWith(":read"),
       ),
     ).toBe(true);
+  });
+
+  it("offers read only only when it leaves something to grant", () => {
+    expect(offersReadOnly(["prompts:read", "prompts:write"])).toBe(true);
+    expect(offersReadOnly(["prompts:write"])).toBe(false);
+    expect(offersReadOnly(["prompts:read"])).toBe(false);
   });
 });
