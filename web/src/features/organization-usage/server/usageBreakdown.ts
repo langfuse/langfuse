@@ -278,10 +278,9 @@ export const getOrgDailyBillableUnits = async ({
  * `usageRecordedFrom` is when it got its first row (null when it is empty);
  * buckets before it show no usage. It is null for the legacy tables.
  *
- * `dayTotal` sums daily buckets over the same window. It equals the sum of
- * `rows` when the bars are daily. Hourly, weekly, and monthly bars count a
- * unit once per bar, so their sum can differ; a billing-period total uses
- * `dayTotal`.
+ * Hourly, weekly, and monthly bars count a unit once per bar, so the sum of
+ * `rows` can differ from a daily total. Ask for `granularity: "day"` when the
+ * total must match the daily headline.
  */
 export const getOrgUsageBreakdown = async ({
   prisma,
@@ -321,10 +320,9 @@ export const getOrgUsageBreakdown = async ({
       granularity: bucketGranularity,
       readsLedger,
     });
-  const [rows, ledgerStart, dayRows] = await Promise.all([
+  const [rows, ledgerStart] = await Promise.all([
     readRows(granularity),
     readsLedger ? getBillableEventsLedgerStart() : null,
-    granularity === "day" ? Promise.resolve(null) : readRows("day"),
   ]);
 
   return {
@@ -332,7 +330,6 @@ export const getOrgUsageBreakdown = async ({
     buckets,
     projects,
     rows,
-    dayTotal: (dayRows ?? rows).reduce((sum, row) => sum + row.count, 0),
     usageRecordedFrom: ledgerStart?.toISOString() ?? null,
   };
 };

@@ -415,10 +415,6 @@ describe("billing period totals", () => {
     });
     expect(daily.granularity).toBe("day");
     expect(sumCounts(daily.rows)).toBe(headline);
-    expect(daily.dayTotal).toBe(headline);
-    // The number shown for the billing period stays on daily buckets, even
-    // when the bars switch to weeks past 62 days.
-    expect(breakdown.dayTotal).toBe(headline);
     // Summing weekly uniqCombined counts the id that spans two days once.
     expect(sumCounts(breakdown.rows)).toBe(2);
 
@@ -516,7 +512,6 @@ describe("billing period totals", () => {
     });
 
     expect(headline.usageCount).toBe(3);
-    expect(headline.usageCount).toBe(chart.dayTotal);
     expect(headline.usageCount).toBe(sumCounts(chart.rows));
 
     // A stale cached 0 (older than CACHED_CYCLE_USAGE_MAX_AGE_MS) must not
@@ -531,7 +526,7 @@ describe("billing period totals", () => {
       },
     });
     const staleHeadline = await service.getUsage(orgId);
-    expect(staleHeadline.usageCount).toBe(chart.dayTotal);
+    expect(staleHeadline.usageCount).toBe(sumCounts(chart.rows));
   });
 
   it("matches headline getUsage to the daily chart sum for a subscribed org", async () => {
@@ -629,7 +624,6 @@ describe("billing period totals", () => {
     });
 
     expect(headline.usageCount).toBe(3);
-    expect(headline.usageCount).toBe(chart.dayTotal);
     expect(headline.usageCount).toBe(sumCounts(chart.rows));
   });
 });

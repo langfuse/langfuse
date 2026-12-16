@@ -252,7 +252,7 @@ export const OrganizationUsageBreakdown = ({
           <p className="text-muted-foreground text-sm">
             {chart && breakdown.data
               ? usageTotalLabel({
-                  total: countedByDay ? breakdown.data.dayTotal : chart.total,
+                  total: chart.total,
                   granularity: breakdown.data.granularity,
                   countedByDay,
                   approximate:
