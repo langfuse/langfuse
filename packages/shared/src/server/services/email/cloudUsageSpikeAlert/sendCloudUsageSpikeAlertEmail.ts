@@ -49,6 +49,8 @@ export const sendCloudUsageSpikeAlertEmail = async ({
     const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
     const appBaseUrl = getEmailAppBaseUrl(env) ?? env.NEXTAUTH_URL ?? "";
     const billingUrl = `${appBaseUrl}/organization/${orgId}/settings/billing`;
+    // TODO: replace with buildUsageBreakdownUrl from @langfuse/shared once the usage breakdown deep link merges.
+    const usageByProjectUrl = `${billingUrl}#usage-by-project`;
     const emailSubject = `Langfuse usage spike · ${orgName} ingested ${Math.round(data.last24hUnits).toLocaleString("en-US")} units in 24 hours`;
 
     for (const recipient of recipients) {
@@ -56,6 +58,7 @@ export const sendCloudUsageSpikeAlertEmail = async ({
         CloudUsageSpikeAlertEmailTemplate({
           ...data,
           billingUrl,
+          usageByProjectUrl,
           receiverEmail: recipient,
           supportEmail: SUPPORT_EMAIL,
         }),

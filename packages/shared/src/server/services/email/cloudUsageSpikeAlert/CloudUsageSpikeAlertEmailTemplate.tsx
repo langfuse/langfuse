@@ -43,6 +43,7 @@ export interface CloudUsageSpikeAlertEmailData {
 
 export interface CloudUsageSpikeAlertEmailTemplateProps extends CloudUsageSpikeAlertEmailData {
   billingUrl: string;
+  usageByProjectUrl: string;
   receiverEmail: string;
   supportEmail: string;
 }
@@ -70,6 +71,7 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
   includedUnits,
   topProjects,
   billingUrl,
+  usageByProjectUrl,
   receiverEmail,
   supportEmail,
 }: CloudUsageSpikeAlertEmailTemplateProps) => {
@@ -237,6 +239,12 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
             <Section className="mt-8 text-center">
               <Button
                 className="rounded bg-black px-5 py-3 text-center text-xs font-semibold text-white no-underline"
+                href={usageByProjectUrl}
+              >
+                See usage by project
+              </Button>
+              <Button
+                className="ml-2 rounded border border-solid border-black bg-white px-5 py-3 text-center text-xs font-semibold text-black no-underline"
                 href={billingUrl}
               >
                 Open billing settings
