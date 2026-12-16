@@ -215,7 +215,7 @@ export function ReportInboxSidebar({
       ref={containerRef}
       style={sidebarWidthStyle}
       className={cn(
-        "relative flex shrink-0 flex-col md:w-[var(--report-inbox-width)]",
+        "relative flex shrink-0 flex-col md:w-[clamp(200px,var(--report-inbox-width),max(200px,calc(100%-280px)))]",
         isResizing && "select-none",
       )}
     >

@@ -5,6 +5,7 @@ import {
   getObservationsById,
   getTraceMetadataByIdsFromEvents,
   getTracesByIds,
+  logger,
 } from "@langfuse/shared/src/server";
 import { z } from "zod";
 
@@ -62,15 +63,35 @@ export async function resolveReportEntityLinks(params: {
 
   const [traces, resolvedObservations, skills] = await Promise.all([
     canReadTraces && uniqueTraceIds.length > 0
-      ? resolveTraceNames(projectId, uniqueTraceIds, useV4)
+      ? resolveTraceNames(projectId, uniqueTraceIds, useV4).catch((error) => {
+          logger.warn("Failed to resolve report trace link titles", {
+            projectId,
+            error,
+          });
+          return {};
+        })
       : Promise.resolve<Record<string, string>>({}),
     canReadTraces && uniqueObservations.length > 0
-      ? resolveObservations(projectId, uniqueObservations, useV4)
+      ? resolveObservations(projectId, uniqueObservations, useV4).catch(
+          (error) => {
+            logger.warn("Failed to resolve report observation link titles", {
+              projectId,
+              error,
+            });
+            return {};
+          },
+        )
       : Promise.resolve<
           Record<string, { name: string | null; type: ObservationType | null }>
         >({}),
     canReadSkills && uniqueSkillRefs.length > 0
-      ? resolveSkillNames(projectId, uniqueSkillRefs)
+      ? resolveSkillNames(projectId, uniqueSkillRefs).catch((error) => {
+          logger.warn("Failed to resolve report skill link titles", {
+            projectId,
+            error,
+          });
+          return {};
+        })
       : Promise.resolve<Record<string, string>>({}),
   ]);
 
@@ -133,8 +154,14 @@ async function resolveObservations(
             },
           ] as const;
         } catch (error) {
-          if (error instanceof LangfuseNotFoundError) return null;
-          throw error;
+          if (!(error instanceof LangfuseNotFoundError)) {
+            logger.warn("Failed to resolve report observation link title", {
+              projectId,
+              observationId,
+              error,
+            });
+          }
+          return null;
         }
       }),
     );
