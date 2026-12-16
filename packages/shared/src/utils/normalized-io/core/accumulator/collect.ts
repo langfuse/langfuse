@@ -280,12 +280,14 @@ function collectRecordMessages(
       messages,
       accumulator,
     );
-  } else {
+  } else if (Object.keys(root).length > 0) {
     const recordMessage = normalizeMessage(root, fallbackRole, parserContext);
     if (recordMessage) {
       addMessage(messages, recordMessage, parserContext);
       delete accumulator.unparsedKeys[source];
     }
+  } else {
+    delete accumulator.unparsedKeys[source];
   }
 
   // System instructions supplement the selected input conversation. Defer
@@ -336,15 +338,6 @@ export function collectIO(
     const unparsedKeys = { ...parsedValue.record };
     accumulator.unparsedKeys[source] = unparsedKeys;
     collectRootToolDefinitions(unparsedKeys, accumulator);
-    // A fully consumed definitions carrier has no message content. Preserve
-    // an originally empty object as raw data.
-    if (
-      Object.keys(parsedValue.record).length > 0 &&
-      Object.keys(unparsedKeys).length === 0
-    ) {
-      delete accumulator.unparsedKeys[source];
-      return;
-    }
     collectRecordMessages(unparsedKeys, context, accumulator);
     return;
   }

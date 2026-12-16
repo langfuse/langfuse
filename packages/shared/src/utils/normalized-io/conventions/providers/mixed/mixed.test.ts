@@ -4,7 +4,7 @@ import { normalizeSpanIO } from "../../../parser";
 import { mixedNormalizedIOFixtures } from "./__tests__/fixtures";
 
 describe("mixed normalized I/O", () => {
-  it("collects tool definitions without inventing a message, preserving raw input", () => {
+  it("skips empty records after extracting side-band fields while preserving unparsed input", () => {
     const definition = {
       type: "function",
       function: {
@@ -20,16 +20,57 @@ describe("mixed normalized I/O", () => {
     expect(definitionsOnly.toolDefinitions).toMatchObject([
       { name: "editDesignPages", inputSchema: definition.function.parameters },
     ]);
+    expect(definitionsOnly.additionalInput).toBeUndefined();
 
-    for (const input of [{}, { tools: [{ unsupported: true }] }]) {
-      expect(normalize(input).messages).toEqual([
-        {
-          role: "user",
-          source: "input",
-          parts: [{ type: "data", value: input }],
-        },
-      ]);
-    }
+    const outputDefinitionsOnly = normalizeSpanIO({
+      input: null,
+      output: { tools: [definition] },
+      metadata: undefined,
+    });
+    expect(outputDefinitionsOnly.messages).toEqual([]);
+    expect(outputDefinitionsOnly.toolDefinitions).toMatchObject([
+      { name: "editDesignPages", inputSchema: definition.function.parameters },
+    ]);
+
+    const emptyObject = normalize({});
+    expect(emptyObject.messages).toEqual([]);
+    expect(emptyObject.toolDefinitions).toEqual([]);
+    expect(emptyObject.additionalInput).toBeUndefined();
+
+    const systemOnly = normalize({ system: "You are helpful." });
+    expect(systemOnly.messages).toEqual([
+      {
+        role: "system",
+        source: "input",
+        parts: [{ type: "text", text: "You are helpful." }],
+      },
+    ]);
+    expect(systemOnly.additionalInput).toBeUndefined();
+
+    const toolsAndSystem = normalize({
+      tools: [definition],
+      system: "You are helpful.",
+    });
+    expect(toolsAndSystem.messages).toEqual([
+      {
+        role: "system",
+        source: "input",
+        parts: [{ type: "text", text: "You are helpful." }],
+      },
+    ]);
+    expect(toolsAndSystem.toolDefinitions).toMatchObject([
+      { name: "editDesignPages", inputSchema: definition.function.parameters },
+    ]);
+    expect(toolsAndSystem.additionalInput).toBeUndefined();
+
+    const unsupportedTools = { tools: [{ unsupported: true }] };
+    expect(normalize(unsupportedTools).messages).toEqual([
+      {
+        role: "user",
+        source: "input",
+        parts: [{ type: "data", value: unsupportedTools }],
+      },
+    ]);
   });
 
   it.each(mixedNormalizedIOFixtures)("$name", ({ spanIO, expected }) => {

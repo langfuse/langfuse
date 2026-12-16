@@ -329,6 +329,80 @@ it.each([
   },
 );
 
+it("falls back to root conversation when child generation only has tool definitions", async () => {
+  const root = {
+    id: "root",
+    traceId: "trace",
+    parentObservationId: null,
+    isRootObservation: true,
+    type: "SPAN" as const,
+    name: "Root",
+    nestingLevel: 0,
+    startTime: new Date(0),
+    endTime: new Date(1000),
+    input: [{ role: "user", content: "Make this slide nicer" }],
+    output: [{ role: "assistant", content: "I updated the slide." }],
+    metadata: {},
+  };
+  const childGeneration = {
+    id: "child-gen",
+    traceId: "trace",
+    parentObservationId: "root",
+    isRootObservation: false,
+    type: "GENERATION" as const,
+    name: "tool-defs",
+    nestingLevel: 1,
+    startTime: new Date(100),
+    endTime: new Date(200),
+    input: {
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "editDesignPages",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+      ],
+    },
+    output: null,
+    metadata: {},
+  };
+  mocks.assemble.mockImplementation(assembleTranscript);
+  mocks.observations
+    .mockResolvedValueOnce({
+      observations: [root, childGeneration],
+      totalCount: 2,
+    })
+    .mockResolvedValueOnce({
+      observations: [childGeneration],
+      totalCount: 1,
+    });
+  mocks.root.mockResolvedValue(root);
+
+  const result = await loadTraceTranscript({
+    ...trace,
+    fallbackToRootIO: true,
+  });
+
+  expect(mocks.root).toHaveBeenCalledTimes(1);
+  expect(result.transcript?.threads).toHaveLength(1);
+  expect(result.transcript?.threads[0]?.currentTurn.messages).toMatchObject([
+    {
+      role: "user",
+      source: "input",
+      parts: [{ type: "text", text: "Make this slide nicer" }],
+      observationId: "root",
+    },
+    {
+      role: "assistant",
+      source: "output",
+      parts: [{ type: "text", text: "I updated the slide." }],
+      observationId: "root",
+    },
+  ]);
+});
+
 it("falls back to seeded JSON chat messages with an empty-string root parent", async () => {
   const root = {
     id: "t-seed-media-image-only",
