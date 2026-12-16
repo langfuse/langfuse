@@ -3,6 +3,7 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
 import { api } from "@/src/utils/api";
 import { type AnnotationQueueSessionViewSettings } from "./AnnotationQueueSessionViewSettings/AnnotationQueueSessionViewSettings";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { ConnectedAnnotationQueueSessionViewDialogController } from "./ConnectedAnnotationQueueSessionViewDialogController";
 
 export function ConnectedAnnotationQueueSessionViewSettings({
@@ -29,6 +30,10 @@ export function ConnectedAnnotationQueueSessionViewSettings({
   ) => ReactNode;
 }) {
   const { isV4 } = useReadPath();
+  const isTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
+  const enabled = isV4 && isTimelineEnabled;
   const canReadViews = useHasProjectAccess({
     projectId,
     scope: "SessionViews:read",
@@ -39,7 +44,7 @@ export function ConnectedAnnotationQueueSessionViewSettings({
   });
   const views = api.sessionViews.list.useQuery(
     { projectId },
-    { enabled: isV4 && canReadViews },
+    { enabled: enabled && canReadViews },
   );
   const viewsState = (() => {
     if (!canReadViews) return { status: "forbidden" } as const;
@@ -55,7 +60,7 @@ export function ConnectedAnnotationQueueSessionViewSettings({
     return { status: "success", views: views.data } as const;
   })();
 
-  if (!isV4) return children(null);
+  if (!enabled) return children(null);
 
   return (
     <ConnectedAnnotationQueueSessionViewDialogController

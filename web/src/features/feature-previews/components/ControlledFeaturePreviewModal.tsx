@@ -1,7 +1,10 @@
+/* eslint-disable no-nested-ternary */
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useSession } from "next-auth/react";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
 import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
@@ -25,6 +28,7 @@ export function ControlledFeaturePreviewModal({
   onOpenChange,
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
+  const { isV4 } = useReadPath();
   const internalViewEnabled = useInternalFeaturesEnabled();
   const capture = usePostHogClientCapture();
   const setFeaturePreviewEnabled =
@@ -54,6 +58,11 @@ export function ControlledFeaturePreviewModal({
   const onToggle = (flag: PreviewFlag) => (enabled: boolean) =>
     setFeaturePreviewEnabled.mutate({ flag, enabled });
 
+  const isModernSessionEnabled =
+    isV4 &&
+    (authSession.data?.user?.featureFlags.sessionViewV2 === true ||
+      authSession.data?.environment.enableExperimentalFeatures === true);
+
   const sessionEvalsWarningReason = internalViewEnabled
     ? "Session evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
     : undefined;
@@ -80,6 +89,37 @@ export function ControlledFeaturePreviewModal({
           isToggling: setFeaturePreviewEnabled.isPending,
         }
       : undefined,
+    sessionViewV2: {
+      enabled: isModernSessionEnabled,
+      disabled:
+        !isV4 ||
+        authSession.data?.environment.enableExperimentalFeatures === true,
+      warningReason: !isV4
+        ? `Redesigned Session View is only available on the events-backed session view. Turn on ${V4_PREVIEW_LABEL} to enable it.`
+        : authSession.data?.environment.enableExperimentalFeatures === true
+          ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
+          : undefined,
+      onToggle: onToggle("sessionViewV2"),
+      isToggling: setFeaturePreviewEnabled.isPending,
+    },
+    sessionViewV2Timeline: {
+      enabled:
+        isModernSessionEnabled &&
+        (authSession.data?.user?.featureFlags.sessionViewV2Timeline === true ||
+          authSession.data?.environment.enableExperimentalFeatures === true),
+      disabled:
+        !isModernSessionEnabled ||
+        authSession.data?.environment.enableExperimentalFeatures === true,
+      warningReason: !isV4
+        ? `Redesigned Session View is only available on the events-backed session view. Turn on ${V4_PREVIEW_LABEL} to enable it.`
+        : !isModernSessionEnabled
+          ? "Enable Redesigned Session View before enabling the Session Timeline."
+          : authSession.data?.environment.enableExperimentalFeatures === true
+            ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
+            : undefined,
+      onToggle: onToggle("sessionViewV2Timeline"),
+      isToggling: setFeaturePreviewEnabled.isPending,
+    },
   };
 
   return (

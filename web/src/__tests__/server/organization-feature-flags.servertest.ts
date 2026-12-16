@@ -156,11 +156,6 @@ describe("organization feature preview defaults", () => {
 
   it("is idempotent and preserves unknown organization defaults", async () => {
     const { actor, caller, org } = await prepare();
-    const unknownDefaults = [
-      "futurePreview",
-      "unifiedTraceSessionView",
-      "feature-preview:unifiedTraceSessionView:disabled",
-    ];
     await Promise.all([
       prisma.user.update({
         where: { id: actor.id },
@@ -168,7 +163,7 @@ describe("organization feature preview defaults", () => {
       }),
       prisma.organization.update({
         where: { id: org.id },
-        data: { featureFlagOrgDefaults: unknownDefaults },
+        data: { featureFlagOrgDefaults: ["futurePreview"] },
       }),
     ]);
 
@@ -185,7 +180,7 @@ describe("organization feature preview defaults", () => {
         select: { featureFlagOrgDefaults: true },
       }),
     ).resolves.toEqual({
-      featureFlagOrgDefaults: [...unknownDefaults, "sessionViewV2"],
+      featureFlagOrgDefaults: ["futurePreview", "sessionViewV2"],
     });
 
     for (const enabled of [false, false]) {
@@ -202,7 +197,7 @@ describe("organization feature preview defaults", () => {
       }),
     ).resolves.toEqual({
       featureFlagOrgDefaults: [
-        ...unknownDefaults,
+        "futurePreview",
         getFeaturePreviewOptOutFlag("sessionViewV2"),
         getFeaturePreviewOptOutFlag("sessionViewV2Timeline"),
       ],

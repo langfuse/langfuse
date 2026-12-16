@@ -12,6 +12,10 @@ import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 const render = (ui: ReactNode) =>
   renderWithOptions(ui, { wrapper: LayerProvider });
 
+vi.mock("@/src/features/sessions/ConnectedModernSessionBodyLegacy", () => ({
+  ConnectedModernSessionBodyLegacy: () => <div>Legacy body</div>,
+}));
+
 vi.mock("@/src/features/sessions/ConnectedSessionListBody", () => ({
   ConnectedSessionListBody: () => <div>List body</div>,
 }));
@@ -22,6 +26,14 @@ vi.mock(
     ConnectedModernSessionBodyTimeline: () => <div>Timeline body</div>,
   }),
 );
+
+vi.mock("@/src/features/sessions/ModernSessionFilterControls", () => ({
+  ModernSessionFilterControls: ({
+    children,
+  }: {
+    children: (controls: never) => ReactNode;
+  }) => <div data-testid="legacy-filter-controls">{children({} as never)}</div>,
+}));
 
 const defaultProps = {
   viewMode: "conversational",
@@ -39,6 +51,7 @@ const defaultProps = {
     canManageViews: true,
     onViewAction: vi.fn(),
   },
+  isTimelineEnabled: true,
   session: {
     minTimestamp: new Date("2026-01-01T00:00:00.000Z"),
     maxTimestamp: new Date("2026-01-01T00:00:01.000Z"),
@@ -50,6 +63,31 @@ const defaultProps = {
   traceCommentCounts: undefined,
   filterState: [],
   filterMeasurementKey: "filters",
+  viewLabel: null,
+  showInlineToolCalls: false,
+  showSystemPrompt: false,
+  filterControlsProps: {
+    projectId: "project-id",
+    filterState: [],
+    filterColumns: [],
+    onChange: vi.fn(),
+    viewControllers: {
+      selectedViewId: null,
+      appliedViewId: null,
+      viewUpdateTarget: null,
+      filterEditorResetKey: 0,
+      handleUserStateChange: vi.fn(),
+      handleSetViewId: vi.fn(),
+      applyViewState: vi.fn(),
+    },
+    currentViewState: {
+      orderBy: null,
+      filters: [],
+      columnOrder: [],
+      columnVisibility: {},
+      searchQuery: "",
+    },
+  },
   onFilterObservationByName: vi.fn(),
 } satisfies ComponentProps<typeof ModernSession>;
 
@@ -155,6 +193,7 @@ describe("ModernSession", () => {
     render(
       <ModernSession
         {...defaultProps}
+        isTimelineEnabled
         viewTabs={{
           ...defaultProps.viewTabs,
           value: "unsaved",
@@ -224,45 +263,40 @@ describe("ModernSession", () => {
   );
 
   it("renders the list body with the shared header when selected", () => {
-    render(<ModernSession {...defaultProps} viewMode="list" />);
+    render(
+      <ModernSession {...defaultProps} isTimelineEnabled viewMode="list" />,
+    );
 
     expect(screen.getByText("List body")).toBeInTheDocument();
     expect(screen.queryByText("Timeline body")).not.toBeInTheDocument();
+    expect(screen.queryByText("Legacy body")).not.toBeInTheDocument();
   });
 
-  it("keeps legacy filters clearable when editing is unavailable", () => {
-    const onClearFilters = vi.fn();
+  it("keeps view tabs and empty state behind the timeline flag", () => {
     render(
       <ModernSession
         {...defaultProps}
-        viewMode="list"
-        canEditFilters={false}
-        viewTabs={{
-          ...defaultProps.viewTabs,
-          value: "unsaved",
-          hasUnsavedView: true,
-          onEditUnsaved: undefined,
-          onCreate: undefined,
-        }}
-        customization={{
-          activeFilterCount: 1,
-          onCustomizeView: vi.fn(),
-          onClearFilters,
-        }}
+        isTimelineEnabled={false}
+        viewTabs={{ ...defaultProps.viewTabs, value: "" }}
       />,
     );
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Clear them to edit or save",
-    );
-    expect(screen.queryByRole("button", { name: "Edit filters" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save view" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(onClearFilters).toHaveBeenCalledOnce();
+
+    expect(screen.getByText("Legacy body")).toBeInTheDocument();
+    expect(screen.getByTestId("legacy-filter-controls")).toBeInTheDocument();
+    expect(screen.queryByText("Timeline body")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "No pinned views" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("renders the timeline, including public access", () => {
-    render(<ModernSession {...defaultProps} />);
+  it("renders the timeline whenever enabled, including public access", () => {
+    render(<ModernSession {...defaultProps} isTimelineEnabled />);
 
     expect(screen.getByText("Timeline body")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("legacy-filter-controls"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Legacy body")).not.toBeInTheDocument();
   });
 });

@@ -30,7 +30,10 @@ import { observationEventsFilterConfig } from "@/src/features/events/config/filt
 import { usersEventsFilterConfig } from "./config/users-config";
 import { decodeAndNormalizeFilters } from "./hooks/useSidebarFilterState";
 import { resolveCheckboxOperator } from "./lib/sidebar-filter-actions";
-import { SESSION_DETAIL_SYSTEM_PRESETS } from "@/src/features/sessions/session-detail-presets";
+import {
+  SESSION_DETAIL_SYSTEM_PRESETS,
+  getSessionDetailPresetToApply,
+} from "@/src/features/sessions/session-detail-presets";
 import {
   buildManagedEnvironmentPolicyConfig,
   buildImplicitEnvironmentFilter,
@@ -963,7 +966,16 @@ describe("Saved view validation", () => {
         internal: "positionInTrace",
       },
     ];
-    const defaultPreset = SESSION_DETAIL_SYSTEM_PRESETS[0];
+    // LFE-10520: the default view is "All observations with I/O", expressed as
+    // a real, renderable boolean filter (not a hidden flag). Selecting a
+    // LLM-call preset still applies its positionInTrace filters.
+    const defaultPreset = getSessionDetailPresetToApply({
+      selectedViewId: null,
+      hasFilters: false,
+      isTimelineEnabled: false,
+    });
+    expect(defaultPreset).toEqual(SESSION_DETAIL_SYSTEM_PRESETS[0]);
+    expect(defaultPreset?.name).toBe("All observations with I/O");
     expect(defaultPreset?.filters).toEqual([
       {
         column: "hasInput",
@@ -987,10 +999,23 @@ describe("Saved view validation", () => {
     const firstLlmCallPreset = SESSION_DETAIL_SYSTEM_PRESETS.find(
       (preset) => preset.name === "First LLM Call per Trace",
     );
+    const appliedFirstLlmCall = getSessionDetailPresetToApply({
+      selectedViewId: firstLlmCallPreset?.id ?? null,
+      hasFilters: false,
+      isTimelineEnabled: true,
+    });
     const lastPreset = SESSION_DETAIL_SYSTEM_PRESETS.find(
       (preset) => preset.name === "Last LLM Call per Trace",
     );
 
+    expect(appliedFirstLlmCall).toEqual(firstLlmCallPreset);
+    expect(
+      getSessionDetailPresetToApply({
+        selectedViewId: null,
+        hasFilters: false,
+        isTimelineEnabled: true,
+      }),
+    ).toBeNull();
     expect(firstLlmCallPreset?.filters).toEqual([
       {
         column: "type",

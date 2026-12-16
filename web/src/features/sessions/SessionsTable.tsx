@@ -87,6 +87,7 @@ import { toObservedOptions } from "@/src/features/search-bar/lib/observed-option
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewSessionDetail } from "@/src/components/table/peek/TablePeekViewSessionDetail/TablePeekViewSessionDetail";
 
@@ -147,6 +148,10 @@ export default function SessionsTable({
   isPeekHeld = false,
 }: SessionTableProps) {
   const router = useRouter();
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
+  const useSessionPeek = isV4 && sessionTimelineEnabled;
   const { openPeek, closePeek, expandPeek, resolveDetailNavigationPath } =
     usePeekNavigation({
       tableName: "sessions",
@@ -155,7 +160,6 @@ export default function SessionsTable({
       preserveOnDetailNavigation: [
         "traceView",
         "traceFilter",
-        "legacySessionFilter",
         "tracesWithoutMatches",
         "sessionView",
         "traceTab",
@@ -168,7 +172,6 @@ export default function SessionsTable({
         "observation",
         "traceView",
         "traceFilter",
-        "legacySessionFilter",
         "tracesWithoutMatches",
         "sessionView",
         "traceTab",
@@ -616,7 +619,7 @@ export default function SessionsTable({
     // A row with an empty id has no detail page, and the ID cell renders no
     // link for it either.
     if (!row.id) return;
-    if (isV4) {
+    if (useSessionPeek) {
       openPeek(row.id, undefined, { queryParams: { traceView: "messages" } });
       return;
     }
@@ -638,7 +641,7 @@ export default function SessionsTable({
           props: {
             path: sessionDetailPath(value),
             value,
-            onClick: isV4
+            onClick: useSessionPeek
               ? (event) => {
                   if (
                     event.metaKey ||
@@ -1088,7 +1091,7 @@ export default function SessionsTable({
           </div>
         </StickySearchableTableFilterLayout>
       </div>
-      {isV4 && !isPeekHeld && (
+      {useSessionPeek && !isPeekHeld && (
         <TablePeekViewSessionDetail
           projectId={projectId}
           tableName="sessions"

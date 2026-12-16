@@ -51,30 +51,6 @@ export default meta;
 
 export const Default = meta.story({ args: { onSetDefaultPin: fn() } });
 
-export const LegacyViews = meta.story({
-  name: "(Test) Legacy views",
-  args: {
-    legacy: {
-      views: [{ id: "old", name: "Old session view" }],
-      isLoading: false,
-      error: undefined,
-      onApply: fn(),
-    },
-  },
-  play: async ({ args }) => {
-    const body = within(document.body);
-    await userEvent.click(body.getByRole("tab", { name: "Legacy views" }));
-    await expect(body.getByText("Old session view")).toBeInTheDocument();
-    await expect(
-      body.getByText(/columns and sorting are not transferred/i),
-    ).toBeInTheDocument();
-    await userEvent.click(
-      body.getByRole("button", { name: "Apply Old session view" }),
-    );
-    await expect(args.legacy?.onApply).toHaveBeenCalledWith("old");
-  },
-});
-
 export const DefaultPinWithPersonalOptOut = meta.story({
   name: "(Test) Default pin remains visible after personal unpin",
   args: {

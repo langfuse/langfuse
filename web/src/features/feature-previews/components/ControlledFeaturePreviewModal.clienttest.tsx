@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { useSession } from "next-auth/react";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
@@ -39,7 +39,7 @@ describe("ControlledFeaturePreviewModal", () => {
     mocks.isV4 = true;
   });
 
-  it("hides retired session previews despite stored opt-ins", () => {
+  it("keeps session previews unavailable on the legacy read path despite stored opt-ins", () => {
     mocks.isV4 = false;
     vi.mocked(useSession).mockReturnValue({
       data: createSession({
@@ -55,11 +55,20 @@ describe("ControlledFeaturePreviewModal", () => {
       update: vi.fn(),
     });
     render(<ControlledFeaturePreviewModal open onOpenChange={vi.fn()} />);
+    const sessionPreviewButton = screen.getByRole("button", {
+      name: /^Redesigned Session View/,
+    });
     expect(
-      screen.queryByRole("button", { name: /^Redesigned Session View/ }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("switch", { name: "Toggle Session Timeline" }),
-    ).not.toBeInTheDocument();
+      within(sessionPreviewButton).getByText("Unavailable"),
+    ).toBeInTheDocument();
+    fireEvent.click(sessionPreviewButton);
+    for (const name of [
+      "Toggle Redesigned Session View",
+      "Toggle Session Timeline",
+    ]) {
+      const toggle = screen.getByRole("switch", { name });
+      expect(toggle).not.toBeChecked();
+      expect(toggle).toBeDisabled();
+    }
   });
 });

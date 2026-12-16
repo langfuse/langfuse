@@ -10,6 +10,7 @@ import { deepParseJson, type FilterState } from "@langfuse/shared";
 import { SessionObservationIO } from "@/src/features/sessions/SessionObservationIO";
 import { useObservationCorrections } from "@/src/features/sessions/useObservationCorrections";
 import { FilterX } from "@langfuse/icons";
+import { SESSION_DETAIL_VIEW_TRIGGER_ID } from "@/src/features/sessions/session-detail-presets";
 import { SessionTraceActionButtons } from "@/src/features/sessions/SessionTraceActionButtons";
 import {
   getVisibleSessionObservations,
@@ -141,6 +142,14 @@ const ObservationHeader = ({
   </div>
 );
 
+// Opens the session-detail "View" drawer by activating its trigger — the empty
+// notice's action routes through the one shared View control (no per-card state).
+const openSessionViewMenu = () => {
+  if (typeof document === "undefined") return;
+  const trigger = document.getElementById(SESSION_DETAIL_VIEW_TRIGGER_ID);
+  if (trigger instanceof HTMLElement) trigger.click();
+};
+
 /**
  * LFE-10520 — replaces the silent "No observations match the current filter."
  * empty state. When the selected view (the single source of truth) matches
@@ -191,6 +200,41 @@ export const TraceEventsSkeleton = () => {
   );
 };
 
+type LazyTraceEventsRowProps = {
+  trace: RouterOutputs["sessions"]["tracesFromEvents"][number];
+  projectId: string;
+  sessionId: string;
+  openPeek: (id: string, row: any) => void;
+  index: number;
+  traceCommentCounts: Map<string, number> | undefined;
+  showCorrections: boolean;
+  filterState: FilterState;
+  /** Selected view's display name, for the empty-state notice (null = custom). */
+  viewLabel: string | null;
+  hideTracePanel?: boolean;
+  surface?: TraceEventsSurface;
+  contentMode?: IOPreviewContentMode;
+  showSystemPrompt?: boolean;
+};
+
+const areLazyTraceEventsRowPropsEqual = (
+  previous: LazyTraceEventsRowProps,
+  next: LazyTraceEventsRowProps,
+) =>
+  previous.trace === next.trace &&
+  previous.projectId === next.projectId &&
+  previous.sessionId === next.sessionId &&
+  previous.openPeek === next.openPeek &&
+  previous.index === next.index &&
+  previous.traceCommentCounts === next.traceCommentCounts &&
+  previous.showCorrections === next.showCorrections &&
+  previous.filterState === next.filterState &&
+  previous.viewLabel === next.viewLabel &&
+  previous.hideTracePanel === next.hideTracePanel &&
+  previous.surface === next.surface &&
+  previous.contentMode === next.contentMode &&
+  previous.showSystemPrompt === next.showSystemPrompt;
+
 export const TraceEventsRow = React.memo(
   ({
     trace,
@@ -205,7 +249,7 @@ export const TraceEventsRow = React.memo(
     surface = "card",
     contentMode = "all",
     showSystemPrompt,
-    onCustomizeView = null,
+    onCustomizeView = openSessionViewMenu,
   }: {
     trace: RouterOutputs["sessions"]["tracesFromEvents"][number];
     projectId: string;
@@ -479,3 +523,58 @@ export const TraceEventsRow = React.memo(
 );
 
 TraceEventsRow.displayName = "TraceEventsRow";
+
+const LazyTraceEventsRowInner = (props: LazyTraceEventsRowProps) => {
+  const { index, ...cardProps } = props;
+  const [shouldLoad, setShouldLoad] = React.useState(false);
+  const internalRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!internalRef.current || shouldLoad) return;
+    return observe(internalRef.current, () => setShouldLoad(true));
+  }, [shouldLoad]);
+
+  const setRowRef = React.useCallback((node: HTMLDivElement | null) => {
+    internalRef.current = node;
+  }, []);
+
+  return (
+    <div ref={setRowRef} className="pb-3" data-session-row-index={index}>
+      {shouldLoad ? <TraceEventsRow {...cardProps} /> : <TraceEventsSkeleton />}
+    </div>
+  );
+};
+
+LazyTraceEventsRowInner.displayName = "LazyTraceEventsRowInner";
+export const LazyTraceEventsRow = React.memo(
+  LazyTraceEventsRowInner,
+  areLazyTraceEventsRowPropsEqual,
+);
+LazyTraceEventsRow.displayName = "LazyTraceEventsRow";
+
+const listeners = new Map<Element, () => void>();
+let sharedObserver: IntersectionObserver;
+
+function observe(element: Element, callback: () => void) {
+  if (!sharedObserver) {
+    sharedObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const cb = listeners.get(entry.target);
+            cb?.();
+          }
+        });
+      },
+      { rootMargin: "400px" },
+    );
+  }
+
+  listeners.set(element, callback);
+  sharedObserver.observe(element);
+
+  return () => {
+    listeners.delete(element);
+    sharedObserver.unobserve(element);
+  };
+}

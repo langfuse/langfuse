@@ -5,6 +5,7 @@ import { ConnectedAnnotationQueueSessionViewSettings } from "./ConnectedAnnotati
 
 const mocks = vi.hoisted(() => ({
   isV4: true,
+  timelineEnabled: true,
   query: vi.fn(),
   dialog: vi.fn(),
 }));
@@ -13,7 +14,7 @@ vi.mock("@/src/features/events/hooks/useReadPath", () => ({
   useReadPath: () => ({ isV4: mocks.isV4 }),
 }));
 vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
-  default: () => false,
+  default: () => mocks.timelineEnabled,
 }));
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => true,
@@ -35,21 +36,29 @@ vi.mock("./ConnectedAnnotationQueueSessionViewDialogController", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.isV4 = true;
+  mocks.timelineEnabled = true;
   mocks.query.mockReturnValue({ data: [], isPending: false, isError: false });
 });
 
-it("hides settings and disables fetching on the v3 read path", () => {
-  mocks.isV4 = false;
-  renderSettings();
-  expect(screen.getByText("Settings unavailable")).toBeVisible();
-  expect(mocks.query).toHaveBeenCalledWith(
-    { projectId: "project" },
-    { enabled: false },
-  );
-  expect(mocks.dialog).not.toHaveBeenCalled();
-});
+it.each([
+  { isV4: false, timelineEnabled: true },
+  { isV4: true, timelineEnabled: false },
+  { isV4: false, timelineEnabled: false },
+])(
+  "hides settings and disables fetching for unsupported paths: %o",
+  (flags) => {
+    Object.assign(mocks, flags);
+    renderSettings();
+    expect(screen.getByText("Settings unavailable")).toBeVisible();
+    expect(mocks.query).toHaveBeenCalledWith(
+      { projectId: "project" },
+      { enabled: false },
+    );
+    expect(mocks.dialog).not.toHaveBeenCalled();
+  },
+);
 
-it("shows settings on the v4 read path even with a stored timeline opt-out", () => {
+it("supplies settings and mounts the editor only for the timeline read path", () => {
   renderSettings();
   expect(screen.getByText("Settings available")).toBeVisible();
   expect(mocks.query).toHaveBeenCalledWith(

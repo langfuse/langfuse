@@ -9,11 +9,6 @@ import {
 import { getFeaturePreviewOptOutFlag } from "../utils";
 import { getOrganizationFeaturePreviewDefaults } from "../fns/getOrganizationFeaturePreviewDefaults";
 
-vi.mock("../available-flags", async (importOriginal) => {
-  const flags = await importOriginal<typeof import("../available-flags")>();
-  return { ...flags, activeFeaturePreviewFlags: flags.featurePreviewFlags };
-});
-
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
   invalidateDefaults: vi.fn().mockResolvedValue(undefined),

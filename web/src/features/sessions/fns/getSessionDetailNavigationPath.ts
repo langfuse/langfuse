@@ -16,9 +16,6 @@ export function getSessionDetailNavigationPath({
     "traceFilter",
     "sessionView",
     "tracesWithoutMatches",
-    "legacySessionFilter",
-    "filter",
-    "viewId",
   ]) {
     const value = query[key];
     if (typeof value === "string") params.set(key, value);

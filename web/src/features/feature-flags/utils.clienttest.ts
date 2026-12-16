@@ -11,21 +11,6 @@ import {
 import { getOrganizationFeaturePreviewDefaults } from "./fns/getOrganizationFeaturePreviewDefaults";
 
 describe("parseFlags", () => {
-  it("ignores saved unified preview preferences and organization defaults", () => {
-    const legacyFlags = [
-      "unifiedTraceSessionView",
-      "feature-preview:unifiedTraceSessionView:disabled",
-    ];
-    const context = { v4BetaEnabled: true };
-    expect(parseFlags(legacyFlags, context)).toEqual(parseFlags([], context));
-    expect(
-      parseFlagsWithOrganizationDefaults(legacyFlags, legacyFlags, context),
-    ).toEqual(parseFlagsWithOrganizationDefaults([], [], context));
-    expect(getOrganizationFeaturePreviewDefaults(legacyFlags)).toEqual(
-      getOrganizationFeaturePreviewDefaults([]),
-    );
-  });
-
   it.each([
     { flag: "sessionViewV2" as const, expectedView: false },
     { flag: "sessionViewV2Timeline" as const, expectedView: true },
@@ -71,6 +56,8 @@ describe("parseFlags", () => {
   it("ignores legacy session preferences and organization defaults", () => {
     const flags = parseFlagsWithOrganizationDefaults(
       [
+        "unifiedTraceSessionView",
+        "feature-preview:unifiedTraceSessionView:disabled",
         "modernSession",
         "sessionTimeline",
         "feature-preview:modernSession:disabled",
