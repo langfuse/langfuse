@@ -196,27 +196,50 @@ exports.LANGFUSE_SKILLS = [
   },
 ];
 
-// Halo entrypoint: packages/langfuse-skills/halo/langfuse/SKILL.md
-exports.LANGFUSE_HALO_SKILLS = exports.LANGFUSE_SKILLS.filter(
-  (skill) => skill.frontmatter.name === "langfuse",
-).map((skill) => ({
-  ...skill,
-  frontmatter: {
-    name: "langfuse",
-    description:
-      "References for working with Langfuse, including tracing, prompts, datasets, evaluations, and integrations.",
-  },
-  resources: skill.resources
-    .filter((resource) => resource.path !== "SKILL.md")
-    .concat([
-      {
-        path: "SKILL.md",
-        uri: "skill://langfuse/langfuse/SKILL.md",
-        digest:
-          "sha256:80d7a6c75489cf9d19d2e6638e07f9f64732132d984a816139408d8396164862",
-        size: 4221,
-        mimeType: "text/markdown",
-        text: '---\nname: langfuse\ndescription: References for working with Langfuse, including tracing, prompts, datasets, evaluations, and integrations.\n---\n\n# Langfuse\n\nRead the relevant reference below for the task at hand.\n\n## References\n\n| Name | Description | Path |\n| --- | --- | --- |\n| langfuse-ci-cd | Set up or extend agent regression checks / gating in GitHub Actions CI/CD using `langfuse/experiment-action`. | [references/ci-cd.md](references/ci-cd.md) |\n| langfuse-cli | Langfuse CLI usage reference — install, resource/action discovery, credentials, and common usage tips for `@langfuse/cli`. Use for further tips on using the Langfuse CLI. | [references/cli.md](references/cli.md) |\n| langfuse-cost-optimization | Optimize the cost of an LLM application or AI agent while preserving output quality. | [references/cost-optimization.md](references/cost-optimization.md) |\n| langfuse-dataset-construction | Collaborative Langfuse dataset creation workflow. Use when the user needs to create, design, seed, reshape, review, or upload a Langfuse dataset or dataset version; especially when they need a minimal but complete dataset, e.g. for quality checks or avoiding regression. | [references/create-dataset.md](references/create-dataset.md) |\n| langfuse-dashboards | Create or maintain Langfuse dashboards, charts, formulas, and Markdown widgets, including adapting them after tracing changes. | [references/dashboards.md](references/dashboards.md) |\n| langfuse-error-analysis | Deep-dive error analysis of an LLM pipeline or AI application using Langfuse traces. Use this skill whenever the user wants to understand why their AI system is producing bad outputs, where their pipeline is failing, or how to categorise and label failures into a taxonomy and decide what to prioritise fixing. Also trigger for "review my traces", "my outputs look wrong", "help me debug my LLM app", "I want to analyse errors", "build a failure taxonomy", or "what\'s going wrong with my pipeline". | [references/error-analysis.md](references/error-analysis.md) |\n| langfuse-observability | Instrument LLM applications and coding agents with Langfuse tracing. Use when setting up Langfuse, adding observability to LLM calls, or auditing existing instrumentation. | [references/instrumentation.md](references/instrumentation.md) |\n| langfuse-judge-calibration | Calibrate a new or existing LLM-as-a-Judge against labeled examples, analyze disagreements, iterate on its prompt with user approval, and deploy the approved version. | [references/judge-calibration.md](references/judge-calibration.md) |\n| langfuse-prompt-engineering | Write or change prompts in Langfuse or code. Use whenever the user asks to create, edit, rewrite, debug, tune, or otherwise modify a prompt, including a small wording or instruction change. Distinct from prompt-migration and judge-calibration. | [references/prompt-engineering.md](references/prompt-engineering.md) |\n| langfuse-prompt-migration | Migrate hardcoded prompts to Langfuse for version control and deployment-free iteration. Use when user wants to externalize prompts, move prompts to Langfuse, or set up prompt management. | [references/prompt-migration.md](references/prompt-migration.md) |\n| langfuse-setting-up-evals | Set up evaluation by finding gaps across signal capture, monitoring, and evaluator metrics, then addressing the right one first. | [references/setting-up-evals.md](references/setting-up-evals.md) |\n| langfuse-skill-feedback | Submit feedback about the Langfuse skill to its maintainers. Use when the skill\'s instructions are wrong, outdated, missing something, or could be improved. | [references/skill-feedback.md](references/skill-feedback.md) |\n| langfuse-user-feedback | Capture user feedback as Langfuse scores. Use when choosing or implementing explicit ratings, behavioral signals, conversation signals, or task outcomes. | [references/user-feedback.md](references/user-feedback.md) |\n| langfuse-v4-project-migration | Prepare an application and Langfuse project for v4 by upgrading ingestion and API usage, migrating legacy evaluators, and moving exports to the enriched observation schema. | [references/v4-project-migration.md](references/v4-project-migration.md) |\n',
+// Halo skills from packages/langfuse-skills/manual/halo/
+exports.LANGFUSE_HALO_SKILLS = [
+  ...exports.LANGFUSE_SKILLS.filter(
+    (skill) => skill.frontmatter.name === "langfuse",
+  ).map((skill) => ({
+    ...skill,
+    frontmatter: {
+      name: "langfuse",
+      description:
+        "References for working with Langfuse, including tracing, prompts, datasets, evaluations, and integrations.",
+    },
+    resources: skill.resources
+      .filter((resource) => resource.path !== "SKILL.md")
+      .concat([
+        {
+          path: "SKILL.md",
+          uri: "skill://langfuse/langfuse/SKILL.md",
+          digest:
+            "sha256:80d7a6c75489cf9d19d2e6638e07f9f64732132d984a816139408d8396164862",
+          size: 4221,
+          mimeType: "text/markdown",
+          text: '---\nname: langfuse\ndescription: References for working with Langfuse, including tracing, prompts, datasets, evaluations, and integrations.\n---\n\n# Langfuse\n\nRead the relevant reference below for the task at hand.\n\n## References\n\n| Name | Description | Path |\n| --- | --- | --- |\n| langfuse-ci-cd | Set up or extend agent regression checks / gating in GitHub Actions CI/CD using `langfuse/experiment-action`. | [references/ci-cd.md](references/ci-cd.md) |\n| langfuse-cli | Langfuse CLI usage reference — install, resource/action discovery, credentials, and common usage tips for `@langfuse/cli`. Use for further tips on using the Langfuse CLI. | [references/cli.md](references/cli.md) |\n| langfuse-cost-optimization | Optimize the cost of an LLM application or AI agent while preserving output quality. | [references/cost-optimization.md](references/cost-optimization.md) |\n| langfuse-dataset-construction | Collaborative Langfuse dataset creation workflow. Use when the user needs to create, design, seed, reshape, review, or upload a Langfuse dataset or dataset version; especially when they need a minimal but complete dataset, e.g. for quality checks or avoiding regression. | [references/create-dataset.md](references/create-dataset.md) |\n| langfuse-dashboards | Create or maintain Langfuse dashboards, charts, formulas, and Markdown widgets, including adapting them after tracing changes. | [references/dashboards.md](references/dashboards.md) |\n| langfuse-error-analysis | Deep-dive error analysis of an LLM pipeline or AI application using Langfuse traces. Use this skill whenever the user wants to understand why their AI system is producing bad outputs, where their pipeline is failing, or how to categorise and label failures into a taxonomy and decide what to prioritise fixing. Also trigger for "review my traces", "my outputs look wrong", "help me debug my LLM app", "I want to analyse errors", "build a failure taxonomy", or "what\'s going wrong with my pipeline". | [references/error-analysis.md](references/error-analysis.md) |\n| langfuse-observability | Instrument LLM applications and coding agents with Langfuse tracing. Use when setting up Langfuse, adding observability to LLM calls, or auditing existing instrumentation. | [references/instrumentation.md](references/instrumentation.md) |\n| langfuse-judge-calibration | Calibrate a new or existing LLM-as-a-Judge against labeled examples, analyze disagreements, iterate on its prompt with user approval, and deploy the approved version. | [references/judge-calibration.md](references/judge-calibration.md) |\n| langfuse-prompt-engineering | Write or change prompts in Langfuse or code. Use whenever the user asks to create, edit, rewrite, debug, tune, or otherwise modify a prompt, including a small wording or instruction change. Distinct from prompt-migration and judge-calibration. | [references/prompt-engineering.md](references/prompt-engineering.md) |\n| langfuse-prompt-migration | Migrate hardcoded prompts to Langfuse for version control and deployment-free iteration. Use when user wants to externalize prompts, move prompts to Langfuse, or set up prompt management. | [references/prompt-migration.md](references/prompt-migration.md) |\n| langfuse-setting-up-evals | Set up evaluation by finding gaps across signal capture, monitoring, and evaluator metrics, then addressing the right one first. | [references/setting-up-evals.md](references/setting-up-evals.md) |\n| langfuse-skill-feedback | Submit feedback about the Langfuse skill to its maintainers. Use when the skill\'s instructions are wrong, outdated, missing something, or could be improved. | [references/skill-feedback.md](references/skill-feedback.md) |\n| langfuse-user-feedback | Capture user feedback as Langfuse scores. Use when choosing or implementing explicit ratings, behavioral signals, conversation signals, or task outcomes. | [references/user-feedback.md](references/user-feedback.md) |\n| langfuse-v4-project-migration | Prepare an application and Langfuse project for v4 by upgrading ingestion and API usage, migrating legacy evaluators, and moving exports to the enriched observation schema. | [references/v4-project-migration.md](references/v4-project-migration.md) |\n',
+        },
+      ]),
+  })),
+  ...[
+    {
+      uri: "skill://langfuse/reports/SKILL.md",
+      frontmatter: {
+        name: "reports",
+        description:
+          "Author, edit, and validate Langfuse reports (`getReport`, `getReportDocument`, `patchReportDraft`, `validateReport`).",
       },
-    ]),
-}));
+      resources: [
+        {
+          path: "SKILL.md",
+          uri: "skill://langfuse/reports/SKILL.md",
+          digest:
+            "sha256:34e2ff1b4759d34e8eba40b45bc84087baf0e71c3d27bb81a425e74374b8ba7c",
+          size: 3957,
+          mimeType: "text/markdown",
+          text: '---\nname: reports\ndescription: Author, edit, and validate Langfuse reports (`getReport`, `getReportDocument`, `patchReportDraft`, `validateReport`).\n---\n\n# Langfuse reports\n\n## Rules\n\n- **Patch incrementally:** Never generate a full report in one call. Create the shell (title, layout, initial skeletons), then populate in small `patchReportDraft` calls (one doc or a few blocks each), passing each returned `revision` as `baseRevision`.\n- **Current state only:** Readers see only docs in the layout. Never mention deleted, hidden, renamed, or historical pages, earlier drafts, or editing provenance (no `"split from ..."`, `"merged from ..."`). After splitting, merging, renaming, or deleting a doc, update references, counts, and labels in remaining docs.\n- **Clean up & validate:** Delete unreachable (hidden) docs or add them to `layout.documentIds`, run `validateReport` after the final patch, and share the `url` from `patchReportDraft` verbatim.\n\n## Workflow\n\n- **Create:** `patchReportDraft` (`title`, `layout`, initial `documents` with `op: "upsert"`, `documentId`, `title`) -> patch incrementally using returned `reportId`/`revision` -> `validateReport`.\n- **Edit:** `getReport` (latest `revision`, `layout`, stored/hidden doc IDs) -> `getReportDocument` (`blockId`, `startLine`/`endLine`, `afterBlockId`/`beforeBlockId`, or `propertiesOnly: true`; page via `nextStartLine` with same `revision`/`endLine`) -> `patchReportDraft` (`reportId`, `baseRevision`; omit immutable `title`; reload on revision conflict) -> `validateReport`.\n\n## Layouts\n\n`layout` controls UI mode, visible docs/order, and document `properties`.\n\n- **`default`:** Single centered doc (`documentId: "main"`), no sidebar/badges. Shape: `{ kind: "default", propertySchema? }`.\n- **`inbox`:** Sortable sidebar (`documentIds`, opens first) + reader pane for multi-item lists/triage. Shape: `{ kind: "inbox", documentIds, propertySchema?, propertyDisplay? }`.\n- **`propertySchema`** (max 32 keys, both kinds): `string`, `boolean`, `number` (`min`/`max`), or `enum` (unique `values`), optional `required: true`. Undeclared keys are rejected.\n- **`propertyDisplay`** (max 16 keys, `inbox` only): ordered sidebar/header fields with `label?`, `inboxAlign?: "start" | "end"` (`"end"` right-aligns compact fields), and `options?: [{ value, tone }]` (`neutral | info | success | warning | danger`). Sorts by displayed fields or report order; if omitted, all properties show as plain pills.\n- **Updates:** Passing `layout` replaces it completely (include all kept fields; omit when editing only docs). Keep `documentIds` in sync with existing/upserted/deleted docs in the same patch. Reorder via `documentIds`; when switching to `default`, ensure `"main"` exists and delete unreachable docs.\n\n## Blocks\n\nUnique `id` per doc (`/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/`). Upsert replaces existing top-level `id` or appends; delete via `{ op: "delete", blockId }`. Replace the parent `row@1` to edit nested blocks.\n\n- **`text@1`:** `props: {}`, ProseMirror `content`: `paragraph`, `heading` (`level: 1..6`), `bullet_list`, `ordered_list` (`order?`), `blockquote`, `code_block`, `horizontal_rule` (`list_item` starts with `paragraph`). Inline: non-empty `text` (marks: `bold`, `strong`, `em`, `code`, `link` with `http:`/`https:` `attrs.href`), `hard_break`. No `image` nodes.\n- **`chart@1`:** `props: { config, timeRange: { fromTimestamp, toTimestamp } }` (ISO-8601 with offset, `from < to`). Check `getDashboardWidgetGuide` first if available (`multiQuery` contract).\n- **`table@1`:** Static `{ columns: string[], rows: [{ id, cells: (string | number)[] }] }` (`cells.length === columns.length`); or live `{ source: { kind: "query", query: { schema: "observations@1", lookbackHours: 1..336, limit: 1..100, name?, filters? } }, columns: [{ field, label }] }` (`field`: `id | traceId | name | type | level | startTime`).\n- **`row@1`:** `props: { children: ReportBlock[] }` for side-by-side blocks.\n',
+        },
+      ],
+    },
+  ],
+];
