@@ -26,6 +26,7 @@ export interface CloudIngestionLimitEmailTemplateProps {
   currentUsage: number;
   limit: number;
   billingUrl: string;
+  usageByProjectUrl: string;
   receiverEmail: string;
   resetDate: string;
 }
@@ -36,6 +37,7 @@ export const CloudIngestionLimitEmailTemplate = ({
   currentUsage,
   limit,
   billingUrl,
+  usageByProjectUrl,
   receiverEmail,
   resetDate,
 }: CloudIngestionLimitEmailTemplateProps) => {
@@ -116,6 +118,11 @@ export const CloudIngestionLimitEmailTemplate = ({
                   ? "Raise or Remove Monthly Cap"
                   : "Manage Monthly Cap"}
               </Button>
+              <Text className="mt-3 text-xs leading-5 text-[#666666]">
+                <Link href={usageByProjectUrl} className="text-black underline">
+                  See usage by project
+                </Link>
+              </Text>
             </Section>
             <Hr className="mx-0 my-[24px] w-full border border-solid border-[#eaeaea]" />
             <Text className="text-xs leading-6 text-[#666666]">

@@ -22,10 +22,7 @@ import { ChbPlanChangeBanner, useChbPlanChange } from "./ChbPlanChangeBanner";
 import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
-import {
-  MonthlyIngestionLimitSection,
-  useMonthlyIngestionLimitNudge,
-} from "./MonthlyIngestionLimitSection";
+import { MonthlyIngestionLimitSection } from "./MonthlyIngestionLimitSection";
 import { useBillingInformation } from "./useBillingInformation";
 import { useOpenBillingSupport } from "./useOpenBillingSupport";
 import { api } from "@/src/utils/api";
@@ -87,13 +84,8 @@ export const BillingSettings = () => {
     isCloudBillingAvailable &&
     session.data?.environment.cloudIngestionLimitEnforcementEnabled === true &&
     orgId &&
-    organization &&
-    organization.cloudConfig?.monthlyIngestionLimitEnabled === true,
+    organization,
   );
-  const monthlyIngestionLimitNudge = useMonthlyIngestionLimitNudge({
-    orgId,
-    enabled: showMonthlyIngestionLimitSection && hasAccess,
-  });
 
   if (!hasAccess) {
     return (
@@ -132,23 +124,6 @@ export const BillingSettings = () => {
           <ChbCheckoutActivationBanner activation={chbCheckoutActivation} />
         )}
         {chbPlanChange && <ChbPlanChangeBanner change={chbPlanChange} />}
-        {monthlyIngestionLimitNudge.visible && (
-          <Banner
-            variant="info"
-            title="Set a monthly ingestion cap to avoid surprise bills"
-            actions={[
-              {
-                text: "Set a cap",
-                onClick: monthlyIngestionLimitNudge.scrollToSection,
-              },
-            ]}
-            onDismiss={monthlyIngestionLimitNudge.dismiss}
-          >
-            Cap monthly billable units across all projects in this organization
-            so unexpected traffic spikes pause ingestion instead of generating
-            overages.
-          </Banner>
-        )}
         <BillingPlanCard
           showDiscount={showBillingDiscount}
           isActivating={

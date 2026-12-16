@@ -330,6 +330,8 @@ async function sendMonthlyIngestionLimitEmail(
     }
 
     const billingUrl = `${env.NEXTAUTH_URL}/organization/${org.id}/settings/billing`;
+    // TODO: switch to buildUsageBreakdownUrl from @langfuse/shared once #22312 merges.
+    const usageByProjectUrl = `${env.NEXTAUTH_URL}/organization/${org.id}/settings/billing#usage-by-project`;
 
     const emailResults = await Promise.allSettled(
       recipients.map(async (email) => {
@@ -340,6 +342,7 @@ async function sendMonthlyIngestionLimitEmail(
           currentUsage: cumulativeUsage,
           limit,
           billingUrl,
+          usageByProjectUrl,
           receiverEmail: email,
           resetDate: resetDate.toISOString(),
         });
@@ -451,8 +454,7 @@ export async function processThresholds(
     const cap = org.cloudMonthlyIngestionLimit;
     const previousCapState = org.cloudMonthlyIngestionLimitState;
     const capFeatureEnabled =
-      env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true" &&
-      org.cloudConfig?.monthlyIngestionLimitEnabled === true;
+      env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true";
 
     let currentCapState: "WARNING" | "BLOCKED" | null = null;
     if (capFeatureEnabled && cap !== null && cap > 0) {

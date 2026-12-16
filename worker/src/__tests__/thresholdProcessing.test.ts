@@ -481,7 +481,6 @@ describe("processThresholds", () => {
             activeSubscriptionId: "sub_123",
             isLegacySubscription: false,
           },
-          monthlyIngestionLimitEnabled: true,
         },
         ...overrides,
       });
@@ -511,25 +510,6 @@ describe("processThresholds", () => {
         expect(result.updateData.cloudMonthlyIngestionLimitState).toBeNull();
         expect(result.updateData.shouldInvalidateCache).toBe(false);
         expect(result.actionTaken).toBe("PAID_PLAN");
-      });
-    });
-
-    it("skips evaluation when per-org gate is not enabled", async () => {
-      await withKillSwitch("true", async (fn) => {
-        const org = paidOrg({
-          cloudConfig: {
-            stripe: {
-              customerId: "cus_123",
-              activeSubscriptionId: "sub_123",
-              isLegacySubscription: false,
-            },
-          },
-          cloudMonthlyIngestionLimit: 1_000_000,
-          cloudMonthlyIngestionLimitState: null,
-        });
-        const result = await fn(org, 1_500_000);
-        expect(result.updateData.cloudMonthlyIngestionLimitState).toBeNull();
-        expect(result.updateData.shouldInvalidateCache).toBe(false);
       });
     });
 

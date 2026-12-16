@@ -2,7 +2,6 @@ import { submitFeedback } from "@/src/features/feedback/server/FeedbackService";
 import { PostFeedbackBody } from "@/src/features/public-api/types/feedback";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
-import { assertMcpIngestionAllowed } from "../../../core/ingestion-suspension";
 
 export const [submitFeedbackTool, handleSubmitFeedback] = defineTool({
   name: "submitFeedback",
@@ -16,7 +15,6 @@ export const [submitFeedbackTool, handleSubmitFeedback] = defineTool({
   baseSchema: PostFeedbackBody,
   inputSchema: PostFeedbackBody,
   handler: async (input, context) => {
-    assertMcpIngestionAllowed(context);
     return runMcpTool({
       spanName: "mcp.feedback.submit",
       context,

@@ -22,6 +22,7 @@ export interface CloudIngestionLimitEmailProps {
   currentUsage: number;
   limit: number;
   billingUrl: string;
+  usageByProjectUrl: string;
   receiverEmail: string;
   resetDate: string;
 }
@@ -33,6 +34,7 @@ export const sendCloudIngestionLimitEmail = async ({
   currentUsage,
   limit,
   billingUrl,
+  usageByProjectUrl,
   receiverEmail,
   resetDate,
 }: CloudIngestionLimitEmailProps) => {
@@ -57,6 +59,7 @@ export const sendCloudIngestionLimitEmail = async ({
         currentUsage,
         limit,
         billingUrl,
+        usageByProjectUrl,
         receiverEmail,
         resetDate,
       }),

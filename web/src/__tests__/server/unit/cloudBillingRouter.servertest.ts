@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   isCloudBillingEnabled: vi.fn(() => true),
   captureBillingEvent: vi.fn(),
   invalidateCachedOrgApiKeys: vi.fn(),
+  getBillableUnitCountsByProjectAndBucket: vi.fn(),
 }));
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
@@ -15,6 +16,8 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   return {
     ...actual,
     invalidateCachedOrgApiKeys: mocks.invalidateCachedOrgApiKeys,
+    getBillableUnitCountsByProjectAndBucket:
+      mocks.getBillableUnitCountsByProjectAndBucket,
   };
 });
 
@@ -422,13 +425,13 @@ describe("cloudBillingRouter provider dispatch", () => {
           activeSubscriptionId: "sub_123",
           isLegacySubscription: false,
         },
-        monthlyIngestionLimitEnabled: true,
       },
       cloudBillingCycleAnchor: new Date("2026-01-01T00:00:00.000Z"),
       cloudCurrentCycleUsage: 100_000,
       cloudFreeTierUsageThresholdState: null,
       cloudMonthlyIngestionLimit: null,
       cloudMonthlyIngestionLimitState: null,
+      projects: [],
       ...overrides,
     });
 
@@ -472,7 +475,7 @@ describe("cloudBillingRouter provider dispatch", () => {
       }
     };
 
-    it("rejects when kill switch or per-org gate is off, and rejects free-tier orgs", async () => {
+    it("rejects when kill switch is off, rejects free-tier orgs, and reads live billable-unit usage", async () => {
       await withKillSwitch("false", async () => {
         expect(
           await limitCaller().getMonthlyIngestionLimit({ orgId: ORG_ID }),
@@ -486,37 +489,30 @@ describe("cloudBillingRouter provider dispatch", () => {
       });
 
       await withKillSwitch("true", async () => {
-        const noOrgGate = vi.fn().mockResolvedValue(
+        mocks.getBillableUnitCountsByProjectAndBucket.mockResolvedValueOnce([
+          { projectId: "proj-1", eventType: "trace", count: 1_200 },
+          { projectId: "proj-1", eventType: "observation", count: 3_800 },
+        ]);
+        const liveUsageOrg = vi.fn().mockResolvedValue(
           paidOrgRow({
-            cloudConfig: {
-              stripe: {
-                customerId: "cus_123",
-                activeSubscriptionId: "sub_123",
-                isLegacySubscription: false,
-              },
-            },
+            cloudCurrentCycleUsage: null,
+            projects: [{ id: "proj-1" }],
           }),
         );
-        expect(
-          await limitCaller({ findUnique: noOrgGate }).getMonthlyIngestionLimit(
-            { orgId: ORG_ID },
-          ),
-        ).toBeNull();
-        await expect(
-          limitCaller({ findUnique: noOrgGate }).setMonthlyIngestionLimit({
-            orgId: ORG_ID,
-            monthlyIngestionLimit: 500_000,
-          }),
-        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        const result = await limitCaller({
+          findUnique: liveUsageOrg,
+        }).getMonthlyIngestionLimit({ orgId: ORG_ID });
+        expect(result?.currentCycleUsage).toBe(5_000);
+        expect(result?.canSetLimit).toBe(true);
 
-        const freeTierWithGate = vi.fn().mockResolvedValue(
+        const freeTier = vi.fn().mockResolvedValue(
           paidOrgRow({
-            cloudConfig: { monthlyIngestionLimitEnabled: true },
+            cloudConfig: null,
           }),
         );
         await expect(
           limitCaller({
-            findUnique: freeTierWithGate,
+            findUnique: freeTier,
           }).setMonthlyIngestionLimit({
             orgId: ORG_ID,
             monthlyIngestionLimit: 500_000,

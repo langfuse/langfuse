@@ -102,9 +102,7 @@ export default async function handler(
       plan: org.plan,
     });
 
-    // Only the free-tier threshold blocks the whole endpoint; a monthly cap
-    // blocks writes in the tools so reads and the in-app agent keep working.
-    if (org.ingestionSuspendedByFreeTier ?? org.isIngestionSuspended) {
+    if (org.isIngestionSuspended) {
       throw ingestionSuspendedError(
         org,
         "Access suspended: Usage threshold exceeded. Please upgrade your plan.",
@@ -134,9 +132,6 @@ export default async function handler(
       plan: org.plan,
       rateLimitOverrides: org.rateLimitOverrides,
       accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
-      ingestionSuspension: org.isIngestionSuspended
-        ? { monthlyIngestionLimit: org.monthlyIngestionLimit ?? null }
-        : undefined,
       userAgent: req.headers["user-agent"],
       auditRequest: getAuditRequestContext(
         req.headers,

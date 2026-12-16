@@ -21,7 +21,9 @@ import { TRPCError } from "@trpc/server";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
+  getBillableUnitCountsByProjectAndBucket,
   getBillingCycleEnd,
+  getBillingCycleStart,
   invalidateCachedOrgApiKeys,
   logger,
 } from "@langfuse/shared/src/server";
@@ -119,6 +121,41 @@ const storeCancellationFeedback = async ({
       // Name only: a Prisma error message can carry the note's text.
       errorName: error instanceof Error ? error.name : "unknown",
     });
+  }
+};
+
+const getLiveCurrentCycleUsage = async ({
+  projectIds,
+  parsedOrg,
+  fallbackUsage,
+  now,
+}: {
+  projectIds: string[];
+  parsedOrg: ReturnType<typeof parseDbOrg>;
+  fallbackUsage: number | null;
+  now: Date;
+}): Promise<number> => {
+  const cycleStart = getBillingCycleStart(parsedOrg, now);
+  const cycleEnd = getBillingCycleEnd(parsedOrg, now);
+  const end = new Date(Math.min(now.getTime(), cycleEnd.getTime()));
+  if (projectIds.length === 0 || cycleStart >= end) {
+    return fallbackUsage ?? 0;
+  }
+
+  try {
+    const counts = await getBillableUnitCountsByProjectAndBucket({
+      projectIds,
+      from: cycleStart,
+      to: end,
+      granularity: "day",
+    });
+    return counts.reduce((sum, row) => sum + row.count, 0);
+  } catch (error) {
+    logger.warn(
+      "Failed to query live billable-unit usage for monthly cap; falling back to cached cycle usage",
+      { orgId: parsedOrg.id, error },
+    );
+    return fallbackUsage ?? 0;
   }
 };
 
@@ -755,17 +792,26 @@ export const cloudBillingRouter = createTRPCRouter({
 
       const org = await ctx.prisma.organization.findUnique({
         where: { id: input.orgId },
+        include: {
+          projects: {
+            where: { deletedAt: null },
+            select: { id: true },
+          },
+        },
       });
       if (!org) {
         throw new LangfuseNotFoundError("Organization not found");
       }
 
+      const now = new Date();
       const parsedOrg = parseDbOrg(org);
-      if (parsedOrg.cloudConfig?.monthlyIngestionLimitEnabled !== true) {
-        return null;
-      }
-
-      const resetDate = getBillingCycleEnd(parsedOrg, new Date());
+      const resetDate = getBillingCycleEnd(parsedOrg, now);
+      const currentCycleUsage = await getLiveCurrentCycleUsage({
+        projectIds: (org.projects ?? []).map((p) => p.id),
+        parsedOrg,
+        fallbackUsage: org.cloudCurrentCycleUsage,
+        now,
+      });
 
       return {
         monthlyIngestionLimit: org.cloudMonthlyIngestionLimit,
@@ -773,7 +819,7 @@ export const cloudBillingRouter = createTRPCRouter({
           | "WARNING"
           | "BLOCKED"
           | null,
-        currentCycleUsage: org.cloudCurrentCycleUsage ?? 0,
+        currentCycleUsage,
         billingCycleResetDate: resetDate.toISOString(),
         canSetLimit: hasPaidBillingState(parsedOrg),
       };
@@ -814,19 +860,18 @@ export const cloudBillingRouter = createTRPCRouter({
 
       const org = await ctx.prisma.organization.findUnique({
         where: { id: input.orgId },
+        include: {
+          projects: {
+            where: { deletedAt: null },
+            select: { id: true },
+          },
+        },
       });
       if (!org) {
         throw new LangfuseNotFoundError("Organization not found");
       }
 
       const parsedOrg = parseDbOrg(org);
-      if (parsedOrg.cloudConfig?.monthlyIngestionLimitEnabled !== true) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Monthly ingestion caps are not enabled for this organization.",
-        });
-      }
 
       if (!hasPaidBillingState(parsedOrg)) {
         throw new TRPCError({
@@ -835,7 +880,13 @@ export const cloudBillingRouter = createTRPCRouter({
         });
       }
 
-      const currentUsage = org.cloudCurrentCycleUsage ?? 0;
+      const now = new Date();
+      const currentUsage = await getLiveCurrentCycleUsage({
+        projectIds: (org.projects ?? []).map((p) => p.id),
+        parsedOrg,
+        fallbackUsage: org.cloudCurrentCycleUsage,
+        now,
+      });
       const previousState = org.cloudMonthlyIngestionLimitState;
 
       let nextState: "WARNING" | "BLOCKED" | null = null;
@@ -883,7 +934,7 @@ export const cloudBillingRouter = createTRPCRouter({
         await invalidateCachedOrgApiKeys(input.orgId);
       }
 
-      const resetDate = getBillingCycleEnd(parsedOrg, new Date());
+      const resetDate = getBillingCycleEnd(parsedOrg, now);
 
       return {
         monthlyIngestionLimit: after.cloudMonthlyIngestionLimit,
@@ -891,7 +942,7 @@ export const cloudBillingRouter = createTRPCRouter({
           | "WARNING"
           | "BLOCKED"
           | null,
-        currentCycleUsage: after.cloudCurrentCycleUsage ?? 0,
+        currentCycleUsage: currentUsage,
         billingCycleResetDate: resetDate.toISOString(),
       };
     }),

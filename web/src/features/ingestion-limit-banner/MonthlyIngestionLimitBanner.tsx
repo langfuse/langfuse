@@ -31,7 +31,6 @@ export function useMonthlyIngestionLimitBanner() {
     session.status !== "authenticated" ||
     session.data?.environment.cloudIngestionLimitEnforcementEnabled !== true ||
     !organization ||
-    organization.cloudConfig?.monthlyIngestionLimitEnabled !== true ||
     organization.cloudMonthlyIngestionLimitState !== "BLOCKED"
   ) {
     return null;

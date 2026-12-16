@@ -14,66 +14,6 @@ import { api } from "@/src/utils/api";
 
 const MAX_MONTHLY_INGESTION_LIMIT = 2_147_483_647;
 const OVERAGE_USD_PER_100K_UNITS = 8;
-const MONTHLY_INGESTION_CAP_SECTION_ID = "monthly-ingestion-cap";
-
-function getNudgeStorageKey(orgId: string): string {
-  return `langfuse:monthlyIngestionCapNudgeDismissed:${orgId}`;
-}
-
-function isNudgeDismissedInStorage(orgId: string): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(getNudgeStorageKey(orgId)) === "true";
-  } catch {
-    return false;
-  }
-}
-
-export function useMonthlyIngestionLimitNudge({
-  orgId,
-  enabled,
-}: {
-  orgId: string | undefined;
-  enabled: boolean;
-}) {
-  const [dismissedOrgs, setDismissedOrgs] = useState<Record<string, boolean>>(
-    {},
-  );
-  const { data } = api.cloudBilling.getMonthlyIngestionLimit.useQuery(
-    { orgId: orgId ?? "" },
-    { enabled: Boolean(enabled && orgId) },
-  );
-
-  const isDismissed = Boolean(
-    orgId && (dismissedOrgs[orgId] || isNudgeDismissedInStorage(orgId)),
-  );
-
-  const visible = Boolean(
-    enabled &&
-    orgId &&
-    !isDismissed &&
-    data?.canSetLimit === true &&
-    data.monthlyIngestionLimit === null,
-  );
-
-  const dismiss = () => {
-    if (!orgId) return;
-    try {
-      window.localStorage.setItem(getNudgeStorageKey(orgId), "true");
-    } catch {
-      // Ignore storage errors (e.g. private browsing or quota limits)
-    }
-    setDismissedOrgs((prev) => ({ ...prev, [orgId]: true }));
-  };
-
-  const scrollToSection = () => {
-    const section = document.getElementById(MONTHLY_INGESTION_CAP_SECTION_ID);
-    section?.scrollIntoView({ behavior: "smooth", block: "start" });
-    section?.focus({ preventScroll: true });
-  };
-
-  return { visible, dismiss, scrollToSection };
-}
 
 interface MonthlyIngestionLimitSectionProps {
   orgId: string;
@@ -226,29 +166,6 @@ function MonthlyIngestionLimitForm({
       {({ openDialog }) => (
         <Card className="p-4">
           <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <p className="text-muted-foreground text-xs">
-                  Current billing-cycle usage
-                </p>
-                <p className="text-lg font-bold">{formattedUsage} units</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground text-xs">
-                  Monthly ingestion cap
-                </p>
-                <p className="text-lg font-bold">
-                  {formattedCap !== null ? `${formattedCap} units` : "No cap"}
-                </p>
-              </div>
-              <div>
-                <p className="text-muted-foreground text-xs">
-                  Next billing cycle reset
-                </p>
-                <p className="text-lg font-bold">{formattedResetDate}</p>
-              </div>
-            </div>
-
             {data.monthlyIngestionLimit !== null && formattedCap !== null && (
               <div className="flex flex-col gap-1.5">
                 <div className="flex justify-between text-xs">
@@ -428,11 +345,7 @@ export function MonthlyIngestionLimitSection({
     );
 
   return (
-    <div
-      id={MONTHLY_INGESTION_CAP_SECTION_ID}
-      tabIndex={-1}
-      className="flex flex-col gap-2 pt-4 outline-hidden"
-    >
+    <div className="flex flex-col gap-2 pt-4">
       <div>
         <h3 className="font-bold">Monthly ingestion cap</h3>
         <p className="text-muted-foreground max-w-prose text-sm">

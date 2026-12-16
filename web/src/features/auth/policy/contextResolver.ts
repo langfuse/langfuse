@@ -361,7 +361,6 @@ function toPrincipalOrganization(
     org.cloudFreeTierUsageThresholdState === "BLOCKED";
   const isMonthlyLimitSuspended =
     env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true" &&
-    cloudConfig?.monthlyIngestionLimitEnabled === true &&
     org.cloudMonthlyIngestionLimitState === "BLOCKED" &&
     org.cloudMonthlyIngestionLimit !== null &&
     org.cloudMonthlyIngestionLimit > 0 &&
@@ -374,7 +373,6 @@ function toPrincipalOrganization(
     rateLimitOverrides: cloudConfig?.rateLimitOverrides ?? [],
     projectIds: org.projects.map((p) => p.id),
     isIngestionSuspended: isFreeTierSuspended || isMonthlyLimitSuspended,
-    ingestionSuspendedByFreeTier: isFreeTierSuspended,
     monthlyIngestionLimit: isMonthlyLimitSuspended
       ? org.cloudMonthlyIngestionLimit
       : null,

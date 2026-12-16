@@ -4,7 +4,6 @@ import { z } from "zod";
 import { defineTool } from "../../../core/define-tool";
 import { formatErrorForUser } from "../../../core/error-formatting";
 import { runMcpTool } from "../../../core/run-mcp-tool";
-import { assertMcpIngestionAllowed } from "../../../core/ingestion-suspension";
 import { CreateScoreBaseSchema, handleCreateScore } from "./createScore";
 
 const MAX_BATCH_CREATE_SCORES = 10;
@@ -54,7 +53,6 @@ export const [batchCreateScoresTool, handleBatchCreateScores] = defineTool({
   inputSchema: BatchCreateScoresInputSchema,
   annotations: { destructiveHint: true },
   handler: async (input, context) => {
-    assertMcpIngestionAllowed(context);
     return runMcpTool({
       spanName: "mcp.scores.batch_create",
       context,

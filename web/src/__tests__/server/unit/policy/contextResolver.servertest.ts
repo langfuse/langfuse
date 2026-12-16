@@ -568,7 +568,7 @@ describe("org suspension rides as a boolean, not a policy", () => {
     ).toBe(true);
   });
 
-  it("suspends ingestion for monthly limit BLOCKED only when kill switch and per-org gate are enabled", async () => {
+  it("suspends ingestion for monthly limit BLOCKED only when kill switch is enabled", async () => {
     const { env } = await import("@/src/env.mjs");
     const mutableEnv = env as {
       LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED: "true" | "false";
@@ -581,7 +581,6 @@ describe("org suspension rides as a boolean, not a policy", () => {
       const disabledCtx = await contextFor(
         { authorization: "privateKey", apiKey: apiKey() },
         orgRow({
-          cloudConfig: { monthlyIngestionLimitEnabled: true },
           cloudMonthlyIngestionLimit: 100,
           cloudCurrentCycleUsage: 100,
           cloudMonthlyIngestionLimitState: "BLOCKED",
@@ -595,25 +594,9 @@ describe("org suspension rides as a boolean, not a policy", () => {
       expect(disabledOrg?.monthlyIngestionLimit).toBeNull();
 
       mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "true";
-      const noOrgGateCtx = await contextFor(
-        { authorization: "privateKey", apiKey: apiKey() },
-        orgRow({
-          cloudConfig: null,
-          cloudMonthlyIngestionLimit: 100,
-          cloudCurrentCycleUsage: 100,
-          cloudMonthlyIngestionLimitState: "BLOCKED",
-        }),
-      );
-      const noOrgGateOrg =
-        noOrgGateCtx.principal.kind === "apiKey"
-          ? noOrgGateCtx.principal.organizations[0]
-          : null;
-      expect(noOrgGateOrg?.isIngestionSuspended).toBe(false);
-
       const enabledCtx = await contextFor(
         { authorization: "privateKey", apiKey: apiKey() },
         orgRow({
-          cloudConfig: { monthlyIngestionLimitEnabled: true },
           cloudMonthlyIngestionLimit: 100,
           cloudCurrentCycleUsage: 100,
           cloudMonthlyIngestionLimitState: "BLOCKED",
@@ -624,13 +607,11 @@ describe("org suspension rides as a boolean, not a policy", () => {
           ? enabledCtx.principal.organizations[0]
           : null;
       expect(enabledOrg?.isIngestionSuspended).toBe(true);
-      expect(enabledOrg?.ingestionSuspendedByFreeTier).toBe(false);
       expect(enabledOrg?.monthlyIngestionLimit).toBe(100);
 
       const raisedLimitCtx = await contextFor(
         { authorization: "privateKey", apiKey: apiKey() },
         orgRow({
-          cloudConfig: { monthlyIngestionLimitEnabled: true },
           cloudMonthlyIngestionLimit: 500,
           cloudCurrentCycleUsage: 100,
           cloudMonthlyIngestionLimitState: "BLOCKED",
@@ -645,7 +626,6 @@ describe("org suspension rides as a boolean, not a policy", () => {
       const removedLimitCtx = await contextFor(
         { authorization: "privateKey", apiKey: apiKey() },
         orgRow({
-          cloudConfig: { monthlyIngestionLimitEnabled: true },
           cloudMonthlyIngestionLimit: null,
           cloudCurrentCycleUsage: 100,
           cloudMonthlyIngestionLimitState: "BLOCKED",
