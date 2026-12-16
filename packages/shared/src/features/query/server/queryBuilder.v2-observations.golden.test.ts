@@ -610,6 +610,28 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
       },
     );
 
+    // The metadata key binds; at level two the inner select takes `any(…)`.
+    it.each([
+      ["single", true],
+      ["two", false],
+    ] as const)(
+      "build level=%s dim=metadata key",
+      async (_level, singleLevel) => {
+        expect(
+          await golden(
+            { dimensions: [{ field: "metadata", key: "customer.tier" }] },
+            singleLevel,
+          ),
+        ).toMatchSnapshot();
+      },
+    );
+
+    it("build dim=metadata without key throws", async () => {
+      await expect(
+        golden({ dimensions: [{ field: "metadata" }] }),
+      ).rejects.toThrowErrorMatchingSnapshot();
+    });
+
     it("build dims=costType,usageType throws", async () => {
       await expect(
         golden({

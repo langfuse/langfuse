@@ -174,6 +174,18 @@ export const dimension = z.object({
   field: z.string(),
 });
 
+/** The `field` of a dimension that groups by the value of one metadata key. */
+export const METADATA_DIMENSION_FIELD = "metadata";
+
+/**
+ * A dimension of the internal query: `{ field: "metadata", key }` groups by
+ * the value of the metadata key `key` (v2 observations only). The public
+ * metrics API reads {@link dimension}, which has no `key`.
+ */
+export const queryDimension = dimension.extend({
+  key: z.string().min(1).optional(),
+});
+
 /** MeasureDefinition is a single `measures` entry on a ViewDeclaration. */
 export type MeasureDefinition = ViewDeclarationType["measures"][string];
 
@@ -225,7 +237,7 @@ export const query = z
     // stays out of the public metrics API and the widget-builder view
     // picker, both of which read `views`/`viewsV2` directly.
     view: z.union([views, z.literal(SCORES_LISTABLE_COUNT_VIEW)]),
-    dimensions: z.array(dimension),
+    dimensions: z.array(queryDimension),
     metrics: z.array(metric),
     filters: singleFilterList,
     timeDimension: z
