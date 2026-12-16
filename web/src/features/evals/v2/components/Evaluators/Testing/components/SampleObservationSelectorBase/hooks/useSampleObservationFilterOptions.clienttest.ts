@@ -3,6 +3,7 @@ import { EvalTargetObject } from "@langfuse/shared";
 
 import {
   EVALUATOR_FIELD_REGISTRY,
+  RULE_SAMPLE_FIELD_REGISTRY,
   TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,
 } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
 import { useSampleObservationFilterOptions } from "./useSampleObservationFilterOptions";
@@ -116,5 +117,40 @@ describe("useSampleObservationFilterOptions", () => {
     expect(result.current.queryOnlyColumnIds).toEqual(
       expect.arrayContaining(experimentColumns),
     );
+  });
+
+  it("maps tags error, retry, and request columns to traceTags", () => {
+    const requestColumns = vi.fn();
+    const retryColumn = vi.fn();
+    useEventsFilterOptionsMock.mockReturnValue({
+      filterOptions: {},
+      isFilterOptionsPending: false,
+      erroredColumns: new Set(["traceTags"]),
+      retryingColumns: new Set(["traceTags"]),
+      requestColumns,
+      retryColumn,
+    });
+
+    const { result } = renderHook(() =>
+      useSampleObservationFilterOptions({
+        projectId: "project-id",
+        startTimeFilter: [],
+        refiningFilter,
+        filterMode: "query",
+        datasetOptions: [],
+        mapObservedOptions: (observed) => observed,
+        activeRegistry: RULE_SAMPLE_FIELD_REGISTRY,
+        targetObject: EvalTargetObject.EVENT,
+      }),
+    );
+
+    expect(result.current.erroredColumns.has("tags")).toBe(true);
+    expect(result.current.retryingColumns.has("tags")).toBe(true);
+
+    result.current.requestColumns(["tags", "environment"]);
+    expect(requestColumns).toHaveBeenCalledWith(["traceTags", "environment"]);
+
+    result.current.retryColumn("tags");
+    expect(retryColumn).toHaveBeenCalledWith("traceTags");
   });
 });

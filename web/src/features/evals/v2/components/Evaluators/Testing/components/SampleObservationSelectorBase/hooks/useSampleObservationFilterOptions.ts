@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
   EvalTargetObject,
   eventFilterDefinition,
@@ -36,6 +36,9 @@ import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/ev
 export type MapSampleObservedOptions = (
   observed: ObservedOptions | undefined,
 ) => ObservedOptions | undefined;
+
+const optionColumn = (field: string) =>
+  field === "tags" ? "traceTags" : field;
 
 const BUILDER_FILTER_OPTION_COLUMNS = [
   "environment",
@@ -84,7 +87,37 @@ export function useSampleObservationFilterOptions({
       filterMode === "builder" ? BUILDER_FILTER_OPTION_COLUMNS : undefined,
     silence422: filterMode === "query",
   });
-  const { filterOptions, isFilterOptionsPending } = options;
+  const {
+    filterOptions,
+    isFilterOptionsPending,
+    requestColumns: requestOptionColumns,
+    retryColumn: retryOptionColumn,
+    erroredColumns: optionErroredColumns,
+    retryingColumns: optionRetryingColumns,
+  } = options;
+  const requestColumns = useCallback(
+    (fields: readonly string[]) =>
+      requestOptionColumns(fields.map(optionColumn)),
+    [requestOptionColumns],
+  );
+  const retryColumn = useCallback(
+    (field: string) => retryOptionColumn(optionColumn(field)),
+    [retryOptionColumn],
+  );
+  const erroredColumns = useMemo(
+    () =>
+      optionErroredColumns?.has("traceTags")
+        ? new Set([...optionErroredColumns, "tags"])
+        : optionErroredColumns,
+    [optionErroredColumns],
+  );
+  const retryingColumns = useMemo(
+    () =>
+      optionRetryingColumns?.has("traceTags")
+        ? new Set([...optionRetryingColumns, "tags"])
+        : optionRetryingColumns,
+    [optionRetryingColumns],
+  );
   const searchRegistry = useMemo(
     () =>
       withFieldOptions(
@@ -159,6 +192,10 @@ export function useSampleObservationFilterOptions({
 
   return {
     ...options,
+    erroredColumns,
+    retryingColumns,
+    requestColumns,
+    retryColumn,
     searchRegistry,
     observed,
     builderColumns,
