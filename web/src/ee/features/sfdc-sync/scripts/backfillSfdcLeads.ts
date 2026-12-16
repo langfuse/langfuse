@@ -141,9 +141,8 @@ import { env } from "@/src/env.mjs";
 import { deriveLeadSourceFromMemberships } from "@/src/ee/features/sfdc-sync/server/leadSource";
 import {
   getSfdcService,
-  toSfdcPlan,
+  toSfdcOrgInput,
 } from "@/src/ee/features/sfdc-sync/server/sfdcService";
-import { getSfdcResolvedPlan } from "@/src/ee/features/sfdc-sync/server/getSfdcResolvedPlan";
 import { logger } from "@langfuse/shared/src/server";
 import { parseDbOrg } from "@langfuse/shared";
 import { prisma, Role } from "@langfuse/shared/src/db";
@@ -432,32 +431,18 @@ async function main() {
       counts.orgsSkippedNoBillingOrg++;
       return;
     }
-    const resolvedPlan = getSfdcResolvedPlan(
-      parsedOrg.cloudConfig ?? undefined,
-    );
-    const plan = toSfdcPlan(resolvedPlan);
-    if (!plan) {
+    const orgInput = toSfdcOrgInput(parsedOrg);
+    if (!orgInput) {
       // Non-cloud plan cannot happen here (the service factory asserted we
       // are on Cloud) — skip defensively rather than guessing a tier.
       counts.orgsSkippedNonCloudPlan++;
       logger.warn("[SFDC backfill] skipping org — non-cloud plan", {
         orgId: org.id,
-        resolvedPlan,
       });
       return;
     }
+    const { plan, convertedToPaidAt } = orgInput;
     counts.orgsProcessed++;
-
-    // The billing cycle anchor is set from the org's first paid Stripe
-    // subscription and untouched by plan switches, so it doubles as the
-    // Hobby→paid conversion date. Only trust it for orgs currently paid
-    // via Stripe; manual cloudConfig.plan orgs carry the row default
-    // (org creation) — sales owns their conversion dates in SFDC.
-    const convertedToPaidAt =
-      resolvedPlan !== "cloud:hobby" &&
-      parsedOrg.cloudConfig?.stripe?.activeSubscriptionId
-        ? parsedOrg.cloudBillingCycleAnchor
-        : undefined;
     sample("upsertOrg", {
       orgId: org.id,
       createdAt: org.createdAt.toISOString(),
@@ -465,16 +450,7 @@ async function main() {
       convertedToPaidAt: convertedToPaidAt?.toISOString() ?? "(omitted)",
       clickhouseOrgId: clickhouseOrgId ?? "(omitted)",
     });
-    const accountOk = cli.execute
-      ? await sfdc.upsertOrg({
-          orgId: org.id,
-          orgName: org.name,
-          createdAt: org.createdAt,
-          plan,
-          convertedToPaidAt,
-          clickhouseOrgId,
-        })
-      : true;
+    const accountOk = cli.execute ? await sfdc.upsertOrg(orgInput) : true;
     if (!accountOk) {
       counts.orgsAccountFailed++;
       retryOrgIds.push(org.id);

@@ -4,9 +4,10 @@ import { SpanKind } from "@opentelemetry/api";
 import { env } from "@/src/env.mjs";
 import { prisma } from "@langfuse/shared/src/db";
 import {
-  CloudConfigSchema,
   cloudConfigPlans,
+  parseDbOrg,
   planLabels,
+  type ParsedOrganization,
   type Plan,
 } from "@langfuse/shared";
 import {
@@ -113,6 +114,39 @@ export function toSfdcPlan(plan: Plan): SfdcPlan | null {
   return (cloudConfigPlans as readonly string[]).includes(label)
     ? (label as SfdcPlan)
     : null;
+}
+
+/**
+ * The Account push for an org as its database row describes it, sent by the
+ * backfill and by the missing-record repair. Returns null for non-cloud plans.
+ *
+ * The billing cycle anchor is set from the org's first paid Stripe
+ * subscription and untouched by plan switches, so it doubles as the
+ * Hobby→paid conversion date. It is only trusted for orgs currently paid via
+ * Stripe; manual cloudConfig.plan orgs carry the row default (org creation),
+ * and sales owns their conversion dates in SFDC.
+ */
+export function toSfdcOrgInput(
+  org: Pick<
+    ParsedOrganization,
+    "id" | "name" | "createdAt" | "cloudConfig" | "cloudBillingCycleAnchor"
+  >,
+): UpsertOrgInput | null {
+  const resolvedPlan = getSfdcResolvedPlan(org.cloudConfig ?? undefined);
+  const plan = toSfdcPlan(resolvedPlan);
+  if (!plan) return null;
+  return {
+    orgId: org.id,
+    orgName: org.name,
+    createdAt: org.createdAt,
+    plan,
+    convertedToPaidAt:
+      resolvedPlan !== "cloud:hobby" &&
+      org.cloudConfig?.stripe?.activeSubscriptionId
+        ? org.cloudBillingCycleAnchor
+        : undefined,
+    clickhouseOrgId: org.cloudConfig?.clickhouse?.organizationId,
+  };
 }
 
 /** Datetime-accepting SFDC fields: ISO-8601 UTC, seconds precision, no millis. */
@@ -226,6 +260,18 @@ const MISSING_RECORD_CODES = {
   user: "CONTACT_LEAD:NOT_FOUND",
 } as const;
 type MissingRecord = keyof typeof MISSING_RECORD_CODES;
+
+/** Records named in a failed response that have not been pushed yet. */
+function findMissingRecords(
+  responseText: string,
+  pushed: ReadonlySet<MissingRecord>,
+): MissingRecord[] {
+  return (Object.keys(MISSING_RECORD_CODES) as MissingRecord[]).filter(
+    (record) =>
+      !pushed.has(record) &&
+      responseText.includes(MISSING_RECORD_CODES[record]),
+  );
+}
 
 interface SfdcConfig {
   userUrl: string;
@@ -406,45 +452,44 @@ export class SfdcService {
             expectJsonResponse: false,
           });
           if (ok) return true;
-
-          const missing = (
-            Object.keys(MISSING_RECORD_CODES) as MissingRecord[]
-          ).filter(
-            (record) =>
-              !pushed.has(record) &&
-              responseText.includes(MISSING_RECORD_CODES[record]),
-          );
+          const missing = findMissingRecords(responseText, pushed);
           if (missing.length === 0) return false;
-
-          logger.info("[SFDC] setUserRole found records missing in SFDC", {
-            orgId,
-            userId,
-            missing,
-          });
-          for (const record of missing) {
-            pushed.add(record);
-            const recordOk =
-              record === "org"
-                ? await this.pushMissingOrg(orgId)
-                : await this.pushMissingUser(userId);
-            if (!recordOk) return false;
-          }
+          if (!(await this.pushMissingRecords({ orgId, userId, missing })))
+            return false;
+          missing.forEach((record) => pushed.add(record));
         }
       },
     );
   }
 
+  private async pushMissingRecords(args: {
+    orgId: string;
+    userId: string;
+    missing: MissingRecord[];
+  }): Promise<boolean> {
+    const { orgId, userId, missing } = args;
+    logger.info("[SFDC] setUserRole found records missing in SFDC", {
+      orgId,
+      userId,
+      missing,
+    });
+    for (const record of missing) {
+      const ok =
+        record === "org"
+          ? await this.pushMissingOrg(orgId)
+          : await this.pushMissingUser(userId);
+      if (!ok) return false;
+    }
+    return true;
+  }
+
   private pushMissingOrg(orgId: string): Promise<boolean> {
+    // The demo org is kept out of SFDC on purpose: every Cloud user is a
+    // member, so its Account would bridge them all.
+    if (orgId === env.NEXT_PUBLIC_DEMO_ORG_ID) return Promise.resolve(false);
     return this.dedupeMissingRecordPush(`org:${orgId}`, async () => {
       const org = await prisma.organization.findUnique({
         where: { id: orgId },
-        select: {
-          id: true,
-          name: true,
-          createdAt: true,
-          cloudConfig: true,
-          cloudBillingCycleAnchor: true,
-        },
       });
       if (!org) {
         logger.warn("[SFDC] cannot push missing org — not in the database", {
@@ -452,25 +497,8 @@ export class SfdcService {
         });
         return false;
       }
-      const parsedConfig = CloudConfigSchema.safeParse(org.cloudConfig);
-      const cloudConfig = parsedConfig.success ? parsedConfig.data : undefined;
-      const resolvedPlan = getSfdcResolvedPlan(cloudConfig);
-      const plan = toSfdcPlan(resolvedPlan);
-      if (!plan) return false;
-      return this.upsertOrg({
-        orgId: org.id,
-        orgName: org.name,
-        createdAt: org.createdAt,
-        plan,
-        // The billing cycle anchor is the Hobby→paid conversion date only for
-        // orgs paid via Stripe; manual-plan orgs carry the row default.
-        convertedToPaidAt:
-          resolvedPlan !== "cloud:hobby" &&
-          cloudConfig?.stripe?.activeSubscriptionId
-            ? org.cloudBillingCycleAnchor
-            : undefined,
-        clickhouseOrgId: cloudConfig?.clickhouse?.organizationId,
-      });
+      const orgInput = toSfdcOrgInput(parseDbOrg(org));
+      return orgInput ? this.upsertOrg(orgInput) : false;
     });
   }
 

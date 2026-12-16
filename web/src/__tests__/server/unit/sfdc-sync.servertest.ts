@@ -573,6 +573,28 @@ describe("SfdcService.setUserRole — Langfuse roles map onto the SFDC picklist"
     ]);
   });
 
+  it("never pushes the demo org as a missing Account", async () => {
+    const demoOrgId = envMock.NEXT_PUBLIC_DEMO_ORG_ID;
+    envMock.NEXT_PUBLIC_DEMO_ORG_ID = "org-demo";
+    fetchMock.mockResolvedValueOnce(
+      nonOkResponse(400, '{"error":"ORG:NOT_FOUND"}'),
+    );
+    try {
+      await expect(
+        SfdcService.tryCreate()!.setUserRole({
+          orgId: "org-demo",
+          userId: "user-1",
+          email: "u@example.com",
+          role: "VIEWER",
+        }),
+      ).resolves.toBe(false);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(prismaMock.organization.findUnique).not.toHaveBeenCalled();
+    } finally {
+      envMock.NEXT_PUBLIC_DEMO_ORG_ID = demoOrgId;
+    }
+  });
+
   it("ignores the response body — only upsertOrg persists sfdcOrgId", async () => {
     fetchMock.mockResolvedValueOnce(okJsonResponse({ sfdcOrgId: "sfdc-o-9" }));
     await SfdcService.tryCreate()!.setUserRole({
