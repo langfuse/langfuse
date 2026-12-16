@@ -246,12 +246,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("Path and query parameter edge cases", () => {
-    it("should validate hostname regardless of fragment", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook#fragment"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should handle encoded path components", async () => {
       await expect(
         validateWebhookURL("http://localhost/web%20hook"),

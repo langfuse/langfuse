@@ -85,7 +85,6 @@ import {
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
-import { env } from "../../env";
 import {
   carryClaimedTopics,
   type ClaimBase,
@@ -98,6 +97,7 @@ import {
 } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { mergeDuplicateLeaves, type MergeVerdict } from "./mergeJudge";
+import { buildTopicHierarchy } from "./hierarchy";
 import {
   TopicMetrics,
   type TopicClaimSkipReason,
@@ -283,14 +283,9 @@ function evaluateClaimCarry(
   previous: TopicRun | null,
   compatiblePrevious: boolean,
 ): { applied: true } | { applied: false; reason: TopicClaimSkipReason } {
-  const globalEnabled = env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true";
-  const allowlist = sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS;
-  if (!globalEnabled && !allowlist.includes(projectId)) {
-    return {
-      applied: false,
-      reason: allowlist.length > 0 ? "not_allowlisted" : "flag_off",
-    };
-  }
+  // Continued maps keep every previous topic and add only novel fit topics; experimental projects only.
+  if (!sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(projectId))
+    return { applied: false, reason: "not_allowlisted" };
   if (previous === null)
     return { applied: false, reason: "no_previous_topics" };
   if (!compatiblePrevious) return { applied: false, reason: "incompatible" };
@@ -360,6 +355,8 @@ function resolveClaim(input: {
 }): {
   claim: ReturnType<typeof evaluateClaimCarry>;
   claimBase: ClaimBase | undefined;
+  /** A carried map was replaced by this fresh fit. */
+  rebased?: true;
 } {
   const {
     scope,
@@ -427,6 +424,7 @@ function resolveClaim(input: {
   return {
     claim: { applied: false, reason: decision.reason },
     claimBase: freshBase,
+    rebased: true,
   };
 }
 
@@ -541,9 +539,16 @@ async function clusterFacet(
   progress: TopicFacetProgress,
   summaries: TopicSummary[],
   attempt: TopicRun | null,
-  previousRun: TopicRun | null,
+  previousMap: TopicRun | null,
 ) {
   const facetName = definition?.name;
+  // Parents are never fitted, carried or assigned: the leaf pipeline sees only leaves.
+  const previousParents =
+    previousMap?.topics.filter((topic) => topic.type === "parent") ?? [];
+  const previousRun = previousMap && {
+    ...previousMap,
+    topics: previousMap.topics.filter((topic) => topic.type !== "parent"),
+  };
   // Per label only when labels ship and the facet asks for it; otherwise one fit across all summaries.
   const perLabel =
     facetLabelsEnabled(scope.projectId) &&
@@ -755,9 +760,7 @@ async function clusterFacet(
         previous && unit.label !== null
           ? labelMap(previous, unit.label, rows, exploratory)
           : previous;
-      const decision: Pick<ReturnType<typeof resolveClaim>, "claim"> & {
-        claimBase: ClaimBase | undefined;
-      } = unit.single
+      const decision: ReturnType<typeof resolveClaim> = unit.single
         ? {
             claim: { applied: false, reason: "single_topic" },
             claimBase: {
@@ -1362,6 +1365,36 @@ async function clusterFacet(
         },
       };
     }
+    if (
+      !perLabel &&
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
+        scope.projectId,
+      )
+    ) {
+      const counts = new Map(evidence.map((group) => [group.id, group.count]));
+      const built = await buildTopicHierarchy({
+        models,
+        runId: run.id,
+        createdAt: run.createdAt,
+        facetName,
+        leaves: topics,
+        previousLeaves: previous?.topics ?? [],
+        previousParents: previous ? previousParents : [],
+        rebuild: !claimPrevious,
+        checkNames: resolved[0].rebased === true,
+        // A leaf of this run carries its own count, the union after a merge; a carried one is counted in this window.
+        size: (leaf) => {
+          const own = leaf.metadata.effectiveMemberCount;
+          const counted = counts.get(leaf.topicVersionId);
+          if (leaf.createdByRunId === run.id && typeof own === "number")
+            return own;
+          return counted ?? (typeof own === "number" ? own : 1);
+        },
+      });
+      topics = built.topics;
+      if (built.stats)
+        run = { ...run, config: { ...run.config, hierarchy: built.stats } };
+    }
     topics.push(...absentTopics);
     run = await saveTopicRun({
       ...run,
@@ -1407,7 +1440,8 @@ async function clusterFacet(
         ...refitMetrics,
         ...(claimPrevious || absent.labels > 0 ? { claimCounts } : {}),
         freshTopicCount: prototypes.length,
-        topicCount: run.topics.length,
+        topicCount: run.topics.filter((topic) => topic.type !== "parent")
+          .length,
         largestTopicShare: largestTopicShare(evidence),
       });
     progress.outcome = "published";
