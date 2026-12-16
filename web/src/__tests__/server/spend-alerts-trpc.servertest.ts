@@ -208,12 +208,23 @@ describe("spend alerts trpc", () => {
       expect(created.type).toBe("UNITS");
       expect(created.thresholdUnits).toBe(500_000);
 
+      await prisma.cloudSpendAlert.update({
+        where: { id: created.id },
+        data: { triggeredAt: new Date() },
+      });
       const updated = await caller.spendAlerts.updateSpendAlert({
         orgId,
         id: created.id,
         thresholdUnits: 750_000,
       });
       expect(updated.thresholdUnits).toBe(750_000);
+      expect(
+        (
+          await prisma.cloudSpendAlert.findUniqueOrThrow({
+            where: { id: created.id },
+          })
+        ).triggeredAt,
+      ).toBeNull();
 
       await caller.spendAlerts.deleteSpendAlert({ orgId, id: created.id });
       expect(await prisma.cloudSpendAlert.count({ where: { orgId } })).toBe(0);

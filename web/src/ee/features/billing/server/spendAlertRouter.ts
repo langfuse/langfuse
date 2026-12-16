@@ -254,11 +254,17 @@ export const spendAlertRouter = createTRPCRouter({
         title?: string;
         threshold?: number;
         thresholdUnits?: bigint;
+        triggeredAt?: null;
       } = {};
       if (input.title !== undefined) updateData.title = input.title;
       if (existingAlert.type === "UNITS") {
-        if (input.thresholdUnits !== undefined) {
+        if (
+          input.thresholdUnits !== undefined &&
+          existingAlert.thresholdUnits !== BigInt(input.thresholdUnits)
+        ) {
           updateData.thresholdUnits = BigInt(input.thresholdUnits);
+          // A new limit may not have been crossed yet this period, so re-arm it.
+          updateData.triggeredAt = null;
         }
       } else if (input.threshold !== undefined) {
         updateData.threshold = input.threshold;
