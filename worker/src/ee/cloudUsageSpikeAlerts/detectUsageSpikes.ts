@@ -4,7 +4,6 @@ const SPIKE_MULTIPLIER = 3;
 const SPIKE_MIN_UNITS = 100_000;
 const SPIKE_BASELINE_DAYS = 7;
 export const SPIKE_FROZEN_BASELINE_MS = 7 * DAY_MS;
-const SPIKE_CACHE_LOOKBACK_DAYS = 62;
 
 const USAGE_PRICE_USD_PER_100K_UNITS = 8;
 const INCLUDED_UNITS_PAID_PLAN = 100_000;
@@ -45,7 +44,7 @@ export function computeUsageSpikeWindows(now: Date) {
     todayStartMs,
     todayKey: utcDayKey(todayStartMs),
     baselineStartMs: todayStartMs - SPIKE_BASELINE_DAYS * DAY_MS,
-    cacheFromMs: todayStartMs - SPIKE_CACHE_LOOKBACK_DAYS * DAY_MS,
+    cacheFromMs: todayStartMs - SPIKE_BASELINE_DAYS * DAY_MS,
   };
 }
 
