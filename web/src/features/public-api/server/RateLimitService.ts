@@ -605,8 +605,12 @@ const getPlanBasedRateLimitConfig = (
         case "public-api-v2-metrics":
           return {
             resource,
-            points: 1000,
-            durationInSec: 3600, // 1000 requests per hour
+            // 2000 requests per hour on Enterprise, 1000 on Pro and Team
+            points:
+              plan === "cloud:enterprise" || plan === "cloud:enterprise-trial"
+                ? 2000
+                : 1000,
+            durationInSec: 3600,
           };
         case "public-api-daily-metrics-legacy":
           return {
