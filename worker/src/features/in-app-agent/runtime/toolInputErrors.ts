@@ -69,7 +69,7 @@ export function createToolInputRetry() {
       function acceptToolCall(part: Extract<Part, { type: "tool-call" }>) {
         const rawInput = part.input.trim();
         const input = rawInput || "{}";
-        blankToolInput ||= rawInput === "";
+        if (rawInput === "") blankToolInput = true;
         // Some providers emit an empty object after streaming partial JSON.
         const streamedInput = /^\{\s*\}$/.test(input)
           ? pendingInputs.get(part.toolCallId)?.join("").trim()
