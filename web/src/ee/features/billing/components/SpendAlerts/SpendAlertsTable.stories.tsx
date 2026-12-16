@@ -43,10 +43,9 @@ export const LastTriggeredStates = meta.story({
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Never")).toBeInTheDocument();
     await expect(
-      canvas.getByText("Not triggered this period"),
-    ).toBeInTheDocument();
-    await expect(
-      canvas.getByText("Last triggered Nov 14, 2026 (previous billing period)"),
+      canvas.getByText(
+        "Not triggered this period · last triggered Nov 14, 2026",
+      ),
     ).toBeInTheDocument();
   },
 });

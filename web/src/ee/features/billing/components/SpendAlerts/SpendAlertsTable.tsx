@@ -34,13 +34,10 @@ function LastTriggeredCell({
   }
   if (lastTriggeredAt) {
     return (
-      <div className="flex flex-col">
-        <span>Not triggered this period</span>
-        <span className="text-muted-foreground text-xs">
-          Last triggered {format(new Date(lastTriggeredAt), "MMM d, yyyy")}{" "}
-          (previous billing period)
-        </span>
-      </div>
+      <span>
+        Not triggered this period · last triggered{" "}
+        {format(new Date(lastTriggeredAt), "MMM d, yyyy")}
+      </span>
     );
   }
   return <>Never</>;
