@@ -4,6 +4,7 @@ import { formatDistanceToNow } from "date-fns";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { chartFillColors } from "@/src/components/design-system/charts/constants.pure";
 import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
 import { type useAgentDashboard } from "../hooks/useAgentDashboard";
 import { useAgentLastRun } from "../hooks/useAgentLastRun";
@@ -109,16 +110,19 @@ export function AgentSummaryCard({
           <span
             className="text-muted-foreground font-mono text-xs tabular-nums"
             aria-busy={cost.busy}
+            title={
+              cost.total === null
+                ? undefined
+                : "Model calls with a recorded cost"
+            }
           >
-            {cost.total === null ? "—" : costFormatter(cost.total)}
+            {cost.total === null
+              ? "—"
+              : compactNumberFormatter(cost.recordedModelCalls) +
+                (cost.recordedModelCalls === 1 ? " call · " : " calls · ") +
+                costFormatter(cost.total)}
           </span>
         </div>
-        {cost.total !== null && (
-          <p className="text-muted-foreground text-xs">
-            Based on {cost.recordedModelCalls.toLocaleString()} generations with
-            recorded cost.
-          </p>
-        )}
         {priced && (
           <span
             aria-hidden

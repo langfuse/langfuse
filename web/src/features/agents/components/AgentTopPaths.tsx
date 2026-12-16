@@ -39,7 +39,8 @@ function PathsCard({
         <div className="flex flex-col gap-0.5 border-b px-4 py-3">
           <h3 className="text-sm font-bold">Top paths</h3>
           <p className="text-muted-foreground text-xs">
-            {period} · {inspected.toLocaleString()} traces sampled
+            {period} · {inspected.toLocaleString()}
+            {inspected === 1 ? " trace sampled" : " traces sampled"}
             {skipped > 0 ? " · " + skipped + " skipped" : ""}
           </p>
         </div>
