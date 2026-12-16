@@ -139,6 +139,7 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
   private view: BackgroundExecutionView;
   private attachGeneration = 0;
   private isReplacingMessages = false;
+  private notifyScheduled = false;
 
   constructor(config: {
     agent: BackgroundExecutionAgent;
@@ -557,8 +558,17 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
 
   private setView(view: BackgroundExecutionView): void {
     this.view = view;
-    this.listeners.forEach((listener) => {
-      listener();
+    // Snapshot reads stay current. Listeners see the last write of the turn so
+    // a burst of AG-UI events cannot nested-update React past its limit.
+    if (this.notifyScheduled) {
+      return;
+    }
+    this.notifyScheduled = true;
+    queueMicrotask(() => {
+      this.notifyScheduled = false;
+      this.listeners.forEach((listener) => {
+        listener();
+      });
     });
   }
 }
