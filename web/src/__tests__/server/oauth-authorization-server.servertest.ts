@@ -26,6 +26,8 @@ import {
   getMcpResourceMetadataUrl,
   hashOAuthCredential,
 } from "@/src/features/oauth/server/config";
+import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
+import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/prismaAdapter";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { authorize } from "@/src/features/rbac/authorize";
 import adminClientRoute from "@/src/pages/api/admin/oauth-clients/[clientId]";
@@ -134,7 +136,12 @@ beforeAll(async () => {
       for await (const chunk of req) raw += chunk;
       const nextReq = req as unknown as NextApiRequest;
       nextReq.query = {
-        ...Object.fromEntries(url.searchParams),
+        ...Object.fromEntries(
+          [...new Set(url.searchParams.keys())].map((key) => {
+            const values = url.searchParams.getAll(key);
+            return [key, values.length > 1 ? values : values[0]];
+          }),
+        ),
         ...jsonRoute.query,
       };
       nextReq.body = raw ? JSON.parse(raw) : undefined;
@@ -417,7 +424,9 @@ describe("OAuth authorization server", () => {
     // Past the grace period, a used refresh token is replay: the grant ends.
     await prisma.oAuthToken.update({
       where: { id: hashOAuthCredential(tokens.refresh_token) },
-      data: { consumedAt: new Date(Date.now() - 2 * 60 * 1000) },
+      data: {
+        consumedAt: new Date(Date.now() - REFRESH_RETRY_GRACE_MS - 1000),
+      },
     });
     const replay = await refresh(tokens.refresh_token);
     expect((await replay.json()).error).toBe("invalid_grant");
@@ -570,13 +579,21 @@ describe("OAuth authorization server", () => {
       ),
     ).toContain('Bearer error="invalid_token"');
 
-    const resourceMetadata = await (
-      await fetch(`${baseUrl}/api/well-known/oauth-protected-resource`)
-    ).json();
-    expect(resourceMetadata).toMatchObject({
-      resource: getMcpResource(),
-      authorization_servers: [getIssuer()],
-    });
+    const resourceMetadata = (path: string) =>
+      fetch(`${baseUrl}/api/well-known/oauth-protected-resource${path}`);
+    for (const path of ["", "?path=api&path=public&path=mcp"]) {
+      expect(await (await resourceMetadata(path)).json()).toMatchObject({
+        resource: getMcpResource(),
+        authorization_servers: [getIssuer()],
+      });
+    }
+    expect(await (await resourceMetadata("?path=ai-gateway")).json()).toEqual(
+      expect.objectContaining({
+        resource: getGatewayResource(),
+        scopes_supported: [GATEWAY_SCOPE],
+      }),
+    );
+    expect((await resourceMetadata("?path=api&path=public")).status).toBe(404);
 
     const metadata = await (
       await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
