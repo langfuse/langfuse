@@ -361,7 +361,7 @@
     "google-auth-library": "^11.3.3",
     "ioredis": "catalog:",
     "ipaddr.js": "^2.2.0",
-    "jsonpath-plus": "10.3.0",
+    "jsonpath-plus": "11.0.1",
     "kysely": "0.29.9",
     "lodash": "^4.18.1",
     "lossless-json": "^4.1.1",

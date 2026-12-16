@@ -91,7 +91,7 @@ const actions = {
 
 const lastUsedCell = (canvas: {
   getAllByRole: (role: "row") => HTMLElement[];
-}) => canvas.getAllByRole("row")[1]!.querySelectorAll("td")[6]!;
+}) => canvas.getAllByRole("row")[1]!.querySelectorAll("td")[4]!;
 
 const budgetCells = (canvas: {
   getAllByRole: (role: "row") => HTMLElement[];
@@ -99,7 +99,7 @@ const budgetCells = (canvas: {
   canvas
     .getAllByRole("row")
     .slice(1)
-    .map((row) => row.querySelectorAll("td")[5]!);
+    .map((row) => row.querySelectorAll("td")[3]!);
 
 const budgetApiKeys = (
   [
@@ -116,6 +116,54 @@ const budgetApiKeys = (
     note: `Budget ${index}`,
   },
 }));
+
+export const Expirations = meta.story({
+  args: {
+    data: {
+      status: "success",
+      data: [
+        {
+          ...apiKeys[0]!,
+          apiKey: {
+            ...apiKeys[0]!.apiKey,
+            id: "gateway-key-never",
+            note: "Never expires",
+            expiresAt: null,
+          },
+        },
+        {
+          ...apiKeys[0]!,
+          apiKey: {
+            ...apiKeys[0]!.apiKey,
+            id: "gateway-key-expired",
+            note: "Expired key",
+            expiresAt: new Date("2026-01-01T12:00:00.000Z"),
+          },
+        },
+        {
+          ...apiKeys[0]!,
+          apiKey: {
+            ...apiKeys[0]!.apiKey,
+            id: "gateway-key-soon",
+            note: "Expires in March",
+            expiresAt: new Date("2099-03-01T12:00:00.000Z"),
+          },
+        },
+        {
+          ...apiKeys[0]!,
+          apiKey: {
+            ...apiKeys[0]!.apiKey,
+            id: "gateway-key-later",
+            note: "Expires in December",
+            expiresAt: new Date("2099-12-19T12:00:00.000Z"),
+          },
+        },
+      ],
+    },
+    ...actions,
+    pagination: { ...actions.pagination, totalCount: 4 },
+  },
+});
 
 export const BudgetsLoading = meta.story({
   name: "(Test) Budget shows a skeleton only for keys with a limit",
@@ -190,21 +238,76 @@ export const LastUsedUntracked = meta.story({
   },
 });
 
+const COLUMN_VISIBILITY_STORAGE_KEY = "gatewayApiKeysColumnVisibility";
+
+const showMetadataColumn = () => {
+  localStorage.setItem(
+    COLUMN_VISIBILITY_STORAGE_KEY,
+    JSON.stringify({ metadata: true }),
+  );
+  return () => localStorage.removeItem(COLUMN_VISIBILITY_STORAGE_KEY);
+};
+
+export const DefaultColumns = meta.story({
+  name: "(Test) Created and metadata start hidden",
+  args: {
+    data: { status: "success", data: apiKeys },
+    ...actions,
+  },
+  play: async ({ canvasElement }) => {
+    const headers = Array.from(
+      canvasElement.querySelectorAll("th"),
+      (header) => header.textContent,
+    );
+    await expect(headers).toEqual([
+      "Name",
+      "User",
+      "Expiration",
+      "Budget",
+      "Last used",
+      "Models",
+      "",
+    ]);
+  },
+});
+
+export const NameShowsKey = meta.story({
+  name: "(Test) Name shows the masked key beneath, excluded from recordings",
+  args: {
+    data: {
+      status: "success",
+      data: [
+        { ...apiKeys[0]!, apiKey: { ...apiKeys[0]!.apiKey, expiresAt: null } },
+      ],
+    },
+    ...actions,
+  },
+  play: async ({ canvas }) => {
+    const nameCell = canvas.getAllByRole("row")[1]!.querySelectorAll("td")[0]!;
+    await expect(nameCell).toHaveTextContent(
+      "Production applicationsk-lf-gw-...91bc",
+    );
+    await expect(nameCell).toHaveClass("ph-no-capture");
+  },
+});
+
 export const PopulatedMetadata = meta.story({
   name: "(Test) Populated metadata excludes key data from recordings",
+  beforeEach: showMetadataColumn,
   args: {
     data: { status: "success", data: apiKeys },
     ...actions,
   },
   play: async ({ canvas }) => {
     const cells = canvas.getAllByRole("row")[1]!.querySelectorAll("td");
-    await expect(cells[2]).toHaveClass("ph-no-capture");
-    await expect(cells[8]).toHaveClass("ph-no-capture");
+    await expect(cells[6]).toHaveTextContent("environment: production");
+    await expect(cells[6]).toHaveClass("ph-no-capture");
   },
 });
 
 export const OverflowingMetadata = meta.story({
   name: "(Test) Metadata badges collapse when the cell is narrow",
+  beforeEach: showMetadataColumn,
   args: {
     data: {
       status: "success",
@@ -230,7 +333,7 @@ export const OverflowingMetadata = meta.story({
   play: async ({ canvas }) => {
     const metadataCell = canvas
       .getAllByRole("row")[1]!
-      .querySelectorAll("td")[8]!;
+      .querySelectorAll("td")[6]!;
     await waitFor(() => {
       expect(metadataCell).toHaveTextContent(/\+\d+/);
     });
@@ -259,10 +362,10 @@ export const RestrictedModels = meta.story({
   },
   play: async ({ canvas }) => {
     const rows = canvas.getAllByRole("row");
-    await expect(rows[1]!.querySelectorAll("td")[7]).toHaveTextContent(
+    await expect(rows[1]!.querySelectorAll("td")[5]).toHaveTextContent(
       "All models",
     );
-    await expect(rows[2]!.querySelectorAll("td")[7]).toHaveTextContent(
+    await expect(rows[2]!.querySelectorAll("td")[5]).toHaveTextContent(
       "anthropic:*+1",
     );
   },
@@ -311,17 +414,24 @@ export const Loading = meta.story({
 });
 
 export const MissingDescription = meta.story({
-  name: "(Test) Missing description shows empty marker",
+  name: "(Test) Missing name shows the masked key alone",
   args: {
     data: {
       status: "success",
-      data: [{ ...apiKeys[0]!, apiKey: { ...apiKeys[0]!.apiKey, note: null } }],
+      data: [
+        {
+          ...apiKeys[0]!,
+          apiKey: { ...apiKeys[0]!.apiKey, note: "", expiresAt: null },
+        },
+      ],
     },
     ...actions,
   },
   play: async ({ canvas }) => {
     const row = canvas.getAllByRole("row")[1]!;
-    await expect(row.querySelectorAll("td")[1]).toHaveTextContent(/^\s*-\s*$/);
+    await expect(row.querySelectorAll("td")[0]).toHaveTextContent(
+      /^\s*sk-lf-gw-\.\.\.91bc\s*$/,
+    );
   },
 });
 

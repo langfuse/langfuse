@@ -1,4 +1,3 @@
-import { primaryTopicLabel } from "@langfuse/shared/topics";
 import { type RouterOutputs } from "@/src/utils/api";
 import { treemapBadgeColor } from "@/src/features/topics/topic-map-colors";
 import {
@@ -9,6 +8,14 @@ import {
 } from "@/src/features/topics/topic-status-badges";
 
 type TraceTopicFacet = RouterOutputs["topics"]["forTrace"][number];
+
+/** A topic name with its facet label in front, since per-label topic names leave the label out. */
+export const labeledTopicName = (
+  result: Pick<TraceTopicFacet, "label" | "topicName">,
+) =>
+  result.label && result.topicName
+    ? `${result.label}: ${result.topicName}`
+    : (result.topicName ?? result.label);
 
 function unassignedRowValues(status: TraceTopicFacet) {
   const nonComplete = getTopicSummaryStatus(status.outcome);
@@ -25,12 +32,11 @@ function unassignedRowValues(status: TraceTopicFacet) {
       },
     ];
   }
-  const category = primaryTopicLabel(status.labels);
-  if (category) {
+  if (status.label) {
     return [
       {
-        text: category,
-        color: categoryLabelColor(category),
+        text: status.label,
+        color: categoryLabelColor(status.label),
         tooltip: { originLabel: "Category label" },
       },
     ];
@@ -71,7 +77,7 @@ export function traceTopicRows(facets: TraceTopicFacet[]) {
       resolveTopicDisplaySummary({
         summary: summarySource.summary,
         outcome: summarySource.outcome,
-        labels: summarySource.labels,
+        labels: summarySource.label ? [summarySource.label] : undefined,
       }) ?? undefined;
 
     return {
@@ -81,7 +87,7 @@ export function traceTopicRows(facets: TraceTopicFacet[]) {
       values:
         assigned.length > 0
           ? assigned.map((result) => ({
-              text: result.topicName!,
+              text: labeledTopicName(result)!,
               caption:
                 assigned.length > 1
                   ? (result.ruleName ?? undefined)

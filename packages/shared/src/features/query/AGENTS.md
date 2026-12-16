@@ -20,7 +20,7 @@ The view registry, query DSL and builder behind dashboards, the Metrics API, the
 - `server/eventsObservationsRegistry.ts`: the AST view to copy. Each dimension and measure of `eventsObservationsView` as a typed expression over `e`, keyed by the declaration's names, plus how a filter compares each dimension and the `scores` join.
 - `server/eventsTracesRegistry.ts`: the same for `eventsTracesView`, plus each dimension's per-trace value (the declaration's `aggregationFunction`), the `name` filter's pruning columns and the measures' aggregation overrides.
 - `server/queryExecutor.ts`: runs a built query. It picks the `EventsReadOnly` pool when the compiled SQL names `events_core` or `events_full`, and sets tags and ClickHouse settings.
-  - Optional `agentScope` is an execution scope, separate from the saved query DSL: `executeQuery` options / `prepareExecuteQuery` forward it to `QueryBuilder.build`'s fourth parameter. Only v2 observations support it; the builder rejects other versions/views. The observations source applies the shared `agentScopePredicate` before either aggregation plan.
+  - Optional `extraEventsConditions` are row conditions over the events rows `e`, separate from the saved query DSL: `executeQuery` options / `prepareExecuteQuery` forward them to `QueryBuilder.build`'s fourth parameter. Callers build them at the server edge, in a feature module that exports its builder from the server barrel; this feature knows nothing about what they mean. Only an `AstView` with `takesEventsConditions` (v2 observations) reads them, in its source before either aggregation plan; the builder throws `QueryCompileError` for any other view or version.
 
 ## Adding a view
 

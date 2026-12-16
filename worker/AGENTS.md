@@ -46,7 +46,9 @@
   worker task keeps the Redis lease and relays; the others check for a free
   lease every half lease TTL, so run count does not grow with the number of
   tasks. Rows whose payload fails the staging schema stay with `failed_at` set
-  and are retried after 10 minutes.
+  and are retried after 10 minutes. A claim too large for Prisma to return
+  halves the batch size (at most three times, 5,000 down to 625); each relayed
+  batch doubles it back.
 - Evaluation terminal-outcome classification: `src/features/evaluation/evalExecutionMetrics.ts`. Keep it aligned with shared code evaluator dispatcher error codes and user-visible error mapping.
 - Service layer: `src/services/*`
 - `ClickhouseWriter.getInstance()` queues JSON rows; `getNativeInstance()` queues opaque `PreparedEvent` handles for `events_full`; `getNativeTestInstance()` queues them for `events_native_test` only and belongs to the Rust shadow run. Use `shutdownAll()` to drain all three singletons. `IngestionService.writeEventRecord()` returns the accepted post-overflow row, including `event_bytes` in legacy sizing mode. Trace-dispatch recording reuses that estimate or measures JSON size only when enabled, to preserve its read-capacity guard. When v4 event writes are enabled, startup detects the `events_full` `byteSize` DEFAULT with `DESCRIBE TABLE` before queue consumers load. TypeScript writers use the DEFAULT only when confirmed; otherwise they preserve legacy estimates. Detection failures warn and continue. The mode stays fixed until restart. Native always omits `event_bytes` and requires the migration.

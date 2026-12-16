@@ -140,6 +140,9 @@ export function projectedWidget(definition: EditableWidgetDefinition) {
       bins: tab.display.bins,
       defaultSort: tab.display.defaultSort,
       show_value_labels: tab.display.showValueLabels,
+      ...(tab.display.chartType === "NUMBER" && tab.display.thresholds
+        ? { thresholds: tab.display.thresholds }
+        : {}),
     }),
     minVersion,
   };

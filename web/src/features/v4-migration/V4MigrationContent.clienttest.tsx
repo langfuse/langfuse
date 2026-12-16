@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 
 import {
   V4MigrationAgentUpgradeSection,
@@ -1309,7 +1310,9 @@ describe("V4MigrationDetailsContent", () => {
     mocks.canUpdateOrgSettings = false;
     mocks.aiFeaturesEnabled = false;
 
-    render(<V4MigrationDetailsContent projectId="project-1" />);
+    render(<V4MigrationDetailsContent projectId="project-1" />, {
+      wrapper: ClipboardProvider,
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Update evals" }));
     const migrationDialog = screen.getByRole("dialog");

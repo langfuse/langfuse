@@ -144,12 +144,14 @@ const getSessionsTableGeneric = async <T>(props: FetchSessionsTableProps) => {
     select,
     projectId,
     filter,
-    orderBy,
-    limit,
-    page,
     clickhouseConfigs,
     preferredClickhouseService,
   } = props;
+  // A count is one aggregate row: ClickHouse rejects ORDER BY on raw columns there.
+  const isCount = select === "count";
+  const orderBy = isCount ? null : props.orderBy;
+  const limit = isCount ? undefined : props.limit;
+  const page = isCount ? undefined : props.page;
 
   let sqlSelect: string;
   switch (select) {

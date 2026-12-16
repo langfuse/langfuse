@@ -12,10 +12,8 @@ vi.mock("@/src/features/topics/server/publicApi", () => ({
   listPublicTopicSummaries: mocks.listPublicTopicSummaries,
 }));
 
-import {
-  createInAppAgentToolPolicy,
-  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
-} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import { createInAppAgentToolPolicy } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import { IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES } from "@langfuse/shared/in-app-agent";
 import { topicsFeature } from "@/src/features/mcp/server/topics";
 import {
   handleListTopicSummaries,
@@ -48,8 +46,8 @@ describe("Topics MCP tools", () => {
     for (const { definition } of topicsFeature.tools) {
       expect(definition.annotations?.readOnlyHint).toBe(true);
       expect(IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[definition.name]).toEqual({
-        approval: "auto",
-        availability: { scope: "topics:read" },
+        approval: "none",
+        scope: "topics:read",
       });
       expect([...withTopics.autoApproved]).toContain(definition.name);
       expect([...withoutTopics.available]).not.toContain(definition.name);

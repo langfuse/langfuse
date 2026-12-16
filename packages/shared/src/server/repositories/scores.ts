@@ -1405,14 +1405,16 @@ const getScoresUiGeneric = async <T>(props: {
   const {
     projectId,
     filter,
-    orderBy,
-    limit,
-    offset,
     clickhouseConfigs,
     preferredClickhouseService,
     excludeMetadata = false,
     includeHasMetadataFlag = false,
   } = props;
+  // A count is one aggregate row: ClickHouse rejects ORDER BY on raw columns there.
+  const isCount = props.select === "count";
+  const orderBy = isCount ? null : props.orderBy;
+  const limit = isCount ? undefined : props.limit;
+  const offset = isCount ? undefined : props.offset;
 
   const select =
     props.select === "count"

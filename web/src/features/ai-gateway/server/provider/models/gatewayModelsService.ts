@@ -24,7 +24,7 @@ import {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { GatewayVirtualModelRepository } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelRepository";
-import { GatewayVirtualModelStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import { GatewayVirtualModelStoredStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import {
   type GatewayModelCatalogEntry,
   GatewayModelCatalogService,
@@ -50,6 +50,7 @@ export class GatewayModelsService {
   async list(params: {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
+    hopChain?: string;
   }) {
     const [connections, virtualModels] = await Promise.all([
       this.repository.getConnections({
@@ -68,6 +69,7 @@ export class GatewayModelsService {
         catalog: await this.modelCatalogService.getModelCatalog({
           organizationId: params.context.organizationId,
           connectionId: connection.id,
+          hopChain: params.hopChain,
         }),
       })),
     );
@@ -88,6 +90,7 @@ export class GatewayModelsService {
       throw new GatewayControlPlaneError(
         "Gateway model discovery is temporarily unavailable",
         503,
+        "model_discovery_unavailable",
       );
     }
 
@@ -212,7 +215,8 @@ function collectCandidateVirtualModels(params: {
     }
     const verdict = params.policy.evaluate(fullSlug);
     if (verdict === "denied") return [];
-    const steps = GatewayVirtualModelStepsSchema.safeParse(vm.steps).data ?? [];
+    const steps =
+      GatewayVirtualModelStoredStepsSchema.safeParse(vm.steps).data ?? [];
     const compatibleTargets = steps.flatMap((step) =>
       step.targets.flatMap((target) => {
         const connection = connectionById.get(target.connectionId);

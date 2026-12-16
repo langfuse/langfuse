@@ -171,6 +171,33 @@ function splitTopicTraceFilters(
   ];
 }
 
+/** Only applied values can warn. A draft may still be an incomplete topic name. */
+export function unavailableTopicValues(
+  filters: FilterState,
+  facets: readonly TopicFilterFacet[],
+) {
+  const warnings = [];
+  for (const filter of filters) {
+    if (filter.column !== "topics" || filter.type !== "categoryOptions")
+      continue;
+    const facet = findTopicFilterFacet(facets, filter.key);
+    // Without a published map we don't know which topics are still available.
+    if (!facet?.map) continue;
+    const lookup = topicFilterLookup(facetAllTopics(facet));
+    for (const value of filter.value) {
+      if (resolveTopicFilterValue(value, lookup).length > 0) continue;
+      warnings.push({
+        column: filter.column,
+        key: filter.key,
+        value,
+        subject: `No matching topic in ${facet.name}.`,
+        predicate: "Edit or remove this value to update your results.",
+      });
+    }
+  }
+  return warnings;
+}
+
 /**
  * Splits filters into active-facet filters, sibling-facet filters, and tracing
  * filters. `otherFacetTopics` is null when an `any of` sibling filter targets a

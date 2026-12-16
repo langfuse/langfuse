@@ -63,12 +63,10 @@ import {
   type EvaluatorsTableStore,
 } from "../store/evaluatorsTableStore";
 import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
-import {
-  evaluatorExecutionsUrl,
-  evaluatorScoresUrl,
-} from "../fns/evaluators/evaluatorScoresUrl";
+import { evaluatorExecutionsUrl } from "../fns/evaluators/evaluatorExecutionsUrl";
+import { evaluatorScoresUrl } from "../fns/evaluators/evaluatorScoresUrl";
 import {
   EVALS_V2_TABS,
   getEvalsV2Tabs,

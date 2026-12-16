@@ -1,5 +1,5 @@
 import preview from "../../../../.storybook/preview";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
@@ -13,51 +13,19 @@ import {
   type InAppAgentWindowMessage,
   type InAppAgentWindowProps,
 } from "./InAppAgentWindow";
+import { getInAppAgentAskPageContext } from "../fns/getInAppAgentAskPageContext";
 import { getInAppAgentQuickActionContext } from "@/src/features/in-app-agent/quickActions";
 import type { InAppAgentActivityByConversationId } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import {
   createInAppAgentDisplayState,
   projectInAppAgentMessagesForDisplay,
 } from "@/src/features/in-app-agent/lib/display";
-import {
-  InAppAgentWindowShell,
-  useInAppAgentWindowShellPanelControl,
-} from "./InAppAgentWindowShell";
+import { InAppAgentWindowFrame } from "./InAppAgentWindowFrame";
 import { getDrawerMessages } from "./utils/utils";
 import {
   getBackgroundRunNotice,
   getSettledActivityOutcome,
 } from "@/src/features/in-app-agent/lib/backgroundExecutionSession";
-
-function InAppAgentWindowStoryShell({
-  children,
-  isExpanded,
-  onExpandedChange,
-}: {
-  children: (props: { isHeaderDragHandleEnabled: boolean }) => ReactNode;
-  isExpanded: boolean;
-  onExpandedChange: (isExpanded: boolean) => void;
-}) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  const floatingPanelHandle = useInAppAgentWindowShellPanelControl({});
-
-  useEffect(() => {
-    floatingPanelHandle.initializeGeometry();
-  }, [floatingPanelHandle]);
-
-  return (
-    <InAppAgentWindowShell
-      floatingPanelHandle={floatingPanelHandle}
-      isExpanded={isExpanded}
-      onClose={() => undefined}
-      onExpandedChange={onExpandedChange}
-      open
-      panelRef={panelRef}
-    >
-      {children}
-    </InAppAgentWindowShell>
-  );
-}
 
 function StatefulInAppAgentWindow(args: InAppAgentWindowProps) {
   const [isExpanded, setIsExpanded] = useState(args.isExpanded);
@@ -67,19 +35,13 @@ function StatefulInAppAgentWindow(args: InAppAgentWindowProps) {
   };
 
   return (
-    <InAppAgentWindowStoryShell
-      isExpanded={isExpanded}
-      onExpandedChange={handleExpandedChange}
-    >
-      {({ isHeaderDragHandleEnabled }) => (
-        <InAppAgentWindow
-          {...args}
-          isHeaderDragHandleEnabled={isHeaderDragHandleEnabled}
-          isExpanded={isExpanded}
-          onExpandedChange={handleExpandedChange}
-        />
-      )}
-    </InAppAgentWindowStoryShell>
+    <InAppAgentWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
+      <InAppAgentWindow
+        {...args}
+        isExpanded={isExpanded}
+        onExpandedChange={handleExpandedChange}
+      />
+    </InAppAgentWindowFrame>
   );
 }
 
@@ -553,33 +515,27 @@ function StreamingInAppAgentWindow(args: InAppAgentWindowProps) {
   };
 
   return (
-    <InAppAgentWindowStoryShell
-      isExpanded={isExpanded}
-      onExpandedChange={handleExpandedChange}
-    >
-      {({ isHeaderDragHandleEnabled }) => (
-        <InAppAgentWindow
-          {...args}
-          isHeaderDragHandleEnabled={isHeaderDragHandleEnabled}
-          isExpanded={isExpanded}
-          messages={messages}
-          onExpandedChange={handleExpandedChange}
-          onSubmit={(input) => {
-            setMessages((currentMessages) => [
-              ...currentMessages,
-              {
-                id: `manual-${currentMessages.length}`,
-                role: "user",
-                content: { type: "text", text: input },
-              },
-            ]);
+    <InAppAgentWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
+      <InAppAgentWindow
+        {...args}
+        isExpanded={isExpanded}
+        messages={messages}
+        onExpandedChange={handleExpandedChange}
+        onSubmit={(input) => {
+          setMessages((currentMessages) => [
+            ...currentMessages,
+            {
+              id: `manual-${currentMessages.length}`,
+              role: "user",
+              content: { type: "text", text: input },
+            },
+          ]);
 
-            args.onSubmit(input);
-            return true;
-          }}
-        />
-      )}
-    </InAppAgentWindowStoryShell>
+          args.onSubmit(input);
+          return true;
+        }}
+      />
+    </InAppAgentWindowFrame>
   );
 }
 
@@ -689,7 +645,7 @@ const meta = preview.meta({
   },
   decorators: [
     (Story) => (
-      <div className="flex h-screen w-full items-center justify-center">
+      <div className="flex h-screen w-full justify-end">
         <Story />
       </div>
     ),
@@ -722,7 +678,7 @@ const meta = preview.meta({
     onSubmitFeedback: fn(),
     quickActionContext: getInAppAgentQuickActionContext("/"),
     quickActionResetKey: "/",
-    screenContextDescription: { type: "page" as const },
+    pageContext: getInAppAgentAskPageContext("page"),
     showCloseButton: true,
   },
   render: (args) => <StatefulInAppAgentWindow {...args} />,
@@ -933,10 +889,73 @@ export const Empty = meta.story({
   },
 });
 
+/** The field names the page the assistant was opened on. */
+export const PageTag = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("trace-list"),
+  },
+});
+
+export const PageTagLongName = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("experimentRun"),
+  },
+});
+
+/** Project home adds nothing beyond the project, so it has no tag. */
+export const NoPageTag = meta.story({
+  args: {
+    messages: [],
+    pageContext: getInAppAgentAskPageContext("home"),
+  },
+});
+
+/** After the first question the field keeps the page tag. */
+export const PageTagFollowUp = meta.story({
+  args: {
+    selectedConversationId: "conversation-1",
+    selectedConversationTitle: "Latency outliers",
+    pageContext: getInAppAgentAskPageContext(
+      "page",
+      "/project/project-1/annotation-queues",
+    ),
+    messages: [
+      {
+        id: "user-1",
+        role: "user",
+        content: { type: "text", text: "Why is this trace slow?" },
+      },
+      {
+        id: "assistant-1",
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "It reranks 400 documents in a single call.",
+        },
+      },
+      {
+        id: "user-2",
+        role: "user",
+        content: { type: "text", text: "How did cost change this week?" },
+      },
+      {
+        id: "assistant-2",
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "Model cost is up 8% on last week, driven by the reranker.",
+        },
+      },
+    ],
+  },
+});
+
 export const Conversation = meta.story({
   args: {
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "experimentRun" as const },
+    pageContext: getInAppAgentAskPageContext("experimentRun"),
     messages: [
       {
         id: "user-1",
@@ -1100,7 +1119,7 @@ export const GroupedAssistantTurn = meta.story({
   args: {
     isExpanded: true,
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     messages: [
       {
         id: "grouped-user",
@@ -1362,7 +1381,7 @@ export const MultiBlockAnswer = meta.story({
   args: {
     isExpanded: true,
     selectedConversationId: "conversation-1",
-    screenContextDescription: { type: "trace-list" },
+    pageContext: getInAppAgentAskPageContext("trace-list"),
     messages: [
       {
         id: "multiblock-user",
@@ -2035,7 +2054,7 @@ export const BackgroundHint = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "Compare cost against last week",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
     await waitFor(() => {
       expect(
         canvas.getByText(/I keep running in the background/),
@@ -2269,7 +2288,9 @@ export const RateLimited = meta.story({
     await expect(textarea).toBeEnabled();
     await userEvent.type(textarea, "Follow up");
     await expect(textarea).toHaveValue("Follow up");
-    await expect(canvas.getByRole("button", { name: "Ask" })).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: "Ask Halo (↵)" }),
+    ).toBeDisabled();
     await userEvent.keyboard("{Enter}");
     await expect(args.onSubmit).not.toHaveBeenCalled();
     await expect(
@@ -2327,43 +2348,35 @@ export const RefocusAfterSubmit = meta.story({
     };
 
     return (
-      <InAppAgentWindowStoryShell
-        isExpanded={isExpanded}
-        onExpandedChange={handleExpandedChange}
-      >
-        {({ isHeaderDragHandleEnabled }) => (
-          <InAppAgentWindow
-            {...args}
-            isHeaderDragHandleEnabled={isHeaderDragHandleEnabled}
-            isExpanded={isExpanded}
-            isConversationInteractionDisabled={
-              isConversationInteractionDisabled
-            }
-            messages={messages}
-            onExpandedChange={handleExpandedChange}
-            onSubmit={(input) => {
-              setIsConversationInteractionDisabled(true);
-              window.setTimeout(() => {
-                setMessages((currentMessages) => [
-                  ...currentMessages,
-                  {
-                    id: `assistant-${currentMessages.length + 1}`,
-                    role: "assistant",
-                    content: {
-                      type: "text",
-                      text: `Answer for: ${input}`,
-                    },
+      <InAppAgentWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
+        <InAppAgentWindow
+          {...args}
+          isExpanded={isExpanded}
+          isConversationInteractionDisabled={isConversationInteractionDisabled}
+          messages={messages}
+          onExpandedChange={handleExpandedChange}
+          onSubmit={(input) => {
+            setIsConversationInteractionDisabled(true);
+            window.setTimeout(() => {
+              setMessages((currentMessages) => [
+                ...currentMessages,
+                {
+                  id: `assistant-${currentMessages.length + 1}`,
+                  role: "assistant",
+                  content: {
+                    type: "text",
+                    text: `Answer for: ${input}`,
                   },
-                ]);
-                setIsConversationInteractionDisabled(false);
-              }, 50);
+                },
+              ]);
+              setIsConversationInteractionDisabled(false);
+            }, 50);
 
-              args.onSubmit(input);
-              return true;
-            }}
-          />
-        )}
-      </InAppAgentWindowStoryShell>
+            args.onSubmit(input);
+            return true;
+          }}
+        />
+      </InAppAgentWindowFrame>
     );
   },
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
@@ -2377,7 +2390,7 @@ export const RefocusAfterSubmit = meta.story({
     ).not.toBeInTheDocument();
     await userEvent.clear(textarea);
     await userEvent.type(textarea, "Check the latest latency regression");
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(canvas.getAllByText(answer)).toHaveLength(previousAnswerCount + 1);
@@ -2874,36 +2887,32 @@ export const SendingReattachesAutoFollow = meta.story({
     const [messages, setMessages] = useState(args.messages);
 
     return (
-      <InAppAgentWindowStoryShell
-        isExpanded={args.isExpanded}
-        onExpandedChange={args.onExpandedChange}
+      <InAppAgentWindowFrame
+        layoutMode={args.isExpanded ? "full" : "dock-right"}
       >
-        {({ isHeaderDragHandleEnabled }) => (
-          <InAppAgentWindow
-            {...args}
-            isHeaderDragHandleEnabled={isHeaderDragHandleEnabled}
-            messages={messages}
-            onSubmit={(input) => {
-              // The real provider appends a placeholder behind the user
-              // message, so the newest message is not the one that was sent.
-              setMessages((currentMessages) => [
-                ...currentMessages,
-                {
-                  id: `sent-${currentMessages.length}`,
-                  role: "user",
-                  content: { type: "text", text: input },
-                },
-                {
-                  id: `connecting-${currentMessages.length}`,
-                  role: "assistant",
-                  content: { type: "loading", label: "Connecting..." },
-                },
-              ]);
-              return true;
-            }}
-          />
-        )}
-      </InAppAgentWindowStoryShell>
+        <InAppAgentWindow
+          {...args}
+          messages={messages}
+          onSubmit={(input) => {
+            // The real provider appends a placeholder behind the user
+            // message, so the newest message is not the one that was sent.
+            setMessages((currentMessages) => [
+              ...currentMessages,
+              {
+                id: `sent-${currentMessages.length}`,
+                role: "user",
+                content: { type: "text", text: input },
+              },
+              {
+                id: `connecting-${currentMessages.length}`,
+                role: "assistant",
+                content: { type: "loading", label: "Connecting..." },
+              },
+            ]);
+            return true;
+          }}
+        />
+      </InAppAgentWindowFrame>
     );
   },
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
@@ -2920,7 +2929,7 @@ export const SendingReattachesAutoFollow = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "And the error rate?",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
 
     // Saying something is a request to follow along again.
     await waitFor(() =>

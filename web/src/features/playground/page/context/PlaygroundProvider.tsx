@@ -1,4 +1,4 @@
-/* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
+/* oxlint-disable unicorn/throw-new-error, no-lonely-if -- baseline before rule enablement */
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import React, {
   createContext,

@@ -13,7 +13,7 @@ import { planLimitChanges } from "@/src/ee/features/billing/fns/planLimitChanges
 import { planLineChanges } from "@/src/ee/features/billing/fns/planLineChanges";
 import { type PlanPickerAction } from "@/src/ee/features/billing/fns/planPickerAction";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
 import { type PlanPickerSubscription } from "@/src/ee/features/billing/types/PlanPickerSubscription";
 
 import { KeepPlanConfirmDialog } from "./KeepPlanConfirmDialog";

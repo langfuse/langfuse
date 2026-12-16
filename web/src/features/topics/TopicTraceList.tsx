@@ -16,7 +16,7 @@ import {
   isCompactRowHeight,
   useRowHeightLocalStorage,
 } from "@/src/components/table/data-table-row-height-switch";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
@@ -308,7 +308,7 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
-            {titleBadge && (
+            {titleBadge && !titleBadge.ownLine && (
               <span className="flex self-center">
                 <Badge
                   text={titleBadge.text}
@@ -351,6 +351,9 @@ export function TopicTraceList({
             )}
           </div>
         </div>
+        {titleBadge?.ownLine && (
+          <Badge text={titleBadge.text} color={titleBadge.color} size="sm" />
+        )}
         {description && (
           <p
             className="text-muted-foreground line-clamp-2 text-sm"
@@ -404,6 +407,8 @@ type TopicTraceListProps = {
   titleBadge?: {
     text: string;
     color: ComponentProps<typeof Badge>["color"];
+    /** Below the title: beside a map the list is narrow, and a long group name would shorten the topic name. */
+    ownLine?: boolean;
   };
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */

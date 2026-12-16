@@ -2,7 +2,6 @@ import {
   EvalTargetObject,
   ForbiddenError,
   InvalidRequestError,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
@@ -143,7 +142,7 @@ function createRuleForTarget(
 ) {
   return target === "trace"
     ? service.createTraceTranscriptRule(
-        { ...rule, targetObject: TopicsTargetObject },
+        { ...rule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
         null,
       )
     : service.create({ ...rule, targetObject: EvalTargetObject.EVENT }, null);
@@ -179,7 +178,7 @@ export async function updateEvaluationRuleForPublicApi(params: {
       params.projectId,
       params.evaluationRuleId,
     );
-    if (current.targetObject === TopicsTargetObject) {
+    if (current.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
       assertPublicTraceRuleFilters(params.input.filter);
     }
   }

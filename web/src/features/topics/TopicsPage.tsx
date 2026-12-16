@@ -36,6 +36,10 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
 import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
 import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
@@ -616,6 +620,10 @@ function TopicsWorkspaceContent({
       capture("topics:group_layout_changed", { layout });
       groupView.setLayout(layout);
     },
+    setGrouped: (grouped) => {
+      capture("topics:group_by_parent_changed", { grouped });
+      groupView.setGrouped(grouped);
+    },
   };
   const openExecution = (id: string) => {
     router.push(
@@ -649,6 +657,19 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
+  const facetKind = (facetId: string) => {
+    const stored = facets.data?.find((facet) => facet.id === facetId);
+    if (!stored) return "";
+    const version = Math.max(0, ...stored.versions.map((v) => v.version));
+    return stored.isBuiltIn ? "built-in" : `custom · v${version}`;
+  };
+  const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
+  const customFacets = api.topics.customFacetsEnabled.useQuery({ projectId });
+  const customFacetsOn = customFacets.data === true;
+  const canCreateFacet = canWrite && customFacetsOn;
+  const hasCurrentMap = analysisId
+    ? analysisResults.data?.execution.status === "completed"
+    : !results.isPlaceholderData;
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
@@ -716,9 +737,22 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
+      onCreateFacet={
+        canCreateFacet
+          ? () =>
+              window.open(
+                topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
+                "_blank",
+                "noopener",
+              )
+          : undefined
+      }
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
+        const storedFacet = facets.data?.find(
+          (facet) => facet.id === headerFacetId,
+        );
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -755,6 +789,52 @@ function TopicsWorkspaceContent({
                   facets={shownFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
+                  activeMenu={
+                    storedFacet && customFacetsOn
+                      ? {
+                          kind: facetKind(storedFacet.id),
+                          items: [
+                            {
+                              type: "item",
+                              id: "open",
+                              title: storedFacet.isBuiltIn
+                                ? "View facet and label display"
+                                : "Edit facet",
+                              onClick: () => {
+                                router
+                                  .push(
+                                    topicFacetHref(projectId, storedFacet.id),
+                                  )
+                                  .catch(() => undefined);
+                              },
+                            },
+                            ...(storedFacet.isBuiltIn && canCreateFacet
+                              ? [
+                                  {
+                                    type: "item" as const,
+                                    id: "duplicate",
+                                    title: "Duplicate to customize",
+                                    onClick: () => {
+                                      router
+                                        .push(
+                                          `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${storedFacet.id}${selectedRule ? `&rule=${selectedRule.id}` : ""}`,
+                                        )
+                                        .catch(() => undefined);
+                                    },
+                                  },
+                                ]
+                              : []),
+                          ],
+                        }
+                      : undefined
+                  }
+                  onNewFacet={
+                    canCreateFacet
+                      ? () => {
+                          router.push(newFacetHref).catch(() => undefined);
+                        }
+                      : undefined
+                  }
                 />
                 {facetUpdates.backfillStatus && (
                   <TopicFacetBackfillProgress
@@ -1108,15 +1188,23 @@ function TopicsWorkspaceContent({
                           result={shownResults}
                           selectedFacetId={selectedFacetId}
                           view={resultsView}
-                          traceFilters={traceFilters}
+                          traceFilters={{
+                            ...traceFilters,
+                            checkTopicValues:
+                              hasCurrentMap &&
+                              !shownResults.isLoading &&
+                              !shownResults.error,
+                          }}
                           tracePanelRef={setTracePanel}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
+                          // Ungrouped from the groups menu, the menu's Unassigned row still decides.
                           showUnassigned={
-                            (facetGroups.groups.length > 0 && !isHandheld) ||
-                            showUnassigned
+                            facetGroups.groups.length > 0 && !isHandheld
+                              ? groupView.grouped || groupView.showUnassigned
+                              : showUnassigned
                           }
                           groupControls={
-                            facetGroups.groups.length > 0
+                            facetGroups.groups.length > 0 && groupView.grouped
                               ? groupControls
                               : undefined
                           }

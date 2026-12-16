@@ -12,6 +12,7 @@ export type Flags = {
       | "aiGateway"
       | "unifiedTraceSessionView"
       | "sessionViewV2Timeline"
+      | "sessionTranscriptEvals"
       | typeof INTERNAL_FEATURE_FLAG
     >
   ]: boolean;
@@ -21,5 +22,6 @@ export type Flags = {
   aiGateway?: boolean;
   unifiedTraceSessionView?: boolean;
   sessionViewV2Timeline?: boolean;
+  sessionTranscriptEvals?: boolean;
   [INTERNAL_FEATURE_FLAG]?: boolean;
 };
