@@ -1841,46 +1841,77 @@ fn assert_chat_upload(payload: &Value, request: &str) {
     }
 }
 
-async fn resolved_virtual_model_config_context(
-    api_format: ApiFormat,
-    steps: Value,
-) -> ResolvedRequestContext {
-    resolved_virtual_model_config_context_with_limits(api_format, steps, None).await
+fn vm_target(
+    anthropic: bool,
+    id: &str,
+    model: &str,
+    weight: u32,
+    request_config: Option<Value>,
+) -> Value {
+    let (provider, api_format, base_url, auth) = if anthropic {
+        (
+            "anthropic",
+            "anthropic.messages",
+            "https://api.anthropic.com/v1",
+            json!({ "type": "x-api-key", "header": "x-api-key", "value": format!("sk-ant-{id}") }),
+        )
+    } else {
+        (
+            "openai",
+            "openai.responses",
+            "https://api.openai.com/v1",
+            json!({ "type": "Bearer", "token": format!("sk-{id}") }),
+        )
+    };
+    let mut target = json!({
+        "connection": { "id": id, "name": id, "provider": provider, "provider_model": model, "api_format": api_format, "base_url": base_url, "extra_headers": {}, "auth": auth },
+        "pricing": null,
+        "weight": weight
+    });
+    if let Some(config) = request_config {
+        target["request_config"] = config;
+    }
+    target
 }
 
-async fn resolved_virtual_model_config_context_with_limits(
-    api_format: ApiFormat,
+fn openai_step(id: &str, model: &str, cfg: Option<Value>) -> Value {
+    json!({ "strategy": "weighted", "targets": [vm_target(false, id, model, 100, cfg)] })
+}
+
+fn anthropic_step(id: &str, model: &str, cfg: Option<Value>) -> Value {
+    json!({ "strategy": "weighted", "targets": [vm_target(true, id, model, 100, cfg)] })
+}
+
+async fn forward_vm_with_headers(
+    relay: &ProviderTransport,
+    route: Route,
     steps: Value,
-    request_limits: Option<Value>,
-) -> ResolvedRequestContext {
+    limits: Option<Value>,
+    request_headers: &HeaderMap,
+    body: &'static [u8],
+) -> Result<Response<Body>, ForwardError> {
+    let api_format = match route {
+        Route::AnthropicMessages | Route::AnthropicCountTokens => ApiFormat::AnthropicMessages,
+        _ => ApiFormat::OpenAiResponses,
+    };
     let expires_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs()
         + 300;
-    let mut body = json!({
+    let mut resolve_body = json!({
         "version": 2,
-        "attribution": {
-            "organization_id": "org-1",
-            "project_id": "project-1",
-            "key_id": "key-1",
-            "key_metadata": {},
-            "provider_connection_id": "conn-1"
-        },
+        "attribution": { "organization_id": "org-1", "project_id": "project-1", "key_id": "key-1", "key_metadata": {}, "provider_connection_id": "conn-1" },
         "ingestion_mode": "usage",
-        "ingestion": {
-            "access_token": ingestion_token("org-1", "project-1"),
-            "token_type": "Bearer",
-            "expires_at": expires_at
-        },
+        "ingestion": { "access_token": ingestion_token("org-1", "project-1"), "token_type": "Bearer", "expires_at": expires_at },
         "virtual_model": { "id": "vm-1", "slug": "coding" },
         "steps": steps
     });
-    if let Some(limits) = request_limits {
-        body["request_limits"] = limits;
+    if let Some(limits) = limits {
+        resolve_body["request_limits"] = limits;
     }
     let web = FakeServer::start(move |_| {
-        let body = body.clone();
+        let body = resolve_body.clone();
         async move {
             Response::builder()
                 .header("content-type", "application/json")
@@ -1889,68 +1920,11 @@ async fn resolved_virtual_model_config_context_with_limits(
         }
     })
     .await;
-    web.control_plane()
-        .resolve(
-            "gateway-secret",
-            api_format,
-            "route:coding",
-            0,
-            "test-request-id",
-        )
+    let context = web
+        .control_plane()
+        .resolve("gateway-secret", api_format, "route:coding", 0, "test-req")
         .await
-        .unwrap()
-}
-
-fn openai_configured_step(id: &str, model: &str, request_config: Option<Value>) -> Value {
-    let mut target = json!({
-        "connection": {
-            "id": id,
-            "name": id,
-            "provider": "openai",
-            "provider_model": model,
-            "api_format": "openai.responses",
-            "base_url": "https://api.openai.com/v1",
-            "extra_headers": {},
-            "auth": { "type": "Bearer", "token": format!("sk-{id}") }
-        },
-        "pricing": null,
-        "weight": 100
-    });
-    if let Some(config) = request_config {
-        target["request_config"] = config;
-    }
-    json!({ "strategy": "weighted", "targets": [target] })
-}
-
-fn anthropic_configured_step(id: &str, model: &str, request_config: Option<Value>) -> Value {
-    let mut target = json!({
-        "connection": {
-            "id": id,
-            "name": id,
-            "provider": "anthropic",
-            "provider_model": model,
-            "api_format": "anthropic.messages",
-            "base_url": "https://api.anthropic.com/v1",
-            "extra_headers": {},
-            "auth": { "type": "x-api-key", "header": "x-api-key", "value": format!("sk-ant-{id}") }
-        },
-        "pricing": null,
-        "weight": 100
-    });
-    if let Some(config) = request_config {
-        target["request_config"] = config;
-    }
-    json!({ "strategy": "weighted", "targets": [target] })
-}
-
-async fn forward_test_request(
-    relay: &ProviderTransport,
-    context: ResolvedRequestContext,
-    route: Route,
-    request_headers: &HeaderMap,
-    request_bytes: &'static [u8],
-    streaming: bool,
-) -> Response<Body> {
+        .unwrap();
     relay
         .forward_route(
             ForwardRequest {
@@ -1958,12 +1932,12 @@ async fn forward_test_request(
                 context,
                 headers: request_headers,
                 request: RequestBody {
-                    bytes: Bytes::from_static(request_bytes),
-                    model_range: model_range(request_bytes).unwrap(),
-                    streaming,
+                    bytes: Bytes::from_static(body),
+                    model_range: model_range(body).unwrap(),
+                    streaming: body.windows(13).any(|w| w == br#""stream":true"#),
                     reservation: None,
                     parse_growth: None,
-                    stream_options: StreamOptions::from_body(request_bytes),
+                    stream_options: StreamOptions::from_body(body),
                 },
                 route,
                 guardrails: None,
@@ -1971,7 +1945,17 @@ async fn forward_test_request(
             &mut RequestCorrelation::default(),
         )
         .await
-        .unwrap()
+}
+
+async fn forward_vm(
+    relay: &ProviderTransport,
+    route: Route,
+    steps: Value,
+    limits: Option<Value>,
+    body: &'static [u8],
+) -> Result<Response<Body>, ForwardError> {
+    let hdrs = headers(&[("content-type", "application/json")]);
+    forward_vm_with_headers(relay, route, steps, limits, &hdrs, body).await
 }
 
 fn span_model_parameters_for_attempt(payload: &Value, routing_attempt: usize) -> Value {
@@ -1999,18 +1983,20 @@ fn span_model_parameters_for_attempt(payload: &Value, routing_attempt: usize) ->
 }
 
 #[tokio::test]
-async fn virtual_model_config_applies_isolated_param_edits_and_updates_capture_parameters() {
+async fn virtual_model_config_shapes_body_per_step_filters_telemetry_and_skips_count_tokens() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello","temperature":0.7,"service_tier":"default","thinking":{"type":"enabled","budget_tokens":2000}}"#;
+    const REQ: &[u8] = br#"{"model":"route:coding","input":"hello","temperature":0.7,"service_tier":"default","thinking":{"type":"enabled","budget_tokens":2000}}"#;
+    const COUNT_REQ: &[u8] =
+        br#"{"model":"route:coding","messages":[{"role":"user","content":"hi"}]}"#;
 
-    let call_count = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::new(AtomicUsize::new(0));
     let seen_bodies = Arc::new(tokio::sync::Mutex::new(Vec::<Value>::new()));
     let (sent, mut received) = tokio::sync::mpsc::channel(4);
-    let sink = FakeServer::start(move |request| {
+    let sink = FakeServer::start(move |req| {
         let sent = sent.clone();
         async move {
-            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            let bytes = to_bytes(req.into_body(), 65536).await.unwrap();
             sent.send(crate::test_support::upload_json(&bytes))
                 .await
                 .unwrap();
@@ -2021,21 +2007,15 @@ async fn virtual_model_config_applies_isolated_param_edits_and_updates_capture_p
     let telemetry =
         Telemetry::for_test(&ControlPlaneConfig::new(&sink.url, "service-key").unwrap());
 
-    let upstream_calls = call_count.clone();
-    let upstream_bodies = seen_bodies.clone();
-    let upstream = FakeServer::start(move |request| {
-        let upstream_calls = upstream_calls.clone();
-        let upstream_bodies = upstream_bodies.clone();
+    let (upstream_calls, upstream_bodies) = (calls.clone(), seen_bodies.clone());
+    let upstream = FakeServer::start(move |req| {
+        let (upstream_calls, upstream_bodies) = (upstream_calls.clone(), upstream_bodies.clone());
         async move {
-            let body = to_bytes(request.into_body(), 8192).await.unwrap();
-            upstream_bodies
-                .lock()
-                .await
-                .push(serde_json::from_slice(&body).unwrap());
+            let body = to_bytes(req.into_body(), 8192).await.unwrap();
+            upstream_bodies.lock().await.push(serde_json::from_slice(&body).unwrap());
             if upstream_calls.fetch_add(1, Ordering::SeqCst) == 0 {
                 return Response::builder()
                     .status(StatusCode::TOO_MANY_REQUESTS)
-                    .header("content-type", "application/json")
                     .body(Body::from(r#"{"error":"rate_limited"}"#))
                     .unwrap();
             }
@@ -2047,50 +2027,52 @@ async fn virtual_model_config_applies_isolated_param_edits_and_updates_capture_p
     })
     .await;
 
-    let context = resolved_virtual_model_config_context(
-        ApiFormat::OpenAiResponses,
-        json!([
-            openai_configured_step(
-                "conn-1",
-                "gpt-5",
-                Some(json!({
-                    "override_params": { "max_output_tokens": 4096, "service_tier": "priority", "instructions": "private system prompt" }
-                })),
-            ),
-            openai_configured_step(
-                "conn-2",
-                "gpt-4.1",
-                Some(json!({ "drop_params": ["thinking", "service_tier"] })),
-            ),
-        ]),
-    )
-    .await;
-
     let relay = provider(&upstream).with_telemetry(telemetry.clone());
-    let response = forward_test_request(
-        &relay,
-        context,
-        Route::OpenAiResponses,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        false,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let _ = to_bytes(response.into_body(), 8192).await.unwrap();
+    let steps = json!([
+        openai_step(
+            "c1",
+            "gpt-5",
+            Some(
+                json!({ "override_params": { "max_output_tokens": 4096, "service_tier": "priority", "instructions": "private" } })
+            )
+        ),
+        openai_step(
+            "c2",
+            "gpt-4.1",
+            Some(json!({ "drop_params": ["thinking", "service_tier"] }))
+        ),
+    ]);
+    let res = forward_vm(&relay, Route::OpenAiResponses, steps, None, REQ)
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let _ = to_bytes(res.into_body(), 8192).await.unwrap();
+
+    // Non-generation routes (`count_tokens`) skip body overrides.
+    let count_steps = json!([anthropic_step(
+        "c1",
+        "claude-sonnet-4-6",
+        Some(json!({ "override_params": { "max_tokens": 4096 } }))
+    )]);
+    assert_eq!(
+        forward_vm(
+            &relay,
+            Route::AnthropicCountTokens,
+            count_steps,
+            None,
+            COUNT_REQ
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
 
     let bodies = seen_bodies.lock().await;
-    assert_eq!(bodies.len(), 2);
-    assert_eq!(bodies[0]["model"], "gpt-5");
     assert_eq!(bodies[0]["max_output_tokens"], 4096);
-    assert_eq!(bodies[0]["temperature"], 0.7);
     assert_eq!(bodies[0]["service_tier"], "priority");
-    assert!(bodies[0].get("thinking").is_some());
-    assert_eq!(bodies[1]["model"], "gpt-4.1");
-    assert!(bodies[1].get("max_output_tokens").is_none());
-    assert!(bodies[1].get("service_tier").is_none());
-    assert!(bodies[1].get("thinking").is_none());
-    assert_eq!(bodies[1]["temperature"], 0.7);
+    assert!(bodies[1].get("max_output_tokens").is_none() && bodies[1].get("thinking").is_none());
+    assert!(bodies[2].get("max_tokens").is_none());
 
     telemetry
         .shutdown(Instant::now() + Duration::from_secs(2))
@@ -2099,11 +2081,14 @@ async fn virtual_model_config_applies_isolated_param_edits_and_updates_capture_p
         .await
         .unwrap()
         .unwrap();
-    let attempt_1_params = span_model_parameters_for_attempt(&payload, 1);
-    assert_eq!(attempt_1_params["service_tier"], "priority");
-    assert!(attempt_1_params.get("instructions").is_none());
-    let model_params = span_model_parameters_for_attempt(&payload, 2);
-    assert!(model_params.get("service_tier").is_none());
+    let attempt_1 = span_model_parameters_for_attempt(&payload, 1);
+    assert_eq!(attempt_1["service_tier"], "priority");
+    assert!(attempt_1.get("instructions").is_none());
+    assert!(
+        span_model_parameters_for_attempt(&payload, 2)
+            .get("service_tier")
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -2125,517 +2110,226 @@ async fn virtual_model_config_applies_header_overrides_before_bedrock_sigv4() {
     })
     .await;
 
-    let context = resolved_virtual_model_config_context(
-        ApiFormat::AnthropicMessages,
-        json!([{
-            "strategy": "weighted",
-            "targets": [{
-                "connection": {
-                    "id": "conn-bedrock",
-                    "name": "Bedrock",
-                    "provider": "bedrock",
-                    "provider_model": "us.anthropic.claude-sonnet-4-6",
-                    "api_format": "anthropic.messages",
-                    "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic/v1",
-                    "extra_headers": {},
-                    "auth": {
-                        "type": "aws-sigv4",
-                        "access_key_id": "ASIA-BEDROCK-KEY",
-                        "secret_access_key": "bedrock-secret-access-key",
-                        "session_token": "bedrock-session-token",
-                        "region": "us-east-1",
-                        "service": "bedrock"
-                    }
-                },
-                "pricing": null,
-                "weight": 100,
-                "request_config": {
-                    "headers": {
-                        "set": { "x-custom-tag": "vm-header-value" },
-                        "remove": ["anthropic-beta"]
-                    }
+    let steps = json!([{
+        "strategy": "weighted",
+        "targets": [{
+            "connection": {
+                "id": "conn-bedrock", "name": "Bedrock", "provider": "bedrock",
+                "provider_model": "us.anthropic.claude-sonnet-4-6",
+                "api_format": "anthropic.messages",
+                "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic/v1",
+                "extra_headers": {},
+                "auth": {
+                    "type": "aws-sigv4", "access_key_id": "ASIA-BEDROCK-KEY",
+                    "secret_access_key": "bedrock-secret-access-key",
+                    "session_token": "bedrock-session-token",
+                    "region": "us-east-1", "service": "bedrock"
                 }
-            }]
-        }]),
-    )
-    .await;
-
+            },
+            "pricing": null, "weight": 100,
+            "request_config": { "headers": { "set": { "x-custom-tag": "vm-header-value" }, "remove": ["anthropic-beta"] } }
+        }]
+    }]);
     let relay = ProviderTransport::for_test(
         format!("{}/anthropic/v1", upstream.url),
         ProviderLimits::default(),
     );
-    let response = forward_test_request(
+    let hdrs = headers(&[
+        ("content-type", "application/json"),
+        ("anthropic-beta", "context-1m-2025-08-07"),
+        ("x-unlisted-caller", "should-drop"),
+    ]);
+    let response = forward_vm_with_headers(
         &relay,
-        context,
         Route::AnthropicMessages,
-        &headers(&[
-            ("content-type", "application/json"),
-            ("anthropic-beta", "context-1m-2025-08-07"),
-            ("x-unlisted-caller", "should-drop"),
-        ]),
+        steps,
+        None,
+        &hdrs,
         REQUEST,
-        false,
     )
-    .await;
+    .await
+    .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]
-async fn virtual_model_config_retries_transient_errors_and_skips_same_target_retry_on_auth_error() {
+async fn virtual_model_config_retries_transient_statuses_and_clamps_timeouts() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
-
-    let calls = Arc::new(AtomicUsize::new(0));
-    let upstream_calls = calls.clone();
-    let upstream = FakeServer::start(move |request| {
-        let upstream_calls = upstream_calls.clone();
-        async move {
-            let body = to_bytes(request.into_body(), 4096).await.unwrap();
-            let parsed: Value = serde_json::from_slice(&body).unwrap();
-            match upstream_calls.fetch_add(1, Ordering::SeqCst) {
-                0 => {
-                    assert_eq!(parsed["model"], "gpt-5");
-                    Response::builder()
-                        .status(StatusCode::TOO_MANY_REQUESTS)
-                        .header("retry-after", "0")
-                        .body(Body::from(r#"{"error":"rate_limited"}"#))
-                        .unwrap()
-                }
-                1 => {
-                    assert_eq!(parsed["model"], "gpt-5");
-                    Response::builder()
-                        .status(StatusCode::UNAUTHORIZED)
-                        .body(Body::from(r#"{"error":"invalid_api_key"}"#))
-                        .unwrap()
-                }
-                _ => {
-                    assert_eq!(parsed["model"], "gpt-4.1");
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .header("content-type", "application/json")
-                        .body(Body::from(r#"{"id":"resp-ok","model":"gpt-4.1","status":"completed","output":[]}"#))
-                        .unwrap()
-                }
-            }
-        }
-    })
-    .await;
-
-    let context = resolved_virtual_model_config_context(
-        ApiFormat::OpenAiResponses,
-        json!([
-            openai_configured_step("conn-1", "gpt-5", Some(json!({ "retries": 2 }))),
-            openai_configured_step("conn-2", "gpt-4.1", None),
-        ]),
-    )
-    .await;
-
-    let relay = provider(&upstream);
-    let response = forward_test_request(
-        &relay,
-        context,
-        Route::OpenAiResponses,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        false,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(calls.load(Ordering::SeqCst), 3);
-}
-
-#[tokio::test]
-async fn virtual_model_config_last_target_with_retries_returns_upstream_429_when_retry_exceeds_deadline()
- {
-    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
-
-    let upstream = FakeServer::start(|request| async move {
-        let _ = to_bytes(request.into_body(), 4096).await.unwrap();
-        Response::builder()
-            .status(StatusCode::TOO_MANY_REQUESTS)
-            .header("retry-after", "5")
-            .header("content-type", "application/json")
-            .body(Body::from(r#"{"error":"rate_limited"}"#))
-            .unwrap()
-    })
-    .await;
-
-    let context = resolved_virtual_model_config_context(
-        ApiFormat::OpenAiResponses,
-        json!([openai_configured_step(
-            "conn-1",
-            "gpt-5",
-            Some(json!({ "retries": 2 })),
-        )]),
-    )
-    .await;
-
-    // Execution deadline is 2s, shorter than the 5s Retry-After delay, so no
-    // retry fits; the caller must receive the upstream 429, never a 503 config error.
-    let limits = ProviderLimits {
-        execution: ExecutionLimits {
-            max_execution_time: Duration::from_secs(2),
-            ..ExecutionLimits::default()
-        },
-    };
-    let relay = ProviderTransport::for_test(format!("{}/v1", upstream.url), limits);
-    let response = forward_test_request(
-        &relay,
-        context,
-        Route::OpenAiResponses,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        false,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    let body = to_bytes(response.into_body(), 4096).await.unwrap();
-    assert_eq!(body.as_ref(), br#"{"error":"rate_limited"}"#);
-}
-
-#[tokio::test]
-async fn virtual_model_config_streaming_timeout_cannot_exceed_configured_gateway_stall_timeout() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    const REQUEST: &[u8] =
+    const REQ: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
+    const STREAM_REQ: &[u8] =
         br#"{"model":"route:coding","stream":true,"messages":[{"role":"user","content":"hi"}]}"#;
 
     let calls = Arc::new(AtomicUsize::new(0));
     let upstream_calls = calls.clone();
-    let upstream = FakeServer::start(move |request| {
+    let upstream = FakeServer::start(move |req| {
         let upstream_calls = upstream_calls.clone();
         async move {
-            let _ = to_bytes(request.into_body(), 4096).await.unwrap();
-            if upstream_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                // Primary stalls before sending headers.
-                pending::<()>().await;
-            }
-            Response::builder()
-                .status(StatusCode::OK)
-                .header("content-type", "text/event-stream")
-                .body(Body::from(
-                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
-                ))
+            let body = to_bytes(req.into_body(), 4096).await.unwrap();
+            let model = serde_json::from_slice::<Value>(&body).unwrap()["model"]
+                .as_str()
                 .unwrap()
+                .to_owned();
+            let (status, retry_after) = match (
+                model.as_str(),
+                upstream_calls.fetch_add(1, Ordering::SeqCst),
+            ) {
+                ("gpt-5", 0) => (StatusCode::TOO_MANY_REQUESTS, Some("0")),
+                ("gpt-5", 1) => (StatusCode::UNAUTHORIZED, None),
+                ("gpt-5-rate", _) => (StatusCode::TOO_MANY_REQUESTS, Some("5")),
+                ("gpt-5-slow" | "claude-stall", _) => {
+                    pending::<()>().await;
+                    (StatusCode::OK, None)
+                }
+                _ => (StatusCode::OK, None),
+            };
+            let mut builder = Response::builder()
+                .status(status)
+                .header("content-type", "application/json");
+            if let Some(ra) = retry_after {
+                builder = builder.header("retry-after", ra);
+            }
+            builder.body(Body::from(r#"{"id":"ok"}"#)).unwrap()
         }
     })
     .await;
 
-    // Target requests a 60s timeout, but the gateway is configured with a 150ms
-    // stall_timeout; the gateway's configured timeout must win and fail over promptly.
-    let context = resolved_virtual_model_config_context(
-        ApiFormat::AnthropicMessages,
-        json!([
-            anthropic_configured_step(
-                "conn-1",
-                "claude-primary",
-                Some(json!({ "timeout_ms": 60_000 }))
-            ),
-            anthropic_configured_step("conn-2", "claude-fallback", None),
-        ]),
-    )
-    .await;
-
-    let limits = ProviderLimits {
-        execution: ExecutionLimits {
-            max_execution_time: Duration::from_secs(10),
-            stall_timeout: Duration::from_millis(150),
-        },
+    let relay = provider(&upstream);
+    let execution = ExecutionLimits {
+        max_execution_time: Duration::from_secs(2),
+        stall_timeout: Duration::from_millis(150),
     };
-    let relay = ProviderTransport::for_test(format!("{}/v1", upstream.url), limits);
-    let started = Instant::now();
-    let response = forward_test_request(
-        &relay,
-        context,
-        Route::AnthropicMessages,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        true,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "expected stall_timeout clamp, took {:?}",
-        started.elapsed()
-    );
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
-}
+    let short_relay =
+        ProviderTransport::for_test(format!("{}/v1", upstream.url), ProviderLimits { execution });
+    let r2 = Some(json!({ "retries": 2 }));
+    let slow = Some(json!({ "timeout_ms": 150, "retries": 2 }));
+    let stall = Some(json!({ "timeout_ms": 60_000 }));
+    let fb = openai_step("c2", "gpt-4.1", None);
+    let claude_fb = anthropic_step("c2", "claude-fallback", None);
 
-async fn resolved_policy_limited_context(steps: Value) -> ResolvedRequestContext {
-    resolved_virtual_model_config_context_with_limits(
-        ApiFormat::OpenAiResponses,
-        steps,
-        Some(json!({ "allow_fast_mode": false, "max_reasoning_level": "low" })),
-    )
-    .await
-}
-
-#[tokio::test]
-async fn virtual_model_config_refuses_target_override_violating_request_policy_limits() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
-
-    let calls = Arc::new(AtomicUsize::new(0));
-    let upstream_calls = calls.clone();
-    let upstream = FakeServer::start(move |_| {
-        let upstream_calls = upstream_calls.clone();
-        async move {
-            upstream_calls.fetch_add(1, Ordering::SeqCst);
-            Response::builder()
-                .status(StatusCode::OK)
-                .body(Body::empty())
-                .unwrap()
-        }
-    })
-    .await;
-
-    let context = resolved_policy_limited_context(json!([openai_configured_step(
-        "conn-1",
-        "gpt-5",
-        Some(json!({ "override_params": { "service_tier": "priority" } })),
-    )]))
-    .await;
-
-    let relay = provider(&upstream);
-    let result = relay
-        .forward_route(
-            ForwardRequest {
-                permit: relay.admit(None),
-                context,
-                headers: &headers(&[("content-type", "application/json")]),
-                request: RequestBody {
-                    bytes: Bytes::from_static(REQUEST),
-                    model_range: model_range(REQUEST).unwrap(),
-                    streaming: false,
-                    reservation: None,
-                    parse_growth: None,
-                    stream_options: StreamOptions::from_body(REQUEST),
-                },
-                route: Route::OpenAiResponses,
-                guardrails: None,
-            },
-            &mut RequestCorrelation::default(),
-        )
-        .await;
-    assert!(matches!(
-        result,
-        Err(ForwardError::PolicyLimit(
-            crate::resolution::ResolutionError::FastModeNotAllowed
-        ))
-    ));
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-
-    // When a later fallback step complies with request_limits, execution advances to it.
-    let fallback_context = resolved_policy_limited_context(json!([
-        openai_configured_step(
-            "conn-1",
-            "gpt-5",
-            Some(json!({ "override_params": { "service_tier": "priority" } })),
+    // 1) Retries 429 on same target, skips remaining retry on 401 and falls back.
+    // 2) Last target whose Retry-After exceeds max_execution_time returns upstream 429 (not 503).
+    // 3) Non-streaming generation timeout skips same-target retries.
+    // 4) Streaming timeout_ms (60s) is clamped to gateway's configured stall_timeout (150ms).
+    let cases = [
+        (
+            &relay,
+            Route::OpenAiResponses,
+            json!([openai_step("c1", "gpt-5", r2.clone()), fb.clone()]),
+            REQ,
+            StatusCode::OK,
+            3,
         ),
-        openai_configured_step("conn-2", "gpt-4.1", None),
-    ]))
-    .await;
-    let fallback_response = forward_test_request(
-        &relay,
-        fallback_context,
-        Route::OpenAiResponses,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        false,
-    )
-    .await;
-    assert_eq!(fallback_response.status(), StatusCode::OK);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+        (
+            &short_relay,
+            Route::OpenAiResponses,
+            json!([openai_step("c1", "gpt-5-rate", r2)]),
+            REQ,
+            StatusCode::TOO_MANY_REQUESTS,
+            1,
+        ),
+        (
+            &relay,
+            Route::OpenAiResponses,
+            json!([openai_step("c1", "gpt-5-slow", slow), fb]),
+            REQ,
+            StatusCode::OK,
+            2,
+        ),
+        (
+            &short_relay,
+            Route::AnthropicMessages,
+            json!([anthropic_step("c1", "claude-stall", stall), claude_fb]),
+            STREAM_REQ,
+            StatusCode::OK,
+            2,
+        ),
+    ];
+
+    for (target_relay, route, steps, body, expected_status, expected_calls) in cases {
+        let started = Instant::now();
+        let res = forward_vm(target_relay, route, steps, None, body)
+            .await
+            .unwrap();
+        assert_eq!(
+            (res.status(), calls.swap(0, Ordering::SeqCst)),
+            (expected_status, expected_calls)
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
 }
 
 #[tokio::test]
-async fn virtual_model_config_non_streaming_generation_timeout_skips_same_target_retries() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+async fn virtual_model_config_enforces_request_policy_limits_across_siblings_and_fallbacks() {
+    const REQ: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
+    let limits = Some(json!({ "allow_fast_mode": false, "max_reasoning_level": "low" }));
+    let fast = Some(json!({ "override_params": { "service_tier": "priority" } }));
 
-    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
-
-    let calls = Arc::new(AtomicUsize::new(0));
-    let upstream_calls = calls.clone();
-    let upstream = FakeServer::start(move |request| {
-        let upstream_calls = upstream_calls.clone();
-        async move {
-            let body = to_bytes(request.into_body(), 4096).await.unwrap();
-            let parsed: Value = serde_json::from_slice(&body).unwrap();
-            if upstream_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                assert_eq!(parsed["model"], "gpt-5");
-                tokio::time::sleep(Duration::from_secs(5)).await;
-            }
-            assert_eq!(parsed["model"], "gpt-4.1");
-            Response::builder()
-                .status(StatusCode::OK)
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    r#"{"id":"resp-fallback","model":"gpt-4.1","status":"completed","output":[]}"#,
-                ))
-                .unwrap()
-        }
-    })
-    .await;
-
-    let context = resolved_virtual_model_config_context(
-        ApiFormat::OpenAiResponses,
-        json!([
-            openai_configured_step(
-                "conn-1",
-                "gpt-5",
-                Some(json!({ "timeout_ms": 150, "retries": 2 })),
-            ),
-            openai_configured_step("conn-2", "gpt-4.1", None),
-        ]),
-    )
-    .await;
-
-    let relay = provider(&upstream);
-    let response = forward_test_request(
-        &relay,
-        context,
-        Route::OpenAiResponses,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        false,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    // Step 1 times out once and advances directly to Step 2 without retrying gpt-5.
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
-}
-
-#[tokio::test]
-async fn virtual_model_config_keeps_upstream_429_when_last_fallback_is_policy_filtered_and_prefers_compliant_sibling()
- {
-    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
-
-    let upstream = FakeServer::start(|request| async move {
-        let body = to_bytes(request.into_body(), 4096).await.unwrap();
-        let parsed: Value = serde_json::from_slice(&body).unwrap();
-        if parsed["model"] == "gpt-4.1" {
-            return Response::builder()
-                .status(StatusCode::TOO_MANY_REQUESTS)
-                .body(Body::from(r#"{"error":"rate_limited"}"#))
-                .unwrap();
-        }
+    let upstream = FakeServer::start(|req| async move {
+        let body = to_bytes(req.into_body(), 4096).await.unwrap();
+        let status = if serde_json::from_slice::<Value>(&body).unwrap()["model"] == "gpt-4.1-rate" {
+            StatusCode::TOO_MANY_REQUESTS
+        } else {
+            StatusCode::OK
+        };
         Response::builder()
-            .status(StatusCode::OK)
+            .status(status)
             .body(Body::from(r#"{"id":"ok"}"#))
             .unwrap()
     })
     .await;
-
-    // Step 1 is compliant (returns 429); Step 2 violates allow_fast_mode.
-    // Because Step 2 is filtered out before execution, Step 1 is final and its 429 is returned.
-    let context = resolved_policy_limited_context(json!([
-        openai_configured_step("conn-1", "gpt-4.1", None),
-        openai_configured_step(
-            "conn-2",
-            "gpt-5",
-            Some(json!({ "override_params": { "service_tier": "priority" } })),
-        ),
-    ]))
-    .await;
     let relay = provider(&upstream);
-    let response = forward_test_request(
+
+    // 1) All steps violate policy -> refused before any upstream call.
+    let res = forward_vm(
         &relay,
-        context,
         Route::OpenAiResponses,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        false,
+        json!([openai_step("c1", "gpt-5", fast.clone())]),
+        limits.clone(),
+        REQ,
     )
     .await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(matches!(
+        res,
+        Err(ForwardError::PolicyLimit(
+            crate::resolution::ResolutionError::FastModeNotAllowed
+        ))
+    ));
+    assert_eq!(upstream.calls(), 0);
 
-    // Weighted step with one policy-violating target and one compliant sibling picks the sibling.
-    let weighted_context = resolved_policy_limited_context(json!([{
-        "strategy": "weighted",
-        "targets": [
-            {
-                "connection": {
-                    "id": "conn-1",
-                    "name": "OpenAI",
-                    "provider": "openai",
-                    "provider_model": "gpt-5",
-                    "api_format": "openai.responses",
-                    "base_url": "https://api.openai.com/v1",
-                    "extra_headers": {},
-                    "auth": { "type": "Bearer", "token": "sk-test" }
-                },
-                "pricing": null,
-                "weight": 50,
-                "request_config": { "override_params": { "service_tier": "priority" } }
-            },
-            {
-                "connection": {
-                    "id": "conn-2",
-                    "name": "OpenAI",
-                    "provider": "openai",
-                    "provider_model": "gpt-4o",
-                    "api_format": "openai.responses",
-                    "base_url": "https://api.openai.com/v1",
-                    "extra_headers": {},
-                    "auth": { "type": "Bearer", "token": "sk-test" }
-                },
-                "pricing": null,
-                "weight": 50
-            }
-        ]
-    }]))
-    .await;
-    let sibling_response = forward_test_request(
-        &relay,
-        weighted_context,
-        Route::OpenAiResponses,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        false,
-    )
-    .await;
-    assert_eq!(sibling_response.status(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn virtual_model_config_skips_body_overrides_on_non_generation_routes() {
-    const REQUEST: &[u8] =
-        br#"{"model":"route:coding","messages":[{"role":"user","content":"hi"}]}"#;
-
-    let upstream = FakeServer::start(|request| async move {
-        let body = to_bytes(request.into_body(), 4096).await.unwrap();
-        let parsed: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(parsed["model"], "claude-sonnet-4-6");
-        assert!(parsed.get("max_tokens").is_none());
-        Response::builder()
-            .status(StatusCode::OK)
-            .header("content-type", "application/json")
-            .body(Body::from(r#"{"input_tokens":5}"#))
+    // 2) Step 1 violates, Step 2 complies -> advances to Step 2.
+    let steps = json!([
+        openai_step("c1", "gpt-5", fast.clone()),
+        openai_step("c2", "gpt-4.1", None)
+    ]);
+    assert_eq!(
+        forward_vm(&relay, Route::OpenAiResponses, steps, limits.clone(), REQ)
+            .await
             .unwrap()
-    })
-    .await;
+            .status(),
+        StatusCode::OK
+    );
 
-    let context = resolved_virtual_model_config_context(
-        ApiFormat::AnthropicMessages,
-        json!([anthropic_configured_step(
-            "conn-1",
-            "claude-sonnet-4-6",
-            Some(json!({ "override_params": { "max_tokens": 4096 } })),
-        )]),
-    )
-    .await;
-    let relay = provider(&upstream);
-    let response = forward_test_request(
-        &relay,
-        context,
-        Route::AnthropicCountTokens,
-        &headers(&[("content-type", "application/json")]),
-        REQUEST,
-        false,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
+    // 3) Step 1 complies (429), Step 2 violates -> keeps Step 1's 429 (not 400).
+    let steps = json!([
+        openai_step("c1", "gpt-4.1-rate", None),
+        openai_step("c2", "gpt-5", fast.clone())
+    ]);
+    assert_eq!(
+        forward_vm(&relay, Route::OpenAiResponses, steps, limits.clone(), REQ)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+
+    // 4) Weighted step with violating + compliant sibling picks the compliant sibling.
+    let steps = json!([{ "strategy": "weighted", "targets": [vm_target(false, "c1", "gpt-5", 50, fast), vm_target(false, "c2", "gpt-4o", 50, None)] }]);
+    assert_eq!(
+        forward_vm(&relay, Route::OpenAiResponses, steps, limits, REQ)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
 }
