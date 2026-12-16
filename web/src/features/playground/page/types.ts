@@ -35,7 +35,9 @@ export type PlaygroundSourcePrompt = {
 };
 
 export type PlaygroundCache = {
-  messages: (ChatMessage | PlaceholderMessage)[];
+  messages: ((ChatMessage | PlaceholderMessage) & {
+    skipVariableExtraction?: boolean;
+  })[];
   modelParams?: Partial<UIModelParams> &
     Pick<UIModelParams, "provider" | "model">;
   output?: string | null;

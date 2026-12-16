@@ -74,19 +74,26 @@ export function compileChatMessages(
   );
 
   // substitute text variables
-  if (!textVariables || Object.keys(textVariables).length === 0) {
-    return expandedMessages;
-  }
-
   return expandedMessages.map((message) => {
-    if (!message.content || typeof message.content !== "string") {
-      return message;
+    const { skipVariableExtraction, ...cleanMessage } =
+      message as ChatMessageWithIdNoPlaceholders & {
+        skipVariableExtraction?: boolean;
+      };
+
+    if (
+      skipVariableExtraction ||
+      !textVariables ||
+      Object.keys(textVariables).length === 0 ||
+      !cleanMessage.content ||
+      typeof cleanMessage.content !== "string"
+    ) {
+      return cleanMessage as ChatMessageWithIdNoPlaceholders;
     }
 
     return {
-      ...message,
-      content: replaceTextVariables(message.content, textVariables),
-    };
+      ...cleanMessage,
+      content: replaceTextVariables(cleanMessage.content, textVariables),
+    } as ChatMessageWithIdNoPlaceholders;
   });
 }
 
@@ -107,19 +114,26 @@ export function compileChatMessagesWithIds(
   });
 
   // substitute text variables
-  if (!textVariables || Object.keys(textVariables).length === 0) {
-    return expandedMessages;
-  }
-
   return expandedMessages.map((message) => {
-    if (!message.content || typeof message.content !== "string") {
-      return message;
+    const { skipVariableExtraction, ...cleanMessage } =
+      message as ChatMessageWithIdNoPlaceholders & {
+        skipVariableExtraction?: boolean;
+      };
+
+    if (
+      skipVariableExtraction ||
+      !textVariables ||
+      Object.keys(textVariables).length === 0 ||
+      !cleanMessage.content ||
+      typeof cleanMessage.content !== "string"
+    ) {
+      return cleanMessage as ChatMessageWithIdNoPlaceholders;
     }
 
     return {
-      ...message,
-      content: replaceTextVariables(message.content, textVariables),
-    };
+      ...cleanMessage,
+      content: replaceTextVariables(cleanMessage.content, textVariables),
+    } as ChatMessageWithIdNoPlaceholders;
   });
 }
 
