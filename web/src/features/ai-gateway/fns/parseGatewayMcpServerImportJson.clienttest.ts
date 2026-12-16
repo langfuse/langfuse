@@ -81,6 +81,48 @@ describe("parseGatewayMcpServerImportJson", () => {
     expect(result.setupNote).toContain("${env:TENANT}");
   });
 
+  it("handles null optional fields and standalone single-server JSON objects", () => {
+    const withNulls = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          public_mcp: {
+            type: null,
+            url: "https://mcp.example.com/mcp",
+            headers: null,
+          },
+        },
+      }),
+    );
+    expect(withNulls.ok).toBe(true);
+    if (!withNulls.ok) return;
+    expect(withNulls.values).toMatchObject({
+      name: "public_mcp",
+      url: "https://mcp.example.com/mcp",
+      authType: "NONE",
+    });
+
+    const single = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        type: "http",
+        url: "https://single.example.com/mcp",
+        headers: { Authorization: "Bearer tok_123" },
+      }),
+    );
+    expect(single.ok).toBe(true);
+    if (!single.ok) return;
+    expect(single.values).toMatchObject({
+      name: "",
+      url: "https://single.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "tok_123",
+    });
+    expect(single.summary).toBe(
+      "Imported server from JSON. The Authorization header became a shared credential.",
+    );
+  });
+
   it("skips reserved headers, prefers Authorization, and reports extra headers", () => {
     const result = parseGatewayMcpServerImportJson(
       JSON.stringify({

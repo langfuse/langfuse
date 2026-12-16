@@ -27,13 +27,15 @@ const BEARER_PREFIX_PATTERN = /^bearer(?:\s+(.*))?$/i;
 const DEFAULT_HEADER_LOWER = GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME.toLowerCase();
 
 const RecordSchema = z.record(z.string(), z.unknown());
+const OptionalString = z.string().optional().catch(undefined);
 const ServerEntrySchema = z.object({
-  type: z.string().optional(),
-  transport: z.string().optional(),
-  url: z.string().optional(),
-  serverUrl: z.string().optional(),
-  httpUrl: z.string().optional(),
-  headers: z.record(z.string(), z.unknown()).optional(),
+  type: OptionalString,
+  transport: OptionalString,
+  url: OptionalString,
+  serverUrl: OptionalString,
+  httpUrl: OptionalString,
+  command: OptionalString,
+  headers: RecordSchema.optional().catch(undefined),
 });
 
 export type ParseGatewayMcpServerImportJsonResult =
@@ -73,14 +75,30 @@ export function parseGatewayMcpServerImportJson(
     };
   }
 
-  const serverMap =
+  const nestedMap =
     RecordSchema.safeParse(root.data.mcpServers).data ??
-    RecordSchema.safeParse(root.data.servers).data ??
-    root.data;
-  const entries = Object.entries(serverMap).flatMap(([name, value]) => {
-    const entry = ServerEntrySchema.safeParse(value);
-    return entry.success ? [[name, entry.data] as const] : [];
-  });
+    RecordSchema.safeParse(root.data.servers).data;
+  const singleEntry = !nestedMap
+    ? ServerEntrySchema.safeParse(root.data).data
+    : undefined;
+  const isSingleServer = Boolean(
+    singleEntry &&
+    (singleEntry.url ??
+      singleEntry.serverUrl ??
+      singleEntry.httpUrl ??
+      singleEntry.command ??
+      singleEntry.type ??
+      singleEntry.transport),
+  );
+  const entries: Array<
+    readonly [string | null, z.infer<typeof ServerEntrySchema>]
+  > =
+    isSingleServer && singleEntry
+      ? [[null, singleEntry]]
+      : Object.entries(nestedMap ?? root.data).flatMap(([name, value]) => {
+          const entry = ServerEntrySchema.safeParse(value);
+          return entry.success ? [[name, entry.data] as const] : [];
+        });
   if (entries.length === 0) {
     return {
       ok: false,
@@ -90,6 +108,7 @@ export function parseGatewayMcpServerImportJson(
 
   let firstError: string | null = null;
   for (const [name, config] of entries) {
+    const label = name ? `"${name}"` : "This server";
     const transport = (config.type ?? config.transport)?.trim().toLowerCase();
     const rawUrl = [config.url, config.serverUrl, config.httpUrl]
       .find((value) => typeof value === "string" && value.trim().length > 0)
@@ -98,13 +117,13 @@ export function parseGatewayMcpServerImportJson(
     if (transport === "sse") {
       firstError =
         firstError ??
-        `Only remote Streamable HTTP servers can go through the gateway. "${name}" uses legacy SSE transport.`;
+        `Only remote Streamable HTTP servers can go through the gateway. ${label} uses legacy SSE transport.`;
       continue;
     }
     if ((transport && !REMOTE_TRANSPORTS.has(transport)) || !rawUrl) {
       firstError =
         firstError ??
-        `Only remote Streamable HTTP servers can go through the gateway. "${name}" runs a local command (stdio).`;
+        `Only remote Streamable HTTP servers can go through the gateway. ${label} runs a local command (stdio).`;
       continue;
     }
 
@@ -133,7 +152,7 @@ export function parseGatewayMcpServerImportJson(
 }
 
 function buildImportResult(
-  sourceName: string,
+  sourceName: string | null,
   url: string,
   rawHeaders: Record<string, unknown> | undefined,
   skippedCount: number,
@@ -162,7 +181,7 @@ function buildImportResult(
 
   const values: GatewayMcpServerFormValues = {
     ...buildDefaultGatewayMcpServerFormValues(),
-    name: normalizeServerName(sourceName),
+    name: sourceName ? normalizeServerName(sourceName) : "",
     url,
   };
 
@@ -197,6 +216,9 @@ function buildImportResult(
     values.authHeaderValue = placeholder ? "" : rawSecret;
   }
 
+  const serverPart = sourceName
+    ? `Imported "${sourceName}" from JSON`
+    : "Imported server from JSON";
   const skippedPart = skippedCount > 0 ? ` (${skippedCount} more skipped)` : "";
   const headerPart = selected
     ? ` The ${values.authHeaderName} header became a shared credential.`
@@ -205,7 +227,7 @@ function buildImportResult(
   return {
     ok: true,
     values,
-    summary: `Imported "${sourceName}" from JSON${skippedPart}.${headerPart}`,
+    summary: `${serverPart}${skippedPart}.${headerPart}`,
     setupNote: notes.length > 0 ? notes.join(" ") : undefined,
   };
 }
