@@ -21,8 +21,12 @@ import {
   GATEWAY_RATE_LIMIT_PATTERN_HELP,
 } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
 import {
+  API_KEY_TARGET_PREFIX,
+  EVERYONE_TARGET_VALUE,
   GATEWAY_DEFAULT_EVERYONE_OPTION,
   GATEWAY_TARGET_MAX_ASSIGNMENTS,
+  GROUP_TARGET_PREFIX,
+  USER_TARGET_PREFIX,
 } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 import { GatewayModelPatternsFormSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
@@ -124,21 +128,41 @@ export function GatewayRateLimitFormDialog({
     mode: "onChange",
   });
 
+  const watchedTargets = useWatch({
+    control: form.control,
+    name: "targets",
+  });
   const watchedCallerScope = useWatch({
     control: form.control,
     name: "callerScope",
   });
   const supportsGroups = targetPicker.supportsGroups ?? true;
 
+  const { allowed: allowedCallerScopes } = getCallerScopeConstraints(
+    watchedTargets,
+    supportsGroups,
+  );
   const callerScopeOptions = GATEWAY_RATE_LIMIT_CALLER_SCOPES.filter(
     (scope) =>
-      scope !== "per_group" ||
-      supportsGroups ||
-      watchedCallerScope === "per_group",
+      allowedCallerScopes.includes(scope) || scope === watchedCallerScope,
   ).map((scope) => ({
     value: scope,
     label: GATEWAY_RATE_LIMIT_CALLER_SCOPE_LABELS[scope],
   }));
+
+  const handleTargetsChange = (nextTargets: AsyncAutocompleteOption[]) => {
+    const { allowed, preferred } = getCallerScopeConstraints(
+      nextTargets,
+      supportsGroups,
+    );
+    const current = form.getValues("callerScope");
+    if (
+      !allowed.includes(current) ||
+      (mode === "create" && !form.getFieldState("callerScope").isDirty)
+    ) {
+      form.setValue("callerScope", preferred, { shouldValidate: true });
+    }
+  };
 
   return (
     <Dialog
@@ -170,12 +194,6 @@ export function GatewayRateLimitFormDialog({
             }),
           )}
         >
-          <p className="text-muted-foreground text-sm">
-            Rate limits work next to access policies: a policy says which models
-            a caller may use, a rate limit says how often. A request must pass
-            every rate limit that matches it.
-          </p>
-
           <Form.InputField
             control={form.control}
             name="name"
@@ -183,6 +201,53 @@ export function GatewayRateLimitFormDialog({
             required
             placeholder="e.g. Default per key"
           />
+
+          <div className="grid grid-cols-[minmax(0,1fr)_12rem] items-start gap-3">
+            <GatewayAppliesToField
+              control={form.control}
+              name="targets"
+              picker={targetPicker}
+              everyoneOption={GATEWAY_DEFAULT_EVERYONE_OPTION}
+              required
+              onTargetsChange={handleTargetsChange}
+            />
+            <Form.SelectInputField
+              control={form.control}
+              name="callerScope"
+              label="Count per"
+              options={callerScopeOptions}
+              placeholder="Each API key"
+            />
+          </div>
+
+          <div className="grid grid-cols-[minmax(0,1fr)_12rem] items-start gap-3">
+            <Form.Field
+              control={form.control}
+              name="modelPatterns"
+              label="Connections & models"
+              description={GATEWAY_RATE_LIMIT_PATTERN_HELP}
+            >
+              {({ inputDescribedById, value, onChange, onBlur, ref }) => (
+                <ModelPatternsInput
+                  label="Connections & models"
+                  describedById={inputDescribedById}
+                  name="modelPatterns"
+                  patterns={value}
+                  enabledModels={enabledModels}
+                  onPatternsChange={onChange}
+                  onBlur={onBlur}
+                  inputRef={ref}
+                />
+              )}
+            </Form.Field>
+            <Form.SelectInputField
+              control={form.control}
+              name="modelScope"
+              label="Count per"
+              options={MODEL_SCOPE_OPTIONS}
+              placeholder="Each model"
+            />
+          </div>
 
           <Form.CompositeField
             label="Limit"
@@ -235,56 +300,6 @@ export function GatewayRateLimitFormDialog({
             </div>
           </Form.CompositeField>
 
-          <Form.Field
-            control={form.control}
-            name="modelPatterns"
-            label="Models"
-            description={GATEWAY_RATE_LIMIT_PATTERN_HELP}
-          >
-            {({ inputDescribedById, value, onChange, onBlur, ref }) => (
-              <ModelPatternsInput
-                label="Models"
-                describedById={inputDescribedById}
-                name="modelPatterns"
-                patterns={value}
-                enabledModels={enabledModels}
-                onPatternsChange={onChange}
-                onBlur={onBlur}
-                inputRef={ref}
-              />
-            )}
-          </Form.Field>
-
-          <Form.CompositeField
-            label="Counted for"
-            description="Each … gets its own counter; together means one shared counter."
-          >
-            <div className="grid grid-cols-2 gap-3">
-              <Form.SelectInputField
-                control={form.control}
-                name="callerScope"
-                label="Callers"
-                options={callerScopeOptions}
-                placeholder="Each API key"
-              />
-              <Form.SelectInputField
-                control={form.control}
-                name="modelScope"
-                label="Models"
-                options={MODEL_SCOPE_OPTIONS}
-                placeholder="Each model"
-              />
-            </div>
-          </Form.CompositeField>
-
-          <GatewayAppliesToField
-            control={form.control}
-            name="targets"
-            picker={targetPicker}
-            everyoneOption={GATEWAY_DEFAULT_EVERYONE_OPTION}
-            required
-          />
-
           {errorMessage !== null ? (
             <Banner variant="error" title="Rate limit could not be saved">
               {errorMessage}
@@ -294,4 +309,47 @@ export function GatewayRateLimitFormDialog({
       </Dialog.Body>
     </Dialog>
   );
+}
+
+function getCallerScopeConstraints(
+  targets: readonly AsyncAutocompleteOption[],
+  supportsGroups: boolean,
+): {
+  allowed: GatewayRateLimitCallerScope[];
+  preferred: GatewayRateLimitCallerScope;
+} {
+  const isEveryone =
+    targets.length === 0 ||
+    targets.some((target) => target.value === EVERYONE_TARGET_VALUE);
+  if (isEveryone) {
+    return {
+      allowed: supportsGroups
+        ? ["per_api_key", "per_user", "per_group", "shared"]
+        : ["per_api_key", "per_user", "shared"],
+      preferred: "per_api_key",
+    };
+  }
+
+  const hasGroup = targets.some((target) =>
+    target.value.startsWith(GROUP_TARGET_PREFIX),
+  );
+  const hasUser = targets.some((target) =>
+    target.value.startsWith(USER_TARGET_PREFIX),
+  );
+  const hasKey = targets.some((target) =>
+    target.value.startsWith(API_KEY_TARGET_PREFIX),
+  );
+
+  const allowed: GatewayRateLimitCallerScope[] = ["per_api_key"];
+  if (hasGroup || hasUser) allowed.push("per_user");
+  if (supportsGroups && hasGroup) allowed.push("per_group");
+  allowed.push("shared");
+
+  if (hasGroup && !hasUser && !hasKey) {
+    return { allowed, preferred: supportsGroups ? "per_group" : "shared" };
+  }
+  if (hasUser && !hasGroup && !hasKey) {
+    return { allowed, preferred: "per_user" };
+  }
+  return { allowed, preferred: "per_api_key" };
 }

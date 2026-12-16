@@ -14,6 +14,7 @@ export type GatewayAppliesToFieldProps<TFieldValues extends FieldValues> = {
   picker: GatewayTargetPicker;
   everyoneOption?: GatewayEveryoneOptionOverride;
   required?: boolean;
+  onTargetsChange?: (targets: AsyncAutocompleteOption[]) => void;
 };
 
 /** Shared "Applies to" form field used by guardrails, access policies, rate limits, and bulk target assignment. */
@@ -23,6 +24,7 @@ export function GatewayAppliesToField<TFieldValues extends FieldValues>({
   picker,
   everyoneOption,
   required,
+  onTargetsChange,
 }: GatewayAppliesToFieldProps<TFieldValues>) {
   return (
     <FormField
@@ -36,7 +38,10 @@ export function GatewayAppliesToField<TFieldValues extends FieldValues>({
           id={id}
           describedById={inputDescribedById}
           value={value}
-          onChange={onChange}
+          onChange={(next) => {
+            onChange(next);
+            onTargetsChange?.(next);
+          }}
           picker={picker}
           everyoneOption={everyoneOption}
           error={Boolean(error)}
