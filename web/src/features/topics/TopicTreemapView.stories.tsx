@@ -409,7 +409,8 @@ function GroupedTreemap({
         {...args}
         facet={story.facet}
         useTraces={storyTraces.get(story) ?? args.useTraces}
-        groupControls={controls}
+        showUnassigned={controls.grouped || controls.showUnassigned}
+        groupControls={controls.grouped ? controls : undefined}
       />
     </div>
   );
@@ -584,6 +585,38 @@ export const HideGroupFromMenu = meta.story({
     );
     await expect(
       canvas.getByRole("button", { name: /Labels: 1 of 3 shown/ }),
+    ).toBeVisible();
+  },
+});
+
+/** Generated groups can be switched off in the menu; the button stays to switch them back on. */
+export const UngroupFromMenu = meta.story({
+  name: "(Test) Flat in the menu lists the topics ungrouped and Grouped brings the groups back",
+  ...groupedStory(outcomeGroupsStory),
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
+    );
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole("tab", { name: "Flat" }));
+    await expect(
+      await canvas.findByRole("button", {
+        name: /^User stopped the generation, 48 traces/,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", {
+        name: /^Interrupted before a response, 4 topics/,
+      }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: /Groups: off/ }),
+    ).toBeVisible();
+    await userEvent.click(await body.findByRole("tab", { name: "Grouped" }));
+    await expect(
+      await canvas.findByRole("button", {
+        name: /^Interrupted before a response, 4 topics/,
+      }),
     ).toBeVisible();
   },
 });

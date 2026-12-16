@@ -342,6 +342,9 @@ function GroupTiles({
       const value = topicValue(group.count, total);
       const subtopicLines =
         width >= SUBTOPICS_MIN.width ? subtopicLineCount(height) : 0;
+      // A wide tile under the medium height still has room for its share.
+      const showValue =
+        tier === "large" || tier === "medium" || (width >= 112 && height >= 64);
       return (
         <button
           key={group.id}
@@ -359,16 +362,14 @@ function GroupTiles({
           {tier !== "tiny" && (
             <span className="flex min-h-0 flex-col gap-1">
               <span
-                className="text-foreground line-clamp-2 shrink-0 text-sm font-bold"
+                className={cn(
+                  "text-foreground shrink-0 text-sm font-bold",
+                  showValue && height < 92 ? "line-clamp-1" : "line-clamp-2",
+                )}
                 title={group.name}
               >
                 {group.name}
               </span>
-              {tier !== "small" && (
-                <span className="shrink-0 text-xs">
-                  {topicCountLabel(group.topics.length)}
-                </span>
-              )}
               {subtopicLines > 0 && (
                 <span className="mt-1 flex flex-col text-xs leading-5">
                   {group.topics.slice(0, subtopicLines).map((topic) => (
@@ -384,19 +385,24 @@ function GroupTiles({
               )}
             </span>
           )}
-          {(tier === "large" || tier === "medium") && (
-            <span className="flex shrink-0 flex-col gap-0.5">
+          {showValue && (
+            <span className="flex shrink-0 items-end justify-between gap-2">
+              <span className="flex min-w-0 flex-col gap-0.5 overflow-hidden text-xs">
+                <span className="whitespace-nowrap">
+                  {topicCountLabel(group.topics.length)}
+                </span>
+                {(tier === "large" || height >= 120) && (
+                  <span className="whitespace-nowrap">{value.secondary}</span>
+                )}
+              </span>
               <span
                 className={cn(
-                  "text-foreground font-bold tabular-nums",
+                  "text-foreground shrink-0 font-bold tabular-nums",
                   tier === "large" ? "text-2xl" : "text-lg",
                 )}
               >
                 {value.primary}
               </span>
-              {(tier === "large" || height >= 120) && (
-                <span className="text-xs">{value.secondary}</span>
-              )}
             </span>
           )}
         </button>

@@ -16,7 +16,6 @@ import { getQueryKey } from "@trpc/react-query";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
 import { useRouter } from "next/router";
-import useLocalStorage from "@/src/components/useLocalStorage";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import Page from "@/src/components/layouts/Page";
 import { ErrorPage } from "@/src/components/ErrorPage";
@@ -571,23 +570,16 @@ function TopicsWorkspaceContent({
   const groupFacet = shownResults.data?.facets.find(
     (facet) => facet.facetId === selectedFacetId,
   );
-  // Generated parent topics can be switched off for a flat list; labels always group.
-  const [groupByParent, setGroupByParent] = useLocalStorage(
-    "topicsGroupByParent",
-    true,
-  );
-  const hasParentGroups =
-    groupFacet?.groups?.some((group) => group.kind === "parent") ?? false;
   const facetGroups = useMemo(() => {
     // During a rolling deploy an older server sends no groups.
-    if (!groupFacet?.groups?.length || (hasParentGroups && !groupByParent))
+    if (!groupFacet?.groups?.length)
       return { groups: [], unassigned: undefined };
     const { topics } = prepareTopicDisplay(groupFacet, "treemap");
     return {
       groups: prepareTopicGroups(groupFacet, topics),
       unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
     };
-  }, [groupFacet, hasParentGroups, groupByParent]);
+  }, [groupFacet]);
   const groupView = useTopicGroupView({
     projectId,
     viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
@@ -627,6 +619,10 @@ function TopicsWorkspaceContent({
     setLayout: (layout) => {
       capture("topics:group_layout_changed", { layout });
       groupView.setLayout(layout);
+    },
+    setGrouped: (grouped) => {
+      capture("topics:group_by_parent_changed", { grouped });
+      groupView.setGrouped(grouped);
     },
   };
   const openExecution = (id: string) => {
@@ -772,7 +768,7 @@ function TopicsWorkspaceContent({
           </label>
         );
         // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
-        const groupMenu =
+        const viewOptions =
           facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
             <TopicGroupsMenu
               groups={facetGroups.groups}
@@ -783,25 +779,6 @@ function TopicsWorkspaceContent({
             />
           ) : (
             unassignedSwitch
-          );
-        const viewOptions =
-          hasParentGroups && !isHandheld ? (
-            <>
-              <label className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
-                <Switch
-                  size="sm"
-                  checked={groupByParent}
-                  onCheckedChange={(grouped) => {
-                    capture("topics:group_by_parent_changed", { grouped });
-                    setGroupByParent(grouped);
-                  }}
-                />
-                Group topics
-              </label>
-              {groupMenu}
-            </>
-          ) : (
-            groupMenu
           );
         const viewControls = (
           <>
@@ -1220,12 +1197,14 @@ function TopicsWorkspaceContent({
                           }}
                           tracePanelRef={setTracePanel}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
+                          // Ungrouped from the groups menu, the menu's Unassigned row still decides.
                           showUnassigned={
-                            (facetGroups.groups.length > 0 && !isHandheld) ||
-                            showUnassigned
+                            facetGroups.groups.length > 0 && !isHandheld
+                              ? groupView.grouped || groupView.showUnassigned
+                              : showUnassigned
                           }
                           groupControls={
-                            facetGroups.groups.length > 0
+                            facetGroups.groups.length > 0 && groupView.grouped
                               ? groupControls
                               : undefined
                           }

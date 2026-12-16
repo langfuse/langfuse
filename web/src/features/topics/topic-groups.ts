@@ -120,11 +120,14 @@ export type TopicGroupControls = {
   /** The group shown full size; null shows every shown group. */
   openGroupId: string | null;
   layout: TopicGroupLayout;
+  /** False lists generated groups' topics flat; labels always group. */
+  grouped: boolean;
   /** Unassigned drawn on the map; otherwise it waits in the rail. */
   showUnassigned: boolean;
   setGroupShown: (groupId: string, shown: boolean) => void;
   openGroup: (groupId: string | null) => void;
   setLayout: (layout: TopicGroupLayout) => void;
+  setGrouped: (grouped: boolean) => void;
   setShowUnassigned: (shown: boolean) => void;
   reset: () => void;
 };
@@ -145,8 +148,8 @@ function resolveShownGroups(
 
 /**
  * Group switches live for the session, per map and facet: group IDs change
- * with refits, and lasting defaults belong to the facet. The treemap layout is
- * a lasting preference.
+ * with refits, and lasting defaults belong to the facet. The treemap layout and
+ * grouping by generated groups are lasting preferences.
  */
 export function useTopicGroupView({
   projectId,
@@ -165,6 +168,10 @@ export function useTopicGroupView({
   const [layout, setLayout] = useLocalStorage<TopicGroupLayout>(
     "topicsTreemapGroupLayout",
     "groups",
+  );
+  const [groupByParent, setGrouped] = useLocalStorage(
+    "topicsGroupByParent",
+    true,
   );
   // Switching map or facet closes an open group.
   const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
@@ -197,10 +204,14 @@ export function useTopicGroupView({
     shownGroupIds,
     openGroupId,
     layout: layout === "topics" ? "topics" : "groups",
+    grouped:
+      groupByParent !== false ||
+      groups.every((group) => group.kind === "label"),
     showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? false,
     setGroupShown,
     openGroup,
     setLayout,
+    setGrouped,
     setShowUnassigned: (shown) => setGroupShown(UNASSIGNED_TOPIC_ID, shown),
     reset,
   };
