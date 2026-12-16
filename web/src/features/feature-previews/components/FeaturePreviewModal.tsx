@@ -79,12 +79,6 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
     },
   },
   {
-    flag: "unifiedTraceSessionView",
-    description: "Explore traces and their full session in one unified view.",
-    details:
-      "Switch between Trace and Session scope without leaving the trace UI. Requires the events-backed read path and a trace belonging to a session.",
-  },
-  {
     flag: "reports",
     description:
       "Show Reports in the project sidebar and enable Halo report tools.",

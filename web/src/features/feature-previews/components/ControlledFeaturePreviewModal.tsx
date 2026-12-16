@@ -63,17 +63,6 @@ export function ControlledFeaturePreviewModal({
     (authSession.data?.user?.featureFlags.sessionViewV2 === true ||
       authSession.data?.environment.enableExperimentalFeatures === true);
 
-  const enableExperimentalFeatures =
-    authSession.data?.environment.enableExperimentalFeatures === true;
-  const unifiedViewWarningReason = (() => {
-    if (!isV4) {
-      return `Unified Trace and Session View requires ${V4_PREVIEW_LABEL}.`;
-    }
-    if (enableExperimentalFeatures) {
-      return "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it.";
-    }
-    return undefined;
-  })();
   const sessionEvalsWarningReason = internalViewEnabled
     ? "Session evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
     : undefined;
@@ -100,17 +89,6 @@ export function ControlledFeaturePreviewModal({
           isToggling: setFeaturePreviewEnabled.isPending,
         }
       : undefined,
-    unifiedTraceSessionView: {
-      enabled:
-        isV4 &&
-        (authSession.data?.user?.featureFlags.unifiedTraceSessionView ===
-          true ||
-          enableExperimentalFeatures),
-      disabled: !isV4 || enableExperimentalFeatures,
-      warningReason: unifiedViewWarningReason,
-      onToggle: onToggle("unifiedTraceSessionView"),
-      isToggling: setFeaturePreviewEnabled.isPending,
-    },
     sessionViewV2: {
       enabled: isModernSessionEnabled,
       disabled:
