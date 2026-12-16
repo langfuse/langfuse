@@ -8,11 +8,15 @@ import {
   Hr,
   Html,
   Img,
+  Link,
   Preview,
   Section,
   Tailwind,
   Text,
 } from "@react-email/components";
+
+const DROP_NON_LLM_SPANS_DOCS_URL =
+  "https://langfuse.com/docs/administration/drop-non-llm-spans";
 
 export type CloudIngestionLimitEmailVariant = "warning" | "blocked";
 
@@ -93,7 +97,15 @@ export const CloudIngestionLimitEmailTemplate = ({
             </Text>
             <Text className="text-xs leading-5 text-[#666666]">
               Usage reconciles hourly, so up to about an hour of traffic can
-              pass the cap before ingestion pauses.
+              pass the cap before ingestion pauses. To reduce noisy telemetry,
+              see{" "}
+              <Link
+                href={DROP_NON_LLM_SPANS_DOCS_URL}
+                className="text-black underline"
+              >
+                Find and drop non-LLM spans
+              </Link>
+              .
             </Text>
             <Section className="mb-6 mt-6 text-center">
               <Button

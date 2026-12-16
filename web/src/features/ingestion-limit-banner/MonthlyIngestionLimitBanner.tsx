@@ -90,8 +90,16 @@ export function MonthlyIngestionLimitBanner({
             ? `Organization '${organizationName}' reached its monthly ingestion cap of ${limit} units (${usage} used). `
             : `Organization '${organizationName}' reached its monthly ingestion cap. `}
           {billingSettingsHref
-            ? "Raise or remove the cap in Usage & Billing to resume ingestion."
-            : "Ask an organization owner to raise or remove the cap to resume ingestion."}
+            ? "Raise or remove the cap in Usage & Billing to resume ingestion. "
+            : "Ask an organization owner to raise or remove the cap to resume ingestion. "}
+          <a
+            href="https://langfuse.com/docs/administration/drop-non-llm-spans"
+            target="_blank"
+            rel="noopener"
+            className="underline"
+          >
+            Find and drop non-LLM spans
+          </a>
         </p>
       </div>
       {billingSettingsHref && (

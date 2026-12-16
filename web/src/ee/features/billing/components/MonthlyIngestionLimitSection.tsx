@@ -14,6 +14,66 @@ import { api } from "@/src/utils/api";
 
 const MAX_MONTHLY_INGESTION_LIMIT = 2_147_483_647;
 const OVERAGE_USD_PER_100K_UNITS = 8;
+const MONTHLY_INGESTION_CAP_SECTION_ID = "monthly-ingestion-cap";
+
+function getNudgeStorageKey(orgId: string): string {
+  return `langfuse:monthlyIngestionCapNudgeDismissed:${orgId}`;
+}
+
+function isNudgeDismissedInStorage(orgId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(getNudgeStorageKey(orgId)) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function useMonthlyIngestionLimitNudge({
+  orgId,
+  enabled,
+}: {
+  orgId: string | undefined;
+  enabled: boolean;
+}) {
+  const [dismissedOrgs, setDismissedOrgs] = useState<Record<string, boolean>>(
+    {},
+  );
+  const { data } = api.cloudBilling.getMonthlyIngestionLimit.useQuery(
+    { orgId: orgId ?? "" },
+    { enabled: Boolean(enabled && orgId) },
+  );
+
+  const isDismissed = Boolean(
+    orgId && (dismissedOrgs[orgId] || isNudgeDismissedInStorage(orgId)),
+  );
+
+  const visible = Boolean(
+    enabled &&
+    orgId &&
+    !isDismissed &&
+    data?.canSetLimit === true &&
+    data.monthlyIngestionLimit === null,
+  );
+
+  const dismiss = () => {
+    if (!orgId) return;
+    try {
+      window.localStorage.setItem(getNudgeStorageKey(orgId), "true");
+    } catch {
+      // Ignore storage errors (e.g. private browsing or quota limits)
+    }
+    setDismissedOrgs((prev) => ({ ...prev, [orgId]: true }));
+  };
+
+  const scrollToSection = () => {
+    const section = document.getElementById(MONTHLY_INGESTION_CAP_SECTION_ID);
+    section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    section?.focus({ preventScroll: true });
+  };
+
+  return { visible, dismiss, scrollToSection };
+}
 
 interface MonthlyIngestionLimitSectionProps {
   orgId: string;
@@ -111,6 +171,17 @@ function MonthlyIngestionLimitForm({
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   });
+  const formattedCap =
+    data.monthlyIngestionLimit !== null
+      ? formatNumber(data.monthlyIngestionLimit, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        })
+      : null;
+  const formattedCurrentUsageUsd = formatNumber(
+    estimateMonthlyOverageUsd(data.currentCycleUsage, plan),
+    { minimumFractionDigits: 0, maximumFractionDigits: 2 },
+  );
   const formattedResetDate = new Date(
     data.billingCycleResetDate,
   ).toLocaleDateString("en-US", {
@@ -167,12 +238,7 @@ function MonthlyIngestionLimitForm({
                   Monthly ingestion cap
                 </p>
                 <p className="text-lg font-bold">
-                  {data.monthlyIngestionLimit !== null
-                    ? `${formatNumber(data.monthlyIngestionLimit, {
-                        minimumFractionDigits: 0,
-                        maximumFractionDigits: 0,
-                      })} units`
-                    : "No cap"}
+                  {formattedCap !== null ? `${formattedCap} units` : "No cap"}
                 </p>
               </div>
               <div>
@@ -183,16 +249,12 @@ function MonthlyIngestionLimitForm({
               </div>
             </div>
 
-            {data.monthlyIngestionLimit !== null && (
+            {data.monthlyIngestionLimit !== null && formattedCap !== null && (
               <div className="flex flex-col gap-1.5">
                 <div className="flex justify-between text-xs">
                   <span>
-                    {formatNumber(
-                      (data.currentCycleUsage / data.monthlyIngestionLimit) *
-                        100,
-                      { minimumFractionDigits: 0, maximumFractionDigits: 1 },
-                    )}
-                    % of monthly cap
+                    {formattedUsage} of {formattedCap} units used (≈ $
+                    {formattedCurrentUsageUsd}) this period
                   </span>
                   <span className="text-muted-foreground">
                     Email warning at 80% · Ingestion blocked at 100%
@@ -214,7 +276,16 @@ function MonthlyIngestionLimitForm({
             )}
 
             {data.monthlyIngestionLimitState === "BLOCKED" && (
-              <Banner variant="error" title="Ingestion suspended">
+              <Banner
+                variant="error"
+                title="Ingestion suspended"
+                actions={[
+                  {
+                    text: "Find and drop non-LLM spans",
+                    href: "https://langfuse.com/docs/administration/drop-non-llm-spans",
+                  },
+                ]}
+              >
                 This organization has reached its monthly ingestion cap. New
                 traces, observations, scores, and facet results are rejected
                 until you raise or remove the cap, or until the billing cycle
@@ -357,7 +428,11 @@ export function MonthlyIngestionLimitSection({
     );
 
   return (
-    <div className="flex flex-col gap-2 pt-4">
+    <div
+      id={MONTHLY_INGESTION_CAP_SECTION_ID}
+      tabIndex={-1}
+      className="flex flex-col gap-2 pt-4 outline-hidden"
+    >
       <div>
         <h3 className="font-bold">Monthly ingestion cap</h3>
         <p className="text-muted-foreground max-w-prose text-sm">
