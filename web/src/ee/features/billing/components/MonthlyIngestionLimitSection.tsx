@@ -344,7 +344,12 @@ export function MonthlyIngestionLimitSection({
   orgId,
   plan,
 }: MonthlyIngestionLimitSectionProps) {
-  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [feedbackState, setFeedbackState] = useState<{
+    orgId: string;
+    feedback: Feedback;
+  } | null>(null);
+  const feedback =
+    feedbackState?.orgId === orgId ? feedbackState.feedback : null;
   const { data, isLoading, error } =
     api.cloudBilling.getMonthlyIngestionLimit.useQuery(
       { orgId },
@@ -374,6 +379,13 @@ export function MonthlyIngestionLimitSection({
           Failed to load monthly ingestion cap: {error.message}
         </Banner>
       )}
+      {!isLoading && !error && data && !data.canSetLimit && (
+        <Card className="p-4">
+          <span className="text-muted-foreground text-sm">
+            Monthly ingestion caps are available on paid plans.
+          </span>
+        </Card>
+      )}
       {!isLoading && !error && data?.canSetLimit && (
         <MonthlyIngestionLimitForm
           key={`${data.monthlyIngestionLimit ?? "none"}-${data.monthlyIngestionLimitState ?? "ok"}`}
@@ -381,7 +393,9 @@ export function MonthlyIngestionLimitSection({
           plan={plan}
           data={data}
           feedback={feedback}
-          onFeedbackChange={setFeedback}
+          onFeedbackChange={(next) =>
+            setFeedbackState(next ? { orgId, feedback: next } : null)
+          }
         />
       )}
     </div>
