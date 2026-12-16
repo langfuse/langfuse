@@ -60,6 +60,8 @@ type GatewaySpendBudgetFieldProps<T extends GatewaySpendBudgetFormValues> = {
   control: Control<T>;
   /** What the budget caps: one key, all keys of a user, or the whole organization. */
   subject: keyof typeof requestsBySubject;
+  /** Marks the amount as required when the field is editable. */
+  required?: boolean;
   /** Locks the budget and explains why, e.g. while spend is not recorded. */
   disabledReason?: string;
   /** Links the "model has no price" callout to the Connections & Models overview, where each connection shows its unpriced models. */
@@ -72,6 +74,7 @@ export function GatewaySpendBudgetField<
 >({
   control,
   subject,
+  required,
   disabledReason,
   modelsHref,
 }: GatewaySpendBudgetFieldProps<T>) {
@@ -93,6 +96,7 @@ export function GatewaySpendBudgetField<
             budget={budget}
             subject={subject}
             label="Spend budget"
+            required={required}
             registerLabelTooltip={getTriggerProps}
           />
         </div>
@@ -105,13 +109,19 @@ export function GatewaySpendBudgetField<
 function GatewaySpendBudgetInputs<T extends GatewaySpendBudgetFormValues>({
   control,
   subject,
+  required,
   disabledReason,
   modelsHref,
 }: GatewaySpendBudgetFieldProps<T>) {
   const budget = useSpendBudget(control, subject, disabledReason, modelsHref);
 
   return (
-    <SpendBudgetSections budget={budget} subject={subject} label="Budget" />
+    <SpendBudgetSections
+      budget={budget}
+      subject={subject}
+      label="Budget"
+      required={required}
+    />
   );
 }
 
@@ -177,11 +187,13 @@ function SpendBudgetSections({
   budget,
   subject,
   label,
+  required,
   registerLabelTooltip,
 }: {
   budget: SpendBudget;
   subject: keyof typeof alertRecipientsBySubject;
   label: string;
+  required?: boolean;
   registerLabelTooltip?: TooltipTriggerPropsGetter;
 }) {
   return (
@@ -189,6 +201,7 @@ function SpendBudgetSections({
       <SpendBudgetControls
         budget={budget}
         label={label}
+        required={required && !budget.disabled}
         registerLabelTooltip={registerLabelTooltip}
       />
       <DisabledReasonTooltip reason={budget.disabledReason}>
@@ -205,10 +218,12 @@ function SpendBudgetSections({
 function SpendBudgetControls({
   budget,
   label,
+  required,
   registerLabelTooltip,
 }: {
   budget: SpendBudget;
   label: string;
+  required?: boolean;
   registerLabelTooltip?: TooltipTriggerPropsGetter;
 }) {
   const { control, description, disabled } = budget;
@@ -230,6 +245,7 @@ function SpendBudgetControls({
           <BudgetFieldSection
             label={label}
             htmlFor={amountId}
+            required={required}
             description={description}
             descriptionId={descriptionId}
             errorMessage={errorMessage}
@@ -245,6 +261,7 @@ function SpendBudgetControls({
                     field={amountField}
                     hasError={!!fieldState.error}
                     disabled={disabled}
+                    required={required}
                   />
                 </div>
                 <div className="min-w-[min(100%,22rem)] flex-1">
@@ -326,6 +343,7 @@ function AlertThresholdField({
 function BudgetFieldSection({
   label,
   htmlFor,
+  required,
   description,
   descriptionId,
   errorMessage,
@@ -335,6 +353,7 @@ function BudgetFieldSection({
 }: {
   label: string;
   htmlFor?: string;
+  required?: boolean;
   description: ReactNode;
   descriptionId: string;
   errorMessage?: string;
@@ -349,6 +368,11 @@ function BudgetFieldSection({
           {htmlFor ? (
             <label htmlFor={htmlFor} className="text-sm leading-none font-bold">
               {label}
+              {required ? (
+                <span aria-hidden className="text-destructive ml-1">
+                  *
+                </span>
+              ) : null}
             </label>
           ) : (
             <span className="text-sm leading-none font-bold">{label}</span>
@@ -468,6 +492,7 @@ function AmountInput({
   field,
   hasError,
   disabled,
+  required,
 }: {
   id: string;
   ariaDescribedBy?: string;
@@ -477,19 +502,21 @@ function AmountInput({
   >;
   hasError: boolean;
   disabled: boolean;
+  required?: boolean;
 }) {
   return (
     <Input
       id={id}
       valuePrefix="$"
       inputMode="decimal"
-      placeholder="100"
+      placeholder="e.g. 100"
       name={field.name}
       value={field.value}
       onChange={field.onChange}
       onBlur={field.onBlur}
       ref={field.ref}
       disabled={disabled}
+      required={required}
       error={hasError}
       aria-describedby={ariaDescribedBy}
       aria-invalid={hasError}

@@ -122,24 +122,20 @@ export function GatewayApiKeyDialog({
 }: GatewayApiKeyDialogProps) {
   const formId = useId();
   const isExpirationDisabled = disabledFields.includes("expiration");
+  const formSchema = isExpirationDisabled
+    ? gatewayApiKeyFormFieldsSchema
+    : gatewayApiKeyFormSchema;
   const form = useForm<GatewayApiKeyFormValues>({
     // A locked expiration may already lie in the past.
-    resolver: zodResolver(
-      isExpirationDisabled
-        ? gatewayApiKeyFormFieldsSchema
-        : gatewayApiKeyFormSchema,
-    ),
+    resolver: zodResolver(formSchema),
     defaultValues,
     mode: "onChange",
   });
-  const expiryPreset = useWatch({
-    control: form.control,
-    name: "expiryPreset",
-  });
-  const customExpiryError =
-    expiryPreset === "custom"
-      ? form.formState.errors.customExpiry?.message
-      : undefined;
+  const watchedValues = form.watch();
+  const submitDisabledReason = getSubmitDisabledReason(
+    formSchema,
+    watchedValues,
+  );
 
   const handleValidSubmit = (values: GatewayApiKeyFormValues) => {
     const expiresAt = resolveGatewayApiKeyExpiration(
@@ -167,14 +163,15 @@ export function GatewayApiKeyDialog({
     <Dialog
       title={title}
       size="md"
+      footerHint={submitDisabledReason}
       actions={[
         {
           label: submitLabel,
           type: "submit",
           form: formId,
           loading: isSubmitting,
-          disabled: !form.formState.isValid || !form.formState.isDirty,
-          disabledReason: customExpiryError,
+          disabled: Boolean(submitDisabledReason) || !form.formState.isDirty,
+          disabledReason: submitDisabledReason,
         },
       ]}
     >
@@ -358,6 +355,7 @@ function OptionalSections({
           <GatewaySpendBudgetField
             subject="key"
             control={form.control}
+            required
             disabledReason={spendBudgetDisabledReason}
             modelsHref={modelsHref}
           />
@@ -414,4 +412,32 @@ function OptionalSections({
       ) : null}
     </>
   );
+}
+
+function getSubmitDisabledReason(
+  schema: typeof gatewayApiKeyFormFieldsSchema | typeof gatewayApiKeyFormSchema,
+  values: GatewayApiKeyFormValues,
+) {
+  const parsed = schema.safeParse(values);
+  if (parsed.success) return undefined;
+  const issue = parsed.error.issues[0];
+  if (!issue) return "Fix the highlighted fields to continue.";
+  return formatSubmitDisabledReason(issue, values);
+}
+
+function formatSubmitDisabledReason(
+  issue: { path: readonly PropertyKey[]; message: string },
+  values: GatewayApiKeyFormValues,
+) {
+  const [root, nested] = issue.path;
+  if (root === "spendBudget" && nested === "limitUsd") {
+    if (values.spendBudget.limitUsd.trim().length === 0) {
+      return "Enter a spend budget amount.";
+    }
+    return `Spend budget: ${issue.message}`;
+  }
+  if (root === "customExpiry") {
+    return "Choose a future expiration date.";
+  }
+  return issue.message;
 }
