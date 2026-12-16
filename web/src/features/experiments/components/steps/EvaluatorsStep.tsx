@@ -27,7 +27,7 @@ function EvaluatorSelectorContent({
 }: {
   projectId: string;
   datasetId: string | null;
-  datasetVersion: string | undefined;
+  datasetVersion: Date | undefined;
   evaluatorAssignmentsRef: EvaluatorsStepProps["evaluatorAssignmentsRef"];
   evaluatorState: EvaluatorsStepProps["evaluatorState"];
   hasEvalReadAccess: boolean;
