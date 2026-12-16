@@ -6,7 +6,7 @@ import { SearchInput } from "@/src/components/design-system/fields/SearchInput/S
 import { Button } from "@/src/components/design-system/Button/Button";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
 import {
   useAgentInventory,
@@ -195,7 +195,9 @@ export function AgentSplitView({
   const sorted = orderByAgentCount(agents, counts.data);
   const countOf = (agent: string) => {
     const count = counts.data.get(agent);
-    return count === undefined ? "—" : compactNumberFormatter(count);
+    return count === undefined
+      ? "—"
+      : formatNumber(count, { notation: "compact" });
   };
   const loadingAgents = discovery.isPending && discovery.names.length === 0;
   const noMatch =

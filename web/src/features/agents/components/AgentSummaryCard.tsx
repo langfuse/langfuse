@@ -4,8 +4,8 @@ import { formatDistanceToNow } from "date-fns";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { chartFillColors } from "@/src/components/design-system/charts/constants.pure";
 import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type useAgentDashboard } from "../hooks/useAgentDashboard";
 import { useAgentLastRun } from "../hooks/useAgentLastRun";
 import { AgentAvatar } from "./AgentAvatar";
@@ -118,9 +118,9 @@ export function AgentSummaryCard({
           >
             {cost.total === null
               ? "—"
-              : compactNumberFormatter(cost.recordedModelCalls) +
+              : formatNumber(cost.recordedModelCalls, { notation: "compact" }) +
                 (cost.recordedModelCalls === 1 ? " call · " : " calls · ") +
-                costFormatter(cost.total)}
+                formatUsd(cost.total, { style: "adaptive" })}
           </span>
         </div>
         {priced && (
@@ -179,7 +179,7 @@ export function AgentSummaryCard({
                   <span className="text-muted-foreground font-mono text-xs tabular-nums">
                     {priced
                       ? shareText(model.cost / (cost.total ?? 1))
-                      : costFormatter(model.cost)}
+                      : formatUsd(model.cost, { style: "adaptive" })}
                   </span>
                 </button>
               </li>

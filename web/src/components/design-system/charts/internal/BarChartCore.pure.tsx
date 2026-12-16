@@ -3,6 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { scaleLinear } from "d3-scale";
 
+import { BarChartLineOverlay } from "@/src/components/design-system/charts/internal/BarChartLineOverlay.pure";
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer.pure";
 import {
   BAR_RADIUS,
@@ -912,52 +913,15 @@ function MultiSeriesBarChart({
                           );
                         })}
                         {line ? (
-                          <g pointerEvents="none" aria-hidden="true">
-                            <path
-                              d={linePath(
-                                lineValues.map((value, index) =>
-                                  value === null
-                                    ? null
-                                    : {
-                                        x:
-                                          (x(index) ?? plot.left) +
-                                          x.bandwidth() / 2,
-                                        y: y(value),
-                                      },
-                                ),
-                              )}
-                              fill="none"
-                              stroke={line.color}
-                              strokeWidth={1.5}
-                              strokeLinejoin="round"
-                              strokeLinecap="round"
-                            />
-                            {data.map((datum, index) => {
-                              const value = lineValues[index] ?? null;
-                              // A value between two gaps spans no segment; its dot keeps it visible.
-                              const isolated =
-                                (lineValues[index - 1] ?? null) === null &&
-                                (lineValues[index + 1] ?? null) === null;
-                              if (
-                                value === null ||
-                                (index !== activeIndex && !isolated)
-                              )
-                                return null;
-                              return (
-                                <circle
-                                  key={`${datum.key}-${index}`}
-                                  cx={
-                                    (x(index) ?? plot.left) + x.bandwidth() / 2
-                                  }
-                                  cy={y(value)}
-                                  r={3}
-                                  fill={line.color}
-                                  stroke="hsl(var(--background))"
-                                  strokeWidth={1.5}
-                                />
-                              );
-                            })}
-                          </g>
+                          <BarChartLineOverlay
+                            values={lineValues}
+                            color={line.color}
+                            activeIndex={activeIndex}
+                            x={(index) =>
+                              (x(index) ?? plot.left) + x.bandwidth() / 2
+                            }
+                            y={y}
+                          />
                         ) : null}
                       </CartesianChart>
                     )}
@@ -1043,19 +1007,4 @@ function MultiSeriesBarChart({
       ) : null}
     </div>
   );
-}
-
-/** A polyline through the points; a null breaks it. */
-function linePath(points: ({ x: number; y: number } | null)[]): string {
-  let path = "";
-  let open = false;
-  for (const point of points) {
-    if (!point) {
-      open = false;
-      continue;
-    }
-    path += (open ? "L" : "M") + point.x + " " + point.y;
-    open = true;
-  }
-  return path;
 }

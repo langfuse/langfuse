@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { ChartMarkTooltip } from "@/src/components/design-system/charts/ChartMarkTooltip/ChartMarkTooltip";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { identityOfAgent } from "../../marks/agentMarks";
 import { type FanOutMeasure } from "./fanOutFlows";
 import {
@@ -49,7 +49,10 @@ const NAME_TEXT = "text-sm font-bold";
 const MONO_TEXT = "text-2xs font-mono";
 
 const formatCount = (value: number) =>
-  compactNumberFormatter(value, value >= 10_000 ? 0 : 1);
+  formatNumber(value, {
+    notation: "compact",
+    maximumFractionDigits: value >= 10_000 ? 0 : 1,
+  });
 
 function bandHint(opensTrace: boolean, opensTraces: boolean) {
   if (opensTrace) return "Click to open a trace";
@@ -332,8 +335,8 @@ export function AgentFanOut({
                 />
               ))}
             </g>
-            <ChartMarkTooltip placementStrategy="chart-bottom">
-              {({ getReferenceProps }) => (
+            <ChartMarkTooltip>
+              {({ getMarkProps }) => (
                 <>
                   {bands.map((band, index) => {
                     const href =
@@ -346,19 +349,12 @@ export function AgentFanOut({
                         ? (openTraceOf?.(band.target.name, band.source.name) ??
                           null)
                         : null;
-                    const tip = getReferenceProps({
-                      type: "items",
+                    const tip = getMarkProps({
                       index,
                       heading: band.source.name + " → " + band.target.name,
                       hint: bandHint(openTrace !== null, href !== null),
-                      anchor: { type: "pointer" },
-                      items: [
-                        {
-                          id: "count",
-                          label: unit === "runs" ? "Runs" : "Traces",
-                          value: formatCount(band.value),
-                        },
-                      ],
+                      label: unit === "runs" ? "Runs" : "Traces",
+                      value: formatCount(band.value),
                     });
                     const ribbon = (
                       <path

@@ -5,9 +5,9 @@ import {
   type TracingSearchType,
 } from "@langfuse/shared";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
-import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import {
   AGENT_RUN_RECIPES,
   type AgentRecipe,
@@ -186,19 +186,21 @@ export function useAgentDashboard(context: AgentDashboardContext) {
   const stats: AgentStatTab[] = [
     {
       label: "Runs",
-      value: summary.data ? compactNumberFormatter(summary.data.total) : "—",
+      value: summary.data
+        ? formatNumber(summary.data.total, { notation: "compact" })
+        : "—",
       muted: !summary.data?.total,
       busy: summary.isPending,
     },
     {
       label: "Latency p95",
-      value: timed ? latencyFormatter(Number(p95)) : "—",
+      value: timed ? formatLatency(Number(p95)) : "—",
       muted: !timed || Number(p95) === 0,
       busy: latency.isPending,
     },
     {
       label: "Cost",
-      value: priced ? costFormatter(spend) : "—",
+      value: priced ? formatUsd(spend, { style: "adaptive" }) : "—",
       muted: !priced || spend === 0,
       busy: cost.isPending,
     },

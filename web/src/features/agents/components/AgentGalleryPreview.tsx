@@ -8,8 +8,8 @@ import { createTableColumn } from "@/src/components/design-system/table/columns/
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
-import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import { formatDistanceToNow } from "date-fns";
 import { Card } from "@/src/components/design-system/Card/Card";
 import {
@@ -94,8 +94,9 @@ function useAgentCost(scope: GalleryScope, name: string, enabled: boolean) {
   );
   const priced = (cost.data ?? []).filter((row) => row.costType === "total");
   if (priced.length === 0) return null;
-  return costFormatter(
+  return formatUsd(
     priced.reduce((total, row) => total + Number(row.sum_costByType ?? 0), 0),
+    { style: "adaptive" },
   );
 }
 const within = (value: number, a: number, b: number) =>
@@ -168,8 +169,8 @@ function TrendHover({
   const withTime =
     (times[1]?.getTime() ?? DAY) - (times[0]?.getTime() ?? 0) < DAY;
   return (
-    <ChartMarkTooltip placementStrategy="chart-bottom">
-      {({ activeIndex, hideTooltip, getReferenceProps }) => {
+    <ChartMarkTooltip>
+      {({ activeIndex, hideTooltip, getMarkProps }) => {
         const active =
           activeIndex === undefined ? undefined : points[activeIndex];
         const track = (event: PointerEvent<SVGRectElement>) => {
@@ -187,18 +188,12 @@ function TrendHover({
           const point = points[index];
           const time = times[index];
           if (!point) return;
-          getReferenceProps({
-            type: "items",
+          getMarkProps({
             index,
             heading: time ? intervalLabel(time, withTime) : undefined,
-            anchor: { type: "point", x: point.x, y: point.y },
-            items: [
-              {
-                id: "value",
-                label: scope.measure === "runs" ? "Runs" : "Traces",
-                value: (values[index] ?? 0).toLocaleString(),
-              },
-            ],
+            point,
+            label: scope.measure === "runs" ? "Runs" : "Traces",
+            value: (values[index] ?? 0).toLocaleString(),
           }).onPointerMove(event);
         };
         return (
@@ -567,7 +562,7 @@ function PlusNumbers({ item, scope }: ItemProps) {
       <span className={PLUS_CELLS.cost}>{cost}</span>
       <span className={PLUS_CELLS.latency}>
         {p95 !== null && p95 !== undefined
-          ? "p95 " + latencyFormatter(Number(p95))
+          ? "p95 " + formatLatency(Number(p95))
           : null}
       </span>
       {lastRun && (

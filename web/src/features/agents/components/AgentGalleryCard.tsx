@@ -7,7 +7,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { type AgentName } from "../lib/discovery";
 import { activityValues, agentQuery } from "../lib/agentQueries";
 import { agentHref } from "../lib/agentLinks";
@@ -52,7 +52,7 @@ export function AgentGalleryCard({
     0,
   );
   const formattedCount = summary.data
-    ? compactNumberFormatter(summary.data.total)
+    ? formatNumber(summary.data.total, { notation: "compact" })
     : "—";
   const href = agentHref(projectId, agent.name, range);
   return (

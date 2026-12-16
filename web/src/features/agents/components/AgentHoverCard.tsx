@@ -1,9 +1,9 @@
 import { Fragment, useState, type ComponentProps } from "react";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
-import { latencyFormatter } from "@/src/fns/formatting/latencyFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import { useAgentCostTotal } from "../hooks/useAgentCostTotal";
 import { useAgentLatencyP95 } from "../hooks/useAgentLatencyP95";
 import { useAgentListCounts } from "../hooks/useAgentListCounts";
@@ -30,17 +30,18 @@ function AgentSummary({
     {
       label: "Runs",
       pending: runs.isPending,
-      value: count == null ? "–" : compactNumberFormatter(count),
+      value: count == null ? "–" : formatNumber(count, { notation: "compact" }),
     },
     {
       label: "Cost",
       pending: cost.isPending,
-      value: cost.data == null ? "–" : costFormatter(cost.data),
+      value:
+        cost.data == null ? "–" : formatUsd(cost.data, { style: "adaptive" }),
     },
     {
       label: "Latency",
       pending: latency.isPending,
-      value: latency.data === null ? "–" : latencyFormatter(latency.data),
+      value: latency.data === null ? "–" : formatLatency(latency.data),
     },
   ];
   return (
