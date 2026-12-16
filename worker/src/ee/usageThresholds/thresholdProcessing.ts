@@ -369,6 +369,7 @@ export type OrgUpdateData = {
   cloudBillingCycleUpdatedAt: Date;
   cloudFreeTierUsageThresholdState: string | null;
   cloudMonthlyIngestionLimitState: string | null;
+  expectedCloudMonthlyIngestionLimit?: number | null;
   shouldInvalidateCache: boolean; // For API key cache invalidation
 };
 
@@ -490,6 +491,7 @@ export async function processThresholds(
       cloudBillingCycleUpdatedAt: new Date(),
       cloudFreeTierUsageThresholdState: null,
       cloudMonthlyIngestionLimitState: currentCapState,
+      expectedCloudMonthlyIngestionLimit: cap,
       shouldInvalidateCache,
     };
 

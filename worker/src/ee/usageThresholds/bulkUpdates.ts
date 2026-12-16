@@ -62,19 +62,45 @@ export async function bulkUpdateOrganizations(
     try {
       // Execute all updates in this chunk within a single transaction
       await prisma.$transaction(
-        chunk.map((update) =>
-          prisma.organization.update({
-            where: { id: update.orgId },
-            data: {
-              cloudCurrentCycleUsage: update.cloudCurrentCycleUsage,
-              cloudBillingCycleUpdatedAt: update.cloudBillingCycleUpdatedAt,
-              cloudFreeTierUsageThresholdState:
-                update.cloudFreeTierUsageThresholdState,
-              cloudMonthlyIngestionLimitState:
-                update.cloudMonthlyIngestionLimitState,
-            },
-          }),
-        ),
+        chunk.flatMap((update) => {
+          if (update.expectedCloudMonthlyIngestionLimit === undefined) {
+            return [
+              prisma.organization.update({
+                where: { id: update.orgId },
+                data: {
+                  cloudCurrentCycleUsage: update.cloudCurrentCycleUsage,
+                  cloudBillingCycleUpdatedAt: update.cloudBillingCycleUpdatedAt,
+                  cloudFreeTierUsageThresholdState:
+                    update.cloudFreeTierUsageThresholdState,
+                  cloudMonthlyIngestionLimitState:
+                    update.cloudMonthlyIngestionLimitState,
+                },
+              }),
+            ];
+          }
+          return [
+            prisma.organization.update({
+              where: { id: update.orgId },
+              data: {
+                cloudCurrentCycleUsage: update.cloudCurrentCycleUsage,
+                cloudBillingCycleUpdatedAt: update.cloudBillingCycleUpdatedAt,
+                cloudFreeTierUsageThresholdState:
+                  update.cloudFreeTierUsageThresholdState,
+              },
+            }),
+            prisma.organization.updateMany({
+              where: {
+                id: update.orgId,
+                cloudMonthlyIngestionLimit:
+                  update.expectedCloudMonthlyIngestionLimit,
+              },
+              data: {
+                cloudMonthlyIngestionLimitState:
+                  update.cloudMonthlyIngestionLimitState,
+              },
+            }),
+          ];
+        }),
       );
 
       successCount += chunk.length;
@@ -168,11 +194,11 @@ export async function bulkUpdateOrganizationsRawSQL(
     const totalChunks = Math.ceil(updates.length / chunkSize);
 
     try {
-      // Build VALUES clause: (id, usage, updated_at, free_tier_state, monthly_limit_state)
+      // Build VALUES clause: (id, usage, updated_at, free_tier_state, monthly_limit_state, guard_monthly_limit, expected_monthly_limit)
       const valuesClauses = chunk
         .map((_, idx) => {
-          const base = idx * 5; // 5 parameters per org
-          return `($${base + 1}, $${base + 2}::integer, $${base + 3}::timestamptz, $${base + 4}, $${base + 5})`;
+          const base = idx * 7; // 7 parameters per org
+          return `($${base + 1}, $${base + 2}::integer, $${base + 3}::timestamptz, $${base + 4}, $${base + 5}, $${base + 6}::boolean, $${base + 7}::integer)`;
         })
         .join(", ");
 
@@ -182,6 +208,8 @@ export async function bulkUpdateOrganizationsRawSQL(
         update.cloudBillingCycleUpdatedAt,
         update.cloudFreeTierUsageThresholdState,
         update.cloudMonthlyIngestionLimitState,
+        update.expectedCloudMonthlyIngestionLimit !== undefined,
+        update.expectedCloudMonthlyIngestionLimit ?? null,
       ]);
 
       // Execute single bulk UPDATE for entire chunk
@@ -190,8 +218,13 @@ export async function bulkUpdateOrganizationsRawSQL(
           cloud_current_cycle_usage = v.usage::integer,
           cloud_billing_cycle_updated_at = v.updated_at::timestamptz,
           cloud_free_tier_usage_threshold_state = v.free_tier_state,
-          cloud_monthly_ingestion_limit_state = v.monthly_limit_state
-        FROM (VALUES ${valuesClauses}) AS v(id, usage, updated_at, free_tier_state, monthly_limit_state)
+          cloud_monthly_ingestion_limit_state = CASE
+            WHEN v.guard_monthly_limit::boolean
+              AND o.cloud_monthly_ingestion_limit IS DISTINCT FROM v.expected_monthly_limit::integer
+            THEN o.cloud_monthly_ingestion_limit_state
+            ELSE v.monthly_limit_state
+          END
+        FROM (VALUES ${valuesClauses}) AS v(id, usage, updated_at, free_tier_state, monthly_limit_state, guard_monthly_limit, expected_monthly_limit)
         WHERE o.id::text = v.id::text`,
         ...params,
       );

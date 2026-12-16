@@ -344,6 +344,7 @@ describe("processThresholds", () => {
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
         cloudMonthlyIngestionLimitState: null,
+        expectedCloudMonthlyIngestionLimit: null,
         shouldInvalidateCache: false,
       });
 
@@ -375,6 +376,7 @@ describe("processThresholds", () => {
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
         cloudMonthlyIngestionLimitState: null,
+        expectedCloudMonthlyIngestionLimit: null,
         shouldInvalidateCache: false,
       });
 
@@ -401,6 +403,7 @@ describe("processThresholds", () => {
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
         cloudMonthlyIngestionLimitState: null,
+        expectedCloudMonthlyIngestionLimit: null,
         shouldInvalidateCache: true,
       });
 
@@ -430,6 +433,7 @@ describe("processThresholds", () => {
         cloudBillingCycleUpdatedAt: expect.any(Date),
         cloudFreeTierUsageThresholdState: null,
         cloudMonthlyIngestionLimitState: null,
+        expectedCloudMonthlyIngestionLimit: null,
         shouldInvalidateCache: false,
       });
 

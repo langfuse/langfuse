@@ -580,7 +580,11 @@ describe("org suspension rides as a boolean, not a policy", () => {
       mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "false";
       const disabledCtx = await contextFor(
         { authorization: "privateKey", apiKey: apiKey() },
-        orgRow({ cloudMonthlyIngestionLimitState: "BLOCKED" }),
+        orgRow({
+          cloudMonthlyIngestionLimit: 100,
+          cloudCurrentCycleUsage: 100,
+          cloudMonthlyIngestionLimitState: "BLOCKED",
+        }),
       );
       const disabledOrg =
         disabledCtx.principal.kind === "apiKey"
@@ -591,13 +595,45 @@ describe("org suspension rides as a boolean, not a policy", () => {
       mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = "true";
       const enabledCtx = await contextFor(
         { authorization: "privateKey", apiKey: apiKey() },
-        orgRow({ cloudMonthlyIngestionLimitState: "BLOCKED" }),
+        orgRow({
+          cloudMonthlyIngestionLimit: 100,
+          cloudCurrentCycleUsage: 100,
+          cloudMonthlyIngestionLimitState: "BLOCKED",
+        }),
       );
       const enabledOrg =
         enabledCtx.principal.kind === "apiKey"
           ? enabledCtx.principal.organizations[0]
           : null;
       expect(enabledOrg?.isIngestionSuspended).toBe(true);
+
+      const raisedLimitCtx = await contextFor(
+        { authorization: "privateKey", apiKey: apiKey() },
+        orgRow({
+          cloudMonthlyIngestionLimit: 500,
+          cloudCurrentCycleUsage: 100,
+          cloudMonthlyIngestionLimitState: "BLOCKED",
+        }),
+      );
+      const raisedLimitOrg =
+        raisedLimitCtx.principal.kind === "apiKey"
+          ? raisedLimitCtx.principal.organizations[0]
+          : null;
+      expect(raisedLimitOrg?.isIngestionSuspended).toBe(false);
+
+      const removedLimitCtx = await contextFor(
+        { authorization: "privateKey", apiKey: apiKey() },
+        orgRow({
+          cloudMonthlyIngestionLimit: null,
+          cloudCurrentCycleUsage: 100,
+          cloudMonthlyIngestionLimitState: "BLOCKED",
+        }),
+      );
+      const removedLimitOrg =
+        removedLimitCtx.principal.kind === "apiKey"
+          ? removedLimitCtx.principal.organizations[0]
+          : null;
+      expect(removedLimitOrg?.isIngestionSuspended).toBe(false);
     } finally {
       mutableEnv.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED = original;
     }

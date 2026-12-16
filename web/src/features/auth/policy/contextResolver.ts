@@ -366,7 +366,11 @@ function toPrincipalOrganization(
     isIngestionSuspended:
       org.cloudFreeTierUsageThresholdState === "BLOCKED" ||
       (env.LANGFUSE_CLOUD_INGESTION_LIMIT_ENFORCEMENT_ENABLED === "true" &&
-        org.cloudMonthlyIngestionLimitState === "BLOCKED"),
+        org.cloudMonthlyIngestionLimitState === "BLOCKED" &&
+        org.cloudMonthlyIngestionLimit !== null &&
+        org.cloudMonthlyIngestionLimit > 0 &&
+        (org.cloudCurrentCycleUsage === null ||
+          org.cloudCurrentCycleUsage >= org.cloudMonthlyIngestionLimit)),
     accessAuditLogEnabled: org.accessAuditLogEnabled,
   };
 }
