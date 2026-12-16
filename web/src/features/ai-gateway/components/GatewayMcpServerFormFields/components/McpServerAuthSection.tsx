@@ -300,7 +300,14 @@ export function McpServerAuthSection({
               ariaLabel="OAuth credential scope"
               value={authType}
               options={OAUTH_SCOPE_OPTIONS}
-              disabled={readOnly || isEditMode}
+              disabled={
+                isEditMode
+                  ? {
+                      disabledReason:
+                        "Credential scope cannot be changed after creation. Delete and recreate the server to change it.",
+                    }
+                  : readOnlyDisabled
+              }
               onChange={(v) => setAuthType(v as GatewayMcpAuthType)}
             />
 
