@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
-import { DownloadIcon } from "@langfuse/icons";
+import Link from "next/link";
+import { ArrowUpRight, DownloadIcon } from "@langfuse/icons";
 
 import { Card } from "@/src/components/ui/card";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { Progress } from "@/src/components/design-system/Progress/Progress";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { TimeRangePicker } from "@/src/components/date-picker";
@@ -46,7 +48,7 @@ const UNIT_TYPE_LABELS: Record<
   traces: "Traces",
   observations: "Observations",
   scores: "Scores",
-  topicFacetSummaries: "Facet summaries",
+  topicFacetSummaries: "Facet results",
 };
 
 const GRANULARITY_LABELS: Record<UsageBreakdown["granularity"], string> = {
@@ -132,6 +134,13 @@ const toCsvRows = (breakdown: UsageBreakdown) => {
     );
 };
 
+const formatSharePercent = (share: number) => {
+  const pct = share * 100;
+  if (pct === 0) return "0%";
+  if (pct < 0.1) return "<0.1%";
+  return `${pct.toFixed(1)}%`;
+};
+
 const toCsvFileName = (breakdown: UsageBreakdown, from: Date, to: Date) => {
   const day = (date: Date) => date.toISOString().slice(0, 10);
   return `usage-breakdown-${GRANULARITY_LABELS[breakdown.granularity]}-${day(from)}-to-${day(to)}`;
@@ -194,6 +203,36 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
     return { type: "empty" };
   })();
 
+  const projectTotals = useMemo(() => {
+    if (!breakdown.data) return [];
+    const totalsByProject = new Map<string, number>();
+    for (const row of breakdown.data.rows) {
+      totalsByProject.set(
+        row.projectId,
+        (totalsByProject.get(row.projectId) ?? 0) + row.count,
+      );
+    }
+    const orgTotal = [...totalsByProject.values()].reduce(
+      (sum, n) => sum + n,
+      0,
+    );
+    return breakdown.data.projects
+      .map((project) => {
+        const units = totalsByProject.get(project.id) ?? 0;
+        return {
+          id: project.id,
+          name: project.name,
+          units,
+          share: orgTotal > 0 ? units / orgTotal : 0,
+        };
+      })
+      .sort((a, b) => b.units - a.units || a.name.localeCompare(b.name));
+  }, [breakdown.data]);
+
+  const projectLinkQuery = absoluteTimeRange
+    ? `?from=${encodeURIComponent(absoluteTimeRange.from.toISOString())}&to=${encodeURIComponent(absoluteTimeRange.to.toISOString())}`
+    : "";
+
   return (
     <Card className="flex flex-col gap-3 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -248,6 +287,75 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
       <div className="h-80">
         <VisualizationFrame content={content} />
       </div>
+      {projectTotals.length > 0 && (
+        <div className="border-t pt-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-xs font-bold">Usage by project</h4>
+            <span className="text-muted-foreground text-xs">
+              Select a project for unit type, observation name, and environment
+              breakdown
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="text-muted-foreground border-b text-xs">
+                  <th className="pr-3 pb-1.5 font-normal">Project</th>
+                  <th className="px-3 pb-1.5 text-right font-normal">Units</th>
+                  <th className="w-40 px-3 pb-1.5 font-normal">Share</th>
+                  <th className="pb-1.5 pl-3 text-right font-normal">
+                    Drill-down
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {projectTotals.map((project) => (
+                  <tr key={project.id} className="hover:bg-muted/40">
+                    <td className="py-1.5 pr-3">
+                      <Link
+                        href={`/project/${project.id}/settings/usage${projectLinkQuery}`}
+                        className="hover:underline"
+                      >
+                        {project.name}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-mono text-xs tabular-nums">
+                      {formatNumber(project.units, {
+                        minimumFractionDigits: 0,
+                        maximumFractionDigits: 0,
+                      })}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      <div className="flex items-center gap-2">
+                        <div className="w-20 shrink-0">
+                          <Progress
+                            value={Math.min(
+                              100,
+                              Math.max(0, project.share * 100),
+                            )}
+                          />
+                        </div>
+                        <span className="text-muted-foreground w-11 text-right font-mono text-xs tabular-nums">
+                          {formatSharePercent(project.share)}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-1.5 pl-3 text-right">
+                      <Link
+                        href={`/project/${project.id}/settings/usage${projectLinkQuery}`}
+                        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
+                      >
+                        <span>View breakdown</span>
+                        <ArrowUpRight size="sm" aria-hidden />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {breakdown.data?.usageRecordedFrom &&
         absoluteTimeRange &&
         absoluteTimeRange.from < new Date(breakdown.data.usageRecordedFrom) && (

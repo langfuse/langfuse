@@ -681,10 +681,19 @@ export {
   type BillableUnitBucketGranularity,
   bucketStartSql,
   getBillableEventsLedgerStart,
+  getBillableUnitBucketGranularity,
+  getBillableUnitBucketStarts,
   getBillableUnitCountsByProjectAndBucket,
   getBillableUnitCountsByProjectInWindow,
   getBillableUnitCountsForAllProjectsInRange,
 } from "./repositories/billable-events";
+export {
+  getProjectUsageBreakdown,
+  type ProjectUsageBreakdownItem,
+  type ProjectUsageBreakdownParams,
+  type ProjectUsageBreakdownResult,
+  type ProjectUsageTimeSeriesRow,
+} from "./repositories/project-usage-breakdown";
 export { getTopicSetupTraceCount } from "./repositories/topic-setup-events";
 export {
   getTopicSetupTraceBounds,

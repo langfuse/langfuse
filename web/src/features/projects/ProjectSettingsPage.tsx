@@ -52,6 +52,7 @@ import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { ProjectUsageBreakdown } from "@/src/features/project-usage/components/ProjectUsageBreakdown";
 import { useSession } from "next-auth/react";
 
 type ProjectSettingsPageEntry = {
@@ -79,6 +80,10 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
   const showScoreConfigSettings = useHasProjectAccess({
     projectId: project?.id,
     scope: "scoreConfigs:read",
+  });
+  const showUsageSettings = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "metrics:read",
   });
   const showV4Migration = useV4UpgradeUiFlag();
   const canReadGroups = useHasProjectAccess({
@@ -108,6 +113,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showProtectedLabelsSettings,
     showProjectNotificationChannels,
     showScoreConfigSettings,
+    showUsageSettings,
     showV4Migration,
     showGroups,
     showHaloAutomations,
@@ -123,6 +129,7 @@ const getProjectSettingsPages = ({
   showProtectedLabelsSettings,
   showProjectNotificationChannels,
   showScoreConfigSettings,
+  showUsageSettings,
   showV4Migration,
   showGroups,
   showHaloAutomations,
@@ -135,6 +142,7 @@ const getProjectSettingsPages = ({
   showProtectedLabelsSettings: boolean;
   showProjectNotificationChannels: boolean;
   showScoreConfigSettings: boolean;
+  showUsageSettings: boolean;
   showV4Migration: boolean;
   showGroups: boolean;
   showHaloAutomations: boolean;
@@ -352,6 +360,27 @@ const getProjectSettingsPages = ({
         )}
       </div>
     ),
+  },
+  {
+    title: "Usage",
+    slug: "usage",
+    cmdKKeywords: [
+      "usage",
+      "billable",
+      "units",
+      "traces",
+      "observations",
+      "scores",
+      "environment",
+      "breakdown",
+    ],
+    content: (
+      <div>
+        <Header title="Usage" />
+        <ProjectUsageBreakdown projectId={project.id} />
+      </div>
+    ),
+    show: showUsageSettings,
   },
   {
     title: "Billing",

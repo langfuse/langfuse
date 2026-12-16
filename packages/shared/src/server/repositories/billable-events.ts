@@ -11,6 +11,85 @@ export type BillableEventType =
 export type BillableUnitBucketGranularity = "hour" | "day" | "week" | "month";
 
 const BILLING_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * Picks calendar-aligned UTC buckets for a usage window: hourly up to two
+ * days, daily up to two months, weekly up to half a year, monthly beyond.
+ */
+export const getBillableUnitBucketGranularity = (
+  from: Date,
+  to: Date,
+): BillableUnitBucketGranularity => {
+  const spanMs = to.getTime() - from.getTime();
+  if (spanMs <= 2 * DAY_MS) return "hour";
+  if (spanMs <= 62 * DAY_MS) return "day";
+  if (spanMs <= 183 * DAY_MS) return "week";
+  return "month";
+};
+
+/** Must start buckets where `bucketStartSql` does. */
+const startOfBillableUnitBucket = (
+  date: Date,
+  granularity: BillableUnitBucketGranularity,
+): Date => {
+  const d = new Date(date);
+  switch (granularity) {
+    case "hour":
+      d.setUTCMinutes(0, 0, 0);
+      return d;
+    case "day":
+      d.setUTCHours(0, 0, 0, 0);
+      return d;
+    case "week":
+      d.setUTCHours(0, 0, 0, 0);
+      d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+      return d;
+    case "month":
+      d.setUTCHours(0, 0, 0, 0);
+      d.setUTCDate(1);
+      return d;
+  }
+};
+
+const nextBillableUnitBucket = (
+  bucket: Date,
+  granularity: BillableUnitBucketGranularity,
+): Date => {
+  const d = new Date(bucket);
+  switch (granularity) {
+    case "hour":
+      d.setUTCHours(d.getUTCHours() + 1);
+      return d;
+    case "day":
+      d.setUTCDate(d.getUTCDate() + 1);
+      return d;
+    case "week":
+      d.setUTCDate(d.getUTCDate() + 7);
+      return d;
+    case "month":
+      d.setUTCMonth(d.getUTCMonth() + 1);
+      return d;
+  }
+};
+
+/** Every UTC bucket start overlapping `[from, to)`, so empty periods keep a slot. */
+export const getBillableUnitBucketStarts = (
+  from: Date,
+  to: Date,
+  granularity: BillableUnitBucketGranularity,
+): Date[] => {
+  const buckets: Date[] = [];
+  for (
+    let bucket = startOfBillableUnitBucket(from, granularity);
+    bucket < to;
+    bucket = nextBillableUnitBucket(bucket, granularity)
+  ) {
+    buckets.push(bucket);
+  }
+  return buckets;
+};
 
 /**
  * UTC bucket start of a DateTime column; weeks start on Monday. Code that
