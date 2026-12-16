@@ -761,60 +761,6 @@ fn named_match_group_preserves_surrounding_boundaries_and_catches_adjacent_words
 }
 
 #[test]
-fn leading_guard_reads_the_last_char_of_the_previous_match() {
-    // `india_pan` and the printed 4-4-4 `india_aadhaar` pattern in one redact matcher.
-    let pan = r"\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b".to_owned();
-    let aadhaar = r"(?:^|[^0-9A-Za-z_ .+-]|(?:^|[^0-9.+-]) )(?<__lf_match>[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))".to_owned();
-    let card_prefix = r"\b4111\b".to_owned();
-    let label_key = r"key:".to_owned();
-    let compiled =
-        regex::matcher(&[(0, &pan), (1, &aadhaar), (2, &card_prefix), (3, &label_key)]).unwrap();
-    let mut caps = compiled.regex.create_captures();
-    let mut redact_all = |text: &str| {
-        let mut spans = Vec::new();
-        regex::for_each_match(&compiled.regex, &mut caps, text, |_, start, end| {
-            spans.push(RedactionSpan {
-                start,
-                end,
-                priority: 0,
-                label: "[PII]",
-            });
-        });
-        redact::apply_redactions(text, &mut spans)
-    };
-
-    assert_eq!(
-        redact_all("ABCPE1234F 2345 6789 0123").as_deref(),
-        Some("[PII] [PII]")
-    );
-    assert_eq!(
-        redact_all("PAN ABCPE1234F 2345-6789-0123, ABCPE1234F").as_deref(),
-        Some("PAN [PII] [PII], [PII]")
-    );
-    // The guard still rejects a digit before the space, so the tail of a card
-    // number is not taken for an Aadhaar after the first group is redacted.
-    assert_eq!(
-        redact_all("4111 2345 6789 0123").as_deref(),
-        Some("[PII] 2345 6789 0123")
-    );
-    // The guard is the previous match's last char and the token starts right at
-    // the resume position.
-    assert_eq!(
-        redact_all("key:2345 6789 0123").as_deref(),
-        Some("[PII][PII]")
-    );
-}
-
-#[test]
-fn lookback_search_never_repeats_or_drops_adjacent_full_matches() {
-    // Searching one char back first finds the previous match again; the loop must
-    // search again from the resume position instead of reporting or stopping on it.
-    let spans = collect_pattern_spans("\u{200B}", "\u{200B}\u{200B}x\u{200B}", "[ZW]");
-    let ranges: Vec<(usize, usize)> = spans.iter().map(|span| (span.start, span.end)).collect();
-    assert_eq!(ranges, vec![(0, 3), (3, 6), (7, 10)]);
-}
-
-#[test]
 fn regex_with_multibyte_utf8_never_splits_codepoints() {
     let pattern = r"(?:^|[^A-Za-z0-9_-])(?<__lf_match>acme_[A-Za-z0-9_-]{16,})(?:$|[^A-Za-z0-9_-])";
     let text = "鍵acme_1234567890abcdef🔑";

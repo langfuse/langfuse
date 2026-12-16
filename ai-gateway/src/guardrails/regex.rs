@@ -150,13 +150,6 @@ pub(super) fn matcher(patterns: &[(usize, &String)]) -> Option<Matcher> {
 /// prefixes, and compressed IPv6) report only that group and resume right after
 /// it so adjacent tokens still match. User-authored custom regexes with regular
 /// capture groups report their full match.
-///
-/// A leading boundary guard may consume the character before its token (for
-/// example `(?:^|[^0-9]) ` before a space-separated number). When the previous
-/// match ended right there, that character lies before the resume position, so
-/// each search starts one character earlier and its result is kept only if the
-/// reported span starts at the resume position or later; otherwise the search
-/// runs again from the resume position.
 pub(super) fn for_each_match(
     regex: &meta::Regex,
     caps: &mut Captures,
@@ -165,13 +158,15 @@ pub(super) fn for_each_match(
 ) {
     let mut pos = 0usize;
     while pos <= text.len() {
-        let lookback = text.floor_char_boundary(pos.saturating_sub(1));
-        let mut found = find_reported_span(regex, caps, text, lookback);
-        if lookback < pos && found.is_some_and(|(_, raw_start, _)| raw_start < pos) {
-            found = find_reported_span(regex, caps, text, pos);
-        }
-        let Some((pattern, raw_start, raw_end)) = found else {
+        let input = Input::new(text.as_bytes()).range(pos..text.len());
+        regex.captures(input, caps);
+        let Some(full) = caps.get_match() else {
             break;
+        };
+        let pattern = full.pattern();
+        let (raw_start, raw_end) = match caps.get_group_by_name(MATCH_CAPTURE_GROUP_NAME) {
+            Some(group) => (group.start, group.end),
+            None => (full.start(), full.end()),
         };
         let start = text.floor_char_boundary(raw_start);
         let end = text.ceil_char_boundary(raw_end);
@@ -184,20 +179,4 @@ pub(super) fn for_each_match(
             break;
         }
     }
-}
-
-/// The first `LeftmostFirst` match at or after `from`, as `(pattern, start,
-/// end)` of its `__lf_match` group when present, else of the full match.
-fn find_reported_span(
-    regex: &meta::Regex,
-    caps: &mut Captures,
-    text: &str,
-    from: usize,
-) -> Option<(PatternID, usize, usize)> {
-    regex.captures(Input::new(text.as_bytes()).range(from..text.len()), caps);
-    let full = caps.get_match()?;
-    Some(match caps.get_group_by_name(MATCH_CAPTURE_GROUP_NAME) {
-        Some(group) => (full.pattern(), group.start, group.end),
-        None => (full.pattern(), full.start(), full.end()),
-    })
 }
