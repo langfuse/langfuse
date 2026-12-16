@@ -22,7 +22,11 @@ function focusNextFrame(field: HTMLTextAreaElement) {
 }
 
 /** Home's entry to Halo: asking here opens the conversation in full page. */
-export function InAppAgentHomeComposer() {
+export function InAppAgentHomeComposer({
+  onFieldGrowthChange,
+}: {
+  onFieldGrowthChange?: (growthPx: number) => void;
+}) {
   const { isAiFeaturesOff, setLayoutMode, setOpen, submit } = useInAppAiAgent();
   const { organization } = useQueryProjectOrOrganization();
   const capture = usePostHogClientCapture();
@@ -94,6 +98,7 @@ export function InAppAgentHomeComposer() {
           askInputRef={(field) => {
             fieldElementRef.current = field;
           }}
+          onFieldGrowthChange={onFieldGrowthChange}
           onStarterPick={(starter, { context, position }) => {
             pickedStarterRef.current = { starter, context, position };
             setRequest(starter.prompt);

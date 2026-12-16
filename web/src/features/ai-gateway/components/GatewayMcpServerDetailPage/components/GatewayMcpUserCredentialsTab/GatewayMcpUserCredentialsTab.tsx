@@ -12,6 +12,7 @@ import type { LangfuseColumnDef } from "@/src/components/table/types";
 import type { GatewayMcpUserCredentialRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 export type GatewayMcpUserCredentialsTabProps = {
+  isOAuth?: boolean;
   data: AsyncTableData<GatewayMcpUserCredentialRow[]>;
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
@@ -32,7 +33,7 @@ const userColumn = createUserTableColumn<GatewayMcpUserCredentialRow>({
   enableResizing: false,
 });
 
-const credentialColumn = createTextTableColumn<
+const apiKeyCredentialColumn = createTextTableColumn<
   GatewayMcpUserCredentialRow,
   string | null
 >({
@@ -47,6 +48,18 @@ const credentialColumn = createTextTableColumn<
   mapValue: (displaySecretKey) => `API key ${displaySecretKey ?? "..."}`,
 });
 
+const oauthCredentialColumn = createTextTableColumn<
+  GatewayMcpUserCredentialRow,
+  string
+>({
+  accessorFn: () => "OAuth connected",
+  id: "credential",
+  header: "Credential",
+  size: 240,
+  minSize: 160,
+  enableResizing: false,
+});
+
 const addedColumn = createDateTableColumn<GatewayMcpUserCredentialRow>({
   accessorFn: (row) => row.createdAt,
   id: "added",
@@ -56,13 +69,17 @@ const addedColumn = createDateTableColumn<GatewayMcpUserCredentialRow>({
   enableResizing: false,
 });
 
-const STATIC_COLUMNS: LangfuseColumnDef<GatewayMcpUserCredentialRow>[] = [
+const API_KEY_STATIC_COLUMNS: LangfuseColumnDef<GatewayMcpUserCredentialRow>[] =
+  [userColumn, apiKeyCredentialColumn, addedColumn];
+
+const OAUTH_STATIC_COLUMNS: LangfuseColumnDef<GatewayMcpUserCredentialRow>[] = [
   userColumn,
-  credentialColumn,
+  oauthCredentialColumn,
   addedColumn,
 ];
 
 export function GatewayMcpUserCredentialsTab({
+  isOAuth = false,
   data,
   search,
   pagination,
@@ -73,6 +90,7 @@ export function GatewayMcpUserCredentialsTab({
   onRequestBulkRevoke,
 }: GatewayMcpUserCredentialsTabProps) {
   const isFiltered = search.value.trim().length > 0;
+  const staticColumns = isOAuth ? OAUTH_STATIC_COLUMNS : API_KEY_STATIC_COLUMNS;
   const revokeColumn = createTableColumn<GatewayMcpUserCredentialRow, string>({
     accessorFn: (row) => row.id,
     id: "revoke",
@@ -90,10 +108,10 @@ export function GatewayMcpUserCredentialsTab({
       <div className="ml-auto flex items-center justify-end">
         <Button
           type="button"
-          variant="destructive"
+          variant="outline"
           size="sm"
           icon={Trash}
-          text="Revoke key"
+          text={isOAuth ? "Revoke" : "Revoke key"}
           disabled={isRevoking}
           onClick={() => onRequestRevokeRow(row.original)}
         />
@@ -104,15 +122,15 @@ export function GatewayMcpUserCredentialsTab({
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col gap-3 p-4">
       <p className="text-muted-foreground text-xs">
-        Credentials users stored for this server (API keys). Revoking deletes
-        the stored credential; the user has to add it again before their next
-        call.
+        {isOAuth
+          ? "OAuth connections users authorized for this server. Revoking deletes the stored tokens; the user has to sign in again before their next call."
+          : "Credentials users stored for this server (API keys). Revoking deletes the stored credential; the user has to add it again before their next call."}
       </p>
 
       <TableCard
         tableName="gateway-mcp-user-credentials"
         height="fill"
-        columns={[selectColumn, ...STATIC_COLUMNS, revokeColumn]}
+        columns={[selectColumn, ...staticColumns, revokeColumn]}
         data={data}
         search={{ ...search, placeholder: "Search users" }}
         pagination={pagination}
@@ -122,7 +140,7 @@ export function GatewayMcpUserCredentialsTab({
                 {
                   id: "revoke-selected",
                   label: `Revoke selected (${selectedCount})`,
-                  variant: "destructive",
+                  variant: "outline",
                   size: "sm",
                   icon: <Trash size="sm" />,
                   disabled: isRevoking,

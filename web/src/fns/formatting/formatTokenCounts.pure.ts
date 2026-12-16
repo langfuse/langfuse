@@ -1,4 +1,4 @@
-import { numberFormatter } from "./numberFormatter.pure";
+import { formatNumber } from "./formatNumber.pure";
 
 export const formatTokenCounts = (
   inputUsage?: number | null,
@@ -9,6 +9,6 @@ export const formatTokenCounts = (
   if (!inputUsage && !outputUsage && !totalUsage) return "";
 
   return showLabels
-    ? `${numberFormatter(inputUsage ?? 0, 0)} prompt → ${numberFormatter(outputUsage ?? 0, 0)} completion (∑ ${numberFormatter(totalUsage ?? 0, 0)})`
-    : `${numberFormatter(inputUsage ?? 0, 0)} → ${numberFormatter(outputUsage ?? 0, 0)} (∑ ${numberFormatter(totalUsage ?? 0, 0)})`;
+    ? `${formatNumber(inputUsage ?? 0, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} prompt → ${formatNumber(outputUsage ?? 0, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} completion (∑ ${formatNumber(totalUsage ?? 0, { minimumFractionDigits: 0, maximumFractionDigits: 0 })})`
+    : `${formatNumber(inputUsage ?? 0, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} → ${formatNumber(outputUsage ?? 0, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} (∑ ${formatNumber(totalUsage ?? 0, { minimumFractionDigits: 0, maximumFractionDigits: 0 })})`;
 };

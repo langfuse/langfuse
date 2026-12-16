@@ -821,7 +821,14 @@ export async function createAgUiStream(params: {
 
                 let agUiEvents: AgUiEvent[];
                 try {
-                  agUiEvents = normalizeMastraEvent(event, params.input);
+                  agUiEvents = normalizeMastraEvent(
+                    event,
+                    params.input,
+                    (toolCallId) =>
+                      instrumentation?.getModelObservationIdForToolCall(
+                        toolCallId,
+                      ),
+                  );
                 } catch (error) {
                   failStream(error, event?.type);
                   return;

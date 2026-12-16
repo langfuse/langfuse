@@ -1,6 +1,6 @@
 import { InfoIcon } from "@langfuse/icons";
 import { api } from "@/src/utils/api";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 
 type EstimatedCostRowProps = {
@@ -11,7 +11,7 @@ type EstimatedCostRowProps = {
 
 function formatCostEstimate(cost: number): string {
   if (cost > 0 && cost < 0.005) return "< $0.01";
-  return `~${usdFormatter(cost, 2, 2)}`;
+  return `~${formatUsd(cost, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function EstimatedCostRow(props: EstimatedCostRowProps) {

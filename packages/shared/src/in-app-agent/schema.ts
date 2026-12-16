@@ -213,6 +213,7 @@ export const InAppAgentToolApprovalRequestSchema = z.object({
   toolName: z.string().min(1),
   args: z.unknown().optional(),
   runId: z.string().min(1),
+  modelObservationId: z.string().min(1).optional(),
 });
 
 export type InAppAgentToolApprovalRequest = z.infer<

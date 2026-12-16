@@ -1,5 +1,14 @@
-import { planLabels, type Plan, type RateLimitResult } from "@langfuse/shared";
+import {
+  type CloudConfigRateLimit,
+  planLabels,
+  type Plan,
+  type RateLimitResult,
+} from "@langfuse/shared";
 import { getCurrentSpan, logger } from "@langfuse/shared/src/server";
+import { TRPCError } from "@trpc/server";
+import type { NextApiResponse } from "next";
+import type { Session } from "next-auth";
+import type { z } from "zod/v4";
 
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -102,6 +111,60 @@ export async function enforceGatewayRateLimits({
     retryAfterSeconds,
     context.organizationId,
   );
+}
+
+type GatewaySessionRateLimitScope = {
+  id: string;
+  plan: Plan;
+  cloudConfig?: {
+    rateLimitOverrides?: z.infer<typeof CloudConfigRateLimit> | null;
+  } | null;
+};
+
+function checkGatewayMcpOAuthRateLimit(scope: GatewaySessionRateLimitScope) {
+  return RateLimitService.getInstance().rateLimitRequest(
+    {
+      orgId: scope.id,
+      projectId: null,
+      plan: scope.plan,
+      rateLimitOverrides: scope.cloudConfig?.rateLimitOverrides ?? [],
+      apiKeyId: "ai-gateway-mcp-oauth",
+      publicKey: "ai-gateway-mcp-oauth",
+      isIngestionSuspended: false,
+      accessAuditLogEnabled: null,
+    },
+    "ai-gateway-mcp-oauth",
+  );
+}
+
+export async function rejectIfGatewayMcpOAuthRateLimited(
+  res: NextApiResponse,
+  scope: GatewaySessionRateLimitScope,
+): Promise<boolean> {
+  const rateLimit = await checkGatewayMcpOAuthRateLimit(scope);
+  if (!rateLimit.isRateLimited()) return false;
+  rateLimit.sendRestResponseIfLimited(res);
+  return true;
+}
+
+export async function throwIfGatewayMcpOAuthRateLimited(params: {
+  session: Session;
+  orgId: string;
+}): Promise<void> {
+  const org = params.session.user?.organizations?.find(
+    (o) => o.id === params.orgId,
+  );
+  if (!org) return;
+  const rateLimit = await checkGatewayMcpOAuthRateLimit(org);
+  if (!rateLimit.isRateLimited()) return;
+  const retryAfterSeconds = Math.max(
+    1,
+    Math.ceil((rateLimit.res?.msBeforeNext ?? 1000) / 1000),
+  );
+  throw new TRPCError({
+    code: "TOO_MANY_REQUESTS",
+    message: `Too many MCP authentication requests. Retry after ${retryAfterSeconds}s.`,
+  });
 }
 
 function gatewayRateLimitMessage(params: {

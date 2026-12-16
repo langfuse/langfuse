@@ -19,7 +19,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Input } from "@/src/components/ui/input";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { useEffect, useState } from "react";
 
 /** Tracing lists accept a limit of 100. Other tables keep the 50 default. */
@@ -132,7 +132,7 @@ export function DataTablePagination<TData>({
         {showExactTotal ? (
           // Result fits on the loaded page(s) — the total is exact, no estimate.
           <span className={totalCountClassName}>
-            Total&nbsp;{compactNumberFormatter(exactTotal)}
+            Total&nbsp;{formatNumber(exactTotal, { notation: "compact" })}
           </span>
         ) : showApproxTotal ? (
           <Tooltip
@@ -146,7 +146,7 @@ export function DataTablePagination<TData>({
               <span {...getTriggerProps()} className={totalCountClassName}>
                 Total&nbsp;≈&nbsp;
                 {approxTotalCount != null ? (
-                  compactNumberFormatter(approxTotalCount)
+                  formatNumber(approxTotalCount, { notation: "compact" })
                 ) : (
                   <span className="inline-flex align-middle">
                     <Spinner size="xxs" variant="muted" display="inline" />

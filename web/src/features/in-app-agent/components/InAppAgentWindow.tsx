@@ -50,6 +50,7 @@ import type { SettledActivityOutcome } from "@/src/features/in-app-agent/lib/bac
 import { ConversationActivityIndicator } from "@/src/features/in-app-agent/components/ConversationActivityIndicator";
 import { InAppAgentBackgroundHint } from "@/src/features/in-app-agent/components/InAppAgentBackgroundHint";
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
+import { commitsImeComposition } from "@/src/features/in-app-agent/lib/commitsImeComposition";
 import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/useInAppAgentBackgroundHint";
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
 import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
@@ -78,10 +79,9 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
+import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
 
 const AUTO_SCROLL_THRESHOLD_PX = 50;
-// Enter alone sends in the window; Shift+Enter breaks the line.
-const WINDOW_SUBMIT_SHORTCUT = { keys: ["Enter"] } as const;
 // A starter previews its prompt from the pointer or from keyboard focus.
 type StarterPreviewSource = "pointer" | "focus";
 const NO_STARTER_PREVIEW: Record<StarterPreviewSource, string | null> = {
@@ -1117,7 +1117,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   if (
                     event.key === "Enter" &&
                     !event.shiftKey &&
-                    !event.nativeEvent.isComposing
+                    !commitsImeComposition(event.nativeEvent)
                   ) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();
@@ -1172,11 +1172,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     }}
                   />
                 ) : (
-                  <DsButton
+                  <InAppAgentAskButton
                     key="ask"
-                    text="Ask"
                     type="submit"
-                    shortcut={WINDOW_SUBMIT_SHORTCUT}
                     disabled={isSubmitDisabled || !input.trim()}
                   />
                 )}
