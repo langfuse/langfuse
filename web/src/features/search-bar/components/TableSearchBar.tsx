@@ -21,7 +21,9 @@ export function TableSearchBar({
   isV4,
   search,
   onRequestColumns,
+  onRetryColumn,
   erroredColumns,
+  retryingColumns,
   inset = false,
   size = "default",
   spacing,
@@ -42,7 +44,9 @@ export function TableSearchBar({
     setType?: (type: TracingSearchType[]) => void;
   };
   onRequestColumns?: (columns: readonly string[]) => void;
+  onRetryColumn?: (column: string) => void;
   erroredColumns?: ReadonlySet<string>;
+  retryingColumns?: ReadonlySet<string>;
   inset?: boolean;
   /** `large` on full-page lists; embedded toolbars keep the default. */
   size?: ComponentProps<typeof EventsSearchBarRow>["size"];
@@ -83,7 +87,9 @@ export function TableSearchBar({
           managedEnvironmentPolicy={managedEnvironmentPolicy}
           onApplyFilters={applyFilters}
           onRequestColumns={onRequestColumns}
+          onRetryColumn={onRetryColumn}
           erroredColumns={erroredColumns}
+          retryingColumns={retryingColumns}
           size={size}
         />
       </div>

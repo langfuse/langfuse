@@ -89,6 +89,7 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
+import { useKeyedRetry } from "@/src/features/filters/hooks/useKeyedRetry";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
   ScoreTag,
@@ -188,6 +189,16 @@ function ScoreTraceTags({
     </div>
   );
 }
+
+const SCORES_FILTER_OPTION_COLUMNS: ReadonlySet<string> = new Set([
+  "name",
+  "booleanValue",
+  "stringValue",
+  "traceName",
+  "userId",
+  "tags",
+]);
+const EMPTY_COLUMN_SET: ReadonlySet<string> = new Set();
 
 export default function ScoresTable({
   projectId,
@@ -425,6 +436,9 @@ export default function ScoresTable({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     staleTime: Infinity,
+    meta: {
+      silentHttpCodes: [422],
+    },
   } as const;
 
   const filterOptionsV3 = api.scores.filterOptions.useQuery(
@@ -446,6 +460,43 @@ export default function ScoresTable({
   const filterOptions = useEventsBackedScores
     ? filterOptionsV4
     : filterOptionsV3;
+
+  const filterOptionsQueryKey = useMemo(
+    () =>
+      JSON.stringify({
+        useEventsBackedScores,
+        projectId,
+        timestampFilter: filterOptionsTimestampInput.timestampFilter,
+      }),
+    [
+      useEventsBackedScores,
+      projectId,
+      filterOptionsTimestampInput.timestampFilter,
+    ],
+  );
+  const {
+    isRetrying: isFilterOptionsUserRetrying,
+    retry: refetchFilterOptions,
+  } = useKeyedRetry(
+    filterOptionsQueryKey,
+    filterOptions.refetch,
+    filterOptions.isFetching,
+  );
+  const retryFilterOptions = useCallback(
+    (column: string) => {
+      if (!SCORES_FILTER_OPTION_COLUMNS.has(column)) return;
+      refetchFilterOptions();
+    },
+    [refetchFilterOptions],
+  );
+  const filterOptionErroredColumns =
+    filterOptions.isError && !filterOptions.data
+      ? SCORES_FILTER_OPTION_COLUMNS
+      : EMPTY_COLUMN_SET;
+  const filterOptionRetryingColumns =
+    !filterOptions.data && isFilterOptionsUserRetrying
+      ? SCORES_FILTER_OPTION_COLUMNS
+      : EMPTY_COLUMN_SET;
 
   const newFilterOptions = React.useMemo(
     () => ({
@@ -481,7 +532,8 @@ export default function ScoresTable({
   );
 
   const isSidebarFilterLoading =
-    filterOptions.isPending || environmentFilterOptions.isPending;
+    (filterOptions.isPending && !isFilterOptionsUserRetrying) ||
+    environmentFilterOptions.isPending;
 
   const { viewControllersRef, onExplicitFilterStateChange } =
     useTableViewFilterChange();
@@ -491,6 +543,9 @@ export default function ScoresTable({
       onExplicitFilterStateChange,
       isV4,
       loading: isSidebarFilterLoading,
+      erroredColumns: filterOptionErroredColumns,
+      retryingColumns: filterOptionRetryingColumns,
+      onRetryColumn: retryFilterOptions,
       implicitDefaultConfig: showAllEnvironments
         ? undefined
         : DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -518,7 +573,10 @@ export default function ScoresTable({
     };
   }, [
     disableUrlPersistence,
+    filterOptionErroredColumns,
+    filterOptionRetryingColumns,
     onExplicitFilterStateChange,
+    retryFilterOptions,
     isV4,
     isSidebarFilterLoading,
     peekContext,
@@ -1179,6 +1237,9 @@ export default function ScoresTable({
       setFilterState={setFiltersWrapper}
       filterOptions={newFilterOptions}
       isLoading={isSidebarFilterLoading}
+      erroredColumns={filterOptionErroredColumns}
+      retryingColumns={filterOptionRetryingColumns}
+      onRetryColumn={retryFilterOptions}
       inset={insetToolbar}
     />
   );

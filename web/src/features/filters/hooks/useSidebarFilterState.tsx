@@ -223,6 +223,9 @@ export interface CategoricalUIFilter extends BaseUIFilter {
     operator: "contains" | "does not contain",
     value: string,
   ) => void;
+  hasLoadError?: boolean;
+  isRetrying?: boolean;
+  onRetry?: () => void;
 }
 
 export interface NumericUIFilter extends BaseUIFilter {
@@ -589,6 +592,12 @@ type BaseUseSidebarFilterStateOptions = {
    * columns that are not server-enumerated (e.g. metadata).
    */
   loadingColumns?: ReadonlySet<string>;
+  /** Columns whose filter-option load failed (renders inline error state). */
+  erroredColumns?: ReadonlySet<string>;
+  /** Columns currently refetching after an error. */
+  retryingColumns?: ReadonlySet<string>;
+  /** Retry loading options for one errored column. */
+  onRetryColumn?: (column: string) => void;
   /**
    * Whether this sidebar is rendered on a v4 (fast-mode / events-table) surface.
    * Drives the `isV4` dimension on the `filters:*` analytics events so we can
@@ -1126,7 +1135,12 @@ export type SidebarFilterStateCore = ReturnType<
 
 export type SidebarFilterPresentationOptions = Pick<
   BaseUseSidebarFilterStateOptions,
-  "loading" | "loadingColumns" | "isV4"
+  | "loading"
+  | "loadingColumns"
+  | "erroredColumns"
+  | "retryingColumns"
+  | "onRetryColumn"
+  | "isV4"
 >;
 
 /**
@@ -1139,7 +1153,13 @@ export function useSidebarFilterPresentation(
   options: FacetOptions,
   presentationOptions: SidebarFilterPresentationOptions = {},
 ) {
-  const { loading, loadingColumns } = presentationOptions;
+  const {
+    loading,
+    loadingColumns,
+    erroredColumns,
+    retryingColumns,
+    onRetryColumn,
+  } = presentationOptions;
   const [draftResetKey, setDraftResetKey] = useState(0);
   const isV4Surface = presentationOptions.isV4 ?? false;
   const capture = usePostHogClientCapture();
@@ -1454,9 +1474,19 @@ export function useSidebarFilterPresentation(
     const filterByColumn = new Map(filterState.map((f) => [f.column, f]));
     const expandedSet = new Set(expandedState);
 
+    const isFacetRetrying = (facetColumn: string): boolean =>
+      options[facetColumn] === undefined &&
+      Boolean(retryingColumns?.has(facetColumn));
+
+    const hasFacetLoadError = (facetColumn: string): boolean =>
+      options[facetColumn] === undefined &&
+      (Boolean(erroredColumns?.has(facetColumn)) ||
+        isFacetRetrying(facetColumn));
+
     // Helper to determine if a filter should show loading state
     // Only filters that depend on options from the query should show loading
     const shouldShowLoading = (facetColumn: string): boolean => {
+      if (hasFacetLoadError(facetColumn)) return false;
       // Lazy filter-options: a precise per-facet set is supplied, so a facet
       // shows a skeleton iff its own column is still in flight. This avoids the
       // coarse-flag false positive where a never-enumerated facet (metadata,
@@ -2155,6 +2185,11 @@ export function useSidebarFilterPresentation(
             !isArrayOptions && !textFilterDisabled
               ? (op, val) => removeTextFilter(facet.column, op, val)
               : undefined,
+          hasLoadError: hasFacetLoadError(facet.column),
+          isRetrying: isFacetRetrying(facet.column),
+          onRetry: onRetryColumn
+            ? () => onRetryColumn(facet.column)
+            : undefined,
         };
       })
       .filter((f): f is UIFilter => f !== null);
@@ -2163,6 +2198,9 @@ export function useSidebarFilterPresentation(
     options,
     loading,
     loadingColumns,
+    erroredColumns,
+    retryingColumns,
+    onRetryColumn,
     filterState,
     explicitFilterState,
     updateFilter,

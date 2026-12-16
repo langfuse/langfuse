@@ -329,6 +329,7 @@ export default function SessionsTable({
     })),
     columns: ["toolNames", "calledToolNames"],
     enabled: isV4,
+    silence422: true,
   });
 
   const newFilterOptions = useMemo(() => {
@@ -385,6 +386,9 @@ export default function SessionsTable({
   const queryFilterOptions: UseSidebarFilterStateOptions = useMemo(
     () => ({
       loading: isSidebarFilterLoading,
+      erroredColumns: eventToolOptions.erroredColumns,
+      retryingColumns: eventToolOptions.retryingColumns,
+      onRetryColumn: eventToolOptions.retryColumn,
       onExplicitFilterStateChange,
       stateLocation: "urlAndSessionStorage",
       sessionFilterContextId: buildSidebarFilterSessionContextId(
@@ -398,6 +402,9 @@ export default function SessionsTable({
     [
       isV4,
       isSidebarFilterLoading,
+      eventToolOptions.erroredColumns,
+      eventToolOptions.retryingColumns,
+      eventToolOptions.retryColumn,
       projectId,
       userId,
       onExplicitFilterStateChange,
@@ -973,6 +980,9 @@ export default function SessionsTable({
               projectId={projectId}
               tableName={sessionsFilterConfig.tableName}
               observed={observedOptions}
+              erroredColumns={eventToolOptions.erroredColumns}
+              retryingColumns={eventToolOptions.retryingColumns}
+              onRetryColumn={eventToolOptions.retryColumn}
               registry={searchRegistry}
             />
           }
