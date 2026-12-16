@@ -493,8 +493,8 @@ const getPlanBasedRateLimitConfig = (
         case "public-api-v2-metrics":
           return {
             resource,
-            points: 100,
-            durationInSec: 3600, // 100 requests per hour
+            points: 200,
+            durationInSec: 3600, // 200 requests per hour
           };
         case "public-api-daily-metrics-legacy":
           return {
@@ -605,8 +605,8 @@ const getPlanBasedRateLimitConfig = (
         case "public-api-v2-metrics":
           return {
             resource,
-            points: 500,
-            durationInSec: 3600, // 500 requests per hour
+            points: 1000,
+            durationInSec: 3600, // 1000 requests per hour
           };
         case "public-api-daily-metrics-legacy":
           return {
