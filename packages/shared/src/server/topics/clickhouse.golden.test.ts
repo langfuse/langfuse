@@ -29,6 +29,7 @@ import {
   hasStoredTopicSummaries,
   hasTopicEmbeddings,
 } from "./clickhouse";
+import { selectTopicTracePreview } from "./trace-selection";
 
 const FIXED_PROJECT_ID = "golden-project";
 const FIXED_RANGE = {
@@ -48,6 +49,43 @@ if (!clickhouseFormatAvailable()) {
 
 describeWithClickhouse("golden: topics lookups", () => {
   beforeEach(resetCaptures);
+
+  it("counts matching traces without returning examples", async () => {
+    await selectTopicTracePreview({
+      projectId: FIXED_PROJECT_ID,
+      window: FIXED_RANGE,
+      filter: [],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("samples matching traces and checks pinned summary versions", async () => {
+    await selectTopicTracePreview({
+      projectId: FIXED_PROJECT_ID,
+      window: FIXED_RANGE,
+      filter: [
+        {
+          column: "traceName",
+          type: "stringOptions",
+          operator: "any of",
+          value: ["support"],
+        },
+      ],
+      sampling: 0.1,
+      sampleLimit: 2,
+      facets: [{ facetId: "golden-facet", version: 2 }],
+      embeddingConfig: { embeddingModel: "test", embeddingDimensions: 256 },
+    });
+    const queries = normalizeCapturedQueries(capturedQueries);
+    // Escape the sampling domain separator so the snapshot stays a text file.
+    for (const { params } of queries) {
+      for (const [key, value] of Object.entries(params)) {
+        if (typeof value === "string")
+          params[key] = value.replaceAll("\0", "\\0");
+      }
+    }
+    expect(queries).toMatchSnapshot();
+  });
 
   it("getTopicDefinitions ids=one", async () => {
     await getTopicDefinitions(

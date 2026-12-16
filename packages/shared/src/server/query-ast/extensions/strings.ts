@@ -127,11 +127,16 @@ export function xxHash32(expression: Expression<string>): ChExpression<number> {
   return functionCall("xxHash32", [expression]);
 }
 
+/** Uppercase hex preserves byte order for comparisons without exposing binary data. */
+export function sha256Hex(
+  expression: Expression<string>,
+): ChExpression<string> {
+  return functionCall("hex", [functionCall("SHA256", [expression])]);
+}
+
 /**
  * ClickHouse `cityHash64(first, ...rest)`: one UInt64 hash over all
  * arguments, e.g. a seeded sampling order `cityHash64(trace_id, {seed})`.
- *
- * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function cityHash64(
   first: Expression<unknown>,
