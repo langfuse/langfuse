@@ -177,8 +177,8 @@ export const GATEWAY_GUARDRAIL_PRESETS = {
     group: "pii",
     patterns: [
       // Income Tax PAN: 5 letters, 4 digits, 1 letter; the 4th letter is the
-      // holder status (A AOP, B BOI, C company, F firm/LLP, G government
-      // agency, H HUF, J artificial juridical person, L local authority,
+      // holder status (A AOP, B BOI, C company, F firm/LLP, G Government,
+      // H HUF, J artificial juridical person, L local authority,
       // P individual, T trust).
       String.raw`\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b`,
     ],
@@ -187,10 +187,12 @@ export const GATEWAY_GUARDRAIL_PRESETS = {
     group: "pii",
     patterns: [
       // UIDAI Aadhaar number (12 digits) in the printed 4-4-4 form. The 2-9
-      // leading digit follows UIDAI's numbering-scheme paper, which holds 0
-      // and 1 back. Neighbouring digit groups are rejected so 16-digit card
-      // numbers and longer digit runs do not match. The check digit is not
-      // validated: the engine has no lookaround or arithmetic.
+      // leading digit is a false-positive filter: UIDAI's 2010 numbering-scheme
+      // paper proposed holding back 0 and 1. Neighbouring digit groups are
+      // rejected so 16-digit card numbers and longer digit runs do not match.
+      // The check digit is not validated: the engine has no lookaround or
+      // arithmetic. ASCII digits only, so non-ASCII (e.g. Devanagari) digits
+      // are not detected.
       String.raw`(?:^|[^0-9A-Za-z_ .+-]|(?:^|[^0-9.+-]) )(?<__lf_match>[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
       // Bare 12 digits only after an Aadhaar keyword, so order IDs and
       // timestamps never match; `__lf_match` isolates the number for redaction.

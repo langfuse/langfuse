@@ -488,6 +488,12 @@ describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
         "india_aadhaar",
       ),
     ).toEqual([]);
+    expect(
+      matchedTexts(
+        "xaadhaar: 234567890123, Aadhaar234567890123, + 2345 6789 0123, v. 2345 6789 0123, 2345 6789 0123.5",
+        "india_aadhaar",
+      ),
+    ).toEqual([]);
 
     expect(
       matchedTexts(
