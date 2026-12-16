@@ -651,10 +651,12 @@ export class GatewayMcpOAuthService {
       server.id,
       server.updatedAt,
     );
-    const cached = forceRefresh
-      ? ({ status: "miss" } as const)
-      : await readCachedM2mToken(cacheKey, tokenEndpoint);
-    if (cached.status === "hit" && isTokenFresh(cached.token)) {
+    const cached = await readCachedM2mToken(cacheKey, tokenEndpoint);
+    if (
+      !forceRefresh &&
+      cached.status === "hit" &&
+      isTokenFresh(cached.token)
+    ) {
       return toBearerResult(cached.token.accessToken);
     }
 

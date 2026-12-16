@@ -778,6 +778,20 @@ describe("GatewayMcpOAuthService", () => {
       header: { name: "Authorization", value: "Bearer at_forced" },
     });
 
+    // If a forced refresh hits a transient upstream failure, fall back to the unexpired cached token.
+    mockFetch.mockResolvedValueOnce(new Response("down", { status: 503 }));
+    expect(
+      await service.resolveClientCredentialsBearerHeader({
+        organizationId: "org-1",
+        server: fallbackServer,
+        isResolvePath: false,
+        forceRefresh: true,
+      }),
+    ).toEqual({
+      status: "ready",
+      header: { name: "Authorization", value: "Bearer at_forced" },
+    });
+
     // expires_in <= 0 fails closed and writes the negative-cache sentinel.
     mockFetch.mockResolvedValueOnce(
       jsonResponse({
