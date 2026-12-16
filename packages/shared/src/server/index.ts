@@ -682,7 +682,7 @@ export {
   bucketStartSql,
   getBillableEventsLedgerStart,
   getBillableUnitCountsByProjectAndBucket,
-  getBillableUnitCountsByProjectInRange,
+  getBillableUnitCountsByProjectInPeriod,
   getBillableUnitCountsByProjectInWindow,
   getBillableUnitCountsForAllProjectsInRange,
 } from "./repositories/billable-events";

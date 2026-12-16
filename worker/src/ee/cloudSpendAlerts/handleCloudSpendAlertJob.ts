@@ -3,7 +3,8 @@ import { prisma } from "@langfuse/shared/src/db";
 import Stripe from "stripe";
 import { env } from "../../env";
 import {
-  getBillableUnitCountsByProjectInRange,
+  BILLING_SETTLE_MS,
+  getBillableUnitCountsByProjectInPeriod,
   getBillingCycleEnd,
   getBillingCycleStart,
   logger,
@@ -22,6 +23,8 @@ import { Job } from "bullmq";
 import { backOff } from "exponential-backoff";
 
 import { getChbApiClient } from "./chbApiClient";
+
+const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * Why a spend reading was unavailable. Every reason is a configuration or
@@ -310,14 +313,16 @@ const evaluateUnitAlerts = async ({
   const byProjectId = new Map<string, number>();
   let orgTotal = 0;
 
-  if (projects.length > 0 && currentPeriodStart < now) {
-    const rangeEnd = new Date(
-      Math.min(currentPeriodEnd.getTime(), now.getTime()),
-    );
-    const rows = await getBillableUnitCountsByProjectInRange({
+  // Metering bills an hour once it has settled, so the period counts only hours
+  // that have settled. The hour in progress joins the total on a later run.
+  const settledEnd =
+    Math.floor((now.getTime() - BILLING_SETTLE_MS) / HOUR_MS) * HOUR_MS;
+  const rangeEnd = Math.min(currentPeriodEnd.getTime(), settledEnd);
+  if (projects.length > 0 && currentPeriodStart.getTime() < rangeEnd) {
+    const rows = await getBillableUnitCountsByProjectInPeriod({
       projectIds: projects.map((p) => p.id),
       from: currentPeriodStart,
-      to: rangeEnd,
+      to: new Date(rangeEnd),
     });
     for (const row of rows) {
       orgTotal += row.count;

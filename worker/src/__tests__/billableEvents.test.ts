@@ -11,6 +11,7 @@ import {
   deleteEventsByTraceIds,
   deleteScoresByTraceIds,
   getBillableUnitCountsByProjectAndBucket,
+  getBillableUnitCountsByProjectInPeriod,
   getBillableUnitCountsByProjectInWindow,
   getBillableUnitCountsForAllProjectsInRange,
   queryClickhouse,
@@ -518,6 +519,64 @@ describe("getBillableUnitCountsByProjectInWindow", () => {
     await expect(
       getBillableUnitCountsByProjectInWindow({ windowFrom: T0, windowTo: T0 }),
     ).rejects.toThrow("must end after it starts");
+  });
+});
+
+describe("getBillableUnitCountsByProjectInPeriod", () => {
+  const T0 = new Date("2026-01-05T00:00:00.000Z");
+  const at = (offsetMs: number) => new Date(T0.getTime() + offsetMs);
+  const totalsByType = (
+    rows: Array<{ eventType: BillableEventType; count: number }>,
+  ) =>
+    rows.reduce<Record<string, number>>(
+      (totals, row) => ({
+        ...totals,
+        [row.eventType]: (totals[row.eventType] ?? 0) + row.count,
+      }),
+      {},
+    );
+
+  it("matches the sum of the hourly metering windows over the same period", async () => {
+    const projectId = randomUUID();
+    await insertBillableEvents(projectId, [
+      { eventType: "trace", eventId: "consecutive-hours", at: at(10 * MINUTE) },
+      {
+        eventType: "trace",
+        eventId: "consecutive-hours",
+        at: at(HOUR + 10 * MINUTE),
+      },
+      { eventType: "trace", eventId: "gap-over-24h", at: at(5 * MINUTE) },
+      { eventType: "trace", eventId: "gap-over-24h", at: at(30 * HOUR) },
+      // Billed in hour 1 only if absent from the 24 hours before it. Hour -3
+      // lies before the period, so this unit is billed nowhere in the period.
+      { eventType: "trace", eventId: "seen-before-period", at: at(-3 * HOUR) },
+      { eventType: "trace", eventId: "seen-before-period", at: at(HOUR) },
+      { eventType: "observation", eventId: "obs", at: at(5 * MINUTE) },
+      { eventType: "observation", eventId: "obs", at: at(20 * MINUTE) },
+      { eventType: "score", eventId: "score", at: at(47 * HOUR + 59 * MINUTE) },
+      { eventType: "trace", eventId: "after-period", at: at(72 * HOUR) },
+    ]);
+
+    const hourlyWindows = await Promise.all(
+      Array.from({ length: 72 }, (_, hour) =>
+        getBillableUnitCountsByProjectInWindow({
+          windowFrom: at(hour * HOUR),
+          windowTo: at((hour + 1) * HOUR),
+          projectId,
+        }),
+      ),
+    );
+    const metered = totalsByType(hourlyWindows.flat());
+    const period = totalsByType(
+      await getBillableUnitCountsByProjectInPeriod({
+        projectIds: [projectId],
+        from: T0,
+        to: at(72 * HOUR),
+      }),
+    );
+
+    expect(metered).toEqual({ trace: 3, observation: 1, score: 1 });
+    expect(period).toEqual(metered);
   });
 });
 
