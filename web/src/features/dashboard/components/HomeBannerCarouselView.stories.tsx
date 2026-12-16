@@ -8,6 +8,8 @@ const meta = preview.meta({
   args: {
     topicsHref: "/project/demo-project/topics",
     onBeforeSlideOpen: fn(),
+    onSlideHover: fn(),
+    onSlideSwitch: fn(),
   },
 });
 
@@ -49,5 +51,25 @@ export const TestPagerSwitchesTheSlide = meta.story({
         canvas.getByRole("link", { name: /Use Langfuse with coding agents/ }),
       ).toBeVisible(),
     );
+  },
+});
+
+export const TestHoverAndPagerSwitchesAreReported = meta.story({
+  name: "(Test) Hover and pager switches are reported",
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.hover(
+      canvas.getByRole("link", { name: /Use Langfuse with coding agents/ }),
+    );
+    await expect(args.onSlideHover).toHaveBeenCalledWith("coding_agents");
+
+    // The dot of the slide already shown switches nothing.
+    await userEvent.click(canvas.getByRole("button", { name: "Slide 1 of 2" }));
+    await expect(args.onSlideSwitch).not.toHaveBeenCalled();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Slide 2 of 2" }));
+    await expect(args.onSlideSwitch).toHaveBeenCalledTimes(1);
+    await expect(args.onSlideSwitch).toHaveBeenCalledWith("topics");
   },
 });

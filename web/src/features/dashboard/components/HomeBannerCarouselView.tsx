@@ -28,11 +28,13 @@ function BannerLink({
   href,
   opensInNewTab = false,
   onClick,
+  onHover,
   children,
 }: {
   href: string;
   opensInNewTab?: boolean;
   onClick: () => void;
+  onHover: () => void;
   children: ReactNode;
 }) {
   return (
@@ -41,6 +43,12 @@ function BannerLink({
       target={opensInNewTab ? "_blank" : undefined}
       rel={opensInNewTab ? "noopener" : undefined}
       onClick={onClick}
+      // A tap also enters the card; only a mouse hovers.
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") {
+          onHover();
+        }
+      }}
       className="bg-surface-section text-foreground focus-visible:ring-foreground/20 flex h-20 w-full max-w-140 gap-4 overflow-hidden rounded-[14px] pl-5 focus-visible:ring-3 focus-visible:outline-hidden"
     >
       {children}
@@ -48,9 +56,20 @@ function BannerLink({
   );
 }
 
-function CodingAgentsSlide({ onClick }: { onClick: () => void }) {
+function CodingAgentsSlide({
+  onClick,
+  onHover,
+}: {
+  onClick: () => void;
+  onHover: () => void;
+}) {
   return (
-    <BannerLink href={MCP_SERVER_DOCS_HREF} opensInNewTab onClick={onClick}>
+    <BannerLink
+      href={MCP_SERVER_DOCS_HREF}
+      opensInNewTab
+      onClick={onClick}
+      onHover={onHover}
+    >
       <span className={TEXT_COLUMN_CLASS_NAME}>
         <span className="text-sm font-bold">
           Use Langfuse with coding agents
@@ -89,9 +108,17 @@ function CodingAgentsSlide({ onClick }: { onClick: () => void }) {
   );
 }
 
-function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
+function TopicsSlide({
+  href,
+  onClick,
+  onHover,
+}: {
+  href: string;
+  onClick: () => void;
+  onHover: () => void;
+}) {
   return (
-    <BannerLink href={href} onClick={onClick}>
+    <BannerLink href={href} onClick={onClick} onHover={onHover}>
       <span className={TEXT_COLUMN_CLASS_NAME}>
         <span className="text-sm font-bold">Introducing Topics</span>
         <span className="text-muted-foreground text-xs">
@@ -135,11 +162,17 @@ export function HomeBannerCarouselView({
   topicsHref,
   initialSlide = "coding_agents",
   onBeforeSlideOpen,
+  onSlideHover,
+  onSlideSwitch,
 }: {
   /** The project's Topics page. Without it the Topics slide is left out. */
   topicsHref?: string;
   initialSlide?: HomeBannerSlide;
   onBeforeSlideOpen: (slide: HomeBannerSlide) => void;
+  /** The mouse pointer entered a slide's card. */
+  onSlideHover: (slide: HomeBannerSlide) => void;
+  /** The pager changed the slide shown. */
+  onSlideSwitch: (slide: HomeBannerSlide) => void;
 }) {
   const slides: HomeBannerSlide[] = topicsHref
     ? ["coding_agents", "topics"]
@@ -158,11 +191,17 @@ export function HomeBannerCarouselView({
           onClick={() => {
             onBeforeSlideOpen("topics");
           }}
+          onHover={() => {
+            onSlideHover("topics");
+          }}
         />
       ) : (
         <CodingAgentsSlide
           onClick={() => {
             onBeforeSlideOpen("coding_agents");
+          }}
+          onHover={() => {
+            onSlideHover("coding_agents");
           }}
         />
       )}
@@ -175,6 +214,9 @@ export function HomeBannerCarouselView({
               aria-label={`Slide ${index + 1} of ${slides.length}`}
               aria-current={slide === activeSlide ? "true" : undefined}
               onClick={() => {
+                if (slide !== activeSlide) {
+                  onSlideSwitch(slide);
+                }
                 setSelectedSlide(slide);
               }}
               className={`focus-visible:ring-foreground/20 relative size-1.5 rounded-full after:absolute after:-inset-1 focus-visible:ring-3 focus-visible:outline-hidden ${
