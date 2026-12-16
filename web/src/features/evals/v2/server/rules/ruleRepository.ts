@@ -33,10 +33,7 @@ export type RulePrisma = PrismaClient | Prisma.TransactionClient;
 
 const MAX_REUSABLE_FILTER_CANDIDATES = 20;
 
-/**
- * Opt-ins for transcript rules. Only the public REST API includes session
- * transcript rules, which it reads without a target.
- */
+/** Per-target opt-ins; transcript rules are hidden by default. */
 export type RuleVisibility = {
   includeTraceTranscriptRules?: boolean;
   includeSessionTranscriptRules?: boolean;

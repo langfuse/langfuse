@@ -27,8 +27,7 @@ export function isExperimentEvaluationRule(params: {
   targetObject: EvalTargetObject;
   filter: FilterState;
 }) {
-  // isExperimentItemRootSpan is also a valid transcript filter column, so it
-  // does not make a transcript rule an experiment rule.
+  // Transcript rules keep their target, even with an experiment root filter.
   if (TRANSCRIPT_TARGET_OBJECTS.has(params.targetObject)) return false;
   return (
     params.targetObject === EvalTargetObject.EXPERIMENT ||
