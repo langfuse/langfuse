@@ -579,10 +579,11 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
       />
 
       <p className="text-muted-foreground text-xs">
-        Observation name and environment counts are grouped by event start time
-        and may not sum exactly to the billed (ledger) total, which is metered
-        by ingestion time across traces, observations, scores, and facet
-        results.
+        Observation counts by type, name, and environment are grouped by event
+        start time and may not sum exactly to the billed (ledger) total, which
+        is metered by ingestion time across traces, observations, scores, and
+        facet results. Environment counts cover observations only, so their
+        shares sum to less than 100%.
       </p>
     </div>
   );
