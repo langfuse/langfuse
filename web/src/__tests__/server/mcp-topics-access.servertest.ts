@@ -262,6 +262,9 @@ describe("Topics MCP tools access", () => {
       outputDefinition: {
         labels: { options: [{ value: "billing" }, { value: "other" }] },
       },
+      outputConfig: {
+        display: { hiddenLabels: ["other"], labelColors: { billing: "blue" } },
+      },
       requestId: randomUUID(),
     });
     expect(created.isError, created.text).toBe(false);
@@ -272,7 +275,14 @@ describe("Topics MCP tools access", () => {
       outputDefinition: {},
     });
     expect(updated.isError, updated.text).toBe(false);
-    expect(JSON.parse(updated.text)).toMatchObject({ outputDefinition: null });
+    const cleared = JSON.parse(updated.text);
+    expect(cleared.outputDefinition).toBeNull();
+    const replay = await callText(ownerClient, "updateTopicFacet", {
+      facetId,
+      ifRevision: cleared.revision,
+      outputConfig: cleared.outputConfig,
+    });
+    expect(replay.isError, replay.text).toBe(false);
     const saved = await callText(ownerClient, "testTopicFacet", {
       ...trace,
       facetId,

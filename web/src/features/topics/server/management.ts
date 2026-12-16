@@ -202,9 +202,11 @@ export async function updateTopicFacet(
   const { projectId } = actor;
   await assertTopicsConfigured(projectId);
   const { facetId, ifRevision } = input;
-  const outputConfig = input.outputConfig
-    ? { patch: input.outputConfig }
-    : undefined;
+  // A definition-only edit must also drop settings for labels it removes.
+  const outputConfig =
+    input.outputConfig || input.outputDefinition !== undefined
+      ? { patch: input.outputConfig ?? {} }
+      : undefined;
   if (
     input.prompt === undefined &&
     input.outputDefinition === undefined &&

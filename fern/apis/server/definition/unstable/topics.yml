@@ -1034,10 +1034,20 @@ types:
     enum:
       - global
       - per_label
+  # Source: packages/shared/src/topics/index.ts - TOPIC_LABEL_COLORS
+  TopicFacetLabelColor:
+    enum:
+      - violet
+      - blue
+      - amber
+      - pink
+      - green
+      - teal
   # Source: packages/shared/src/topics/index.ts - topicFacetOutputConfigSchema
   TopicFacetDisplay:
     properties:
       hiddenLabels: list<string>
+      labelColors: optional<map<string, TopicFacetLabelColor>>
   # Source: packages/shared/src/topics/index.ts - topicFacetOutputDefinitionSchema
   TopicFacetOutputDefinitionInput:
     properties:
@@ -1069,6 +1079,9 @@ types:
       hiddenLabels:
         type: optional<list<string>>
         docs: Defaults to an empty list on creation. Omit on update to keep the current list, or send an empty list to show all labels.
+      labelColors:
+        type: optional<map<string, TopicFacetLabelColor>>
+        docs: Colors keyed by label value. Omit on update to keep current colors, or send a replacement map. An empty object restores automatic colors.
   # Source: web/src/features/public-api/types/unstable-topic-management.ts - prompt
   TopicFacetPrompt:
     type: string

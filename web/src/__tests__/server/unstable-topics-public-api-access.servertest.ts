@@ -623,6 +623,11 @@ describe("unstable Topics public API access", () => {
       },
     });
     const current = await get(facetHandler, auth, query);
+    const roundTrip = await call(facetHandler, auth, "PATCH", query, {
+      ifRevision: current.body.revision,
+      outputConfig: current.body.outputConfig,
+    });
+    expect(roundTrip).toEqual(current);
     const outputConfig = {
       clustering: { mode: "per_label" },
       display: { hiddenLabels: ["other"], labelColors: { billing: "blue" } },

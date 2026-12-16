@@ -206,7 +206,7 @@ export const topicManagementTools = [
         "Single-label options. Omit to keep current labels; pass {} to remove them.",
       ),
       outputConfig: configBase.describe(
-        "Omitted settings are preserved. Set display.hiddenLabels to [] to show all labels.",
+        "Omitted settings are preserved. Set display.hiddenLabels to [] to show all labels. display.labelColors replaces the color map by label value; {} restores automatic colors.",
       ),
     }),
     inputSchema: updateFacet,

@@ -44,6 +44,7 @@ export const topicConfigInput = z.strictObject({
   display: z
     .strictObject({
       hiddenLabels: display.unwrap().shape.hiddenLabels.unwrap().optional(),
+      labelColors: display.unwrap().shape.labelColors,
     })
     .optional(),
 });

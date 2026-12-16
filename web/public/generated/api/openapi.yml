@@ -19786,6 +19786,16 @@ components:
       enum:
         - global
         - per_label
+    unstableTopicFacetLabelColor:
+      title: unstableTopicFacetLabelColor
+      type: string
+      enum:
+        - violet
+        - blue
+        - amber
+        - pink
+        - green
+        - teal
     unstableTopicFacetDisplay:
       title: unstableTopicFacetDisplay
       type: object
@@ -19794,6 +19804,11 @@ components:
           type: array
           items:
             type: string
+        labelColors:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/unstableTopicFacetLabelColor'
+          nullable: true
       required:
         - hiddenLabels
     unstableTopicFacetOutputDefinitionInput:
@@ -19854,6 +19869,15 @@ components:
           description: >-
             Defaults to an empty list on creation. Omit on update to keep the
             current list, or send an empty list to show all labels.
+        labelColors:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/unstableTopicFacetLabelColor'
+          nullable: true
+          description: >-
+            Colors keyed by label value. Omit on update to keep current colors,
+            or send a replacement map. An empty object restores automatic
+            colors.
     unstableTopicFacetPrompt:
       title: unstableTopicFacetPrompt
       type: string
