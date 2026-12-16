@@ -16,6 +16,7 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import type { env } from "@/src/env.mjs";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
 import { type GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { generateClientCredentials } from "@/src/features/oauth/server/clients";
@@ -417,23 +418,37 @@ describe("OAuth authorization server", () => {
     expect(refreshed.refresh_token).toMatch(/^lf_ort_/);
     expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
 
-    // A client retrying a refresh whose answer it lost still gets tokens.
-    const retried = await refresh(tokens.refresh_token);
-    expect(retried.status).toBe(200);
-
-    // Past the grace period, a used refresh token is replay: the grant ends.
-    await prisma.oAuthToken.update({
-      where: { id: hashOAuthCredential(tokens.refresh_token) },
-      data: {
-        consumedAt: new Date(Date.now() - REFRESH_RETRY_GRACE_MS - 1000),
-      },
-    });
+    // A client retrying a refresh whose answer it lost gets tokens once; any
+    // further use of that refresh token is replay, which ends the grant.
+    expect((await refresh(tokens.refresh_token)).status).toBe(200);
     const replay = await refresh(tokens.refresh_token);
     expect((await replay.json()).error).toBe("invalid_grant");
     expect(await prisma.oAuthGrant.count({ where: { id: grant.id } })).toBe(0);
     expect(
       await prisma.oAuthToken.count({ where: { grantId: grant.id } }),
     ).toBe(0);
+
+    // Past the retry window, even a first reuse is replay.
+    const { tokens: later } = await approve(
+      client,
+      await openConsent(client, {
+        scope: "traces:read",
+        resource: getMcpResource(),
+      }),
+      { organizationId: orgId, access: "read" },
+    );
+    expect((await refresh(later.refresh_token)).status).toBe(200);
+    const used = await prisma.oAuthToken.update({
+      where: { id: hashOAuthCredential(later.refresh_token) },
+      data: {
+        consumedAt: new Date(Date.now() - REFRESH_RETRY_GRACE_MS - 1000),
+      },
+    });
+    const lateReplay = await refresh(later.refresh_token);
+    expect((await lateReplay.json()).error).toBe("invalid_grant");
+    expect(await prisma.oAuthGrant.count({ where: { id: used.grantId } })).toBe(
+      0,
+    );
   });
 
   it("accepts its tokens at MCP only, within their scopes and the user's current role, until the user leaves the organization", async () => {
@@ -526,6 +541,17 @@ describe("OAuth authorization server", () => {
     });
     await expect(resolveAtGateway(tokens.refresh_token)).rejects.toMatchObject({
       status: 401,
+    });
+    // Calling models does not extend to the user's gateway MCP servers.
+    await expect(
+      new GatewayMcpResolveService(prisma).resolve({
+        fastHashedSecretKey: hashOAuthCredential(tokens.access_token),
+        serverName: "any",
+        requestBytes: 1,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "invalid_gateway_authorization",
     });
     expect(
       await prisma.oAuthToken.findUniqueOrThrow({

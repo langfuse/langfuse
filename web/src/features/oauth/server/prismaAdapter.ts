@@ -17,6 +17,9 @@ type TokenModel = keyof typeof TOKEN_TYPES;
 /** @internal */
 export const REFRESH_RETRY_GRACE_MS = 60 * 1000;
 
+/** Used refresh tokens are kept this long, so a late replay still ends the grant. */
+const USED_REFRESH_TOKEN_RETENTION_MS = 24 * 60 * 60 * 1000;
+
 const isTokenModel = (model: string): model is TokenModel =>
   Object.hasOwn(TOKEN_TYPES, model);
 
@@ -24,9 +27,13 @@ const epochSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
 
 const isLive = (row: { expiresAt: Date }) => row.expiresAt > new Date();
 
-const withinRetryGrace = (consumedAt: Date | null) =>
-  consumedAt !== null &&
-  Date.now() - consumedAt.getTime() < REFRESH_RETRY_GRACE_MS;
+const retryGraceStart = () => new Date(Date.now() - REFRESH_RETRY_GRACE_MS);
+
+/** mayRetry reports whether a used refresh token still has its one retry. */
+const mayRetry = (token: { consumedAt: Date | null; retriedAt: Date | null }) =>
+  token.consumedAt !== null &&
+  token.retriedAt === null &&
+  token.consumedAt > retryGraceStart();
 
 /**
  * PrismaOidcAdapter stores the authorization server's state in typed tables:
@@ -83,15 +90,26 @@ export class PrismaOidcAdapter implements Adapter {
         update: data,
       });
       if (this.model === "RefreshToken") {
-        // Each refresh drops the grant's expired tokens, so a connection that
-        // refreshes for months keeps a bounded number of rows.
+        // Each refresh drops the grant's expired tokens and its refresh
+        // tokens used over a day ago, so a connection that refreshes for
+        // months keeps a bounded number of rows.
         await prisma.$transaction([
           prisma.oAuthGrant.updateMany({
             where: { id: data.grantId },
             data: { lastUsedAt: new Date() },
           }),
           prisma.oAuthToken.deleteMany({
-            where: { grantId: data.grantId, expiresAt: { lt: new Date() } },
+            where: {
+              grantId: data.grantId,
+              OR: [
+                { expiresAt: { lt: new Date() } },
+                {
+                  consumedAt: {
+                    lt: new Date(Date.now() - USED_REFRESH_TOKEN_RETENTION_MS),
+                  },
+                },
+              ],
+            },
           }),
         ]);
       }
@@ -132,7 +150,7 @@ export class PrismaOidcAdapter implements Adapter {
       });
       if (!token || !isLive(token)) return undefined;
       const consumed =
-        token.consumedAt && !withinRetryGrace(token.consumedAt)
+        token.consumedAt && !mayRetry(token)
           ? { consumed: epochSeconds(token.consumedAt) }
           : {};
       return { ...(token.payload as AdapterPayload), ...consumed, jti: id };
@@ -161,9 +179,10 @@ export class PrismaOidcAdapter implements Adapter {
 
   /**
    * consume marks a code or refresh token used, conditionally, so that two
-   * requests presenting it at once cannot both use it. Losing that race
-   * outside the retry grace is replay, which ends the grant (RFC 9700
-   * §4.14.2), as the provider does when a used credential comes back later.
+   * requests presenting it at once cannot both use it. A refresh token gets
+   * one retry within the grace window; any other reuse is replay, which ends
+   * the grant (RFC 9700 §4.14.2), as the provider does when a used credential
+   * comes back later.
    */
   async consume(id: string): Promise<void> {
     if (isTokenModel(this.model)) {
@@ -173,11 +192,19 @@ export class PrismaOidcAdapter implements Adapter {
         data: { consumedAt: new Date() },
       });
       if (count > 0) return;
+      const retry = await prisma.oAuthToken.updateMany({
+        where: {
+          id: recordId,
+          retriedAt: null,
+          consumedAt: { gt: retryGraceStart() },
+        },
+        data: { retriedAt: new Date() },
+      });
+      if (retry.count > 0) return;
       const token = await prisma.oAuthToken.findUnique({
         where: { id: recordId },
-        select: { grantId: true, consumedAt: true },
+        select: { grantId: true },
       });
-      if (token && withinRetryGrace(token.consumedAt)) return;
       if (token) await revokeGrant(token.grantId);
       throw new errors.InvalidGrant(`${this.model} was already used`);
     }

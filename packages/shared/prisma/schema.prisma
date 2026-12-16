@@ -336,6 +336,8 @@ model OAuthToken {
   payload    Json
   expiresAt  DateTime       @map("expires_at")
   consumedAt DateTime?      @map("consumed_at")
+  // Refresh tokens: when the one retry within the grace window was used.
+  retriedAt  DateTime?      @map("retried_at")
   createdAt  DateTime       @default(now()) @map("created_at")
 
   @@index([grantId])
