@@ -20,6 +20,7 @@ import {
   GatewayMcpCredentialService,
   postGatewayMcpToolsListRequest,
 } from "./gatewayMcpCredentialService";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
@@ -39,6 +40,15 @@ const MAX_TOOL_DESCRIPTION_LENGTH = 2000;
 const MAX_PARAM_TYPE_LENGTH = 64;
 const MAX_PARAM_DESCRIPTION_LENGTH = 500;
 const MAX_ERROR_MESSAGE_LENGTH = 240;
+
+const MISSING_DISCOVERY_AUTH_MESSAGE = {
+  API_KEY_SHARED:
+    "Configure a shared API key in Settings to load tools from this server.",
+  API_KEY_USER:
+    "Add your API key in the Connect tab to load tools from this server.",
+  OAUTH_USER:
+    "Sign in with OAuth in the Connect tab to load tools from this server.",
+} as const;
 
 const cachedToolsEntrySchema = z.object({
   tools: z.array(
@@ -120,6 +130,7 @@ export async function invalidateGatewayMcpToolsCache(
 export class GatewayMcpToolCatalogService {
   private readonly repo: GatewayMcpServerRepository;
   private readonly credentialService: GatewayMcpCredentialService;
+  private readonly oauthService: GatewayMcpOAuthService;
   private readonly customFetchFn?: typeof fetch;
 
   constructor(
@@ -129,6 +140,7 @@ export class GatewayMcpToolCatalogService {
   ) {
     this.repo = new GatewayMcpServerRepository(prisma);
     this.credentialService = new GatewayMcpCredentialService(prisma);
+    this.oauthService = new GatewayMcpOAuthService(prisma);
     this.customFetchFn = fetchFn;
   }
 
@@ -137,6 +149,7 @@ export class GatewayMcpToolCatalogService {
     serverId: string;
     userId?: string;
     forceRefresh?: boolean;
+    canInvoke?: boolean;
     authorize?: (server: GatewayMcpServerWithCredentialsRecord) => void;
   }): Promise<GatewayMcpToolsResult> {
     const server = await this.repo.findByIdWithCredentials({
@@ -147,6 +160,56 @@ export class GatewayMcpToolCatalogService {
       throw new LangfuseNotFoundError("MCP server not found");
     }
     params.authorize?.(server);
+
+    const serverUpdatedAt = server.updatedAt.getTime();
+    const isUserScoped =
+      server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
+    const cacheUserId = isUserScoped ? params.userId : undefined;
+    const canInvoke = params.canInvoke ?? true;
+
+    // Prevent downgraded VIEWER users from using/refreshing leftover user credentials.
+    if (
+      (server.authType === "API_KEY_USER" ||
+        server.authType === "OAUTH_USER") &&
+      !canInvoke
+    ) {
+      return {
+        tools: [],
+        syncedAt: null,
+        error: MISSING_DISCOVERY_AUTH_MESSAGE[server.authType],
+      };
+    }
+
+    if (!params.forceRefresh) {
+      const hasConfiguredAuth = await this.hasConfiguredDiscoveryAuth(
+        server,
+        params.organizationId,
+        params.userId,
+      );
+      if (!hasConfiguredAuth) {
+        return {
+          tools: [],
+          syncedAt: null,
+          error:
+            server.authType === "NONE"
+              ? null
+              : MISSING_DISCOVERY_AUTH_MESSAGE[server.authType],
+        };
+      }
+      const cached = await this.readCache(
+        params.organizationId,
+        server.id,
+        serverUpdatedAt,
+        cacheUserId,
+      );
+      if (cached) {
+        return {
+          tools: cached.tools,
+          syncedAt: cached.syncedAt,
+          error: null,
+        };
+      }
+    }
 
     const authResolution = await this.resolveDiscoveryAuth(
       server,
@@ -161,23 +224,14 @@ export class GatewayMcpToolCatalogService {
       };
     }
 
-    const serverUpdatedAt = server.updatedAt.getTime();
-    const cacheUserId =
-      server.authType === "API_KEY_USER" ? params.userId : undefined;
-    const cached = await this.readCache(
-      params.organizationId,
-      server.id,
-      serverUpdatedAt,
-      cacheUserId,
-    );
-
-    if (cached && !params.forceRefresh) {
-      return {
-        tools: cached.tools,
-        syncedAt: cached.syncedAt,
-        error: null,
-      };
-    }
+    const cached = params.forceRefresh
+      ? await this.readCache(
+          params.organizationId,
+          server.id,
+          serverUpdatedAt,
+          cacheUserId,
+        )
+      : null;
 
     if (!params.forceRefresh) {
       const claimed = await this.claimRefresh(
@@ -200,6 +254,7 @@ export class GatewayMcpToolCatalogService {
       const tools = await this.fetchUpstreamTools(
         server.url,
         authResolution.header,
+        server.authType === "OAUTH_USER",
       );
       const syncedAt = new Date().toISOString();
 
@@ -253,6 +308,27 @@ export class GatewayMcpToolCatalogService {
     }
   }
 
+  private async hasConfiguredDiscoveryAuth(
+    server: GatewayMcpServerWithCredentialsRecord,
+    organizationId: string,
+    userId?: string,
+  ): Promise<boolean> {
+    if (server.authType === "NONE") return true;
+    if (
+      server.authType === "API_KEY_USER" ||
+      server.authType === "OAUTH_USER"
+    ) {
+      if (!userId) return false;
+      const encrypted = await this.repo.findUserEncryptedCredential({
+        organizationId,
+        serverId: server.id,
+        userId,
+      });
+      return Boolean(encrypted);
+    }
+    return Boolean(server.encryptedCredential);
+  }
+
   private async resolveDiscoveryAuth(
     server: GatewayMcpServerWithCredentialsRecord,
     organizationId: string,
@@ -261,58 +337,53 @@ export class GatewayMcpToolCatalogService {
     | { status: "ready"; header: DecryptedMcpAuthHeader | null }
     | { status: "missing"; message: string }
   > {
-    switch (server.authType) {
-      case "NONE":
-        return { status: "ready", header: null };
-      case "API_KEY_SHARED": {
-        const header = this.credentialService.decryptHeader({
-          encryptedCredential: server.encryptedCredential,
-          headerName: server.authHeaderName,
-          headerPrefix: server.authHeaderPrefix,
-        });
-        if (!header) {
-          return {
-            status: "missing",
-            message:
-              "Configure a shared API key in Settings to load tools from this server.",
-          };
-        }
-        return { status: "ready", header };
-      }
-      case "API_KEY_USER": {
-        if (!userId) {
-          return {
-            status: "missing",
-            message:
-              "Add your API key in the Connect tab to load tools from this server.",
-          };
-        }
-        const header = await this.credentialService.getDecryptedUserHeader({
-          organizationId,
-          serverId: server.id,
-          userId,
-          headerName: server.authHeaderName,
-          headerPrefix: server.authHeaderPrefix,
-        });
-        if (!header) {
-          return {
-            status: "missing",
-            message:
-              "Add your API key in the Connect tab to load tools from this server.",
-          };
-        }
-        return { status: "ready", header };
-      }
-      default: {
-        const exhaustive: never = server.authType;
-        throw new Error(`Unsupported MCP auth type: ${exhaustive}`);
-      }
+    if (server.authType === "NONE") {
+      return { status: "ready", header: null };
     }
+
+    const missing = {
+      status: "missing" as const,
+      message: MISSING_DISCOVERY_AUTH_MESSAGE[server.authType],
+    };
+    const isUserScoped =
+      server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
+    if (isUserScoped && !userId) return missing;
+
+    const userEncryptedCredential =
+      isUserScoped && userId
+        ? await this.repo.findUserEncryptedCredential({
+            organizationId,
+            serverId: server.id,
+            userId,
+          })
+        : null;
+
+    let header: DecryptedMcpAuthHeader | null;
+    if (server.authType === "OAUTH_USER" && userId) {
+      header = await this.oauthService.resolveBearerHeader({
+        organizationId,
+        server,
+        userId,
+        userEncryptedCredential,
+        isResolvePath: false,
+      });
+    } else {
+      header = this.credentialService.decryptHeader({
+        encryptedCredential: isUserScoped
+          ? userEncryptedCredential
+          : server.encryptedCredential,
+        headerName: server.authHeaderName,
+        headerPrefix: server.authHeaderPrefix,
+      });
+    }
+
+    return header ? { status: "ready", header } : missing;
   }
 
   private async fetchUpstreamTools(
     url: string,
     authHeader: DecryptedMcpAuthHeader | null,
+    isOAuth: boolean,
   ): Promise<GatewayMcpTool[]> {
     const tools: GatewayMcpTool[] = [];
     const seenToolNames = new Set<string>();
@@ -336,7 +407,9 @@ export class GatewayMcpToolCatalogService {
           authHeader
         ) {
           throw new McpToolDiscoveryError(
-            `Upstream MCP server rejected the configured API key (HTTP ${response.status})`,
+            isOAuth
+              ? `Upstream MCP server rejected the OAuth token (HTTP ${response.status}). Reconnect in Langfuse.`
+              : `Upstream MCP server rejected the configured API key (HTTP ${response.status})`,
             { isAuthError: true },
           );
         }

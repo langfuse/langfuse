@@ -25,6 +25,7 @@ const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
       image: null,
     },
     displaySecretKey: "...a4F2",
+    expiresAt: null,
     createdAt: new Date("2026-11-12T10:00:00Z"),
     updatedAt: new Date("2026-11-12T10:00:00Z"),
   },
@@ -38,6 +39,7 @@ const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
       image: null,
     },
     displaySecretKey: "...Qe91",
+    expiresAt: null,
     createdAt: new Date("2026-11-12T14:30:00Z"),
     updatedAt: new Date("2026-11-12T14:30:00Z"),
   },
@@ -51,6 +53,7 @@ const SAMPLE_CREDENTIALS: GatewayMcpUserCredentialRow[] = [
       image: null,
     },
     displaySecretKey: "...7bLx",
+    expiresAt: null,
     createdAt: new Date("2026-11-13T09:15:00Z"),
     updatedAt: new Date("2026-11-13T09:15:00Z"),
   },
@@ -63,6 +66,14 @@ const DEFAULT_PAGINATION = {
   onChange: fn(),
   pageSizeOptions: [10, 20, 50],
 };
+
+const SAMPLE_OAUTH_CREDENTIALS: GatewayMcpUserCredentialRow[] =
+  SAMPLE_CREDENTIALS.map((row, index) => ({
+    ...row,
+    id: `oauth-${row.id}`,
+    displaySecretKey: null,
+    expiresAt: index === 0 ? new Date("2026-12-15T18:00:00Z") : null,
+  }));
 
 const meta = preview.meta({
   component: GatewayMcpUserCredentialsTab,
@@ -79,6 +90,20 @@ const meta = preview.meta({
 });
 
 export const Populated = meta.story({});
+
+export const OAuthPopulated = meta.story({
+  args: {
+    isOAuth: true,
+    data: { status: "success" as const, data: SAMPLE_OAUTH_CREDENTIALS },
+    pagination: {
+      mode: "offset" as const,
+      totalCount: SAMPLE_OAUTH_CREDENTIALS.length,
+      state: { pageIndex: 0, pageSize: 20 },
+      onChange: fn(),
+      pageSizeOptions: [10, 20, 50],
+    },
+  },
+});
 
 export const Empty = meta.story({
   args: {
