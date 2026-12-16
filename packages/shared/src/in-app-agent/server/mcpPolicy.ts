@@ -17,7 +17,9 @@ import {
 import type { AgUiCustomEvent, AgUiEvent } from "../schema";
 import {
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX,
   isInAppAgentAutoModeTool,
+  toInAppAgentPrefixedMcpToolName,
   type InAppAgentLangfuseMcpToolName,
   type InAppAgentMcpToolPolicy,
 } from "../toolPolicies";
@@ -30,7 +32,7 @@ export type InAppAgentUserAccess = {
 
 /** Durable grants retain the MCP surface prefix to avoid cross-surface collisions. */
 export type InAppAgentPrefixedLangfuseMcpToolName =
-  `langfuse_${InAppAgentLangfuseMcpToolName}`;
+  `${typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX}${InAppAgentLangfuseMcpToolName}`;
 
 /**
  * List tools that page with `cursor` in and `meta.cursor` out. The batch tool
@@ -123,11 +125,13 @@ export function canCallWithoutWriteApproval(name: string): boolean {
 export function getInAppAgentRegistryToolName(
   toolName: string | undefined,
 ): InAppAgentLangfuseMcpToolName | undefined {
-  if (!toolName?.startsWith("langfuse_")) {
+  if (!toolName?.startsWith(IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX)) {
     return undefined;
   }
 
-  const registryToolName = toolName.slice("langfuse_".length);
+  const registryToolName = toolName.slice(
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX.length,
+  );
 
   return isMcpToolName(registryToolName) ? registryToolName : undefined;
 }
@@ -137,7 +141,9 @@ export function getInAppAgentPrefixedToolName(
 ): InAppAgentPrefixedLangfuseMcpToolName | undefined {
   const registryToolName = getInAppAgentRegistryToolName(toolName);
 
-  return registryToolName ? `langfuse_${registryToolName}` : undefined;
+  return registryToolName
+    ? toInAppAgentPrefixedMcpToolName(registryToolName)
+    : undefined;
 }
 
 function isInAppAgentLangfuseMcpToolAvailable(params: {
@@ -283,9 +289,10 @@ export function getInAppAgentApprovedMcpToolNames(
 
   return toolNames.flatMap((toolName) => {
     const registryToolName = getInAppAgentRegistryToolName(
-      toolName === undefined || toolName.startsWith("langfuse_")
+      toolName === undefined ||
+        toolName.startsWith(IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX)
         ? toolName
-        : `langfuse_${toolName}`,
+        : `${IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX}${toolName}`,
     );
     return registryToolName ? [registryToolName] : [];
   });

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { createSkillTools, Workspace } from "@mastra/core/workspace";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LANGFUSE_HALO_SKILLS } from "@repo/langfuse-skills";
+import { IN_APP_AGENT_SKILL_TOOL_REQUIREMENTS } from "@langfuse/shared/in-app-agent";
 import { InAppAgentSkillSource } from "./skill-source";
 
 vi.mock("@langfuse/shared/src/server", () => ({
@@ -345,6 +346,15 @@ describe("in-app agent skill filesystem", () => {
         ),
       ).rejects.toThrow(/abort|cancel/i);
       expect(active.signal.aborted).toBe(true);
+    }
+  });
+
+  it("matches every tool-gated skill name to a bundled Halo skill", () => {
+    const haloSkillNames = new Set(
+      LANGFUSE_HALO_SKILLS.map(({ frontmatter }) => frontmatter.name),
+    );
+    for (const skillName of Object.keys(IN_APP_AGENT_SKILL_TOOL_REQUIREMENTS)) {
+      expect(haloSkillNames.has(skillName)).toBe(true);
     }
   });
 });
