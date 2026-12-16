@@ -1,8 +1,9 @@
-import { type ChangeEvent, useId } from "react";
+import { type ChangeEvent } from "react";
 import { ArrowLeft } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
 
 const SAMPLE_MCP_IMPORT_JSON = `{
   "mcpServers": {
@@ -32,23 +33,22 @@ export function McpServerJsonImportPanel({
   onBack,
   onSubmit,
 }: McpServerJsonImportPanelProps) {
-  const textareaId = useId();
-  const errorId = useId();
-
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     onChange(event.target.value);
   };
 
   return (
     <div className="flex flex-col gap-3">
-      <button
-        type="button"
-        onClick={onBack}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center gap-1.5 self-start rounded-sm text-sm transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-      >
-        <ArrowLeft size="sm" aria-hidden />
-        <span>Back to templates</span>
-      </button>
+      <div className="-ml-2 self-start">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          icon={ArrowLeft}
+          text="Back to templates"
+          onClick={onBack}
+        />
+      </div>
 
       <div className="flex flex-col gap-1">
         <h4 className="text-foreground text-base font-bold">Import JSON</h4>
@@ -60,29 +60,16 @@ export function McpServerJsonImportPanel({
         </p>
       </div>
 
-      <label htmlFor={textareaId} className="sr-only">
-        Server config JSON
-      </label>
-      <textarea
-        id={textareaId}
-        rows={14}
-        value={value}
-        onChange={handleChange}
-        placeholder={SAMPLE_MCP_IMPORT_JSON}
-        spellCheck={false}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? errorId : undefined}
-        className="ph-no-capture border-input bg-background text-foreground placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10 w-full rounded-md border px-3 py-2.5 font-mono text-xs leading-relaxed focus-visible:ring-3 focus-visible:outline-hidden"
-      />
+      <div className="[&_textarea]:min-h-64 [&_textarea]:font-mono [&_textarea]:text-xs [&_textarea]:leading-relaxed">
+        <Textarea
+          aria-label="Server config JSON"
+          value={value}
+          onChange={handleChange}
+          placeholder={SAMPLE_MCP_IMPORT_JSON}
+        />
+      </div>
 
-      {error ? (
-        <Banner variant="error">
-          <span id={errorId}>{error}</span>
-        </Banner>
-      ) : null}
+      {error ? <Banner variant="error">{error}</Banner> : null}
 
       <div className="flex justify-end">
         <Button

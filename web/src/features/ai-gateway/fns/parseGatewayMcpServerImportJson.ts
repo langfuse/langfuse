@@ -88,6 +88,14 @@ export function parseGatewayMcpServerImportJson(
   const skippedServerCount = entries.length - 1;
   const defaults = buildDefaultGatewayMcpServerFormValues();
   const auth = extractImportedAuth(config.headers);
+  const notes: string[] = [];
+  const urlPlaceholderMatch = PLACEHOLDER_PATTERN.exec(url);
+  if (urlPlaceholderMatch) {
+    notes.push(
+      `The Server URL uses a placeholder (${urlPlaceholderMatch[0]}). Replace it with the actual value before creating the server.`,
+    );
+  }
+  notes.push(...auth.notes);
 
   const values: GatewayMcpServerFormValues = {
     ...defaults,
@@ -108,7 +116,7 @@ export function parseGatewayMcpServerImportJson(
       skippedServerCount,
       selectedHeaderName: auth.selectedHeaderName,
     }),
-    setupNote: auth.notes.length > 0 ? auth.notes.join(" ") : undefined,
+    setupNote: notes.length > 0 ? notes.join(" ") : undefined,
   };
 }
 

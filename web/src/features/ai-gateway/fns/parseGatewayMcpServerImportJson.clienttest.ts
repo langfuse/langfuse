@@ -65,6 +65,23 @@ describe("parseGatewayMcpServerImportJson", () => {
     expect(result.setupNote).toContain("${input:docs-token}");
   });
 
+  it("flags variable placeholders in the server URL with a setup note", () => {
+    const result = parseGatewayMcpServerImportJson(
+      JSON.stringify({
+        mcpServers: {
+          tenant: {
+            url: "https://mcp.example.com/${env:TENANT}/mcp",
+          },
+        },
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.values.url).toBe("https://mcp.example.com/${env:TENANT}/mcp");
+    expect(result.setupNote).toContain("${env:TENANT}");
+  });
+
   it("skips reserved headers, prefers Authorization, and reports extra headers", () => {
     const result = parseGatewayMcpServerImportJson(
       JSON.stringify({
