@@ -1,5 +1,6 @@
 import {
   DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  topicLabelColor,
   type TopicFacet,
   type TopicLabelColor,
   type TopicFacetOutputDefinition,
@@ -80,7 +81,7 @@ export function facetDraftFromFacet(facet: TopicFacet): FacetDraft {
           value: option.value,
           description: option.description ?? "",
           hidden: display.hiddenLabels.includes(option.value),
-          color: display.labelColors?.[option.value],
+          color: topicLabelColor(display, option.value),
         }))
       : EMPTY_FACET_DRAFT.options,
     mode: clustering.mode,

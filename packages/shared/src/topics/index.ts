@@ -475,6 +475,15 @@ export const topicFacetOutputConfigSchema = z.object({
 export type TopicFacetOutputConfig = z.infer<
   typeof topicFacetOutputConfigSchema
 >;
+/** A label's picked color; own entries only, so a label named like an object member has none. */
+export const topicLabelColor = (
+  { labelColors }: TopicFacetOutputConfig["display"],
+  label: string,
+): TopicLabelColor | undefined =>
+  labelColors && Object.hasOwn(labelColors, label)
+    ? labelColors[label]
+    : undefined;
+
 export const DEFAULT_TOPIC_FACET_OUTPUT_CONFIG =
   topicFacetOutputConfigSchema.parse({});
 

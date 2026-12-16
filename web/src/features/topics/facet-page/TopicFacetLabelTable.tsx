@@ -1,4 +1,5 @@
 import { Eye, EyeOff, Palette, Plus, Trash2 } from "@langfuse/icons";
+import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -157,24 +158,26 @@ export function TopicFacetLabelTable({
               ]}
             >
               {({ getTriggerProps }) => (
-                <span {...getTriggerProps()} className="inline-flex">
+                <div className="flex w-7 justify-center">
                   {option.color ? (
-                    <button
-                      type="button"
-                      disabled={configLocked}
-                      aria-label={`Color of ${option.value || `label ${index + 1}`}: ${option.color}`}
-                      className="hover:bg-accent focus-visible:inset-ring-foreground/40 inline-flex size-6 items-center justify-center rounded-sm focus-visible:inset-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+                    <BadgeShell
+                      asChild
+                      interactive
+                      color={option.color}
+                      size="sm"
                     >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "block size-3 rounded-xs",
-                          SWATCHES[option.color],
-                        )}
-                      />
-                    </button>
+                      <button
+                        type="button"
+                        {...getTriggerProps()}
+                        disabled={configLocked}
+                        aria-label={`Color of ${option.value || `label ${index + 1}`}: ${option.color}`}
+                      >
+                        <Palette aria-hidden size="sm" />
+                      </button>
+                    </BadgeShell>
                   ) : (
                     <IconButton
+                      {...getTriggerProps()}
                       icon={Palette}
                       label={`Pick a color for ${option.value || `label ${index + 1}`}`}
                       size="sm"
@@ -182,7 +185,7 @@ export function TopicFacetLabelTable({
                       disabled={configLocked}
                     />
                   )}
-                </span>
+                </div>
               )}
             </DropdownMenu>
             <IconButton
