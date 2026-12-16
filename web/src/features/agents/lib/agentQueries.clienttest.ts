@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { activityValues, agentDrilldownFilters } from "./agentQueries";
+import {
+  agentDashboardFilters,
+  activityValues,
+  agentDrilldownFilters,
+} from "./agentQueries";
 
 describe("agent activity buckets", () => {
   it("keeps UTC bucket positions across ClickHouse, ISO and epoch timestamps", () => {
@@ -38,6 +42,8 @@ it("keeps drilldowns on the source observation type without dropping ordinary fi
   } as const;
   const filters = [{ ...level, value: [...level.value] }];
   const tool = agentDrilldownFilters(filters, "tool", "web_search");
+  expect(agentDashboardFilters(tool, "tool")).toEqual(filters);
+  expect(agentDashboardFilters(tool, undefined)).toEqual(tool);
   expect(tool).toMatchObject([
     level,
     { column: "type", value: ["TOOL"] },

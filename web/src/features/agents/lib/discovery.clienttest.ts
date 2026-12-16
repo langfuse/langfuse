@@ -90,7 +90,7 @@ describe("agent name discovery", () => {
   });
 
   it("keeps existing links in place during partial refresh and retires absent names only when settled", () => {
-    const order = ["Researcher", "Retired", "Planner", "Researcher"];
+    const order = ["Planner", "Retired", "Researcher", "Planner"];
     const facets = [
       {
         key: AGENT_NAME_KEYS[0],
@@ -104,7 +104,7 @@ describe("agent name discovery", () => {
 
     expect(
       mergeAgentNames(order, facets, true).map((agent) => agent.name),
-    ).toEqual(["Researcher", "Retired", "Planner", "New agent"]);
+    ).toEqual(["Planner", "Retired", "Researcher", "New agent"]);
     expect(mergeAgentNames(order, facets, true)[1]).toEqual({
       name: "Retired",
       keys: [],

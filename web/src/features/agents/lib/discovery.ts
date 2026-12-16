@@ -53,12 +53,17 @@ export function mergeAgentNames(
       });
     }
   const names = [...new Set([...order, ...found.keys()])];
-  return names.flatMap((name) => {
+  const merged: AgentName[] = names.flatMap((name) => {
     const fresh = found.get(name);
     if (fresh) return [fresh];
     if (keepCached) return [{ name, keys: [], estimate: null }];
     return [];
   });
+  // Keep the warm order during a partial refresh. Rank the complete candidate
+  // set before paging, then refine only the displayed names with scoped reads.
+  if (!keepCached)
+    merged.sort((a, b) => (b.estimate ?? -1) - (a.estimate ?? -1));
+  return merged;
 }
 
 export function isCappedFacetValue(value: string) {

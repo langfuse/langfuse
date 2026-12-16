@@ -104,6 +104,16 @@ export function agentDrilldownFilters(
   ];
 }
 
+/** Only a card-originated filter narrows the rows without hiding its source chart. */
+export function agentDashboardFilters(
+  filters: FilterState,
+  pick: string | null | undefined,
+) {
+  if (pick !== "model" && pick !== "tool") return filters;
+  const value = agentDrilldownPick(filters)[pick];
+  return value === null ? filters : agentDrilldownFilters(filters, pick, value);
+}
+
 function agentActivityInterval(range: AbsoluteTimeRange) {
   const duration = range.to.getTime() - range.from.getTime();
   if (duration <= 3 * 60 * 60 * 1000)

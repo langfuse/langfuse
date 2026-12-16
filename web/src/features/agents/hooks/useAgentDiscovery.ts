@@ -101,12 +101,11 @@ export function useAgentDiscovery(
           ]),
         ];
         if (cycle.successful.size === AGENT_NAME_KEYS.length) {
-          const fresh = new Set(
-            [...cycle.successful.values()].flatMap((rows) =>
-              rows.map((row) => row.value),
-            ),
-          );
-          cycle.order = cycle.order.filter((name) => fresh.has(name));
+          cycle.order = mergeAgentNames(
+            cycle.order,
+            Array.from(cycle.successful, ([key, values]) => ({ key, values })),
+            false,
+          ).map((agent) => agent.name);
           cycle.persist(
             cycle.order.filter((name) => !isCappedFacetValue(name)),
           );

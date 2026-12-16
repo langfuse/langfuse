@@ -345,6 +345,7 @@ export function PresetDashboardWidget({
             }
           >
             <DataCard
+              actions={actionsForSelection({})}
               title={
                 getHomePresetMetadata(
                   placement.presetId as HomeDashboardPresetId,
