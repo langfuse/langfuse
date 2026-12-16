@@ -9,7 +9,7 @@ const meta = preview.meta({
     topicsHref: "/project/demo-project/topics",
     onBeforeSlideOpen: fn(),
     onSlideHover: fn(),
-    onSlideSwitch: fn(),
+    onBeforeSlideSwitch: fn(),
   },
 });
 
@@ -66,10 +66,10 @@ export const TestHoverAndPagerSwitchesAreReported = meta.story({
 
     // The dot of the slide already shown switches nothing.
     await userEvent.click(canvas.getByRole("button", { name: "Slide 1 of 2" }));
-    await expect(args.onSlideSwitch).not.toHaveBeenCalled();
+    await expect(args.onBeforeSlideSwitch).not.toHaveBeenCalled();
 
     await userEvent.click(canvas.getByRole("button", { name: "Slide 2 of 2" }));
-    await expect(args.onSlideSwitch).toHaveBeenCalledTimes(1);
-    await expect(args.onSlideSwitch).toHaveBeenCalledWith("topics");
+    await expect(args.onBeforeSlideSwitch).toHaveBeenCalledTimes(1);
+    await expect(args.onBeforeSlideSwitch).toHaveBeenCalledWith("topics");
   },
 });

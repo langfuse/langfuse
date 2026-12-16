@@ -86,7 +86,7 @@ export function HaloHome() {
                   hoveredSlidesRef.current.add(hoverKey);
                   capture("in_app_agent:home_banner_hover", { slide });
                 }}
-                onSlideSwitch={(slide) => {
+                onBeforeSlideSwitch={(slide) => {
                   capture("in_app_agent:home_banner_slide_switch", { slide });
                 }}
               />

@@ -163,7 +163,7 @@ export function HomeBannerCarouselView({
   initialSlide = "coding_agents",
   onBeforeSlideOpen,
   onSlideHover,
-  onSlideSwitch,
+  onBeforeSlideSwitch,
 }: {
   /** The project's Topics page. Without it the Topics slide is left out. */
   topicsHref?: string;
@@ -171,8 +171,8 @@ export function HomeBannerCarouselView({
   onBeforeSlideOpen: (slide: HomeBannerSlide) => void;
   /** The mouse pointer entered a slide's card. */
   onSlideHover: (slide: HomeBannerSlide) => void;
-  /** The pager changed the slide shown. */
-  onSlideSwitch: (slide: HomeBannerSlide) => void;
+  /** The pager is about to change the slide shown. */
+  onBeforeSlideSwitch: (slide: HomeBannerSlide) => void;
 }) {
   const slides: HomeBannerSlide[] = topicsHref
     ? ["coding_agents", "topics"]
@@ -215,7 +215,7 @@ export function HomeBannerCarouselView({
               aria-current={slide === activeSlide ? "true" : undefined}
               onClick={() => {
                 if (slide !== activeSlide) {
-                  onSlideSwitch(slide);
+                  onBeforeSlideSwitch(slide);
                 }
                 setSelectedSlide(slide);
               }}
