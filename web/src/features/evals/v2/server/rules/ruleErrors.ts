@@ -64,7 +64,12 @@ export async function countActiveEvaluationRules(params: {
           },
         },
         {
-          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+          targetObject: {
+            in: [
+              EvalTargetObject.TRACE_TRANSCRIPT,
+              EvalTargetObject.SESSION_TRANSCRIPT,
+            ],
+          },
           assignments: {
             none: { evaluator: { type: EvalTemplateType.FACET } },
           },

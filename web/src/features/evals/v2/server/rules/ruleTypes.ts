@@ -46,10 +46,11 @@ export const ListRulesSchema = z.object({
         EvalTargetObject.EVENT,
         EvalTargetObject.EXPERIMENT,
         EvalTargetObject.TRACE_TRANSCRIPT,
+        EvalTargetObject.SESSION_TRANSCRIPT,
       ]),
     )
     .min(1)
-    .max(3)
+    .max(4)
     .optional(),
   filter: singleFilterList
     .superRefine((filters, ctx) => {
