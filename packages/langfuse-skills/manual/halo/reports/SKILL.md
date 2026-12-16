@@ -23,7 +23,7 @@ description: Author, edit, and validate Langfuse reports (`getReport`, `getRepor
 - **`default`:** Single centered doc (`documentId: "main"`), no sidebar/badges. Shape: `{ kind: "default", propertySchema? }`.
 - **`inbox`:** Sortable sidebar (`documentIds`, opens first) + reader pane for multi-item lists/triage. Shape: `{ kind: "inbox", documentIds, propertySchema?, propertyDisplay? }`.
 - **`propertySchema`** (max 32 keys, both kinds): `string`, `boolean`, `number` (`min`/`max`), or `enum` (unique `values`), optional `required: true`. Undeclared keys are rejected.
-- **`propertyDisplay`** (max 16 keys, `inbox` only): ordered sidebar/header fields with `label?`, `inboxAlign?: "start" | "end"` (`"end"` right-aligns compact fields), and `options?: [{ value, tone }]` (`neutral | info | success | warning | danger`). Sorts by displayed fields or report order; if omitted, all properties show as plain pills.
+- **`propertyDisplay`** (max 16 unique keys, `inbox` only): ordered entries `{ key, label, inboxAlign?, options? }` (`key` and `label` required; `inboxAlign: "start" | "end"` where `"end"` right-aligns compact fields; `options: [{ value, tone }]` with `neutral | info | success | warning | danger`). Sorts by displayed fields or report order; if omitted, all properties show as plain pills.
 - **Updates:** Passing `layout` replaces it completely (include all kept fields; omit when editing only docs). Keep `documentIds` in sync with existing/upserted/deleted docs in the same patch. Reorder via `documentIds`; when switching to `default`, ensure `"main"` exists and delete unreachable docs.
 
 ## Blocks

@@ -19,7 +19,7 @@ import {
 } from "@langfuse/shared/rbac";
 import { ResumeForwardedPropsSchema } from "./runtime/types";
 import { env } from "../../env";
-import { InAppAgentSkillSource } from "./runtime/skills";
+import { InAppAgentSkillSource } from "./runtime/skills/skill-source";
 import { LANGFUSE_HALO_SKILLS } from "@repo/langfuse-skills";
 
 const createConversationId = () => `aconv_${randomUUID()}`;

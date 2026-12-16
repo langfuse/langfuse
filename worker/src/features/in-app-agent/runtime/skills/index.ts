@@ -1,8 +1,6 @@
 import type { SkillSource } from "@mastra/core/workspace";
 import { isInAppAgentSkillAvailable } from "@langfuse/shared/in-app-agent";
-import { InAppAgentSkillSource, filterSkillSource } from "./skill-source";
-
-export { InAppAgentSkillSource };
+import { filterSkillSource } from "./skill-source";
 
 export function resolveRuntimeSkillSource(params: {
   baseSkillSource: SkillSource;

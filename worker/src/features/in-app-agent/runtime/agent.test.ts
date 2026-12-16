@@ -15,7 +15,7 @@ import {
 import { createInAppAgentToolPolicy } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
 import { patchMastraToolErrors, type createAgUiStream } from "./agent";
-import { InAppAgentSkillSource } from "./skills";
+import { InAppAgentSkillSource } from "./skills/skill-source";
 import {
   createSkillTools,
   Workspace,
