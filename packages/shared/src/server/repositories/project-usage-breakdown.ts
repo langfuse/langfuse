@@ -341,11 +341,20 @@ export async function getProjectUsageBreakdown(
     });
   }
 
-  const byType = [...nonObservationTypes, ...observationTypeItems]
-    .sort((a, b) => b.count - a.count)
-    .map((item) =>
-      buildBreakdownItem({ ...item, shareDenominator: totalCount }),
-    );
+  // Each drill-down divides by the total of its own source so shares stay within
+  // 0-100% even when events-table history is not in the ledger (v4 backfills).
+  const typeItems = [...nonObservationTypes, ...observationTypeItems].sort(
+    (a, b) => b.count - a.count,
+  );
+  const typeItemsTotal = typeItems.reduce((sum, item) => sum + item.count, 0);
+  const byType = typeItems.map((item) =>
+    buildBreakdownItem({ ...item, shareDenominator: typeItemsTotal }),
+  );
+
+  const eventObservationTotal = obsTypeRows.reduce(
+    (sum, row) => sum + Number(row.count),
+    0,
+  );
 
   const byObservationNameItems = obsNameRows
     .map((row) => {
@@ -356,7 +365,7 @@ export async function getProjectUsageBreakdown(
         label: row.name.trim() ? row.name : "(unnamed)",
         category: obsType,
         count: countValue,
-        shareDenominator: totalCount,
+        shareDenominator: eventObservationTotal,
       });
     })
     .filter((item) => item.count > 0);
@@ -368,7 +377,9 @@ export async function getProjectUsageBreakdown(
       count: Number(row.count),
     }))
     .filter((row) => row.count > 0)
-    .map((row) => buildBreakdownItem({ ...row, shareDenominator: totalCount }));
+    .map((row) =>
+      buildBreakdownItem({ ...row, shareDenominator: eventObservationTotal }),
+    );
 
   return {
     from: from.toISOString(),

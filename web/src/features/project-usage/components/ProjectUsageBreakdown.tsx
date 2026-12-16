@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
+import { type CellContext, type ColumnDef } from "@tanstack/react-table";
 import { ArrowUpRight } from "@langfuse/icons";
 import {
   encodeFiltersGeneric,
@@ -13,6 +14,7 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
+import { Table } from "@/src/components/design-system/table/Table";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import {
   VisualizationFrame,
@@ -178,6 +180,82 @@ const toStackedChartData = (breakdown: ProjectBreakdown) => {
   return { data, config, stackTotal };
 };
 
+const buildBreakdownColumns = ({
+  showCategoryBadge,
+  getRowHref,
+}: {
+  showCategoryBadge: boolean;
+  getRowHref?: (item: BreakdownItem) => string | null;
+}): ColumnDef<BreakdownItem>[] => [
+  {
+    id: "name",
+    header: "Name",
+    sensitive: true,
+    cell: ({ row }) => {
+      const { label } = row.original;
+      const href = getRowHref?.(row.original) ?? null;
+      if (!href) {
+        return (
+          <span className="truncate font-mono text-xs" title={label}>
+            {label}
+          </span>
+        );
+      }
+      return (
+        <Link
+          href={href}
+          className="inline-flex max-w-full min-w-0 items-center gap-1 font-mono text-xs hover:underline"
+        >
+          <span className="truncate" title={label}>
+            {label}
+          </span>
+          <span className="text-muted-foreground shrink-0">
+            <ArrowUpRight size="sm" aria-hidden />
+          </span>
+        </Link>
+      );
+    },
+  },
+  ...(showCategoryBadge
+    ? [
+        {
+          id: "type",
+          header: "Type",
+          size: 120,
+          cell: ({ row }: CellContext<BreakdownItem, unknown>) =>
+            row.original.category ? (
+              <Tag text={row.original.category.toLowerCase()} />
+            ) : null,
+        },
+      ]
+    : []),
+  {
+    id: "units",
+    header: "Units",
+    size: 96,
+    headerClassName: "text-right",
+    cellClassName: "text-right font-mono tabular-nums",
+    cell: ({ row }) => formatUnits(row.original.count),
+  },
+  {
+    id: "share",
+    header: "Share of total",
+    size: 180,
+    cell: ({ row }) => (
+      <div className="flex w-full items-center gap-2">
+        <div className="w-20 shrink-0">
+          <Progress
+            value={Math.min(100, Math.max(0, row.original.share * 100))}
+          />
+        </div>
+        <span className="text-muted-foreground w-11 text-right font-mono text-xs tabular-nums">
+          {formatSharePercent(row.original.share)}
+        </span>
+      </div>
+    ),
+  },
+];
+
 function BreakdownTableCard({
   title,
   description,
@@ -196,94 +274,20 @@ function BreakdownTableCard({
   getRowHref?: (item: BreakdownItem) => string | null;
 }) {
   return (
-    <Card className="flex flex-col gap-3 p-4">
+    <Card className="flex min-w-0 flex-col gap-3 p-4">
       <div>
         <h4 className="text-sm font-bold">{title}</h4>
         <p className="text-muted-foreground text-xs">{description}</p>
       </div>
-
-      {isLoading && (
-        <div className="flex flex-col gap-2 py-2">
-          <SkeletonText length={28} />
-          <SkeletonText length={24} />
-          <SkeletonText length={20} />
-          <SkeletonText length={16} />
-        </div>
-      )}
-
-      {!isLoading && items.length === 0 && (
-        <p className="text-muted-foreground py-6 text-center text-sm">
-          {emptyLabel}
-        </p>
-      )}
-
-      {!isLoading && items.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="text-muted-foreground border-b text-xs">
-                <th className="pr-3 pb-2 font-normal">Name</th>
-                {showCategoryBadge && (
-                  <th className="px-3 pb-2 font-normal">Type</th>
-                )}
-                <th className="px-3 pb-2 text-right font-normal">Units</th>
-                <th className="w-40 pb-2 pl-3 font-normal">Share of total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {items.map((item) => {
-                const href = getRowHref?.(item) ?? null;
-                return (
-                  <tr key={item.key} className="hover:bg-muted/40">
-                    <td
-                      className="max-w-xs truncate py-2 pr-3 font-mono text-xs"
-                      title={item.label}
-                    >
-                      {href ? (
-                        <Link
-                          href={href}
-                          className="inline-flex max-w-full items-center gap-1 hover:underline"
-                        >
-                          <span className="truncate" title={item.label}>
-                            {item.label}
-                          </span>
-                          <span className="text-muted-foreground shrink-0">
-                            <ArrowUpRight size="sm" aria-hidden />
-                          </span>
-                        </Link>
-                      ) : (
-                        item.label
-                      )}
-                    </td>
-                    {showCategoryBadge && (
-                      <td className="px-3 py-2">
-                        {item.category ? (
-                          <Tag text={item.category.toLowerCase()} />
-                        ) : null}
-                      </td>
-                    )}
-                    <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">
-                      {formatUnits(item.count)}
-                    </td>
-                    <td className="py-2 pl-3">
-                      <div className="flex items-center gap-2">
-                        <div className="w-20 shrink-0">
-                          <Progress
-                            value={Math.min(100, Math.max(0, item.share * 100))}
-                          />
-                        </div>
-                        <span className="text-muted-foreground w-11 text-right font-mono text-xs tabular-nums">
-                          {formatSharePercent(item.share)}
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <Table
+        tableName={title}
+        columns={buildBreakdownColumns({ showCategoryBadge, getRowHref })}
+        data={
+          isLoading ? { status: "loading" } : { status: "success", data: items }
+        }
+        noResultsMessage={emptyLabel}
+        loadingRowCount={4}
+      />
     </Card>
   );
 }
@@ -483,7 +487,7 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
             <>
               <div className="flex items-baseline justify-between gap-2">
                 <span
-                  className="truncate font-mono text-sm font-bold"
+                  className="ph-no-capture truncate font-mono text-sm font-bold"
                   title={topObsName.label}
                 >
                   {topObsName.label}

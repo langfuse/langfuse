@@ -9,6 +9,8 @@ import {
   bucketStartSql,
   convertDateToClickhouseDateTime,
   getBillableEventsLedgerStart,
+  getBillableUnitBucketGranularity,
+  getBillableUnitBucketStarts,
   getBillableUnitCountsByProjectAndBucket,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
@@ -37,86 +39,6 @@ const UNIT_TYPE_BY_EVENT_TYPE: Record<BillableEventType, BillableUnitType> = {
   observation: "observations",
   score: "scores",
   topic_facet_summary: "topicFacetSummaries",
-};
-
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-
-/**
- * Picks calendar-aligned bars for the requested window: hourly up to two days,
- * daily up to two months, weekly up to half a year, monthly beyond.
- */
-const getUsageBreakdownGranularity = (
-  from: Date,
-  to: Date,
-): UsageBreakdownGranularity => {
-  const spanMs = to.getTime() - from.getTime();
-  if (spanMs <= 2 * DAY_MS) return "hour";
-  if (spanMs <= 62 * DAY_MS) return "day";
-  if (spanMs <= 183 * DAY_MS) return "week";
-  return "month";
-};
-
-/** Must start buckets where `bucketStartSql` does. */
-const startOfBucket = (
-  date: Date,
-  granularity: UsageBreakdownGranularity,
-): Date => {
-  const d = new Date(date);
-  switch (granularity) {
-    case "hour":
-      d.setUTCMinutes(0, 0, 0);
-      return d;
-    case "day":
-      d.setUTCHours(0, 0, 0, 0);
-      return d;
-    case "week":
-      d.setUTCHours(0, 0, 0, 0);
-      d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-      return d;
-    case "month":
-      d.setUTCHours(0, 0, 0, 0);
-      d.setUTCDate(1);
-      return d;
-  }
-};
-
-const nextBucket = (
-  bucket: Date,
-  granularity: UsageBreakdownGranularity,
-): Date => {
-  const d = new Date(bucket);
-  switch (granularity) {
-    case "hour":
-      d.setUTCHours(d.getUTCHours() + 1);
-      return d;
-    case "day":
-      d.setUTCDate(d.getUTCDate() + 1);
-      return d;
-    case "week":
-      d.setUTCDate(d.getUTCDate() + 7);
-      return d;
-    case "month":
-      d.setUTCMonth(d.getUTCMonth() + 1);
-      return d;
-  }
-};
-
-/** Every bucket start overlapping [from, to), so empty periods still get a bar. */
-const getBucketStarts = (
-  from: Date,
-  to: Date,
-  granularity: UsageBreakdownGranularity,
-): Date[] => {
-  const buckets: Date[] = [];
-  for (
-    let bucket = startOfBucket(from, granularity);
-    bucket < to;
-    bucket = nextBucket(bucket, granularity)
-  ) {
-    buckets.push(bucket);
-  }
-  return buckets;
 };
 
 /**
@@ -237,9 +159,9 @@ export const getOrgUsageBreakdown = async ({
 }) => {
   const end = new Date(Math.min(to.getTime(), Date.now()));
   const granularity =
-    requestedGranularity ?? getUsageBreakdownGranularity(from, end);
-  const buckets = getBucketStarts(from, end, granularity).map((bucket) =>
-    bucket.toISOString(),
+    requestedGranularity ?? getBillableUnitBucketGranularity(from, end);
+  const buckets = getBillableUnitBucketStarts(from, end, granularity).map(
+    (bucket) => bucket.toISOString(),
   );
   const readsLedger = writeMode !== "legacy";
 

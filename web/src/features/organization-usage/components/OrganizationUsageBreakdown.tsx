@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { type ColumnDef } from "@tanstack/react-table";
 import { ArrowUpRight, DownloadIcon } from "@langfuse/icons";
 
 import { Card } from "@/src/components/ui/card";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
+import { Table } from "@/src/components/design-system/table/Table";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { TimeRangePicker } from "@/src/components/date-picker";
@@ -142,6 +144,76 @@ const formatSharePercent = (share: number) => {
   return `${pct.toFixed(1)}%`;
 };
 
+type ProjectUsageRow = {
+  id: string;
+  name: string;
+  units: number;
+  share: number;
+};
+
+const buildProjectUsageColumns = (
+  projectLinkQuery: string,
+): ColumnDef<ProjectUsageRow>[] => [
+  {
+    id: "project",
+    header: "Project",
+    cell: ({ row }) => (
+      <Link
+        href={`/project/${row.original.id}/settings/usage${projectLinkQuery}`}
+        className="truncate hover:underline"
+        title={row.original.name}
+      >
+        {row.original.name}
+      </Link>
+    ),
+  },
+  {
+    id: "units",
+    header: "Units",
+    size: 120,
+    headerClassName: "text-right",
+    cellClassName: "text-right font-mono tabular-nums",
+    cell: ({ row }) =>
+      formatNumber(row.original.units, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      }),
+  },
+  {
+    id: "share",
+    header: "Share",
+    size: 180,
+    cell: ({ row }) => (
+      <div className="flex w-full items-center gap-2">
+        <div className="w-20 shrink-0">
+          <Progress
+            value={Math.min(100, Math.max(0, row.original.share * 100))}
+          />
+        </div>
+        <span className="text-muted-foreground w-11 text-right font-mono text-xs tabular-nums">
+          {formatSharePercent(row.original.share)}
+        </span>
+      </div>
+    ),
+  },
+  {
+    id: "drillDown",
+    header: "Drill-down",
+    size: 160,
+    headerClassName: "text-right",
+    cellClassName: "text-right",
+    cell: ({ row }) => (
+      <Link
+        href={`/project/${row.original.id}/settings/usage${projectLinkQuery}`}
+        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
+      >
+        <span>View breakdown</span>
+        <ArrowUpRight size="sm" aria-hidden />
+      </Link>
+    ),
+  },
+];
+
 const toCsvFileName = (breakdown: UsageBreakdown, from: Date, to: Date) => {
   const day = (date: Date) => date.toISOString().slice(0, 10);
   return `usage-breakdown-${GRANULARITY_LABELS[breakdown.granularity]}-${day(from)}-to-${day(to)}`;
@@ -236,6 +308,8 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
     ? `?from=${encodeURIComponent(absoluteTimeRange.from.toISOString())}&to=${encodeURIComponent(absoluteTimeRange.to.toISOString())}`
     : "";
 
+  const projectUsageColumns = buildProjectUsageColumns(projectLinkQuery);
+
   return (
     <Card className="flex flex-col gap-3 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -299,64 +373,12 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
               breakdown
             </span>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="text-muted-foreground border-b text-xs">
-                  <th className="pr-3 pb-1.5 font-normal">Project</th>
-                  <th className="px-3 pb-1.5 text-right font-normal">Units</th>
-                  <th className="w-40 px-3 pb-1.5 font-normal">Share</th>
-                  <th className="pb-1.5 pl-3 text-right font-normal">
-                    Drill-down
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {projectTotals.map((project) => (
-                  <tr key={project.id} className="hover:bg-muted/40">
-                    <td className="py-1.5 pr-3">
-                      <Link
-                        href={`/project/${project.id}/settings/usage${projectLinkQuery}`}
-                        className="hover:underline"
-                      >
-                        {project.name}
-                      </Link>
-                    </td>
-                    <td className="px-3 py-1.5 text-right font-mono text-xs tabular-nums">
-                      {formatNumber(project.units, {
-                        minimumFractionDigits: 0,
-                        maximumFractionDigits: 0,
-                      })}
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <div className="flex items-center gap-2">
-                        <div className="w-20 shrink-0">
-                          <Progress
-                            value={Math.min(
-                              100,
-                              Math.max(0, project.share * 100),
-                            )}
-                          />
-                        </div>
-                        <span className="text-muted-foreground w-11 text-right font-mono text-xs tabular-nums">
-                          {formatSharePercent(project.share)}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-1.5 pl-3 text-right">
-                      <Link
-                        href={`/project/${project.id}/settings/usage${projectLinkQuery}`}
-                        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
-                      >
-                        <span>View breakdown</span>
-                        <ArrowUpRight size="sm" aria-hidden />
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table
+            tableName="Usage by project"
+            columns={projectUsageColumns}
+            data={{ status: "success", data: projectTotals }}
+            topBorder={false}
+          />
         </div>
       )}
       {breakdown.data?.usageRecordedFrom &&

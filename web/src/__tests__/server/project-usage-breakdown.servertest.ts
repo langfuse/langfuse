@@ -294,19 +294,20 @@ describe("getProjectUsageBreakdown", () => {
       category: "GENERATION",
       count: 3,
     });
-    expect(result.byObservationName.items[0].share).toBeCloseTo(3 / 8);
+    // Shares divide by the events-table observation total (4), not billable units (8).
+    expect(result.byObservationName.items[0].share).toBeCloseTo(3 / 4);
 
     // 4. By environment (by event start time from events_core)
     expect(result.byEnvironment).toEqual([
       expect.objectContaining({
         key: "production",
         count: 3,
-        share: 3 / 8,
+        share: 3 / 4,
       }),
       expect.objectContaining({
         key: "staging",
         count: 1,
-        share: 1 / 8,
+        share: 1 / 4,
       }),
     ]);
   });
