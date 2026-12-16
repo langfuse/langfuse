@@ -106,6 +106,44 @@ function createFakePrisma(
   };
 }
 
+const MODERN_DISCOVER_RESULT = {
+  supportedVersions: ["2026-07-28"],
+  capabilities: { tools: {} },
+  serverInfo: { name: "test-mcp", version: "1.0.0" },
+  ttlMs: 0,
+  cacheScope: "private",
+};
+
+function createModernMcpFetch(
+  handler: (
+    body: {
+      id?: unknown;
+      method?: string;
+      params?: { cursor?: string };
+    },
+    init?: RequestInit,
+  ) => Response | Promise<Response>,
+) {
+  return vi.fn<typeof fetch>(async (_input, init) => {
+    const body =
+      typeof init?.body === "string"
+        ? (JSON.parse(init.body) as {
+            id?: unknown;
+            method?: string;
+            params?: { cursor?: string };
+          })
+        : {};
+    if (body.method === "server/discover") {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id ?? 0,
+        result: MODERN_DISCOVER_RESULT,
+      });
+    }
+    return handler(body, init);
+  });
+}
+
 describe("GatewayMcpToolCatalogService", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -114,80 +152,82 @@ describe("GatewayMcpToolCatalogService", () => {
   it("paginates JSON tools/list, classifies annotations, orders required params first, and caches in Redis", async () => {
     const { prisma } = createFakePrisma();
     const { redis } = createFakeRedis();
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            result: {
-              tools: [
-                {
-                  name: "search_repositories",
-                  description: "Search repositories by name.",
-                  annotations: { readOnlyHint: true },
-                  inputSchema: {
-                    type: "object",
-                    properties: {
-                      page: { type: "number" },
-                      query: { type: "string" },
-                      perPage: { type: "number" },
+    const fetchMock = createModernMcpFetch((body) =>
+      Response.json(
+        body.params?.cursor === "page-2"
+          ? {
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                resultType: "complete",
+                ttlMs: 0,
+                cacheScope: "private",
+                tools: [
+                  {
+                    name: "delete_branch",
+                    description: "Permanently removes data.",
+                    annotations: { destructiveHint: true },
+                    inputSchema: {
+                      type: "object",
+                      properties: {
+                        owner: { type: "string" },
+                        branch: { type: "string" },
+                      },
+                      required: ["owner", "branch"],
                     },
-                    required: ["query"],
                   },
-                },
-                {
-                  name: "create_issue",
-                  description: "Open a new issue.",
-                  annotations: { readOnlyHint: false, destructiveHint: false },
-                  inputSchema: {
-                    type: "object",
-                    properties: {
-                      body: { type: "string" },
-                      owner: { type: "string" },
-                      title: { type: "string" },
+                  {
+                    name: "unannotated_tool",
+                    inputSchema: { type: "object" },
+                  },
+                ],
+              },
+            }
+          : {
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                resultType: "complete",
+                ttlMs: 0,
+                cacheScope: "private",
+                tools: [
+                  {
+                    name: "search_repositories",
+                    description: "Search repositories by name.",
+                    annotations: { readOnlyHint: true },
+                    inputSchema: {
+                      type: "object",
+                      properties: {
+                        page: { type: "number" },
+                        query: { type: "string" },
+                        perPage: { type: "number" },
+                      },
+                      required: ["query"],
                     },
-                    required: ["owner", "title"],
                   },
-                },
-              ],
-              nextCursor: "page-2",
+                  {
+                    name: "create_issue",
+                    description: "Open a new issue.",
+                    annotations: {
+                      readOnlyHint: false,
+                      destructiveHint: false,
+                    },
+                    inputSchema: {
+                      type: "object",
+                      properties: {
+                        body: { type: "string" },
+                        owner: { type: "string" },
+                        title: { type: "string" },
+                      },
+                      required: ["owner", "title"],
+                    },
+                  },
+                ],
+                nextCursor: "page-2",
+              },
             },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: 2,
-            result: {
-              tools: [
-                {
-                  name: "delete_branch",
-                  description: "Permanently removes data.",
-                  annotations: { destructiveHint: true },
-                  inputSchema: {
-                    type: "object",
-                    properties: {
-                      owner: { type: "string" },
-                      branch: { type: "string" },
-                    },
-                    required: ["owner", "branch"],
-                  },
-                },
-                {
-                  name: "unannotated_tool",
-                  inputSchema: { type: "object" },
-                },
-              ],
-            },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
-      );
+      ),
+    );
 
     const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
     const first = await service.listTools({
@@ -239,25 +279,10 @@ describe("GatewayMcpToolCatalogService", () => {
         parameters: [],
       },
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
-      "mcp-protocol-version": "2026-07-28",
-      "mcp-method": "tools/list",
-    });
-    expect(
-      JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")),
-    ).toMatchObject({
-      method: "tools/list",
-      params: {
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-          "io.modelcontextprotocol/clientInfo": {
-            name: "langfuse-ai-gateway",
-          },
-          "io.modelcontextprotocol/clientCapabilities": {},
-        },
-      },
-    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const firstHeaders = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(firstHeaders.get("mcp-protocol-version")).toBe("2026-07-28");
+    expect(firstHeaders.get("mcp-method")).toBe("server/discover");
 
     // Second call serves from Redis cache without hitting upstream.
     const cached = await service.listTools({
@@ -265,50 +290,52 @@ describe("GatewayMcpToolCatalogService", () => {
       serverId: "srv-1",
     });
     expect(cached).toEqual(first);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("parses text/event-stream responses and stops on repeated nextCursor loops", async () => {
     const { prisma } = createFakePrisma();
     const { redis } = createFakeRedis();
-    const sseBody = [
-      "event: message",
-      'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}',
-      "",
-      "event: message",
-      'data: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_docs","description":"Read docs","annotations":{"readOnlyHint":true}}],"nextCursor":"loop-cursor"}}',
-      "",
-      "",
-    ].join("\r\n");
-
-    // Stream never closes on its own: discovery must resolve immediately once id=1 arrives.
-    const openSseStream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode(sseBody));
-      },
+    const fetchMock = createModernMcpFetch((body) => {
+      if (body.params?.cursor === "loop-cursor") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            resultType: "complete",
+            ttlMs: 0,
+            cacheScope: "private",
+            tools: [
+              {
+                name: "get_docs",
+                description: "Duplicate",
+                inputSchema: { type: "object" },
+              },
+            ],
+            nextCursor: "loop-cursor",
+          },
+        });
+      }
+      const sseBody = [
+        "event: message",
+        'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}',
+        "",
+        "event: message",
+        `data: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { resultType: "complete", ttlMs: 0, cacheScope: "private", tools: [{ name: "get_docs", description: "Read docs", annotations: { readOnlyHint: true }, inputSchema: { type: "object" } }], nextCursor: "loop-cursor" } })}`,
+        "",
+        "",
+      ].join("\r\n");
+      // Stream never closes on its own: discovery must resolve immediately once the response arrives.
+      const openSseStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(sseBody));
+        },
+      });
+      return new Response(openSseStream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
     });
-
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(openSseStream, {
-          status: 200,
-          headers: { "content-type": "text/event-stream; charset=utf-8" },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: 2,
-            result: {
-              tools: [{ name: "get_docs", description: "Duplicate" }],
-              nextCursor: "loop-cursor",
-            },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
-      );
 
     const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
     const result = await service.listTools({
@@ -325,35 +352,42 @@ describe("GatewayMcpToolCatalogService", () => {
         parameters: [],
       },
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("bypasses stale cache when server URL changes or forceRefresh is set, and retains cached tools on refresh error", async () => {
     const { prisma, setServer } = createFakePrisma();
     const { redis, store } = createFakeRedis();
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            result: { tools: [{ name: "v1_tool" }] },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
-      )
-      .mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            result: { tools: [{ name: "v2_tool" }] },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        ),
-      );
+    let callIdx = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
+      const body =
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as { id?: unknown; method?: string })
+          : {};
+      if (callIdx === 1) {
+        callIdx++;
+        return new Response("bad gateway", { status: 502 });
+      }
+      if (body.method === "server/discover") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id ?? 0,
+          result: MODERN_DISCOVER_RESULT,
+        });
+      }
+      const toolName = callIdx === 0 ? "v1_tool" : "v2_tool";
+      callIdx++;
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: {
+          resultType: "complete",
+          ttlMs: 0,
+          cacheScope: "private",
+          tools: [{ name: toolName, inputSchema: { type: "object" } }],
+        },
+      });
+    });
 
     const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
     const initial = await service.listTools({
@@ -398,7 +432,13 @@ describe("GatewayMcpToolCatalogService", () => {
   it("throws LangfuseNotFoundError when server does not exist and surfaces JSON-RPC errors cleanly", async () => {
     const { prisma, setServer } = createFakePrisma(null);
     const { redis } = createFakeRedis();
-    const fetchMock = vi.fn<typeof fetch>();
+    const fetchMock = createModernMcpFetch((body) =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        error: { code: -32601, message: "Method tools/list not supported" },
+      }),
+    );
 
     const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
     await expect(
@@ -406,16 +446,6 @@ describe("GatewayMcpToolCatalogService", () => {
     ).rejects.toBeInstanceOf(LangfuseNotFoundError);
 
     setServer(BASE_SERVER);
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          error: { code: -32601, message: "Method tools/list not supported" },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      ),
-    );
     const rpcError = await service.listTools({
       organizationId: "org-1",
       serverId: "srv-1",
@@ -452,14 +482,27 @@ describe("GatewayMcpToolCatalogService", () => {
       if (!toolName) {
         return new Response("unauthorized", { status: 401 });
       }
-      return new Response(
-        JSON.stringify({
+      const body =
+        typeof init?.body === "string"
+          ? (JSON.parse(init.body) as { id?: unknown; method?: string })
+          : {};
+      if (body.method === "server/discover") {
+        return Response.json({
           jsonrpc: "2.0",
-          id: 1,
-          result: { tools: [{ name: toolName }] },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      );
+          id: body.id ?? 0,
+          result: MODERN_DISCOVER_RESULT,
+        });
+      }
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: {
+          resultType: "complete",
+          ttlMs: 0,
+          cacheScope: "private",
+          tools: [{ name: toolName, inputSchema: { type: "object" } }],
+        },
+      });
     });
 
     const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
@@ -484,7 +527,7 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(userBResult.tools.map((tool) => tool.name)).toEqual([
       "user_b_private_tool",
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
 
     // User C has no saved credential and gets the setup prompt without calling upstream.
     const userCResult = await service.listTools({
@@ -494,7 +537,7 @@ describe("GatewayMcpToolCatalogService", () => {
     });
     expect(userCResult.tools).toEqual([]);
     expect(userCResult.error).toContain("Connect tab");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
 
     // If User A's key is later rejected with HTTP 401, clear cached tools while keeping the refresh lock throttle.
     fetchMock.mockResolvedValueOnce(
@@ -517,7 +560,7 @@ describe("GatewayMcpToolCatalogService", () => {
     });
     expect(throttledFollowUp.tools).toEqual([]);
     expect(throttledFollowUp.error).toContain("recently ran");
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
   it("blocks persisted private-network destinations with the default secure fetch before contacting them", async () => {
@@ -614,7 +657,7 @@ describe("GatewayMcpToolCatalogService", () => {
           start(controller) {
             controller.enqueue(
               new TextEncoder().encode(
-                'event: message\ndata: {"jsonrpc":"2.0","id":"init","result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n\n',
+                `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: parsedBody.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "legacy", version: "1.0.0" } } })}\n\n`,
               ),
             );
           },
@@ -641,12 +684,21 @@ describe("GatewayMcpToolCatalogService", () => {
           ? {
               jsonrpc: "2.0",
               id: parsedBody.id,
-              result: { tools: [{ name: "tool_page_2" }] },
+              result: {
+                tools: [
+                  { name: "tool_page_2", inputSchema: { type: "object" } },
+                ],
+              },
             }
           : {
               jsonrpc: "2.0",
               id: parsedBody?.id,
-              result: { tools: [{ name: "tool_page_1" }], nextCursor: "p2" },
+              result: {
+                tools: [
+                  { name: "tool_page_1", inputSchema: { type: "object" } },
+                ],
+                nextCursor: "p2",
+              },
             },
       );
     });
@@ -664,7 +716,7 @@ describe("GatewayMcpToolCatalogService", () => {
       "tool_page_2",
     ]);
     expect(calls).toEqual([
-      "POST 2026-07-28 - tools/list",
+      "POST 2026-07-28 - server/discover",
       "POST - - initialize",
       "POST 2025-11-25 sess-2025-1 notifications/initialized",
       "POST 2025-11-25 sess-2025-1 tools/list",
@@ -692,9 +744,30 @@ describe("GatewayMcpToolCatalogService", () => {
       .mockRejectedValue(new Error("ENODATA"));
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [] } }),
-      );
+      .mockImplementation(async (_input, init) => {
+        const body =
+          typeof init?.body === "string"
+            ? (JSON.parse(init.body) as { id?: unknown; method?: string })
+            : {};
+        return Response.json(
+          body.method === "server/discover"
+            ? {
+                jsonrpc: "2.0",
+                id: body.id ?? 0,
+                result: MODERN_DISCOVER_RESULT,
+              }
+            : {
+                jsonrpc: "2.0",
+                id: body.id ?? 1,
+                result: {
+                  resultType: "complete",
+                  ttlMs: 0,
+                  cacheScope: "private",
+                  tools: [],
+                },
+              },
+        );
+      });
 
     try {
       const { prisma } = createFakePrisma();
@@ -814,24 +887,33 @@ describe("GatewayMcpToolCatalogService", () => {
     }
 
     // 2. loop_detected and modern 2026-07-28 400 errors never trigger initialize fallback.
-    for (const body of [
-      JSON.stringify({
-        error: { code: "loop_detected", message: "Gateway loop" },
-      }),
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        error: { code: -32020, message: "Invalid header metadata" },
-      }),
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        error: {
-          code: -32022,
-          message: "Unsupported",
-          data: { supported: ["2026-07-28", "2025-11-25"] },
-        },
-      }),
+    for (const { body, expectedError } of [
+      {
+        body: JSON.stringify({
+          error: { code: "loop_detected", message: "Gateway loop" },
+        }),
+        expectedError: "HTTP 400",
+      },
+      {
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 0,
+          error: { code: -32020, message: "Invalid header metadata" },
+        }),
+        expectedError: "HTTP 400",
+      },
+      {
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 0,
+          error: {
+            code: -32022,
+            message: "Unsupported",
+            data: { supported: ["2026-07-28", "2025-11-25"] },
+          },
+        }),
+        expectedError: "HTTP 400",
+      },
     ]) {
       const noFallbackFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
         new Response(body, {
@@ -849,49 +931,62 @@ describe("GatewayMcpToolCatalogService", () => {
         serverId: "srv-1",
         forceRefresh: true,
       });
-      expect(res.error).toContain("HTTP 400");
+      expect(res.error).toContain(expectedError);
       expect(noFallbackFetch).toHaveBeenCalledTimes(1);
     }
 
     // 3. Failed/invalid/downgraded/timed-out initialize responses fail closed and clean up valid sessions.
     for (const { initResFactory, expectedMethods, expectedError } of [
       {
-        initResFactory: () =>
+        initResFactory: (id: unknown) =>
           Response.json(
             {
               jsonrpc: "2.0",
-              id: "init",
+              id,
               error: { code: -32602, message: "Unsupported protocol version" },
             },
             { headers: { "mcp-session-id": "sess-failed-init" } },
           ),
-        expectedMethods: ["tools/list", "initialize", "DELETE"],
-        expectedError: "HTTP 400",
+        expectedMethods: ["server/discover", "initialize", "DELETE"],
+        expectedError: "Unsupported protocol version",
       },
       {
-        initResFactory: () =>
+        initResFactory: (id: unknown) =>
           Response.json(
             {
               jsonrpc: "2.0",
-              id: "init",
-              result: { protocolVersion: "2025-11-25", capabilities: {} },
+              id,
+              result: {
+                protocolVersion: "2025-11-25",
+                capabilities: {},
+                serverInfo: { name: "x", version: "1.0.0" },
+              },
             },
             { headers: { "mcp-session-id": "sid-1, sid-2" } },
           ),
-        expectedMethods: ["tools/list", "initialize"],
+        expectedMethods: ["server/discover", "initialize"],
         expectedError: "HTTP 400",
       },
       {
-        initResFactory: () =>
+        initResFactory: (id: unknown) =>
           Response.json(
             {
               jsonrpc: "2.0",
-              id: "init",
-              result: { protocolVersion: "2025-06-18", capabilities: {} },
+              id,
+              result: {
+                protocolVersion: "2025-06-18",
+                capabilities: {},
+                serverInfo: { name: "x", version: "1.0.0" },
+              },
             },
             { headers: { "mcp-session-id": "sess-old-ver" } },
           ),
-        expectedMethods: ["tools/list", "initialize", "DELETE"],
+        expectedMethods: [
+          "server/discover",
+          "initialize",
+          "notifications/initialized",
+          "DELETE",
+        ],
         expectedError: "HTTP 400",
       },
       {
@@ -912,7 +1007,7 @@ describe("GatewayMcpToolCatalogService", () => {
               },
             },
           ),
-        expectedMethods: ["tools/list", "initialize", "DELETE"],
+        expectedMethods: ["server/discover", "initialize", "DELETE"],
         expectedError: "Timed out",
       },
     ]) {
@@ -921,11 +1016,16 @@ describe("GatewayMcpToolCatalogService", () => {
         const httpMethod = init?.method ?? "GET";
         const parsedBody =
           typeof init?.body === "string"
-            ? (JSON.parse(init.body) as { method?: string })
+            ? (JSON.parse(init.body) as { id?: unknown; method?: string })
             : null;
         methods.push(parsedBody?.method ?? httpMethod);
         if (httpMethod === "DELETE") return new Response(null, { status: 204 });
-        if (parsedBody?.method === "initialize") return initResFactory();
+        if (parsedBody?.method === "notifications/initialized") {
+          return new Response(null, { status: 202 });
+        }
+        if (parsedBody?.method === "initialize") {
+          return initResFactory(parsedBody.id);
+        }
         return new Response("Unsupported protocol version", { status: 400 });
       });
       const svc = new GatewayMcpToolCatalogService(prisma, redis, badInitFetch);

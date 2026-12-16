@@ -17,12 +17,13 @@ import {
 } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 import {
   type DecryptedMcpAuthHeader,
+  extractMcpHttpStatus,
+  extractMcpProtocolErrorMessage,
   GatewayMcpCredentialService,
-  isMcpSseContentType,
+  isMcpTimeoutError,
+  McpRedirectError,
   McpResponseTooLargeError,
-  readBoundedMcpText,
-  readMcpSseJsonRpcPayload,
-  withMcpToolsClient,
+  withGatewayMcpClient,
 } from "./gatewayMcpCredentialService";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
@@ -427,97 +428,93 @@ export class GatewayMcpToolCatalogService {
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
 
-    return withMcpToolsClient(
-      {
-        url,
-        authHeader,
-        logContext: "GatewayMcpToolCatalogService",
-        timeoutMs: REQUEST_TIMEOUT_MS,
-        totalTimeoutMs: CATALOG_TOTAL_TIMEOUT_MS,
-        customFetchFn: this.customFetchFn,
-      },
-      async (client) => {
-        for (let page = 1; page <= MAX_PAGES; page++) {
-          const response = await client.listTools({ requestId: page, cursor });
+    try {
+      return await withGatewayMcpClient(
+        {
+          url,
+          authHeader,
+          logContext: "GatewayMcpToolCatalogService",
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          totalTimeoutMs: CATALOG_TOTAL_TIMEOUT_MS,
+          maxResponseBytes: MAX_RESPONSE_BYTES,
+          customFetchFn: this.customFetchFn,
+        },
+        async (client, requestOptions) => {
+          for (let page = 1; page <= MAX_PAGES; page++) {
+            const rpcResult = (await client.request(
+              {
+                method: "tools/list",
+                ...(cursor ? { params: { cursor } } : {}),
+              },
+              requestOptions,
+            )) as { tools?: unknown[]; nextCursor?: unknown };
 
-          if (!response.ok) {
-            await response.body?.cancel().catch(() => {});
-            if (response.status >= 300 && response.status < 400) {
+            if (!Array.isArray(rpcResult.tools)) {
               throw new McpToolDiscoveryError(
-                "Configured MCP server URL returned a redirect; configure the final URL.",
+                "Upstream MCP server returned an invalid tools/list response",
               );
             }
-            if (
-              (response.status === 401 || response.status === 403) &&
-              authHeader
-            ) {
-              let authErrorMessage = `Upstream MCP server rejected the configured API key (HTTP ${response.status})`;
-              if (authType === "OAUTH_USER") {
-                authErrorMessage = `Upstream MCP server rejected the OAuth token (HTTP ${response.status}). Reconnect in Langfuse.`;
-              } else if (authType === "OAUTH_CLIENT_CREDENTIALS") {
-                authErrorMessage = `Upstream MCP server rejected the organization's OAuth token (HTTP ${response.status}). Check OAuth client credentials in Settings.`;
+
+            for (const rawTool of rpcResult.tools) {
+              if (tools.length >= MAX_TOOLS) {
+                return tools;
               }
-              throw new McpToolDiscoveryError(authErrorMessage, {
-                isAuthError: true,
-              });
+              const normalized = normalizeTool(rawTool);
+              if (!normalized || seenToolNames.has(normalized.name)) {
+                continue;
+              }
+              seenToolNames.add(normalized.name);
+              tools.push(normalized);
             }
-            throw new McpToolDiscoveryError(
-              `Upstream MCP server returned HTTP ${response.status}`,
-            );
-          }
 
-          const contentType = response.headers.get("content-type") ?? "";
-          const payload = isMcpSseContentType(contentType)
-            ? await readSseJsonRpcPayload(response, MAX_RESPONSE_BYTES, page)
-            : parseJsonPayload(
-                await readBoundedMcpText(response, MAX_RESPONSE_BYTES),
-              );
-
-          if (payload.error !== undefined) {
-            const message = extractJsonRpcErrorMessage(payload.error);
-            throw new McpToolDiscoveryError(
-              message
-                ? `Upstream MCP server returned error: ${message}`
-                : "Upstream MCP server returned a JSON-RPC error",
-            );
-          }
-
-          const rpcResult = isPlainObject(payload.result)
-            ? payload.result
-            : null;
-          if (!rpcResult || !Array.isArray(rpcResult.tools)) {
-            throw new McpToolDiscoveryError(
-              "Upstream MCP server returned an invalid tools/list response",
-            );
-          }
-
-          for (const rawTool of rpcResult.tools) {
-            if (tools.length >= MAX_TOOLS) {
-              return tools;
+            const nextCursor =
+              typeof rpcResult.nextCursor === "string" &&
+              rpcResult.nextCursor.length > 0
+                ? rpcResult.nextCursor
+                : undefined;
+            if (!nextCursor || seenCursors.has(nextCursor)) {
+              break;
             }
-            const normalized = normalizeTool(rawTool);
-            if (!normalized || seenToolNames.has(normalized.name)) {
-              continue;
-            }
-            seenToolNames.add(normalized.name);
-            tools.push(normalized);
+            seenCursors.add(nextCursor);
+            cursor = nextCursor;
           }
 
-          const nextCursor =
-            typeof rpcResult.nextCursor === "string" &&
-            rpcResult.nextCursor.length > 0
-              ? rpcResult.nextCursor
-              : undefined;
-          if (!nextCursor || seenCursors.has(nextCursor)) {
-            break;
+          return tools;
+        },
+      );
+    } catch (error) {
+      if (error instanceof McpToolDiscoveryError) throw error;
+      if (error instanceof McpRedirectError) {
+        throw new McpToolDiscoveryError(error.message);
+      }
+      const status = extractMcpHttpStatus(error);
+      if (status !== null) {
+        if ((status === 401 || status === 403) && authHeader) {
+          let authErrorMessage = `Upstream MCP server rejected the configured API key (HTTP ${status})`;
+          if (authType === "OAUTH_USER") {
+            authErrorMessage = `Upstream MCP server rejected the OAuth token (HTTP ${status}). Reconnect in Langfuse.`;
+          } else if (authType === "OAUTH_CLIENT_CREDENTIALS") {
+            authErrorMessage = `Upstream MCP server rejected the organization's OAuth token (HTTP ${status}). Check OAuth client credentials in Settings.`;
           }
-          seenCursors.add(nextCursor);
-          cursor = nextCursor;
+          throw new McpToolDiscoveryError(authErrorMessage, {
+            isAuthError: true,
+          });
         }
-
-        return tools;
-      },
-    );
+        throw new McpToolDiscoveryError(
+          `Upstream MCP server returned HTTP ${status}`,
+        );
+      }
+      const protocolMsg = extractMcpProtocolErrorMessage(error);
+      if (protocolMsg !== null) {
+        const trimmed = protocolMsg.trim().slice(0, MAX_ERROR_MESSAGE_LENGTH);
+        throw new McpToolDiscoveryError(
+          trimmed
+            ? `Upstream MCP server returned error: ${trimmed}`
+            : "Upstream MCP server returned a JSON-RPC error",
+        );
+      }
+      throw error;
+    }
   }
 
   private async readCache(
@@ -593,41 +590,6 @@ class McpToolDiscoveryError extends Error {
 
 const RESPONSE_TOO_LARGE_ERROR =
   "Upstream MCP server response exceeded the 2 MB size limit";
-
-function parseJsonPayload(rawText: string): Record<string, unknown> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    throw new McpToolDiscoveryError(
-      "Upstream MCP server returned a non-JSON response",
-    );
-  }
-  if (!isPlainObject(parsed)) {
-    throw new McpToolDiscoveryError(
-      "Upstream MCP server returned an invalid JSON-RPC payload",
-    );
-  }
-  return parsed;
-}
-
-async function readSseJsonRpcPayload(
-  response: Response,
-  maxBytes: number,
-  expectedId: number,
-): Promise<Record<string, unknown>> {
-  const payload = await readMcpSseJsonRpcPayload(
-    response,
-    maxBytes,
-    expectedId,
-  );
-  if (!payload) {
-    throw new McpToolDiscoveryError(
-      "Upstream MCP SSE stream ended without a tools/list response",
-    );
-  }
-  return payload;
-}
 
 function normalizeTool(raw: unknown): GatewayMcpTool | null {
   if (!isPlainObject(raw)) return null;
@@ -730,14 +692,6 @@ function extractParameterDescription(rawProp: unknown): string | null {
     : null;
 }
 
-function extractJsonRpcErrorMessage(error: unknown): string | null {
-  if (!isPlainObject(error) || typeof error.message !== "string") {
-    return null;
-  }
-  const trimmed = error.message.trim();
-  return trimmed.length > 0 ? trimmed.slice(0, MAX_ERROR_MESSAGE_LENGTH) : null;
-}
-
 function formatDiscoveryError(error: unknown): string {
   if (error instanceof McpToolDiscoveryError) {
     return error.message;
@@ -748,10 +702,7 @@ function formatDiscoveryError(error: unknown): string {
   if (error instanceof LLMValidationError) {
     return "Configured MCP server URL is blocked or unreachable";
   }
-  if (
-    error instanceof Error &&
-    (error.name === "TimeoutError" || error.name === "AbortError")
-  ) {
+  if (isMcpTimeoutError(error)) {
     return "Timed out waiting for upstream MCP server";
   }
   return "Failed to fetch tools from upstream MCP server";

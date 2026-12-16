@@ -1,4 +1,12 @@
 import {
+  Client,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+  SdkHttpError,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import {
   InvalidRequestError,
   LangfuseNotFoundError,
   ServiceUnavailableError,
@@ -24,8 +32,12 @@ import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 const MIN_KEY_LENGTH_FOR_SUFFIX = 9;
 const VERIFY_TIMEOUT_MS = 10_000;
 const DELETE_TIMEOUT_MS = 2_000;
-const MAX_HANDSHAKE_RESPONSE_BYTES = 256 * 1024;
+const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MCP_LEGACY_PROTOCOL_VERSION = "2025-11-25";
+const SUPPORTED_MCP_PROTOCOL_VERSIONS = new Set([
+  GATEWAY_MCP_PROTOCOL_VERSION,
+  MCP_LEGACY_PROTOCOL_VERSION,
+]);
 const MCP_SESSION_ID_PATTERN = /^[\x21-\x7E]+$/;
 const MCP_CLIENT_INFO = {
   name: "langfuse-ai-gateway",
@@ -37,25 +49,78 @@ export type DecryptedMcpAuthHeader = {
   value: string;
 };
 
-type McpToolsClient = {
-  listTools: (options?: {
-    requestId?: number;
-    cursor?: string;
-  }) => Promise<Response>;
-};
+export class McpResponseTooLargeError extends Error {
+  constructor() {
+    super("Upstream MCP server response exceeded size limit");
+    this.name = "McpResponseTooLargeError";
+  }
+}
 
-export async function withMcpToolsClient<T>(
+export class McpRedirectError extends Error {
+  constructor() {
+    super(
+      "Configured MCP server URL returned a redirect; configure the final URL.",
+    );
+    this.name = "McpRedirectError";
+  }
+}
+
+class McpClientHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "McpClientHttpError";
+  }
+}
+
+export function extractMcpHttpStatus(error: unknown): number | null {
+  if (error instanceof McpClientHttpError) return error.status;
+  if (SdkHttpError.isInstance(error)) return error.status;
+  return null;
+}
+
+export function extractMcpProtocolErrorMessage(error: unknown): string | null {
+  if (ProtocolError.isInstance(error)) return error.message;
+  return null;
+}
+
+export function isMcpTimeoutError(error: unknown): boolean {
+  if (
+    SdkError.isInstance(error) &&
+    error.code === SdkErrorCode.RequestTimeout
+  ) {
+    return true;
+  }
+  return (
+    error instanceof Error &&
+    (error.name === "TimeoutError" || error.name === "AbortError")
+  );
+}
+
+/**
+ * Opens a short-lived dual-era (`2026-07-28` with automatic `2025-11-25`
+ * fallback) MCP client via `@modelcontextprotocol/client` over `getGatewayFetch`
+ * with SSRF protection, manual redirect rejection, bounded response bodies,
+ * strict version checking, and best-effort `DELETE` session teardown.
+ */
+export async function withGatewayMcpClient<T>(
   params: {
     url: string;
     authHeader: DecryptedMcpAuthHeader | null;
     logContext: string;
     timeoutMs?: number;
     totalTimeoutMs?: number;
+    maxResponseBytes?: number;
     customFetchFn?: typeof fetch;
   },
-  run: (client: McpToolsClient) => Promise<T>,
+  run: (
+    client: Client,
+    requestOptions: { signal: AbortSignal; timeout: number },
+  ) => Promise<T>,
 ): Promise<T> {
-  const fetchFn =
+  const baseFetch =
     params.customFetchFn ??
     getGatewayFetch({
       baseURL: params.url,
@@ -66,181 +131,127 @@ export async function withMcpToolsClient<T>(
       followRedirects: false,
     });
   const timeoutMs = params.timeoutMs ?? VERIFY_TIMEOUT_MS;
-  const deadlineMs = Date.now() + (params.totalTimeoutMs ?? timeoutMs);
-  const authHeaders: Record<string, string> = params.authHeader
-    ? { [params.authHeader.name]: params.authHeader.value }
-    : {};
-  const sessionState: {
-    current: { protocolVersion: string; sessionId: string | null } | null;
-  } = { current: null };
+  const totalTimeoutMs = params.totalTimeoutMs ?? timeoutMs;
+  const maxResponseBytes =
+    params.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+  const deadlineMs = Date.now() + totalTimeoutMs;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => {
+    const err = new Error("Upstream MCP request timed out");
+    err.name = "TimeoutError";
+    controller.abort(err);
+  }, totalTimeoutMs);
 
-  const postRpc = (
-    body: Record<string, unknown>,
-    extraHeaders?: Record<string, string>,
-  ) =>
-    fetchFn(params.url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        ...extraHeaders,
-        ...authHeaders,
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", ...body }),
-      signal: AbortSignal.timeout(remainingTimeoutMs(deadlineMs, timeoutMs)),
-    });
-
-  const sendToolsList = (
-    requestId: number,
-    cursor: string | undefined,
-    session: { protocolVersion: string; sessionId: string | null } | null,
-  ) => {
-    const rpcParams: Record<string, unknown> = cursor ? { cursor } : {};
-    if (!session) {
-      rpcParams._meta = {
-        "io.modelcontextprotocol/protocolVersion": GATEWAY_MCP_PROTOCOL_VERSION,
-        "io.modelcontextprotocol/clientInfo": MCP_CLIENT_INFO,
-        "io.modelcontextprotocol/clientCapabilities": {},
-      };
-    }
-    const extraHeaders: Record<string, string> = session
-      ? {
-          "mcp-protocol-version": session.protocolVersion,
-          ...(session.sessionId ? { "mcp-session-id": session.sessionId } : {}),
-        }
-      : {
-          "mcp-protocol-version": GATEWAY_MCP_PROTOCOL_VERSION,
-          "mcp-method": "tools/list",
-        };
-    return postRpc(
-      { id: requestId, method: "tools/list", params: rpcParams },
-      extraHeaders,
-    );
+  const fatal: { error: Error | null } = { error: null };
+  const recordFatal = (err: Error) => {
+    if (!fatal.error) fatal.error = err;
+    controller.abort(err);
+  };
+  const failFatal = (err: Error): never => {
+    recordFatal(err);
+    throw err;
   };
 
-  const listTools: McpToolsClient["listTools"] = async (options) => {
-    const requestId = options?.requestId ?? 1;
-    const cursor = options?.cursor;
-    if (sessionState.current) {
-      return sendToolsList(requestId, cursor, sessionState.current);
+  const wrappedFetch: typeof fetch = async (input, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    // Skip idle standalone GET SSE streams during short-lived discovery/verification.
+    if (method === "GET") return new Response(null, { status: 405 });
+
+    const callBudget =
+      method === "DELETE"
+        ? DELETE_TIMEOUT_MS
+        : remainingTimeoutMs(deadlineMs, timeoutMs);
+    const timeoutSignal = AbortSignal.timeout(callBudget);
+    const signal = init?.signal
+      ? AbortSignal.any([init.signal, timeoutSignal])
+      : timeoutSignal;
+
+    let response: Response;
+    try {
+      response = await baseFetch(input, {
+        ...init,
+        redirect: "manual",
+        signal,
+      });
+    } catch (error) {
+      if (error instanceof LLMValidationError) failFatal(error);
+      throw error;
     }
 
-    const modernResponse = await sendToolsList(requestId, cursor, null);
-    if (modernResponse.status !== 400) return modernResponse;
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {});
+      failFatal(new McpRedirectError());
+    }
 
-    const errorBody = await readBoundedMcpText(
-      modernResponse,
-      MAX_HANDSHAKE_RESPONSE_BYTES,
-      { truncateOnOverflow: true },
-    );
-    if (!shouldFallbackFromModern400(errorBody)) {
-      const contentType = modernResponse.headers.get("content-type");
-      return new Response(errorBody, {
-        status: modernResponse.status,
+    const rawSid = response.headers.get("mcp-session-id")?.trim() ?? "";
+    if (rawSid.length > 0 && !MCP_SESSION_ID_PATTERN.test(rawSid)) {
+      await response.body?.cancel().catch(() => {});
+      failFatal(
+        new McpClientHttpError(
+          400,
+          "Upstream MCP server returned an invalid Mcp-Session-Id",
+        ),
+      );
+    }
+
+    // Never fall back to legacy initialize on gateway self-loops or modern metadata rejections.
+    if (response.status === 400) {
+      const text = await readLimited400Text(response, 64 * 1024);
+      if (isNonFallback400(text)) {
+        failFatal(
+          new McpClientHttpError(400, "Upstream MCP server returned HTTP 400"),
+        );
+      }
+      const contentType = response.headers.get("content-type");
+      return new Response(text, {
+        status: 400,
         headers: contentType ? { "content-type": contentType } : undefined,
       });
     }
 
-    const initResponse = await postRpc({
-      id: "init",
-      method: "initialize",
-      params: {
-        protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
-        capabilities: {},
-        clientInfo: MCP_CLIENT_INFO,
-      },
-    });
-    if (!initResponse.ok) return initResponse;
-
-    const trimmedSessionId =
-      initResponse.headers.get("mcp-session-id")?.trim() ?? "";
-    if (
-      trimmedSessionId.length > 0 &&
-      !MCP_SESSION_ID_PATTERN.test(trimmedSessionId)
-    ) {
-      await initResponse.body?.cancel().catch(() => {});
-      return Response.json(
-        {
-          error: {
-            message: "Upstream MCP server returned an invalid Mcp-Session-Id",
-          },
-        },
-        { status: 400 },
-      );
-    }
-    const sessionId = trimmedSessionId.length > 0 ? trimmedSessionId : null;
-    const session = {
-      protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
-      sessionId,
-    };
-    // Register before reading body so the outer finally tears down the session
-    // even if initialize payload validation fails or body reading times out.
-    sessionState.current = session;
-
-    const initPayload = await readInitializePayload(initResponse);
-    const rawNegotiated =
-      initPayload && isPlainRecord(initPayload.result)
-        ? initPayload.result.protocolVersion
-        : null;
-    const hasError =
-      initPayload?.error !== undefined && initPayload?.error !== null;
-    if (
-      !initPayload ||
-      hasError ||
-      !isPlainRecord(initPayload.result) ||
-      typeof rawNegotiated !== "string" ||
-      rawNegotiated.trim() !== MCP_LEGACY_PROTOCOL_VERSION
-    ) {
-      return Response.json(
-        initPayload ?? {
-          error: {
-            message:
-              "Upstream MCP server returned an invalid or unsupported initialize response",
-          },
-        },
-        { status: 400 },
-      );
-    }
-
-    const notifResponse = await postRpc(
-      { method: "notifications/initialized" },
-      {
-        "mcp-protocol-version": session.protocolVersion,
-        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
-      },
+    return wrapResponseWithByteLimit(
+      response,
+      maxResponseBytes,
+      controller.signal,
+      recordFatal,
     );
-    if (
-      notifResponse.status === 401 ||
-      notifResponse.status === 403 ||
-      (notifResponse.status >= 300 && notifResponse.status < 400)
-    ) {
-      return notifResponse;
-    }
-    await notifResponse.body?.cancel().catch(() => {});
-
-    return sendToolsList(requestId, cursor, session);
   };
 
+  const authHeaders: Record<string, string> = params.authHeader
+    ? { [params.authHeader.name]: params.authHeader.value }
+    : {};
+  const transport = new StreamableHTTPClientTransport(new URL(params.url), {
+    fetch: wrappedFetch,
+    redirectPolicy: "follow",
+    requestInit: { headers: authHeaders, redirect: "manual" },
+  });
+  const client = new Client(MCP_CLIENT_INFO, {
+    versionNegotiation: { mode: "auto" },
+  });
+
   try {
-    return await run({ listTools });
-  } finally {
-    const activeSession = sessionState.current;
-    if (activeSession?.sessionId) {
-      try {
-        const res = await fetchFn(params.url, {
-          method: "DELETE",
-          headers: {
-            "mcp-protocol-version": activeSession.protocolVersion,
-            "mcp-session-id": activeSession.sessionId,
-            ...authHeaders,
-          },
-          signal: AbortSignal.timeout(DELETE_TIMEOUT_MS),
-        });
-        await res.body?.cancel().catch(() => {});
-      } catch {
-        // Session teardown is best-effort; upstream idle TTL cleans up if DELETE fails or is unsupported.
-      }
+    await client.connect(transport, {
+      signal: controller.signal,
+      timeout: timeoutMs,
+    });
+    const negotiated = client.getNegotiatedProtocolVersion();
+    if (!negotiated || !SUPPORTED_MCP_PROTOCOL_VERSIONS.has(negotiated)) {
+      throw new McpClientHttpError(
+        400,
+        `Upstream MCP server negotiated unsupported protocol version: ${negotiated ?? "unknown"}`,
+      );
     }
+    return await run(client, { signal: controller.signal, timeout: timeoutMs });
+  } catch (error) {
+    if (fatal.error) throw fatal.error;
+    throw error;
+  } finally {
+    clearTimeout(abortTimer);
+    if (transport.sessionId) {
+      await transport.terminateSession().catch(() => {});
+    }
+    controller.abort();
+    await client.close().catch(() => {});
   }
 }
 
@@ -275,58 +286,60 @@ export class GatewayMcpCredentialService {
     url: string;
     header: DecryptedMcpAuthHeader;
   }): Promise<void> {
-    await withMcpToolsClient(
-      {
-        url: params.url,
-        authHeader: params.header,
-        logContext: "GatewayMcpCredentialService",
-      },
-      async (client) => {
-        let response: Response;
-        try {
-          response = await client.listTools();
-        } catch (error) {
-          if (error instanceof LLMValidationError) {
-            throw new InvalidRequestError(
-              "Configured MCP server URL is blocked or unreachable.",
-            );
-          }
-          if (
-            error instanceof Error &&
-            (error.name === "TimeoutError" || error.name === "AbortError")
-          ) {
-            throw new ServiceUnavailableError(
-              "Timed out reaching the upstream MCP server to verify this API key. Try again.",
-            );
-          }
-          throw new ServiceUnavailableError(
-            "Could not reach the upstream MCP server to verify this API key. Try again.",
-          );
-        }
-
-        await response.body?.cancel().catch(() => {});
-        if (response.status >= 300 && response.status < 400) {
-          throw new InvalidRequestError(
-            "Configured MCP server URL returned a redirect; configure the final URL.",
-          );
-        }
-        if (response.status === 401 || response.status === 403) {
-          throw new InvalidRequestError(
-            `Upstream MCP server rejected this API key (HTTP ${response.status}). Check your key and try again.`,
-          );
-        }
-        if (response.status >= 500) {
-          throw new ServiceUnavailableError(
-            `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Try again.`,
-          );
-        }
-        if (!response.ok) {
-          throw new InvalidRequestError(
-            `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Check the server URL and key, then try again.`,
-          );
-        }
-      },
-    );
+    try {
+      await withGatewayMcpClient(
+        {
+          url: params.url,
+          authHeader: params.header,
+          logContext: "GatewayMcpCredentialService",
+        },
+        async (client, requestOptions) => {
+          await client.request({ method: "tools/list" }, requestOptions);
+        },
+      );
+    } catch (error) {
+      if (error instanceof LLMValidationError) {
+        throw new InvalidRequestError(
+          "Configured MCP server URL is blocked or unreachable.",
+        );
+      }
+      if (error instanceof McpRedirectError) {
+        throw new InvalidRequestError(error.message);
+      }
+      if (isMcpTimeoutError(error)) {
+        throw new ServiceUnavailableError(
+          "Timed out reaching the upstream MCP server to verify this API key. Try again.",
+        );
+      }
+      const status = extractMcpHttpStatus(error);
+      if (status === 401 || status === 403) {
+        throw new InvalidRequestError(
+          `Upstream MCP server rejected this API key (HTTP ${status}). Check your key and try again.`,
+        );
+      }
+      if (status !== null && status >= 500) {
+        throw new ServiceUnavailableError(
+          `Upstream MCP server returned HTTP ${status} while verifying this API key. Try again.`,
+        );
+      }
+      if (status !== null) {
+        throw new InvalidRequestError(
+          `Upstream MCP server returned HTTP ${status} while verifying this API key. Check the server URL and key, then try again.`,
+        );
+      }
+      if (
+        error instanceof McpResponseTooLargeError ||
+        ProtocolError.isInstance(error) ||
+        SdkError.isInstance(error)
+      ) {
+        throw new InvalidRequestError(
+          "Upstream MCP server returned an invalid response while verifying this API key. Check the server URL and key, then try again.",
+        );
+      }
+      throw new ServiceUnavailableError(
+        "Could not reach the upstream MCP server to verify this API key. Try again.",
+      );
+    }
   }
 
   decryptHeader(params: {
@@ -629,268 +642,125 @@ function remainingTimeoutMs(deadlineMs: number, maxMs: number): number {
   return Math.min(maxMs, remaining);
 }
 
-function shouldFallbackFromModern400(rawBody: string): boolean {
-  let parsed: unknown;
+function isNonFallback400(rawBody: string): boolean {
   try {
-    parsed = JSON.parse(rawBody);
-  } catch {
-    return true;
-  }
-  if (!isPlainRecord(parsed) || !isPlainRecord(parsed.error)) {
-    return true;
-  }
-  const code = parsed.error.code;
-  if (typeof code === "string" || code === -32020 || code === -32021) {
-    return false;
-  }
-  if (code === -32022 && isPlainRecord(parsed.error.data)) {
-    const supported = parsed.error.data.supported;
+    const parsed: unknown = JSON.parse(rawBody);
     if (
-      Array.isArray(supported) &&
-      supported.includes(GATEWAY_MCP_PROTOCOL_VERSION)
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("error" in parsed) ||
+      typeof parsed.error !== "object" ||
+      parsed.error === null ||
+      !("code" in parsed.error)
     ) {
       return false;
     }
+    const { code } = parsed.error;
+    if (typeof code === "string" || code === -32020 || code === -32021) {
+      return true;
+    }
+    if (
+      code === -32022 &&
+      "data" in parsed.error &&
+      typeof parsed.error.data === "object" &&
+      parsed.error.data !== null &&
+      "supported" in parsed.error.data &&
+      Array.isArray(parsed.error.data.supported)
+    ) {
+      return parsed.error.data.supported.includes(GATEWAY_MCP_PROTOCOL_VERSION);
+    }
+    return false;
+  } catch {
+    return false;
   }
-  return true;
 }
 
-export class McpResponseTooLargeError extends Error {
-  constructor() {
-    super("Upstream MCP server response exceeded size limit");
-    this.name = "McpResponseTooLargeError";
-  }
-}
-
-export function isMcpSseContentType(contentType: string): boolean {
-  return (
-    contentType
-      .split(";")[0]
-      ?.trim()
-      .toLowerCase()
-      .startsWith("text/event-stream") ?? false
-  );
-}
-
-/**
- * Streams SSE events incrementally and cancels the upstream body as soon as the
- * matching JSON-RPC response arrives, so keep-alive streams do not stall until timeout.
- */
-export async function readMcpSseJsonRpcPayload(
+async function readLimited400Text(
   response: Response,
   maxBytes: number,
-  expectedId: number | string,
-): Promise<Record<string, unknown> | null> {
-  let fallback: Record<string, unknown> | null = null;
-  const consume = (event: string): Record<string, unknown> | null => {
-    const candidate = parseSingleSseEvent(event);
-    if (!candidate) return null;
-    if (candidate.id === expectedId) return candidate;
-    if (!fallback) fallback = candidate;
-    return null;
-  };
-
-  if (!response.body) {
-    const rawText = await readBoundedMcpText(response, maxBytes);
-    for (const event of normalizeLineEndings(rawText).split("\n\n")) {
-      const matched = consume(event);
-      if (matched) return matched;
-    }
-    return fallback;
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let totalBytes = 0;
-  let eventParts: string[] = [];
-  let endedWithNewline = false;
-  let skipLeadingLf = false;
-
-  const normalizeChunk = (raw: string): string => {
-    let text = raw;
-    if (skipLeadingLf) {
-      skipLeadingLf = false;
-      if (text.startsWith("\n")) text = text.slice(1);
-    }
-    if (text.endsWith("\r")) skipLeadingLf = true;
-    return normalizeLineEndings(text);
-  };
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel().catch(() => {});
-        throw new McpResponseTooLargeError();
-      }
-
-      const normalized = normalizeChunk(
-        decoder.decode(value, { stream: true }),
-      );
-      if (normalized.length === 0) continue;
-
-      let chunk = normalized;
-      if (endedWithNewline && chunk.startsWith("\n")) {
-        const boundaryEvent = eventParts.join("").slice(0, -1);
-        eventParts = [];
-        endedWithNewline = false;
-        chunk = chunk.slice(1);
-        const matched = consume(boundaryEvent);
-        if (matched) {
-          await reader.cancel().catch(() => {});
-          return matched;
-        }
-      }
-
-      const segments = chunk.split("\n\n");
-      const trailing = segments.pop() ?? "";
-      for (const seg of segments) {
-        const event = eventParts.length > 0 ? eventParts.join("") + seg : seg;
-        eventParts = [];
-        endedWithNewline = false;
-        const matched = consume(event);
-        if (matched) {
-          await reader.cancel().catch(() => {});
-          return matched;
-        }
-      }
-      if (trailing.length > 0) {
-        eventParts.push(trailing);
-        endedWithNewline = trailing.endsWith("\n");
-      }
-    }
-
-    const tail = normalizeChunk(decoder.decode());
-    if (tail.length > 0) eventParts.push(tail);
-    const remaining = eventParts.join("");
-    if (remaining.trim().length > 0) {
-      for (const event of remaining.split("\n\n")) {
-        const matched = consume(event);
-        if (matched) return matched;
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  return fallback;
-}
-
-export async function readBoundedMcpText(
-  response: Response,
-  maxBytes: number,
-  options?: { truncateOnOverflow?: boolean },
 ): Promise<string> {
-  const truncate = options?.truncateOnOverflow ?? false;
   if (!response.body) {
-    let buffer: ArrayBuffer;
-    try {
-      buffer = await response.arrayBuffer();
-    } catch (error) {
-      if (truncate) return "";
-      throw error;
-    }
-    if (buffer.byteLength > maxBytes) {
-      if (!truncate) throw new McpResponseTooLargeError();
-      return new TextDecoder().decode(buffer.slice(0, maxBytes));
-    }
-    return new TextDecoder().decode(buffer);
+    const buf = await response.arrayBuffer().catch(() => new ArrayBuffer(0));
+    return new TextDecoder().decode(buf.slice(0, maxBytes));
   }
-
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
+  let total = 0;
   try {
-    while (true) {
+    while (total < maxBytes) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (totalBytes + value.byteLength > maxBytes) {
-        if (truncate) {
-          const remaining = maxBytes - totalBytes;
-          if (remaining > 0) {
-            chunks.push(value.subarray(0, remaining));
-            totalBytes += remaining;
-          }
-          await reader.cancel().catch(() => {});
-          break;
-        }
+      const slice = value.subarray(0, maxBytes - total);
+      chunks.push(slice);
+      total += slice.byteLength;
+      if (slice.byteLength < value.byteLength) {
         await reader.cancel().catch(() => {});
-        throw new McpResponseTooLargeError();
+        break;
       }
-      chunks.push(value);
-      totalBytes += value.byteLength;
     }
-  } catch (error) {
-    if (!truncate) throw error;
+  } catch {
+    // Return partial body read before abort/cancel.
   } finally {
     reader.releaseLock();
   }
-
-  const combined = new Uint8Array(totalBytes);
+  const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
-    combined.set(chunk, offset);
+    out.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(combined);
+  return new TextDecoder().decode(out);
 }
 
-async function readInitializePayload(
+function wrapResponseWithByteLimit(
   response: Response,
-): Promise<Record<string, unknown> | null> {
-  const contentType = response.headers.get("content-type") ?? "";
-  try {
-    if (isMcpSseContentType(contentType)) {
-      return await readMcpSseJsonRpcPayload(
-        response,
-        MAX_HANDSHAKE_RESPONSE_BYTES,
-        "init",
-      );
-    }
-    const rawBody = await readBoundedMcpText(
-      response,
-      MAX_HANDSHAKE_RESPONSE_BYTES,
-    );
-    return tryParseJsonRecord(rawBody);
-  } catch (error) {
-    if (error instanceof McpResponseTooLargeError) {
-      return null;
-    }
-    throw error;
+  maxBytes: number,
+  abortSignal: AbortSignal,
+  onOverflow: (err: McpResponseTooLargeError) => void,
+): Response {
+  if (!response.body) return response;
+  const reader = response.body.getReader();
+  const onAbort = () => {
+    reader.cancel().catch(() => {});
+  };
+  if (abortSignal.aborted) {
+    onAbort();
+  } else {
+    abortSignal.addEventListener("abort", onAbort, { once: true });
   }
-}
-
-function normalizeLineEndings(text: string): string {
-  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-}
-
-function parseSingleSseEvent(event: string): Record<string, unknown> | null {
-  const dataLines: string[] = [];
-  for (const line of event.split("\n")) {
-    if (!line.startsWith("data:")) continue;
-    const value = line.slice(5);
-    dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
-  }
-  if (dataLines.length === 0) return null;
-
-  const parsed = tryParseJsonRecord(dataLines.join("\n"));
-  if (!parsed) return null;
-  if (parsed.result === undefined && parsed.error === undefined) return null;
-  return parsed;
-}
-
-function tryParseJsonRecord(rawText: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(rawText);
-    return isPlainRecord(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  let totalBytes = 0;
+  const bounded = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          abortSignal.removeEventListener("abort", onAbort);
+          controller.close();
+          return;
+        }
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          abortSignal.removeEventListener("abort", onAbort);
+          const err = new McpResponseTooLargeError();
+          onOverflow(err);
+          await reader.cancel().catch(() => {});
+          controller.error(err);
+          return;
+        }
+        controller.enqueue(value);
+      } catch (error) {
+        abortSignal.removeEventListener("abort", onAbort);
+        controller.error(error);
+      }
+    },
+    cancel() {
+      abortSignal.removeEventListener("abort", onAbort);
+      return reader.cancel().catch(() => {});
+    },
+  });
+  return new Response(bounded, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }

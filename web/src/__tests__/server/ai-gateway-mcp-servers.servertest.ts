@@ -189,17 +189,36 @@ describe("AI Gateway MCP servers tRPC router", () => {
         const ok =
           headers.get("authorization") === `Bearer ${sharedSecret}` ||
           headers.get("x-api-key") === memberSecret;
-        return new Response(
-          JSON.stringify(
-            ok
-              ? { jsonrpc: "2.0", id: 1, result: { tools: [] } }
-              : { error: "unauthorized" },
-          ),
-          {
-            status: ok ? 200 : 401,
-            headers: { "content-type": "application/json" },
+        if (!ok) {
+          return Response.json({ error: "unauthorized" }, { status: 401 });
+        }
+        const body =
+          typeof init?.body === "string"
+            ? (JSON.parse(init.body) as { id?: unknown; method?: string })
+            : {};
+        if (body.method === "server/discover") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: body.id ?? 0,
+            result: {
+              supportedVersions: ["2026-07-28"],
+              capabilities: { tools: {} },
+              serverInfo: { name: "test-mcp", version: "1.0.0" },
+              ttlMs: 0,
+              cacheScope: "private",
+            },
+          });
+        }
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id ?? 1,
+          result: {
+            resultType: "complete",
+            ttlMs: 0,
+            cacheScope: "private",
+            tools: [],
           },
-        );
+        });
       });
 
     try {
