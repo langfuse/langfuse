@@ -30,7 +30,7 @@ type AgentFilterProps = {
 /** Native single-select scope, with the same authorized discovery as the gallery. */
 export function AgentFilter({
   children,
-  fallback,
+  fallback = null,
   ...props
 }: AgentFilterProps) {
   return (

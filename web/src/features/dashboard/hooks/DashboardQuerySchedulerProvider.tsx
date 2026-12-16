@@ -352,8 +352,7 @@ export const useScheduledDashboardExecuteQuery = (
         fetchQuery),
     );
   const enabled = requestedEnabled && !unsupportedAgentFilter;
-  // Scoped widgets use the HTTP transport, which carries the complete scope.
-  const useSSE = requestedSSE && !fetchQuery && !input.agentScope;
+  const useSSE = requestedSSE && !fetchQuery;
   const utils = api.useUtils();
   const queryClient = useQueryClient();
   const store = context?.store ?? unmanagedSchedulerStore;

@@ -22,6 +22,7 @@ import {
 import { useAgentAccess } from "./hooks/useAgentAccess";
 import { agentNameSnapshotScope } from "./lib/nameSnapshot";
 import { AgentGallery } from "./components/AgentGallery";
+import { AgentDetail } from "./components/AgentDetail";
 import { AgentSplitView } from "./components/AgentSplitView";
 import { AgentViewToggle } from "./components/AgentViewToggle";
 import {
@@ -176,23 +177,26 @@ function AgentPeriod({
     return (
       <p className="p-3 text-sm">Select a bounded period to view agents.</p>
     );
+  const Gallery = cards ? AgentGallery : AgentSplitView;
   return (
     <DashboardQuerySchedulerProvider store={scheduler}>
-      {cards ? (
-        <AgentGallery
-          projectId={projectId}
-          scope={scope}
-          range={range}
-          changePeriod={changePeriod}
-        />
+      {name !== undefined ? (
+        <div className="ph-no-capture flex min-h-0 min-w-0 flex-1 flex-col">
+          <AgentDetail
+            key={name}
+            projectId={projectId}
+            name={name}
+            range={range}
+            onDateRangeChange={onDateRangeChange}
+            mark="avatar"
+          />
+        </div>
       ) : (
-        <AgentSplitView
+        <Gallery
           projectId={projectId}
           scope={scope}
           range={range}
-          name={name}
           changePeriod={changePeriod}
-          onDateRangeChange={onDateRangeChange}
         />
       )}
     </DashboardQuerySchedulerProvider>

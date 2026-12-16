@@ -15,7 +15,10 @@ import { lockedQuery } from "@/src/features/search-bar/lib/fns/lockedQuery";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
 import { AgentDetailSplit } from "./AgentDetailSplit";
-import { AGENT_TRACE_ID_FILTER } from "../lib/agentQueries";
+import {
+  AGENT_TRACE_ID_FILTER,
+  agentDrilldownFilters,
+} from "../lib/agentQueries";
 import { agentRowsHref } from "../lib/agentLinks";
 import {
   projectAgentSearchFilters,
@@ -103,27 +106,27 @@ export function AgentDetail({
   const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
   // A model or tool picked in the agent's card is an ordinary filter on the rows.
   const pickedOf = (column: string) => {
+    const type = column === PICK_COLUMNS.model ? "GENERATION" : "TOOL";
+    if (
+      !filters.some(
+        (f) =>
+          f.column === "type" &&
+          f.type === "stringOptions" &&
+          f.operator === "any of" &&
+          f.value.length === 1 &&
+          f.value[0] === type,
+      )
+    )
+      return null;
     const filter = filters.find((entry) => entry.column === column);
-    return filter?.type === "stringOptions" && filter.value.length === 1
+    return filter?.type === "stringOptions" &&
+      filter.operator === "any of" &&
+      filter.value.length === 1
       ? (filter.value[0] ?? null)
       : null;
   };
   const togglePick = (kind: "model" | "tool", value: string) => {
-    const column = PICK_COLUMNS[kind];
-    const rest = filters.filter((entry) => entry.column !== column);
-    core.setFilterState(
-      pickedOf(column) === value
-        ? rest
-        : [
-            ...rest,
-            {
-              column,
-              type: "stringOptions",
-              operator: "any of",
-              value: [value],
-            },
-          ],
-    );
+    core.setFilterState(agentDrilldownFilters(filters, kind, value));
     // Models and tools are observations, not recorded starts.
     setRows("observations");
   };
@@ -183,7 +186,10 @@ export function AgentDetail({
                 search.setSearchQuery(query);
                 restart();
               },
-              setType: search.setSearchType,
+              setType: (type) => {
+                search.setSearchType(type);
+                restart();
+              },
             }}
             onRequestColumns={options.requestColumns}
             erroredColumns={options.erroredColumns}

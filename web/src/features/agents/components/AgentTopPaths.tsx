@@ -1,12 +1,11 @@
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { type ReactNode } from "react";
-import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
+import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { AvatarGroup } from "@/src/components/design-system/AvatarGroup/AvatarGroup";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
-import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { formatDateRange } from "@/src/utils/date-range-utils";
 import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
 import { type AgentPath, topAgentPaths } from "../lib/agentPaths";
@@ -18,36 +17,29 @@ const MAX_AVATARS = 4;
 
 function PathsCard({
   projectId,
+  range,
+  inspected,
   skipped,
   paths,
   hrefOf,
 }: {
   projectId: string;
+  range: AbsoluteTimeRange;
+  inspected: number;
   skipped: number;
   paths: AgentPath[];
   hrefOf: (agent: string) => string;
 }) {
   const { resolvedTheme } = useTheme();
   const mode = resolvedTheme === "dark" ? "dark" : "light";
-  const { timeRange } = useDashboardDateRange({
-    defaultRelativeAggregation: "last7Days",
-    persistAsDefault: false,
-  });
-  // The picked timeframe: "In the last 7 days", or the dates of a custom one.
-  const period =
-    "range" in timeRange
-      ? "In the " +
-        TIME_RANGES[timeRange.range as keyof typeof TIME_RANGES].label
-          .toLowerCase()
-          .replace(/^past /, "last ")
-      : formatDateRange(timeRange.from, timeRange.to);
+  const period = formatDateRange(range.from, range.to);
   return (
     <section aria-label="Top paths">
       <Card>
         <div className="flex flex-col gap-0.5 border-b px-4 py-3">
           <h3 className="text-sm font-bold">Top paths</h3>
           <p className="text-muted-foreground text-xs">
-            {period}
+            {period} · {inspected.toLocaleString()} traces sampled
             {skipped > 0 ? " · " + skipped + " skipped" : ""}
           </p>
         </div>
@@ -167,6 +159,8 @@ export function AgentTopPaths({
     return (
       <PathsCard
         projectId={projectId}
+        range={range}
+        inspected={query.data?.inspectedTraceCount ?? traces.length}
         skipped={query.data?.skippedTraceCount ?? 0}
         paths={paths}
         hrefOf={hrefOf}

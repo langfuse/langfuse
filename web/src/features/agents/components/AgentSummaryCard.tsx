@@ -113,6 +113,12 @@ export function AgentSummaryCard({
             {cost.total === null ? "—" : costFormatter(cost.total)}
           </span>
         </div>
+        {cost.total !== null && (
+          <p className="text-muted-foreground text-xs">
+            Based on {cost.recordedModelCalls.toLocaleString()} generations with
+            recorded cost.
+          </p>
+        )}
         {priced && (
           <span
             aria-hidden
@@ -128,7 +134,9 @@ export function AgentSummaryCard({
                 }
                 style={{ flexGrow: (model.cost / (cost.total ?? 1)) * 100 }}
                 onMouseEnter={() => setHovered(model.name)}
-                onClick={() => onPick("model", model.name)}
+                onClick={
+                  model.name ? () => onPick("model", model.name) : undefined
+                }
               >
                 <span
                   className="block h-2 rounded-xs"
@@ -151,6 +159,7 @@ export function AgentSummaryCard({
               >
                 <button
                   type="button"
+                  disabled={!model.name}
                   aria-pressed={picked.model === model.name}
                   onClick={() => onPick("model", model.name)}
                   className={ROW_BUTTON + " flex items-center gap-2 text-sm"}
@@ -161,7 +170,7 @@ export function AgentSummaryCard({
                     style={{ backgroundColor: colorOf(index) }}
                   />
                   <span className="min-w-0 flex-1 break-words">
-                    {model.name}
+                    {model.name || "Unknown"}
                   </span>
                   <span className="text-muted-foreground font-mono text-xs tabular-nums">
                     {priced
@@ -196,13 +205,14 @@ export function AgentSummaryCard({
               >
                 <button
                   type="button"
+                  disabled={!tool.dimension}
                   aria-pressed={picked.tool === tool.dimension}
                   onClick={() => onPick("tool", tool.dimension)}
                   className={ROW_BUTTON + " flex flex-col gap-1"}
                 >
                   <span className="flex items-baseline justify-between gap-2">
                     <span className="min-w-0 text-sm break-all">
-                      {tool.dimension}
+                      {tool.dimension || "Unnamed"}
                     </span>
                     <span className="text-muted-foreground font-mono text-xs tabular-nums">
                       {tool.metric.toLocaleString("en-US")}

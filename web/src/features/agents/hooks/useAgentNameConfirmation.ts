@@ -1,3 +1,4 @@
+import { agentReadPool } from "../lib/agentReadPool";
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
@@ -43,32 +44,6 @@ function retainPartialNames(previous: unknown, current: unknown) {
   return { ...next, names: [...names.values()] };
 }
 
-/** Limits actual requests as well as query observers; aborted queued work never starts. */
-function nameConfirmationPool() {
-  let active = 0;
-  const queue: Array<() => void> = [];
-  const drain = () => {
-    while (active < 2 && queue.length > 0) {
-      active++;
-      queue.shift()!();
-    }
-  };
-  return async <T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> => {
-    await new Promise<void>((resolve) => {
-      queue.push(resolve);
-      drain();
-    });
-    try {
-      if (signal.aborted)
-        throw new DOMException("Name confirmation canceled", "AbortError");
-      return await work();
-    } finally {
-      active--;
-      drain();
-    }
-  };
-}
-
 /** Each full-value lookup has its own cache, failure and retry state. */
 export function useAgentNameConfirmation(
   projectId: string,
@@ -76,7 +51,7 @@ export function useAgentNameConfirmation(
   range: AbsoluteTimeRange,
 ) {
   const reader = useNativeAgentReader();
-  const [run] = useState(nameConfirmationPool);
+  const [run] = useState(agentReadPool);
   const prefixes = [
     ...new Set(
       names

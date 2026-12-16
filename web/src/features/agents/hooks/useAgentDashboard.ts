@@ -62,7 +62,7 @@ export function useAgentWidget(
       enabled: enabled && !props.unsupported,
       refreshKey: attempt,
       retry: 1,
-      trpc: { context: { skipBatch: true } },
+      useSSE: true,
     },
   );
   return {
@@ -115,7 +115,7 @@ function runBuckets(rows: Record<string, unknown>[]) {
 function toolSeries(rows: Record<string, unknown>[]) {
   const calls = new Map<string, number>();
   for (const row of rows) {
-    const tool = String(row.name || "Unnamed");
+    const tool = String(row.name ?? "");
     calls.set(tool, (calls.get(tool) ?? 0) + Number(row.count_count ?? 0));
   }
   return Array.from(calls)
@@ -131,7 +131,7 @@ function toolSeries(rows: Record<string, unknown>[]) {
 function costSeries(rows: Record<string, unknown>[]) {
   const totals = new Map<string, number>();
   const points = rows.map((row) => {
-    const dimension = String(row.providedModelName || "Unknown");
+    const dimension = String(row.providedModelName ?? "");
     const metric = Number(row.sum_costByType ?? 0);
     totals.set(dimension, (totals.get(dimension) ?? 0) + metric);
     return { time_dimension: String(row.time_dimension), dimension, metric };
@@ -229,15 +229,17 @@ export function useAgentDashboard(context: AgentDashboardContext) {
         metric: bucket.ok + bucket.error,
       })),
       config: RUN_SERIES_COLORS,
-      line: {
-        label: "Traces",
-        color: TRACES_LINE_COLOR,
-        data: (traces.data ?? []).map((row) => ({
-          time_dimension: String(row.time_dimension),
-          dimension: "Traces",
-          metric: Number(row.uniq_traceId ?? 0),
-        })),
-      },
+      line: traces.isSuccess
+        ? {
+            label: "Traces",
+            color: TRACES_LINE_COLOR,
+            data: (traces.data ?? []).map((row) => ({
+              time_dimension: String(row.time_dimension),
+              dimension: "Traces",
+              metric: Number(row.uniq_traceId ?? 0),
+            })),
+          }
+        : undefined,
       content: runContent,
     },
     errorRate: {
@@ -255,6 +257,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     cost: {
       data: costs.data,
       models: costs.models,
+      recordedModelCalls,
       total: priced ? spend : null,
       busy: cost.isPending,
       content:

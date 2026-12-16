@@ -111,7 +111,14 @@ function sanitizeString(value: string, depth: number): string {
 function hasProjectAgentSelection(url: URL): boolean {
   return (
     /^\/project\/[^/]+(?:\/|$)/.test(url.pathname) &&
-    url.searchParams.has("agent")
+    (url.searchParams.has("agent") ||
+      url.searchParams
+        .getAll("filter")
+        .some(
+          (filter) =>
+            /(^|,)agentName;/.test(filter) ||
+            AGENT_NAME_KEYS.some((key) => filter.includes(key)),
+        ))
   );
 }
 
@@ -208,13 +215,19 @@ export function sanitizeAgentsTelemetryPersistence(client: {
     const value = client.get_property(key);
     if (value !== undefined) {
       const sanitized = sanitizeAgentsTelemetryPayload(value);
-      if (JSON.stringify(value) !== JSON.stringify(sanitized))
+      if (
+        sanitized !== value &&
+        JSON.stringify(value) !== JSON.stringify(sanitized)
+      )
         client.register({ [key]: sanitized });
     }
     const sessionValue = client.sessionPersistence?.props[key];
     if (sessionValue !== undefined) {
       const sanitized = sanitizeAgentsTelemetryPayload(sessionValue);
-      if (JSON.stringify(sessionValue) !== JSON.stringify(sanitized))
+      if (
+        sanitized !== sessionValue &&
+        JSON.stringify(sessionValue) !== JSON.stringify(sanitized)
+      )
         client.sessionPersistence?.register({ [key]: sanitized });
     }
   }

@@ -8,13 +8,22 @@ import {
   createNameSnapshotWriter,
   readNameSnapshot,
 } from "../lib/nameSnapshot";
+import { useAgentListCounts } from "./useAgentListCounts";
 import { useAgentDiscovery } from "./useAgentDiscovery";
 
-const { fetchFacet } = vi.hoisted(() => ({ fetchFacet: vi.fn() }));
+const { fetchFacet, count } = vi.hoisted(() => ({
+  fetchFacet: vi.fn(),
+  count: vi.fn(),
+}));
 vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({
-      client: { events: { metadataValues: { query: fetchFacet } } },
+      client: {
+        events: {
+          countAll: { query: count },
+          metadataValues: { query: fetchFacet },
+        },
+      },
     }),
   },
 }));
@@ -264,4 +273,31 @@ describe("agent name revalidation", () => {
     ).toHaveLength(1);
     client.clear();
   });
+});
+
+it("keeps a completed trace count visible during slow and failed sibling requests", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retryDelay: 0 } },
+  });
+  const slow = deferred();
+  count.mockImplementation(async ({ agentScope }) => {
+    if (agentScope.name === "Waiting") {
+      await slow.promise;
+      throw new Error("unavailable");
+    }
+    return { uniqueTraceCount: 4, totalCount: 9 };
+  });
+  const { result } = renderHook(
+    () => useAgentListCounts("project", ["Ready", "Waiting"], RANGE, "traces"),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await waitFor(() => expect(result.current.data?.get("Ready")).toBe(4));
+  slow.resolve([]);
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect([...result.current.data!]).toEqual([["Ready", 4]]);
+  client.clear();
 });

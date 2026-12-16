@@ -1,7 +1,6 @@
 import { useRouter } from "next/router";
 import { useState } from "react";
-import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
-import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
+import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { formatDateRange } from "@/src/utils/date-range-utils";
 import { agentRowsHref } from "../../lib/agentLinks";
@@ -62,10 +61,6 @@ export function AgentFanOutPanel({
   highlight: string | null;
 }) {
   const router = useRouter();
-  const { timeRange } = useDashboardDateRange({
-    defaultRelativeAggregation: "last7Days",
-    persistAsDefault: false,
-  });
   const [measure, setMeasure] = useState<FanOutMeasure>("traces");
   const [roomRef, room] = useElementSize<HTMLDivElement>();
 
@@ -94,14 +89,17 @@ export function AgentFanOutPanel({
   const look =
     LOOKS.find((item) => item.value === router.query.look) ?? LOOKS[0];
 
-  const period =
-    "range" in timeRange
-      ? TIME_RANGES[timeRange.range as keyof typeof TIME_RANGES].label
-      : formatDateRange(timeRange.from, timeRange.to);
+  const period = formatDateRange(range.from, range.to);
   const traceCount = counts.traces ?? flows.total;
   const subtitle =
     sample?.window ??
-    [period, skipped ? skipped + " skipped" : null].filter(Boolean).join(" · ");
+    [
+      period,
+      traces.length.toLocaleString() + " traces sampled",
+      skipped ? skipped + " skipped" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const sampleColors = new Map(
     (sample?.agents ?? []).flatMap((agent) =>
       agent.color === undefined ? [] : [[agent.name, agent.color] as const],

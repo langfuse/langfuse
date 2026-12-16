@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityValues } from "./agentQueries";
+import { activityValues, agentDrilldownFilters } from "./agentQueries";
 
 describe("agent activity buckets", () => {
   it("keeps UTC bucket positions across ClickHouse, ISO and epoch timestamps", () => {
@@ -27,4 +27,26 @@ describe("agent activity buckets", () => {
       else process.env.TZ = previousTimezone;
     }
   });
+});
+
+it("keeps drilldowns on the source observation type without dropping ordinary filters", () => {
+  const level = {
+    column: "level",
+    type: "stringOptions",
+    operator: "any of",
+    value: ["DEFAULT"],
+  } as const;
+  const filters = [{ ...level, value: [...level.value] }];
+  const tool = agentDrilldownFilters(filters, "tool", "web_search");
+  expect(tool).toMatchObject([
+    level,
+    { column: "type", value: ["TOOL"] },
+    { column: "name", value: ["web_search"] },
+  ]);
+  expect(agentDrilldownFilters(tool, "tool", "web_search")).toEqual(filters);
+  expect(agentDrilldownFilters(filters, "model", "model-a")).toMatchObject([
+    level,
+    { column: "type", value: ["GENERATION"] },
+    { column: "providedModelName", value: ["model-a"] },
+  ]);
 });

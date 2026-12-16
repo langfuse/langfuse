@@ -929,7 +929,7 @@ function LineChartContent(
                   fill="none"
                   stroke={item.color}
                   strokeOpacity={areaVariant && dimmed ? 0.2 : undefined}
-                  strokeWidth={emphasized ? 2 : 1.5}
+                  strokeWidth={emphasized ? 3 : 2}
                   strokeLinejoin="round"
                   strokeLinecap="round"
                   clipPath={

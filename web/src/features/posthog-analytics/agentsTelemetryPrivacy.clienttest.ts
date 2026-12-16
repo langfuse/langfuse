@@ -104,6 +104,7 @@ describe("agent identity telemetry boundary", () => {
     };
     expect(sanitizeAgentsTelemetryPayload(ordinary)).toEqual(ordinary);
     for (const nativeRoute of [
+      `https://cloud.langfuse.com/project/p/traces?filter=level%3BstringOptions%3B%3Bany+of%3BDEFAULT%2CagentName%3BstringOptions%3B%3Bany+of%3B${secret}`,
       `https://cloud.langfuse.com/project/p?agent=${secret}`,
       `https://cloud.langfuse.com/project/p/traces?agent=${secret}`,
       `https://cloud.langfuse.com/project/p/dashboards/d?agent=${secret}`,
