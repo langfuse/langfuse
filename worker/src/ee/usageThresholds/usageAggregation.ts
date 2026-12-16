@@ -65,6 +65,9 @@ interface OrgWithBillingStart extends ParsedOrganization {
  */
 async function buildProjectToOrgMap(): Promise<ProjectToOrgMap> {
   const projects = await prisma.project.findMany({
+    where: {
+      deletedAt: null,
+    },
     select: {
       id: true,
       orgId: true,

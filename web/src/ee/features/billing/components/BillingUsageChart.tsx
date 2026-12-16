@@ -1,6 +1,7 @@
 // Langfuse Cloud only
 
 import { Card } from "@/src/components/ui/card";
+import { formatBillingPeriod } from "@/src/ee/features/billing/utils/formatBillingDate";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 import { type Plan } from "@langfuse/shared";
@@ -27,7 +28,10 @@ export const BillingUsageChart = ({
           <>
             <p className="text-muted-foreground text-sm">
               {usage.billingPeriod
-                ? `Consumed ${usageType} in current billing period (updated about once every 60 minutes)`
+                ? `Consumed ${usageType} in current billing period (${formatBillingPeriod(
+                    new Date(usage.billingPeriod.start),
+                    new Date(usage.billingPeriod.end),
+                  )})`
                 : `Consumed ${usageType} / last 30d`}
             </p>
             <div className="text-3xl font-bold">
@@ -36,6 +40,12 @@ export const BillingUsageChart = ({
                 maximumFractionDigits: 0,
               })}
             </div>
+            {usage.billingPeriod && (
+              <p className="text-muted-foreground mt-1 text-xs">
+                Updated about once every 60 minutes. Totals reflect your current
+                billing period and may differ from the live UTC breakdown below.
+              </p>
+            )}
             {(plan === "cloud:hobby" || plan === "cloud:enterprise-trial") && (
               <>
                 <div className="mt-4 flex justify-between">
