@@ -6,6 +6,10 @@ import {
   type TopicDisplay,
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
+import {
+  TOPIC_LABEL_COLORS,
+  type TopicLabelColor,
+} from "@langfuse/shared/topics";
 import { groupColors } from "./topic-map-colors";
 
 /** A group of leaf topics: a label of a categorical facet or a generated parent topic. */
@@ -15,6 +19,8 @@ export type TopicGroup = {
   description: string;
   kind: "label" | "parent";
   collapsedByDefault: boolean;
+  /** The label's picked color; unset takes an automatic one. */
+  labelColor?: TopicLabelColor;
 };
 
 /** Leaves whose group is not on the map, e.g. a new topic not placed under a parent yet. */
@@ -79,13 +85,21 @@ export function prepareTopicGroups(
             description: "Topics not placed in a group yet.",
             kind: "other" as const,
             collapsedByDefault: false,
+            labelColor: undefined,
             leaves: other,
             count: sum(other),
           },
         ]
       : ordered;
-  return all.map(({ leaves, ...group }, rank) => {
-    const colors = groupColors(rank);
+  // Automatic colors skip the picked ones while any other is left.
+  const picked = new Set(all.map((group) => group.labelColor));
+  const free = TOPIC_LABEL_COLORS.filter((color) => !picked.has(color));
+  const automatic = free.length > 0 ? free : TOPIC_LABEL_COLORS;
+  let next = 0;
+  return all.map(({ leaves, ...group }) => {
+    const colors = groupColors(
+      group.labelColor ?? automatic[next++ % automatic.length],
+    );
     return {
       ...group,
       color: colors.swatch,

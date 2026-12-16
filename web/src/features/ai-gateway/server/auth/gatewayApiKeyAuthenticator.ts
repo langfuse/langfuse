@@ -41,7 +41,9 @@ import {
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
-import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
+import { parseAssignedModelAccessPolicies } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
+import { GatewayPolicyService } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
+import { parseAssignedRateLimitPolicies } from "@/src/features/ai-gateway/server/rateLimits/gatewayRateLimitService";
 import {
   GatewayModelRoutingService,
   parseGatewayModelSlug,
@@ -135,7 +137,7 @@ export class GatewayApiKeyAuthenticator {
   private readonly spendLimits: GatewaySpendLimitRepository;
   private readonly team: GatewayTeamRepository;
   private readonly guardrails: GatewayGuardrailService;
-  private readonly modelAccessPolicies: GatewayModelAccessPolicyService;
+  private readonly policies: GatewayPolicyService;
   private readonly cache: GatewayResolveCache;
   private readonly modelRoutingService = new GatewayModelRoutingService();
 
@@ -147,7 +149,7 @@ export class GatewayApiKeyAuthenticator {
     this.spendLimits = new GatewaySpendLimitRepository(prisma);
     this.team = new GatewayTeamRepository(prisma);
     this.guardrails = new GatewayGuardrailService(prisma);
-    this.modelAccessPolicies = new GatewayModelAccessPolicyService(prisma);
+    this.policies = new GatewayPolicyService(prisma);
     this.cache = config.resolveCache ?? new GatewayResolveCache();
   }
 
@@ -508,7 +510,7 @@ export class GatewayApiKeyAuthenticator {
     // runs alongside the permission check rather than after it.
     const [
       guardrails,
-      modelAccessPolicies,
+      assignedPolicies,
       ,
       { groupTotalLimits, winningGroupMemberDefault },
       userGroups,
@@ -518,7 +520,7 @@ export class GatewayApiKeyAuthenticator {
         apiKeyId: row.id,
         userId: row.userId,
       }),
-      this.modelAccessPolicies.resolveForKey({
+      this.policies.resolveAssignedForKey({
         organizationId,
         apiKeyId: row.id,
         userId: row.userId,
@@ -553,7 +555,7 @@ export class GatewayApiKeyAuthenticator {
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,
       ),
-      modelAccessPolicies,
+      modelAccessPolicies: parseAssignedModelAccessPolicies(assignedPolicies),
       // Additive layers: key budget, user budget (explicit USER > winning
       // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
       // the organization budget. Whichever is reached first blocks the request.
@@ -586,6 +588,7 @@ export class GatewayApiKeyAuthenticator {
           .map((limit) => toResolveSpendLimit(limit, "organization")),
       ],
       guardrails,
+      rateLimitPolicies: parseAssignedRateLimitPolicies(assignedPolicies),
       ingestionProjectId: projectIsUsable
         ? (gatewayConfig?.defaultIngestionProjectId ?? null)
         : null,

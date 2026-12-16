@@ -28,6 +28,9 @@ export class TopicsFitTimeout extends Error {
   }
 }
 
+/** The fit process was ended by a signal, as on a deploy or by the out-of-memory killer. */
+export class TopicsFitKilled extends Error {}
+
 // Linux only; the clock tick is USER_HZ, 100 on every supported platform.
 function childCpuMs(pid: number | undefined): number | null {
   try {
@@ -41,14 +44,19 @@ function childCpuMs(pid: number | undefined): number | null {
 }
 
 export const TOPICS_NUMERIC_VERSION =
-  "6-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked";
+  "7-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked-minsize";
+
+/** The smallest topic a fit forms: 0.1% of its rows above 15,000 rows, so larger fits do not re-cut more topics. */
+const minimumTopicSize = (rows: number) =>
+  Math.max(15, Math.round(0.001 * rows));
 
 export const topicClusterSettings = (
   exploratory: boolean,
   minimumCount = exploratory ? 10 : 100,
+  rows = 0,
 ): TopicClusteringSettings => ({
   minimumCount,
-  minClusterSize: exploratory ? 3 : 15,
+  minClusterSize: exploratory ? 3 : minimumTopicSize(rows),
   minSamples: exploratory ? 2 : 5,
 });
 
@@ -83,7 +91,7 @@ process.stdin.on("end", () => {
 });
 `;
 
-function packEmbeddings(embeddings: number[][]) {
+function packEmbeddings(embeddings: (number[] | Float32Array)[]) {
   const dimensions = embeddings[0]?.length ?? 0;
   if (embeddings.some((row) => row.length !== dimensions || dimensions === 0))
     throw new Error("Expected an embedding matrix with equal dimensions");
@@ -113,7 +121,7 @@ function decodeNumericResult(bytes: Buffer, count: number): NumericResult {
 }
 
 export async function runTopicClustering(
-  embeddings: number[][],
+  embeddings: (number[] | Float32Array)[],
   settings: TopicClusteringSettings,
 ): Promise<NumericResult & { profile: TopicFitProfile }> {
   const { dimensions, values } = packEmbeddings(embeddings);
@@ -185,11 +193,8 @@ export async function runTopicClustering(
       }
       if (code !== 0) {
         // A kill (e.g. out of memory) leaves no stderr; the signal names it.
-        reject(
-          new Error(
-            `Topics numerical fit failed (exit code ${code}, signal ${signal}): ${errorOutput}`,
-          ),
-        );
+        const message = `Topics numerical fit failed (exit code ${code}, signal ${signal}): ${errorOutput}`;
+        reject(signal ? new TopicsFitKilled(message) : new Error(message));
         return;
       }
       try {
@@ -220,7 +225,11 @@ export const partitionClusterSettings = (
   partitionSize: number,
   exploratory: boolean,
 ): TopicClusteringSettings =>
-  topicClusterSettings(isSmallPartition(partitionSize, exploratory));
+  topicClusterSettings(
+    isSmallPartition(partitionSize, exploratory),
+    undefined,
+    partitionSize,
+  );
 
 export type LabelIslandCoordinates = {
   label: string;

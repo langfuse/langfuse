@@ -22,6 +22,7 @@ import {
   getVertexAccessToken,
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
+import { GatewayResolveRateLimitsSchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
@@ -476,6 +477,9 @@ const gatewayResolveResponseBaseFields = {
   ...gatewayResolveIngestionFields,
   // Empty in "none" mode, where spend is not recorded.
   spend_limits: GatewayResolveSpendLimitsSchema,
+  // Checked by the gateway on requests in every ingestion mode, including "none".
+  // Gateways predating rate_limits ignore this field, so deploy the gateway first.
+  rate_limits: GatewayResolveRateLimitsSchema,
   // Checked by the gateway on requests in every ingestion mode. A gateway
   // without guardrail support ignores this field, so deploy the gateway first.
   guardrails: GatewayResolveGuardrailsSchema,
@@ -551,12 +555,13 @@ type ProviderDefinition = {
   baseUrl: string;
   modelsPath: string;
   authType: "bearer" | "x-api-key";
-  // How a new key is checked: a one-token call to a model, or a GET that
-  // fails only for a bad key when a model call could fail for a valid one.
-  // `usable` rejects keys the GET reports as unusable despite a 2xx.
-  credentialCheck:
-    | { model: string }
-    | { path: string; usable?: (body: unknown) => boolean };
+  // How a new key is checked: a GET that fails only for a bad key without
+  // depending on a specific model. `usable` rejects keys or responses the
+  // GET reports as unusable despite a 2xx.
+  credentialCheck: {
+    path: string;
+    usable?: (body: unknown) => boolean;
+  };
   apiFormats: readonly GatewayApiFormat[];
 };
 
@@ -572,7 +577,7 @@ const PROVIDER_REGISTRY: Record<HostedGatewayProviderName, ProviderDefinition> =
       baseUrl: "https://api.openai.com/v1",
       modelsPath: "/models",
       authType: "bearer",
-      credentialCheck: { model: "gpt-4o-mini" },
+      credentialCheck: { path: "/models", usable: isModelListResponse },
       apiFormats: [
         "openai.responses",
         "openai.chat-completions",
@@ -584,7 +589,7 @@ const PROVIDER_REGISTRY: Record<HostedGatewayProviderName, ProviderDefinition> =
       baseUrl: "https://api.anthropic.com/v1",
       modelsPath: "/models",
       authType: "x-api-key",
-      credentialCheck: { model: "claude-haiku-4-5-20251001" },
+      credentialCheck: { path: "/models", usable: isModelListResponse },
       apiFormats: ["anthropic.messages"],
     },
     // OpenRouter takes a Bearer key on every format, including Anthropic Messages.
@@ -748,6 +753,16 @@ export async function getGatewayUpstreamSecret(params: {
     });
   }
   return params.credential;
+}
+
+const modelListSchema = z.object({
+  data: z.array(z.unknown()),
+});
+
+// Rejects non-API 2xx responses (e.g. HTML from a misconfigured custom base URL)
+// while accepting both OpenAI- and Anthropic-shaped `/models` responses.
+function isModelListResponse(body: unknown): boolean {
+  return modelListSchema.safeParse(body).success;
 }
 
 const xaiApiKeySchema = z.object({

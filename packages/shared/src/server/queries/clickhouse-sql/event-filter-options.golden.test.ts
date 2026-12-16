@@ -63,9 +63,11 @@ const FIXED_TO_TIMESTAMP = new Date("2026-01-01T00:30:00.000Z");
 
 // One column of each kind so the snapshot exercises every aggregate branch:
 // scalar (userId), labeledScalar (experimentId), array (traceTags), and
-// boolean (isRootObservation).
+// boolean (isRootObservation). traceName is a second scalar: its expression
+// and includeWhen are the trace-name fallback over the root observation.
 const COLUMNS: readonly EventFilterOptionColumn[] = [
   "userId",
+  "traceName",
   "experimentId",
   "traceTags",
   "isRootObservation",

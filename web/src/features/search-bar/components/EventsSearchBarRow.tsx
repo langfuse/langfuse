@@ -74,11 +74,13 @@ function EventsSearchBarRowContent({
   observed,
   managedEnvironmentPolicy,
   erroredColumns,
+  retryingColumns,
   fieldReason,
   valueWarnings,
   freeTextReason,
   onApplyFilters,
   onRequestColumns,
+  onRetryColumn,
   presetSections,
   onQueryPresetPick,
   aiDataContext,
@@ -104,6 +106,8 @@ function EventsSearchBarRowContent({
    *  empty (per column) instead of pinning, matching the sidebar's settled-error
    *  state, without blocking other columns. */
   erroredColumns?: ReadonlySet<string>;
+  /** Columns currently refetching after an error. */
+  retryingColumns?: ReadonlySet<string>;
   valueWarnings?: React.ComponentProps<
     typeof ComposerWithPreview
   >["valueWarnings"];
@@ -128,6 +132,8 @@ function EventsSearchBarRowContent({
    * (request the observed-options keys so the prompt sees real values).
    */
   onRequestColumns?: (columns: readonly string[]) => void;
+  /** Retry loading options for one errored column. */
+  onRetryColumn?: (column: string) => void;
   /** Complete queries supplied by the host view. */
   presetSections?: QueryPresetSection[];
   onQueryPresetPick?: (presetId: string) => void;
@@ -204,11 +210,13 @@ function EventsSearchBarRowContent({
                 observed={observed}
                 managedEnvironmentPolicy={managedEnvironmentPolicy}
                 erroredColumns={erroredColumns}
+                retryingColumns={retryingColumns}
                 fieldReason={fieldReason}
                 valueWarnings={valueWarnings}
                 freeTextReason={freeTextReason}
                 onActivateAi={aiAvailable ? activateAi : undefined}
                 onRequestColumns={onRequestColumns}
+                onRetryColumn={onRetryColumn}
                 presetSections={presetSections}
                 onQueryPresetPick={onQueryPresetPick}
                 registry={registry}

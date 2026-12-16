@@ -169,10 +169,55 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
 export type InAppAgentLangfuseMcpToolName =
   keyof typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES;
 
+export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX = "langfuse_" as const;
+
+export function toInAppAgentPrefixedMcpToolName<
+  TToolName extends InAppAgentLangfuseMcpToolName,
+>(
+  toolName: TToolName,
+): `${typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX}${TToolName}` {
+  return `${IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX}${toolName}`;
+}
+
+type InAppAgentSkillToolRequirement = {
+  readonly requiredMcpTools: readonly InAppAgentLangfuseMcpToolName[];
+};
+
+/**
+ * Halo skills that require specific Langfuse MCP tools to be present in the
+ * run. Any listed skill is hidden from the skill catalog unless every required
+ * MCP tool is available.
+ */
+export const IN_APP_AGENT_SKILL_TOOL_REQUIREMENTS = {
+  reports: {
+    requiredMcpTools: ["patchReportDraft"],
+  },
+} as const satisfies Record<string, InAppAgentSkillToolRequirement>;
+
+export function isInAppAgentSkillAvailable(
+  skillName: string,
+  availableTools: Readonly<Record<string, unknown>>,
+): boolean {
+  if (!Object.hasOwn(IN_APP_AGENT_SKILL_TOOL_REQUIREMENTS, skillName)) {
+    return true;
+  }
+
+  const { requiredMcpTools } =
+    IN_APP_AGENT_SKILL_TOOL_REQUIREMENTS[
+      skillName as keyof typeof IN_APP_AGENT_SKILL_TOOL_REQUIREMENTS
+    ];
+
+  return requiredMcpTools.every((toolName) =>
+    Object.hasOwn(availableTools, toInAppAgentPrefixedMcpToolName(toolName)),
+  );
+}
+
 /** Accepts registry or `langfuse_`-prefixed names; unknown tools always ask. */
 export function isInAppAgentAutoModeTool(toolName: string): boolean {
-  const registryToolName = toolName.startsWith("langfuse_")
-    ? toolName.slice("langfuse_".length)
+  const registryToolName = toolName.startsWith(
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX,
+  )
+    ? toolName.slice(IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX.length)
     : toolName;
 
   const policies: Partial<Record<string, InAppAgentMcpToolPolicy>> =

@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
   runs: new Map<string, TopicRun>(),
   assignments: new Map<string, TopicAssignment>(),
   facets: new Map<string, TopicFacetVersion>(),
+  shuttingDown: false,
   visible: true,
   hiddenSources: 0,
   resultReads: vi.fn(),
@@ -407,6 +408,9 @@ vi.mock("./llm/models", () => ({
   hierarchyCall: (_models: unknown, ...args: unknown[]) =>
     state.hierarchy(...args),
 }));
+vi.mock("./refitShutdown", () => ({
+  topicRefitsStopping: () => state.shuttingDown,
+}));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
   // Stubs return only the fit; the profile is the runner's concern.
@@ -420,6 +424,7 @@ import {
   processTopicRuleRefit,
   processTopicUpdateExecution,
 } from "./processTopicsExecution";
+import { TopicsFitKilled } from "./numeric";
 
 function inTimeRange(
   row: Pick<TopicSummary, "unitStartTime">,
@@ -1323,6 +1328,16 @@ describe("Topics execution", () => {
     },
   );
 
+  it("raises the minimum topic size with the number of fitted summaries", async () => {
+    seedSummaries(16_000);
+    await updateSelection("large");
+
+    expect(state.numeric).toHaveBeenLastCalledWith(
+      expect.any(Array),
+      expect.objectContaining({ minClusterSize: 16 }),
+    );
+  });
+
   it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {
     sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
     try {
@@ -1717,6 +1732,18 @@ describe("Topics execution", () => {
       const retired = await refit("retired");
       expect(of(retired, "Negative")).toEqual([]);
       expect(of(retired, "Positive")).toEqual(of(first, "Positive"));
+    });
+
+    it("keeps an absent label's topics on the first refit of a map judged by an older collapse check", async () => {
+      seedSummaries(160, undefined, [labeled]);
+      label((i) => i % 4 === 1);
+      const first = await firstMap();
+      delete state.runs.get(first.id)!.config.collapseCheck;
+      for (const [key, summary] of state.summaries)
+        if (summary.labels![0] === "Negative") state.summaries.delete(key);
+
+      const absent = await refit("absent");
+      expect(of(absent, "Negative")).toEqual(of(first, "Negative"));
     });
   });
 
@@ -2148,6 +2175,66 @@ describe("Topics execution", () => {
       const refit = [...state.runs.values()].at(-1)!;
       expect(refit.topics).toEqual(first.topics);
       expect(refit.config.claimState).toBeDefined();
+    } finally {
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
+    }
+  });
+
+  it("with the claim rule, refits a map judged by an older collapse check fresh once, then carries", async () => {
+    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
+    try {
+      seedSummaries(300);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      expect(first.config.collapseCheck).toBeDefined();
+      // As published before the current collapse check: a base and "not collapsed" by the old rule only.
+      delete first.config.collapseCheck;
+
+      // The refit splits group 0 in two: a carried map would keep 2 topics.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 2) : 1,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("fresh");
+      const fresh = state.runs.get("fresh")!;
+      expect(fresh.status).toBe("completed");
+      expect(fresh.topics).toHaveLength(3);
+      expect(fresh.config.claimState).toBeUndefined();
+
+      await refitContinuing("carried");
+      const carried = state.runs.get("carried")!;
+      expect(carried.config.claimState).toBeDefined();
+      expect(carried.topics.map((topic) => topic.topicId).sort()).toEqual(
+        fresh.topics.map((topic) => topic.topicId).sort(),
+      );
+    } finally {
+      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
+    }
+  });
+
+  it("with the claim rule, keeps carrying a map judged by an older collapse check through an empty fit, unchecked", async () => {
+    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
+    try {
+      seedSummaries(300);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      delete first.config.collapseCheck;
+
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "no_topics",
+        labels: vectors.map(() => -1),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("empty");
+      const empty = state.runs.get("empty")!;
+      expect(empty.topics.map((topic) => topic.topicId)).toEqual(
+        first.topics.map((topic) => topic.topicId),
+      );
+      // Still unchecked: the next fit with topics is published fresh.
+      expect(empty.config.collapseCheck).toBeUndefined();
     } finally {
       sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = [];
     }
@@ -2600,6 +2687,89 @@ describe("Topics execution", () => {
       1,
       { outcome: "interrupted", trigger: "manual", owner: "platform" },
     );
+  });
+
+  it("keeps a refit whose fit process a deploy killed pending, so the replayed job completes it", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.numeric.mockImplementationOnce(async () => {
+      state.shuttingDown = true;
+      throw new TopicsFitKilled("signal SIGTERM");
+    });
+    try {
+      expect(
+        await processTopicRuleRefit({ projectId: "project", runId: "refit" }),
+      ).toBe("interrupted");
+    } finally {
+      state.shuttingDown = false;
+    }
+    expect(state.runs.get("refit")?.status).toBe("pending");
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    expect(state.runs.get("refit")?.status).toBe("completed");
+  });
+
+  it("stops a refit between naming calls when the worker shuts down and completes it on the replayed job", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    // Another rule's map is not continued, so the refit names its topics.
+    const published = [...state.runs.values()].at(-1)!;
+    state.runs.set(published.id, { ...published, ruleId: "other-rule" });
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    const name = state.name.getMockImplementation()!;
+    state.name.mockImplementationOnce(async (...args) => {
+      state.shuttingDown = true;
+      return name(...args);
+    });
+    try {
+      expect(
+        await processTopicRuleRefit({ projectId: "project", runId: "refit" }),
+      ).toBe("interrupted");
+    } finally {
+      state.shuttingDown = false;
+    }
+    expect(state.runs.get("refit")).toMatchObject({
+      status: "pending",
+      topics: [],
+    });
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    expect(state.runs.get("refit")?.status).toBe("completed");
   });
 
   it("counts a refit whose naming output fails validation as a customer failure", async () => {

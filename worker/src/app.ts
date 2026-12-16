@@ -506,6 +506,8 @@ if (env.QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED === "true") {
   // Setup ticks get their own queue so they never wait behind a fit.
   WorkerManager.register(QueueName.TopicsSetup, topicsSetupQueueProcessor, {
     concurrency: 5,
+    // BullMQ counts stalls over a job's whole life; a setup clock ticks for up to an hour.
+    maxStalledCount: 3,
   });
   topicsNightlyRefitRunner = new TopicsNightlyRefitRunner();
   topicsNightlyRefitRunner.start();

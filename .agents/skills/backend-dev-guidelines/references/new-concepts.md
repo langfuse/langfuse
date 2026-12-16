@@ -75,7 +75,7 @@ verdict — weigh them together:
 
 - The name describes a mechanism rather than a domain fact — `preAggregated`,
   `skipNormalization`, `useLegacyPath`, `isSpecialCase`. Naming a mechanism is
-  not disqualifying on its own: `explodeArray`, `pairExpand`, and `useFinal` name
+  not disqualifying on its own: `explodeArray`, `pairExpand`, and `withFill` name
   mechanisms the caller genuinely chooses between, and they belong in the
   vocabulary. The distinction is whether the name describes a choice the caller
   is making or the internals of the code that reads it.

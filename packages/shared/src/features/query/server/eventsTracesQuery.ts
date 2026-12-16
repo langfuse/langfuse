@@ -28,8 +28,10 @@ import {
   ifNull,
   literal,
   toNullable,
-  useFinal,
+  dedup,
+  withoutDedup,
 } from "../../../server/query-ast/extensions";
+import { SKIP_SCORES_DEDUP_REASON } from "../../../server/clickhouse/queryOptions";
 import { lowerEventsFieldCondition } from "../../../server/repositories/events-predicate";
 import {
   eventsIsRootObservation,
@@ -175,9 +177,11 @@ function astTracesSource({
       )
       .where("scores.timestamp", ">=", window.from)
       .where("scores.timestamp", "<=", window.to);
-    return skipScoresFinal
-      ? withScores
-      : withScores.$call(useFinal(["scores"]));
+    return withScores.$call(
+      skipScoresFinal
+        ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+        : dedup(["scores"], "final"),
+    );
   });
   for (const { conjuncts } of filters.filter((f) => f.pruning)) {
     for (const conjunct of conjuncts) joined = joined.where(conjunct);

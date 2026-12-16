@@ -109,16 +109,20 @@ const serviceWith = (
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
-    gatewayModelAccessPolicy: {
+    gatewayPolicy: {
       findMany: () =>
         Promise.resolve([
           {
             id: "default",
-            allowedModels: ["*"],
-            onlyPricedModels: false,
-            allowFastMode: true,
-            maxReasoningLevel: null,
-            assignments: [{ scope: "ORGANIZATION" }],
+            type: "MODEL_ACCESS",
+            name: "Default",
+            config: {
+              modelPatterns: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+            },
+            assignments: [{ scope: "ORGANIZATION", groupId: null }],
           },
         ]),
     },
@@ -255,6 +259,7 @@ describe("GatewayResolveService", () => {
         expires_at: expect.any(Number),
       },
       spend_limits: [],
+      rate_limits: [],
       guardrails: [],
       response_guardrails: [],
       request_limits: {
@@ -913,16 +918,20 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
-      gatewayModelAccessPolicy: {
+      gatewayPolicy: {
         findMany: () =>
           Promise.resolve([
             {
               id: "default",
-              allowedModels: ["*"],
-              onlyPricedModels: false,
-              allowFastMode: true,
-              maxReasoningLevel: null,
-              assignments: [{ scope: "ORGANIZATION" }],
+              type: "MODEL_ACCESS",
+              name: "Default",
+              config: {
+                modelPatterns: ["*"],
+                onlyPricedModels: false,
+                allowFastMode: true,
+                maxReasoningLevel: null,
+              },
+              assignments: [{ scope: "ORGANIZATION", groupId: null }],
             },
           ]),
       },
@@ -1043,16 +1052,20 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-        gatewayModelAccessPolicy: {
+        gatewayPolicy: {
           findMany: () =>
             Promise.resolve([
               {
                 id: "default",
-                allowedModels: ["*"],
-                onlyPricedModels: false,
-                allowFastMode: true,
-                maxReasoningLevel: null,
-                assignments: [{ scope: "ORGANIZATION" }],
+                type: "MODEL_ACCESS",
+                name: "Default",
+                config: {
+                  modelPatterns: ["*"],
+                  onlyPricedModels: false,
+                  allowFastMode: true,
+                  maxReasoningLevel: null,
+                },
+                assignments: [{ scope: "ORGANIZATION", groupId: null }],
               },
             ]),
         },
@@ -1344,32 +1357,44 @@ describe("GatewayResolveService", () => {
           }),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-      gatewayModelAccessPolicy: {
+      gatewayPolicy: {
         findMany: () =>
           Promise.resolve([
             {
               id: "pol-org",
-              allowedModels: ["*"],
-              onlyPricedModels: false,
-              allowFastMode: true,
-              maxReasoningLevel: null,
-              assignments: [{ scope: "ORGANIZATION" }],
+              type: "MODEL_ACCESS",
+              name: "Default",
+              config: {
+                modelPatterns: ["*"],
+                onlyPricedModels: false,
+                allowFastMode: true,
+                maxReasoningLevel: null,
+              },
+              assignments: [{ scope: "ORGANIZATION", groupId: null }],
             },
             {
               id: "pol-group-base",
-              allowedModels: ["*"],
-              onlyPricedModels: false,
-              allowFastMode: false,
-              maxReasoningLevel: "LOW",
-              assignments: [{ scope: "GROUP" }],
+              type: "MODEL_ACCESS",
+              name: "Group base",
+              config: {
+                modelPatterns: ["*"],
+                onlyPricedModels: false,
+                allowFastMode: false,
+                maxReasoningLevel: "low",
+              },
+              assignments: [{ scope: "GROUP", groupId: "grp-1" }],
             },
             {
               id: "pol-group-extra",
-              allowedModels: ["openai-prod:*"],
-              onlyPricedModels: false,
-              allowFastMode: true,
-              maxReasoningLevel: "MEDIUM",
-              assignments: [{ scope: "GROUP" }],
+              type: "MODEL_ACCESS",
+              name: "Group extra",
+              config: {
+                modelPatterns: ["openai-prod:*"],
+                onlyPricedModels: false,
+                allowFastMode: true,
+                maxReasoningLevel: "medium",
+              },
+              assignments: [{ scope: "GROUP", groupId: "grp-2" }],
             },
           ]),
       },
@@ -1451,16 +1476,20 @@ describe("GatewayResolveService", () => {
       },
       gatewayVirtualModel: { findMany: () => Promise.resolve([]) },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-      gatewayModelAccessPolicy: {
+      gatewayPolicy: {
         findMany: () =>
           Promise.resolve([
             {
               id: "pol-org",
-              allowedModels: ["*"],
-              onlyPricedModels: false,
-              allowFastMode: true,
-              maxReasoningLevel: null,
-              assignments: [{ scope: "ORGANIZATION" }],
+              type: "MODEL_ACCESS",
+              name: "Default",
+              config: {
+                modelPatterns: ["*"],
+                onlyPricedModels: false,
+                allowFastMode: true,
+                maxReasoningLevel: null,
+              },
+              assignments: [{ scope: "ORGANIZATION", groupId: null }],
             },
           ]),
       },
@@ -1553,16 +1582,20 @@ describe("GatewayResolveService", () => {
           ]),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-      gatewayModelAccessPolicy: {
+      gatewayPolicy: {
         findMany: () =>
           Promise.resolve([
             {
               id: "pol-org",
-              allowedModels: ["*"],
-              onlyPricedModels: false,
-              allowFastMode: true,
-              maxReasoningLevel: null,
-              assignments: [{ scope: "ORGANIZATION" }],
+              type: "MODEL_ACCESS",
+              name: "Default",
+              config: {
+                modelPatterns: ["*"],
+                onlyPricedModels: false,
+                allowFastMode: true,
+                maxReasoningLevel: null,
+              },
+              assignments: [{ scope: "ORGANIZATION", groupId: null }],
             },
           ]),
       },
