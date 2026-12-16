@@ -17,7 +17,7 @@ export type AutomaticProcessingState =
   | { status: "paused"; shortLabel: string };
 
 type TopicAction = {
-  id: "new-map" | "new-snapshot" | "configure" | "history" | "refresh-map";
+  id: "new-map" | "new-snapshot" | "configure" | "history";
   label: string;
   icon: IconComponent;
   onSelect: () => void;
@@ -72,9 +72,11 @@ export function refreshMapDisabledReason({
 
 /**
  * One action policy for the Edit map button, the map picker and both
- * overflow-menu presentations. Creating and refreshing maps live in the map
- * picker, so the overflow menu keeps page-wide actions; it offers creating
- * only while the picker is hidden, e.g. during onboarding.
+ * overflow-menu presentations. Creating, refreshing and deleting maps live in
+ * the map picker, so the overflow menu keeps page-wide actions; it offers
+ * creating only while the picker is hidden, e.g. during onboarding. Phones
+ * hide the picker's preview card, so the phone menu also refreshes and
+ * deletes the selected map.
  */
 export function prepareTopicsActions({
   automaticProcessing,
@@ -106,9 +108,9 @@ export function prepareTopicsActions({
   mapDisabledReason?: string;
   /** Opens the selected map's settings; absent for snapshots. */
   onEditRun?: () => void;
-  /** Refreshes the currently selected live map from the page header menu. */
+  /** Refreshes the currently selected live map from the phone menu. */
   onRefreshSelected?: { onSelect: () => void; disabledReason?: string };
-  /** Deletes the currently selected live map or snapshot from the page header menu. */
+  /** Deletes the currently selected live map or snapshot from the phone menu. */
   onDeleteSelected?: { label: string; onSelect: () => void };
   /** Refreshes a live map, e.g. the one the map picker previews. */
   refreshMap?: (rule: TopicRuleMap) => {
@@ -140,17 +142,6 @@ export function prepareTopicsActions({
         : "Topics settings are still loading.",
       onSelect: onConfigure,
     },
-    ...(onRefreshSelected
-      ? [
-          {
-            id: "refresh-map" as const,
-            label: "Refresh map",
-            icon: RefreshCw,
-            disabledReason: onRefreshSelected.disabledReason,
-            onSelect: onRefreshSelected.onSelect,
-          },
-        ]
-      : []),
   ];
   const display = {
     id: "show-unassigned",
@@ -196,9 +187,16 @@ export function prepareTopicsActions({
   const editRun = onEditRun
     ? { onSelect: onEditRun, disabledReason: editDisabledReason }
     : null;
+  const refreshSelected = onRefreshSelected
+    ? {
+        label: "Refresh map",
+        icon: RefreshCw,
+        onSelect: onRefreshSelected.onSelect,
+        disabledReason: onRefreshSelected.disabledReason,
+      }
+    : null;
   const deleteSelected = onDeleteSelected
     ? {
-        id: "delete-selected" as const,
         label: onDeleteSelected.label,
         icon: Trash2,
         onSelect: onDeleteSelected.onSelect,
@@ -207,6 +205,7 @@ export function prepareTopicsActions({
     : null;
   return {
     editRun,
+    refreshSelected,
     deleteSelected,
     newMap,
     newSnapshot,

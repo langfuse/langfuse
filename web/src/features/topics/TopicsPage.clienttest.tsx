@@ -622,7 +622,7 @@ it.each([
   },
 );
 
-it("shows Refresh map and Delete live map in the header menu while leaving creation to the map picker", async () => {
+it("leaves creating, refreshing and deleting maps out of the header menu while the map picker offers them", async () => {
   withSummaries();
   renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
@@ -630,8 +630,6 @@ it("shows Refresh map and Delete live map in the header menu while leaving creat
   expect(items.map((item) => item.textContent)).toEqual([
     "History",
     "Settings",
-    "Refresh mapTurn on Topics in Settings to refresh this map.",
-    "Delete live map",
   ]);
 });
 

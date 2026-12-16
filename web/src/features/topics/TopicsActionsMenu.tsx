@@ -46,6 +46,18 @@ export function TopicsActionsMenu({
           />
         );
       })}
+      {actions.refreshSelected && (
+        <HeaderActionMenuRow
+          label={actions.refreshSelected.label}
+          icon={<actions.refreshSelected.icon size="base" color="default" />}
+          disabled={Boolean(actions.refreshSelected.disabledReason)}
+          disabledReason={actions.refreshSelected.disabledReason}
+          onClick={() => {
+            closeMenu();
+            actions.refreshSelected?.onSelect();
+          }}
+        />
+      )}
       <HeaderActionMenuRow
         label={display.label}
         icon={<DisplayIcon size="base" color="default" />}
