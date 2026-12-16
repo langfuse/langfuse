@@ -48,10 +48,10 @@ pub(crate) fn check_override_params(
     if limits.allow_fast_mode && limits.max_reasoning_level.is_none() {
         return Ok(());
     }
-    let filtered: serde_json::Map<String, serde_json::Value> = overrides
+    let filtered: std::collections::BTreeMap<&str, &serde_json::Value> = overrides
         .iter()
         .filter(|(key, _)| !drop_params.iter().any(|dropped| dropped == *key))
-        .map(|(key, value)| (key.clone(), value.clone()))
+        .map(|(key, value)| (key.as_str(), value))
         .collect();
     if filtered.is_empty() {
         return Ok(());

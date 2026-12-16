@@ -39,7 +39,7 @@ fn rewrite_body(
     model_range: Range<usize>,
     provider_model: &str,
 ) -> Result<Bytes, ProviderError> {
-    let (prefix, suffix, _) = forward::split_upstream_body(
+    let prepared = forward::split_upstream_body(
         Route::OpenAiResponses,
         body,
         model_range,
@@ -49,7 +49,12 @@ fn rewrite_body(
     )?;
     let model = serde_json::to_vec(provider_model).map_err(|_| ProviderError::Configuration)?;
     Ok(Bytes::from(
-        [prefix.as_ref(), model.as_slice(), suffix.as_ref()].concat(),
+        [
+            prepared.prefix.as_ref(),
+            model.as_slice(),
+            prepared.suffix.as_ref(),
+        ]
+        .concat(),
     ))
 }
 

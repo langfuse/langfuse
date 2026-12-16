@@ -6,7 +6,7 @@
 //! original `Bytes` buffer and emitted as zero-copy `Bytes::slice` chunks so untouched
 //! fields (`messages`, `input`, `tools`) are never copied or parsed into `Value` trees
 //! (~1x memory usage).
-use std::fmt;
+use std::{borrow::Cow, fmt};
 
 use axum::body::Bytes;
 use serde::{
@@ -29,16 +29,33 @@ const RESERVED_PARAM_KEYS: &[&str] = &[
 /// `Bytes::slice` chunks instead of copied into the small glue buffer.
 const ZERO_COPY_SLICE_THRESHOLD: usize = 1024;
 
+/// Owned parameter-only slice of [`TargetRequestConfig`] passed to `CpuWork` so
+/// secret headers and unrelated target settings are never cloned onto the pool.
+pub(super) struct ParamEdits {
+    override_params: Option<Map<String, Value>>,
+    drop_params: Vec<String>,
+}
+
+impl ParamEdits {
+    pub(super) fn from_config(config: &TargetRequestConfig) -> Self {
+        Self {
+            override_params: config.override_params.clone(),
+            drop_params: config.drop_params.clone(),
+        }
+    }
+}
+
 /// Zero-copy chunked upstream body produced by [`apply_param_edits`].
-#[derive(Clone)]
 pub(super) struct EditedBody {
     pub chunks: Vec<Bytes>,
     pub content_length: usize,
 }
 
+#[derive(Clone, Copy)]
 enum MemberValue<'a> {
     Borrowed(&'a RawValue),
-    Owned(Box<RawValue>),
+    Model(&'a str),
+    Override(&'a Value),
 }
 
 /// Applies `model` rewrite plus top-level `override_params` -> `drop_params` to
@@ -46,26 +63,25 @@ enum MemberValue<'a> {
 pub(super) fn apply_param_edits(
     base_body: &Bytes,
     provider_model: &str,
-    config: &TargetRequestConfig,
+    edits: &ParamEdits,
 ) -> Result<EditedBody, ProviderError> {
     let mut members = serde_json::from_slice::<BorrowedMembers<'_>>(base_body.as_ref())
         .map_err(|_| ProviderError::Configuration)?
         .0;
 
     // Rewrite top-level `model` in place so the edited body carries the target's model.
-    let model_raw = to_raw_value(&Value::String(provider_model.to_owned()))?;
     let mut replaced_model = false;
     for (key, value) in &mut members {
         if key == "model" {
-            *value = MemberValue::Owned(model_raw.clone());
+            *value = MemberValue::Model(provider_model);
             replaced_model = true;
         }
     }
     if !replaced_model {
-        members.push(("model".to_owned(), MemberValue::Owned(model_raw)));
+        members.push((Cow::Borrowed("model"), MemberValue::Model(provider_model)));
     }
 
-    if let Some(overrides) = &config.override_params {
+    if let Some(overrides) = &edits.override_params {
         for (key, override_value) in overrides {
             if is_reserved(key) {
                 continue;
@@ -74,13 +90,13 @@ pub(super) fn apply_param_edits(
             // never sees ambiguous duplicate keys.
             members.retain(|(name, _)| name != key);
             members.push((
-                key.clone(),
-                MemberValue::Owned(to_raw_value(override_value)?),
+                Cow::Borrowed(key.as_str()),
+                MemberValue::Override(override_value),
             ));
         }
     }
 
-    for key in &config.drop_params {
+    for key in &edits.drop_params {
         if is_reserved(key) {
             continue;
         }
@@ -123,13 +139,9 @@ fn is_reserved(key: &str) -> bool {
     RESERVED_PARAM_KEYS.contains(&key)
 }
 
-fn to_raw_value(value: &Value) -> Result<Box<RawValue>, ProviderError> {
-    serde_json::value::to_raw_value(value).map_err(|_| ProviderError::Configuration)
-}
-
 fn build_chunked_object(
     base_body: &Bytes,
-    members: &[(String, MemberValue<'_>)],
+    members: &[(Cow<'_, str>, MemberValue<'_>)],
 ) -> Result<EditedBody, ProviderError> {
     let base_addr = base_body.as_ptr().addr();
     let base_len = base_body.len();
@@ -142,10 +154,10 @@ fn build_chunked_object(
         if index > 0 {
             glue.push(b',');
         }
-        serde_json::to_writer(&mut glue, key).map_err(|_| ProviderError::Configuration)?;
+        serde_json::to_writer(&mut glue, key.as_ref()).map_err(|_| ProviderError::Configuration)?;
         glue.push(b':');
 
-        match value {
+        match *value {
             MemberValue::Borrowed(raw) if raw.get().len() >= ZERO_COPY_SLICE_THRESHOLD => {
                 let raw_str = raw.get();
                 let start = raw_str
@@ -169,7 +181,13 @@ fn build_chunked_object(
                 chunks.push(base_body.slice(start..end));
             }
             MemberValue::Borrowed(raw) => glue.extend_from_slice(raw.get().as_bytes()),
-            MemberValue::Owned(raw) => glue.extend_from_slice(raw.get().as_bytes()),
+            MemberValue::Model(model) => {
+                serde_json::to_writer(&mut glue, model)
+                    .map_err(|_| ProviderError::Configuration)?;
+            }
+            MemberValue::Override(val) => {
+                serde_json::to_writer(&mut glue, val).map_err(|_| ProviderError::Configuration)?;
+            }
         }
     }
     glue.push(b'}');
@@ -185,7 +203,7 @@ fn build_chunked_object(
 }
 
 /// Top-level JSON object in source order, borrowing each raw value slice from the input.
-struct BorrowedMembers<'a>(Vec<(String, MemberValue<'a>)>);
+struct BorrowedMembers<'a>(Vec<(Cow<'a, str>, MemberValue<'a>)>);
 
 impl<'de> Deserialize<'de> for BorrowedMembers<'de> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -200,7 +218,7 @@ impl<'de> Deserialize<'de> for BorrowedMembers<'de> {
                 mut map: A,
             ) -> Result<BorrowedMembers<'de>, A::Error> {
                 let mut members = Vec::with_capacity(map.size_hint().unwrap_or(0));
-                while let Some((key, value)) = map.next_entry::<String, &'de RawValue>()? {
+                while let Some((key, value)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
                     members.push((key, MemberValue::Borrowed(value)));
                 }
                 Ok(BorrowedMembers(members))
@@ -241,7 +259,9 @@ mod tests {
         }))
         .unwrap();
 
-        let edited = apply_param_edits(&raw, "claude-sonnet-4-6", &config).unwrap();
+        let edited =
+            apply_param_edits(&raw, "claude-sonnet-4-6", &ParamEdits::from_config(&config))
+                .unwrap();
         // Verify the large untouched `messages` slice shares the exact underlying buffer.
         let raw_range = raw.as_ptr().addr()..raw.as_ptr().addr() + raw.len();
         assert!(
@@ -283,7 +303,7 @@ mod tests {
         }))
         .unwrap();
 
-        let edited = apply_param_edits(&raw, "gpt-5", &config).unwrap();
+        let edited = apply_param_edits(&raw, "gpt-5", &ParamEdits::from_config(&config)).unwrap();
         let mutated = concat_chunks(&edited);
         let parsed: Value = serde_json::from_slice(&mutated).unwrap();
         assert_eq!(parsed["model"], "gpt-5");

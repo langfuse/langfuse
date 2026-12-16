@@ -132,6 +132,20 @@ impl Route {
             Self::OpenAiResponses | Self::OpenAiChatCompletions | Self::AnthropicMessages
         )
     }
+
+    // Narrow-schema utility endpoints (`count_tokens`, `responses/compact`)
+    // reject extra generation parameters, so target body edits only apply on
+    // generation/embedding/decision routes.
+    pub(crate) fn supports_param_edits(self) -> bool {
+        match self {
+            Self::OpenAiResponses
+            | Self::OpenAiChatCompletions
+            | Self::OpenAiDecisions
+            | Self::OpenAiEmbeddings
+            | Self::AnthropicMessages => true,
+            Self::OpenAiResponsesCompact | Self::AnthropicCountTokens => false,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -508,7 +522,7 @@ impl DestinationClients {
 pub(super) fn apply_connection_auth(
     headers: &mut HeaderMap,
     url: &reqwest::Url,
-    body_parts: &[&[u8]],
+    body_parts: &[impl AsRef<[u8]>],
     connection: &ProviderConnection,
 ) -> Result<(), ProviderError> {
     match connection.credential() {
