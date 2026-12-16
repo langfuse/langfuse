@@ -28,6 +28,9 @@ export class TopicsFitTimeout extends Error {
   }
 }
 
+/** The fit process was ended by a signal, as on a deploy or by the out-of-memory killer. */
+export class TopicsFitKilled extends Error {}
+
 // Linux only; the clock tick is USER_HZ, 100 on every supported platform.
 function childCpuMs(pid: number | undefined): number | null {
   try {
@@ -185,11 +188,8 @@ export async function runTopicClustering(
       }
       if (code !== 0) {
         // A kill (e.g. out of memory) leaves no stderr; the signal names it.
-        reject(
-          new Error(
-            `Topics numerical fit failed (exit code ${code}, signal ${signal}): ${errorOutput}`,
-          ),
-        );
+        const message = `Topics numerical fit failed (exit code ${code}, signal ${signal}): ${errorOutput}`;
+        reject(signal ? new TopicsFitKilled(message) : new Error(message));
         return;
       }
       try {

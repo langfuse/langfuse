@@ -79,11 +79,13 @@ import {
   partitionClusterSettings,
   runTopicClustering,
   SINGLE_TOPIC_PARTITION_SIZE,
+  TopicsFitKilled,
   TopicsFitTimeout,
   type TopicFitProfile,
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
+import { topicRefitsStopping } from "./refitShutdown";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   carryClaimedTopics,
@@ -91,6 +93,7 @@ import {
   type ClaimCarryCounts,
   type ClaimTopicState,
   collapsedFit,
+  COLLAPSE_CHECK_VERSION,
   type CollapsedFit,
   evaluateClaimBase,
   matchTopicContinuity,
@@ -134,6 +137,16 @@ const NAMING_CONCURRENCY = 4;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
+class TopicsRefitStopped extends Error {}
+/** Ends a rule refit between steps once the worker shuts down; called only before its topics are saved. */
+function stopForShutdown(scope: Pick<FitScope, "ruleId">) {
+  if (scope.ruleId !== null && topicRefitsStopping())
+    throw new TopicsRefitStopped("Topics rule refit stopped for shutdown");
+}
+/** A deploy stops the worker and its fit process together; the run saved no topics yet. */
+const interruptedByShutdown = (error: unknown) =>
+  error instanceof TopicsRefitStopped ||
+  (error instanceof TopicsFitKilled && topicRefitsStopping());
 const isExecutionFailure = (error: unknown) =>
   error instanceof TopicsProviderUnavailable;
 async function saveProgress(
@@ -357,6 +370,8 @@ function resolveClaim(input: {
   claimBase: ClaimBase | undefined;
   /** A carried map was replaced by this fresh fit. */
   rebased?: true;
+  /** Carried through an unusable fit before the current collapse check judged it. */
+  unchecked?: true;
 } {
   const {
     scope,
@@ -402,6 +417,7 @@ function resolveClaim(input: {
     return {
       claim: { applied: true },
       claimBase: decision.previousBase ?? undefined,
+      ...(decision.reason === "collapse_unchecked" && { unchecked: true }),
     };
 
   logger.info("Topics claim rule rebased map", {
@@ -584,6 +600,7 @@ async function clusterFacet(
     ...(scope.provisional ? { provisional: true } : {}),
     // Interrupted fits read it back to count the right trigger.
     ...(attempt?.config.refresh === true ? { refresh: true } : {}),
+    ...(attempt?.config.manualRefresh === true ? { manualRefresh: true } : {}),
   };
   let run =
     attempt?.status === "pending"
@@ -637,6 +654,7 @@ async function clusterFacet(
             ...(label ? { "langfuse.topics.clustering.label": label } : {}),
           });
           try {
+            stopForShutdown(scope);
             const result = await metrics.measure(
               "clustering",
               () =>
@@ -878,6 +896,10 @@ async function clusterFacet(
       ...run,
       config: {
         ...run.config,
+        // A map carried before the current check judged it stays unchecked until a usable fit replaces it.
+        collapseCheck: resolved.some((entry) => entry.unchecked)
+          ? previous?.config.collapseCheck
+          : COLLAPSE_CHECK_VERSION,
         ...(perLabel
           ? labelConfig
           : {
@@ -1261,6 +1283,12 @@ async function clusterFacet(
       unnamed.map((group) =>
         limit(async () => {
           if (fatal.length > 0) return;
+          try {
+            stopForShutdown(scope);
+          } catch (error) {
+            fatal.push(error);
+            return;
+          }
           await nameGroup(group).then(
             (result) => results.set(group.id, result),
             (error: unknown) => fatal.push(error),
@@ -1336,6 +1364,7 @@ async function clusterFacet(
         scope.projectId,
       )
     ) {
+      stopForShutdown(scope);
       const merged = await mergeDuplicateLeaves({
         models,
         runId: run.id,
@@ -1373,6 +1402,7 @@ async function clusterFacet(
       )
     ) {
       const counts = new Map(evidence.map((group) => [group.id, group.count]));
+      stopForShutdown(scope);
       const built = await buildTopicHierarchy({
         models,
         runId: run.id,
@@ -1397,6 +1427,7 @@ async function clusterFacet(
         run = { ...run, config: { ...run.config, hierarchy: built.stats } };
     }
     topics.push(...absentTopics);
+    stopForShutdown(scope);
     run = await saveTopicRun({
       ...run,
       config: { ...run.config, ...(perLabel ? labelConfig : {}) },
@@ -1449,6 +1480,8 @@ async function clusterFacet(
     progress.error = run.error;
   } catch (error) {
     if (error instanceof LangfuseNotFoundError) throw error;
+    // The rule refit puts its run back to pending instead.
+    if (scope.ruleId !== null && interruptedByShutdown(error)) throw error;
     try {
       await saveTopicRun({
         ...run,
@@ -1716,6 +1749,21 @@ async function isDeletedExecution(
   );
 }
 
+async function fittingModels(projectId: string): Promise<TopicsModels> {
+  const models = await getTopicsModels(projectId);
+  if (!models)
+    throw new TopicsProviderUnavailable(
+      "Choose Topics models for this project before running Topics.",
+      "configuration",
+    );
+  if (models.blockedAt)
+    throw new TopicsProviderUnavailable(
+      "Topics processing is blocked. Check the project's model connections.",
+      "configuration",
+    );
+  return models;
+}
+
 /** Fits a snapshot's facets over its window; Postgres owns its progress. */
 export async function processTopicUpdateExecution({
   projectId,
@@ -1753,12 +1801,7 @@ export async function processTopicUpdateExecution({
     throw error;
   }
   try {
-    const models = await getTopicsModels(projectId);
-    if (!models)
-      throw new TopicsProviderUnavailable(
-        "Choose Topics models for this project before running Topics.",
-        "configuration",
-      );
+    const models = await fittingModels(projectId);
     if (
       execution.input.embeddingConfig.embeddingModel !== models.embedding.model
     )
@@ -1815,12 +1858,19 @@ export async function processTopicUpdateExecution({
  * nightly refit retries a failed check.
  */
 async function scheduledModels(
-  projectId: string,
+  run: TopicRun,
+  rule: TopicRule,
   embeddingConfig: TopicEmbeddingConfig,
-): Promise<TopicsModels> {
-  const models = await getTopicsModels(projectId);
+): Promise<TopicsModels | null> {
+  const models = await fittingModels(run.projectId);
+  // `refresh` allows small samples on scheduled fits too; only a manual start
+  // may proceed while automatic processing is off. Check before model probes.
   if (
-    !models ||
+    rule.enabled === false ||
+    (!models.enabled && run.config.manualRefresh !== true)
+  )
+    return null;
+  if (
     models.embedding.model !== embeddingConfig.embeddingModel ||
     models.embedding.dimensions !== embeddingConfig.embeddingDimensions
   )
@@ -1901,10 +1951,11 @@ export async function processTopicRuleRefit({
 }: {
   projectId: string;
   runId: string;
-}): Promise<void> {
+}): Promise<"interrupted" | void> {
   const run = await getTopicRun(projectId, runId);
   // Rule and its runs may have been deleted while this job was queued.
   if (!run?.ruleId) return;
+  const trigger = run.config.manualRefresh === true ? "manual" : "automatic";
   if (run.status === "running") {
     // A replayed job would rename the saved topics; the next slot refits instead.
     // Only a run still running is failed and counted, never one that finished meanwhile.
@@ -1916,11 +1967,7 @@ export async function processTopicRuleRefit({
         finishedAt: new Date(),
       },
     });
-    if (count)
-      new TopicMetrics().ruleFit(
-        "interrupted",
-        run.config.refresh === true ? "manual" : "automatic",
-      );
+    if (count) new TopicMetrics().ruleFit("interrupted", trigger);
     return;
   }
   if (run.status !== "pending") return;
@@ -1929,6 +1976,8 @@ export async function processTopicRuleRefit({
   const startedAt = performance.now();
   let failure: unknown;
   let deleted = false;
+  let skipped = false;
+  let interrupted = false;
   const progress: TopicFacetProgress = {
     facetId: run.facetId,
     facetVersion: run.facetVersion,
@@ -1965,7 +2014,18 @@ export async function processTopicRuleRefit({
           embeddingModel: String(run.config.embeddingModel),
           embeddingDimensions: Number(run.config.dimensions),
         };
-        const models = await scheduledModels(projectId, embeddingConfig);
+        const models = await scheduledModels(run, rule, embeddingConfig);
+        if (!models) {
+          await saveTopicRun({
+            ...run,
+            status: "skipped",
+            error: "Processing was paused before this fit started.",
+            finishedAt: new Date().toISOString(),
+          });
+          skipped = true;
+          span.setAttribute("langfuse.topics.facet_outcome", "skipped");
+          return;
+        }
         const facet = await getTopicFacetVersion(
           projectId,
           run.facetId,
@@ -2019,13 +2079,23 @@ export async function processTopicRuleRefit({
           deleted = true;
           return;
         }
+        const latest = await getTopicRun(projectId, runId);
+        if (interruptedByShutdown(error) && latest?.status === "running") {
+          await saveTopicRun({ ...latest, status: "pending" });
+          interrupted = true;
+          logger.warn("Topics rule refit interrupted by shutdown, retrying", {
+            projectId,
+            ruleId,
+            runId,
+          });
+          return;
+        }
         progress.outcome = "failed";
         failure = error;
         metrics.error("execution", error);
         if (isRejectedConnection(error))
           await pauseForRejectedConnection(projectId, error);
         // clusterFacet fails the run once fitting starts; earlier failures land here.
-        const latest = await getTopicRun(projectId, runId);
         if (latest?.status === "pending" || latest?.status === "running") {
           try {
             await saveTopicRun({
@@ -2058,10 +2128,11 @@ export async function processTopicRuleRefit({
       span.setAttribute("langfuse.topics.facet_outcome", progress.outcome);
     },
   );
+  if (interrupted) return "interrupted";
   if (deleted) return;
   metrics.ruleFit(
-    progress.outcome,
-    run.config.refresh === true ? "manual" : "automatic",
+    skipped ? "skipped" : progress.outcome,
+    trigger,
     performance.now() - startedAt,
     failure,
   );

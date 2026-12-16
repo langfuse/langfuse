@@ -1,6 +1,6 @@
 import { type EvalTemplateType, EvalTemplateTypeEnum } from "@langfuse/shared";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function formatEvaluatorCostCalculation({
   matchingObservations,
@@ -27,9 +27,9 @@ export function formatEvaluatorCostCalculation({
 
   const isSelection = period === "selection";
   const observations = isSelection
-    ? `${numberFormatter(matchingObservations, 0)} observations`
-    : `${numberFormatter(matchingObservations, 0)} matching observations`;
-  const samplingRate = `${numberFormatter(sampling * 100, 0, 2)}% sampling`;
+    ? `${formatNumber(matchingObservations, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} observations`
+    : `${formatNumber(matchingObservations, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} matching observations`;
+  const samplingRate = `${formatNumber(sampling * 100, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}% sampling`;
   const periodLabel = isSelection ? "for this run" : "/ week";
   const scope = isSelection
     ? "Expected cost on your linked API key (not Langfuse)."
@@ -37,7 +37,7 @@ export function formatEvaluatorCostCalculation({
 
   if (matchingObservations === 0) {
     return {
-      calculation: `${observations} × ${samplingRate} ≈ ${usdFormatter(0, 2, 2)} ${periodLabel}`,
+      calculation: `${observations} × ${samplingRate} ≈ ${formatUsd(0, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${periodLabel}`,
       explanation: scope,
     };
   }
@@ -50,7 +50,7 @@ export function formatEvaluatorCostCalculation({
   }
 
   return {
-    calculation: `${observations} × ${samplingRate} × ${usdFormatter(testRunCostUsd, 2, 6)} per evaluation ≈ ${usdFormatter(estimatedCostUsd, 2, 2)} ${periodLabel}`,
+    calculation: `${observations} × ${samplingRate} × ${formatUsd(testRunCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} per evaluation ≈ ${formatUsd(estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${periodLabel}`,
     explanation: `${scope} Per-evaluation cost uses the latest cost-bearing evaluator trace from that period, or a fallback test call.`,
   };
 }

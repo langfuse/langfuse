@@ -6,8 +6,8 @@ import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { default as TracesTable } from "@/src/features/traces/TracesTable";
 import { default as ScoresTable } from "@/src/features/scores/ScoresTable";
 import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { StringParam, useQueryParam, withDefault } from "use-query-params";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { default as SessionsTable } from "@/src/features/sessions/SessionsTable";
@@ -129,19 +129,19 @@ function UserDetailView({
           <div className="flex flex-wrap gap-2 px-4 py-4">
             <Badge
               color="outline"
-              text={`Observations: ${compactNumberFormatter(user.data.totalObservations)}`}
+              text={`Observations: ${formatNumber(user.data.totalObservations, { notation: "compact" })}`}
             />
             <Badge
               color="outline"
-              text={`Traces: ${compactNumberFormatter(user.data.totalTraces)}`}
+              text={`Traces: ${formatNumber(user.data.totalTraces, { notation: "compact" })}`}
             />
             <Badge
               color="outline"
-              text={`Total Tokens: ${compactNumberFormatter(user.data.totalTokens)}`}
+              text={`Total Tokens: ${formatNumber(user.data.totalTokens, { notation: "compact" })}`}
             />
             <Badge
               color="outline"
-              text={`Total Cost: ${usdFormatter(user.data.sumCalculatedTotalCost)}`}
+              text={`Total Cost: ${formatUsd(user.data.sumCalculatedTotalCost)}`}
             />
             <Badge
               color="outline"

@@ -1,6 +1,8 @@
 import {
   DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  topicLabelColor,
   type TopicFacet,
+  type TopicLabelColor,
   type TopicFacetOutputDefinition,
   type TopicFacetOutputConfig,
 } from "@langfuse/shared/topics";
@@ -11,6 +13,8 @@ export type LabelOptionDraft = {
   description: string;
   /** Hidden in views until picked; display only, not versioned. */
   hidden: boolean;
+  /** Picked category hue; unset takes an automatic color. */
+  color?: TopicLabelColor;
 };
 
 /** Everything the facet page edits; label rows stay in the draft while labels are off. */
@@ -25,6 +29,8 @@ export type FacetDraft = {
 };
 
 export const MAX_LABEL_OPTIONS = 20;
+// Above the longest built-in prompt, so every built-in facet can be tested and copied.
+export const MAX_FACET_PROMPT_LENGTH = 10_000;
 
 export const newLabelOption = (id: number): LabelOptionDraft => ({
   id,
@@ -75,6 +81,7 @@ export function facetDraftFromFacet(facet: TopicFacet): FacetDraft {
           value: option.value,
           description: option.description ?? "",
           hidden: display.hiddenLabels.includes(option.value),
+          color: topicLabelColor(display, option.value),
         }))
       : EMPTY_FACET_DRAFT.options,
     mode: clustering.mode,
@@ -118,6 +125,11 @@ export function facetDraftOutputConfig(
       hiddenLabels: filledOptions(draft)
         .filter((option) => option.hidden)
         .map((option) => option.value),
+      labelColors: Object.fromEntries(
+        filledOptions(draft).flatMap((option) =>
+          option.color ? [[option.value, option.color]] : [],
+        ),
+      ),
     },
   };
 }
@@ -151,6 +163,8 @@ export const FACET_NAME_TAKEN = "A facet with this name already exists.";
 export function facetDraftError(draft: FacetDraft): string | null {
   if (draft.prompt.trim().length < 10)
     return "Write instructions of at least 10 characters.";
+  if (draft.prompt.trim().length > MAX_FACET_PROMPT_LENGTH)
+    return `Shorten the instructions to ${MAX_FACET_PROMPT_LENGTH.toLocaleString("en-US")} characters.`;
   const labels = labelTableError(draft);
   if (labels) return labels;
   if (!draft.name.trim()) return "Name the facet.";

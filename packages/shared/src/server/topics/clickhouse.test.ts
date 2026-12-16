@@ -21,6 +21,8 @@ import {
   writeTopicDefinitions,
   hasStoredTopicSummaries,
 } from "./clickhouse";
+import { selectTopicTracePreview } from "../repositories/topic-trace-preview";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
 
 const mocks = vi.hoisted(() => ({
   insert: vi.fn(),
@@ -56,6 +58,30 @@ beforeEach(() => {
 });
 
 describe("Topics execution estimates", () => {
+  it("rejects an oversized coverage set instead of returning partial preview counts", async () => {
+    mocks.query.mockImplementation(async ({ tags }) => {
+      if (tags.route === "topics-summary-counts") {
+        throw Object.assign(new Error("Set size limit exceeded"), {
+          type: "SET_SIZE_LIMIT_EXCEEDED",
+        });
+      }
+      return [{ matched: 100, sampled: 50 }];
+    });
+    await expect(
+      selectTopicTracePreview({
+        projectId: "project-a",
+        window: { from: new Date("2026-01-01"), to: new Date("2026-01-02") },
+        filter: [],
+        facets: [{ facetId: "support", version: 1 }],
+        embeddingConfig: { embeddingModel: "test", embeddingDimensions: 256 },
+      }),
+    ).rejects.toThrow(
+      new InvalidRequestError(
+        "Topics preview exceeded query limits. Narrow the time window or add filters.",
+      ),
+    );
+  });
+
   it("keeps history readable when ClickHouse cannot provide an estimate", async () => {
     mocks.query.mockRejectedValue(new Error("ClickHouse unavailable"));
     expect(await getTopicExecutionCosts("project-a", ["execution-a"])).toEqual(

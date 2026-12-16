@@ -54,6 +54,7 @@ import { processOtelEvents } from "../features/otel-ingestion/processOtelEvents"
 import {
   parsePreparedOtelBatch,
   prepareOtelBatch,
+  readMaskingResponseBytes,
 } from "../features/otel-ingestion/prepareOtelBatch";
 import { otelDirectImplementation } from "../features/otel-ingestion/directImplementation";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
@@ -63,6 +64,9 @@ import {
   withOtelShadow,
 } from "../features/otel-ingestion/shadow/run";
 import { productionEvalWrites } from "../features/evaluation/scheduleEvals";
+
+// Small, media-free batches can skip the per-trace string length check.
+const SKIP_TRACE_SIZE_CHECK_BELOW_BYTES = 16_000_000;
 
 /**
  * Legacy media processing follows legacy persistence, independently of
@@ -649,6 +653,7 @@ export const otelIngestionQueueProcessorBuilder = (
       const needsTypeScriptSpans =
         !retainNativeBatch || writesToLegacyTables || !envForcesDirect;
       let parsedSpans: ResourceSpan[] | undefined;
+      let postMaskingBytes: number;
       const extractMedia =
         env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED === "true" &&
         Boolean(env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET);
@@ -684,6 +689,7 @@ export const otelIngestionQueueProcessorBuilder = (
           });
           return;
         }
+        postMaskingBytes = prepared.postMaskingBytes;
         if (admitOtelShadowBatch(projectId, fileKey)) {
           shadowInput = input;
         }
@@ -730,15 +736,30 @@ export const otelIngestionQueueProcessorBuilder = (
 
         // Parse spans from S3 download
         parsedSpans = JSON.parse(resourceSpans);
+        postMaskingBytes = inputByteLength;
 
         // Apply ingestion masking if enabled (EE feature)
         if (isIngestionMaskingEnabled()) {
-          const maskingResult = await applyIngestionMasking({
-            data: parsedSpans,
-            projectId,
-            orgId: job.data.payload.authCheck.scope.orgId,
-            propagatedHeaders: job.data.payload.propagatedHeaders,
-          });
+          const maskingResult = await applyIngestionMasking(
+            {
+              data: { spans: parsedSpans, byteLength: inputByteLength },
+              projectId,
+              orgId: job.data.payload.authCheck.scope.orgId,
+              propagatedHeaders: job.data.payload.propagatedHeaders,
+            },
+            undefined,
+            {
+              // The downloaded JSON was already parsed above. Reuse it on retries.
+              body: () => resourceSpans,
+              read: async (response) => {
+                const bytes = await readMaskingResponseBytes(response);
+                return {
+                  spans: JSON.parse(bytes.toString("utf8")) as ResourceSpan[],
+                  byteLength: bytes.byteLength,
+                };
+              },
+            },
+          );
 
           if (!maskingResult.success) {
             // Fail-closed: drop event. Emit the S3 location so operators can
@@ -754,7 +775,8 @@ export const otelIngestionQueueProcessorBuilder = (
             });
             return;
           }
-          parsedSpans = maskingResult.data;
+          parsedSpans = maskingResult.data.spans;
+          postMaskingBytes = maskingResult.data.byteLength;
         }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       }
@@ -765,6 +787,7 @@ export const otelIngestionQueueProcessorBuilder = (
       const fallbackTime = new Date().toISOString();
       const processor = new OtelIngestionProcessor({
         projectId,
+        postMaskingBytes,
         publicKey: attribution.ingestionApiKey,
         sdkName: attribution.ingestionSdkName,
         sdkVersion: attribution.ingestionSdkVersion,
@@ -954,10 +977,21 @@ export const otelIngestionQueueProcessorBuilder = (
           ),
         );
 
+        // Inline replacements and restored media can expand strings independently
+        // of the size of the JSON passed to the TypeScript processor.
+        const mediaUnchanged =
+          !shouldProcessLegacyMedia ||
+          (mediaPresence === "absent" && !earlyBatch?.mediaCount());
+
         // Process traces and observations concurrently
         await Promise.all([
           observationWritePromise,
           processEventBatch(traces, auth, {
+            maxInputBytes:
+              mediaUnchanged &&
+              postMaskingBytes < SKIP_TRACE_SIZE_CHECK_BELOW_BYTES
+                ? postMaskingBytes
+                : undefined,
             delay: 0,
             source: "otel",
             forwardToEventsTable: shouldForwardToEventsTable,

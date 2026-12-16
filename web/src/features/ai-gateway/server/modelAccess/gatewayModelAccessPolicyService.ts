@@ -13,22 +13,24 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
+  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
-import { normalizeAndValidateGatewayTargetAssignments } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
+import {
+  mapGatewayTargetAssignments,
+  normalizeAndValidateGatewayTargetAssignments,
+} from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
   GatewayEffectiveModelAccessPolicy,
-  GatewayModelAccessPolicyAssignment,
   GatewayModelAccessPolicyAssignmentInput,
   GatewayModelAccessPolicyRow,
   GatewayReasoningLevel,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
-import { assertUnreachable } from "@/src/utils/types";
 import {
   type GatewayModelAccessPolicyRecord,
   GatewayModelAccessPolicyRepository,
@@ -234,20 +236,10 @@ export class GatewayModelAccessPolicyService {
       throw new LangfuseNotFoundError("Model access policy not found");
     }
 
-    const existingApiKeyIds = new Set(
-      existing.assignments.flatMap((a) => (a.apiKeyId ? [a.apiKeyId] : [])),
-    );
-    const existingUserIds = new Set(
-      existing.assignments.flatMap((a) => (a.userId ? [a.userId] : [])),
-    );
-    const existingGroupIds = new Set(
-      existing.assignments.flatMap((a) => (a.groupId ? [a.groupId] : [])),
-    );
-
     const assignments = await this.normalizeAndValidateAssignments(
       params.organizationId,
       params.assignments,
-      { existingApiKeyIds, existingUserIds, existingGroupIds },
+      existing.assignments,
     );
 
     const updated = await this.writePolicy(async (tx) => {
@@ -447,17 +439,17 @@ export class GatewayModelAccessPolicyService {
   private normalizeAndValidateAssignments(
     organizationId: string,
     assignments: GatewayModelAccessPolicyAssignmentInput[],
-    existing?: {
-      existingApiKeyIds: ReadonlySet<string>;
-      existingUserIds: ReadonlySet<string>;
-      existingGroupIds: ReadonlySet<string>;
-    },
+    existingAssignments?: readonly {
+      apiKeyId: string | null;
+      userId: string | null;
+      groupId: string | null;
+    }[],
   ): Promise<GatewayModelAccessPolicyAssignmentInput[]> {
     return normalizeAndValidateGatewayTargetAssignments(this.prisma, {
       organizationId,
       assignments,
       emptyMessage: "Select who this policy applies to",
-      existing,
+      existingAssignments,
     });
   }
 
@@ -535,58 +527,10 @@ function toPolicyDto(
     allowFastMode: row.allowFastMode,
     maxReasoningLevel: fromPrismaReasoningLevel(row.maxReasoningLevel),
     updatedAt: row.updatedAt,
-    assignments: row.assignments.map(
-      (assignment): GatewayModelAccessPolicyAssignment => {
-        switch (assignment.scope) {
-          case "ORGANIZATION":
-            return {
-              id: assignment.id,
-              scope: "ORGANIZATION",
-              label: "Everyone (default)",
-            };
-          case "GROUP":
-            return {
-              id: assignment.id,
-              scope: "GROUP",
-              groupId: viewer.canManageGateway ? assignment.groupId : null,
-              label: viewer.canManageGateway
-                ? (assignment.group?.displayName ?? "Group")
-                : null,
-            };
-          case "USER": {
-            const canSeeUser =
-              viewer.canManageGateway || assignment.userId === viewer.userId;
-            return {
-              id: assignment.id,
-              scope: "USER",
-              userId: canSeeUser ? assignment.userId : null,
-              label: canSeeUser
-                ? (assignment.user?.name ??
-                  assignment.user?.email ??
-                  assignment.userId)
-                : null,
-              email: canSeeUser ? (assignment.user?.email ?? null) : null,
-            };
-          }
-          case "API_KEY": {
-            const canSeeKey =
-              viewer.canManageGateway ||
-              assignment.apiKey?.userId === viewer.userId;
-            return {
-              id: assignment.id,
-              scope: "API_KEY",
-              apiKeyId: canSeeKey ? assignment.apiKeyId : null,
-              label: canSeeKey
-                ? (assignment.apiKey?.note ??
-                  assignment.apiKey?.displaySecretKey ??
-                  assignment.apiKeyId)
-                : null,
-            };
-          }
-          default:
-            return assertUnreachable(assignment.scope);
-        }
-      },
+    assignments: mapGatewayTargetAssignments(
+      row.assignments,
+      viewer,
+      GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
     ),
   };
 }

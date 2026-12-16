@@ -109,6 +109,7 @@ const serviceWith = (
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
+    gatewayPolicy: { findMany: () => Promise.resolve([]) },
     gatewayModelAccessPolicy: {
       findMany: () =>
         Promise.resolve([
@@ -255,6 +256,7 @@ describe("GatewayResolveService", () => {
         expires_at: expect.any(Number),
       },
       spend_limits: [],
+      rate_limits: [],
       guardrails: [],
       response_guardrails: [],
       request_limits: {
@@ -913,6 +915,7 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1043,6 +1046,7 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        gatewayPolicy: { findMany: () => Promise.resolve([]) },
         gatewayModelAccessPolicy: {
           findMany: () =>
             Promise.resolve([
@@ -1344,6 +1348,7 @@ describe("GatewayResolveService", () => {
           }),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1451,6 +1456,7 @@ describe("GatewayResolveService", () => {
       },
       gatewayVirtualModel: { findMany: () => Promise.resolve([]) },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1553,6 +1559,7 @@ describe("GatewayResolveService", () => {
           ]),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([

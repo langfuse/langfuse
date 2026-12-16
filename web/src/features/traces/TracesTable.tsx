@@ -26,9 +26,9 @@ import { type RowSelectionState } from "@tanstack/react-table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import type Decimal from "decimal.js";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   formatAsLabel,
   LevelSymbols,
@@ -732,9 +732,13 @@ function TracesTableInternal({
       return "...";
     }
     if (selectAll) {
-      return compactNumberFormatter(totalCountQuery.data?.totalCount);
+      return formatNumber(totalCountQuery.data?.totalCount, {
+        notation: "compact",
+      });
     }
-    return compactNumberFormatter(Object.keys(selectedRows).length);
+    return formatNumber(Object.keys(selectedRows).length, {
+      notation: "compact",
+    });
   })();
 
   // Select-all deletes persist the raw filterState into the batch action, but
@@ -926,7 +930,7 @@ function TracesTableInternal({
           <BreakdownTooltip details={row.original.costDetails ?? []} isCost>
             <div className="flex items-center gap-1">
               {cost ? (
-                <span>{usdFormatter(cost.toNumber())}</span>
+                <span>{formatUsd(cost.toNumber())}</span>
               ) : (
                 <EmptyValue />
               )}
@@ -1092,7 +1096,11 @@ function TracesTableInternal({
       },
       enableHiding: true,
       defaultHidden: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value, { row }) =>
         isMetricPending(row.original.id) ? { type: "loading" } : (value ?? 0n),
     }),
@@ -1192,7 +1200,7 @@ function TracesTableInternal({
           id: "inputCost",
           header: "Input Cost",
           size: 100,
-          formatter: (value) => usdFormatter(value),
+          formatter: (value) => formatUsd(value),
           getValue: (value, { row }) => {
             if (isMetricPending(row.original.id)) return { type: "loading" };
             return value ?? undefined;
@@ -1206,7 +1214,7 @@ function TracesTableInternal({
           id: "outputCost",
           header: "Output Cost",
           size: 100,
-          formatter: (value) => usdFormatter(value),
+          formatter: (value) => formatUsd(value),
           getValue: (value, { row }) => {
             if (isMetricPending(row.original.id)) return { type: "loading" };
             return value ?? undefined;
@@ -1234,7 +1242,11 @@ function TracesTableInternal({
           id: "inputTokens",
           header: "Input Tokens",
           size: 110,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }
@@ -1248,7 +1260,11 @@ function TracesTableInternal({
           id: "outputTokens",
           header: "Output Tokens",
           size: 110,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }
@@ -1262,7 +1278,11 @@ function TracesTableInternal({
           id: "totalTokens",
           header: "Total Tokens",
           size: 110,
-          formatter: (value) => numberFormatter(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }

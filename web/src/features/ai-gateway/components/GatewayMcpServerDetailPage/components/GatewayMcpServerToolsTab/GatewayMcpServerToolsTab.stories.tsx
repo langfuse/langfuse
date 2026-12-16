@@ -133,6 +133,22 @@ export const Empty = meta.story({
   },
 });
 
+export const RequiresOAuthAuthentication = meta.story({
+  args: {
+    tools: [],
+    canManage: false,
+    requiredAuthMode: "oauth",
+  },
+});
+
+export const RequiresApiKeyAuthentication = meta.story({
+  args: {
+    tools: [],
+    canManage: false,
+    requiredAuthMode: "api_key",
+  },
+});
+
 export const ReadOnlyMember = meta.story({
   args: {
     canManage: false,

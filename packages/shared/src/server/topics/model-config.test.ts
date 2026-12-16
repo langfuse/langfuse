@@ -434,6 +434,7 @@ describe("getEnabledTopicsModels", () => {
         where: {
           projectId: { in: ["complete", "missing-slot"] },
           enabled: true,
+          blockedAt: null,
         },
       }),
     );

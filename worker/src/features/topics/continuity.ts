@@ -562,6 +562,9 @@ export type CollapsedFit = {
   largestShare: number;
 };
 
+/** Bump when the collapse rules change: maps judged by an older check refit fresh once before they are carried. */
+export const COLLAPSE_CHECK_VERSION = 2;
+
 /**
  * A fit that collapsed, by the rule that fired:
  * - few_topics: at least 500 summaries, at most 5 topics, the largest holding at least half of the clustered
@@ -615,7 +618,8 @@ export type ClaimRebaseReason =
   | "numeric_version_changed"
   | "missing_base"
   | "invalid_claim_base"
-  | "granularity_lag";
+  | "granularity_lag"
+  | "collapse_unchecked";
 
 function readClaimBase(value: unknown): ClaimBase | null {
   if (!value || typeof value !== "object") return null;
@@ -657,6 +661,13 @@ export function evaluateClaimBase(input: {
     previousTopics,
     freshTopics,
   } = input;
+  // A map judged by an older collapse check (e.g. a legacy catch-all) refits fresh once, so the current check sees it.
+  if (previousConfig.collapseCheck !== COLLAPSE_CHECK_VERSION)
+    return {
+      carry: false,
+      reason: "collapse_unchecked",
+      previousBase: readClaimBase(previousConfig.claimBase),
+    };
   let base: ClaimBase | null;
   if (previousConfig.claimBase === undefined) {
     // Carried maps saved before claimBase existed have an unknown base and rebase once.

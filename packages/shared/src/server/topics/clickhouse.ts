@@ -1,4 +1,5 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
+import type { ClickHouseSettings } from "@clickhouse/client";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
@@ -52,6 +53,7 @@ import {
   startsWith,
   toUnixTimestamp64Milli,
   typedValue,
+  withoutDedup,
 } from "../query-ast/extensions";
 
 const sourceKeySql =
@@ -171,6 +173,12 @@ function latestTopicVersions(ids: string[], timeRange: TopicTimeRange) {
   const { from, to } = topicTimeRangeSchema.parse(timeRange);
   return getClickhouseKysely()
     .selectFrom("topics as t")
+    .$call(
+      withoutDedup(
+        ["topics"],
+        "LIMIT 1 BY project_id, id over created_at desc keeps each id's newest version in the window",
+      ),
+    )
     .where("t.id", "in", ids)
     .where("t.created_at", ">=", from)
     .where("t.created_at", "<", to)
@@ -815,6 +823,12 @@ export async function hasTopicEmbeddings(
 ): Promise<boolean> {
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "existence check: any stored version of a complete summary answers it",
+      ),
+    )
     .select(literal(1).as("found"))
     .where("s.processing_state", "=", literal("complete"))
     .where("s.embedding_model", "=", embeddingConfig.embeddingModel)
@@ -915,6 +929,12 @@ export async function hasStoredTopicSummaries(
   }
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "existence check: any stored version of a complete summary answers it",
+      ),
+    )
     .select(literal(1).as("found"))
     .where("s.unit_type", "=", literal("trace"))
     .where("s.processing_state", "=", literal("complete"))
@@ -1028,7 +1048,7 @@ export async function getTopicSummaryCounts(
   facets: TopicFacetRef[],
   embeddingConfig: TopicEmbeddingConfig,
   timeRange: TopicTimeRange,
-  cohort?: TopicClusteringCohort,
+  cohort?: TopicClusteringCohort & { clickhouseSettings?: ClickHouseSettings },
 ): Promise<{ facetId: string; facetVersion: number; count: number }[]> {
   if (facets.length === 0) return [];
   const scopeSql = `unit_type = 'trace'
@@ -1073,6 +1093,7 @@ export async function getTopicSummaryCounts(
             request_timeout: (COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS + 15) * 1000,
           },
           clickhouseSettings: {
+            ...cohort.clickhouseSettings,
             max_execution_time: COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS,
             timeout_overflow_mode: "throw" as const,
           },
@@ -1657,6 +1678,12 @@ export async function getTopicTraceUnitTimeRange(
   const { from, to } = topicTimeRangeSchema.parse(timeRange);
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "bounds a later lookup: an old version can only widen the min and max of unit_start_time",
+      ),
+    )
     .select((eb) => [
       count().as("found"),
       toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),

@@ -1,55 +1,52 @@
-import { useId } from "react";
+import type { UseFormReturn } from "react-hook-form";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
+import { GatewayDialogDescription } from "@/src/features/ai-gateway/components/GatewayDialogDescription/GatewayDialogDescription";
 import { GatewayMcpServerFormFields } from "@/src/features/ai-gateway/components/GatewayMcpServerFormFields/GatewayMcpServerFormFields";
-import {
-  useGatewayMcpServerForm,
-  type GatewayMcpServerFormValues,
-} from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
+import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 
 export type GatewayMcpServerFormDialogProps = {
-  gatewayBaseUrl: string;
-  initialValues: GatewayMcpServerFormValues;
-  isSubmitting: boolean;
+  formId: string;
+  form: UseFormReturn<GatewayMcpServerFormValues>;
+  endpointUrl: string;
+  oauthCallbackUrl?: string;
+  requiresSharedApiKey: boolean;
+  requiresOAuthClientSecret: boolean;
+  description?: string;
+  setupNote?: string;
+  docsUrl?: string;
   errorMessage: string | null;
   onSubmit: (values: GatewayMcpServerFormValues) => void;
 };
 
+/** Create-server form body rendered inside a parent `Dialog` that owns the action footer. */
 export function GatewayMcpServerFormDialog({
-  gatewayBaseUrl,
-  initialValues,
-  isSubmitting,
+  formId,
+  form,
+  endpointUrl,
+  oauthCallbackUrl,
+  requiresSharedApiKey,
+  requiresOAuthClientSecret,
+  description,
+  setupNote,
+  docsUrl,
   errorMessage,
   onSubmit,
 }: GatewayMcpServerFormDialogProps) {
-  const formId = useId();
-  const { form, endpointUrl, submitDisabledReason, requiresSharedApiKey } =
-    useGatewayMcpServerForm({
-      initialValues,
-      gatewayBaseUrl,
-    });
-
   const handleSubmit = form.handleSubmit(onSubmit);
 
   return (
-    <Dialog
-      title="Add MCP server"
-      description="Connect a remote Streamable HTTP MCP server through the AI Gateway."
-      size="md"
-      noCapture
-      actions={[
-        {
-          label: "Create server",
-          type: "submit",
-          form: formId,
-          loading: isSubmitting,
-          disabled: Boolean(submitDisabledReason),
-          disabledReason: submitDisabledReason,
-        },
-      ]}
-    >
-      <Dialog.Body>
+    <>
+      {description || docsUrl ? (
+        <GatewayDialogDescription
+          text={description}
+          link={docsUrl ? { label: "Setup guide", href: docsUrl } : undefined}
+        />
+      ) : null}
+      <Dialog.Body separators="both">
+        {setupNote ? <Banner variant="info">{setupNote}</Banner> : null}
         <Form
           id={formId}
           density="compact"
@@ -59,11 +56,13 @@ export function GatewayMcpServerFormDialog({
           <GatewayMcpServerFormFields
             form={form}
             endpointUrl={endpointUrl}
+            oauthCallbackUrl={oauthCallbackUrl}
             requiresSharedApiKey={requiresSharedApiKey}
+            requiresOAuthClientSecret={requiresOAuthClientSecret}
             errorMessage={errorMessage}
           />
         </Form>
       </Dialog.Body>
-    </Dialog>
+    </>
   );
 }

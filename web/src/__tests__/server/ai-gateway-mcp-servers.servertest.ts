@@ -208,10 +208,12 @@ describe("AI Gateway MCP servers tRPC router", () => {
           orgId,
           name: "shared-bad-key",
           url: "https://1.1.1.1/mcp",
-          authType: "API_KEY_SHARED",
-          authHeaderName: "Authorization",
-          authHeaderPrefix: "Bearer",
-          authHeaderValue: "sk-wrong-shared-key",
+          auth: {
+            type: "API_KEY_SHARED",
+            headerName: "Authorization",
+            headerPrefix: "Bearer",
+            value: "sk-wrong-shared-key",
+          },
         }),
         400,
         /rejected this API key \(HTTP 401\)/i,
@@ -226,10 +228,12 @@ describe("AI Gateway MCP servers tRPC router", () => {
           orgId,
           name: "shared-upstream-503",
           url: "https://1.1.1.1/mcp",
-          authType: "API_KEY_SHARED",
-          authHeaderName: "Authorization",
-          authHeaderPrefix: "Bearer",
-          authHeaderValue: sharedSecret,
+          auth: {
+            type: "API_KEY_SHARED",
+            headerName: "Authorization",
+            headerPrefix: "Bearer",
+            value: sharedSecret,
+          },
         }),
         503,
         /returned HTTP 503/i,
@@ -239,10 +243,12 @@ describe("AI Gateway MCP servers tRPC router", () => {
         orgId,
         name: "shared-srv",
         url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_SHARED",
-        authHeaderName: "Authorization",
-        authHeaderPrefix: "Bearer",
-        authHeaderValue: sharedSecret,
+        auth: {
+          type: "API_KEY_SHARED",
+          headerName: "Authorization",
+          headerPrefix: "Bearer",
+          value: sharedSecret,
+        },
       });
       expect(sharedServer.authType).toBe("API_KEY_SHARED");
       expect(sharedServer.hasSharedCredential).toBe(true);
@@ -272,15 +278,15 @@ describe("AI Gateway MCP servers tRPC router", () => {
         expect(JSON.stringify(payload)).not.toContain(sharedSecret);
       }
 
-      // Changing URL origin on API_KEY_SHARED without supplying a new key is rejected.
+      // Changing authType on an existing server is rejected (name, url, and authType are immutable).
       await expectTrpcError(
         ownerCaller.aiGateway.mcp.update({
           orgId,
           id: sharedServer.id,
-          url: "https://8.8.8.8/mcp",
+          auth: { type: "NONE" },
         }),
         400,
-        /new API key is required/i,
+        /cannot be changed after creation/i,
       );
 
       // Per-user mode: MEMBER can set/delete own credential; VIEWER is forbidden (403).
@@ -288,9 +294,11 @@ describe("AI Gateway MCP servers tRPC router", () => {
         orgId,
         name: "user-srv",
         url: "https://1.1.1.1/mcp",
-        authType: "API_KEY_USER",
-        authHeaderName: "X-API-Key",
-        authHeaderPrefix: null,
+        auth: {
+          type: "API_KEY_USER",
+          headerName: "X-API-Key",
+          headerPrefix: null,
+        },
       });
 
       const viewerSetErr = await viewerCaller.aiGateway.mcp
@@ -386,24 +394,26 @@ describe("AI Gateway MCP servers tRPC router", () => {
       });
       expect(afterAdminRevoke.server.hasUserCredential).toBe(false);
 
-      // Re-add credential so we also verify URL origin change clears stored user credentials.
+      // Re-add credential and verify updating header settings keeps user credentials intact.
       await memberCaller.aiGateway.mcp.setUserCredential({
         orgId,
         id: userServer.id,
         apiKey: memberSecret,
       });
 
-      // Changing URL origin on API_KEY_USER deletes stored user credentials.
       await ownerCaller.aiGateway.mcp.update({
         orgId,
         id: userServer.id,
-        url: "https://8.8.8.8/mcp",
+        disabledCapabilities: ["PROMPTS"],
       });
-      const afterOriginChange = await memberCaller.aiGateway.mcp.getById({
+      const afterCapabilityUpdate = await memberCaller.aiGateway.mcp.getById({
         orgId,
         id: userServer.id,
       });
-      expect(afterOriginChange.server.hasUserCredential).toBe(false);
+      expect(afterCapabilityUpdate.server.hasUserCredential).toBe(true);
+      expect(afterCapabilityUpdate.server.disabledCapabilities).toEqual([
+        "PROMPTS",
+      ]);
     } finally {
       fetchSpy.mockRestore();
     }
@@ -511,8 +521,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
         caller.aiGateway.mcp.update({
           orgId,
           id: serverId,
-          name: "unauthorized-edit",
-          url: PUBLIC_MCP_URL,
+          disabledCapabilities: ["PROMPTS"],
         }),
       () => caller.aiGateway.mcp.delete({ orgId, id: serverId }),
       () => caller.aiGateway.mcp.refreshTools({ orgId, id: serverId }),
@@ -561,8 +570,7 @@ describe("AI Gateway MCP servers tRPC router", () => {
           orgBOwnerCaller.aiGateway.mcp.update({
             orgId: orgB,
             id: orgAServer.id,
-            name: "cross-org-update",
-            url: PUBLIC_MCP_URL,
+            disabledCapabilities: ["PROMPTS"],
           }),
         () =>
           orgBOwnerCaller.aiGateway.mcp.delete({
@@ -609,15 +617,170 @@ describe("AI Gateway MCP servers tRPC router", () => {
     const adminUpdated = await orgAAdminCaller.aiGateway.mcp.update({
       orgId: orgA,
       id: adminCreated.id,
-      name: "org-a-admin-mcp-v2",
+      disabledCapabilities: ["PROMPTS"],
     });
-    expect(adminUpdated.name).toBe("org-a-admin-mcp-v2");
+    expect(adminUpdated.disabledCapabilities).toEqual(["PROMPTS"]);
     await expect(
       orgAAdminCaller.aiGateway.mcp.delete({
         orgId: orgA,
         id: adminCreated.id,
       }),
     ).resolves.toEqual({ id: adminCreated.id });
+  });
+
+  it("manages OAUTH_USER static and automatic configs without leaking clientSecret to VIEWER reads", async () => {
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+    });
+
+    const orgId = await createOrganization("OAuth MCP Org");
+    const owner = await createUser("OAuth Owner");
+    const viewer = await createUser("OAuth Viewer");
+    const ownerCaller = createCaller({
+      userId: owner.id,
+      organization: { id: orgId, role: Role.OWNER },
+    });
+    const viewerCaller = createCaller({
+      userId: viewer.id,
+      organization: { id: orgId, role: Role.VIEWER },
+    });
+
+    const clientSecret = "super-secret-oauth-client-secret";
+    const staticOAuthServer = await ownerCaller.aiGateway.mcp.create({
+      orgId,
+      name: "slack-oauth",
+      url: "https://1.1.1.1/mcp",
+      auth: {
+        type: "OAUTH_USER",
+        registrationMode: "static",
+        clientId: "slack-cid-1",
+        clientSecret,
+        scopes: "channels:read",
+      },
+    });
+
+    expect(staticOAuthServer.authType).toBe("OAUTH_USER");
+    expect(staticOAuthServer.hasSharedCredential).toBe(false);
+    expect(staticOAuthServer.oauthConfig).toMatchObject({
+      registrationMode: "static",
+      clientId: "slack-cid-1",
+      hasClientSecret: true,
+      scopes: "channels:read",
+    });
+    expect(JSON.stringify(staticOAuthServer)).not.toContain(clientSecret);
+
+    const autoOAuthServer = await ownerCaller.aiGateway.mcp.create({
+      orgId,
+      name: "linear-oauth",
+      url: "https://1.1.1.1/mcp",
+      auth: {
+        type: "OAUTH_USER",
+        registrationMode: "automatic",
+      },
+    });
+    expect(autoOAuthServer.authType).toBe("OAUTH_USER");
+    expect(autoOAuthServer.oauthConfig?.registrationMode).toBe("automatic");
+
+    const m2mSecret = "super-secret-m2m-client-secret";
+    const m2mServer = await ownerCaller.aiGateway.mcp.create({
+      orgId,
+      name: "m2m-oauth",
+      url: "https://1.1.1.1/tenant-a/mcp",
+      auth: {
+        type: "OAUTH_CLIENT_CREDENTIALS",
+        clientId: "m2m-cid-1",
+        clientSecret: m2mSecret,
+        tokenUrl: "https://1.1.1.1/oauth/token",
+        scopes: "mcp:read",
+      },
+    });
+    expect(m2mServer.authType).toBe("OAUTH_CLIENT_CREDENTIALS");
+    expect(JSON.stringify(m2mServer)).not.toContain(m2mSecret);
+
+    // VIEWER read-path secret redaction negative test: neither list nor getById exposes secrets.
+    const viewerList = await viewerCaller.aiGateway.mcp.list({ orgId });
+    expect(JSON.stringify(viewerList)).not.toContain(clientSecret);
+    expect(JSON.stringify(viewerList)).not.toContain(m2mSecret);
+    expect(JSON.stringify(viewerList)).not.toContain("encryptedCredential");
+
+    const viewerDetail = await viewerCaller.aiGateway.mcp.getById({
+      orgId,
+      id: staticOAuthServer.id,
+    });
+    expect(JSON.stringify(viewerDetail)).not.toContain(clientSecret);
+    expect(JSON.stringify(viewerDetail)).not.toContain("encryptedCredential");
+
+    const viewerM2mDetail = await viewerCaller.aiGateway.mcp.getById({
+      orgId,
+      id: m2mServer.id,
+    });
+    expect(JSON.stringify(viewerM2mDetail)).not.toContain(m2mSecret);
+    expect(JSON.stringify(viewerM2mDetail)).not.toContain(
+      "encryptedCredential",
+    );
+
+    // Changing tokenUrl on M2M is rejected (immutable), and changing clientId without a new secret is rejected.
+    await expectTrpcError(
+      ownerCaller.aiGateway.mcp.update({
+        orgId,
+        id: m2mServer.id,
+        auth: {
+          type: "OAUTH_CLIENT_CREDENTIALS",
+          tokenUrl: "https://evil.example/token",
+        },
+      }),
+      400,
+      /Token URL cannot be changed/i,
+    );
+    await expectTrpcError(
+      ownerCaller.aiGateway.mcp.update({
+        orgId,
+        id: m2mServer.id,
+        auth: {
+          type: "OAUTH_CLIENT_CREDENTIALS",
+          clientId: "m2m-cid-2",
+        },
+      }),
+      400,
+      /new OAuth client secret is required/i,
+    );
+
+    // Non-auth Settings update must not rewrite encryptedCredential.
+    const rawBefore = await prisma.gatewayMcpServer.findUniqueOrThrow({
+      where: { id: staticOAuthServer.id },
+      select: { encryptedCredential: true },
+    });
+    const updatedNonAuth = await ownerCaller.aiGateway.mcp.update({
+      orgId,
+      id: staticOAuthServer.id,
+      disabledCapabilities: ["RESOURCES"],
+    });
+    expect(updatedNonAuth.disabledCapabilities).toEqual(["RESOURCES"]);
+    const rawAfter = await prisma.gatewayMcpServer.findUniqueOrThrow({
+      where: { id: staticOAuthServer.id },
+      select: { encryptedCredential: true },
+    });
+    expect(rawAfter.encryptedCredential).toBe(rawBefore.encryptedCredential);
+
+    // Changing authType on an OAUTH_USER server is rejected without touching stored credentials.
+    await expectTrpcError(
+      ownerCaller.aiGateway.mcp.update({
+        orgId,
+        id: staticOAuthServer.id,
+        auth: { type: "API_KEY_USER", headerName: "Authorization" },
+      }),
+      400,
+      /cannot be changed after creation/i,
+    );
+    const rawAfterRejected = await prisma.gatewayMcpServer.findUniqueOrThrow({
+      where: { id: staticOAuthServer.id },
+      select: { encryptedCredential: true },
+    });
+    expect(rawAfterRejected.encryptedCredential).toBe(
+      rawBefore.encryptedCredential,
+    );
   });
 });
 

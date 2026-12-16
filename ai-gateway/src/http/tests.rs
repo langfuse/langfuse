@@ -3915,3 +3915,239 @@ async fn model_discovery_unavailable_is_classified_as_provider_not_control_plane
     assert!(!origin.is_ours());
     assert_eq!(reason, "model_discovery_unavailable");
 }
+
+#[tokio::test]
+async fn gateway_rate_limits_do_not_block_without_redis_and_format_native_429_responses() {
+    // Without LANGFUSE_AI_GATEWAY_REDIS_URL, rules do not enforce.
+    let web = FakeServer::start(|_| async {
+        let bytes = to_bytes(resolution_response("provider-secret").into_body(), 4096)
+            .await
+            .unwrap();
+        let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        body["rate_limits"] = serde_json::json!([{
+            "key": "rl-1:key:key-1:model:connection-1:gpt-4.1:requests:minute",
+            "policy_id": "rl-1",
+            "name": "Default per key",
+            "metric": "requests",
+            "window": "minute",
+            "limit": 1
+        }]);
+        Response::builder()
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::from("{}")) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+    for _ in 0..2 {
+        let response = gateway
+            .post()
+            .bearer_auth("gateway-key")
+            .body(r#"{"model":"Production key:gpt-4.1"}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    assert_eq!(provider.calls(), 2);
+
+    // Protocol-native 429 formatting + Retry-After + x-ratelimit-* headers for both OpenAI and Anthropic.
+    let exceeded = GatewayRateLimitExceeded::new(
+        "rl-1".to_owned(),
+        "Rate limit \"Default per key\" exceeded (10 requests per minute). Retry after 6s."
+            .to_owned(),
+        "org-1".to_owned(),
+        6,
+        10,
+    );
+    let correlation = RequestCorrelation::default();
+    for (format, expected_type, expected_code) in [
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "requests",
+            Some("rate_limit_exceeded"),
+        ),
+        (ApiFormat::AnthropicMessages, "rate_limit_error", None),
+    ] {
+        let response = InferenceHttpError::Resolution(ResolutionError::GatewayRateLimited(
+            Box::new(exceeded.clone()),
+        ))
+        .into_native_response(format, &correlation);
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "6");
+        assert_eq!(response.headers()["x-ratelimit-limit-requests"], "10");
+        assert_eq!(response.headers()["x-ratelimit-remaining-requests"], "0");
+        assert_eq!(response.headers()["x-ratelimit-reset-requests"], "6s");
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(body["error"]["type"], expected_type);
+        if let Some(code) = expected_code {
+            assert_eq!(body["error"]["code"], code);
+        } else {
+            assert_eq!(body["type"], "error");
+        }
+    }
+}
+
+async fn rate_limited_resolution(
+    api_format: ApiFormat,
+    org_id: &str,
+    provider_url: &str,
+) -> Response<Body> {
+    let bytes = to_bytes(
+        resolution_response_for(api_format, "provider-secret").into_body(),
+        4096,
+    )
+    .await
+    .unwrap();
+    let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    body["attribution"]["organization_id"] = org_id.into();
+    body["attribution"]["project_id"] = serde_json::Value::Null;
+    body["ingestion_mode"] = "none".into();
+    body["ingestion"] = serde_json::Value::Null;
+    body["connection"]["base_url"] = provider_url.into();
+    body["rate_limits"] = serde_json::json!([
+        {"key": "rl-fast:key:key-1:all:requests:minute", "policy_id": "rl-fast", "name": "Fast burst", "metric": "requests", "window": "minute", "limit": 60},
+        {"key": "rl-slow:key:key-1:all:requests:minute", "policy_id": "rl-slow", "name": "Strict cap", "metric": "requests", "window": "minute", "limit": 2},
+    ]);
+    Response::builder()
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn gateway_rate_limits_return_429_over_http_with_redis() {
+    let Ok(redis_url) = std::env::var("LANGFUSE_AI_GATEWAY_REDIS_URL") else {
+        return;
+    };
+    let org_id = format!("org-http-rl-{}", uuid::Uuid::now_v7());
+    let org_for_web = org_id.clone();
+    let provider = FakeServer::start(|_| async { Response::new(Body::from("{}")) }).await;
+    let provider_url = provider.url.clone();
+    let web = FakeServer::start(move |req| {
+        let (org_id, provider_url) = (org_for_web.clone(), provider_url.clone());
+        async move {
+            let bytes = to_bytes(req.into_body(), 4096).await.unwrap();
+            let api_format = if std::str::from_utf8(&bytes)
+                .is_ok_and(|body| body.contains("\"anthropic.messages\""))
+            {
+                ApiFormat::AnthropicMessages
+            } else {
+                ApiFormat::OpenAiChatCompletions
+            };
+            rate_limited_resolution(api_format, &org_id, &provider_url).await
+        }
+    })
+    .await;
+
+    let mut config =
+        crate::config::GatewayConfig::from_values(None, None, None, None, None).unwrap();
+    config.spend_counters = Some(crate::config::SpendCountersConfig {
+        nodes: vec![redis_url.clone()],
+        cluster: false,
+    });
+    config.outbound_policy.whitelisted_ips = vec!["127.0.0.1".parse().unwrap()];
+    let service = InferenceService::new(
+        crate::resolution::ControlPlaneConfig::new(&web.url, "test-service-key").unwrap(),
+        &config,
+    )
+    .unwrap();
+    let gateway = Gateway::start(Some(service)).await;
+
+    let client = reqwest::Client::new();
+    let send = || {
+        client
+            .post(format!("{}/openai/v1/chat/completions", gateway.url))
+            .bearer_auth("gateway-key")
+            .header("content-type", "application/json")
+            .body(r#"{"model":"Production key:provider-model","messages":[]}"#)
+            .send()
+    };
+
+    assert_eq!(send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(send().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(provider.calls(), 2);
+
+    let rejected = send().await.unwrap();
+    assert_eq!(rejected.status(), StatusCode::TOO_MANY_REQUESTS);
+    let retry_after: u64 = rejected.headers()[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        (25..=30).contains(&retry_after),
+        "expected Retry-After from slower 2 RPM rule (~30s), got {retry_after}s"
+    );
+    assert_eq!(rejected.headers()["x-ratelimit-limit-requests"], "2");
+    assert_eq!(rejected.headers()["x-ratelimit-remaining-requests"], "0");
+    assert!(
+        rejected.headers()["x-ratelimit-reset-requests"]
+            .to_str()
+            .unwrap()
+            .ends_with('s')
+    );
+    let body: serde_json::Value = serde_json::from_slice(&rejected.bytes().await.unwrap()).unwrap();
+    assert_eq!(body["error"]["code"], "rate_limit_exceeded");
+    assert_eq!(body["error"]["type"], "requests");
+    assert_eq!(
+        provider.calls(),
+        2,
+        "rate-limited request must not reach upstream"
+    );
+
+    // Non-generation routes (Anthropic count_tokens) do not consume or block on RPM quota.
+    let count_tokens = client
+        .post(format!(
+            "{}/anthropic/v1/messages/count_tokens",
+            gateway.url
+        ))
+        .header("x-api-key", "gateway-key")
+        .header("anthropic-version", "2023-06-01")
+        .header("content-type", "application/json")
+        .body(r#"{"model":"Production key:claude-sonnet-4-6","messages":[]}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(count_tokens.status(), StatusCode::OK);
+    assert_eq!(provider.calls(), 3);
+
+    verify_rate_limit_ttls_and_cleanup(&redis_url, &org_id).await;
+}
+
+async fn verify_rate_limit_ttls_and_cleanup(redis_url: &str, org_id: &str) {
+    let redis = crate::redis_store::GatewayRedis::new(crate::config::SpendCountersConfig {
+        nodes: vec![redis_url.to_owned()],
+        cluster: false,
+    });
+    let breaker = crate::redis_store::Breaker::new();
+    let fast_key = crate::rate_limits::counter_key(org_id, "rl-fast:key:key-1:all:requests:minute");
+    let slow_key = crate::rate_limits::counter_key(org_id, "rl-slow:key:key-1:all:requests:minute");
+    let mut ttl_pipe = redis::pipe();
+    ttl_pipe
+        .cmd("PTTL")
+        .arg(&fast_key)
+        .cmd("PTTL")
+        .arg(&slow_key);
+    let (fast_pttl, slow_pttl): (i64, i64) = redis
+        .query_pipeline(&breaker, "test.pttl", &ttl_pipe)
+        .await
+        .unwrap();
+    assert!(
+        fast_pttl > 0 && fast_pttl <= 5_000,
+        "fast 60 RPM key should expire in ~2s, got {fast_pttl}ms"
+    );
+    assert!(
+        slow_pttl > 50_000 && slow_pttl <= 60_000,
+        "slow 2 RPM key should expire in ~60s, got {slow_pttl}ms"
+    );
+
+    let mut del_pipe = redis::pipe();
+    del_pipe.cmd("DEL").arg(&fast_key).arg(&slow_key).ignore();
+    let _: () = redis
+        .query_pipeline(&breaker, "test.del", &del_pipe)
+        .await
+        .unwrap();
+}

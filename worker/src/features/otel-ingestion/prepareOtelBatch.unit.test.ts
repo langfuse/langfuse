@@ -86,7 +86,7 @@ describe("prepareOtelBatch native input boundary", { retry: 0 }, () => {
         maskingMocks.applyIngestionMasking.mockImplementation(
           async (_params, _env, transport) => ({
             success: true,
-            data: await transport.read(new Response('{"note":"masked"}')),
+            data: await transport.read(new Response('{"note":"masked 🔒"}')),
             masked: true,
           }),
         );
@@ -109,9 +109,12 @@ describe("prepareOtelBatch native input boundary", { retry: 0 }, () => {
             inputKind === "sanitized"
               ? "�"
               : inputKind === "masked"
-                ? "masked"
+                ? "masked 🔒"
                 : "original",
         });
+        expect(prepared.postMaskingBytes).toBe(
+          Buffer.byteLength(JSON.stringify(parsed.resourceSpans)),
+        );
       } finally {
         await prepared.batch?.dispose();
       }
