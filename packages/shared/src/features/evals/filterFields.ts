@@ -197,6 +197,45 @@ const evalFilterFieldsById = new Map<string, ObservationEvalColumnDef>(
   Object.values(evalFilterFields).map((column) => [column.id, column]),
 );
 
+function findEventEvalFilterColumn(column: string) {
+  return (
+    evalFilterFieldsById.get(column) ??
+    [...evalFilterFieldsById.values()].find(
+      (field) => field.name === column || field.aliases?.includes(column),
+    )
+  );
+}
+
+const normalizeEnumFilterValue = (
+  value: string,
+  column: ObservationEvalColumnDef,
+) => {
+  const options = "options" in column ? (column.options ?? []) : [];
+  const option = options.find(
+    (option) =>
+      "value" in option && option.value.toLowerCase() === value.toLowerCase(),
+  );
+  return option && "value" in option ? option.value : value;
+};
+
+export function normalizeEventEvalFilterCondition(
+  filter: FilterCondition,
+): FilterCondition {
+  const column = findEventEvalFilterColumn(filter.column);
+  if (!column) return filter;
+  if (
+    filter.type !== "stringOptions" ||
+    (column.internal !== "type" && column.internal !== "level")
+  ) {
+    return { ...filter, column: column.id };
+  }
+  return {
+    ...filter,
+    column: column.id,
+    value: filter.value.map((value) => normalizeEnumFilterValue(value, column)),
+  };
+}
+
 /**
  * Columns whose events storage is non-nullable, so a missing value is `''` or
  * `[]`. Null filters on them must treat empty as null to match ClickHouse.
@@ -226,7 +265,7 @@ export function mapEventEvalFilterColumnIdToField(
   observation: ObservationEvalFilterFields,
   column: string,
 ) {
-  const columnMapping = evalFilterFieldsById.get(column);
+  const columnMapping = findEventEvalFilterColumn(column);
   if (!columnMapping) {
     return undefined;
   }
@@ -245,5 +284,9 @@ export function mapEventEvalFilterColumnIdToField(
     );
   }
 
-  return observation[columnMapping.internal];
+  const value = observation[columnMapping.internal];
+  return typeof value === "string" &&
+    (columnMapping.internal === "type" || columnMapping.internal === "level")
+    ? normalizeEnumFilterValue(value, columnMapping)
+    : value;
 }
