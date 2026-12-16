@@ -58,15 +58,17 @@ export function useAgentSortValues(
     );
     return latest.observations[0]?.startTime.getTime();
   };
+  const sortScope = JSON.stringify([
+    projectId,
+    sort,
+    range.from.getTime(),
+    range.to.getTime(),
+  ]);
   return useQuery({
-    queryKey: [
-      "agents:sort-values",
-      projectId,
-      sort,
-      names,
-      range.from.getTime(),
-      range.to.getTime(),
-    ],
+    queryKey: ["agents:sort-values", sortScope, names],
+    // Keep known rows in order as names load, but never rank a new scope with old values.
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === sortScope ? previous : undefined,
     enabled: sort !== null && names.length > 0,
     retry: false,
     refetchOnWindowFocus: false,

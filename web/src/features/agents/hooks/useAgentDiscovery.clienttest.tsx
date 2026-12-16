@@ -9,15 +9,19 @@ import {
   readNameSnapshot,
 } from "../lib/nameSnapshot";
 import { orderByAgentCount, useAgentListCounts } from "./useAgentListCounts";
+import { useAgentSortValues } from "./useAgentSortValues";
 import { useAgentDiscovery } from "./useAgentDiscovery";
 
-const { fetchFacet, count } = vi.hoisted(() => ({
+const { fetchFacet, count, fetchCost } = vi.hoisted(() => ({
   fetchFacet: vi.fn(),
   count: vi.fn(),
+  fetchCost: vi.fn(),
 }));
 vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({
+      dashboard: { executeQuery: { fetch: fetchCost } },
+      events: { all: { fetch: () => new Promise<never>(() => {}) } },
       client: {
         events: {
           countAll: { query: count },
@@ -46,6 +50,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   fetchFacet.mockReset();
+  fetchCost.mockReset();
 });
 
 function mountDiscovery(client: QueryClient) {
@@ -306,4 +311,40 @@ it("keeps a completed trace count visible during slow and failed sibling request
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect([...result.current.data!]).toEqual([["Ready", 4]]);
   client.clear();
+});
+
+it("keeps known sort values while adding names only within the same metric, period and project", async () => {
+  const client = new QueryClient();
+  fetchCost
+    .mockResolvedValueOnce([{ costType: "total", sum_costByType: 8 }])
+    .mockImplementation(() => new Promise<never>(() => {}));
+  const initial = {
+    projectId: "p",
+    names: ["Ready"],
+    range: RANGE,
+    sort: "cost" as "cost" | "lastRun",
+  };
+  const { result, rerender } = renderHook(
+    ({ projectId, names, range, sort }) =>
+      useAgentSortValues(projectId, names, range, sort),
+    {
+      initialProps: initial,
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await waitFor(() => expect(result.current.data?.get("Ready")).toBe(8));
+  rerender({ ...initial, names: ["Ready", "Loading"] });
+  expect(result.current.data?.get("Ready")).toBe(8);
+  expect(result.current.data?.has("Loading")).toBe(false);
+  rerender({ ...initial, projectId: "other" });
+  expect(result.current.data?.has("Ready")).toBeFalsy();
+  rerender({
+    ...initial,
+    range: { ...RANGE, from: new Date("2026-12-02T00:00:00Z") },
+  });
+  expect(result.current.data?.has("Ready")).toBeFalsy();
+  rerender({ ...initial, sort: "lastRun" });
+  expect(result.current.data?.has("Ready")).toBeFalsy();
 });
