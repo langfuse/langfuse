@@ -24,7 +24,7 @@ import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
 import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyRepository";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
-import { GatewayRateLimitRepository } from "@/src/features/ai-gateway/server/rateLimits/gatewayRateLimitRepository";
+import { GatewayPolicyRepository } from "@/src/features/ai-gateway/server/policies/gatewayPolicyRepository";
 
 import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
@@ -412,13 +412,14 @@ export class GatewayProviderService {
             previousName: existing.name,
             name,
           });
-          await new GatewayRateLimitRepository(
+          await new GatewayPolicyRepository(tx).renameConnectionInModelPatterns(
             tx,
-          ).renameConnectionInModelPatterns(tx, {
-            organizationId: params.organizationId,
-            previousName: existing.name,
-            name,
-          });
+            {
+              organizationId: params.organizationId,
+              previousName: existing.name,
+              name,
+            },
+          );
         }
         return connection;
       });

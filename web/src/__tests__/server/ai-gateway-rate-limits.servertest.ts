@@ -271,27 +271,48 @@ describe("AI Gateway rate limits", () => {
     expect(resolved.ingestion_mode).toBe("none");
     expect(resolved.rate_limits).toEqual([
       {
-        key: `${defaultPerKey.id}:key:${memberKey.id}:model:${connection.id}:gpt-4o`,
+        key: `${defaultPerKey.id}:key:${memberKey.id}:model:${connection.id}:gpt-4o:requests:minute`,
         policy_id: defaultPerKey.id,
         name: "Default per key",
-        requests_per_minute: 120,
+        metric: "requests",
+        window: "minute",
+        limit: 120,
       },
       {
-        key: `${engPool.id}:group:${group.id}:all`,
+        key: `${engPool.id}:group:${group.id}:all:requests:minute`,
         policy_id: engPool.id,
         name: "Engineering pool",
-        requests_per_minute: 60,
+        metric: "requests",
+        window: "minute",
+        limit: 60,
       },
       {
-        key: `${connCap.id}:shared:conn:${connection.id}`,
+        key: `${connCap.id}:shared:conn:${connection.id}:requests:minute`,
         policy_id: connCap.id,
         name: "OpenAI ceiling",
-        requests_per_minute: 500,
+        metric: "requests",
+        window: "minute",
+        limit: 500,
       },
     ]);
     expect(
       resolved.rate_limits.some((limit) => limit.key.includes(otherGroup.id)),
     ).toBe(false);
+
+    // Stored in unified gateway_policies with limits array in config JSONB.
+    const storedPolicy = await prisma.gatewayPolicy.findUniqueOrThrow({
+      where: { id: defaultPerKey.id },
+      include: { assignments: true },
+    });
+    expect(storedPolicy.type).toBe("MODEL_RATE_LIMIT");
+    expect(storedPolicy.config).toEqual({
+      limits: [{ metric: "requests", window: "minute", value: 120 }],
+      modelPatterns: [],
+      callerScope: "per_api_key",
+      modelScope: "per_model",
+    });
+    expect(storedPolicy.assignments).toHaveLength(1);
+    expect(storedPolicy.assignments[0]?.policyType).toBe("MODEL_RATE_LIMIT");
 
     // Update and delete round-trip.
     const updated = await adminCaller.aiGateway.rateLimits.update({

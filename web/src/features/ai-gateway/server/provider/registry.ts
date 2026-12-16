@@ -75,15 +75,17 @@ const gatewayProviderIds = [
 ] as const;
 export type GatewayProviderId = (typeof gatewayProviderIds)[number];
 
-/** Wire shape sent from `/resolve` to `ai-gateway` for enforced RPM counters. */
+/** Wire shape sent from `/resolve` to `ai-gateway` for enforced rate-limit counters. */
 const GatewayResolveRateLimitsSchema = z.array(
   z
     .object({
-      // Counter key unique within the organization (`<policyId>:<caller>:<model>`).
+      // Counter key unique within the organization (`<policyId>:<caller>:<model>:<metric>:<window>`).
       key: z.string(),
       policy_id: z.string(),
       name: z.string(),
-      requests_per_minute: z.number().int().positive(),
+      metric: z.literal("requests"),
+      window: z.literal("minute"),
+      limit: z.number().int().positive(),
     })
     .strict(),
 );

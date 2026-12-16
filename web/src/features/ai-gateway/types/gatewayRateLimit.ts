@@ -39,6 +39,40 @@ export const GatewayRateLimitRpmSchema = z
     `Limit must be at most ${GATEWAY_RATE_LIMIT_MAX_RPM.toLocaleString("en-US")}`,
   );
 
+/**
+ * Single limit entry inside a `MODEL_RATE_LIMIT` policy's `config.limits`.
+ * Additional metrics (`input_tokens`, `output_tokens`, `cost_usd`) can extend
+ * this schema without migrating existing rows.
+ */
+const GatewayRateLimitEntrySchema = z
+  .object({
+    metric: z.literal("requests"),
+    window: z.literal("minute"),
+    value: GatewayRateLimitRpmSchema,
+  })
+  .strict();
+
+/** Stored `config` JSONB shape for `GatewayPolicy` rows with `type = MODEL_RATE_LIMIT`. */
+export const GatewayModelRateLimitConfigSchema = z
+  .object({
+    limits: z
+      .array(GatewayRateLimitEntrySchema)
+      .min(1, "Set at least one limit")
+      .refine(
+        (limits) =>
+          new Set(limits.map((entry) => `${entry.metric}:${entry.window}`))
+            .size === limits.length,
+        "Duplicate limit metric for the same window",
+      ),
+    modelPatterns: GatewayModelPatternsSchema.default([]),
+    callerScope: GatewayRateLimitCallerScopeSchema,
+    modelScope: GatewayRateLimitModelScopeSchema,
+  })
+  .strict();
+export type GatewayModelRateLimitConfig = z.infer<
+  typeof GatewayModelRateLimitConfigSchema
+>;
+
 export type GatewayRateLimitAssignmentInput = GatewayTargetAssignmentInput;
 
 export const GatewayRateLimitAssignmentsInputSchema =
@@ -61,7 +95,7 @@ export type GatewayRateLimitRow = {
 export const GatewayCachedRateLimitPolicySchema = z.object({
   id: z.string(),
   name: z.string(),
-  requestsPerMinute: z.number().int().positive(),
+  limits: z.array(GatewayRateLimitEntrySchema).min(1),
   modelPatterns: z.array(z.string()),
   callerScope: GatewayRateLimitCallerScopeSchema,
   modelScope: GatewayRateLimitModelScopeSchema,
@@ -79,5 +113,7 @@ export type GatewayResolvedRateLimit = {
   key: string;
   policy_id: string;
   name: string;
-  requests_per_minute: number;
+  metric: "requests";
+  window: "minute";
+  limit: number;
 };

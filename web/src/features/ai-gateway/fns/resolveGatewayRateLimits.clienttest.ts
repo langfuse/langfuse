@@ -19,7 +19,7 @@ function makePolicy(
   return {
     id: "rl_1",
     name: "Default per key",
-    requestsPerMinute: 120,
+    limits: [{ metric: "requests", window: "minute", value: 120 }],
     modelPatterns: [],
     callerScope: "per_api_key",
     modelScope: "per_model",
@@ -33,11 +33,15 @@ describe("resolveGatewayRateLimits", () => {
     const resolved = resolveGatewayRateLimits({
       ...baseParams,
       policies: [
-        makePolicy({ id: "rl_1", name: "Per key", requestsPerMinute: 120 }),
+        makePolicy({
+          id: "rl_1",
+          name: "Per key",
+          limits: [{ metric: "requests", window: "minute", value: 120 }],
+        }),
         makePolicy({
           id: "rl_2",
           name: "Org cap",
-          requestsPerMinute: 5000,
+          limits: [{ metric: "requests", window: "minute", value: 5000 }],
           callerScope: "shared",
           modelScope: "shared",
         }),
@@ -46,16 +50,20 @@ describe("resolveGatewayRateLimits", () => {
 
     expect(resolved).toEqual([
       {
-        key: "rl_1:key:key_1:model:conn_openai:gpt-4o",
+        key: "rl_1:key:key_1:model:conn_openai:gpt-4o:requests:minute",
         policy_id: "rl_1",
         name: "Per key",
-        requests_per_minute: 120,
+        metric: "requests",
+        window: "minute",
+        limit: 120,
       },
       {
-        key: "rl_2:shared:all",
+        key: "rl_2:shared:all:requests:minute",
         policy_id: "rl_2",
         name: "Org cap",
-        requests_per_minute: 5000,
+        metric: "requests",
+        window: "minute",
+        limit: 5000,
       },
     ]);
   });
@@ -92,9 +100,9 @@ describe("resolveGatewayRateLimits", () => {
       policies,
     });
     expect(direct.map((limit) => limit.key)).toEqual([
-      "p_model:key:key_1:model:conn_openai:gpt-4o",
-      "p_conn:key:key_1:conn:conn_openai",
-      "p_shared:key:key_1:all",
+      "p_model:key:key_1:model:conn_openai:gpt-4o:requests:minute",
+      "p_conn:key:key_1:conn:conn_openai:requests:minute",
+      "p_shared:key:key_1:all:requests:minute",
     ]);
 
     const virtual = resolveGatewayRateLimits({
@@ -104,9 +112,9 @@ describe("resolveGatewayRateLimits", () => {
       policies,
     });
     expect(virtual.map((limit) => limit.key)).toEqual([
-      "p_model:key:key_1:vm:vm_1",
-      "p_conn:key:key_1:vm:vm_1",
-      "p_shared:key:key_1:all",
+      "p_model:key:key_1:vm:vm_1:requests:minute",
+      "p_conn:key:key_1:vm:vm_1:requests:minute",
+      "p_shared:key:key_1:all:requests:minute",
     ]);
   });
 
@@ -131,9 +139,9 @@ describe("resolveGatewayRateLimits", () => {
     });
 
     expect(resolved.map((limit) => limit.key)).toEqual([
-      "rl_group_only:group:grp_eng:all",
-      "rl_org:group:grp_eng:all",
-      "rl_org:group:grp_ml:all",
+      "rl_group_only:group:grp_eng:all:requests:minute",
+      "rl_org:group:grp_eng:all:requests:minute",
+      "rl_org:group:grp_ml:all:requests:minute",
     ]);
   });
 
@@ -156,8 +164,8 @@ describe("resolveGatewayRateLimits", () => {
       policies: [perUser, perGroup],
     });
     expect(serviceKey.map((limit) => limit.key)).toEqual([
-      "rl_user:key:key_1:all",
-      "rl_group:key:key_1:all",
+      "rl_user:key:key_1:all:requests:minute",
+      "rl_group:key:key_1:all:requests:minute",
     ]);
 
     const ungroupedUser = resolveGatewayRateLimits({
@@ -166,8 +174,8 @@ describe("resolveGatewayRateLimits", () => {
       policies: [perUser, perGroup],
     });
     expect(ungroupedUser.map((limit) => limit.key)).toEqual([
-      "rl_user:user:user_1:all",
-      "rl_group:user:user_1:all",
+      "rl_user:user:user_1:all:requests:minute",
+      "rl_group:user:user_1:all:requests:minute",
     ]);
   });
 });

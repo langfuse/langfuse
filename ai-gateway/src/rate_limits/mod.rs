@@ -74,13 +74,31 @@ end
 return {1, 0, 0}
 ";
 
-/// A resolved RPM counter returned by Web `/resolve` for a request.
+/// Metric enforced by a resolved rate limit counter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum GatewayRateLimitMetric {
+    Requests,
+}
+
+/// Rolling window of a resolved rate limit counter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum GatewayRateLimitWindow {
+    Minute,
+}
+
+/// A resolved rate-limit counter returned by Web `/resolve` for a request.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub(crate) struct GatewayRateLimit {
     pub key: String,
     pub policy_id: String,
     pub name: String,
-    pub requests_per_minute: u32,
+    #[serde(deserialize_with = "crate::resolution::string_enum")]
+    pub metric: GatewayRateLimitMetric,
+    #[serde(deserialize_with = "crate::resolution::string_enum")]
+    pub window: GatewayRateLimitWindow,
+    pub limit: u32,
 }
 
 impl GatewayRateLimit {
@@ -88,7 +106,7 @@ impl GatewayRateLimit {
         !self.key.trim().is_empty()
             && !self.policy_id.trim().is_empty()
             && !self.name.trim().is_empty()
-            && self.requests_per_minute > 0
+            && self.limit > 0
     }
 }
 
@@ -172,7 +190,7 @@ impl RateLimits {
                 format_exceeded_message(breached, retry_after_secs),
                 organization_id.to_owned(),
                 retry_after_secs,
-                breached.requests_per_minute,
+                breached.limit,
             ),
         )))
     }
@@ -188,7 +206,7 @@ fn deduplicate_limits(limits: &[GatewayRateLimit]) -> Vec<&GatewayRateLimit> {
     for limit in limits {
         if let Some(&existing_index) = index_by_key.get(limit.key.as_str()) {
             if let Some(existing) = result.get_mut(existing_index)
-                && limit.requests_per_minute < existing.requests_per_minute
+                && limit.limit < existing.limit
             {
                 *existing = limit;
             }
@@ -208,7 +226,7 @@ fn build_eval_args(organization_id: &str, limits: &[&GatewayRateLimit]) -> (Vec<
     let mut args = Vec::with_capacity(limits.len() + 1);
     args.push(COUNTER_TTL_SECONDS);
     for limit in limits {
-        args.push(u64::from(limit.requests_per_minute));
+        args.push(u64::from(limit.limit));
     }
     (keys, args)
 }
@@ -219,14 +237,16 @@ fn ms_to_retry_after_secs(ms: i64) -> u64 {
 }
 
 fn format_exceeded_message(limit: &GatewayRateLimit, retry_after_secs: u64) -> String {
-    let unit = if limit.requests_per_minute == 1 {
-        "request"
-    } else {
-        "requests"
+    let unit = match (limit.metric, limit.limit) {
+        (GatewayRateLimitMetric::Requests, 1) => "request",
+        (GatewayRateLimitMetric::Requests, _) => "requests",
+    };
+    let window = match limit.window {
+        GatewayRateLimitWindow::Minute => "minute",
     };
     format!(
-        "Rate limit \"{}\" exceeded ({} {unit} per minute). Retry after {retry_after_secs}s.",
-        limit.name, limit.requests_per_minute
+        "Rate limit \"{}\" exceeded ({} {unit} per {window}). Retry after {retry_after_secs}s.",
+        limit.name, limit.limit
     )
 }
 

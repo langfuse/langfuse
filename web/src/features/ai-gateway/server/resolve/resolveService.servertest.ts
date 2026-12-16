@@ -110,7 +110,7 @@ const serviceWith = (
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
-    gatewayRateLimitPolicy: {
+    gatewayPolicy: {
       findMany: () => Promise.resolve(rateLimitPolicies),
     },
     gatewayModelAccessPolicy: {
@@ -918,7 +918,7 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
-      gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1049,7 +1049,7 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-        gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
+        gatewayPolicy: { findMany: () => Promise.resolve([]) },
         gatewayModelAccessPolicy: {
           findMany: () =>
             Promise.resolve([
@@ -1351,7 +1351,7 @@ describe("GatewayResolveService", () => {
           }),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-      gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1459,7 +1459,7 @@ describe("GatewayResolveService", () => {
       },
       gatewayVirtualModel: { findMany: () => Promise.resolve([]) },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-      gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1562,7 +1562,7 @@ describe("GatewayResolveService", () => {
           ]),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
-      gatewayRateLimitPolicy: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1640,29 +1640,38 @@ describe("GatewayResolveService", () => {
     const rateLimitPolicies = [
       {
         id: "rl-default",
+        type: "MODEL_RATE_LIMIT",
         name: "Default per key",
-        requestsPerMinute: 120,
-        modelPatterns: [],
-        callerScope: "PER_API_KEY",
-        modelScope: "PER_MODEL",
+        config: {
+          limits: [{ metric: "requests", window: "minute", value: 120 }],
+          modelPatterns: [],
+          callerScope: "per_api_key",
+          modelScope: "per_model",
+        },
         assignments: [{ scope: "ORGANIZATION", groupId: null }],
       },
       {
         id: "rl-other-model",
+        type: "MODEL_RATE_LIMIT",
         name: "Anthropic only",
-        requestsPerMinute: 10,
-        modelPatterns: ["anthropic:*"],
-        callerScope: "SHARED",
-        modelScope: "SHARED",
+        config: {
+          limits: [{ metric: "requests", window: "minute", value: 10 }],
+          modelPatterns: ["anthropic:*"],
+          callerScope: "shared",
+          modelScope: "shared",
+        },
         assignments: [{ scope: "ORGANIZATION", groupId: null }],
       },
       {
         id: "rl-org",
+        type: "MODEL_RATE_LIMIT",
         name: "Org safety net",
-        requestsPerMinute: 5000,
-        modelPatterns: ["Production OpenAI:*"],
-        callerScope: "SHARED",
-        modelScope: "PER_CONNECTION",
+        config: {
+          limits: [{ metric: "requests", window: "minute", value: 5000 }],
+          modelPatterns: ["Production OpenAI:*"],
+          callerScope: "shared",
+          modelScope: "per_connection",
+        },
         assignments: [{ scope: "ORGANIZATION", groupId: null }],
       },
     ];
@@ -1687,16 +1696,20 @@ describe("GatewayResolveService", () => {
     expect(response.spend_limits).toEqual([]);
     expect(response.rate_limits).toEqual([
       {
-        key: "rl-default:key:key-1:model:connection-1:gpt-4o",
+        key: "rl-default:key:key-1:model:connection-1:gpt-4o:requests:minute",
         policy_id: "rl-default",
         name: "Default per key",
-        requests_per_minute: 120,
+        metric: "requests",
+        window: "minute",
+        limit: 120,
       },
       {
-        key: "rl-org:shared:conn:connection-1",
+        key: "rl-org:shared:conn:connection-1:requests:minute",
         policy_id: "rl-org",
         name: "Org safety net",
-        requests_per_minute: 5000,
+        metric: "requests",
+        window: "minute",
+        limit: 5000,
       },
     ]);
   });

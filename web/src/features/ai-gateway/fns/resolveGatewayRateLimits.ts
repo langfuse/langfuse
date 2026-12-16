@@ -19,8 +19,8 @@ export type ResolveGatewayRateLimitsParams = {
 
 /**
  * Filters cached rate-limit rules to those matching the requested model slug
- * and expands each rule into the concrete Redis counter spec(s) the gateway
- * must enforce. Every matching rule applies (all counters must pass).
+ * and expands each rule's limits into the concrete Redis counter spec(s) the
+ * gateway must enforce. Every matching rule and limit entry applies.
  */
 export function resolveGatewayRateLimits(
   params: ResolveGatewayRateLimitsParams,
@@ -47,12 +47,16 @@ export function resolveGatewayRateLimits(
     });
 
     for (const callerSegment of callerSegments) {
-      result.push({
-        key: `${policy.id}:${callerSegment}:${modelSegment}`,
-        policy_id: policy.id,
-        name: policy.name,
-        requests_per_minute: policy.requestsPerMinute,
-      });
+      for (const entry of policy.limits) {
+        result.push({
+          key: `${policy.id}:${callerSegment}:${modelSegment}:${entry.metric}:${entry.window}`,
+          policy_id: policy.id,
+          name: policy.name,
+          metric: entry.metric,
+          window: entry.window,
+          limit: entry.value,
+        });
+      }
     }
   }
 

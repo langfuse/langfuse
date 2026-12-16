@@ -5,15 +5,17 @@ fn limit(key: &str, name: &str, rpm: u32) -> GatewayRateLimit {
         key: key.to_owned(),
         policy_id: format!("pol-{key}"),
         name: name.to_owned(),
-        requests_per_minute: rpm,
+        metric: GatewayRateLimitMetric::Requests,
+        window: GatewayRateLimitWindow::Minute,
+        limit: rpm,
     }
 }
 
 #[test]
 fn counter_keys_use_org_hash_tag_under_gateway_rl_prefix() {
     assert_eq!(
-        counter_key("org-123", "rl-1:key:k1:model:c1:gpt-4o"),
-        "gateway-rl:{org-123}:rl-1:key:k1:model:c1:gpt-4o"
+        counter_key("org-123", "rl-1:key:k1:model:c1:gpt-4o:requests:minute"),
+        "gateway-rl:{org-123}:rl-1:key:k1:model:c1:gpt-4o:requests:minute"
     );
 }
 
@@ -27,9 +29,9 @@ fn deduplicate_keeps_strictest_rpm_and_preserves_order() {
     let deduped = deduplicate_limits(&limits);
     assert_eq!(deduped.len(), 2);
     assert_eq!(deduped[0].key, "k1");
-    assert_eq!(deduped[0].requests_per_minute, 30);
+    assert_eq!(deduped[0].limit, 30);
     assert_eq!(deduped[1].key, "k2");
-    assert_eq!(deduped[1].requests_per_minute, 60);
+    assert_eq!(deduped[1].limit, 60);
 }
 
 #[test]

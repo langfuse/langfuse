@@ -287,7 +287,7 @@ describe("AI Gateway rate limits end-to-end", () => {
       } finally {
         try {
           if (createdRateLimitIds.length > 0) {
-            await prisma.gatewayRateLimitPolicy.deleteMany({
+            await prisma.gatewayPolicy.deleteMany({
               where: { id: { in: createdRateLimitIds } },
             });
           }

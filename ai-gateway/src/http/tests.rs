@@ -3925,10 +3925,12 @@ async fn gateway_rate_limits_do_not_block_without_redis_and_format_native_429_re
             .unwrap();
         let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         body["rate_limits"] = serde_json::json!([{
-            "key": "rl-1:key:key-1:model:connection-1:gpt-4.1",
+            "key": "rl-1:key:key-1:model:connection-1:gpt-4.1:requests:minute",
             "policy_id": "rl-1",
             "name": "Default per key",
-            "requests_per_minute": 1
+            "metric": "requests",
+            "window": "minute",
+            "limit": 1
         }]);
         Response::builder()
             .header("content-type", "application/json")
@@ -4002,8 +4004,8 @@ async fn rate_limited_resolution(org_id: &str, provider_url: &str) -> Response<B
     body["ingestion"] = serde_json::Value::Null;
     body["connection"]["base_url"] = provider_url.into();
     body["rate_limits"] = serde_json::json!([
-        {"key": "rl-fast:key:key-1:all", "policy_id": "rl-fast", "name": "Fast burst", "requests_per_minute": 60},
-        {"key": "rl-slow:key:key-1:all", "policy_id": "rl-slow", "name": "Strict cap", "requests_per_minute": 2},
+        {"key": "rl-fast:key:key-1:all:requests:minute", "policy_id": "rl-fast", "name": "Fast burst", "metric": "requests", "window": "minute", "limit": 60},
+        {"key": "rl-slow:key:key-1:all:requests:minute", "policy_id": "rl-slow", "name": "Strict cap", "metric": "requests", "window": "minute", "limit": 2},
     ]);
     Response::builder()
         .header("content-type", "application/json")
@@ -4092,11 +4094,11 @@ async fn gateway_rate_limits_return_429_over_http_with_redis() {
         .cmd("DEL")
         .arg(crate::rate_limits::counter_key(
             &org_id,
-            "rl-fast:key:key-1:all",
+            "rl-fast:key:key-1:all:requests:minute",
         ))
         .arg(crate::rate_limits::counter_key(
             &org_id,
-            "rl-slow:key:key-1:all",
+            "rl-slow:key:key-1:all:requests:minute",
         ))
         .ignore();
     let _: () = redis
