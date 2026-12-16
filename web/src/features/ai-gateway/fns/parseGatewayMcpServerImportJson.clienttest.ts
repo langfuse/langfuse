@@ -175,7 +175,7 @@ describe("parseGatewayMcpServerImportJson", () => {
       parseGatewayMcpServerImportJson(
         JSON.stringify({
           mcpServers: {
-            bad: { url: "ws://example.com/mcp" },
+            bad: { url: "ftp://example.com/mcp" },
           },
         }),
       ),
