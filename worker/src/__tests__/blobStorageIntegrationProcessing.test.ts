@@ -67,11 +67,15 @@ import { Job, UnrecoverableError } from "bullmq";
 import { handleBlobStorageIntegrationProjectJob } from "../features/blobstorage/handleBlobStorageIntegrationProjectJob";
 import { BLOB_EXPORT_PART_LIMIT_ERROR_MESSAGE } from "../features/blobstorage/partLimitError";
 import {
+  BLOB_STORAGE_DUE_TOLERANCE_MS,
   BLOB_STORAGE_LAG_BUFFER_MS,
   BLOB_STORAGE_REMAINDER_COALESCE_MS,
+  BLOB_STORAGE_SCHEDULER_INTERVAL_MS,
+  getNextBlobExportSyncAt,
 } from "../features/blobstorage/exportWindow";
 import { BLOB_INTEGRATION_DISABLED_METRIC } from "../features/blobstorage/isCustomerFaultError";
 import {
+  BlobStorageExportMode,
   BlobStorageIntegrationType,
   BlobStorageIntegrationFileType,
   BLOB_STORAGE_REGION_INVALID_MESSAGE,
@@ -688,38 +692,54 @@ describe("BlobStorageIntegrationProcessingJob", () => {
     });
   });
 
+  // endpoint must be non-null so the handler runs the preflight we stub —
+  // that stub is the seam to change or delete the row after the initial load.
+  const createIntegration = async (
+    projectId: string,
+    overrides: {
+      exportFrequency?: string;
+      lastSyncAt?: Date | null;
+      exportMode?: BlobStorageExportMode;
+      exportStartDate?: Date;
+    } = {},
+  ) => {
+    await prisma.blobStorageIntegration.create({
+      data: {
+        projectId,
+        type: BlobStorageIntegrationType.S3,
+        bucketName,
+        prefix: projectId,
+        accessKeyId,
+        secretAccessKey: encrypt(secretAccessKey),
+        region: region ? region : "auto",
+        endpoint: "https://customer-bucket.s3.example.com",
+        forcePathStyle:
+          env.LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE === "true",
+        enabled: true,
+        exportFrequency: overrides.exportFrequency ?? "daily",
+        exportSource: "TRACES_OBSERVATIONS",
+        exportMode: overrides.exportMode,
+        exportStartDate: overrides.exportStartDate,
+        lastSyncAt:
+          overrides.lastSyncAt === undefined
+            ? new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+            : overrides.lastSyncAt,
+      },
+    });
+  };
+
+  const stubStorage = () =>
+    vi.spyOn(StorageServiceFactory, "getInstance").mockReturnValue({
+      uploadFile: vi.fn().mockResolvedValue(undefined),
+      uploadFileBuffered: vi.fn().mockResolvedValue(undefined),
+      deleteFiles: vi.fn().mockResolvedValue(undefined),
+      listFiles: vi.fn().mockResolvedValue([]),
+    } as unknown as StorageService);
+
   // LFE-14894: an integration deleted mid-run makes the job obsolete — it must
   // complete quietly instead of failing on the now-missing row (P2025) and
   // paging on a config that no longer exists.
   describe("integration deleted mid-run", () => {
-    // endpoint must be non-null so the handler runs the preflight we stub —
-    // that stub is the seam to delete the row after the initial load.
-    const createIntegration = async (
-      projectId: string,
-      overrides: { exportFrequency?: string; lastSyncAt?: Date } = {},
-    ) => {
-      await prisma.blobStorageIntegration.create({
-        data: {
-          projectId,
-          type: BlobStorageIntegrationType.S3,
-          bucketName,
-          prefix: projectId,
-          accessKeyId,
-          secretAccessKey: encrypt(secretAccessKey),
-          region: region ? region : "auto",
-          endpoint: "https://customer-bucket.s3.example.com",
-          forcePathStyle:
-            env.LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE === "true",
-          enabled: true,
-          exportFrequency: overrides.exportFrequency ?? "daily",
-          exportSource: "TRACES_OBSERVATIONS",
-          lastSyncAt:
-            overrides.lastSyncAt ??
-            new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-        },
-      });
-    };
-
     it("drops the obsolete job instead of failing when the row is gone before the error is persisted", async () => {
       const { projectId } = await createOrgProjectAndApiKey();
       await createIntegration(projectId);
@@ -766,14 +786,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       mockValidateBlobStorageEndpoint.mockImplementationOnce(async () => {
         await prisma.blobStorageIntegration.delete({ where: { projectId } });
       });
-      const getInstanceSpy = vi
-        .spyOn(StorageServiceFactory, "getInstance")
-        .mockReturnValue({
-          uploadFile: vi.fn().mockResolvedValue(undefined),
-          uploadFileBuffered: vi.fn().mockResolvedValue(undefined),
-          deleteFiles: vi.fn().mockResolvedValue(undefined),
-          listFiles: vi.fn().mockResolvedValue([]),
-        } as unknown as StorageService);
+      const getInstanceSpy = stubStorage();
 
       try {
         await expect(
@@ -784,6 +797,148 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       } finally {
         getInstanceSpy.mockRestore();
       }
+    });
+  });
+
+  // A run advances the watermark only if no other run or settings save touched
+  // the row since the run claimed it.
+  describe("integration changed mid-run", () => {
+    // The rows point at a fake endpoint: remove them, so no scheduler run
+    // tries to export them later.
+    const createdProjectIds: string[] = [];
+    afterEach(async () => {
+      await prisma.blobStorageIntegration.deleteMany({
+        where: { projectId: { in: createdProjectIds.splice(0) } },
+      });
+    });
+
+    it("keeps the watermark another run advanced and queues no catch-up chunk", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      createdProjectIds.push(projectId);
+      const startedFrom = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      // Two days behind on hourly: a run that advanced would queue a chunk.
+      await createIntegration(projectId, {
+        exportFrequency: "hourly",
+        lastSyncAt: startedFrom,
+      });
+      // Differs from the hour this run would write.
+      const otherRunEnd = new Date(startedFrom.getTime() + 30 * 60 * 1000);
+      mockValidateBlobStorageEndpoint.mockImplementationOnce(async () => {
+        await prisma.blobStorageIntegration.update({
+          where: { projectId },
+          data: {
+            lastSyncAt: otherRunEnd,
+            nextSyncAt: otherRunEnd,
+            runStartedAt: null,
+          },
+        });
+      });
+      const storageSpy = stubStorage();
+      const add = vi.fn().mockResolvedValue(undefined);
+      const queueSpy = vi
+        .spyOn(BlobStorageIntegrationProcessingQueue, "getInstance")
+        .mockReturnValue({ add } as never);
+
+      try {
+        await handleBlobStorageIntegrationProjectJob({
+          data: { payload: { projectId } },
+        } as Job);
+      } finally {
+        storageSpy.mockRestore();
+        queueSpy.mockRestore();
+      }
+
+      const integration = await prisma.blobStorageIntegration.findUniqueOrThrow(
+        { where: { projectId } },
+      );
+      expect(integration.lastSyncAt).toEqual(otherRunEnd);
+      expect(integration.nextSyncAt).toEqual(otherRunEnd);
+      expect(integration.runStartedAt).toBeNull();
+      expect(add).not.toHaveBeenCalled();
+    });
+
+    it("keeps a reset from a settings save and the error of a newer run", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      createdProjectIds.push(projectId);
+      await createIntegration(projectId, {
+        exportFrequency: "hourly",
+        lastSyncAt: new Date(
+          Date.now() - BLOB_STORAGE_LAG_BUFFER_MS - 30 * 60 * 1000,
+        ),
+      });
+      mockValidateBlobStorageEndpoint.mockImplementationOnce(async () => {
+        // A save resets the export, then a newer run fails.
+        await prisma.blobStorageIntegration.update({
+          where: { projectId },
+          data: {
+            lastSyncAt: null,
+            nextSyncAt: new Date(),
+            runStartedAt: null,
+            lastError: "newer run failed",
+            lastErrorAt: new Date(),
+          },
+        });
+      });
+      const storageSpy = stubStorage();
+
+      try {
+        await handleBlobStorageIntegrationProjectJob({
+          data: { payload: { projectId } },
+        } as Job);
+      } finally {
+        storageSpy.mockRestore();
+      }
+
+      const integration = await prisma.blobStorageIntegration.findUniqueOrThrow(
+        { where: { projectId } },
+      );
+      expect(integration.lastSyncAt).toBeNull();
+      expect(integration.runStartedAt).toBeNull();
+      expect(integration.lastError).toBe("newer run failed");
+    });
+
+    it("keeps a reset from a settings save during the first run", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      createdProjectIds.push(projectId);
+      const exportStartDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      await createIntegration(projectId, {
+        exportFrequency: "hourly",
+        lastSyncAt: null,
+        exportMode: BlobStorageExportMode.FROM_CUSTOM_DATE,
+        exportStartDate,
+      });
+      // A mode change writes lastSyncAt null again, as the first run started.
+      mockValidateBlobStorageEndpoint.mockImplementationOnce(async () => {
+        await prisma.blobStorageIntegration.update({
+          where: { projectId },
+          data: {
+            lastSyncAt: null,
+            nextSyncAt: new Date(),
+            exportMode: BlobStorageExportMode.FROM_TODAY,
+            runStartedAt: null,
+          },
+        });
+      });
+      const storageSpy = stubStorage();
+      const add = vi.fn().mockResolvedValue(undefined);
+      const queueSpy = vi
+        .spyOn(BlobStorageIntegrationProcessingQueue, "getInstance")
+        .mockReturnValue({ add } as never);
+
+      try {
+        await handleBlobStorageIntegrationProjectJob({
+          data: { payload: { projectId } },
+        } as Job);
+      } finally {
+        storageSpy.mockRestore();
+        queueSpy.mockRestore();
+      }
+
+      const integration = await prisma.blobStorageIntegration.findUniqueOrThrow(
+        { where: { projectId } },
+      );
+      expect(integration.lastSyncAt).toBeNull();
+      expect(add).not.toHaveBeenCalled();
     });
   });
 
@@ -1471,23 +1626,23 @@ describe("BlobStorageIntegrationProcessingJob", () => {
         },
       );
 
-      // Should be set to 7 days in the future from maxTimestamp (now - lag buffer)
-      const expectedNextSync = new Date(
-        now.getTime() - BLOB_STORAGE_LAG_BUFFER_MS + 7 * 24 * 60 * 60 * 1000,
-      );
-
-      if (updatedIntegration?.nextSyncAt) {
-        // Use a tolerance value in milliseconds instead of numeric precision
-        const tolerance = 1000; // 1 second tolerance
-        expect(
-          Math.abs(
-            updatedIntegration.nextSyncAt.getTime() -
-              expectedNextSync.getTime(),
-          ),
-        ).toBeLessThan(tolerance);
-      } else {
-        expect.fail("Integration should have nextSyncAt set");
+      // Due at the scheduler run that exports the next week-long window: more
+      // than a week after the watermark, at most the lag buffer later.
+      if (!updatedIntegration?.nextSyncAt || !updatedIntegration?.lastSyncAt) {
+        expect.fail("Integration should have lastSyncAt and nextSyncAt set");
       }
+      const weekMs = 7 * 24 * 60 * 60 * 1000;
+      const sinceWatermarkMs =
+        updatedIntegration.nextSyncAt.getTime() -
+        updatedIntegration.lastSyncAt.getTime();
+      expect(sinceWatermarkMs).toBeGreaterThan(weekMs);
+      expect(sinceWatermarkMs).toBeLessThanOrEqual(
+        weekMs + BLOB_STORAGE_LAG_BUFFER_MS + BLOB_STORAGE_DUE_TOLERANCE_MS,
+      );
+      expect(
+        updatedIntegration.nextSyncAt.getTime() %
+          BLOB_STORAGE_SCHEDULER_INTERVAL_MS,
+      ).toBe(0);
     });
 
     it("should use prefix in file path when specified", async () => {
@@ -2245,8 +2400,8 @@ describe("BlobStorageIntegrationProcessingJob", () => {
         expect.fail("nextSyncAt and lastSyncAt should be set");
       }
 
-      // Caught up: nextSyncAt is one interval past the exported boundary, far in
-      // the future — not the near-`now` value a catch-up re-enqueue would set.
+      // Caught up: nextSyncAt is about one interval ahead, not the near-`now`
+      // value a catch-up re-enqueue would set.
       expect(
         updatedIntegration.nextSyncAt.getTime() - now.getTime(),
       ).toBeGreaterThan(frequencyIntervalMs / 2);
@@ -2311,17 +2466,10 @@ describe("BlobStorageIntegrationProcessingJob", () => {
         expect.fail("nextSyncAt and lastSyncAt should be set");
       }
 
-      // nextSyncAt should be 1 hour after lastSyncAt (normal scheduling)
-      const expectedNextSync = new Date(
-        updatedIntegration.lastSyncAt.getTime() + 60 * 60 * 1000,
+      // Due when the next hour-long window is complete, at a scheduler run.
+      expect(updatedIntegration.nextSyncAt).toEqual(
+        getNextBlobExportSyncAt(updatedIntegration.lastSyncAt, 60 * 60 * 1000),
       );
-      const tolerance = 1000; // 1 second tolerance
-
-      expect(
-        Math.abs(
-          updatedIntegration.nextSyncAt.getTime() - expectedNextSync.getTime(),
-        ),
-      ).toBeLessThan(tolerance);
 
       // nextSyncAt should be in the future
       expect(updatedIntegration.nextSyncAt.getTime()).toBeGreaterThan(

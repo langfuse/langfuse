@@ -1,5 +1,6 @@
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { logger, queryClickhouse } from "@langfuse/shared/src/server";
+import { BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES } from "@langfuse/shared/src/server";
 import { BlobStorageExportMode } from "@langfuse/shared";
 import { resolveFirstExportStart } from "./firstExportStart";
 
@@ -108,4 +109,27 @@ export const getFrequencyIntervalMs = (frequency: string): number => {
     default:
       throw new Error(`Unsupported export frequency: ${frequency}`);
   }
+};
+
+/** @internal */
+export const BLOB_STORAGE_SCHEDULER_INTERVAL_MS =
+  BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES * 60 * 1000;
+
+/** Clock difference between worker hosts that still counts as the same scheduler run. */
+export const BLOB_STORAGE_DUE_TOLERANCE_MS = 60 * 1000;
+
+/**
+ * When the window starting at `nextWindowStart` is complete (its end plus the
+ * lag buffer), rounded down to the scheduler run that exports it.
+ */
+export const getNextBlobExportSyncAt = (
+  nextWindowStart: Date,
+  frequencyIntervalMs: number,
+): Date => {
+  const readyAtMs =
+    nextWindowStart.getTime() +
+    frequencyIntervalMs +
+    BLOB_STORAGE_LAG_BUFFER_MS +
+    BLOB_STORAGE_DUE_TOLERANCE_MS;
+  return new Date(readyAtMs - (readyAtMs % BLOB_STORAGE_SCHEDULER_INTERVAL_MS));
 };

@@ -58,6 +58,7 @@ import {
   BLOB_STORAGE_REMAINDER_COALESCE_MS,
   getFrequencyIntervalMs,
   getMinTimestampForExport,
+  getNextBlobExportSyncAt,
 } from "./exportWindow";
 import {
   extractStorageErrorMessage,
@@ -277,7 +278,7 @@ export const handleBlobStorageIntegrationProjectJob = async (
     return;
   }
 
-  // Sync between lastSyncAt and now - 30 minutes
+  // Sync between lastSyncAt and now minus the lag buffer
   // Cap the export to one frequency period to enable chunked historic exports
   const minTimestamp = await getMinTimestampForExport(
     projectId,
@@ -320,7 +321,7 @@ export const handleBlobStorageIntegrationProjectJob = async (
       where: { projectId },
       data: {
         runStartedAt: null,
-        nextSyncAt: new Date(now.getTime() + frequencyIntervalMs),
+        nextSyncAt: getNextBlobExportSyncAt(minTimestamp, frequencyIntervalMs),
         ...(isExportCaughtUp({
           lastSyncAt: blobStorageIntegration.lastSyncAt,
           runStartTime,
@@ -541,8 +542,8 @@ export const handleBlobStorageIntegrationProjectJob = async (
 
     let nextSyncAt: Date;
     if (caughtUp) {
-      // Normal mode: schedule for the next frequency period
-      nextSyncAt = new Date(maxTimestamp.getTime() + frequencyIntervalMs);
+      // Normal mode: schedule the next window for when it is complete
+      nextSyncAt = getNextBlobExportSyncAt(maxTimestamp, frequencyIntervalMs);
       logger.info(
         `[BLOB INTEGRATION] Caught up with exports for project ${projectId}. Next sync at ${nextSyncAt.toISOString()}`,
       );
@@ -554,13 +555,14 @@ export const handleBlobStorageIntegrationProjectJob = async (
       );
     }
 
-    // Update integration after successful processing. count === 0 means the
-    // integration was deleted mid-run — skip the catch-up re-enqueue below,
-    // the job is obsolete.
+    // Advance only if no other run or settings save touched the row since this
+    // run claimed it (both overwrite runStartedAt); otherwise the job is obsolete.
     const { count: persisted } = await prisma.blobStorageIntegration.updateMany(
       {
         where: {
           projectId,
+          lastSyncAt: blobStorageIntegration.lastSyncAt,
+          runStartedAt: runStartTime,
         },
         data: {
           lastSyncAt: maxTimestamp,
@@ -572,13 +574,13 @@ export const handleBlobStorageIntegrationProjectJob = async (
         },
       },
     );
-    await setLastError(projectId, null);
     if (persisted === 0) {
       logger.info(
-        `[BLOB INTEGRATION] Blob storage integration for project ${projectId} was deleted mid-run; dropping obsolete job after successful export`,
+        `[BLOB INTEGRATION] Blob storage integration for project ${projectId} was changed or deleted during the run; dropping obsolete job after successful export`,
       );
       return;
     }
+    await setLastError(projectId, null);
 
     // If still catching up, immediately queue the next chunk job
     if (!caughtUp) {
