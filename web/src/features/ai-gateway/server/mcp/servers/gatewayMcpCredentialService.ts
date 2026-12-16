@@ -294,7 +294,25 @@ export class GatewayMcpCredentialService {
           logContext: "GatewayMcpCredentialService",
         },
         async (client, requestOptions) => {
-          await client.request({ method: "tools/list" }, requestOptions);
+          if (client.getServerCapabilities()?.tools === undefined) {
+            return;
+          }
+          try {
+            await client.request({ method: "tools/list" }, requestOptions);
+          } catch (error) {
+            // An HTTP 2xx JSON-RPC error or non-conforming tools/list payload
+            // still proves the credential was accepted; only reject on HTTP,
+            // timeout, or transport errors.
+            if (
+              ProtocolError.isInstance(error) ||
+              (SdkError.isInstance(error) &&
+                (error.code === SdkErrorCode.InvalidResult ||
+                  error.code === SdkErrorCode.UnsupportedResultType))
+            ) {
+              return;
+            }
+            throw error;
+          }
         },
       );
     } catch (error) {

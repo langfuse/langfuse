@@ -880,6 +880,68 @@ describe("GatewayMcpToolCatalogService", () => {
           header: { name: "Authorization", value: "Bearer k" },
         }),
       ).rejects.toThrow("blocked or unreachable");
+
+      // verifyHeader accepts prompts-only servers and HTTP 2xx tools/list JSON-RPC
+      // errors, while still rejecting HTTP 401 on tools/list after server/discover.
+      const seenMethods: string[] = [];
+      let toolsListMode: "rpc-error" | "http-401" = "rpc-error";
+      redirectFetchSpy.mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          id?: unknown;
+          method?: string;
+        };
+        seenMethods.push(body.method ?? "");
+        if (body.method === "server/discover") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: body.id ?? 0,
+            result: {
+              supportedVersions: ["2026-07-28"],
+              capabilities:
+                seenMethods.length === 1 ? { prompts: {} } : { tools: {} },
+              serverInfo: { name: "verify-test", version: "1.0.0" },
+              ttlMs: 0,
+              cacheScope: "private",
+            },
+          });
+        }
+        if (toolsListMode === "http-401") {
+          return Response.json({ error: "unauthorized" }, { status: 401 });
+        }
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id ?? 1,
+          error: { code: -32601, message: "Method not found" },
+        });
+      });
+
+      await expect(
+        credService.verifyHeader({
+          url: BASE_SERVER.url,
+          header: { name: "Authorization", value: "Bearer k" },
+        }),
+      ).resolves.toBeUndefined();
+      expect(seenMethods).toEqual(["server/discover"]);
+
+      await expect(
+        credService.verifyHeader({
+          url: BASE_SERVER.url,
+          header: { name: "Authorization", value: "Bearer k" },
+        }),
+      ).resolves.toBeUndefined();
+      expect(seenMethods).toEqual([
+        "server/discover",
+        "server/discover",
+        "tools/list",
+      ]);
+
+      toolsListMode = "http-401";
+      await expect(
+        credService.verifyHeader({
+          url: BASE_SERVER.url,
+          header: { name: "Authorization", value: "Bearer bad" },
+        }),
+      ).rejects.toThrow("HTTP 401");
     } finally {
       redirectFetchSpy.mockRestore();
       resolve4Spy.mockRestore();
