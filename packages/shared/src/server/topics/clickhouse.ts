@@ -13,6 +13,8 @@ import {
   commandClickhouse,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- RowBinary streams have no query-ast executor
+  queryClickhouseExecRaw,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
 } from "../repositories/clickhouse";
@@ -698,6 +700,39 @@ export async function getTopicClusteringSummaries(
 
 const SAMPLED_SUMMARIES_TIMEOUT_SECONDS = 60;
 
+// A background read: keep it off the primary and bound its CPU.
+const sampledReadOptions = {
+  preferredClickhouseService: "EventsReadOnly" as const,
+  // The client must outlast the server limit for the timeout to be reported as one.
+  clickhouseConfigs: {
+    request_timeout: (SAMPLED_SUMMARIES_TIMEOUT_SECONDS + 15) * 1000,
+  },
+  clickhouseSettings: {
+    max_threads: 2,
+    max_execution_time: SAMPLED_SUMMARIES_TIMEOUT_SECONDS,
+    timeout_overflow_mode: "throw" as const,
+  },
+};
+
+function sampledReadParams(
+  projectId: string,
+  facet: TopicFacetRef,
+  embeddingConfig: TopicEmbeddingConfig,
+  timeRange: TopicTimeRange,
+  traces: TopicCohortTraces | undefined,
+) {
+  return {
+    ...traces?.params,
+    projectId,
+    facetId: facet.facetId,
+    facetVersion: facet.version,
+    ...embeddingConfig,
+    ...timeRangeParams(timeRange),
+    internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
+    publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
+  };
+}
+
 // How far back from the window's end each step reaches; the last step reaches the window's start.
 const SAMPLED_SUMMARIES_STEP_DAYS = [7, 14, 30];
 
@@ -724,19 +759,7 @@ export async function getSampledTopicClusteringSummaries(
     Math.floor(limits.maxBytes / rowBytes),
   );
   if (limit < 1) return { summaries: [], timeRange };
-  const options = {
-    // A background read: keep it off the primary and bound its CPU.
-    preferredClickhouseService: "EventsReadOnly" as const,
-    // The client must outlast the server limit for the timeout to be reported as one.
-    clickhouseConfigs: {
-      request_timeout: (SAMPLED_SUMMARIES_TIMEOUT_SECONDS + 15) * 1000,
-    },
-    clickhouseSettings: {
-      max_threads: 2,
-      max_execution_time: SAMPLED_SUMMARIES_TIMEOUT_SECONDS,
-      timeout_overflow_mode: "throw" as const,
-    },
-  };
+  const options = sampledReadOptions;
   let window = timeRange;
   let cohort: TopicClusteringCohort | undefined;
   let params: Record<string, unknown> = {};
@@ -757,14 +780,13 @@ export async function getSampledTopicClusteringSummaries(
     const windowTraces = await traces?.(window);
     cohort = windowTraces && { traces: windowTraces };
     params = {
-      ...windowTraces?.params,
-      projectId,
-      facetId: facet.facetId,
-      facetVersion: facet.version,
-      ...embeddingConfig,
-      ...timeRangeParams(window),
-      internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
+      ...sampledReadParams(
+        projectId,
+        facet,
+        embeddingConfig,
+        window,
+        windowTraces,
+      ),
       limit,
     };
     const [counted] = await queryClickhouse<{ count: string }>({
@@ -814,6 +836,168 @@ export async function getSampledTopicClusteringSummaries(
     summaries.push(clusteringSummaryResult(row));
   }
   return { summaries, timeRange: window };
+}
+
+/** The fields of a window summary that an assignment needs. */
+export type TopicWindowSummary = Pick<
+  TopicSummary,
+  | "traceId"
+  | "sessionId"
+  | "environment"
+  | "traceName"
+  | "unitStartTime"
+  | "createdAt"
+  | "labels"
+> & { embedding: Float32Array };
+
+type TopicWindowRead = {
+  projectId: string;
+  facet: TopicFacetRef;
+  embeddingConfig: TopicEmbeddingConfig;
+  timeRange: TopicTimeRange;
+  traces?: TopicCohortTraces;
+};
+
+/** How many compatible summaries a window holds, counted as a fit's sample counts them. */
+export async function countTopicWindowSummaries(
+  read: TopicWindowRead,
+): Promise<number> {
+  const { projectId, traces } = read;
+  const [counted] = await queryClickhouse<{ count: string }>({
+    query: clusteringSummariesSql(
+      "count() AS count",
+      "trace_id, processing_state, embedding_model, environment",
+      traces && { traces },
+    ),
+    params: sampledReadParams(
+      projectId,
+      read.facet,
+      read.embeddingConfig,
+      read.timeRange,
+      traces,
+    ),
+    tags: { route: "topics-window-assignment-count", projectId },
+    ...sampledReadOptions,
+  });
+  return Number(counted?.count ?? 0);
+}
+
+/**
+ * Decodes the whole rows at the start of `bytes`, a RowBinary stream of
+ * streamTopicWindowSummaries, into `rows`. Returns the bytes consumed; the
+ * rest is a row whose end has not arrived yet.
+ */
+export function decodeTopicWindowRows(
+  bytes: Buffer,
+  rows: TopicWindowSummary[],
+): number {
+  let at = 0;
+  // LEB128 length; -1 when its bytes have not all arrived.
+  const length = () => {
+    let value = 0;
+    for (let scale = 1; at < bytes.length; scale *= 128) {
+      const byte = bytes[at++];
+      value += (byte & 127) * scale;
+      if (byte < 128) return value;
+    }
+    return -1;
+  };
+  const text = () => {
+    const size = length();
+    if (size < 0 || at + size > bytes.length) return null;
+    return bytes.toString("utf8", at, (at += size));
+  };
+  for (let consumed = 0; ; consumed = at) {
+    // trace_id String, environment LowCardinality(String), trace_name String
+    const traceId = text();
+    const environment = text();
+    const traceName = text();
+    // unit_start_time, created_at as Int64 milliseconds
+    if (traceName === null || at + 16 > bytes.length) return consumed;
+    const unitStartTime = Number(bytes.readBigInt64LE(at));
+    const createdAt = Number(bytes.readBigInt64LE(at + 8));
+    at += 16;
+    // labels Array(String)
+    const labelCount = length();
+    if (labelCount < 0) return consumed;
+    const labels: string[] = [];
+    for (let index = 0; index < labelCount; index++) {
+      const label = text();
+      if (label === null) return consumed;
+      labels.push(label);
+    }
+    // embedding Array(Float32); copied because the chunk is not 4-byte aligned
+    const dimensions = length();
+    if (dimensions < 0 || at + dimensions * 4 > bytes.length) return consumed;
+    const embedding = new Float32Array(dimensions);
+    bytes.copy(new Uint8Array(embedding.buffer), 0, at, (at += dimensions * 4));
+    rows.push({
+      traceId,
+      sessionId: null,
+      environment: environment!,
+      traceName,
+      unitStartTime: new Date(unitStartTime).toISOString(),
+      createdAt: new Date(createdAt).toISOString(),
+      labels,
+      embedding,
+    });
+  }
+}
+
+/**
+ * Streams a window's compatible summaries, each unit's latest version, in
+ * batches as they arrive. `sampleBound` keeps the stable subset of units whose
+ * unit_hash falls below it; units the run's fit already assigned are skipped.
+ */
+export async function* streamTopicWindowSummaries(
+  read: TopicWindowRead & { sampleBound: string | null; runId: string },
+): AsyncGenerator<TopicWindowSummary[]> {
+  const { projectId, traces, sampleBound } = read;
+  const sampleSql = sampleBound ? " AND unit_hash < {sampleBound:UInt64}" : "";
+  const keysSql = clusteringSummariesSql(
+    "trace_id, unit_start_time, created_at",
+    "trace_id, unit_start_time, created_at, processing_state, embedding_model, environment",
+    traces && { traces },
+    sampleSql,
+  );
+  const { stream } = await queryClickhouseExecRaw({
+    query: `SELECT trace_id, environment, trace_name,
+        toUnixTimestamp64Milli(unit_start_time), toUnixTimestamp64Milli(created_at),
+        labels, CAST(embedding AS Array(Float32))
+      FROM topic_facet_summaries
+      WHERE project_id = {projectId:String} AND ${unitTimeFilterSql}
+        AND ${clusteringSummaryScopeSql}${sampleSql}
+        AND (trace_id, unit_start_time, created_at) IN (${keysSql})
+        AND trace_id NOT IN (
+          SELECT trace_id FROM topic_assignments
+          WHERE project_id = {projectId:String} AND facet_id = {facetId:String}
+            AND clustering_run_id = {runId:String} AND origin = 'initial'
+        )
+      LIMIT 1 BY ${sourceKeySql}`,
+    format: "RowBinary",
+    params: {
+      ...sampledReadParams(
+        projectId,
+        read.facet,
+        read.embeddingConfig,
+        read.timeRange,
+        traces,
+      ),
+      ...(sampleBound ? { sampleBound } : {}),
+      runId: read.runId,
+    },
+    tags: { route: "topics-window-assignment-summaries", projectId },
+    ...sampledReadOptions,
+  });
+  let pending: Buffer = Buffer.alloc(0);
+  for await (const chunk of stream) {
+    pending = pending.length > 0 ? Buffer.concat([pending, chunk]) : chunk;
+    const rows: TopicWindowSummary[] = [];
+    pending = pending.subarray(decodeTopicWindowRows(pending, rows));
+    if (rows.length > 0) yield rows;
+  }
+  if (pending.length > 0)
+    throw new Error("Topics window read ended inside a row.");
 }
 
 /** Whether any complete summary of the project was embedded in this embedding space. */

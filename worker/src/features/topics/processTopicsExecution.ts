@@ -31,6 +31,7 @@ import {
   type TopicClusteringSummary,
   summarizedTopicMatchesQuery,
   saveTopicRun,
+  enqueueTopicWindowAssignment,
   checkUnsetTopicModelParams,
   getTopicsModels,
   type TopicsModels,
@@ -2141,6 +2142,19 @@ export async function processTopicRuleRefit({
     performance.now() - startedAt,
     failure,
   );
+  // Experimental: the published map also takes the window's summaries outside its sample.
+  if (
+    progress.outcome === "published" &&
+    run.config.provisional !== true &&
+    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(projectId)
+  )
+    await enqueueTopicWindowAssignment(projectId, runId).catch((error) =>
+      logger.warn("Topics window assignment was not queued", {
+        projectId,
+        runId,
+        error: errorMessage(error),
+      }),
+    );
 }
 
 type LabeledPrototype = Awaited<

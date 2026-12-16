@@ -561,6 +561,7 @@ export enum QueueName {
 export enum QueueJobs {
   Topics = "topics",
   TopicsRuleRefit = "topics-rule-refit",
+  TopicsWindowAssignment = "topics-window-assignment",
   TopicsSetup = "topics-setup",
   TraceUpsert = "trace-upsert",
   TraceDelete = "trace-delete",
@@ -645,7 +646,7 @@ export const EventsDispatchEventSchema = z.object({
 });
 
 export type TQueueJobTypes = {
-  // A snapshot's fit (job name `topics`) or a rule's refit.
+  // A snapshot's fit (job name `topics`), a rule's refit, or a refit's window assignment.
   [QueueName.TopicsUpdate]:
     | {
         timestamp: Date;
@@ -658,6 +659,18 @@ export type TQueueJobTypes = {
         id: string;
         name: QueueJobs.TopicsRuleRefit;
         payload: { projectId: string; runId: string };
+      }
+    | {
+        timestamp: Date;
+        id: string;
+        name: QueueJobs.TopicsWindowAssignment;
+        // Progress is stored on the job: the stable cut and the time assigned through.
+        payload: {
+          projectId: string;
+          runId: string;
+          sampleBound?: string | null;
+          through?: string;
+        };
       };
   [QueueName.TopicsSetup]: {
     timestamp: Date;

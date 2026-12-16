@@ -39,6 +39,7 @@ const { topicSourceKey } = vi.hoisted(() => ({
     ]),
 }));
 const state = vi.hoisted(() => ({
+  windowAssignment: vi.fn(async (_projectId: string, _runId: string) => {}),
   executions: new Map<string, TopicExecution>(),
   summaries: new Map<string, TopicSummary>(),
   runs: new Map<string, TopicRun>(),
@@ -138,6 +139,7 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     }),
     getTopicTextResponseMetadata: () => undefined,
     checkUnsetTopicModelParams: async (models: unknown) => models,
+    enqueueTopicWindowAssignment: state.windowAssignment,
     // A refit's rule selects every trace unless the test marks it deleted.
     getTopicRule: async () => {
       if (state.ruleLookupError) throw state.ruleLookupError;
@@ -1371,6 +1373,10 @@ describe("Topics execution", () => {
       expect(second.topics).toHaveLength(3);
       for (const topic of first.topics)
         expect(second.topics).toContainEqual(topic);
+      expect(state.windowAssignment).toHaveBeenLastCalledWith(
+        "project",
+        second.id,
+      );
       const added = second.topics.find(
         (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
       )!;

@@ -68,6 +68,31 @@ export async function enqueueTopicRuleRefit(
   );
 }
 
+/** Idempotent per run. Runs behind fits; a retry resumes from the progress on the job. */
+export async function enqueueTopicWindowAssignment(
+  projectId: string,
+  runId: string,
+): Promise<void> {
+  const queue = TopicsUpdateQueue.getInstance();
+  if (!queue) throw new Error("Topics window assignment requires the queue.");
+  const id = `${runId}-window-assignment`;
+  await queue.add(
+    QueueJobs.TopicsWindowAssignment,
+    {
+      id,
+      timestamp: new Date(),
+      name: QueueJobs.TopicsWindowAssignment,
+      payload: { projectId, runId },
+    },
+    {
+      jobId: id,
+      priority: 20,
+      attempts: 3,
+      backoff: { type: "exponential", delay: 30_000 },
+    },
+  );
+}
+
 /** Idempotent per setup: the job ID derives from the rule and the setup's start. */
 export async function enqueueTopicRuleSetup(
   projectId: string,
