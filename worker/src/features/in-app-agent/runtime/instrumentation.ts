@@ -1125,7 +1125,8 @@ export class InAppAgentInstrumentation {
     this.enqueueObservation("SPAN", {
       id: `${this.runId}-approval-wait`,
       traceId: this.traceId,
-      parentObservationId: this.rootObservationId,
+      parentObservationId:
+        continuation.modelObservationId ?? this.rootObservationId,
       name: `waiting for user approval for tool ${continuation.toolName}`,
       startTime: requestedAt,
       endTime,
