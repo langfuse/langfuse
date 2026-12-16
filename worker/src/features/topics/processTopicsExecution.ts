@@ -136,9 +136,16 @@ const NAMING_CONCURRENCY = 4;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
-/** A deploy stops the worker and its fit process together; the fit saved nothing yet. */
+class TopicsRefitStopped extends Error {}
+/** Ends a rule refit between steps once the worker shuts down; called only before its topics are saved. */
+function stopForShutdown(scope: Pick<FitScope, "ruleId">) {
+  if (scope.ruleId !== null && isSigtermReceived())
+    throw new TopicsRefitStopped("Topics rule refit stopped for shutdown");
+}
+/** A deploy stops the worker and its fit process together; the run saved no topics yet. */
 const interruptedByShutdown = (error: unknown) =>
-  error instanceof TopicsFitKilled && isSigtermReceived();
+  error instanceof TopicsRefitStopped ||
+  (error instanceof TopicsFitKilled && isSigtermReceived());
 const isExecutionFailure = (error: unknown) =>
   error instanceof TopicsProviderUnavailable;
 async function saveProgress(
@@ -643,6 +650,7 @@ async function clusterFacet(
             ...(label ? { "langfuse.topics.clustering.label": label } : {}),
           });
           try {
+            stopForShutdown(scope);
             const result = await metrics.measure(
               "clustering",
               () =>
@@ -1266,6 +1274,12 @@ async function clusterFacet(
       unnamed.map((group) =>
         limit(async () => {
           if (fatal.length > 0) return;
+          try {
+            stopForShutdown(scope);
+          } catch (error) {
+            fatal.push(error);
+            return;
+          }
           await nameGroup(group).then(
             (result) => results.set(group.id, result),
             (error: unknown) => fatal.push(error),
@@ -1341,6 +1355,7 @@ async function clusterFacet(
         scope.projectId,
       )
     ) {
+      stopForShutdown(scope);
       const merged = await mergeDuplicateLeaves({
         models,
         runId: run.id,
@@ -1378,6 +1393,7 @@ async function clusterFacet(
       )
     ) {
       const counts = new Map(evidence.map((group) => [group.id, group.count]));
+      stopForShutdown(scope);
       const built = await buildTopicHierarchy({
         models,
         runId: run.id,
@@ -1402,6 +1418,7 @@ async function clusterFacet(
         run = { ...run, config: { ...run.config, hierarchy: built.stats } };
     }
     topics.push(...absentTopics);
+    stopForShutdown(scope);
     run = await saveTopicRun({
       ...run,
       config: { ...run.config, ...(perLabel ? labelConfig : {}) },

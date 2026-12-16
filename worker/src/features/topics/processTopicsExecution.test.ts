@@ -2626,9 +2626,9 @@ describe("Topics execution", () => {
       ruleId: "rule",
     });
     state.numeric.mockImplementationOnce(async () => {
+      state.shuttingDown = true;
       throw new TopicsFitKilled("signal SIGTERM");
     });
-    state.shuttingDown = true;
     try {
       expect(
         await processTopicRuleRefit({ projectId: "project", runId: "refit" }),
@@ -2637,6 +2637,51 @@ describe("Topics execution", () => {
       state.shuttingDown = false;
     }
     expect(state.runs.get("refit")?.status).toBe("pending");
+
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+
+    expect(state.runs.get("refit")?.status).toBe("completed");
+  });
+
+  it("stops a refit between naming calls when the worker shuts down and completes it on the replayed job", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    // Another rule's map is not continued, so the refit names its topics.
+    const published = [...state.runs.values()].at(-1)!;
+    state.runs.set(published.id, { ...published, ruleId: "other-rule" });
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    const name = state.name.getMockImplementation()!;
+    state.name.mockImplementationOnce(async (...args) => {
+      state.shuttingDown = true;
+      return name(...args);
+    });
+    try {
+      expect(
+        await processTopicRuleRefit({ projectId: "project", runId: "refit" }),
+      ).toBe("interrupted");
+    } finally {
+      state.shuttingDown = false;
+    }
+    expect(state.runs.get("refit")).toMatchObject({
+      status: "pending",
+      topics: [],
+    });
 
     await processTopicRuleRefit({ projectId: "project", runId: "refit" });
 
