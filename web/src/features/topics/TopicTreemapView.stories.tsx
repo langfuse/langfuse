@@ -609,6 +609,10 @@ export const UngroupFromMenu = meta.story({
         name: /^Interrupted before a response, 4 topics/,
       }),
     ).not.toBeInTheDocument();
+    // Flat has no rail, so Unassigned starts on the map and its traces stay listed.
+    await expect(
+      canvas.getByRole("button", { name: /^Unassigned, 30 traces/ }),
+    ).toBeVisible();
     await expect(
       canvas.getByRole("button", { name: /Groups: off/ }),
     ).toBeVisible();

@@ -133,6 +133,8 @@ export type TopicGroupControls = {
 };
 
 type GroupOverrides = Record<string, boolean>;
+/** Grouped or flat, stored beside the group switches. */
+const GROUPED_KEY = "__grouped";
 
 /** Shown groups: the user's switches, else the facet's defaults. Stale group IDs are ignored. */
 function resolveShownGroups(
@@ -148,8 +150,8 @@ function resolveShownGroups(
 
 /**
  * Group switches live for the session, per map and facet: group IDs change
- * with refits, and lasting defaults belong to the facet. The treemap layout and
- * grouping by generated groups are lasting preferences.
+ * with refits, and lasting defaults belong to the facet. Grouped or flat is
+ * stored with them; the treemap layout is a lasting preference.
  */
 export function useTopicGroupView({
   projectId,
@@ -169,14 +171,11 @@ export function useTopicGroupView({
     "topicsTreemapGroupLayout",
     "groups",
   );
-  const [groupByParent, setGrouped] = useLocalStorage(
-    "topicsGroupByParent",
-    true,
-  );
   // Switching map or facet closes an open group.
   const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
   const overrides = stored[viewKey];
   const shownGroupIds = resolveShownGroups(groups, overrides);
+  const grouped = overrides?.[GROUPED_KEY] ?? true;
   const openGroupId =
     open?.key === viewKey && groups.some((group) => group.id === open.id)
       ? open.id
@@ -204,12 +203,16 @@ export function useTopicGroupView({
     shownGroupIds,
     openGroupId,
     layout: layout === "topics" ? "topics" : "groups",
-    grouped: groupByParent !== false,
-    showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? false,
+    grouped,
+    // Grouped, Unassigned waits in the rail; flat has no rail, so it starts on the map.
+    showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? !grouped,
     setGroupShown,
     openGroup,
     setLayout,
-    setGrouped,
+    setGrouped: (next) => {
+      setGroupShown(GROUPED_KEY, next);
+      if (!next) setOpen(null);
+    },
     setShowUnassigned: (shown) => setGroupShown(UNASSIGNED_TOPIC_ID, shown),
     reset,
   };

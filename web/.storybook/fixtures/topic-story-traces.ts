@@ -374,7 +374,6 @@ export function resetTopicGroupView() {
   for (const key of Object.keys(sessionStorage))
     if (key.startsWith("topics-groups:")) sessionStorage.removeItem(key);
   localStorage.removeItem("topicsTreemapGroupLayout");
-  localStorage.removeItem("topicsGroupByParent");
 }
 
 /** The grouped facet's display groups and the real per-user view over them. */
