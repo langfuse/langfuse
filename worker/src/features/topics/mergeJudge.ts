@@ -15,11 +15,15 @@ import { z } from "zod";
 import {
   primaryTopicLabel,
   type TopicDefinition,
-  type TopicSummary,
 } from "@langfuse/shared/topics";
 import type { TopicsModels } from "@langfuse/shared/topics/server";
 import { logger } from "@langfuse/shared/src/server";
-import { buildTopicPrototypes, normalizeVector, topicHash } from "./classifier";
+import {
+  type FitSummary,
+  buildTopicPrototypes,
+  normalizeVector,
+  topicHash,
+} from "./classifier";
 import { mergeJudgeCall } from "./llm/models";
 
 const NEIGHBOURS = 3;
@@ -154,7 +158,7 @@ export async function mergeDuplicateLeaves(input: {
   /** Per-label maps merge only within a label. */
   perLabel: boolean;
   /** This run's members per leaf stable ID, from naming evidence. */
-  members: Map<string, TopicSummary[]>;
+  members: Map<string, FitSummary[]>;
   /** Names of topics outside this merge, such as labels absent from the window. */
   otherNames: string[];
   previousVerdicts: Record<string, MergeVerdict>;

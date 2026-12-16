@@ -457,6 +457,17 @@ function summarySourceAndTimestamps(
   };
 }
 
+/** A summary read for a fit; its vector stays at the stored 4 bytes per value. */
+export type TopicClusteringSummary = Omit<TopicSummary, "embedding"> & {
+  embedding: Float32Array;
+};
+
+/** Stored vectors are BFloat16, so float32 carries them exactly. */
+const clusteringSummaryResult = (row: SummaryRow): TopicClusteringSummary => ({
+  ...summaryResult(row),
+  embedding: Float32Array.from(row.embedding),
+});
+
 function summaryResult(row: SummaryRow): TopicSummary {
   const { metadataJson, unitStartTimeMs, createdAtMs, ...rest } = row;
   return {
@@ -612,7 +623,7 @@ export async function getTopicClusteringSummaries(
   timeRange: TopicTimeRange,
   limits: { maxRows: number; maxBytes: number },
   cohort?: TopicClusteringCohort,
-): Promise<TopicSummary[]> {
+): Promise<TopicClusteringSummary[]> {
   const capacityError = () => new Error(TOPIC_CLUSTERING_CAPACITY_ERROR);
   if (
     !Number.isSafeInteger(limits.maxRows) ||
@@ -631,11 +642,11 @@ export async function getTopicClusteringSummaries(
   );
   if (
     count > limits.maxRows ||
-    count * embeddingConfig.embeddingDimensions * 8 > limits.maxBytes
+    count * embeddingConfig.embeddingDimensions * 4 > limits.maxBytes
   )
     throw capacityError();
 
-  const summaries: TopicSummary[] = [];
+  const summaries: TopicClusteringSummary[] = [];
   let bytes = 0;
   try {
     for await (const row of queryClickhouseStream<SummaryRow>({
@@ -659,12 +670,12 @@ export async function getTopicClusteringSummaries(
       },
     })) {
       const { embedding, ...fields } = row;
-      // Budget decoded doubles and UTF-16 text separately from transport bytes.
+      // Budget float32 vectors and UTF-16 text separately from transport bytes.
       // Object headers, parsed metadata, and numerical-fit copies need extra RAM.
-      bytes += embedding.length * 8 + JSON.stringify(fields).length * 2 + 256;
+      bytes += embedding.length * 4 + JSON.stringify(fields).length * 2 + 256;
       if (summaries.length >= limits.maxRows || bytes > limits.maxBytes)
         throw capacityError();
-      summaries.push(summaryResult(row));
+      summaries.push(clusteringSummaryResult(row));
     }
   } catch (error) {
     if (
@@ -694,9 +705,12 @@ export async function getSampledTopicClusteringSummaries(
   timeRange: TopicTimeRange,
   limits: { maxRows: number; maxBytes: number },
   traces?: (window: TopicTimeRange) => Promise<TopicCohortTraces>,
-): Promise<{ summaries: TopicSummary[]; timeRange: TopicTimeRange }> {
+): Promise<{
+  summaries: TopicClusteringSummary[];
+  timeRange: TopicTimeRange;
+}> {
   // Vector bytes plus a 2 KB allowance for text; reading enforces the real size.
-  const rowBytes = embeddingConfig.embeddingDimensions * 8 + 2048;
+  const rowBytes = embeddingConfig.embeddingDimensions * 4 + 2048;
   const limit = Math.min(
     limits.maxRows,
     Math.floor(limits.maxBytes / rowBytes),
@@ -773,7 +787,7 @@ export async function getSampledTopicClusteringSummaries(
     sampleSql,
   )}
     ORDER BY unit_hash, trace_id LIMIT {limit:UInt64}`;
-  const summaries: TopicSummary[] = [];
+  const summaries: TopicClusteringSummary[] = [];
   let bytes = 0;
   for await (const row of queryClickhouseStream<SummaryRow>({
     query: `SELECT ${summaryColumns} FROM topic_facet_summaries
@@ -787,9 +801,9 @@ export async function getSampledTopicClusteringSummaries(
     ...options,
   })) {
     const { embedding, ...fields } = row;
-    bytes += embedding.length * 8 + JSON.stringify(fields).length * 2 + 256;
+    bytes += embedding.length * 4 + JSON.stringify(fields).length * 2 + 256;
     if (bytes > limits.maxBytes) break;
-    summaries.push(summaryResult(row));
+    summaries.push(clusteringSummaryResult(row));
   }
   return { summaries, timeRange: window };
 }
