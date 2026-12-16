@@ -9,8 +9,6 @@ export const USAGE_PRICE_USD_PER_100K_UNITS = 8;
 export const INCLUDED_UNITS_HOBBY_PLAN = 50_000;
 export const INCLUDED_UNITS_PAID_PLAN = 100_000;
 
-export type BillingProjectionVisibility = "full" | "units-only" | "hidden";
-
 export type BillingPeriodProjection = {
   projectedUnits: number;
   projectedUsageUsd: number;
@@ -75,19 +73,14 @@ export function projectBillingPeriodUsage({
 }
 
 /**
- * Decides whether and how the billing-period projection is shown on the
- * organization Billing settings page.
+ * Returns `{ includeUsd: boolean }` when the billing-period projection should
+ * be shown on the Billing settings page, or `null` when it should be hidden.
  *
- * - Shown only on Langfuse Cloud when the feature flag is enabled.
- * - Hidden for free/hobby and enterprise-trial orgs, and orgs without paid
- *   billing state.
- * - Self-serve paid orgs (active Stripe subscription or CHB attached plan
- *   without a manual plan override) see both projected USD and units ("full").
- * - Orgs with a manual plan override (AWS Marketplace or committed contracts)
- *   see projected units only ("units-only"), since list-price USD does not
- *   apply.
+ * Paid self-serve cloud orgs (non-legacy Stripe or CHB, no manual plan
+ * override) show ≈$ and units; manual-plan orgs (AWS Marketplace / committed
+ * contracts) show units only.
  */
-export function getBillingProjectionVisibility({
+export function resolveBillingProjectionVisibility({
   isCloud,
   isFlagEnabled,
   plan,
@@ -97,13 +90,17 @@ export function getBillingProjectionVisibility({
   isFlagEnabled: boolean;
   plan: Plan;
   cloudConfig: CloudConfigSchema | null | undefined;
-}): BillingProjectionVisibility {
-  if (!isCloud || !isFlagEnabled) return "hidden";
-  if (!isCloudPlan(plan)) return "hidden";
-  if (plan === "cloud:hobby" || plan === "cloud:enterprise-trial") {
-    return "hidden";
+}): { includeUsd: boolean } | null {
+  if (
+    !isCloud ||
+    !isFlagEnabled ||
+    !isCloudPlan(plan) ||
+    plan === "cloud:hobby" ||
+    plan === "cloud:enterprise-trial" ||
+    !hasPaidBillingState({ cloudConfig }) ||
+    cloudConfig?.stripe?.isLegacySubscription
+  ) {
+    return null;
   }
-  if (!hasPaidBillingState({ cloudConfig })) return "hidden";
-  if (cloudConfig?.plan) return "units-only";
-  return "full";
+  return { includeUsd: !cloudConfig?.plan };
 }

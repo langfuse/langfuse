@@ -1,45 +1,30 @@
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   BILLING_PROJECTION_MIN_ELAPSED_MS,
-  getBillingProjectionVisibility,
   includedUnitsForPlan,
   parseDbOrg,
   projectBillingPeriodUsage,
-  type Plan,
+  resolveBillingProjectionVisibility,
 } from "@langfuse/shared";
 import {
   BILLING_SETTLE_MS,
-  getBillableUnitCountsByProjectAndBucket,
+  getBillableUnitCountForProjectInRange,
   getOrganizationPlanServerSide,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { isCloudBillingEnabled } from "../utils/isCloudBillingEnabled";
-import {
-  type CloudPlan,
-  pricingPlans,
-} from "@/src/ee/features/billing/constants/pricingPlans";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type BillingUsageProjection = {
   projectedUnits: number;
-  /** List-price usage overage in USD, or null when only units should be shown (e.g. AWS Marketplace / committed contracts). */
+  /** List-price usage overage in USD, or null for manual-plan orgs (AWS Marketplace / committed contracts). */
   projectedUsageUsd: number | null;
 };
-
-function resolveIncludedUnits(plan: Plan): number {
-  const planConfig = pricingPlans[plan as CloudPlan];
-  if (planConfig && typeof planConfig.limits.units === "number") {
-    return planConfig.limits.units;
-  }
-  return includedUnitsForPlan(plan);
-}
 
 /**
  * Computes the projected end-of-period usage for an organization's Billing
  * settings page from the trailing 24-hour billable_events ingestion rate.
- * Returns null when the feature flag is off, the org is ineligible, the period
- * is less than 24 hours old, or there is no usage.
  */
 export async function getOrgUsageProjection({
   prisma,
@@ -58,10 +43,7 @@ export async function getOrgUsageProjection({
   const isFlagEnabled =
     env.LANGFUSE_CLOUD_BILLING_PROJECTION_ENABLED === "true";
 
-  if (!isCloud || !isFlagEnabled || !billingPeriod) {
-    return null;
-  }
-
+  if (!isCloud || !isFlagEnabled || !billingPeriod) return null;
   if (
     now.getTime() - billingPeriod.start.getTime() <
     BILLING_PROJECTION_MIN_ELAPSED_MS
@@ -84,30 +66,27 @@ export async function getOrgUsageProjection({
   const plan = getOrganizationPlanServerSide(
     parsedOrg.cloudConfig ?? undefined,
   );
-  const visibility = getBillingProjectionVisibility({
+  const visibility = resolveBillingProjectionVisibility({
     isCloud,
     isFlagEnabled,
     plan,
     cloudConfig: parsedOrg.cloudConfig,
   });
+  if (!visibility) return null;
 
-  if (visibility === "hidden") return null;
-
-  const projectIds = org.projects.map((p) => p.id);
   const rollingTo = new Date(now.getTime() - BILLING_SETTLE_MS);
   const rollingFrom = new Date(rollingTo.getTime() - DAY_MS);
 
-  const last24hUnits =
-    projectIds.length > 0
-      ? (
-          await getBillableUnitCountsByProjectAndBucket({
-            projectIds,
-            from: rollingFrom,
-            to: rollingTo,
-            granularity: "day",
-          })
-        ).reduce((sum, row) => sum + row.count, 0)
-      : 0;
+  const projectCounts = await Promise.all(
+    org.projects.map((project) =>
+      getBillableUnitCountForProjectInRange({
+        projectId: project.id,
+        from: rollingFrom,
+        to: rollingTo,
+      }),
+    ),
+  );
+  const last24hUnits = projectCounts.reduce((sum, count) => sum + count, 0);
 
   const projection = projectBillingPeriodUsage({
     cycleUnitsSoFar: usageCount,
@@ -115,14 +94,14 @@ export async function getOrgUsageProjection({
     periodStart: billingPeriod.start,
     periodEnd: billingPeriod.end,
     now,
-    includedUnits: resolveIncludedUnits(plan),
+    includedUnits: includedUnitsForPlan(plan),
   });
-
   if (!projection) return null;
 
   return {
     projectedUnits: projection.projectedUnits,
-    projectedUsageUsd:
-      visibility === "full" ? projection.projectedUsageUsd : null,
+    projectedUsageUsd: visibility.includeUsd
+      ? projection.projectedUsageUsd
+      : null,
   };
 }
