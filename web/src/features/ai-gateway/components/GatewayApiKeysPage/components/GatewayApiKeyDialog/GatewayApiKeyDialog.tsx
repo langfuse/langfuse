@@ -354,7 +354,6 @@ function OptionalSections({
           <GatewaySpendBudgetField
             subject="key"
             control={form.control}
-            required
             disabledReason={spendBudgetDisabledReason}
             modelsHref={modelsHref}
           />

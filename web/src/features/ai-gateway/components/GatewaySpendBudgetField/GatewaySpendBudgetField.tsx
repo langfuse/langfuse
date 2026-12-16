@@ -60,8 +60,6 @@ type GatewaySpendBudgetFieldProps<T extends GatewaySpendBudgetFormValues> = {
   control: Control<T>;
   /** What the budget caps: one key, all keys of a user, or the whole organization. */
   subject: keyof typeof requestsBySubject;
-  /** Marks the amount as required when the field is editable. */
-  required?: boolean;
   /** Locks the budget and explains why, e.g. while spend is not recorded. */
   disabledReason?: string;
   /** Links the "model has no price" callout to the Connections & Models overview, where each connection shows its unpriced models. */
@@ -74,7 +72,6 @@ export function GatewaySpendBudgetField<
 >({
   control,
   subject,
-  required,
   disabledReason,
   modelsHref,
 }: GatewaySpendBudgetFieldProps<T>) {
@@ -96,7 +93,6 @@ export function GatewaySpendBudgetField<
             budget={budget}
             subject={subject}
             label="Spend budget"
-            required={required}
             registerLabelTooltip={getTriggerProps}
           />
         </div>
@@ -109,19 +105,13 @@ export function GatewaySpendBudgetField<
 function GatewaySpendBudgetInputs<T extends GatewaySpendBudgetFormValues>({
   control,
   subject,
-  required,
   disabledReason,
   modelsHref,
 }: GatewaySpendBudgetFieldProps<T>) {
   const budget = useSpendBudget(control, subject, disabledReason, modelsHref);
 
   return (
-    <SpendBudgetSections
-      budget={budget}
-      subject={subject}
-      label="Budget"
-      required={required}
-    />
+    <SpendBudgetSections budget={budget} subject={subject} label="Budget" />
   );
 }
 
@@ -187,13 +177,11 @@ function SpendBudgetSections({
   budget,
   subject,
   label,
-  required,
   registerLabelTooltip,
 }: {
   budget: SpendBudget;
   subject: keyof typeof alertRecipientsBySubject;
   label: string;
-  required?: boolean;
   registerLabelTooltip?: TooltipTriggerPropsGetter;
 }) {
   return (
@@ -201,7 +189,7 @@ function SpendBudgetSections({
       <SpendBudgetControls
         budget={budget}
         label={label}
-        required={required && !budget.disabled}
+        required={!budget.disabled}
         registerLabelTooltip={registerLabelTooltip}
       />
       <DisabledReasonTooltip reason={budget.disabledReason}>
