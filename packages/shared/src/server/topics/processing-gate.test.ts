@@ -98,7 +98,7 @@ describe("isTopicsProcessingActive", () => {
   it("keeps the last known sampling rate when the lookup fails, and forgets it on invalidation", async () => {
     await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(1);
     const lastKnown = "langfuse:topics:processing-active:last-known:project-a";
-    expect(mocks.redis.set).toHaveBeenCalledWith(lastKnown, "1", "EX", 86_400);
+    expect(mocks.redis.set).toHaveBeenCalledWith(lastKnown, "1", "EX", 14_400);
     mocks.redis.get.mockImplementation(async (k: string) =>
       k === lastKnown ? "1" : null,
     );
@@ -107,6 +107,8 @@ describe("isTopicsProcessingActive", () => {
     await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(1);
     expect(mocks.redis.set).toHaveBeenCalledWith(key, "1", "EX", 30);
 
+    // A failed delete of the cached answer must not keep the last known rate.
+    mocks.redis.del.mockRejectedValueOnce(new Error("redis down"));
     await invalidateTopicsProcessingActive("project-a");
     expect(mocks.redis.del).toHaveBeenCalledWith(lastKnown);
   });

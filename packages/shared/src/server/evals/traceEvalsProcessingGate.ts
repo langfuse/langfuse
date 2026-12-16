@@ -17,7 +17,7 @@ const CACHE_KEY_PREFIX = "langfuse:trace-evals:processing-active";
 
 const cacheKey = (projectId: string) => `${CACHE_KEY_PREFIX}:${projectId}`;
 // A failed lookup falls back to this copy, so an outage does not drop an active project's traces.
-const LAST_KNOWN_TTL_SECONDS = 86_400;
+const LAST_KNOWN_TTL_SECONDS = 4 * 3600;
 const lastKnownKey = (projectId: string) =>
   `${CACHE_KEY_PREFIX}:last-known:${projectId}`;
 
@@ -67,16 +67,19 @@ export async function isTraceEvalsProcessingActive(
 export async function invalidateTraceEvalsProcessingActive(
   projectId: string,
 ): Promise<void> {
-  try {
-    // Separate commands: the keys can hash to different cluster slots.
-    await redis?.del(cacheKey(projectId));
-    await redis?.del(lastKnownKey(projectId));
-  } catch (error) {
-    logger.warn("Failed to invalidate trace evals processing state", {
-      projectId,
-      error,
-    });
-  }
+  // Separate commands: the keys can hash to different cluster slots, and one failed delete must not keep the other key.
+  await Promise.all(
+    [cacheKey(projectId), lastKnownKey(projectId)].map(async (key) => {
+      try {
+        await redis?.del(key);
+      } catch (error) {
+        logger.warn("Failed to invalidate trace evals processing state", {
+          key,
+          error,
+        });
+      }
+    }),
+  );
 }
 
 async function readCache(key: string): Promise<number | null> {
