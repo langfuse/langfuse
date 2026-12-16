@@ -201,7 +201,10 @@ export async function updateTopicFacet(
 ) {
   const { projectId } = actor;
   await assertTopicsConfigured(projectId);
-  const { facetId, outputConfig, ifRevision } = input;
+  const { facetId, ifRevision } = input;
+  const outputConfig = input.outputConfig
+    ? { patch: input.outputConfig }
+    : undefined;
   if (
     input.prompt === undefined &&
     input.outputDefinition === undefined &&
@@ -217,7 +220,12 @@ export async function updateTopicFacet(
     const prompt =
       input.prompt ??
       (await getPublicTopicFacet({ projectId, facetId })).prompt;
-    await createTopicFacetVersion({ ...input, projectId, prompt });
+    await createTopicFacetVersion({
+      ...input,
+      projectId,
+      prompt,
+      outputConfig,
+    });
   }
   await auditLog({
     ...actor,
@@ -331,7 +339,6 @@ export async function updateTopicMap(
   const before = await getTopicRule(projectId, id);
   if (!before) throw new LangfuseNotFoundError("Topic map not found.");
   await saveTopicRule({
-    ...before,
     ...input,
     projectId,
     id,

@@ -12,6 +12,7 @@ import {
   listTopicRules,
   readTopicExecution,
   readTopicRuleSetup,
+  updateTopicFacetOutputConfig,
 } from "@langfuse/shared/topics/server";
 import {
   createApiKey,
@@ -613,32 +614,49 @@ describe("unstable Topics public API access", () => {
       revision: expect.any(String),
     });
     const query = { facetId: create.body.id };
+    await updateTopicFacetOutputConfig({
+      projectId: project.projectId,
+      ...query,
+      outputConfig: {
+        clustering: { mode: "global" },
+        display: { hiddenLabels: ["other"], labelColors: { billing: "blue" } },
+      },
+    });
+    const current = await get(facetHandler, auth, query);
     const outputConfig = {
       clustering: { mode: "per_label" },
-      display: { hiddenLabels: ["other"] },
+      display: { hiddenLabels: ["other"], labelColors: { billing: "blue" } },
     };
     const display = await call(facetHandler, auth, "PATCH", query, {
-      ifRevision: create.body.revision,
-      outputConfig,
+      ifRevision: current.body.revision,
+      outputConfig: { clustering: outputConfig.clustering },
     });
     expect(display).toMatchObject({
       status: 200,
       body: { version: 1, outputConfig },
     });
-    expect(display.body.revision).not.toBe(create.body.revision);
+    expect(display.body.revision).not.toBe(current.body.revision);
     const prompt = "What specific issue prompted the refund request?";
     const stale = await call(facetHandler, auth, "PATCH", query, {
-      ifRevision: create.body.revision,
+      ifRevision: current.body.revision,
       prompt,
     });
     expect(stale.status).toBe(409);
     const edit = await call(facetHandler, auth, "PATCH", query, {
       ifRevision: display.body.revision,
       prompt,
+      outputConfig: { display: { hiddenLabels: [] } },
     });
     expect(edit).toMatchObject({
       status: 200,
-      body: { version: 2, prompt, outputConfig },
+      body: {
+        version: 2,
+        prompt,
+        outputConfig: {
+          clustering: outputConfig.clustering,
+          display: { hiddenLabels: [], labelColors: { billing: "blue" } },
+        },
+      },
     });
     expect(await call(facetsHandler, auth, "POST", {}, input)).toEqual(create);
     expect(
@@ -646,6 +664,15 @@ describe("unstable Topics public API access", () => {
         .status,
     ).toBe(409);
     expect(await get(facetHandler, auth, query)).toEqual(edit);
+    const clear = await call(facetHandler, auth, "PATCH", query, {
+      ifRevision: edit.body.revision,
+      outputDefinition: {},
+      outputConfig: { clustering: { mode: "global" } },
+    });
+    expect(clear).toMatchObject({
+      status: 200,
+      body: { version: 3, outputDefinition: null },
+    });
     const separateKey = await call(
       facetsHandler,
       project.auth,

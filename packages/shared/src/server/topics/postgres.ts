@@ -133,6 +133,38 @@ function facetOutputConfig(row: FacetRow): TopicFacetOutputConfig {
   };
 }
 
+type FacetConfigEdit =
+  | TopicFacetOutputConfig
+  | { patch: z.input<typeof topicFacetOutputConfigSchema> };
+
+/** Merge PATCH fields against the locked row. Full editor saves replace the config. */
+function serializeFacetConfigEdit(
+  facet: FacetRow,
+  edit: FacetConfigEdit,
+  definition: TopicFacetOutputDefinition | null,
+) {
+  if (!("patch" in edit)) return serializeFacetOutputConfig(edit, definition);
+  const current = facetOutputConfig(facet);
+  const { hiddenLabels, labelColors } = current.display;
+  // Inherit settings only for labels that still exist. Validate explicit edits as usual.
+  const labels = new Set(topicFacetLabelValues(definition));
+  return serializeFacetOutputConfig(
+    {
+      clustering: { ...current.clustering, ...edit.patch.clustering },
+      display: {
+        hiddenLabels: hiddenLabels.filter((label) => labels.has(label)),
+        labelColors:
+          labelColors &&
+          Object.fromEntries(
+            Object.entries(labelColors).filter(([label]) => labels.has(label)),
+          ),
+        ...edit.patch.display,
+      },
+    },
+    definition,
+  );
+}
+
 /** Rejects an output config that names labels the facet version does not define. */
 function serializeFacetOutputConfig(
   outputConfig: TopicFacetOutputConfig,
@@ -256,12 +288,14 @@ interface FacetVersionInput {
   prompt: string;
   /** Undefined keeps the latest version's definition; null removes it. */
   outputDefinition?: TopicFacetOutputDefinition | null;
-  /** Unversioned; undefined keeps the stored output config. */
-  outputConfig?: TopicFacetOutputConfig;
 }
 
 export async function createTopicFacet(
-  input: FacetVersionInput & { name: string; description: string },
+  input: FacetVersionInput & {
+    name: string;
+    description: string;
+    outputConfig?: TopicFacetOutputConfig;
+  },
 ): Promise<TopicFacet> {
   const name = input.name.trim();
   const row = await prisma.$transaction(async (tx) => {
@@ -313,7 +347,12 @@ export async function createTopicFacet(
 }
 
 export async function createTopicFacetVersion(
-  input: FacetVersionInput & { facetId: string; ifRevision?: string },
+  input: FacetVersionInput & {
+    facetId: string;
+    ifRevision?: string;
+    /** Unversioned; undefined keeps the stored output config. */
+    outputConfig?: FacetConfigEdit;
+  },
 ): Promise<TopicFacetVersion> {
   const row = await prisma.$transaction(async (tx) => {
     const facet = await lockFacet(tx, input);
@@ -330,7 +369,7 @@ export async function createTopicFacetVersion(
       await upsertFacetOutputConfig(
         tx,
         input,
-        serializeFacetOutputConfig(input.outputConfig, definition),
+        serializeFacetConfigEdit(facet, input.outputConfig, definition),
       );
     if (last?.prompt === prompt && isEqual(lastDefinition, definition))
       return last;
@@ -350,7 +389,7 @@ export async function createTopicFacetVersion(
 export async function updateTopicFacetOutputConfig(input: {
   projectId: string;
   facetId: string;
-  outputConfig: TopicFacetOutputConfig;
+  outputConfig: FacetConfigEdit;
   ifRevision?: string;
 }): Promise<TopicFacet> {
   const row = await prisma.$transaction(async (tx) => {
@@ -358,7 +397,8 @@ export async function updateTopicFacetOutputConfig(input: {
     await upsertFacetOutputConfig(
       tx,
       input,
-      serializeFacetOutputConfig(
+      serializeFacetConfigEdit(
+        facet,
         input.outputConfig,
         parseFacetOutputDefinition(facet.versions[0]?.outputDefinition),
       ),
@@ -650,7 +690,8 @@ export async function writeTopicRule(
           updatedAt: new Date(
             Math.max(Date.now(), existing.updatedAt.getTime() + 1),
           ),
-          ...(input.enabled !== undefined
+          // Unversioned saves may carry a stale status from a full rule read.
+          ...(input.ifRevision !== undefined && input.enabled !== undefined
             ? {
                 status: input.enabled
                   ? JobConfigState.ACTIVE

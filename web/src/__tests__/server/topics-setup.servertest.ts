@@ -27,6 +27,7 @@ import {
   listTopicRules,
   saveTopicRule,
   saveTopicsSetup,
+  setTopicRuleEnabled,
   setTopicsAutomaticProcessing,
 } from "@langfuse/shared/topics/server";
 
@@ -135,6 +136,11 @@ it("creates a paused map and accepts only one concurrent edit of its revision", 
     edits.find((result) => result.status === "rejected")?.reason,
   ).toMatchObject({ httpCode: 409 });
   expect(await listTopicRules(projectId)).toMatchObject([{ enabled: false }]);
+
+  // A facet attachment can still hold the rule as it was before a resume.
+  await setTopicRuleEnabled(projectId, rule.id, true);
+  const saved = await saveTopicRule({ ...rule, name: "Renamed" });
+  expect(saved.enabled).toBe(true);
 });
 
 describe("saveTopicsSetup", () => {

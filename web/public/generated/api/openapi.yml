@@ -19839,7 +19839,9 @@ components:
         mode:
           $ref: '#/components/schemas/unstableTopicFacetClusteringMode'
           nullable: true
-          description: Defaults to `global`.
+          description: >-
+            Defaults to `global` on creation. Omit on update to keep the current
+            mode.
     unstableTopicFacetDisplayInput:
       title: unstableTopicFacetDisplayInput
       type: object
@@ -19849,7 +19851,9 @@ components:
           items:
             type: string
           nullable: true
-          description: Defaults to an empty list.
+          description: >-
+            Defaults to an empty list on creation. Omit on update to keep the
+            current list, or send an empty list to show all labels.
     unstableTopicFacetPrompt:
       title: unstableTopicFacetPrompt
       type: string

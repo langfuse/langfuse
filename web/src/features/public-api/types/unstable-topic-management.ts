@@ -34,9 +34,18 @@ const outputDefinition = topicDefinitionInput
   .pipe(topicFacetOutputDefinitionSchema)
   .nullish();
 const { clustering, display } = topicFacetOutputConfigSchema.shape;
+// Keep omitted fields absent until PATCH can merge them with the locked facet.
 export const topicConfigInput = z.strictObject({
-  clustering: clustering.unwrap().strict().partial().optional(),
-  display: display.unwrap().strict().partial().optional(),
+  clustering: z
+    .strictObject({
+      mode: clustering.unwrap().shape.mode.unwrap().optional(),
+    })
+    .optional(),
+  display: z
+    .strictObject({
+      hiddenLabels: display.unwrap().shape.hiddenLabels.unwrap().optional(),
+    })
+    .optional(),
 });
 const outputConfig = topicConfigInput
   .pipe(topicFacetOutputConfigSchema)
@@ -56,7 +65,7 @@ export const UpdateTopicFacetBody = z
     ifRevision,
     prompt: prompt.optional(),
     outputDefinition,
-    outputConfig,
+    outputConfig: topicConfigInput.optional(),
   })
   .refine(
     (input) =>

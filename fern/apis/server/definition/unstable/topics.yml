@@ -1062,13 +1062,13 @@ types:
     properties:
       mode:
         type: optional<TopicFacetClusteringMode>
-        docs: Defaults to `global`.
+        docs: Defaults to `global` on creation. Omit on update to keep the current mode.
   # Source: packages/shared/src/topics/index.ts - topicFacetOutputConfigSchema
   TopicFacetDisplayInput:
     properties:
       hiddenLabels:
         type: optional<list<string>>
-        docs: Defaults to an empty list.
+        docs: Defaults to an empty list on creation. Omit on update to keep the current list, or send an empty list to show all labels.
   # Source: web/src/features/public-api/types/unstable-topic-management.ts - prompt
   TopicFacetPrompt:
     type: string

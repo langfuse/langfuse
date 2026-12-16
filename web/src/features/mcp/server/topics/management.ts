@@ -205,7 +205,9 @@ export const topicManagementTools = [
       outputDefinition: outputDefinition.describe(
         "Single-label options. Omit to keep current labels; pass {} to remove them.",
       ),
-      outputConfig: configBase,
+      outputConfig: configBase.describe(
+        "Omitted settings are preserved. Set display.hiddenLabels to [] to show all labels.",
+      ),
     }),
     inputSchema: updateFacet,
     run: (context, input) => management.updateTopicFacet(actor(context), input),
