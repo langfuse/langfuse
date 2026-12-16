@@ -8,6 +8,7 @@ import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCl
 import { env } from "@/src/env.mjs";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { api } from "@/src/utils/api";
 
 export function useMonthlyIngestionLimitBanner() {
   const session = useSession();
@@ -26,21 +27,36 @@ export function useMonthlyIngestionLimitBanner() {
     [organization, session.data],
   );
 
-  if (
-    !isCloudBilling ||
-    session.status !== "authenticated" ||
-    session.data?.environment.cloudIngestionLimitEnforcementEnabled !== true ||
-    !organization ||
-    organization.cloudMonthlyIngestionLimitState !== "BLOCKED"
-  ) {
+  const isBlocked = Boolean(
+    isCloudBilling &&
+    session.status === "authenticated" &&
+    session.data?.environment.cloudIngestionLimitEnforcementEnabled === true &&
+    organization &&
+    organization.cloudMonthlyIngestionLimitState === "BLOCKED",
+  );
+
+  const liveLimit = api.cloudBilling.getMonthlyIngestionLimit.useQuery(
+    { orgId: organization?.id ?? "" },
+    {
+      enabled: isBlocked && canManageBilling && Boolean(organization?.id),
+    },
+  );
+
+  if (!isBlocked || !organization) {
     return null;
   }
 
   // Usage and limit are only present for roles with billing usage access.
   return {
     organizationName: organization.name,
-    currentUsage: organization.cloudCurrentCycleUsage ?? undefined,
-    monthlyLimit: organization.cloudMonthlyIngestionLimit ?? undefined,
+    currentUsage:
+      liveLimit.data?.currentCycleUsage ??
+      organization.cloudCurrentCycleUsage ??
+      undefined,
+    monthlyLimit:
+      liveLimit.data?.monthlyIngestionLimit ??
+      organization.cloudMonthlyIngestionLimit ??
+      undefined,
     billingSettingsHref: canManageBilling
       ? `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/organization/${organization.id}/settings/billing`
       : undefined,
