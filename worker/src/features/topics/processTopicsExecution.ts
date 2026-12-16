@@ -98,6 +98,7 @@ import {
 } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { mergeDuplicateLeaves, type MergeVerdict } from "./mergeJudge";
+import { buildTopicHierarchy } from "./hierarchy";
 import {
   TopicMetrics,
   type TopicClaimSkipReason,
@@ -541,9 +542,16 @@ async function clusterFacet(
   progress: TopicFacetProgress,
   summaries: TopicSummary[],
   attempt: TopicRun | null,
-  previousRun: TopicRun | null,
+  previousMap: TopicRun | null,
 ) {
   const facetName = definition?.name;
+  // Parents are never fitted, carried or assigned: the leaf pipeline sees only leaves.
+  const previousParents =
+    previousMap?.topics.filter((topic) => topic.type === "parent") ?? [];
+  const previousRun = previousMap && {
+    ...previousMap,
+    topics: previousMap.topics.filter((topic) => topic.type !== "parent"),
+  };
   // Per label only when labels ship and the facet asks for it; otherwise one fit across all summaries.
   const perLabel =
     facetLabelsEnabled(scope.projectId) &&
@@ -1360,6 +1368,33 @@ async function clusterFacet(
           merge: merged.stats,
         },
       };
+    }
+    if (
+      !perLabel &&
+      (env.LANGFUSE_TOPICS_HIERARCHY === "true" ||
+        sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
+          scope.projectId,
+        ))
+    ) {
+      const counts = new Map(evidence.map((group) => [group.id, group.count]));
+      const built = await buildTopicHierarchy({
+        models,
+        runId: run.id,
+        createdAt: run.createdAt,
+        facetName,
+        leaves: topics,
+        previousLeaves: previous?.topics ?? [],
+        previousParents: previous ? previousParents : [],
+        rebuild: !claimPrevious,
+        size: (leaf) =>
+          counts.get(leaf.topicVersionId) ??
+          (typeof leaf.metadata.effectiveMemberCount === "number"
+            ? leaf.metadata.effectiveMemberCount
+            : 1),
+      });
+      topics = built.topics;
+      if (built.stats)
+        run = { ...run, config: { ...run.config, hierarchy: built.stats } };
     }
     topics.push(...absentTopics);
     run = await saveTopicRun({
