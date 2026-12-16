@@ -34,6 +34,7 @@ export type GatewayAssignedPolicyRecord = {
   type: GatewayPolicyType;
   name: string;
   config: unknown;
+  isOrgWide: boolean;
   /**
    * Non-empty when the policy matched the caller strictly through GROUP
    * assignments; empty when matched via ORGANIZATION, USER, or API_KEY.
@@ -55,10 +56,18 @@ export type GatewayPolicyTypeSpec<TConfig extends Prisma.InputJsonValue> = {
   everyoneLabel: string;
   maxPerOrganization: number;
   maxBulkCount: number;
+  /**
+   * When true, at most one policy of this type per organization may target
+   * `ORGANIZATION` ("Everyone"), enforced by both application checks and a
+   * database partial unique index.
+   */
+  singleDefaultPolicy?: boolean;
   messages: {
     plural: string;
     emptyAssignments: string;
     duplicateName: string;
+    duplicateDefaultPolicy?: string;
+    bulkDefaultPolicy?: string;
     notFound: string;
     concurrentEdit: string;
   };
@@ -68,8 +77,8 @@ export type GatewayPolicyTypeSpec<TConfig extends Prisma.InputJsonValue> = {
 /**
  * Shared storage, assignment validation, optimistic locking, bulk-operation,
  * cache-invalidation, audit-logging, and `/resolve` lookup engine for unified
- * stateless `GatewayPolicy` types (`MODEL_RATE_LIMIT`, and future
- * `MODEL_ACCESS` / `MCP_ACCESS`).
+ * stateless `GatewayPolicy` types (`MODEL_ACCESS`, `MODEL_RATE_LIMIT`, and
+ * future `MCP_ACCESS`).
  */
 export class GatewayPolicyService {
   private readonly repository: GatewayPolicyRepository;
@@ -84,13 +93,16 @@ export class GatewayPolicyService {
    */
   async resolveAssignedForKey(params: {
     organizationId: string;
-    apiKeyId: string;
+    apiKeyId?: string | null;
     userId: string | null;
     includeGroups?: boolean;
     types?: readonly GatewayPolicyType[];
   }): Promise<GatewayAssignedPolicyRecord[]> {
     const policies = await this.repository.findAssigned(params);
     return policies.map((policy) => {
+      const isOrgWide = policy.assignments.some(
+        (assignment) => assignment.scope === "ORGANIZATION",
+      );
       const matchedNonGroup = policy.assignments.some(
         (assignment) => assignment.scope !== "GROUP",
       );
@@ -109,8 +121,40 @@ export class GatewayPolicyService {
         type: policy.type,
         name: policy.name,
         config: policy.config,
+        isOrgWide,
         matchedGroupIds,
       };
+    });
+  }
+
+  listMatching<TConfig extends Prisma.InputJsonValue>(
+    spec: GatewayPolicyTypeSpec<TConfig>,
+    params: { organizationId: string; searchQuery?: string },
+  ) {
+    return this.repository.listMatching({
+      organizationId: params.organizationId,
+      type: spec.type,
+      searchQuery: params.searchQuery,
+    });
+  }
+
+  findDefaultPolicyId<TConfig extends Prisma.InputJsonValue>(
+    spec: GatewayPolicyTypeSpec<TConfig>,
+    organizationId: string,
+  ) {
+    return this.repository.findDefaultPolicyId({
+      organizationId,
+      type: spec.type,
+    });
+  }
+
+  findAllWithAssignments<TConfig extends Prisma.InputJsonValue>(
+    spec: GatewayPolicyTypeSpec<TConfig>,
+    organizationId: string,
+  ) {
+    return this.repository.findAllWithAssignments({
+      organizationId,
+      type: spec.type,
     });
   }
 
@@ -173,6 +217,14 @@ export class GatewayPolicyService {
           `Organizations can have at most ${spec.maxPerOrganization} ${spec.messages.plural}`,
         );
       }
+      if (spec.singleDefaultPolicy) {
+        await this.assertSingleDefaultPolicy(
+          repo,
+          spec,
+          params.organizationId,
+          assignments,
+        );
+      }
 
       return repo.create({
         organizationId: params.organizationId,
@@ -208,13 +260,12 @@ export class GatewayPolicyService {
       organizationId: string;
       id: string;
       name: string;
-      config: TConfig;
+      config: TConfig | ((existing: TConfig) => TConfig);
       expectedUpdatedAt?: Date;
       assignments: GatewayTargetAssignmentInput[];
       session: OrgAuthedContext["session"];
     },
   ) {
-    const config = spec.parseConfig(params.config);
     const existing = await this.repository.findById({
       organizationId: params.organizationId,
       type: spec.type,
@@ -223,6 +274,12 @@ export class GatewayPolicyService {
     if (!existing) {
       throw new LangfuseNotFoundError(spec.messages.notFound);
     }
+
+    const config = spec.parseConfig(
+      typeof params.config === "function"
+        ? params.config(spec.parseConfig(existing.config))
+        : params.config,
+    );
 
     const assignments = await normalizeAndValidateGatewayTargetAssignments(
       this.prisma,
@@ -236,6 +293,22 @@ export class GatewayPolicyService {
 
     const updated = await this.writePolicy(spec, async (tx) => {
       const repo = new GatewayPolicyRepository(tx);
+      if (
+        spec.singleDefaultPolicy &&
+        assignments.some((assignment) => assignment.scope === "ORGANIZATION")
+      ) {
+        await repo.lockOrganizationForPolicyType(
+          params.organizationId,
+          spec.type,
+        );
+        await this.assertSingleDefaultPolicy(
+          repo,
+          spec,
+          params.organizationId,
+          assignments,
+          params.id,
+        );
+      }
       const saved = await repo.update({
         organizationId: params.organizationId,
         type: spec.type,
@@ -306,6 +379,28 @@ export class GatewayPolicyService {
           before: existing,
           after: [] as GatewayPolicyRecord[],
         };
+      }
+      if (
+        spec.singleDefaultPolicy &&
+        assignments.some((assignment) => assignment.scope === "ORGANIZATION")
+      ) {
+        if (existing.length > 1) {
+          throw new InvalidRequestError(
+            spec.messages.bulkDefaultPolicy ??
+              "Only one policy can apply to Everyone (default)",
+          );
+        }
+        await repo.lockOrganizationForPolicyType(
+          params.organizationId,
+          spec.type,
+        );
+        await this.assertSingleDefaultPolicy(
+          repo,
+          spec,
+          params.organizationId,
+          assignments,
+          existing[0]!.id,
+        );
       }
       const updated = await repo.replaceAssignmentsForIds({
         organizationId: params.organizationId,
@@ -417,6 +512,31 @@ export class GatewayPolicyService {
     return ids;
   }
 
+  private async assertSingleDefaultPolicy<
+    TConfig extends Prisma.InputJsonValue,
+  >(
+    repo: GatewayPolicyRepository,
+    spec: GatewayPolicyTypeSpec<TConfig>,
+    organizationId: string,
+    assignments: readonly GatewayTargetAssignmentInput[],
+    excludePolicyId?: string,
+  ) {
+    if (
+      !assignments.some((assignment) => assignment.scope === "ORGANIZATION")
+    ) {
+      return;
+    }
+    const existingDefaultId = await repo.findDefaultPolicyId({
+      organizationId,
+      type: spec.type,
+    });
+    if (existingDefaultId !== null && existingDefaultId !== excludePolicyId) {
+      throw new LangfuseConflictError(
+        spec.messages.duplicateDefaultPolicy ?? spec.messages.duplicateName,
+      );
+    }
+  }
+
   private async writePolicy<T, TConfig extends Prisma.InputJsonValue>(
     spec: GatewayPolicyTypeSpec<TConfig>,
     run: (tx: Prisma.TransactionClient) => Promise<T>,
@@ -428,6 +548,18 @@ export class GatewayPolicyService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       ) {
+        const target = String(error.meta?.target ?? "");
+        if (
+          spec.singleDefaultPolicy &&
+          (target.includes("org_model_access_key") ||
+            error.message.includes(
+              "gateway_policy_assignments_org_model_access_key",
+            ))
+        ) {
+          throw new LangfuseConflictError(
+            spec.messages.duplicateDefaultPolicy ?? spec.messages.duplicateName,
+          );
+        }
         throw new LangfuseConflictError(spec.messages.duplicateName);
       }
       throw error;

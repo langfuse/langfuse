@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto";
-import { prisma, Role } from "@langfuse/shared/src/db";
+import { readFileSync } from "fs";
+import path from "path";
+import { type Prisma, prisma, Role } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
@@ -11,6 +13,7 @@ import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import { GatewayModelAccessConfigSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
@@ -666,17 +669,18 @@ describe("AI Gateway model access policies", () => {
 
     const policyIds = [orgAPolicy.id, orgBPolicy.id];
     const readPolicies = () =>
-      prisma.gatewayModelAccessPolicy.findMany({
-        where: { id: { in: policyIds } },
+      prisma.gatewayPolicy.findMany({
+        where: { id: { in: policyIds }, type: "MODEL_ACCESS" },
         orderBy: { id: "asc" },
         select: {
           id: true,
           organizationId: true,
+          type: true,
           name: true,
-          allowedModels: true,
-          onlyPricedModels: true,
+          config: true,
           assignments: {
             select: {
+              policyType: true,
               scope: true,
               groupId: true,
               userId: true,
@@ -1149,5 +1153,396 @@ describe("AI Gateway model access policies", () => {
       });
     expect(renamedDefault.allowFastMode).toBe(false);
     expect(renamedDefault.maxReasoningLevel).toBe("low");
+
+    const stored = await prisma.gatewayPolicy.findUniqueOrThrow({
+      where: { id: defaultPolicy.id },
+      include: { assignments: true },
+    });
+    expect(stored.type).toBe("MODEL_ACCESS");
+    expect(stored.config).toEqual({
+      modelPatterns: ["*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "low",
+    });
+    expect(stored.assignments[0]?.policyType).toBe("MODEL_ACCESS");
+  });
+
+  it("migrates legacy model access policy data into gateway_policies, enforces org-default uniqueness, and drops old tables", async () => {
+    const schema = `test_gw_policy_mig_${randomUUID().replace(/-/g, "")}`;
+    const migrationsDir = path.resolve(
+      __dirname,
+      "../../../../packages/shared/prisma/migrations",
+    );
+    const loadMigration = (folder: string) =>
+      readFileSync(path.join(migrationsDir, folder, "migration.sql"), "utf8");
+
+    const runInSchema = <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
+        return fn(tx);
+      });
+
+    const execSqlScript = async (
+      tx: Prisma.TransactionClient,
+      script: string,
+    ) => {
+      for (const statement of splitSqlStatements(script)) {
+        await tx.$executeRawUnsafe(statement);
+      }
+    };
+
+    await prisma.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+    try {
+      await runInSchema(async (tx) => {
+        await tx.$executeRawUnsafe(
+          `CREATE TABLE "organizations" ("id" TEXT PRIMARY KEY)`,
+        );
+        await tx.$executeRawUnsafe(
+          `CREATE TABLE "users" ("id" TEXT PRIMARY KEY)`,
+        );
+        await tx.$executeRawUnsafe(
+          `CREATE TABLE "api_keys" ("id" TEXT PRIMARY KEY)`,
+        );
+        await tx.$executeRawUnsafe(
+          `CREATE TABLE "groups" ("id" TEXT PRIMARY KEY)`,
+        );
+        await tx.$executeRawUnsafe(
+          `CREATE TABLE "gateway_ai_connections" ("organization_id" TEXT NOT NULL, "name" TEXT NOT NULL, "allowed_models" JSONB)`,
+        );
+
+        await execSqlScript(
+          tx,
+          loadMigration("20261203140000_add_gateway_model_access_policies"),
+        );
+        await execSqlScript(
+          tx,
+          loadMigration("20261204150000_add_gateway_policy_request_options"),
+        );
+        await execSqlScript(
+          tx,
+          loadMigration("20261215150000_add_gateway_policies"),
+        );
+
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "organizations" ("id") VALUES ('org-1'), ('org-2')`,
+        );
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "users" ("id") VALUES ('user-1')`,
+        );
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "api_keys" ("id") VALUES ('key-1')`,
+        );
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "groups" ("id") VALUES ('group-1')`,
+        );
+
+        // Pre-existing MODEL_RATE_LIMIT policy sharing the same name ("Default")
+        // and ORGANIZATION scope to confirm both types coexist cleanly.
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "gateway_policies" ("id", "organization_id", "type", "name", "config", "created_by")
+          VALUES (
+            'rl-org1-default',
+            'org-1',
+            'MODEL_RATE_LIMIT',
+            'Default',
+            '{"limits":[{"metric":"requests","window":"minute","value":60}],"modelPatterns":[],"callerScope":"per_api_key","modelScope":"per_model"}'::jsonb,
+            'user-1'
+          )
+        `);
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "gateway_policy_assignments" ("id", "policy_id", "policy_type", "organization_id", "scope")
+          VALUES ('assign-rl-org1', 'rl-org1-default', 'MODEL_RATE_LIMIT', 'org-1', 'ORGANIZATION')
+        `);
+
+        // Realistic legacy model access policies across 2 orgs and all 4 assignment scopes.
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "gateway_model_access_policies"
+            ("id", "organization_id", "name", "allowed_models", "only_priced_models", "allow_fast_mode", "max_reasoning_level", "created_by", "created_at", "updated_at")
+          VALUES
+            ('pol-org1-default', 'org-1', 'Default', '["*"]'::jsonb, true, true, NULL, 'user-1', '2026-12-05T10:00:00.000Z', '2026-12-06T11:30:00.000Z'),
+            ('pol-org1-eng', 'org-1', 'Engineering', '["openai:gpt-5*", "-openai:gpt-5-nano"]'::jsonb, false, false, 'XHIGH', 'user-1', '2026-12-07T08:15:00.000Z', '2026-12-08T09:45:00.000Z'),
+            ('pol-org1-empty', 'org-1', 'Suspended', '[]'::jsonb, true, false, 'MINIMAL', NULL, '2026-12-09T00:00:00.000Z', '2026-12-09T00:00:00.000Z'),
+            ('pol-org2-default', 'org-2', 'Default', '["anthropic:claude-*"]'::jsonb, false, false, 'LOW', NULL, '2026-12-10T12:00:00.000Z', '2026-12-10T12:00:00.000Z')
+        `);
+        await tx.$executeRawUnsafe(`
+          INSERT INTO "gateway_model_access_policy_assignments"
+            ("id", "policy_id", "organization_id", "scope", "api_key_id", "user_id", "group_id", "created_at")
+          VALUES
+            ('assign-org1-default', 'pol-org1-default', 'org-1', 'ORGANIZATION', NULL, NULL, NULL, '2026-12-05T10:00:00.000Z'),
+            ('assign-org1-group', 'pol-org1-eng', 'org-1', 'GROUP', NULL, NULL, 'group-1', '2026-12-07T08:15:00.000Z'),
+            ('assign-org1-user', 'pol-org1-eng', 'org-1', 'USER', NULL, 'user-1', NULL, '2026-12-07T08:16:00.000Z'),
+            ('assign-org1-key', 'pol-org1-eng', 'org-1', 'API_KEY', 'key-1', NULL, NULL, '2026-12-07T08:17:00.000Z'),
+            ('assign-org2-default', 'pol-org2-default', 'org-2', 'ORGANIZATION', NULL, NULL, NULL, '2026-12-10T12:00:00.000Z')
+        `);
+      });
+
+      // Run the migration SQL verbatim.
+      const migrationSql = loadMigration(
+        "20261216150000_migrate_gateway_model_access_policies",
+      );
+      await runInSchema((tx) => execSqlScript(tx, migrationSql));
+
+      // Verify migrated policies, configs, timestamps, assignments, and dropped objects.
+      const verified = await runInSchema(async (tx) => {
+        const policies = await tx.$queryRawUnsafe<
+          Array<{
+            id: string;
+            organization_id: string;
+            type: string;
+            name: string;
+            config: unknown;
+            created_by: string | null;
+            created_at: Date;
+            updated_at: Date;
+          }>
+        >(`
+          SELECT "id", "organization_id", "type"::text, "name", "config", "created_by", "created_at", "updated_at"
+          FROM "gateway_policies"
+          ORDER BY "id" ASC
+        `);
+
+        const assignments = await tx.$queryRawUnsafe<
+          Array<{
+            id: string;
+            policy_id: string;
+            policy_type: string;
+            organization_id: string;
+            scope: string;
+            api_key_id: string | null;
+            user_id: string | null;
+            group_id: string | null;
+            created_at: Date;
+          }>
+        >(`
+          SELECT "id", "policy_id", "policy_type"::text, "organization_id", "scope"::text, "api_key_id", "user_id", "group_id", "created_at"
+          FROM "gateway_policy_assignments"
+          ORDER BY "id" ASC
+        `);
+
+        const remainingLegacy = await tx.$queryRawUnsafe<
+          Array<{
+            old_policies: string | null;
+            old_assignments: string | null;
+            old_scope_type: string | null;
+            old_reasoning_type: string | null;
+          }>
+        >(`
+          SELECT
+            to_regclass('gateway_model_access_policies')::text AS old_policies,
+            to_regclass('gateway_model_access_policy_assignments')::text AS old_assignments,
+            (
+              SELECT t.typname
+              FROM pg_type t
+              JOIN pg_namespace n ON n.oid = t.typnamespace
+              WHERE n.nspname = '${schema}' AND t.typname = 'GatewayModelAccessAssignmentScope'
+            ) AS old_scope_type,
+            (
+              SELECT t.typname
+              FROM pg_type t
+              JOIN pg_namespace n ON n.oid = t.typnamespace
+              WHERE n.nspname = '${schema}' AND t.typname = 'GatewayReasoningLevel'
+            ) AS old_reasoning_type
+        `);
+
+        return { policies, assignments, remainingLegacy: remainingLegacy[0]! };
+      });
+
+      expect(verified.remainingLegacy).toEqual({
+        old_policies: null,
+        old_assignments: null,
+        old_scope_type: null,
+        old_reasoning_type: null,
+      });
+
+      const modelAccessPolicies = verified.policies.filter(
+        (p) => p.type === "MODEL_ACCESS",
+      );
+      expect(modelAccessPolicies).toHaveLength(4);
+      expect(
+        verified.policies.filter((p) => p.type === "MODEL_RATE_LIMIT"),
+      ).toHaveLength(1);
+
+      const byId = new Map(modelAccessPolicies.map((p) => [p.id, p]));
+      expect(byId.get("pol-org1-default")).toMatchObject({
+        organization_id: "org-1",
+        type: "MODEL_ACCESS",
+        name: "Default",
+        created_by: "user-1",
+        created_at: new Date("2026-12-05T10:00:00.000Z"),
+        updated_at: new Date("2026-12-06T11:30:00.000Z"),
+      });
+      expect(
+        GatewayModelAccessConfigSchema.parse(
+          byId.get("pol-org1-default")!.config,
+        ),
+      ).toEqual({
+        modelPatterns: ["*"],
+        onlyPricedModels: true,
+        allowFastMode: true,
+        maxReasoningLevel: null,
+      });
+      expect(
+        GatewayModelAccessConfigSchema.parse(byId.get("pol-org1-eng")!.config),
+      ).toEqual({
+        modelPatterns: ["openai:gpt-5*", "-openai:gpt-5-nano"],
+        onlyPricedModels: false,
+        allowFastMode: false,
+        maxReasoningLevel: "xhigh",
+      });
+      expect(
+        GatewayModelAccessConfigSchema.parse(
+          byId.get("pol-org1-empty")!.config,
+        ),
+      ).toEqual({
+        modelPatterns: [],
+        onlyPricedModels: true,
+        allowFastMode: false,
+        maxReasoningLevel: "minimal",
+      });
+      expect(
+        GatewayModelAccessConfigSchema.parse(
+          byId.get("pol-org2-default")!.config,
+        ),
+      ).toEqual({
+        modelPatterns: ["anthropic:claude-*"],
+        onlyPricedModels: false,
+        allowFastMode: false,
+        maxReasoningLevel: "low",
+      });
+
+      expect(verified.assignments).toEqual([
+        {
+          id: "assign-org1-default",
+          policy_id: "pol-org1-default",
+          policy_type: "MODEL_ACCESS",
+          organization_id: "org-1",
+          scope: "ORGANIZATION",
+          api_key_id: null,
+          user_id: null,
+          group_id: null,
+          created_at: new Date("2026-12-05T10:00:00.000Z"),
+        },
+        {
+          id: "assign-org1-group",
+          policy_id: "pol-org1-eng",
+          policy_type: "MODEL_ACCESS",
+          organization_id: "org-1",
+          scope: "GROUP",
+          api_key_id: null,
+          user_id: null,
+          group_id: "group-1",
+          created_at: new Date("2026-12-07T08:15:00.000Z"),
+        },
+        {
+          id: "assign-org1-key",
+          policy_id: "pol-org1-eng",
+          policy_type: "MODEL_ACCESS",
+          organization_id: "org-1",
+          scope: "API_KEY",
+          api_key_id: "key-1",
+          user_id: null,
+          group_id: null,
+          created_at: new Date("2026-12-07T08:17:00.000Z"),
+        },
+        {
+          id: "assign-org1-user",
+          policy_id: "pol-org1-eng",
+          policy_type: "MODEL_ACCESS",
+          organization_id: "org-1",
+          scope: "USER",
+          api_key_id: null,
+          user_id: "user-1",
+          group_id: null,
+          created_at: new Date("2026-12-07T08:16:00.000Z"),
+        },
+        {
+          id: "assign-org2-default",
+          policy_id: "pol-org2-default",
+          policy_type: "MODEL_ACCESS",
+          organization_id: "org-2",
+          scope: "ORGANIZATION",
+          api_key_id: null,
+          user_id: null,
+          group_id: null,
+          created_at: new Date("2026-12-10T12:00:00.000Z"),
+        },
+        expect.objectContaining({
+          id: "assign-rl-org1",
+          policy_id: "rl-org1-default",
+          policy_type: "MODEL_RATE_LIMIT",
+          organization_id: "org-1",
+          scope: "ORGANIZATION",
+        }),
+      ]);
+
+      // Partial unique index enforces at most one ORGANIZATION MODEL_ACCESS assignment per org.
+      await expect(
+        runInSchema((tx) =>
+          tx.$executeRawUnsafe(`
+            INSERT INTO "gateway_policy_assignments" ("id", "policy_id", "policy_type", "organization_id", "scope")
+            VALUES ('assign-org1-dup-default', 'pol-org1-empty', 'MODEL_ACCESS', 'org-1', 'ORGANIZATION')
+          `),
+        ),
+      ).rejects.toThrow(/gateway_policy_assignments_org_model_access_key/);
+
+      // Re-running the migration once old tables are dropped is a safe no-op.
+      await runInSchema((tx) => execSqlScript(tx, migrationSql));
+    } finally {
+      await prisma.$executeRawUnsafe(
+        `DROP SCHEMA IF EXISTS "${schema}" CASCADE`,
+      );
+    }
   });
 });
+
+function splitSqlStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let current = "";
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+  let inDollarQuote = false;
+
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
+
+    if (
+      !inSingleQuote &&
+      !inDoubleQuote &&
+      !inDollarQuote &&
+      ch === "-" &&
+      next === "-"
+    ) {
+      while (i < sql.length && sql[i] !== "\n") i += 1;
+      continue;
+    }
+    if (!inSingleQuote && !inDoubleQuote && ch === "$" && next === "$") {
+      inDollarQuote = !inDollarQuote;
+      current += "$$";
+      i += 1;
+      continue;
+    }
+    if (!inDollarQuote && !inDoubleQuote && ch === "'") {
+      inSingleQuote = !inSingleQuote;
+      current += ch;
+      continue;
+    }
+    if (!inDollarQuote && !inSingleQuote && ch === '"') {
+      inDoubleQuote = !inDoubleQuote;
+      current += ch;
+      continue;
+    }
+    if (!inSingleQuote && !inDoubleQuote && !inDollarQuote && ch === ";") {
+      const trimmed = current.trim();
+      if (trimmed.length > 0) statements.push(trimmed);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+
+  const trailing = current.trim();
+  if (trailing.length > 0) statements.push(trailing);
+  return statements;
+}

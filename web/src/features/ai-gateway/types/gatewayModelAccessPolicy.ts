@@ -27,6 +27,19 @@ export const GatewayModelAccessPolicyAssignmentsInputSchema =
 export const GatewayReasoningLevelSchema = z.enum(GATEWAY_REASONING_LEVELS);
 export type GatewayReasoningLevel = z.infer<typeof GatewayReasoningLevelSchema>;
 
+/** Stored `config` JSONB shape for `GatewayPolicy` rows with `type = MODEL_ACCESS`. */
+export const GatewayModelAccessConfigSchema = z
+  .object({
+    modelPatterns: z.array(z.string()).default([]),
+    onlyPricedModels: z.boolean().default(false),
+    allowFastMode: z.boolean().default(true),
+    maxReasoningLevel: GatewayReasoningLevelSchema.nullable().default(null),
+  })
+  .strict();
+export type GatewayModelAccessConfig = z.infer<
+  typeof GatewayModelAccessConfigSchema
+>;
+
 export type GatewayPolicyRequestOptions = {
   allowFastMode: boolean;
   maxReasoningLevel: GatewayReasoningLevel | null;

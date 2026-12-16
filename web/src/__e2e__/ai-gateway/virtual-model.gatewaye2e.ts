@@ -536,8 +536,8 @@ describe("AI Gateway Virtual Models E2E", () => {
       } finally {
         try {
           if (createdPolicyIds.length > 0) {
-            await prisma.gatewayModelAccessPolicy.deleteMany({
-              where: { id: { in: createdPolicyIds } },
+            await prisma.gatewayPolicy.deleteMany({
+              where: { id: { in: createdPolicyIds }, type: "MODEL_ACCESS" },
             });
           }
           if (createdKeyIds.length > 0) {
