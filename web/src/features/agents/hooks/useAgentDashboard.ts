@@ -187,21 +187,25 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     {
       label: "Runs",
       value: summary.data ? compactNumberFormatter(summary.data.total) : "—",
+      muted: !summary.data?.total,
       busy: summary.isPending,
     },
     {
       label: "Latency p95",
       value: timed ? latencyFormatter(Number(p95)) : "—",
+      muted: !timed || Number(p95) === 0,
       busy: latency.isPending,
     },
     {
       label: "Cost",
       value: priced ? costFormatter(spend) : "—",
+      muted: !priced || spend === 0,
       busy: cost.isPending,
     },
     {
       label: "Error rate",
       value: rated ? percent.format(errorCount / runCount) : "—",
+      muted: !rated || errorCount === 0,
       busy: runs.isPending,
     },
   ];
@@ -258,9 +262,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
         (recordedModelCalls === 0
           ? {
               type: "empty" as const,
-              message: "Recorded cost unavailable",
-              description:
-                "No matching generations have a recorded total cost.",
+              message: "No data",
             }
           : undefined),
     },

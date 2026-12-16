@@ -11,12 +11,17 @@ import { eventsSearchRegistry } from "@/src/features/events/config/eventsSearchR
 import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFilterOptions";
 import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
 import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
+import { lockedQuery } from "@/src/features/search-bar/lib/fns/lockedQuery";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
 import { AgentDetailSplit } from "./AgentDetailSplit";
 import { AGENT_TRACE_ID_FILTER } from "../lib/agentQueries";
 import { agentRowsHref } from "../lib/agentLinks";
-import { splitAgentSearchFilters } from "../lib/agentSearch";
+import {
+  projectAgentSearchFilters,
+  splitAgentSearchFilters,
+  withAgentSearchField,
+} from "../lib/agentSearch";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
@@ -28,7 +33,10 @@ const PICK_COLUMNS = { model: "providedModelName", tool: "name" } as const;
 const SEARCH_REGISTRY = {
   ...eventsSearchRegistry(["topics"]),
   aiFilterPrompt: false,
+  searchPlaceholder: "Search",
 };
+/** Knows the scope fields, so the scope can be drawn; the editable query cannot type them. */
+const SCOPE_REGISTRY = withAgentSearchField(SEARCH_REGISTRY);
 const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
 const PAGE_SIZE = 20;
 type Rows = "runs" | "observations";
@@ -81,6 +89,15 @@ export function AgentDetail({
   const shownFilters = useMemo(
     () => splitAgentSearchFilters(core.searchBarFilterState, false).filters,
     [core.searchBarFilterState],
+  );
+  // The scope is shown in the bar, locked.
+  const scopeQuery = useMemo(
+    () =>
+      lockedQuery(
+        projectAgentSearchFilters([], name, rows === "runs"),
+        SCOPE_REGISTRY,
+      ),
+    [name, rows],
   );
   // A changed list starts at its first page with no row open.
   const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
@@ -170,6 +187,7 @@ export function AgentDetail({
             }}
             onRequestColumns={options.requestColumns}
             erroredColumns={options.erroredColumns}
+            locked={scopeQuery}
             spacing="flush"
           />
         </div>

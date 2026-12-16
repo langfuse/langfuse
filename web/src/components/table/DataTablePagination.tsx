@@ -163,10 +163,10 @@ export function DataTablePagination<TData>({
       ) : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-4 gap-y-2 @min-[520px]/pagination:gap-x-6 @min-[720px]/pagination:gap-x-8">
         <div className="flex shrink-0 items-center gap-2">
-          <p className="text-sm whitespace-nowrap @min-[440px]/pagination:hidden">
+          <p className="text-muted-foreground text-sm whitespace-nowrap @min-[440px]/pagination:hidden">
             Rows
           </p>
-          <p className="hidden text-sm whitespace-nowrap @min-[440px]/pagination:block">
+          <p className="text-muted-foreground hidden text-sm whitespace-nowrap @min-[440px]/pagination:block">
             Rows per page
           </p>
           <Select
@@ -191,7 +191,7 @@ export function DataTablePagination<TData>({
           </Select>
         </div>
         <div className="flex shrink-0 flex-nowrap items-center gap-x-4 @min-[520px]/pagination:gap-x-6">
-          <div className="flex items-center justify-center gap-1 text-sm whitespace-nowrap">
+          <div className="text-muted-foreground flex items-center justify-center gap-1 text-sm whitespace-nowrap">
             {table.getPageCount() !== -1 ? (
               <>
                 Page
@@ -213,7 +213,7 @@ export function DataTablePagination<TData>({
                     onBlur={(e) => {
                       handlePageNavigation(e.target.value);
                     }}
-                    className="h-8 appearance-none"
+                    className="text-foreground h-8 appearance-none"
                     style={{
                       width: `${3 + Math.max(1, pageCount.toString().length)}ch`,
                     }}

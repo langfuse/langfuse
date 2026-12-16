@@ -15,6 +15,9 @@ const percent = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 const LATENCY_SERIES = ["p50", "p75", "p90", "p95", "p99"];
+const ERROR_RATE_COLORS = {
+  "Error rate": { color: "hsl(var(--destructive))" },
+};
 
 /** Fewer runs than the period before read red, more read green. */
 function changeTone(change: string) {
@@ -50,6 +53,7 @@ export function AgentStatChart({
     "Error rate": {
       chartType: "LINE_TIME_SERIES",
       data: dashboard.errorRate.data,
+      config: ERROR_RATE_COLORS,
       label: "Error rate",
       missingValue: "gap",
       metricFormatter: (value) => ({ main: percent.format(value) }),
@@ -100,7 +104,7 @@ export function AgentStatChart({
           selected={selected}
           onSelect={setSelected}
         />
-        <div className="h-60 p-4">
+        <div className="h-64 px-4 pt-8 pb-4">
           <div className="relative size-full">
             <div className="absolute inset-0">
               <AgentChart key={selected} {...chart} />

@@ -22,6 +22,7 @@ export function TableSearchBar({
   search,
   onRequestColumns,
   erroredColumns,
+  locked,
   inset = false,
   size = "default",
   spacing,
@@ -43,6 +44,8 @@ export function TableSearchBar({
   };
   onRequestColumns?: (columns: readonly string[]) => void;
   erroredColumns?: ReadonlySet<string>;
+  /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
+  locked?: ComponentProps<typeof EventsSearchBarRow>["locked"];
   inset?: boolean;
   /** `large` on full-page lists; embedded toolbars keep the default. */
   size?: ComponentProps<typeof EventsSearchBarRow>["size"];
@@ -84,6 +87,7 @@ export function TableSearchBar({
           onApplyFilters={applyFilters}
           onRequestColumns={onRequestColumns}
           erroredColumns={erroredColumns}
+          locked={locked}
           size={size}
         />
       </div>

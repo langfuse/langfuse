@@ -4,6 +4,8 @@ import { type ReactNode } from "react";
 export type AgentStatTab = {
   label: string;
   value: string;
+  /** Zero or missing: drawn in the faintest text colour. */
+  muted?: boolean;
   busy?: boolean;
   corner?: ReactNode;
 };
@@ -162,7 +164,10 @@ export function AgentStatTabs({
                     {stat.corner && <span>{stat.corner}</span>}
                   </span>
                   <span
-                    className="text-2xl font-bold tabular-nums"
+                    className={
+                      "text-2xl font-bold tabular-nums" +
+                      (stat.muted ? " text-foreground-tertiary" : "")
+                    }
                     aria-busy={stat.busy}
                   >
                     {stat.value}

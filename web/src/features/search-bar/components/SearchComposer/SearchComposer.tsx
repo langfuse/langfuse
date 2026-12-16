@@ -72,12 +72,15 @@ export function SearchComposer({
   fieldReason,
   valueWarnings,
   freeTextReason,
+  locked,
   registry = EVENTS_FIELD_REGISTRY,
   size = "default",
 }: {
   inputId?: string;
   projectId?: string;
   size?: React.ComponentProps<typeof QueryInput>["size"];
+  /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
+  locked?: React.ComponentProps<typeof QueryInput>["locked"];
   observed: ObservedOptions | undefined;
   managedEnvironmentPolicy?: ManagedEnvironmentPolicyConfig;
   erroredColumns?: ReadonlySet<string>;
@@ -352,6 +355,7 @@ export function SearchComposer({
             value={draft}
             diagnostics={showDiagnostics ? diagnostics : []}
             tokens={tokens}
+            locked={locked}
             placeholder={composerPlaceholder(registry)}
             action={
               onActivateAi
