@@ -26,6 +26,7 @@ import {
   type Plan,
   LangfuseNotFoundError,
   parseDbOrg,
+  withTimeout,
 } from "@langfuse/shared";
 import {
   resolveBillingProvider,
@@ -551,12 +552,15 @@ export const cloudBillingRouter = createTRPCRouter({
       const { service } = await resolveBillingService(ctx, input.orgId);
 
       const usage = await service.getUsage(input.orgId);
-      const projection = await getOrgUsageProjection({
-        prisma: ctx.prisma,
-        orgId: input.orgId,
-        usageCount: usage.usageCount,
-        billingPeriod: usage.billingPeriod,
-      }).catch((error) => {
+      const projection = await withTimeout(
+        getOrgUsageProjection({
+          prisma: ctx.prisma,
+          orgId: input.orgId,
+          usageCount: usage.usageCount,
+          billingPeriod: usage.billingPeriod,
+        }),
+        3_000,
+      ).catch((error) => {
         logger.error("cloudBilling.getUsage: projection failed", {
           orgId: input.orgId,
           error,

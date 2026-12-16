@@ -1,6 +1,7 @@
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   BILLING_PROJECTION_MIN_ELAPSED_MS,
+  FLAT_USAGE_TIER_MAX_UNITS,
   includedUnitsForPlan,
   parseDbOrg,
   projectBillingPeriodUsage,
@@ -100,8 +101,10 @@ export async function getOrgUsageProjection({
 
   return {
     projectedUnits: projection.projectedUnits,
-    projectedUsageUsd: visibility.includeUsd
-      ? projection.projectedUsageUsd
-      : null,
+    projectedUsageUsd:
+      visibility.includeUsd &&
+      projection.projectedUnits <= FLAT_USAGE_TIER_MAX_UNITS
+        ? projection.projectedUsageUsd
+        : null,
   };
 }

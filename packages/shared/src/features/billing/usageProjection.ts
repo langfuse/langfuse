@@ -8,6 +8,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const USAGE_PRICE_USD_PER_100K_UNITS = 8;
 export const INCLUDED_UNITS_HOBBY_PLAN = 50_000;
 export const INCLUDED_UNITS_PAID_PLAN = 100_000;
+/** Upper bound of the flat $8 / 100k tier; volume discounts apply above this. */
+export const FLAT_USAGE_TIER_MAX_UNITS = 10_000_000;
 
 export type BillingPeriodProjection = {
   projectedUnits: number;

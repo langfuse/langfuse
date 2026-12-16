@@ -43,10 +43,13 @@ export const BillingUsageChart = ({
                   ? `At the last 24h rate, this period ends at ≈ ${formatUsd(
                       usage.projection.projectedUsageUsd,
                       { style: "cents" },
-                    )} (${formatNumber(usage.projection.projectedUnits, {
-                      minimumFractionDigits: 0,
-                      maximumFractionDigits: 0,
-                    })} units)`
+                    )} in usage charges (${formatNumber(
+                      usage.projection.projectedUnits,
+                      {
+                        minimumFractionDigits: 0,
+                        maximumFractionDigits: 0,
+                      },
+                    )} units)`
                   : `At the last 24h rate, this period ends at ≈ ${formatNumber(
                       usage.projection.projectedUnits,
                       {
