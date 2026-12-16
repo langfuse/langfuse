@@ -1,0 +1,159 @@
+import { z } from "zod";
+import { isoDateTime } from "@langfuse/shared";
+import {
+  topicFacetOutputConfigSchema,
+  topicFacetOutputDefinitionSchema,
+  topicFacetRefSchema,
+  topicIdSchema,
+  topicRuleConfigSchema,
+  topicRuleFilterError,
+  topicSnapshotSummarizeSchema,
+} from "@langfuse/shared/topics";
+
+const requestId = topicIdSchema;
+const name = z.string().trim().min(1).max(100);
+const ifRevision = z.string().min(1).max(128);
+const prompt = z.string().trim().min(10).max(4000);
+// Reject unknown nested fields before applying domain defaults: a typo in a
+// label option or display setting must not silently change a paid evaluation.
+const labels = topicFacetOutputDefinitionSchema.shape.labels.unwrap();
+export const topicDefinitionInput = z.strictObject({
+  labels: z
+    .strictObject({
+      ...labels.shape,
+      options: z.array(labels.shape.options.element.strict()),
+      shouldAllowMultipleMatches: labels.shape.shouldAllowMultipleMatches
+        .unwrap()
+        .optional(),
+    })
+    .optional(),
+});
+const outputDefinition = topicDefinitionInput
+  .pipe(topicFacetOutputDefinitionSchema)
+  .nullish();
+const { clustering, display } = topicFacetOutputConfigSchema.shape;
+export const topicConfigInput = z.strictObject({
+  clustering: clustering.unwrap().strict().partial().optional(),
+  display: display.unwrap().strict().partial().optional(),
+});
+const outputConfig = topicConfigInput
+  .pipe(topicFacetOutputConfigSchema)
+  .optional();
+
+export const CreateTopicFacetBody = z.strictObject({
+  requestId,
+  name,
+  description: z.string().max(500).default(""),
+  prompt,
+  outputDefinition,
+  outputConfig,
+});
+
+export const UpdateTopicFacetBody = z
+  .strictObject({
+    ifRevision,
+    prompt: prompt.optional(),
+    outputDefinition,
+    outputConfig,
+  })
+  .refine(
+    (input) =>
+      input.prompt !== undefined ||
+      input.outputDefinition !== undefined ||
+      input.outputConfig !== undefined,
+    "Provide at least one facet change.",
+  );
+
+const filter = topicRuleConfigSchema.shape.filter.superRefine(
+  (filters, ctx) => {
+    const message = topicRuleFilterError(filters);
+    if (message) ctx.addIssue({ code: "custom", message });
+  },
+);
+const sampling = z.number().gt(0).max(1);
+const timestamp = isoDateTime({ offset: true }).transform(
+  (value) => new Date(value),
+);
+const window = z
+  .strictObject({ from: timestamp, to: timestamp })
+  .refine(
+    ({ from, to }) =>
+      from < to && to.getTime() - from.getTime() <= 14 * 86_400_000,
+    "Provide an increasing time range of at most 14 days.",
+  );
+const facets = z
+  .array(topicFacetRefSchema.strict())
+  .min(1)
+  .max(50)
+  .refine(
+    (refs) => new Set(refs.map((ref) => ref.facetId)).size === refs.length,
+    "Select each facet only once.",
+  );
+const liveFields = z.strictObject({
+  name,
+  filter,
+  sampling,
+  enabled: z.boolean(),
+  facetIds: z
+    .array(topicIdSchema)
+    .min(1)
+    .max(50)
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      "Select each facet only once.",
+    ),
+});
+
+export const CreateTopicMapBody = z.discriminatedUnion("kind", [
+  liveFields.extend({ kind: z.literal("live"), requestId }),
+  z.strictObject({
+    kind: z.literal("snapshot"),
+    requestId,
+    name,
+    filter,
+    window,
+    facets,
+    summarize: topicSnapshotSummarizeSchema.strict().optional(),
+  }),
+]);
+
+export const UpdateTopicMapBody = liveFields
+  .partial()
+  .extend({ ifRevision })
+  .refine(
+    (input) =>
+      Object.keys(liveFields.shape).some((key) => Object.hasOwn(input, key)),
+    "Provide at least one live map change.",
+  );
+
+export const RefreshTopicMapBody = z.strictObject({ requestId });
+export const RefreshTopicMapResponse = z.strictObject({
+  mapId: z.string(),
+  availableAt: z.coerce.date().nullable(),
+  runs: z.array(z.strictObject({ facetId: z.string(), runId: z.string() })),
+});
+export const DeleteTopicMapBody = z.strictObject({
+  ifRevision,
+  confirm: z.literal(true),
+});
+export const DeleteTopicMapResponse = z.strictObject({ id: z.string() });
+
+export const PreviewTopicMapBody = z.strictObject({
+  window,
+  filter,
+  sampling: sampling.optional(),
+  sampleLimit: z.number().int().min(1).max(5).optional(),
+  facets: facets.optional(),
+});
+export const PreviewTopicMapResponse = z.strictObject({
+  matchedTraceCount: z.number().int().nonnegative(),
+  sampledTraceCount: z.number().int().nonnegative(),
+  traces: z.array(
+    z.strictObject({ traceId: z.string(), startTime: z.coerce.date() }),
+  ),
+  coverage: z.array(
+    topicFacetRefSchema
+      .extend({ summarizedCount: z.number().int().nonnegative() })
+      .strict(),
+  ),
+});

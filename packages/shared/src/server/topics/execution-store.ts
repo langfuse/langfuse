@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma, type Prisma } from "../../db";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseConflictError } from "../../errors/ConflictError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { BatchActionStatus } from "../../features/batchAction/types";
 import {
@@ -85,7 +86,7 @@ function checkRequest(
   requestHash: string,
 ) {
   if (state.inputHash !== hash(input) || state.requestHash !== requestHash)
-    throw new InvalidRequestError(
+    throw new LangfuseConflictError(
       "This request ID already belongs to a different Topics request.",
     );
 }
@@ -131,11 +132,13 @@ function summaryResult(row: BatchRow): TopicExecution {
 export async function createTopicExecution(
   rawInput: TopicExecutionInput,
   originalRequestHash?: string,
-  userId?: string,
+  actor?: string | { apiKeyId: string },
 ): Promise<TopicExecution> {
   const input = topicExecutionInputSchema.parse(rawInput);
-  if (!userId)
-    throw new InvalidRequestError("A user is required to start a Topics run.");
+  if (!actor || (typeof actor !== "string" && !actor.apiKeyId))
+    throw new InvalidRequestError(
+      "A user or project key is required to start a Topics run.",
+    );
   input.facets = [
     ...new Map(
       input.facets.map((facet) => [
@@ -144,7 +147,16 @@ export async function createTopicExecution(
       ]),
     ).values(),
   ];
-  const id = executionIdForRequest(input.projectId, input.requestId);
+  // Preserve existing UI execution IDs; project keys own separate request namespaces.
+  const id =
+    typeof actor === "string"
+      ? executionIdForRequest(input.projectId, input.requestId)
+      : hash([
+          input.projectId,
+          "api-key",
+          actor.apiKeyId,
+          input.requestId,
+        ]).slice(0, 32);
   const requestHash = originalRequestHash ?? hash(input);
   const existing = await storedExecution(input.projectId, id);
   if (existing) {
@@ -211,7 +223,8 @@ export async function createTopicExecution(
       data: {
         id,
         projectId,
-        userId,
+        // BatchAction requires a string owner, not a User relation. Never impersonate the key creator.
+        userId: typeof actor === "string" ? actor : `api-key:${actor.apiKeyId}`,
         actionType: TOPICS_ACTION,
         tableName: "traces",
         status: BatchActionStatus.Queued,
@@ -384,6 +397,7 @@ export async function writeTopicSnapshotSummarizing(
 export async function deleteTopicAnalysis(
   projectId: string,
   executionId: string,
+  ifRevision?: string,
 ): Promise<{ id: string; label: string }> {
   topicIdSchema.parse(projectId);
   topicIdSchema.parse(executionId);
@@ -395,6 +409,17 @@ export async function deleteTopicAnalysis(
       throw new LangfuseNotFoundError(
         "Topics snapshot not found in this project.",
       );
+    if (ifRevision !== undefined) {
+      if (ifRevision !== row.updatedAt.toISOString())
+        throw new LangfuseConflictError(
+          "The snapshot changed. Read it again before deleting.",
+        );
+      if (
+        row.status === BatchActionStatus.Queued ||
+        row.status === BatchActionStatus.Processing
+      )
+        throw new LangfuseConflictError("The snapshot is still running.");
+    }
     await tx.batchAction.delete({ where: { projectId, id: executionId } });
     // TopicClusteringRun has no FK on batchActionId, so delete its rows explicitly.
     await tx.topicClusteringRun.deleteMany({

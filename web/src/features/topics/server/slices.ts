@@ -150,7 +150,7 @@ export async function startTopicAnalysis(
     facets: TopicFacetRef[];
     summarize?: TopicSnapshotSummarize;
   },
-  userId: string,
+  actor: string | { apiKeyId: string; requestId: string },
 ) {
   const preview = await previewTopicAnalysis(input);
   // Without a count, the selection itself bounds what gets summarized.
@@ -166,7 +166,7 @@ export async function startTopicAnalysis(
       `A snapshot needs at least ${TOPICS_ANALYSIS_SMALL_SAMPLE_MIN_TRACES} summarized traces in this slice.`,
     );
   const summarize = extra > 0 ? input.summarize : undefined;
-  const requestId = randomUUID();
+  const requestId = typeof actor === "string" ? randomUUID() : actor.requestId;
   const execution = await createTopicExecution(
     {
       operation: "update",
@@ -185,7 +185,7 @@ export async function startTopicAnalysis(
       },
     },
     createHash("sha256").update(requestId).digest("hex"),
-    userId,
+    actor,
   );
   if (execution.status === "queued")
     await (summarize

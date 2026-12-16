@@ -29,7 +29,8 @@ export type InAppAgentTrpcInvalidationTarget =
   | "scoreAnalytics"
   | "scoreConfigs"
   | "scores"
-  | "skills";
+  | "skills"
+  | "topics";
 
 type InAppAgentMcpToolName = `langfuse_${InAppAgentLangfuseMcpToolName}`;
 
@@ -134,6 +135,16 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_listTopics: [],
   langfuse_listTopicSummaries: [],
   langfuse_listTopicAssignments: [],
+  langfuse_getTopicFacet: [],
+  langfuse_getTopicMap: [],
+  langfuse_previewTopicMap: [],
+  langfuse_testTopicFacet: [],
+  langfuse_createTopicFacet: ["topics"],
+  langfuse_updateTopicFacet: ["topics"],
+  langfuse_createTopicMap: ["topics"],
+  langfuse_updateTopicMap: ["topics"],
+  langfuse_refreshTopicMap: ["topics"],
+  langfuse_deleteTopicMap: ["topics"],
   langfuse_listPrompts: [],
   langfuse_createTextPrompt: ["prompts"],
   langfuse_createChatPrompt: ["prompts"],
@@ -280,6 +291,9 @@ function performTargetInvalidation(
   }
   if (target === "skills") {
     return utils.skills.invalidate();
+  }
+  if (target === "topics") {
+    return utils.topics.invalidate();
   }
 
   return assertUnreachable(target);

@@ -533,11 +533,17 @@ export async function getPublicTopicFacet(params: {
   projectId: string;
   facetId: string;
 }) {
-  const facet = (await loadPublicFacets(params.projectId)).find(
-    ({ id }) => id === params.facetId,
-  );
+  const [facets, scope] = await Promise.all([
+    listTopicFacets(params.projectId),
+    loadRuleScope(params.projectId),
+  ]);
+  const facet = facets.find(({ id }) => id === params.facetId);
   if (!facet) throw new LangfuseNotFoundError("Facet not found.");
-  return facet;
+  return {
+    ...publicFacet(facet, scope),
+    outputDefinition: facet.versions[0]?.outputDefinition ?? null,
+    outputConfig: facet.outputConfig,
+  };
 }
 
 type ResolvedMapTarget =

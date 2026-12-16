@@ -245,9 +245,21 @@ describe("Topics execution store application contract", () => {
     );
   });
 
-  it("requires the requesting user", async () => {
+  it("attributes snapshot retries to the project key, independently of users and other keys", async () => {
+    const create = (apiKeyId: string) =>
+      createTopicExecution(input, undefined, { apiKeyId });
+    const snapshot = await create("key-a");
+    expect(state.batches.get(snapshot.id)?.userId).toBe("api-key:key-a");
+    expect((await create("key-a")).id).toBe(snapshot.id);
+    expect((await create("key-b")).id).not.toBe(snapshot.id);
+    const user = await createTopicExecution(input, undefined, "key-a");
+    expect(user.id).not.toBe(snapshot.id);
+    expect(state.batches.get(user.id)?.userId).toBe("key-a");
+  });
+
+  it("requires the requesting user or project key", async () => {
     await expect(createTopicExecution(input)).rejects.toThrow(
-      "A user is required",
+      "A user or project key is required",
     );
     expect(state.batches.size).toBe(0);
     expect(state.rows.size).toBe(0);
