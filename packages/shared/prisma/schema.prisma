@@ -726,7 +726,6 @@ model GatewayPolicy {
   // Composite unique target so `gateway_policy_assignments` can FK `(policy_id, policy_type)`.
   @@unique([id, type])
   @@unique([organizationId, type, name])
-  @@index([organizationId, type])
   @@map("gateway_policies")
 }
 
@@ -750,12 +749,10 @@ model GatewayPolicyAssignment {
   group          Group?                       @relation(fields: [groupId], references: [id], onDelete: Cascade)
   createdAt      DateTime                     @default(now()) @map("created_at")
 
-  @@index([organizationId, policyId])
-  @@index([organizationId, scope])
-  @@index([organizationId, policyType])
+  @@index([organizationId])
   @@index([apiKeyId])
-  @@index([userId, organizationId])
-  @@index([groupId, organizationId])
+  @@index([userId])
+  @@index([groupId])
   @@map("gateway_policy_assignments")
 }
 

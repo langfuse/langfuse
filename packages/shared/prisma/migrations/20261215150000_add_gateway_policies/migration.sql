@@ -35,9 +35,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "gateway_policies_id_type_key"
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_policies_organization_id_type_name_key"
     ON "gateway_policies"("organization_id", "type", "name");
 
-CREATE INDEX IF NOT EXISTS "gateway_policies_organization_id_type_idx"
-    ON "gateway_policies"("organization_id", "type");
-
 CREATE TABLE IF NOT EXISTS "gateway_policy_assignments" (
     "id" TEXT NOT NULL,
     "policy_id" TEXT NOT NULL,
@@ -73,40 +70,22 @@ CREATE TABLE IF NOT EXISTS "gateway_policy_assignments" (
         )
 );
 
-CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_organization_id_policy_id_idx"
-    ON "gateway_policy_assignments"("organization_id", "policy_id");
-
-CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_organization_id_scope_idx"
-    ON "gateway_policy_assignments"("organization_id", "scope");
-
-CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_organization_id_policy_type_idx"
-    ON "gateway_policy_assignments"("organization_id", "policy_type");
-
-CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_api_key_id_idx"
-    ON "gateway_policy_assignments"("api_key_id");
-
-CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_user_id_organization_id_idx"
-    ON "gateway_policy_assignments"("user_id", "organization_id");
-
-CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_group_id_organization_id_idx"
-    ON "gateway_policy_assignments"("group_id", "organization_id");
+-- Covers per-policy target uniqueness across all 4 scopes AND leading `policy_id` lookups / delete cascades.
+CREATE UNIQUE INDEX IF NOT EXISTS "gateway_policy_assignments_policy_target_key"
+    ON "gateway_policy_assignments"("policy_id", "scope", COALESCE("api_key_id", "user_id", "group_id", ''));
 
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_policy_assignments_org_model_access_key"
     ON "gateway_policy_assignments"("organization_id")
     WHERE "scope" = 'ORGANIZATION' AND "policy_type" = 'MODEL_ACCESS';
 
-CREATE UNIQUE INDEX IF NOT EXISTS "gateway_policy_assignments_policy_organization_key"
-    ON "gateway_policy_assignments"("policy_id")
-    WHERE "scope" = 'ORGANIZATION';
+CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_organization_id_idx"
+    ON "gateway_policy_assignments"("organization_id");
 
-CREATE UNIQUE INDEX IF NOT EXISTS "gateway_policy_assignments_policy_api_key_key"
-    ON "gateway_policy_assignments"("policy_id", "api_key_id")
-    WHERE "api_key_id" IS NOT NULL;
+CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_api_key_id_idx"
+    ON "gateway_policy_assignments"("api_key_id");
 
-CREATE UNIQUE INDEX IF NOT EXISTS "gateway_policy_assignments_policy_user_key"
-    ON "gateway_policy_assignments"("policy_id", "user_id")
-    WHERE "user_id" IS NOT NULL;
+CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_user_id_idx"
+    ON "gateway_policy_assignments"("user_id");
 
-CREATE UNIQUE INDEX IF NOT EXISTS "gateway_policy_assignments_policy_group_key"
-    ON "gateway_policy_assignments"("policy_id", "group_id")
-    WHERE "group_id" IS NOT NULL;
+CREATE INDEX IF NOT EXISTS "gateway_policy_assignments_group_id_idx"
+    ON "gateway_policy_assignments"("group_id");
