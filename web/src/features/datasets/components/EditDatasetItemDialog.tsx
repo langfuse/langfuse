@@ -122,15 +122,19 @@ export const EditDatasetItemDialog = ({
     onError: (error) => setFormError(error.message),
   });
 
+  const { dirtyFields, isDirty } = form.formState;
+
   function onSubmit(values: z.infer<typeof formSchema>) {
     if (!!!datasetItem) return;
     updateDatasetItemMutation.mutate({
       projectId: projectId,
       datasetId: datasetItem.datasetId,
       datasetItemId: datasetItem.id,
-      input: values.input,
-      expectedOutput: values.expectedOutput,
-      metadata: values.metadata,
+      ...(dirtyFields.input && { input: values.input }),
+      ...(dirtyFields.expectedOutput && {
+        expectedOutput: values.expectedOutput,
+      }),
+      ...(dirtyFields.metadata && { metadata: values.metadata }),
     });
   }
 
@@ -174,7 +178,7 @@ export const EditDatasetItemDialog = ({
               <SaveChangesButton
                 control={form.control}
                 dataset={dataset}
-                disabled={!form.formState.isDirty || !hasAccess}
+                disabled={!isDirty || !hasAccess}
                 isPending={updateDatasetItemMutation.isPending}
                 pendingUploads={pendingUploads}
               />

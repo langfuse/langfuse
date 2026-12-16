@@ -188,6 +188,13 @@ function toDomainType<
   return withDatasetName as any;
 }
 
+function mergeJsonField(incoming: unknown, stored: unknown) {
+  if (incoming !== undefined) return incoming;
+  // The validator parses strings as JSON. Keep stored strings such as "false"
+  // and "" literal when an update omits the field.
+  return typeof stored === "string" ? JSON.stringify(stored) : stored;
+}
+
 function mergeItemData(
   existingItem: DatasetItemDomain,
   newData: {
@@ -200,15 +207,12 @@ function mergeItemData(
   },
 ) {
   return {
-    input: newData.input !== undefined ? newData.input : existingItem?.input,
-    expectedOutput:
-      newData.expectedOutput !== undefined
-        ? newData.expectedOutput
-        : existingItem?.expectedOutput,
-    metadata:
-      newData.metadata !== undefined
-        ? newData.metadata
-        : existingItem?.metadata,
+    input: mergeJsonField(newData.input, existingItem.input),
+    expectedOutput: mergeJsonField(
+      newData.expectedOutput,
+      existingItem.expectedOutput,
+    ),
+    metadata: mergeJsonField(newData.metadata, existingItem.metadata),
     sourceTraceId:
       newData.sourceTraceId === undefined
         ? existingItem?.sourceTraceId
