@@ -111,6 +111,19 @@ async function loadDailyUsageCache(
   return cache;
 }
 
+async function sumOrgUnitsInRange(
+  projectIds: Set<string>,
+  from: Date,
+  to: Date,
+): Promise<number> {
+  if (to.getTime() <= from.getTime()) return 0;
+  const rows = await getBillableUnitCountsForAllProjectsInRange({ from, to });
+  return rows.reduce(
+    (sum, row) => sum + (projectIds.has(row.projectId) ? row.count : 0),
+    0,
+  );
+}
+
 export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
   const noWork = { checkedOrgs: 0, spikesDetected: 0, emailsSent: 0 };
 
@@ -263,28 +276,32 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
       continue;
     }
 
-    const includedUnits = includedUnitsForPlan(
-      getOrganizationPlanServerSide(parsedOrg.cloudConfig ?? undefined),
-    );
-    const cycleStart = getBillingCycleStart(parsedOrg, now);
-    const cycleEnd = getBillingCycleEnd(parsedOrg, now);
-    const cycleUnitsSoFar = Number(dbOrg.cloudCurrentCycleUsage ?? 0);
-    const remainingCycleDays =
-      Math.max(0, cycleEnd.getTime() - now.getTime()) / DAY_MS;
-    const previousCycleStart = getBillingCycleStart(
-      parsedOrg,
-      new Date(cycleStart.getTime() - 1),
-    );
-
-    const topProjects: UsageSpikeProjectContributor[] = [...projectUnits]
-      .sort((a, b) => b.units - a.units)
-      .slice(0, TOP_PROJECTS_LIMIT)
-      .map((project) => ({
-        ...project,
-        sharePercent: (project.units / rollingUnits) * 100,
-      }));
-
     try {
+      const includedUnits = includedUnitsForPlan(
+        getOrganizationPlanServerSide(parsedOrg.cloudConfig ?? undefined),
+      );
+      const cycleStart = getBillingCycleStart(parsedOrg, now);
+      const cycleEnd = getBillingCycleEnd(parsedOrg, now);
+      const cycleUnitsSoFar = await sumOrgUnitsInRange(
+        new Set(dbOrg.projects.map((project) => project.id)),
+        cycleStart,
+        new Date(rollingToMs),
+      );
+      const remainingCycleDays =
+        Math.max(0, cycleEnd.getTime() - now.getTime()) / DAY_MS;
+      const previousCycleStart = getBillingCycleStart(
+        parsedOrg,
+        new Date(cycleStart.getTime() - 1),
+      );
+
+      const topProjects: UsageSpikeProjectContributor[] = [...projectUnits]
+        .sort((a, b) => b.units - a.units)
+        .slice(0, TOP_PROJECTS_LIMIT)
+        .map((project) => ({
+          ...project,
+          sharePercent: (project.units / rollingUnits) * 100,
+        }));
+
       await sendCloudUsageSpikeAlertEmail({
         env: {
           EMAIL_FROM_ADDRESS: env.EMAIL_FROM_ADDRESS,
