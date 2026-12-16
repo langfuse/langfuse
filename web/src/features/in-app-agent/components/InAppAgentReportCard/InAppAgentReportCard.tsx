@@ -24,12 +24,12 @@ export function InAppAgentReportCard({
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span
-              className="text-foreground truncate text-sm leading-tight font-medium"
+              className="text-foreground truncate text-sm leading-tight font-bold"
               title={title}
             >
               {title}
             </span>
-            <span className="text-muted-foreground truncate text-xs leading-tight">
+            <span className="text-muted-foreground text-xs leading-tight">
               Report
             </span>
           </span>
