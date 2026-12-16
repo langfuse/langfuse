@@ -76,6 +76,7 @@ import {
   useDataHistoryLock,
 } from "@/src/features/plan-locks/hooks";
 import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
+import { DashboardDefaultRangeFooter } from "@/src/features/dashboard/components/DashboardDefaultRangeFooter";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
 
 import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
@@ -243,7 +244,9 @@ function DashboardDetailView({
   const [currentFilters, setCurrentFilters] = useState<FilterState>([]);
 
   // Date range state - use the hook for all date range logic
-  const { timeRange, setTimeRange } = useDashboardDateRange();
+  const { timeRange, setTimeRange } = useDashboardDateRange({
+    dashboardDefault: dashboard.data?.defaultDateRange,
+  });
   const absoluteTimeRange = useMemo(
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
@@ -393,6 +396,34 @@ function DashboardDetailView({
         );
       },
     });
+
+  const updateDefaultDateRange =
+    api.dashboard.updateDashboardDefaultDateRange.useMutation({
+      onMutate: ({ defaultDateRange }) => {
+        utils.dashboard.getDashboard.setData(
+          { projectId, dashboardId },
+          (current) => (current ? { ...current, defaultDateRange } : current),
+        );
+      },
+      onError: (error) => {
+        utils.dashboard.getDashboard.invalidate({ projectId, dashboardId });
+        showErrorToast(
+          "Error saving the default time range",
+          error.message,
+          classifyTrpcToastError(error, "dashboard.update"),
+        );
+      },
+    });
+
+  const saveDefaultDateRange = (defaultDateRange: string | null) => {
+    if (!hasCUDAccess) return;
+    capture("dashboard:default_date_range_saved", {
+      dashboardId,
+      cleared: defaultDateRange === null,
+      custom: defaultDateRange !== null && "from" in timeRange,
+    });
+    updateDefaultDateRange.mutate({ projectId, dashboardId, defaultDateRange });
+  };
 
   const saveDashboardChanges = useDebounce(
     (input: {
@@ -1562,6 +1593,7 @@ function DashboardDetailView({
                           {(updateDashboardDefinition.isPending ||
                             updateDashboardMetadata.isPending ||
                             updateDashboardFilters.isPending ||
+                            updateDefaultDateRange.isPending ||
                             setHomeDashboard.isPending) && (
                             <span
                               className="flex items-center"
@@ -1692,29 +1724,52 @@ function DashboardDetailView({
                     }}
                   >
                     <PageHeaderControlsPortal>
-                      <TimeRangePicker
-                        presetLockedOn={presetLockedOn}
-                        presetsFooter={
-                          presetsFooterLock && (
-                            <PresetLockFooter {...presetsFooterLock} />
-                          )
-                        }
-                        timeRange={timeRange}
-                        onTimeRangeChange={setTimeRange}
-                        timeRangePresets={dashboardTimeRangePresets}
-                        className="my-0 max-w-full overflow-x-auto"
-                        triggerClassName="px-2"
-                        disabled={
-                          lookbackLimit
-                            ? {
-                                before: new Date(
-                                  new Date().getTime() -
-                                    lookbackLimit * 24 * 60 * 60 * 1000,
-                                ),
-                              }
-                            : undefined
-                        }
-                      />
+                      {/* The saved default range is known once the dashboard loads. */}
+                      {dashboard.isPending ? (
+                        <div
+                          className="bg-skeleton h-8 w-44 rounded-md"
+                          aria-hidden
+                        />
+                      ) : (
+                        <TimeRangePicker
+                          presetLockedOn={presetLockedOn}
+                          presetsFooter={
+                            <>
+                              {presetsFooterLock && (
+                                <PresetLockFooter {...presetsFooterLock} />
+                              )}
+                              {dashboard.data &&
+                                (hasCUDAccess ||
+                                  dashboard.data.defaultDateRange) && (
+                                  <DashboardDefaultRangeFooter
+                                    timeRange={timeRange}
+                                    defaultDateRange={
+                                      dashboard.data.defaultDateRange
+                                    }
+                                    canEdit={hasCUDAccess}
+                                    isSaving={updateDefaultDateRange.isPending}
+                                    onChange={saveDefaultDateRange}
+                                  />
+                                )}
+                            </>
+                          }
+                          timeRange={timeRange}
+                          onTimeRangeChange={setTimeRange}
+                          timeRangePresets={dashboardTimeRangePresets}
+                          className="my-0 max-w-full overflow-x-auto"
+                          triggerClassName="px-2"
+                          disabled={
+                            lookbackLimit
+                              ? {
+                                  before: new Date(
+                                    new Date().getTime() -
+                                      lookbackLimit * 24 * 60 * 60 * 1000,
+                                  ),
+                                }
+                              : undefined
+                          }
+                        />
+                      )}
                     </PageHeaderControlsPortal>
                     {dataHistoryLock && (
                       <DataHistoryNote {...dataHistoryLock} />

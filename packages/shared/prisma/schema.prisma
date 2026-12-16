@@ -2490,6 +2490,9 @@ model Dashboard {
 
   definition Json @map("definition")
   filters    Json @default("[]") @map("filters")
+  // Time range the dashboard opens on without a `dateRange` URL parameter, in
+  // that parameter's encoding (e.g. "7d"). Null keeps the viewer's own default.
+  defaultDateRange String? @map("default_date_range")
 
   homeDashboardProjects Project[] @relation("ProjectHomeDashboard")
 

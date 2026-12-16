@@ -126,6 +126,7 @@ export const DashboardDomainSchema = z.object({
   // Persisted filters may predate the `is set` operator and use the legacy
   // metadata `contains ""` key-presence idiom; coerce it before validation.
   filters: singleFilterList.default([]),
+  defaultDateRange: z.string().nullable().default(null),
   owner: OwnerEnum,
 });
 
