@@ -1,10 +1,10 @@
 # UBI 9 builder and ubi9-micro runtime, the same platform as web/worker.
-# The gateway is not FIPS 140-3 validated. It serves plain HTTP, but its
-# outbound HTTPS (provider APIs, OTLP export) uses rustls with the aws-lc-rs
-# backend, statically linked in its non-FIPS build. The binary links no system
-# libcrypto, and the runtime image ships no OpenSSL. Validated TLS would need
-# aws-lc-rs's `fips` feature or an OpenSSL-backed client (which would also need
-# openssl-libs added back to the runtime packages).
+# Outbound TLS (provider APIs, Web, Redis, OTLP) and gateway cryptographic
+# operations (SigV4, HMAC, SHA-256, OTel ID CSPRNG) use rustls and aws-lc-rs
+# statically linked against aws-lc-fips-sys (AWS-LC-FIPS). The binary links no
+# system libcrypto, and the runtime image ships no OpenSSL. Set
+# LANGFUSE_REQUIRE_FIPS=true to restrict TLS to FIPS-approved cipher suites and
+# key-exchange groups and fail closed at startup if AWS-LC FIPS mode is inactive.
 # The defaults are Red Hat's public UBI9 images, so the build needs no
 # credentials. Iron Bank serves the same content from an authenticated registry
 # with DoD provenance and scan attestations. Release builds opt in by overriding
@@ -19,17 +19,19 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS toolchain
 
 ARG TARGETARCH
 
-# gcc provides the linker; tar and gzip unpack the pinned toolchain (curl is
-# already present as curl-minimal in the base). Red Hat's UBI9 rust-toolset
-# (1.84.1) cannot compile this crate's edition 2024 (needs rustc >= 1.85), and
-# the official rust:1.98.0-bookworm image links against Debian's glibc 2.36,
-# so binaries built there refuse to run on UBI9 (glibc 2.34). Building on UBI9
-# keeps the toolchain and the binary on the FIPS-validated platform.
+# gcc provides the C compiler and linker; cmake, make, golang (delocate /
+# inject_hash), and perl (perlasm) build aws-lc-fips-sys from source; tar and
+# gzip unpack the pinned toolchain (curl is already present as curl-minimal in
+# the base). Red Hat's UBI9 rust-toolset (1.84.1) cannot compile this crate's
+# edition 2024 (needs rustc >= 1.85), and the official rust:1.98.0-bookworm
+# image links against Debian's glibc 2.36, so binaries built there refuse to run
+# on UBI9 (glibc 2.34). Building on UBI9 keeps the toolchain and the binary on
+# the FIPS-validated platform.
 # No `dnf upgrade`: nothing from this stage but the binary and the license
 # notices reaches the runtime image, whose packages are installed fresh by the
 # rpm-installer stage. Linking against the base image's glibc also keeps it at
 # or below the runtime's version.
-RUN dnf -y install --setopt=install_weak_deps=0 gcc tar gzip && \
+RUN dnf -y install --setopt=install_weak_deps=0 gcc cmake make golang perl tar gzip && \
     dnf clean all
 
 # Pinned standalone Rust 1.98.0 installer, the exact channel from

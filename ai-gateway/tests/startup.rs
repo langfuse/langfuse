@@ -23,6 +23,7 @@ fn invalid_configuration_exits_without_disclosing_the_value() {
         "LANGFUSE_AI_GATEWAY_STALL_TIMEOUT_SECONDS",
         "LANGFUSE_AI_GATEWAY_EXTERNAL_GUARDRAIL_TIMEOUT_SECONDS",
         "LANGFUSE_AI_GATEWAY_GUARDRAIL_MAX_SCAN_BYTES",
+        "LANGFUSE_REQUIRE_FIPS",
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_ai-gateway"))
             .env_clear()
@@ -166,4 +167,38 @@ fn lifecycle_logs_follow_the_shared_format() {
             );
         }
     }
+}
+
+#[test]
+fn starts_when_fips_mode_is_required() {
+    use std::{
+        io::{BufRead, BufReader},
+        process::Stdio,
+        sync::mpsc,
+        time::Duration,
+    };
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ai-gateway"))
+        .env_clear()
+        .env("LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS", "127.0.0.1:0")
+        .env("LANGFUSE_REQUIRE_FIPS", "true")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut line = String::new();
+        let result = BufReader::new(stdout).read_line(&mut line).map(|_| line);
+        let _ = sender.send(result);
+    });
+    let result = receiver.recv_timeout(Duration::from_secs(10));
+    let _ = child.kill();
+    child.wait().unwrap();
+    reader.join().unwrap();
+    let line = result
+        .expect("gateway must start with LANGFUSE_REQUIRE_FIPS=true")
+        .unwrap();
+    assert!(line.contains("gateway listening"), "{line}");
 }

@@ -1,4 +1,4 @@
-use crate::{providers::OutboundPolicy, resolution::ControlPlaneConfig};
+use crate::{crypto::FipsMode, providers::OutboundPolicy, resolution::ControlPlaneConfig};
 use std::{env, net::SocketAddr, ops::RangeInclusive, str::FromStr, time::Duration};
 use tracing::level_filters::LevelFilter;
 
@@ -34,6 +34,8 @@ pub struct GatewayConfig {
     /// Where keys' spend is counted. Without it, requests on a key with a spend
     /// limit are rejected, since the limit cannot be checked.
     pub spend_counters: Option<SpendCountersConfig>,
+    /// Enforce FIPS 140-3 mode at startup (`LANGFUSE_REQUIRE_FIPS=true`).
+    pub fips_mode: FipsMode,
 }
 
 /// The Redis that counts keys' spend against their limits.
@@ -217,6 +219,7 @@ impl GatewayConfig {
             read_env("LANGFUSE_AI_GATEWAY_REDIS_CLUSTER_ENABLED")?.as_deref(),
             read_env("LANGFUSE_AI_GATEWAY_REDIS_AUTH")?.as_deref(),
         )?;
+        config.fips_mode = fips_mode(read_env("LANGFUSE_REQUIRE_FIPS")?.as_deref())?;
         Ok(config)
     }
 
@@ -298,6 +301,7 @@ impl GatewayConfig {
             outbound_policy: OutboundPolicy::default(),
             ignored_whitelist_entries: Vec::new(),
             spend_counters: None,
+            fips_mode: FipsMode::Standard,
         })
     }
 }
@@ -669,6 +673,16 @@ fn parse_boolean(value: &str) -> Option<bool> {
         "true" => Some(true),
         "false" => Some(false),
         _ => None,
+    }
+}
+
+fn fips_mode(value: Option<&str>) -> Result<FipsMode, GatewayConfigError> {
+    match parse_boolean(value.unwrap_or("false")) {
+        Some(true) => Ok(FipsMode::Required),
+        Some(false) => Ok(FipsMode::Standard),
+        None => Err(GatewayConfigError(
+            "LANGFUSE_REQUIRE_FIPS must be true or false",
+        )),
     }
 }
 

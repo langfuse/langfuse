@@ -1,14 +1,9 @@
-use hmac::{Hmac, KeyInit, Mac};
-use sha2::{Digest, Sha256};
-use std::fmt::Write;
+use crate::crypto::{hmac_sha256, lowercase_hex, sha256, sha256_parts};
 
 pub(crate) fn authorization(service_key: &str, credential: &str, timestamp: u64) -> String {
-    let key_hash = lowercase_hex(&Sha256::digest(credential.as_bytes()));
+    let key_hash = lowercase_hex(sha256(credential.as_bytes()).as_ref());
     let payload = format!("gateway-web-v1\n{timestamp}\n{key_hash}");
-    #[expect(clippy::expect_used, reason = "HMAC accepts keys of any length")]
-    let mut mac = Hmac::<Sha256>::new_from_slice(service_key.as_bytes()).expect("valid HMAC key");
-    mac.update(payload.as_bytes());
-    let signature = lowercase_hex(&mac.finalize().into_bytes());
+    let signature = lowercase_hex(hmac_sha256(service_key.as_bytes(), payload.as_bytes()).as_ref());
     format!("HMAC timestamp={timestamp},signature={signature}")
 }
 
@@ -16,20 +11,9 @@ pub(crate) fn authorization(service_key: &str, credential: &str, timestamp: u64)
 /// Both Web and `ai-gateway` derive this from the shared service key so self-loops
 /// reject on hop 1 while chains across distinct deployments remain allowed.
 pub(crate) fn hop_token(service_key: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"langfuse-gateway-hop-v1\n");
-    hasher.update(service_key.as_bytes());
-    let digest = hasher.finalize();
-    lowercase_hex(digest.get(..8).unwrap_or(&digest))
-}
-
-fn lowercase_hex(bytes: &[u8]) -> String {
-    let mut encoded = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        #[expect(clippy::expect_used, reason = "writing to a String cannot fail")]
-        write!(encoded, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    encoded
+    let digest = sha256_parts(&[b"langfuse-gateway-hop-v1\n", service_key.as_bytes()]);
+    let bytes = digest.as_ref();
+    lowercase_hex(bytes.get(..8).unwrap_or(bytes))
 }
 
 #[cfg(test)]

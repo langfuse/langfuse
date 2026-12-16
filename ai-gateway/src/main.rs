@@ -2,7 +2,7 @@ use std::{error::Error, io, net::SocketAddr, process::ExitCode};
 
 use ai_gateway::{
     config::GatewayConfig,
-    http,
+    crypto, http,
     inference::InferenceService,
     observability,
     resolution::ControlPlaneConfig,
@@ -27,6 +27,7 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<(), Box<dyn Error>> {
     let mut config = GatewayConfig::from_env()?;
+    crypto::init(config.fips_mode)?;
     let observability = observability::init(&config)?;
     if config.uses_deprecated_connection_drain_timeout_name {
         tracing::warn!(
