@@ -1,10 +1,10 @@
-import { decodeReportBlockLine } from "../../../../fns/decodeReportBlockLine";
-import { collectReportBlockLinkHrefs } from "../../../../fns/collectReportBlockLinkHrefs";
+import { decodeReportBlockLine } from "../../../../../fns/decodeReportBlockLine";
+import { collectReportBlockLinkHrefs } from "../../../../../fns/collectReportBlockLinkHrefs";
 import {
   parseReportLink,
   type ReportLinkContext,
-} from "../../../../fns/parseReportLink";
-import { StoredReportBlockSchema } from "../../../../schema";
+} from "../../../../../fns/parseReportLink";
+import { StoredReportBlockSchema } from "../../../../../schema";
 import { assertUnreachable } from "@/src/utils/types";
 
 const MAX_ENTITY_LINKS_PER_TYPE = 50;

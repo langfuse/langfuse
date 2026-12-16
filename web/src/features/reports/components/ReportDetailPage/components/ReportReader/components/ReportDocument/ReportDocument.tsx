@@ -233,7 +233,7 @@ function renderText(
           if (mark.type === "code") {
             return <code>{text}</code>;
           }
-          return assertUnreachable(mark);
+          return assertUnreachable(mark.type);
         }, node.text) ?? node.text
       );
     case "paragraph":

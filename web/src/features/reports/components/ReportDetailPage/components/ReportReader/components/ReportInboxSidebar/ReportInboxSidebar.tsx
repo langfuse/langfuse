@@ -109,11 +109,10 @@ export function ReportInboxSidebar({
     const startWidth = containerRef.current?.offsetWidth ?? widthPx;
     const maxWidthPx = getMaxWidthPx();
     let currentWidth = startWidth;
+    const controller = new AbortController();
 
     const cleanup = () => {
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerCancel);
+      controller.abort();
       document.body.style.removeProperty("user-select");
       document.body.style.removeProperty("cursor");
       stopResizeRef.current = null;
@@ -138,9 +137,15 @@ export function ReportInboxSidebar({
       setWidthPx(startWidth);
     };
 
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("pointermove", onPointerMove, {
+      signal: controller.signal,
+    });
+    window.addEventListener("pointerup", onPointerUp, {
+      signal: controller.signal,
+    });
+    window.addEventListener("pointercancel", onPointerCancel, {
+      signal: controller.signal,
+    });
     document.body.style.userSelect = "none";
     document.body.style.cursor = "ew-resize";
     stopResizeRef.current = cleanup;

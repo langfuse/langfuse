@@ -50,7 +50,7 @@ export function ReportEntityLinkPill({
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
-    <span className="not-prose inline-flex max-w-full align-middle">
+    <span className="inline-flex max-w-full align-middle [&_a]:font-normal [&_a]:no-underline">
       <BadgeShell asChild color="outline" size="md" interactive>
         <Link
           href={href}
@@ -61,7 +61,9 @@ export function ReportEntityLinkPill({
           <span className="inline-flex shrink-0 items-center">
             {renderPillIcon(icon)}
           </span>
-          <span className="min-w-0 truncate py-0.5">{label}</span>
+          <span className="min-w-0 truncate py-0.5" title={title ?? label}>
+            {label}
+          </span>
         </Link>
       </BadgeShell>
     </span>

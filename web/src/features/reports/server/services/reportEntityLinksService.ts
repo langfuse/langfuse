@@ -124,6 +124,7 @@ async function resolveObservations(
             fetchWithInputOutput: false,
             preferredClickhouseService: "EventsReadOnly",
           });
+          if (!observation) return null;
           return [
             observationId,
             {
