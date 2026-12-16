@@ -9,6 +9,7 @@ import { InputControl } from "../internal/InputControl/InputControl.pure";
 export function CopyInput({
   value,
   copyLabel,
+  disabled = false,
   noCapture,
   clipboard,
   ...inputProps
@@ -18,6 +19,8 @@ export function CopyInput({
 > & {
   value: string;
   copyLabel: string;
+  /** Renders the text input as disabled while keeping the copy button clickable. */
+  disabled?: boolean;
   noCapture?: boolean;
   clipboard: Pick<ReturnType<typeof useCopyToClipboard>, "copy" | "copyStatus">;
 }) {
@@ -45,7 +48,8 @@ export function CopyInput({
           className={noCapture ? "ph-no-capture" : undefined}
           data-1p-ignore
           value={value}
-          readOnly
+          disabled={disabled}
+          readOnly={!disabled}
         />
       </InputControl>
       {[0, 1].map((index) => (

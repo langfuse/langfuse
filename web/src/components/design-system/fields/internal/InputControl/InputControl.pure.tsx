@@ -119,7 +119,10 @@ export function InputControl({
   const PrefixIcon = prefix?.icon;
   const slotClassName = clsx(
     segmented
-      ? "placeholder:text-muted-foreground h-full min-w-0 flex-1 border-0 bg-transparent py-0 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed"
+      ? clsx(
+          "placeholder:text-muted-foreground h-full min-w-0 flex-1 border-0 bg-transparent py-0 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed",
+          !disabled && "disabled:bg-muted/50 disabled:text-muted-foreground",
+        )
       : inputControlVariants(controlVariants),
     contentLayout === "text" && (segmented ? "px-3" : "min-w-14 px-3 py-2"),
     contentLayout === "spread" &&

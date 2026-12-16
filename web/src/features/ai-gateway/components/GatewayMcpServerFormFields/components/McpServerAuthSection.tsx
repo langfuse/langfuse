@@ -145,6 +145,10 @@ export function McpServerAuthSection({
     form.clearErrors(["authHeaderName", "authHeaderPrefix"]);
   };
 
+  const readOnlyDisabled = readOnly
+    ? { disabledReason: "Only organization admins can change server settings." }
+    : false;
+
   return (
     <Stepper
       number={2}
@@ -169,7 +173,14 @@ export function McpServerAuthSection({
           ariaLabel="Authentication method"
           value={methodValue}
           options={METHOD_OPTIONS}
-          disabled={readOnly || isEditMode}
+          disabled={
+            isEditMode
+              ? {
+                  disabledReason:
+                    "Authentication method cannot be changed after creation. Delete and recreate the server to change it.",
+                }
+              : readOnlyDisabled
+          }
           onChange={(v) => {
             if (v === "API_KEY") setAuthType("API_KEY_USER");
             else if (v === "OAUTH") setAuthType("OAUTH_USER");
@@ -184,7 +195,14 @@ export function McpServerAuthSection({
               ariaLabel="API key credential scope"
               value={authType}
               options={API_KEY_SCOPE_OPTIONS}
-              disabled={readOnly || isEditMode}
+              disabled={
+                isEditMode
+                  ? {
+                      disabledReason:
+                        "Credential scope cannot be changed after creation. Delete and recreate the server to change it.",
+                    }
+                  : readOnlyDisabled
+              }
               onChange={(v) => setAuthType(v as GatewayMcpAuthType)}
             />
             <TabSelectField
@@ -192,7 +210,7 @@ export function McpServerAuthSection({
               ariaLabel="Header format"
               value={isBearerConfig ? "bearer" : "custom"}
               options={HEADER_FORMAT_OPTIONS}
-              disabled={readOnly}
+              disabled={readOnlyDisabled}
               onChange={handleHeaderFormatChange}
             />
             {!isBearerConfig ? (
@@ -288,6 +306,7 @@ export function McpServerAuthSection({
                 description="Register this redirect URI in your OAuth provider."
                 value={oauthCallbackUrl}
                 copyLabel="Copy callback URL"
+                disabled
                 noCapture
               />
             ) : null}
@@ -419,7 +438,7 @@ function TabSelectField({
     label: string;
     description?: string;
   }>;
-  disabled: boolean;
+  disabled: boolean | { disabledReason: string };
   onChange: (value: string) => void;
 }) {
   return (
