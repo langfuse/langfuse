@@ -382,15 +382,15 @@ function resolveClaim(input: {
   if (!eligibility.applied || previous === null)
     return { claim: eligibility, claimBase: freshBase };
 
-  // A merge-judged map is compared by its topics before merging, so merges don't read as granularity lag.
-  // A per-label map keeps that count per label; its config is the whole map's.
-  const merge = previous.config.merge as
-    | { topicsBefore?: number; topicsBeforeByLabel?: Record<string, number> }
-    | undefined;
-  const previousTopics =
-    (label !== null
-      ? merge?.topicsBeforeByLabel?.[label]
-      : merge?.topicsBefore) ?? previous.topics.length;
+  // A merged leaf counts once per leaf it holds, so merges don't read as granularity lag.
+  const previousTopics = previous.topics.reduce(
+    (count, topic) =>
+      count +
+      1 +
+      ((topic.metadata.merge as { from?: string[] } | undefined)?.from
+        ?.length ?? 0),
+    0,
+  );
   const decision = evaluateClaimBase({
     previousRunId: previous.id,
     previousConfig: previous.config,
@@ -1346,6 +1346,7 @@ async function clusterFacet(
               ?.members ?? [],
           ]),
         ),
+        otherNames: absentTopics.map((topic) => topic.name),
         previousVerdicts:
           (previous?.config.mergeVerdicts as
             | Record<string, MergeVerdict>

@@ -2201,7 +2201,6 @@ describe("Topics execution", () => {
       await updateSelection("first");
       const first = structuredClone([...state.runs.values()].at(-1)!);
       expect(first.status).toBe("completed");
-      expect(first.config.merge).toMatchObject({ topicsBefore: 6 });
       expect(first.topics.length).toBeLessThan(6);
       expect(
         first.topics.some((topic) => topic.name.startsWith("Merged")),
@@ -2258,15 +2257,22 @@ describe("Topics execution", () => {
     });
     const negative = (run: TopicRun) => ({
       topics: run.topics.filter((topic) => topic.labels[0] === "Negative"),
-      before: (
-        run.config.merge as { topicsBeforeByLabel: Record<string, number> }
-      ).topicsBeforeByLabel.Negative,
+      before: run.topics
+        .filter((topic) => topic.labels[0] === "Negative")
+        .reduce(
+          (count, topic) =>
+            count +
+            1 +
+            ((topic.metadata.merge as { from: string[] } | undefined)?.from
+              .length ?? 0),
+          0,
+        ),
       baseRunId: (run.config.claimBase as Record<string, { runId: string }>)
         .Negative.runId,
     });
     try {
-      // Negative: 150 summaries. Positive: 50 summaries in 1 topic.
-      seedSummaries(200, undefined, [labeled]);
+      // Negative: 150 summaries. Positive: 150 summaries in 1 topic.
+      seedSummaries(300, undefined, [labeled]);
       for (const summary of state.summaries.values())
         summary.labels = [
           Number(summary.traceId!.replace("trace", "")) < 150
@@ -2290,6 +2296,17 @@ describe("Topics execution", () => {
       expect(carried.topics).toEqual(first.topics);
       expect(carried.before).toBe(first.before);
       expect(carried.baseRunId).toBe(first.baseRunId);
+
+      // The label leaves the window for one refit and returns: still compared by its leaves before merging.
+      const all = new Map(state.summaries);
+      for (const [key, summary] of state.summaries)
+        if (summary.labels![0] === "Negative") state.summaries.delete(key);
+      await refitContinuing("absent", [labeled]);
+      for (const [key, summary] of all) state.summaries.set(key, summary);
+      await refitContinuing("returned", [labeled]);
+      const returned = negative(state.runs.get("returned")!);
+      expect(returned.topics).toEqual(first.topics);
+      expect(returned.baseRunId).toBe(first.baseRunId);
 
       // A fresh fit well above the count before merging still rebases.
       state.numeric.mockImplementation(split(16));

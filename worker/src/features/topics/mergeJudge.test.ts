@@ -68,6 +68,7 @@ const run = (topics: TopicDefinition[], perLabel: boolean) =>
     topics,
     perLabel,
     members: members(topics.map((topic) => topic.topicId)),
+    otherNames: [],
     previousVerdicts: {},
   });
 
@@ -83,20 +84,19 @@ describe("mergeDuplicateLeaves", () => {
     });
   });
 
-  it("counts a carried merged leaf once per leaf it absorbed, for the claim rule", async () => {
-    const head = leaf("H", 0, ["A"], {
-      from: ["o1", "o2"],
-      names: [],
-      score: 5,
+  it("keeps the naming cost of leaves absorbed in the run that named them, and the judge's cost in the stats", async () => {
+    const named = (id: string, x: number) => ({
+      ...leaf(id, x),
+      createdByRunId: "run",
+      costDetails: { total: 0.1 },
     });
-    const result = await run(
-      [head, leaf("A1", 5, ["A"]), leaf("B1", 0, ["B"])],
-      true,
-    );
-    expect(result.stats).toMatchObject({
-      topicsBefore: 5,
-      topicsBeforeByLabel: { A: 4, B: 1 },
-    });
+    const head = leaf("H", 0, [], { from: ["old"], names: [], score: 5 });
+    const result = await run([head, named("X", 0.01), named("Y", 0.02)], false);
+    expect(result.stats).toMatchObject({ absorbed: 1 });
+    expect(result.topics.map((topic) => topic.costDetails)).toEqual([
+      undefined,
+      { total: 0.2 },
+    ]);
   });
 
   it("never merges a category down to a single leaf", async () => {

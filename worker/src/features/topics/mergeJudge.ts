@@ -9,7 +9,7 @@
 //   4. the merged leaf keeps the largest leaf's stable ID, gets the judge's name and its geometry from the union.
 // A leaf merged on an earlier refit is never a candidate again: under the claim rule it is carried with its union
 // geometry, so merging it again would widen it refit after refit. A merge never leaves its category with fewer than
-// MIN_LEAVES leaves or one leaf with more than MAX_SHARE of the category's members.
+// MIN_LEAVES leaves or one leaf with MAX_SHARE or more of the category's members.
 // A failed judge call merges nothing; it never fails the run.
 import { z } from "zod";
 import {
@@ -155,6 +155,8 @@ export async function mergeDuplicateLeaves(input: {
   perLabel: boolean;
   /** This run's members per leaf stable ID, from naming evidence. */
   members: Map<string, TopicSummary[]>;
+  /** Names of topics outside this merge, such as labels absent from the window. */
+  otherNames: string[];
   previousVerdicts: Record<string, MergeVerdict>;
 }): Promise<{
   topics: TopicDefinition[];
@@ -174,23 +176,11 @@ export async function mergeDuplicateLeaves(input: {
   // Leaves and members per category, before merging: the floor and the share cap count every leaf.
   const categoryLeaves = new Map<string, number>();
   const categoryMembers = new Map<string, number>();
-  // The claim rule compares a fresh fit with the map as unmerged: a leaf merged on an earlier refit is carried
-  // as one topic, so it counts once per leaf it absorbed too, or the carried map reads as granularity lag.
-  const unmerged = (topic: TopicDefinition) =>
-    1 +
-    ((topic.metadata.merge as { from?: string[] } | undefined)?.from?.length ??
-      0);
-  let topicsBefore = 0;
-  const categoryTopics: Record<string, number> = {};
   for (const topic of input.topics) {
-    topicsBefore += unmerged(topic);
     if (topic.type === "parent") continue;
     const key = categoryOf(topic).key;
     categoryLeaves.set(key, (categoryLeaves.get(key) ?? 0) + 1);
     categoryMembers.set(key, (categoryMembers.get(key) ?? 0) + size(topic));
-    const label = primaryTopicLabel(topic.labels);
-    if (input.perLabel && label)
-      categoryTopics[label] = (categoryTopics[label] ?? 0) + unmerged(topic);
   }
   // A leaf whose naming failed has no name or description to judge; it waits for the next refit.
   // A leaf merged on an earlier refit stays as it is (see the header).
@@ -343,7 +333,9 @@ export async function mergeDuplicateLeaves(input: {
   const replaced = new Map<string, TopicDefinition>();
   const partsOf = new Map<string, TopicDefinition[]>();
   const takenNames = new Set(
-    input.topics.map((topic) => topic.name.toLowerCase()),
+    [...input.topics.map((topic) => topic.name), ...input.otherNames].map(
+      (name) => name.toLowerCase(),
+    ),
   );
   let held = 0;
   for (const group of groups) {
@@ -357,7 +349,7 @@ export async function mergeDuplicateLeaves(input: {
     const leavesLeft = categoryLeaves.get(category)! - (parts.length - 1);
     if (
       leavesLeft < MIN_LEAVES ||
-      union.length > MAX_SHARE * categoryMembers.get(category)!
+      union.length >= MAX_SHARE * categoryMembers.get(category)!
     ) {
       held++;
       continue;
@@ -372,6 +364,12 @@ export async function mergeDuplicateLeaves(input: {
       .filter((pair) => group.includes(pair.a) && group.includes(pair.b))
       .sort((x, y) => y.score - x.score)[0].verdict;
     const ownNames = new Set(parts.map((leaf) => leaf.name.toLowerCase()));
+    // Naming cost of the parts named in this run stays on the merged leaf, so the run's cost keeps it.
+    const costDetails: Record<string, number> = {};
+    for (const part of parts)
+      if (part.createdByRunId === runId)
+        for (const [key, value] of Object.entries(part.costDetails ?? {}))
+          costDetails[key] = (costDetails[key] ?? 0) + value;
     const nameFree =
       !takenNames.has(best.mergedName.toLowerCase()) ||
       ownNames.has(best.mergedName.toLowerCase());
@@ -389,7 +387,8 @@ export async function mergeDuplicateLeaves(input: {
             ]).slice(0, 48),
       createdByRunId: runId,
       createdAt: input.createdAt,
-      costDetails: head.createdByRunId === runId ? head.costDetails : undefined,
+      costDetails:
+        Object.keys(costDetails).length > 0 ? costDetails : undefined,
       centroid: prototype.centroid,
       radius: prototype.radius,
       name: nameFree ? best.mergedName : head.name,
@@ -412,13 +411,6 @@ export async function mergeDuplicateLeaves(input: {
     });
     for (const leaf of parts.slice(1)) absorbed.add(leaf.topicId);
     partsOf.set(head.topicId, parts);
-  }
-  // The judge's cost goes to the first merged leaf, else stays in the run's stats.
-  const first = replaced.values().next().value;
-  if (first && Object.keys(costs).length > 0) {
-    first.costDetails = { ...(first.costDetails ?? {}) };
-    for (const [key, value] of Object.entries(costs))
-      first.costDetails[key] = (first.costDetails[key] ?? 0) + value;
   }
   const topics = input.topics
     .filter((topic) => !absorbed.has(topic.topicId))
@@ -456,9 +448,6 @@ export async function mergeDuplicateLeaves(input: {
     topics,
     verdicts: remembered,
     stats: {
-      // The claim rule compares the fresh fit with this count, not the merged map; per label on per-label maps.
-      topicsBefore,
-      ...(input.perLabel && { topicsBeforeByLabel: categoryTopics }),
       candidates: pairs.length,
       reused,
       judged: toJudge.length,
@@ -470,6 +459,7 @@ export async function mergeDuplicateLeaves(input: {
       groups: groups.map((group) => group.length),
       held,
       absorbed: absorbed.size,
+      // The judge's cost is read from here into the run's cost: a refit can judge without creating a topic.
       costDetails: costs,
       usageDetails: usage,
     },

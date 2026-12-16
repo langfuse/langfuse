@@ -15,24 +15,29 @@ async function getNamingCostsByOwner(
 ): Promise<Record<string, number>> {
   if (ids.length === 0) return {};
   try {
-    const runs = await prisma.topicClusteringRun.findMany({
-      where: { projectId, [owner]: { in: ids } },
-      select: { id: true, ruleId: true, batchActionId: true },
-    });
+    const column =
+      owner === "ruleId" ? Prisma.sql`rule_id` : Prisma.sql`batch_action_id`;
+    // The merge judge's cost is kept on the run: a refit can judge without creating a topic version.
+    const runs = await prisma.$queryRaw<
+      { id: string; ownerId: string; judgeCost: string | null }[]
+    >`
+      SELECT id, ${column} AS "ownerId", config #>> '{merge,costDetails,total}' AS "judgeCost"
+      FROM topic_clustering_runs
+      WHERE project_id = ${projectId} AND ${column} IN (${Prisma.join(ids)})`;
     const costs = await getTopicRunNamingCosts(
       projectId,
       runs.map((run) => run.id),
     );
     const totals = new Map<string, Prisma.Decimal>();
     for (const run of runs) {
-      const ownerId = run[owner];
       const cost = costs[run.id];
-      if (ownerId != null && cost != null) {
-        totals.set(
-          ownerId,
-          new Prisma.Decimal(cost).plus(totals.get(ownerId) ?? 0),
-        );
-      }
+      if (cost == null && run.judgeCost == null) continue;
+      totals.set(
+        run.ownerId,
+        new Prisma.Decimal(cost ?? 0)
+          .plus(run.judgeCost ?? 0)
+          .plus(totals.get(run.ownerId) ?? 0),
+      );
     }
     return Object.fromEntries(
       Array.from(totals, ([id, total]) => [id, total.toNumber()]),
