@@ -1,27 +1,8 @@
-import {
-  CORRECTION_SCORES_BILLABLE_FROM,
-  LISTABLE_SCORE_TYPES,
-} from "../../domain/scores";
 import { env } from "../../env";
+import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import {
-  aliasRef,
-  concat,
-  count,
-  countIf,
-  endsWith,
-  literal,
-  position,
-  toDate,
-  toMonday,
-  toStartOfHour,
-  toStartOfMonth,
-  tuple,
-  uniqCombinedIf,
-  withoutDedup,
-} from "../query-ast/extensions";
-import { DATETIME_MAX_SECONDS } from "../query-ast/schema";
+import { aliasRef, concat, count, literal } from "../query-ast/extensions";
 import {
   type BillableEventType,
   type BillableUnitBucketGranularity,
@@ -31,65 +12,73 @@ import {
   getBillableUnitCountsByProjectAndBucket,
 } from "./billable-events";
 
-const LEGACY_USAGE_DEDUP_REASON =
-  "project usage breakdown counts ingested rows without collapsing ReplacingMergeTree versions";
-
 const DEFAULT_TOP_NAMES_LIMIT = 20;
 const MAX_TOP_NAMES_LIMIT = 50;
-const MAX_ENVIRONMENTS_LIMIT = 100;
 const MAX_TYPES_LIMIT = 50;
+const MAX_ENVIRONMENTS_LIMIT = 100;
 
-export type ProjectUsageBreakdownItem = {
+/**
+ * Mirrors `billable_events_observations_mv`: synthetic trace-root spans
+ * emitted by dual-write or backfill are billed as traces, not observations.
+ */
+const SYNTHETIC_TRACE_SPAN_SOURCES = [
+  "ingestion-dual-write",
+  "backfill-traces",
+] as const;
+
+export interface ProjectUsageBreakdownItem {
   key: string;
   label: string;
+  /** Optional secondary tag (e.g. observation type on top-names rows). */
   category?: string;
-  currentCount: number;
-  previousCount: number;
+  count: number;
+  /** Fraction of total project billable units in `[from, to)`, in `[0, 1]`. */
   share: number;
-  delta: number;
-  trendPercent: number | null;
-};
+}
 
-export type ProjectUsageTimeSeriesRow = {
+export interface ProjectUsageTimeSeriesRow {
+  /** ISO-8601 UTC start of the bucket. */
   bucket: string;
   unitType: BillableEventType;
   count: number;
-};
+}
 
-export type ProjectUsageBreakdownResult = {
+export interface ProjectUsageBreakdownResult {
   from: string;
   to: string;
-  previousFrom: string;
-  previousTo: string;
   total: {
-    currentCount: number;
-    previousCount: number;
-    delta: number;
-    trendPercent: number | null;
+    count: number;
   };
+  /**
+   * Stacked time-series across all four billable unit types (traces,
+   * observations, scores, facet results). The sum of `rows` equals
+   * `total.count` and matches the org Usage & Billing dashboard.
+   */
   timeSeries: {
     granularity: BillableUnitBucketGranularity;
     buckets: string[];
     rows: ProjectUsageTimeSeriesRow[];
   };
+  /** Billable units by event / observation type. */
   byType: ProjectUsageBreakdownItem[];
+  /** Top N observation names by event start time. */
   byObservationName: {
     items: ProjectUsageBreakdownItem[];
-    totalObservations: number;
     limit: number;
   };
+  /** Observation counts by environment (by event start time). */
   byEnvironment: ProjectUsageBreakdownItem[];
+  /** Earliest ledger timestamp in UTC when the ledger started recording. */
   usageRecordedFrom: string | null;
-  source: "ledger" | "legacy";
-};
+}
 
-export type ProjectUsageBreakdownParams = {
+export interface ProjectUsageBreakdownParams {
   projectId: string;
   from: Date;
   to: Date;
   topNamesLimit?: number;
   writeMode?: typeof env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
-};
+}
 
 const BILLABLE_EVENT_TYPE_LABELS: Record<BillableEventType, string> = {
   trace: "Trace",
@@ -98,835 +87,128 @@ const BILLABLE_EVENT_TYPE_LABELS: Record<BillableEventType, string> = {
   topic_facet_summary: "Facet result",
 };
 
-/**
- * Formats an observation type enum (e.g. `GENERATION`, `SPAN`) into a
- * sentence-case label (`Generation`, `Span`).
- */
-export function formatObservationTypeLabel(rawType: string): string {
-  const trimmed = rawType.trim();
-  if (!trimmed) return "Unknown";
-  return trimmed
+export function formatObservationTypeLabel(type: string): string {
+  const normalized = type.trim();
+  if (!normalized) return "Observation";
+  return normalized
     .toLowerCase()
-    .replace(/_/g, " ")
-    .replace(/^[a-z]/, (char) => char.toUpperCase());
+    .split(/[_\s-]+/)
+    .map((part) => (part ? part[0]!.toUpperCase() + part.slice(1) : ""))
+    .join(" ");
 }
 
-/**
- * Percent change vs previous period. Returns `null` when `previous === 0` so
- * callers can distinguish "New" (`current > 0`) from flat zero (`current === 0`).
- */
-export function computeTrendPercent(
-  current: number,
-  previous: number,
-): number | null {
-  if (previous <= 0) return null;
-  return ((current - previous) / previous) * 100;
+export function computeShare(countValue: number, total: number): number {
+  if (total <= 0 || countValue <= 0) return 0;
+  return countValue / total;
 }
 
-export function computeShare(count: number, total: number): number {
-  if (total <= 0 || count <= 0) return 0;
-  return count / total;
-}
-
-function buildBreakdownItem(params: {
+const buildBreakdownItem = (params: {
   key: string;
   label: string;
   category?: string;
-  currentCount: number;
-  previousCount: number;
+  count: number;
   shareDenominator: number;
-}): ProjectUsageBreakdownItem {
-  const {
-    key,
-    label,
-    category,
-    currentCount,
-    previousCount,
-    shareDenominator,
-  } = params;
-  return {
-    key,
-    label,
-    ...(category !== undefined ? { category } : {}),
-    currentCount,
-    previousCount,
-    share: computeShare(currentCount, shareDenominator),
-    delta: currentCount - previousCount,
-    trendPercent: computeTrendPercent(currentCount, previousCount),
-  };
-}
+}): ProjectUsageBreakdownItem => ({
+  key: params.key,
+  label: params.label,
+  ...(params.category ? { category: params.category } : {}),
+  count: params.count,
+  share: computeShare(params.count, params.shareDenominator),
+});
 
 /**
- * Clamps a JS Date to whole seconds in `[0, DATETIME_MAX_SECONDS]` for
- * `billable_events.ingested_at` (`DateTime('UTC')`).
+ * Builds the ClickHouse query ASTs for observation sub-type, top-N observation
+ * name, and environment drill-downs on `events_truncated` (routed to
+ * `events_core` by `queryClickhouseAst`, never `FINAL`).
+ *
+ * Exported for unit-level SQL compilation tests.
  */
-function ceilToDateTimeSecond(date: Date): Date {
-  const seconds = Math.min(
-    DATETIME_MAX_SECONDS,
-    Math.max(0, Math.ceil(date.getTime() / 1000)),
-  );
-  return new Date(seconds * 1000);
-}
-
-/**
- * Builds the `events_truncated` (`events_core`) queries for observation
- * sub-types and top N observation names in `[prevFrom, to)`. Uses the primary
- * key prefix `(project_id, toStartOfMinute(start_time))` without `FINAL` and
- * excludes synthetic dual-write/backfill trace spans to match
- * `billable_events_observations_mv`.
- */
-export function buildEventsObservationBreakdownQueries(params: {
-  prevFrom: Date;
+function buildEventsObservationBreakdownQueries(params: {
   from: Date;
   to: Date;
   topNamesLimit: number;
 }) {
-  const { prevFrom, from, to, topNamesLimit } = params;
+  const { from, to, topNamesLimit } = params;
   const db = getClickhouseKysely();
 
-  const baseEventsQuery = () =>
-    db
-      .selectFrom("events_truncated")
-      .where("start_time", ">=", prevFrom)
+  const applyBaseFilters = <
+    T extends ReturnType<typeof db.selectFrom<"events_truncated">>,
+  >(
+    q: T,
+  ) =>
+    q
+      .where("start_time", ">=", from)
       .where("start_time", "<", to)
       .where("is_deleted", "=", literal(0))
       .where((eb) =>
         eb.not(
           eb.and([
             eb("span_id", "=", concat(literal("t-"), eb.ref("trace_id"))),
-            eb.or([
-              eb(
-                position(eb.ref("source"), literal("-dual-write")),
-                ">",
-                literal(0),
-              ),
-              endsWith(eb.ref("source"), literal("-backfill")),
-            ]),
+            eb(
+              "source",
+              "in",
+              SYNTHETIC_TRACE_SPAN_SOURCES.map((s) => literal(s)),
+            ),
           ]),
         ),
       );
 
-  const byObservationType = baseEventsQuery()
-    .select((eb) => [
-      eb.ref("type").as("type"),
-      countIf(eb("start_time", ">=", from)).as("current_count"),
-      countIf(eb("start_time", "<", from)).as("previous_count"),
-    ])
+  const byObsTypeQuery = applyBaseFilters(db.selectFrom("events_truncated"))
+    .select((eb) => [eb.ref("type").as("type"), count().as("count")])
     .groupBy("type")
-    .orderBy(aliasRef("current_count"), "desc")
-    .orderBy(aliasRef("previous_count"), "desc")
+    .orderBy(aliasRef("count"), "desc")
     .limit(MAX_TYPES_LIMIT);
 
-  const byObservationName = baseEventsQuery()
+  const byObsNameQuery = applyBaseFilters(db.selectFrom("events_truncated"))
     .select((eb) => [
       eb.ref("name").as("name"),
       eb.ref("type").as("type"),
-      countIf(eb("start_time", ">=", from)).as("current_count"),
-      countIf(eb("start_time", "<", from)).as("previous_count"),
+      count().as("count"),
     ])
     .groupBy(["name", "type"])
-    .having(aliasRef("current_count"), ">", literal(0))
-    .orderBy(aliasRef("current_count"), "desc")
-    .orderBy(aliasRef("previous_count"), "desc")
+    .orderBy(aliasRef("count"), "desc")
     .limit(topNamesLimit);
 
-  return { byObservationType, byObservationName };
+  const byEnvironmentQuery = applyBaseFilters(db.selectFrom("events_truncated"))
+    .select((eb) => [
+      eb.ref("environment").as("environment"),
+      count().as("count"),
+    ])
+    .groupBy("environment")
+    .orderBy(aliasRef("count"), "desc")
+    .limit(MAX_ENVIRONMENTS_LIMIT);
+
+  return { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery };
 }
 
 /**
- * Builds the `billable_events` ledger queries for event types and environments
- * across `[prevFrom, to)` in a single scan per dimension using the primary key
- * prefix `(project_id, toStartOfFifteenMinutes(ingested_at))`.
+ * Compiles the events-table observation queries for testing without executing.
  */
-export function buildLedgerBreakdownQueries(params: {
-  prevFrom: Date;
+export function compileEventsObservationBreakdownQueriesForTest(params: {
+  projectId: string;
   from: Date;
   to: Date;
+  topNamesLimit: number;
 }) {
-  const prevFromSec = ceilToDateTimeSecond(params.prevFrom);
-  const fromSec = ceilToDateTimeSecond(params.from);
-  const toSec = ceilToDateTimeSecond(params.to);
-  const db = getClickhouseKysely();
-
-  const byEventType = db
-    .selectFrom("billable_events")
-    .select((eb) => [
-      eb.ref("event_type").as("event_type"),
-      uniqCombinedIf(eb.ref("event_id"), eb("ingested_at", ">=", fromSec)).as(
-        "current_count",
-      ),
-      uniqCombinedIf(eb.ref("event_id"), eb("ingested_at", "<", fromSec)).as(
-        "previous_count",
-      ),
-    ])
-    .where("ingested_at", ">=", prevFromSec)
-    .where("ingested_at", "<", toSec)
-    .groupBy("event_type");
-
-  const byEnvironment = db
-    .selectFrom("billable_events")
-    .select((eb) => [
-      eb.ref("environment").as("environment"),
-      uniqCombinedIf(
-        tuple(eb.ref("event_type"), eb.ref("event_id")),
-        eb("ingested_at", ">=", fromSec),
-      ).as("current_count"),
-      uniqCombinedIf(
-        tuple(eb.ref("event_type"), eb.ref("event_id")),
-        eb("ingested_at", "<", fromSec),
-      ).as("previous_count"),
-    ])
-    .where("ingested_at", ">=", prevFromSec)
-    .where("ingested_at", "<", toSec)
-    .groupBy("environment")
-    .orderBy(aliasRef("current_count"), "desc")
-    .orderBy(aliasRef("previous_count"), "desc")
-    .limit(MAX_ENVIRONMENTS_LIMIT);
-
-  return { byEventType, byEnvironment };
-}
-
-async function getLedgerProjectUsageBreakdown(params: {
-  projectId: string;
-  prevFrom: Date;
-  from: Date;
-  to: Date;
-  topNamesLimit: number;
-}): Promise<ProjectUsageBreakdownResult> {
-  const { projectId, prevFrom, from, to, topNamesLimit } = params;
-  const granularity = getBillableUnitBucketGranularity(from, to);
-  const buckets = getBillableUnitBucketStarts(from, to, granularity).map((b) =>
-    b.toISOString(),
-  );
-  const ledgerQueries = buildLedgerBreakdownQueries({ prevFrom, from, to });
-  const eventsQueries = buildEventsObservationBreakdownQueries({
-    prevFrom,
-    from,
-    to,
-    topNamesLimit,
-  });
-
-  const [
-    timeSeriesRaw,
-    eventTypeRows,
-    environmentRows,
-    observationTypeRows,
-    observationNameRows,
-    ledgerStart,
-  ] = await Promise.all([
-    getBillableUnitCountsByProjectAndBucket({
-      projectIds: [projectId],
-      from,
-      to,
-      granularity,
-    }),
-    queryClickhouseAst(ledgerQueries.byEventType, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.ledgerTypes" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(ledgerQueries.byEnvironment, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.ledgerEnvironments" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(eventsQueries.byObservationType, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.observationTypes" },
-      preferredClickhouseService: "EventsReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(eventsQueries.byObservationName, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.observationNames" },
-      preferredClickhouseService: "EventsReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    getBillableEventsLedgerStart(),
-  ]);
-
-  const timeSeriesRows: ProjectUsageTimeSeriesRow[] = timeSeriesRaw.map(
-    (row) => ({
-      bucket: row.bucket.toISOString(),
-      unitType: row.eventType,
-      count: row.count,
-    }),
-  );
-
-  // Headline total equals the stacked time-series sum so it matches the
-  // org-level Usage & Billing chart and daily threshold aggregation.
-  const totalCurrent = timeSeriesRows.reduce((sum, row) => sum + row.count, 0);
-  let totalPrevious = 0;
-  let ledgerObservationCurrent = 0;
-  let ledgerObservationPrevious = 0;
-
-  const nonObservationTypes: Array<{
-    key: string;
-    label: string;
-    category: string;
-    currentCount: number;
-    previousCount: number;
-  }> = [];
-
-  for (const row of eventTypeRows) {
-    const currentCount = Number(row.current_count);
-    const previousCount = Number(row.previous_count);
-    totalPrevious += previousCount;
-
-    if (row.event_type === "observation") {
-      ledgerObservationCurrent += currentCount;
-      ledgerObservationPrevious += previousCount;
-    } else if (currentCount > 0 || previousCount > 0) {
-      const eventType = row.event_type as BillableEventType;
-      nonObservationTypes.push({
-        key: row.event_type,
-        label: BILLABLE_EVENT_TYPE_LABELS[eventType] ?? row.event_type,
-        category: row.event_type,
-        currentCount,
-        previousCount,
-      });
-    }
-  }
-
-  const parsedObsTypes = observationTypeRows
-    .map((row) => ({
-      key: `observation:${row.type || "UNKNOWN"}`,
-      label: formatObservationTypeLabel(row.type),
-      category: "observation",
-      currentCount: Number(row.current_count),
-      previousCount: Number(row.previous_count),
-    }))
-    .filter((row) => row.currentCount > 0 || row.previousCount > 0);
-
-  const hasEventsObservationBreakdown = parsedObsTypes.length > 0;
-  const observationTypeItems = [...parsedObsTypes];
-  if (
-    !hasEventsObservationBreakdown &&
-    (ledgerObservationCurrent > 0 || ledgerObservationPrevious > 0)
-  ) {
-    observationTypeItems.push({
-      key: "observation",
-      label: BILLABLE_EVENT_TYPE_LABELS.observation,
-      category: "observation",
-      currentCount: ledgerObservationCurrent,
-      previousCount: ledgerObservationPrevious,
-    });
-  }
-  const rawTypeItems = [...nonObservationTypes, ...observationTypeItems].sort(
-    (a, b) =>
-      b.currentCount - a.currentCount || b.previousCount - a.previousCount,
-  );
-
-  const typeShareDenominator = rawTypeItems.reduce(
-    (sum, item) => sum + item.currentCount,
-    0,
-  );
-  const byType = rawTypeItems.map((item) =>
-    buildBreakdownItem({
-      ...item,
-      shareDenominator: typeShareDenominator,
-    }),
-  );
-
-  const totalObservationsFromEvents = parsedObsTypes.reduce(
-    (sum, item) => sum + item.currentCount,
-    0,
-  );
-  const totalObservations = hasEventsObservationBreakdown
-    ? totalObservationsFromEvents
-    : ledgerObservationCurrent;
-
-  const observationShareDenominator =
-    totalCurrent > 0 ? totalCurrent : totalObservations;
-  const byObservationNameItems = observationNameRows
-    .map((row) => {
-      const currentCount = Number(row.current_count);
-      const previousCount = Number(row.previous_count);
-      const obsType = row.type || "UNKNOWN";
-      const displayName = row.name.trim() ? row.name : "(unnamed)";
-      return buildBreakdownItem({
-        key: `${obsType}:${row.name}`,
-        label: displayName,
-        category: obsType,
-        currentCount,
-        previousCount,
-        shareDenominator: observationShareDenominator,
-      });
-    })
-    .filter((item) => item.currentCount > 0);
-
-  const envRowsFiltered = environmentRows
-    .map((row) => ({
-      key: row.environment,
-      label: row.environment.trim() ? row.environment : "(unset)",
-      currentCount: Number(row.current_count),
-      previousCount: Number(row.previous_count),
-    }))
-    .filter((row) => row.currentCount > 0 || row.previousCount > 0);
-
-  const envShareDenominator =
-    totalCurrent > 0
-      ? totalCurrent
-      : envRowsFiltered.reduce((sum, row) => sum + row.currentCount, 0);
-  const byEnvironment = envRowsFiltered.map((row) =>
-    buildBreakdownItem({
-      ...row,
-      shareDenominator: envShareDenominator,
-    }),
-  );
-
+  const { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery } =
+    buildEventsObservationBreakdownQueries(params);
   return {
-    from: from.toISOString(),
-    to: to.toISOString(),
-    previousFrom: prevFrom.toISOString(),
-    previousTo: from.toISOString(),
-    total: {
-      currentCount: totalCurrent,
-      previousCount: totalPrevious,
-      delta: totalCurrent - totalPrevious,
-      trendPercent: computeTrendPercent(totalCurrent, totalPrevious),
-    },
-    timeSeries: {
-      granularity,
-      buckets,
-      rows: timeSeriesRows,
-    },
-    byType,
-    byObservationName: {
-      items: byObservationNameItems,
-      totalObservations,
-      limit: topNamesLimit,
-    },
-    byEnvironment,
-    usageRecordedFrom: ledgerStart?.toISOString() ?? null,
-    source: "ledger",
-  };
-}
-
-function parseClickhouseUtcBucket(raw: string): string {
-  // Date values arrive as "YYYY-MM-DD"; DateTime values as "YYYY-MM-DD HH:MM:SS".
-  const iso = raw.includes(" ")
-    ? `${raw.replace(" ", "T")}Z`
-    : `${raw}T00:00:00.000Z`;
-  return new Date(iso).toISOString();
-}
-
-function bucketExprForGranularity<
-  T extends Parameters<typeof toStartOfHour>[0],
->(column: T, granularity: BillableUnitBucketGranularity) {
-  switch (granularity) {
-    case "hour":
-      return toStartOfHour(column);
-    case "day":
-      return toDate(column);
-    case "week":
-      return toMonday(column);
-    case "month":
-      return toStartOfMonth(column);
-  }
-}
-
-async function getLegacyProjectUsageBreakdown(params: {
-  projectId: string;
-  prevFrom: Date;
-  from: Date;
-  to: Date;
-  topNamesLimit: number;
-}): Promise<ProjectUsageBreakdownResult> {
-  const { projectId, prevFrom, from, to, topNamesLimit } = params;
-  const granularity = getBillableUnitBucketGranularity(from, to);
-  const buckets = getBillableUnitBucketStarts(from, to, granularity).map((b) =>
-    b.toISOString(),
-  );
-  const db = getClickhouseKysely();
-
-  const traceBucketsQuery = db
-    .selectFrom("traces")
-    .select((eb) => [
-      bucketExprForGranularity(eb.ref("timestamp"), granularity).as("bucket"),
-      count().as("count"),
-    ])
-    .$call(withoutDedup(["traces"], LEGACY_USAGE_DEDUP_REASON))
-    .where("timestamp", ">=", from)
-    .where("timestamp", "<", to)
-    .where("is_deleted", "=", literal(0))
-    .groupBy(aliasRef("bucket"));
-
-  const obsBucketsQuery = db
-    .selectFrom("observations")
-    .select((eb) => [
-      bucketExprForGranularity(eb.ref("start_time"), granularity).as("bucket"),
-      count().as("count"),
-    ])
-    .$call(withoutDedup(["observations"], LEGACY_USAGE_DEDUP_REASON))
-    .where("start_time", ">=", from)
-    .where("start_time", "<", to)
-    .where("is_deleted", "=", literal(0))
-    .groupBy(aliasRef("bucket"));
-
-  const scoreBucketsQuery = db
-    .selectFrom("scores")
-    .select((eb) => [
-      bucketExprForGranularity(eb.ref("timestamp"), granularity).as("bucket"),
-      count().as("count"),
-    ])
-    .$call(withoutDedup(["scores"], LEGACY_USAGE_DEDUP_REASON))
-    .where("timestamp", ">=", from)
-    .where("timestamp", "<", to)
-    .where("is_deleted", "=", literal(0))
-    .where((eb) =>
-      eb.or([
-        eb(
-          "data_type",
-          "in",
-          LISTABLE_SCORE_TYPES.map((t) => literal(t)),
-        ),
-        eb.and([
-          eb("data_type", "=", literal("CORRECTION")),
-          eb("created_at", ">=", CORRECTION_SCORES_BILLABLE_FROM),
-        ]),
-      ]),
-    )
-    .groupBy(aliasRef("bucket"));
-
-  const tracesByEnvQuery = db
-    .selectFrom("traces")
-    .select((eb) => [
-      eb.ref("environment").as("environment"),
-      countIf(eb("timestamp", ">=", from)).as("current_count"),
-      countIf(eb("timestamp", "<", from)).as("previous_count"),
-    ])
-    .$call(withoutDedup(["traces"], LEGACY_USAGE_DEDUP_REASON))
-    .where("timestamp", ">=", prevFrom)
-    .where("timestamp", "<", to)
-    .where("is_deleted", "=", literal(0))
-    .groupBy("environment")
-    .limit(MAX_ENVIRONMENTS_LIMIT);
-
-  const scoresByEnvQuery = db
-    .selectFrom("scores")
-    .select((eb) => [
-      eb.ref("environment").as("environment"),
-      countIf(eb("timestamp", ">=", from)).as("current_count"),
-      countIf(eb("timestamp", "<", from)).as("previous_count"),
-    ])
-    .$call(withoutDedup(["scores"], LEGACY_USAGE_DEDUP_REASON))
-    .where("timestamp", ">=", prevFrom)
-    .where("timestamp", "<", to)
-    .where("is_deleted", "=", literal(0))
-    .where((eb) =>
-      eb.or([
-        eb(
-          "data_type",
-          "in",
-          LISTABLE_SCORE_TYPES.map((t) => literal(t)),
-        ),
-        eb.and([
-          eb("data_type", "=", literal("CORRECTION")),
-          eb("created_at", ">=", CORRECTION_SCORES_BILLABLE_FROM),
-        ]),
-      ]),
-    )
-    .groupBy("environment")
-    .limit(MAX_ENVIRONMENTS_LIMIT);
-
-  const obsByTypeQuery = db
-    .selectFrom("observations")
-    .select((eb) => [
-      eb.ref("type").as("type"),
-      countIf(eb("start_time", ">=", from)).as("current_count"),
-      countIf(eb("start_time", "<", from)).as("previous_count"),
-    ])
-    .$call(withoutDedup(["observations"], LEGACY_USAGE_DEDUP_REASON))
-    .where("start_time", ">=", prevFrom)
-    .where("start_time", "<", to)
-    .where("is_deleted", "=", literal(0))
-    .groupBy("type")
-    .orderBy(aliasRef("current_count"), "desc")
-    .limit(MAX_TYPES_LIMIT);
-
-  const obsByEnvQuery = db
-    .selectFrom("observations")
-    .select((eb) => [
-      eb.ref("environment").as("environment"),
-      countIf(eb("start_time", ">=", from)).as("current_count"),
-      countIf(eb("start_time", "<", from)).as("previous_count"),
-    ])
-    .$call(withoutDedup(["observations"], LEGACY_USAGE_DEDUP_REASON))
-    .where("start_time", ">=", prevFrom)
-    .where("start_time", "<", to)
-    .where("is_deleted", "=", literal(0))
-    .groupBy("environment")
-    .limit(MAX_ENVIRONMENTS_LIMIT);
-
-  const obsByNameQuery = db
-    .selectFrom("observations")
-    .select((eb) => [
-      eb.ref("name").as("name"),
-      eb.ref("type").as("type"),
-      countIf(eb("start_time", ">=", from)).as("current_count"),
-      countIf(eb("start_time", "<", from)).as("previous_count"),
-    ])
-    .$call(withoutDedup(["observations"], LEGACY_USAGE_DEDUP_REASON))
-    .where("start_time", ">=", prevFrom)
-    .where("start_time", "<", to)
-    .where("is_deleted", "=", literal(0))
-    .groupBy(["name", "type"])
-    .having(aliasRef("current_count"), ">", literal(0))
-    .orderBy(aliasRef("current_count"), "desc")
-    .orderBy(aliasRef("previous_count"), "desc")
-    .limit(topNamesLimit);
-
-  const [
-    traceBucketRows,
-    obsBucketRows,
-    scoreBucketRows,
-    traceEnvRows,
-    scoreEnvRows,
-    obsTypeRows,
-    obsEnvRows,
-    obsNameRows,
-  ] = await Promise.all([
-    queryClickhouseAst(traceBucketsQuery, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.legacyTraceBuckets" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(obsBucketsQuery, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.legacyObsBuckets" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(scoreBucketsQuery, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.legacyScoreBuckets" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(tracesByEnvQuery, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.legacyTraces" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(scoresByEnvQuery, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.legacyScores" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(obsByTypeQuery, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.legacyObsTypes" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(obsByEnvQuery, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.legacyObsEnvs" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-    queryClickhouseAst(obsByNameQuery, {
-      projectId,
-      tags: { route: "projectUsage.breakdown.legacyObsNames" },
-      preferredClickhouseService: "ReadOnly",
-      clickhouseConfigs: { request_timeout: 60_000 },
-    }),
-  ]);
-
-  const timeSeriesRows: ProjectUsageTimeSeriesRow[] = [
-    ...traceBucketRows.map((row) => ({
-      bucket: parseClickhouseUtcBucket(row.bucket),
-      unitType: "trace" as const,
-      count: Number(row.count),
-    })),
-    ...obsBucketRows.map((row) => ({
-      bucket: parseClickhouseUtcBucket(row.bucket),
-      unitType: "observation" as const,
-      count: Number(row.count),
-    })),
-    ...scoreBucketRows.map((row) => ({
-      bucket: parseClickhouseUtcBucket(row.bucket),
-      unitType: "score" as const,
-      count: Number(row.count),
-    })),
-  ];
-
-  const envMap = new Map<string, { current: number; previous: number }>();
-  const addEnv = (envName: string, current: number, previous: number) => {
-    const existing = envMap.get(envName) ?? { current: 0, previous: 0 };
-    existing.current += current;
-    existing.previous += previous;
-    envMap.set(envName, existing);
-  };
-
-  let traceCurrent = 0;
-  let tracePrevious = 0;
-  for (const row of traceEnvRows) {
-    const c = Number(row.current_count);
-    const p = Number(row.previous_count);
-    traceCurrent += c;
-    tracePrevious += p;
-    addEnv(row.environment, c, p);
-  }
-
-  let scoreCurrent = 0;
-  let scorePrevious = 0;
-  for (const row of scoreEnvRows) {
-    const c = Number(row.current_count);
-    const p = Number(row.previous_count);
-    scoreCurrent += c;
-    scorePrevious += p;
-    addEnv(row.environment, c, p);
-  }
-
-  for (const row of obsEnvRows) {
-    addEnv(
-      row.environment,
-      Number(row.current_count),
-      Number(row.previous_count),
-    );
-  }
-
-  let obsCurrent = 0;
-  let obsPrevious = 0;
-  const rawTypeItems: Array<{
-    key: string;
-    label: string;
-    category: string;
-    currentCount: number;
-    previousCount: number;
-  }> = [];
-
-  for (const row of obsTypeRows) {
-    const c = Number(row.current_count);
-    const p = Number(row.previous_count);
-    obsCurrent += c;
-    obsPrevious += p;
-    if (c > 0 || p > 0) {
-      rawTypeItems.push({
-        key: `observation:${row.type || "UNKNOWN"}`,
-        label: formatObservationTypeLabel(row.type),
-        category: "observation",
-        currentCount: c,
-        previousCount: p,
-      });
-    }
-  }
-
-  if (traceCurrent > 0 || tracePrevious > 0) {
-    rawTypeItems.push({
-      key: "trace",
-      label: BILLABLE_EVENT_TYPE_LABELS.trace,
-      category: "trace",
-      currentCount: traceCurrent,
-      previousCount: tracePrevious,
-    });
-  }
-  if (scoreCurrent > 0 || scorePrevious > 0) {
-    rawTypeItems.push({
-      key: "score",
-      label: BILLABLE_EVENT_TYPE_LABELS.score,
-      category: "score",
-      currentCount: scoreCurrent,
-      previousCount: scorePrevious,
-    });
-  }
-
-  rawTypeItems.sort(
-    (a, b) =>
-      b.currentCount - a.currentCount || b.previousCount - a.previousCount,
-  );
-
-  const totalCurrent = traceCurrent + scoreCurrent + obsCurrent;
-  const totalPrevious = tracePrevious + scorePrevious + obsPrevious;
-
-  const byType = rawTypeItems.map((item) =>
-    buildBreakdownItem({
-      ...item,
-      shareDenominator: totalCurrent,
-    }),
-  );
-
-  const byObservationNameItems = obsNameRows
-    .map((row) => {
-      const currentCount = Number(row.current_count);
-      const previousCount = Number(row.previous_count);
-      const obsType = row.type || "UNKNOWN";
-      const displayName = row.name.trim() ? row.name : "(unnamed)";
-      return buildBreakdownItem({
-        key: `${obsType}:${row.name}`,
-        label: displayName,
-        category: obsType,
-        currentCount,
-        previousCount,
-        shareDenominator: totalCurrent,
-      });
-    })
-    .filter((item) => item.currentCount > 0);
-
-  const byEnvironment = [...envMap.entries()]
-    .map(([envName, counts]) => ({
-      key: envName,
-      label: envName.trim() ? envName : "(unset)",
-      currentCount: counts.current,
-      previousCount: counts.previous,
-    }))
-    .filter((row) => row.currentCount > 0 || row.previousCount > 0)
-    .sort(
-      (a, b) =>
-        b.currentCount - a.currentCount || b.previousCount - a.previousCount,
-    )
-    .map((row) =>
-      buildBreakdownItem({
-        ...row,
-        shareDenominator: totalCurrent,
-      }),
-    );
-
-  return {
-    from: from.toISOString(),
-    to: to.toISOString(),
-    previousFrom: prevFrom.toISOString(),
-    previousTo: from.toISOString(),
-    total: {
-      currentCount: totalCurrent,
-      previousCount: totalPrevious,
-      delta: totalCurrent - totalPrevious,
-      trendPercent: computeTrendPercent(totalCurrent, totalPrevious),
-    },
-    timeSeries: {
-      granularity,
-      buckets,
-      rows: timeSeriesRows,
-    },
-    byType,
-    byObservationName: {
-      items: byObservationNameItems,
-      totalObservations: obsCurrent,
-      limit: topNamesLimit,
-    },
-    byEnvironment,
-    usageRecordedFrom: null,
-    source: "legacy",
+    byObsTypeSql: compileClickhouseQuery(byObsTypeQuery, params.projectId).sql,
+    byObsNameSql: compileClickhouseQuery(byObsNameQuery, params.projectId).sql,
+    byEnvironmentSql: compileClickhouseQuery(
+      byEnvironmentQuery,
+      params.projectId,
+    ).sql,
   };
 }
 
 /**
- * Returns a project's billable-unit breakdown over `[from, to)` compared
- * against the immediately preceding window of equal length `[prevFrom, from)`:
- * - by event / observation type (traces, scores, facet summaries, and
- *   observation sub-types such as span, generation, event)
- * - by top N observation names
- * - by environment
- *
- * Each table is scanned once across `[prevFrom, to)` using its primary key
- * prefix and conditional aggregates (`uniqCombinedIf` / `countIf`).
+ * Returns a project's billable-unit breakdown over `[from, to)` for v4 write
+ * modes (`dual` / `events_only`):
+ * - Stacked time-series across all 4 billable unit types from `billable_events`
+ *   (matching the org Usage & Billing dashboard and billing metering).
+ * - Observation sub-types, top N observation names, and environments from
+ *   `events_core` by event `start_time`.
  */
 export async function getProjectUsageBreakdown(
   params: ProjectUsageBreakdownParams,
@@ -937,10 +219,10 @@ export async function getProjectUsageBreakdown(
     to: requestedTo,
     writeMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
   } = params;
-  const end = new Date(Math.min(requestedTo.getTime(), Date.now()));
-  if (end.getTime() <= from.getTime()) {
+
+  if (writeMode === "legacy") {
     throw new Error(
-      `Usage range must end after it starts, got ${from.toISOString()} to ${end.toISOString()}`,
+      "Project usage breakdown requires v4 write mode (LANGFUSE_MIGRATION_V4_WRITE_MODE=dual or events_only)",
     );
   }
 
@@ -948,22 +230,161 @@ export async function getProjectUsageBreakdown(
     MAX_TOP_NAMES_LIMIT,
     Math.max(1, Math.floor(params.topNamesLimit ?? DEFAULT_TOP_NAMES_LIMIT)),
   );
-  const durationMs = end.getTime() - from.getTime();
-  const prevFrom = new Date(from.getTime() - durationMs);
 
-  return writeMode === "legacy"
-    ? getLegacyProjectUsageBreakdown({
-        projectId,
-        prevFrom,
+  const end = new Date(Math.min(requestedTo.getTime(), Date.now()));
+  if (end.getTime() <= from.getTime()) {
+    const granularity = getBillableUnitBucketGranularity(from, requestedTo);
+    const ledgerStart = await getBillableEventsLedgerStart();
+    return {
+      from: from.toISOString(),
+      to: requestedTo.toISOString(),
+      total: { count: 0 },
+      timeSeries: { granularity, buckets: [], rows: [] },
+      byType: [],
+      byObservationName: { items: [], limit: topNamesLimit },
+      byEnvironment: [],
+      usageRecordedFrom: ledgerStart?.toISOString() ?? null,
+    };
+  }
+
+  const granularity = getBillableUnitBucketGranularity(from, end);
+  const buckets = getBillableUnitBucketStarts(from, end, granularity).map((b) =>
+    b.toISOString(),
+  );
+
+  const { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery } =
+    buildEventsObservationBreakdownQueries({ from, to: end, topNamesLimit });
+
+  const [ledgerBucketRows, obsTypeRows, obsNameRows, envRows, ledgerStart] =
+    await Promise.all([
+      getBillableUnitCountsByProjectAndBucket({
+        projectIds: [projectId],
         from,
         to: end,
-        topNamesLimit,
-      })
-    : getLedgerProjectUsageBreakdown({
+        granularity,
+      }),
+      queryClickhouseAst(byObsTypeQuery, {
         projectId,
-        prevFrom,
-        from,
-        to: end,
-        topNamesLimit,
+        tags: { route: "projectUsage.breakdown.obsTypes" },
+        preferredClickhouseService: "EventsReadOnly",
+        clickhouseConfigs: { request_timeout: 60_000 },
+      }),
+      queryClickhouseAst(byObsNameQuery, {
+        projectId,
+        tags: { route: "projectUsage.breakdown.obsNames" },
+        preferredClickhouseService: "EventsReadOnly",
+        clickhouseConfigs: { request_timeout: 60_000 },
+      }),
+      queryClickhouseAst(byEnvironmentQuery, {
+        projectId,
+        tags: { route: "projectUsage.breakdown.environments" },
+        preferredClickhouseService: "EventsReadOnly",
+        clickhouseConfigs: { request_timeout: 60_000 },
+      }),
+      getBillableEventsLedgerStart(),
+    ]);
+
+  const timeSeriesRows: ProjectUsageTimeSeriesRow[] = [];
+  const ledgerTotalsByType = new Map<BillableEventType, number>();
+  let totalCount = 0;
+
+  for (const row of ledgerBucketRows) {
+    const c = Number(row.count);
+    if (c <= 0) continue;
+    totalCount += c;
+    ledgerTotalsByType.set(
+      row.eventType,
+      (ledgerTotalsByType.get(row.eventType) ?? 0) + c,
+    );
+    timeSeriesRows.push({
+      bucket: row.bucket.toISOString(),
+      unitType: row.eventType,
+      count: c,
+    });
+  }
+
+  const nonObservationTypes: Array<{
+    key: string;
+    label: string;
+    category: string;
+    count: number;
+  }> = [];
+  for (const eventType of ["trace", "score", "topic_facet_summary"] as const) {
+    const countValue = ledgerTotalsByType.get(eventType) ?? 0;
+    if (countValue > 0) {
+      nonObservationTypes.push({
+        key: eventType,
+        label: BILLABLE_EVENT_TYPE_LABELS[eventType],
+        category: eventType,
+        count: countValue,
       });
+    }
+  }
+
+  const parsedObsTypes = obsTypeRows
+    .map((row) => ({
+      key: `observation:${row.type || "UNKNOWN"}`,
+      label: formatObservationTypeLabel(row.type),
+      category: "observation",
+      count: Number(row.count),
+    }))
+    .filter((row) => row.count > 0);
+
+  const ledgerObservationCount = ledgerTotalsByType.get("observation") ?? 0;
+  const observationTypeItems = [...parsedObsTypes];
+  if (observationTypeItems.length === 0 && ledgerObservationCount > 0) {
+    observationTypeItems.push({
+      key: "observation",
+      label: BILLABLE_EVENT_TYPE_LABELS.observation,
+      category: "observation",
+      count: ledgerObservationCount,
+    });
+  }
+
+  const byType = [...nonObservationTypes, ...observationTypeItems]
+    .sort((a, b) => b.count - a.count)
+    .map((item) =>
+      buildBreakdownItem({ ...item, shareDenominator: totalCount }),
+    );
+
+  const byObservationNameItems = obsNameRows
+    .map((row) => {
+      const countValue = Number(row.count);
+      const obsType = row.type || "UNKNOWN";
+      return buildBreakdownItem({
+        key: `${obsType}:${row.name}`,
+        label: row.name.trim() ? row.name : "(unnamed)",
+        category: obsType,
+        count: countValue,
+        shareDenominator: totalCount,
+      });
+    })
+    .filter((item) => item.count > 0);
+
+  const byEnvironment = envRows
+    .map((row) => ({
+      key: row.environment,
+      label: row.environment.trim() ? row.environment : "(unset)",
+      count: Number(row.count),
+    }))
+    .filter((row) => row.count > 0)
+    .map((row) => buildBreakdownItem({ ...row, shareDenominator: totalCount }));
+
+  return {
+    from: from.toISOString(),
+    to: end.toISOString(),
+    total: { count: totalCount },
+    timeSeries: {
+      granularity,
+      buckets,
+      rows: timeSeriesRows,
+    },
+    byType,
+    byObservationName: {
+      items: byObservationNameItems,
+      limit: topNamesLimit,
+    },
+    byEnvironment,
+    usageRecordedFrom: ledgerStart?.toISOString() ?? null,
+  };
 }

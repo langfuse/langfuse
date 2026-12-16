@@ -21,6 +21,7 @@ import {
 } from "@/src/features/widgets/chart-library/useLargeDatasetGuard";
 import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { USAGE_BREAKDOWN_MAX_RANGE_MS } from "@/src/features/organization-usage/constants/usageBreakdown";
+import { useLangfuseV4WriteMode } from "@/src/features/organizations/hooks";
 import { api } from "@/src/utils/api";
 import { formatLocalIsoDate } from "@/src/utils/dates";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
@@ -147,6 +148,8 @@ const toCsvFileName = (breakdown: UsageBreakdown, from: Date, to: Date) => {
 };
 
 export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
+  const v4WriteMode = useLangfuseV4WriteMode();
+  const canLinkProjectUsage = v4WriteMode !== null && v4WriteMode !== "legacy";
   const [timeRange, setTimeRange] = useState<TimeRange>({
     range: "last30Days",
   });
@@ -287,7 +290,7 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
       <div className="h-80">
         <VisualizationFrame content={content} />
       </div>
-      {projectTotals.length > 0 && (
+      {canLinkProjectUsage && projectTotals.length > 0 && (
         <div className="border-t pt-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h4 className="text-xs font-bold">Usage by project</h4>

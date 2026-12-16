@@ -5,29 +5,32 @@ import {
   clickhouseClient,
   createEvent,
   createEventsCh,
-  createObservation,
-  createObservationsCh,
-  createScoresCh,
-  createTrace,
-  createTraceScore,
-  createTracesCh,
   getBillableUnitCountsByProjectInWindow,
+  getBillingCycleStart,
   getProjectUsageBreakdown,
 } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 import type { Session } from "next-auth";
 import { getOrgUsageBreakdown } from "@/src/features/organization-usage/server/usageBreakdown";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
-const createOrgAndProject = async (name = "finops-project") => {
+const createOrgAndProject = async (
+  name = "finops-project",
+  cloudBillingCycleAnchor?: Date,
+) => {
   const org = await prisma.organization.create({
-    data: { id: randomUUID(), name: randomUUID() },
+    data: {
+      id: randomUUID(),
+      name: randomUUID(),
+      ...(cloudBillingCycleAnchor ? { cloudBillingCycleAnchor } : {}),
+    },
   });
   const project = await prisma.project.create({
     data: { id: randomUUID(), name, orgId: org.id },
   });
-  return { orgId: org.id, projectId: project.id };
+  return { org, orgId: org.id, projectId: project.id };
 };
 
 const callerWithProjectRole = (
@@ -84,39 +87,8 @@ describe("getProjectUsageBreakdown", () => {
     const from = new Date("2026-08-08T00:00:00.000Z");
     const to = new Date("2026-08-15T00:00:00.000Z");
 
-    // Previous period: 2026-08-01..2026-08-08 (4 units)
-    // Current period:  2026-08-08..2026-08-15 (8 units across all 4 billable unit types)
+    // 8 billable units across all 4 unit types: 2 traces, 4 observations, 1 score, 1 facet result
     await insertBillableEvents([
-      // Previous period (4 units)
-      {
-        projectId,
-        eventType: "trace",
-        eventId: "t-prev-1",
-        environment: "production",
-        at: "2026-08-03T10:00:00Z",
-      },
-      {
-        projectId,
-        eventType: "observation",
-        eventId: "o-prev-1",
-        environment: "production",
-        at: "2026-08-03T10:01:00Z",
-      },
-      {
-        projectId,
-        eventType: "observation",
-        eventId: "o-prev-2",
-        environment: "staging",
-        at: "2026-08-04T12:00:00Z",
-      },
-      {
-        projectId,
-        eventType: "score",
-        eventId: "s-prev-1",
-        environment: "production",
-        at: "2026-08-05T15:00:00Z",
-      },
-      // Current period (8 units: 2 traces, 4 observations, 1 score, 1 facet result)
       {
         projectId,
         eventType: "trace",
@@ -186,28 +158,6 @@ describe("getProjectUsageBreakdown", () => {
     // Matching events_core rows (old created_at so billing MVs don't double-insert)
     const oldCreatedAt = new Date("2026-08-01T00:00:00Z").getTime() * 1000;
     await createEventsCh([
-      // Previous period observations
-      createEvent({
-        project_id: projectId,
-        trace_id: "t-prev-1",
-        span_id: "o-prev-1",
-        type: "GENERATION",
-        name: "openai.chat",
-        environment: "production",
-        start_time: new Date("2026-08-03T10:01:00Z").getTime() * 1000,
-        created_at: oldCreatedAt,
-      }),
-      createEvent({
-        project_id: projectId,
-        trace_id: "t-prev-1",
-        span_id: "o-prev-2",
-        type: "SPAN",
-        name: "retrieve-docs",
-        environment: "staging",
-        start_time: new Date("2026-08-04T12:00:00Z").getTime() * 1000,
-        created_at: oldCreatedAt,
-      }),
-      // Current period observations (3x openai.chat GENERATION, 1x retrieve-docs SPAN)
       createEvent({
         project_id: projectId,
         trace_id: "t-cur-1",
@@ -298,10 +248,10 @@ describe("getProjectUsageBreakdown", () => {
       0,
     );
 
-    expect(result.total.currentCount).toBe(8);
-    expect(stackedSeriesTotal).toBe(result.total.currentCount);
-    expect(result.total.currentCount).toBe(orgProjectTotal);
-    expect(result.total.currentCount).toBe(billingMeteredTotal);
+    expect(result.total.count).toBe(8);
+    expect(stackedSeriesTotal).toBe(result.total.count);
+    expect(result.total.count).toBe(orgProjectTotal);
+    expect(result.total.count).toBe(billingMeteredTotal);
 
     // All 4 billable unit types are present in the stacked time-series
     const seriesTypes = new Set(
@@ -311,41 +261,30 @@ describe("getProjectUsageBreakdown", () => {
       new Set(["trace", "observation", "score", "topic_facet_summary"]),
     );
 
-    // 2. Trend vs previous period: 8 vs 4 => +100%
-    expect(result.total.previousCount).toBe(4);
-    expect(result.total.delta).toBe(4);
-    expect(result.total.trendPercent).toBeCloseTo(100);
-
-    // 3. By event / observation type
+    // 2. By event / observation type
     const byTypeMap = new Map(result.byType.map((item) => [item.key, item]));
     expect(byTypeMap.get("observation:GENERATION")).toMatchObject({
       label: "Generation",
-      currentCount: 3,
-      previousCount: 1,
+      count: 3,
     });
     expect(byTypeMap.get("observation:SPAN")).toMatchObject({
       label: "Span",
-      currentCount: 1,
-      previousCount: 1,
+      count: 1,
     });
     expect(byTypeMap.get("trace")).toMatchObject({
       label: "Trace",
-      currentCount: 2,
-      previousCount: 1,
+      count: 2,
     });
     expect(byTypeMap.get("score")).toMatchObject({
       label: "Score",
-      currentCount: 1,
-      previousCount: 1,
+      count: 1,
     });
     expect(byTypeMap.get("topic_facet_summary")).toMatchObject({
       label: "Facet result",
-      currentCount: 1,
-      previousCount: 0,
-      trendPercent: null,
+      count: 1,
     });
 
-    // 4. Top observation names (synthetic dual-write span excluded)
+    // 3. Top observation names (synthetic dual-write span excluded)
     expect(result.byObservationName.items.map((i) => i.label)).toEqual([
       "openai.chat",
       "retrieve-docs",
@@ -353,95 +292,61 @@ describe("getProjectUsageBreakdown", () => {
     expect(result.byObservationName.items[0]).toMatchObject({
       label: "openai.chat",
       category: "GENERATION",
-      currentCount: 3,
-      previousCount: 1,
+      count: 3,
     });
     expect(result.byObservationName.items[0].share).toBeCloseTo(3 / 8);
-    expect(result.byObservationName.items[0].trendPercent).toBeCloseTo(200);
 
-    // 5. By environment
+    // 4. By environment (by event start time from events_core)
     expect(result.byEnvironment).toEqual([
       expect.objectContaining({
         key: "production",
-        currentCount: 6,
-        previousCount: 3,
-        share: 6 / 8,
-        trendPercent: 100,
+        count: 3,
+        share: 3 / 8,
       }),
       expect.objectContaining({
         key: "staging",
-        currentCount: 2,
-        previousCount: 1,
-        share: 2 / 8,
-        trendPercent: 100,
+        count: 1,
+        share: 1 / 8,
       }),
     ]);
   });
 
-  it("computes breakdown in legacy write mode from traces, observations, and scores", async () => {
-    const { projectId } = await createOrgAndProject("legacy-project");
-    const from = new Date("2026-08-08T00:00:00.000Z");
-    const to = new Date("2026-08-15T00:00:00.000Z");
-
-    await createTracesCh([
-      createTrace({
-        project_id: projectId,
-        environment: "production",
-        timestamp: new Date("2026-08-09T10:00:00Z"),
-        created_at: new Date("2026-08-09T10:00:00Z"),
-      }),
-    ]);
-    await createObservationsCh([
-      createObservation({
-        project_id: projectId,
-        type: "SPAN",
-        name: "legacy-span",
-        environment: "production",
-        start_time: new Date("2026-08-09T10:01:00Z"),
-        created_at: new Date("2026-08-09T10:01:00Z"),
-      }),
-      createObservation({
-        project_id: projectId,
-        type: "GENERATION",
-        name: "legacy-gen",
-        environment: "staging",
-        start_time: new Date("2026-08-03T10:01:00Z"),
-        created_at: new Date("2026-08-03T10:01:00Z"),
-      }),
-    ]);
-    await createScoresCh([
-      createTraceScore({
-        project_id: projectId,
-        environment: "production",
-        timestamp: new Date("2026-08-10T10:00:00Z"),
-        created_at: new Date("2026-08-10T10:00:00Z"),
-      }),
-    ]);
+  it("returns an empty breakdown for a future time range instead of throwing", async () => {
+    const { projectId } = await createOrgAndProject("future-range-project");
+    const futureFrom = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const futureTo = new Date(Date.now() + 48 * 60 * 60 * 1000);
 
     const result = await getProjectUsageBreakdown({
       projectId,
-      from,
-      to,
-      writeMode: "legacy",
+      from: futureFrom,
+      to: futureTo,
+      writeMode: "events_only",
     });
 
-    expect(result.source).toBe("legacy");
-    expect(result.total.currentCount).toBe(3);
-    expect(result.total.previousCount).toBe(1);
-    const stackedSum = result.timeSeries.rows.reduce(
-      (sum, row) => sum + row.count,
-      0,
-    );
-    expect(stackedSum).toBe(result.total.currentCount);
-    expect(result.byObservationName.items[0]).toMatchObject({
-      label: "legacy-span",
-      category: "SPAN",
-      currentCount: 1,
-    });
+    expect(result.total.count).toBe(0);
+    expect(result.timeSeries.rows).toEqual([]);
+    expect(result.byType).toEqual([]);
+    expect(result.byObservationName.items).toEqual([]);
+    expect(result.byEnvironment).toEqual([]);
   });
 });
 
-describe("projectUsage.breakdown tRPC RBAC and validation", () => {
+describe("projectUsage.breakdown tRPC RBAC, default billing period, and validation", () => {
+  it("defaults to the org's current UTC billing period when from/to are omitted", async () => {
+    const anchor = new Date("2025-01-05T00:00:00.000Z");
+    const { org, orgId, projectId } = await createOrgAndProject(
+      "billing-period-project",
+      anchor,
+    );
+    const caller = callerWithProjectRole(orgId, projectId, "VIEWER");
+    const expectedStart = getBillingCycleStart(org, new Date());
+
+    const res = await caller.projectUsage.breakdown({ projectId });
+
+    expect(res.from).toBe(expectedStart.toISOString());
+    expect(new Date(res.to).getTime()).toBeGreaterThan(expectedStart.getTime());
+  });
+
   it("allows project VIEWER and rejects NONE role", async () => {
     const { orgId, projectId } = await createOrgAndProject("rbac-project");
     const input = {
@@ -455,7 +360,7 @@ describe("projectUsage.breakdown tRPC RBAC and validation", () => {
         input,
       ),
     ).resolves.toMatchObject({
-      total: { currentCount: 0, previousCount: 0 },
+      total: { count: 0 },
     });
 
     await expect(
@@ -465,7 +370,7 @@ describe("projectUsage.breakdown tRPC RBAC and validation", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("rejects inverted or over-1-year time ranges", async () => {
+  it("rejects inverted or over-1-year time ranges and legacy write mode", async () => {
     const { orgId, projectId } = await createOrgAndProject("validation-proj");
     const caller = callerWithProjectRole(orgId, projectId, "ADMIN");
 
@@ -484,5 +389,21 @@ describe("projectUsage.breakdown tRPC RBAC and validation", () => {
         to: new Date("2026-01-01T00:00:00Z"),
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    Object.assign(env, { LANGFUSE_MIGRATION_V4_WRITE_MODE: "legacy" });
+    try {
+      await expect(
+        caller.projectUsage.breakdown({
+          projectId,
+          from: new Date("2026-08-01T00:00:00Z"),
+          to: new Date("2026-08-02T00:00:00Z"),
+        }),
+      ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    } finally {
+      Object.assign(env, {
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: originalWriteMode,
+      });
+    }
   });
 });
