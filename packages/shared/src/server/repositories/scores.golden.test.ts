@@ -3,10 +3,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockQueryClickhouse = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const mockQueryClickhouseStream = vi.hoisted(() =>
+  vi.fn(async function* (_opts: {
+    query: string;
+    params: Record<string, unknown>;
+  }) {}),
+);
 
 vi.mock("./clickhouse", () => ({
   queryClickhouse: mockQueryClickhouse,
-  queryClickhouseStream: vi.fn(),
+  queryClickhouseStream: mockQueryClickhouseStream,
   queryClickhouseExecRaw: vi.fn(),
   commandClickhouse: vi.fn(),
   upsertClickhouse: vi.fn(),
@@ -30,6 +36,7 @@ import {
 } from "./__tests__/goldenHarness";
 import {
   getAggregatedScoresForPromptsFromEvents,
+  getScoresForAnalyticsIntegrations,
   getScoresForExperimentItems,
 } from "../index";
 
@@ -125,5 +132,38 @@ describeWithClickhouse(
         expect(snapshotCapturedQuery()).toMatchSnapshot();
       });
     }
+  },
+);
+
+describeWithClickhouse(
+  "golden: scores.getScoresForAnalyticsIntegrations",
+  () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+    });
+
+    it("traceAttributesSource=events", async () => {
+      const rows = getScoresForAnalyticsIntegrations(
+        FIXED_PROJECT_ID,
+        "golden-project-name",
+        FIXED_FROM_TIMESTAMP,
+        FIXED_TO_TIMESTAMP,
+        { traceAttributesSource: "events" },
+      );
+      for await (const _row of rows) {
+        // the stream mock yields no rows
+      }
+
+      expect(mockQueryClickhouseStream).toHaveBeenCalledTimes(1);
+      const { query, params } = mockQueryClickhouseStream.mock.calls[0][0];
+      const { sql, params: normalizedParams } = normalizeParams(
+        formatSql(query),
+        params,
+      );
+      expect({
+        sql: layoutSql(sql),
+        params: normalizedParams,
+      }).toMatchSnapshot();
+    });
   },
 );

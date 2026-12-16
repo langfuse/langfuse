@@ -671,6 +671,69 @@ FORMAT RawBLOB",
 ]
 `;
 
+exports[`golden: events column-mapping filter family > getEventsNumericStatsByFilterColumn column=timeToFirstToken 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    min(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.) AS min,
+    max(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.) AS max,
+    avg(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.) AS avg,
+    count(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.) AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND isNotNull(dateDiff('millisecond', e.start_time, e.completion_start_time) / 1000.)
+GROUP BY tuple()",
+  },
+]
+`;
+
+exports[`golden: events column-mapping filter family > getEventsNumericStatsByFilterColumn column=totalCost 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    min(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)) AS min,
+    max(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)) AS max,
+    avg(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)) AS avg,
+    count(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL)) AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND isNotNull(if(mapExists((k, v) -> (k = 'total'), cost_details), cost_details['total'], NULL))
+GROUP BY tuple()",
+  },
+]
+`;
+
+exports[`golden: events column-mapping filter family > getEventsNumericStatsByFilterColumn column=totalTokens 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    min(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)) AS min,
+    max(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)) AS max,
+    avg(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)) AS avg,
+    count(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL)) AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND isNotNull(if(mapExists((k, v) -> (k = 'total'), usage_details), usage_details['total'], NULL))
+GROUP BY tuple()",
+  },
+]
+`;
+
 exports[`golden: events column-mapping filter family > getEventsNumericStatsByFilterColumn filter=mappedColumns 1`] = `
 [
   {
