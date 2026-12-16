@@ -39,22 +39,25 @@ const MOBILE_CATEGORY_OPTIONS = SIDEBAR_ITEMS.map((item) => ({
 }));
 
 /**
- * Brand tints for single-color marks. Multi-color marks carry their own SVG
- * fills, and officially monochrome brands (github, notion, vercel, square,
- * wix) intentionally inherit `currentColor` for light/dark theme contrast.
+ * Brand tints for single-color Simple Icons marks. Static SVGs carry their own
+ * fills, and officially monochrome brands (github, notion, vercel, square, wix)
+ * intentionally inherit `currentColor` for light/dark theme contrast.
  */
 const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
   linear: styles.linear,
+  slack: styles.slack,
   sentry: styles.sentry,
   stripe: styles.stripe,
+  cloudflare: styles.cloudflare,
+  clerk: styles.clerk,
   prisma: styles.prisma,
   hubspot: styles.hubspot,
   asana: styles.asana,
+  paypal: styles.paypal,
   intercom: styles.intercom,
   box: styles.box,
   netlify: styles.netlify,
   upstash: styles.upstash,
-  deepwiki: styles.deepwiki,
 };
 
 /** Horizontal marks whose ~2:1 aspect ratio needs a wider box to match square icons' visual weight. */
@@ -336,18 +339,28 @@ type McpTemplateCardProps = {
 
 function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
   const handleSelect = () => onSelect(template);
+  const scale = WIDE_ICON_IDS.has(template.id) ? "wide" : "default";
 
   return (
     <GatewayTemplateCard
       name={template.name}
       description={template.description}
       previewHue="neutral"
-      preview={{
-        kind: "icon",
-        icon: template.icon,
-        colorClassName: ICON_COLOR_CLASSES[template.id],
-        scale: WIDE_ICON_IDS.has(template.id) ? "wide" : "default",
-      }}
+      preview={
+        template.logo.kind === "image"
+          ? {
+              kind: "image",
+              src: template.logo.src,
+              darkSrc: template.logo.darkSrc,
+              scale,
+            }
+          : {
+              kind: "icon",
+              icon: template.logo.icon,
+              colorClassName: ICON_COLOR_CLASSES[template.id],
+              scale,
+            }
+      }
       onSelect={handleSelect}
     />
   );

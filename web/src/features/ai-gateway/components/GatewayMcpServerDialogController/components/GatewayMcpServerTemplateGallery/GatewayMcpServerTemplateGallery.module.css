@@ -4,12 +4,19 @@
     0 6px 14px -2px rgb(0 0 0 / 0.12);
 }
 
-/* Brand icon colors for single-color marks on the neutral TemplatePreview well. */
+/* Brand icon colors for single-color Simple Icons marks on the neutral TemplatePreview well. */
 .linear {
   color: #5e6ad2;
 }
 :global(.dark) .linear {
   color: #7a86f5;
+}
+
+.slack {
+  color: #4a154b;
+}
+:global(.dark) .slack {
+  color: #e01e5a;
 }
 
 .sentry {
@@ -26,6 +33,17 @@
   color: #8079ff;
 }
 
+.cloudflare {
+  color: #f38020;
+}
+
+.clerk {
+  color: #6c47ff;
+}
+:global(.dark) .clerk {
+  color: #8b6eff;
+}
+
 .prisma {
   color: #5a67d8;
 }
@@ -39,6 +57,13 @@
 
 .asana {
   color: #f06a6a;
+}
+
+.paypal {
+  color: #003087;
+}
+:global(.dark) .paypal {
+  color: #009cde;
 }
 
 .intercom {
@@ -67,11 +92,4 @@
 }
 :global(.dark) .upstash {
   color: #00e9a3;
-}
-
-.deepwiki {
-  color: #0ea5e9;
-}
-:global(.dark) .deepwiki {
-  color: #38bdf8;
 }

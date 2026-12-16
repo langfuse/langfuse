@@ -15,6 +15,13 @@ export type GatewayTemplateCardPreview =
       scale?: "default" | "wide" | "wordmark";
     }
   | {
+      kind: "image";
+      src: string;
+      /** Optional dark-theme asset for marks whose brand guidelines require a distinct light-on-dark variant. */
+      darkSrc?: string;
+      scale?: "default" | "wide";
+    }
+  | {
       kind: "chip";
       label: string;
       value: string;
@@ -106,6 +113,11 @@ const PREVIEW_ICON_SCALE_CLASS = {
   wordmark: "size-16",
 } as const;
 
+const PREVIEW_IMAGE_SCALE_CLASS = {
+  default: "size-7",
+  wide: "h-7 w-10",
+} as const;
+
 function CardPreviewContent({
   preview,
 }: {
@@ -113,6 +125,35 @@ function CardPreviewContent({
 }) {
   if (preview.kind === "chip") {
     return <TemplatePreview.Chip label={preview.label} value={preview.value} />;
+  }
+
+  if (preview.kind === "image") {
+    const sizeClass = PREVIEW_IMAGE_SCALE_CLASS[preview.scale ?? "default"];
+    return (
+      <>
+        <img
+          src={preview.src}
+          alt=""
+          aria-hidden
+          className={cn(
+            "shrink-0 object-contain",
+            sizeClass,
+            preview.darkSrc && "dark:hidden",
+          )}
+        />
+        {preview.darkSrc ? (
+          <img
+            src={preview.darkSrc}
+            alt=""
+            aria-hidden
+            className={cn(
+              "hidden shrink-0 object-contain dark:block",
+              sizeClass,
+            )}
+          />
+        ) : null}
+      </>
+    );
   }
 
   const Icon = preview.icon;

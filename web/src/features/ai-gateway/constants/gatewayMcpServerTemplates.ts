@@ -1,38 +1,20 @@
-import type { IconComponent } from "@langfuse/icons";
-import {
-  ApifyColorMark,
-  AtlassianColorMark,
-  ClerkColorMark,
-  CloudflareColorMark,
-  Context7ColorMark,
-  DeepWikiMark,
-  FigmaColorMark,
-  FirecrawlColorMark,
-  HuggingFaceColorMark,
-  LangfuseMark,
-  MicrosoftColorMark,
-  MiroColorMark,
-  MondayColorMark,
-  NeonColorMark,
-  PayPalColorMark,
-  PostHogColorMark,
-  PylonColorMark,
-  SemgrepColorMark,
-  SlackColorMark,
-  SupabaseColorMark,
-  TavilyColorMark,
-} from "@langfuse/icons/brand";
+import { BookOpen, type IconComponent } from "@langfuse/icons";
+import { LangfuseMark } from "@langfuse/icons/brand";
 import {
   SiAsana,
   SiBox,
+  SiClerk,
+  SiCloudflare,
   SiGithub,
   SiHubspot,
   SiIntercom,
   SiLinear,
   SiNetlify,
   SiNotion,
+  SiPaypal,
   SiPrisma,
   SiSentry,
+  SiSlack,
   SiSquare,
   SiStripe,
   SiUpstash,
@@ -40,6 +22,7 @@ import {
   SiWix,
 } from "@langfuse/icons/si";
 
+import { env } from "@/src/env.mjs";
 import {
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
@@ -48,6 +31,9 @@ import type {
   GatewayMcpCapability,
   GatewayMcpOAuthRegistrationMode,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+
+const PUBLIC_ASSETS = `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/assets`;
+const MCP_LOGOS = `${PUBLIC_ASSETS}/mcp-logos`;
 
 export const GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES = [
   { id: "developer", label: "Developer" },
@@ -59,6 +45,10 @@ export const GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES = [
 
 export type GatewayMcpServerTemplateCategory =
   (typeof GATEWAY_MCP_SERVER_TEMPLATE_CATEGORIES)[number]["id"];
+
+type GatewayMcpServerTemplateLogo =
+  | { kind: "icon"; icon: IconComponent }
+  | { kind: "image"; src: string; darkSrc?: string };
 
 type GatewayMcpServerTemplateAuth =
   | { type: "NONE" }
@@ -79,7 +69,7 @@ export type GatewayMcpServerTemplate = {
   description: string;
   category: GatewayMcpServerTemplateCategory;
   recommended?: boolean;
-  icon: IconComponent;
+  logo: GatewayMcpServerTemplateLogo;
   docsUrl: string;
   setupNote?: string;
   defaultName: string;
@@ -100,6 +90,20 @@ const OAUTH_USER_STATIC: GatewayMcpServerTemplateAuth = {
 
 const NO_AUTH: GatewayMcpServerTemplateAuth = { type: "NONE" };
 
+const iconLogo = (icon: IconComponent): GatewayMcpServerTemplateLogo => ({
+  kind: "icon",
+  icon,
+});
+
+const mcpSvgLogo = (
+  slug: string,
+  darkSlug?: string,
+): GatewayMcpServerTemplateLogo => ({
+  kind: "image",
+  src: `${MCP_LOGOS}/${slug}.svg`,
+  ...(darkSlug ? { darkSrc: `${MCP_LOGOS}/${darkSlug}.svg` } : {}),
+});
+
 /** Preconfigured remote Streamable HTTP MCP server templates. */
 export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
   [
@@ -109,7 +113,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       description: "Repositories, pull requests, issues and code search.",
       category: "developer",
       recommended: true,
-      icon: SiGithub,
+      logo: iconLogo(SiGithub),
       docsUrl:
         "https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server",
       setupNote:
@@ -124,7 +128,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       description: "Find, create and update issues, cycles and projects.",
       category: "productivity",
       recommended: true,
-      icon: SiLinear,
+      logo: iconLogo(SiLinear),
       docsUrl: "https://linear.app/docs/mcp",
       defaultName: "linear",
       url: "https://mcp.linear.app/mcp",
@@ -136,7 +140,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       description: "Search, read and update workspace pages and databases.",
       category: "productivity",
       recommended: true,
-      icon: SiNotion,
+      logo: iconLogo(SiNotion),
       docsUrl: "https://developers.notion.com/guides/mcp/build-mcp-client",
       defaultName: "notion",
       url: "https://mcp.notion.com/mcp",
@@ -147,7 +151,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Atlassian",
       description: "Jira issues, Confluence pages and Rovo workspace search.",
       category: "productivity",
-      icon: AtlassianColorMark,
+      logo: mcpSvgLogo("atlassian"),
       docsUrl:
         "https://developer.atlassian.com/cloud/rovo-mcp/guides/configuring-oauth-2-1/",
       defaultName: "atlassian",
@@ -159,7 +163,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Slack",
       description: "Search messages, read channels and post replies.",
       category: "productivity",
-      icon: SlackColorMark,
+      logo: iconLogo(SiSlack),
       docsUrl: "https://docs.slack.dev/ai/slack-mcp-server/",
       setupNote:
         "Slack requires a pre-registered Slack app for OAuth (automatic client discovery is not supported).",
@@ -172,7 +176,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Sentry",
       description: "Issues, stack traces, events and releases for debugging.",
       category: "observability",
-      icon: SiSentry,
+      logo: iconLogo(SiSentry),
       docsUrl: "https://mcp.sentry.dev/",
       defaultName: "sentry",
       url: "https://mcp.sentry.dev/mcp",
@@ -183,7 +187,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Langfuse",
       description: "Prompts, traces, datasets, scores and project metrics.",
       category: "observability",
-      icon: LangfuseMark,
+      logo: iconLogo(LangfuseMark),
       docsUrl:
         "https://langfuse.com/docs/api-and-data-platform/features/mcp-server",
       setupNote:
@@ -201,7 +205,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "PostHog",
       description: "Product analytics, feature flags, errors and HogQL.",
       category: "observability",
-      icon: PostHogColorMark,
+      logo: mcpSvgLogo("posthog", "posthog-dark"),
       docsUrl: "https://posthog.com/docs/model-context-protocol",
       defaultName: "posthog",
       url: "https://mcp.posthog.com/mcp",
@@ -212,7 +216,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Stripe",
       description: "Customers, invoices, payment links and documentation.",
       category: "business",
-      icon: SiStripe,
+      logo: iconLogo(SiStripe),
       docsUrl: "https://docs.stripe.com/mcp",
       defaultName: "stripe",
       url: "https://mcp.stripe.com",
@@ -223,7 +227,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Figma",
       description: "Design context, frames, variables and Code Connect.",
       category: "developer",
-      icon: FigmaColorMark,
+      logo: mcpSvgLogo("figma"),
       docsUrl:
         "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
       setupNote:
@@ -237,7 +241,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Cloudflare",
       description: "Workers, KV, R2, DNS and Cloudflare account APIs.",
       category: "cloud",
-      icon: CloudflareColorMark,
+      logo: iconLogo(SiCloudflare),
       docsUrl:
         "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
       defaultName: "cloudflare",
@@ -249,7 +253,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Vercel",
       description: "Deployments, build logs, projects and domains.",
       category: "cloud",
-      icon: SiVercel,
+      logo: iconLogo(SiVercel),
       docsUrl: "https://vercel.com/docs/agent-resources/vercel-mcp",
       defaultName: "vercel",
       url: "https://mcp.vercel.com",
@@ -260,7 +264,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Supabase",
       description: "Projects, Postgres tables, SQL queries and migrations.",
       category: "cloud",
-      icon: SupabaseColorMark,
+      logo: mcpSvgLogo("supabase"),
       docsUrl: "https://supabase.com/docs/guides/ai-tools/mcp",
       defaultName: "supabase",
       url: "https://mcp.supabase.com/mcp",
@@ -271,7 +275,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Neon",
       description: "Serverless Postgres branches, SQL and schema tuning.",
       category: "cloud",
-      icon: NeonColorMark,
+      logo: mcpSvgLogo("neon"),
       docsUrl: "https://neon.com/docs/ai/neon-mcp-server",
       defaultName: "neon",
       url: "https://mcp.neon.tech/mcp",
@@ -282,7 +286,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Clerk",
       description: "Applications, users, organizations and Clerk SDK snippets.",
       category: "developer",
-      icon: ClerkColorMark,
+      logo: iconLogo(SiClerk),
       docsUrl: "https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server",
       defaultName: "clerk",
       url: "https://mcp.clerk.com/mcp",
@@ -293,7 +297,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Prisma",
       description: "Prisma Postgres databases, backups and schema workflows.",
       category: "developer",
-      icon: SiPrisma,
+      logo: iconLogo(SiPrisma),
       docsUrl: "https://www.prisma.io/docs/ai/tools/mcp-server",
       defaultName: "prisma",
       url: "https://mcp.prisma.io/mcp",
@@ -304,7 +308,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Semgrep",
       description: "Code security findings, scans, rules and remediation.",
       category: "developer",
-      icon: SemgrepColorMark,
+      logo: mcpSvgLogo("semgrep"),
       docsUrl: "https://docs.semgrep.dev/mcp/authentication",
       setupNote:
         "Defaults to multi-tenant Semgrep. For single-tenant deployments, update Server URL to https://<tenant>.semgrep.dev/api/mcp.",
@@ -317,7 +321,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "HubSpot",
       description: "CRM contacts, companies, deals and engagement notes.",
       category: "business",
-      icon: SiHubspot,
+      logo: iconLogo(SiHubspot),
       docsUrl:
         "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server",
       setupNote:
@@ -331,7 +335,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Asana",
       description: "Tasks, projects, portfolios and team status updates.",
       category: "productivity",
-      icon: SiAsana,
+      logo: iconLogo(SiAsana),
       docsUrl:
         "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
       setupNote:
@@ -345,7 +349,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "PayPal",
       description: "Orders, invoices, disputes, subscriptions and payouts.",
       category: "business",
-      icon: PayPalColorMark,
+      logo: iconLogo(SiPaypal),
       docsUrl: "https://developer.paypal.com/ai-tools/mcp-server",
       defaultName: "paypal",
       url: "https://mcp.paypal.com/mcp",
@@ -356,7 +360,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Intercom",
       description: "Customer conversations, contacts, tickets and help center.",
       category: "business",
-      icon: SiIntercom,
+      logo: iconLogo(SiIntercom),
       docsUrl: "https://developers.intercom.com/docs/guides/mcp",
       setupNote:
         "Defaults to Intercom US. Update Server URL to https://mcp.eu.intercom.com/mcp for EU workspaces, or switch to API key with a Bearer token.",
@@ -370,7 +374,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       description:
         "Support issues, customer accounts, tasks and knowledge base.",
       category: "business",
-      icon: PylonColorMark,
+      logo: mcpSvgLogo("pylon"),
       docsUrl: "https://docs.usepylon.com/pylon-docs/integrations/pylon-mcp",
       defaultName: "pylon",
       url: "https://mcp.usepylon.com/",
@@ -381,7 +385,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Miro",
       description: "Collaborative boards, diagrams, sticky notes and docs.",
       category: "productivity",
-      icon: MiroColorMark,
+      logo: mcpSvgLogo("miro"),
       docsUrl: "https://developers.miro.com/docs/miro-mcp",
       defaultName: "miro",
       url: "https://mcp.miro.com/",
@@ -392,7 +396,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Monday.com",
       description: "Boards, items, updates and workflow automation.",
       category: "productivity",
-      icon: MondayColorMark,
+      logo: mcpSvgLogo("monday"),
       docsUrl: "https://developer.monday.com/apps/docs/mcp",
       defaultName: "monday",
       url: "https://mcp.monday.com/mcp",
@@ -403,7 +407,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Box",
       description: "Enterprise files, folders, search and document AI.",
       category: "productivity",
-      icon: SiBox,
+      logo: iconLogo(SiBox),
       docsUrl: "https://developer.box.com/guides/box-mcp",
       setupNote:
         "Box requires pre-registered Box Integration Credentials enabled by a Box admin (automatic client discovery is not supported).",
@@ -416,7 +420,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Square",
       description: "Payments, catalog items, orders and merchant accounts.",
       category: "business",
-      icon: SiSquare,
+      logo: iconLogo(SiSquare),
       docsUrl: "https://developer.squareup.com/docs/mcp",
       setupNote:
         "Square restricts dynamic client registration to allowlisted redirect hostnames. Switch to a pre-registered OAuth client if discovery is rejected.",
@@ -429,7 +433,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Wix",
       description: "Wix sites, apps, CMS collections and platform docs.",
       category: "business",
-      icon: SiWix,
+      logo: iconLogo(SiWix),
       docsUrl:
         "https://dev.wix.com/docs/api-reference/articles/ai-tools/wix-mcp/about-the-wix-mcp",
       defaultName: "wix",
@@ -441,7 +445,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Netlify",
       description: "Sites, builds, environment variables and deploys.",
       category: "cloud",
-      icon: SiNetlify,
+      logo: iconLogo(SiNetlify),
       docsUrl:
         "https://docs.netlify.com/build/build-with-ai/netlify-mcp-server/",
       defaultName: "netlify",
@@ -453,7 +457,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Upstash",
       description: "Serverless Redis databases, commands and usage metrics.",
       category: "cloud",
-      icon: SiUpstash,
+      logo: iconLogo(SiUpstash),
       docsUrl: "https://upstash.com/docs/redis/integrations/mcp",
       defaultName: "upstash",
       url: "https://mcp.upstash.com/mcp",
@@ -464,7 +468,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Context7",
       description: "Up-to-date library documentation and code examples.",
       category: "developer",
-      icon: Context7ColorMark,
+      logo: mcpSvgLogo("context7"),
       docsUrl: "https://context7.com/docs/resources/all-clients",
       defaultName: "context7",
       url: "https://mcp.context7.com/mcp",
@@ -475,7 +479,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "DeepWiki",
       description: "Architecture wikis and Q&A over public GitHub repos.",
       category: "developer",
-      icon: DeepWikiMark,
+      logo: mcpSvgLogo("deepwiki"),
       docsUrl: "https://docs.devin.ai/work-with-devin/deepwiki-mcp",
       defaultName: "deepwiki",
       url: "https://mcp.deepwiki.com/mcp",
@@ -486,7 +490,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Hugging Face",
       description: "Models, datasets, Spaces and research papers.",
       category: "developer",
-      icon: HuggingFaceColorMark,
+      logo: { kind: "image", src: `${PUBLIC_ASSETS}/huggingface-logo.svg` },
       docsUrl: "https://github.com/huggingface/hf-mcp-server",
       defaultName: "huggingface",
       url: "https://huggingface.co/mcp",
@@ -497,7 +501,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Tavily",
       description: "Real-time web search, extraction and site crawling.",
       category: "business",
-      icon: TavilyColorMark,
+      logo: mcpSvgLogo("tavily"),
       docsUrl: "https://docs.tavily.com/documentation/mcp",
       defaultName: "tavily",
       url: "https://mcp.tavily.com/mcp/",
@@ -508,7 +512,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Firecrawl",
       description: "Web scraping, crawling, structured extraction and search.",
       category: "business",
-      icon: FirecrawlColorMark,
+      logo: mcpSvgLogo("firecrawl"),
       docsUrl: "https://docs.firecrawl.dev/mcp-server",
       defaultName: "firecrawl",
       url: "https://mcp.firecrawl.dev/v2/mcp-oauth",
@@ -519,7 +523,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Apify",
       description: "Web scraping Actors, browser automation and datasets.",
       category: "business",
-      icon: ApifyColorMark,
+      logo: mcpSvgLogo("apify"),
       docsUrl: "https://docs.apify.com/mcp",
       defaultName: "apify",
       url: "https://mcp.apify.com",
@@ -530,7 +534,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Langfuse Docs",
       description: "Public Langfuse documentation, SDK guides and API docs.",
       category: "productivity",
-      icon: LangfuseMark,
+      logo: iconLogo(LangfuseMark),
       docsUrl: "https://langfuse.com/docs/docs-mcp",
       defaultName: "langfuse-docs",
       url: "https://langfuse.com/api/mcp",
@@ -541,7 +545,8 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Microsoft Learn",
       description: "Official Microsoft and Azure documentation search.",
       category: "productivity",
-      icon: MicrosoftColorMark,
+      // Microsoft trademark guidelines prohibit third-party use of its logos without a formal license.
+      logo: iconLogo(BookOpen),
       docsUrl: "https://learn.microsoft.com/en-us/training/support/mcp",
       defaultName: "microsoft-learn",
       url: "https://learn.microsoft.com/api/mcp",
