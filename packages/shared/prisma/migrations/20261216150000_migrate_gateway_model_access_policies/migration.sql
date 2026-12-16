@@ -50,8 +50,3 @@ SELECT
     a."group_id",
     a."created_at"
 FROM "gateway_model_access_policy_assignments" a;
-
-DROP TABLE "gateway_model_access_policy_assignments";
-DROP TABLE "gateway_model_access_policies";
-DROP TYPE "GatewayModelAccessAssignmentScope";
-DROP TYPE "GatewayReasoningLevel";

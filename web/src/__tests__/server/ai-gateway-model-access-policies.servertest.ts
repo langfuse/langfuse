@@ -1168,7 +1168,7 @@ describe("AI Gateway model access policies", () => {
     expect(stored.assignments[0]?.policyType).toBe("MODEL_ACCESS");
   });
 
-  it("migrates legacy model access policy data into gateway_policies, enforces org-default uniqueness, and drops old tables", async () => {
+  it("migrates legacy model access policy data into gateway_policies, enforces org-default uniqueness, and keeps legacy tables intact", async () => {
     const schema = `test_gw_policy_mig_${randomUUID().replace(/-/g, "")}`;
     const legacyPoliciesSql = readFileSync(
       path.resolve(
@@ -1293,7 +1293,7 @@ describe("AI Gateway model access policies", () => {
       // Run the migration SQL verbatim.
       await runInSchema((tx) => execSqlScript(tx, migrationSql));
 
-      // Verify migrated policies, configs, timestamps, assignments, and dropped objects.
+      // Verify migrated policies, configs, timestamps, assignments, and preserved legacy tables.
       const verified = await runInSchema(async (tx) => {
         const policies = await tx.$queryRawUnsafe<
           Array<{
@@ -1330,40 +1330,22 @@ describe("AI Gateway model access policies", () => {
           ORDER BY "id" ASC
         `);
 
-        const remainingLegacy = await tx.$queryRawUnsafe<
+        const legacyTables = await tx.$queryRawUnsafe<
           Array<{
             old_policies: string | null;
             old_assignments: string | null;
-            old_scope_type: string | null;
-            old_reasoning_type: string | null;
           }>
         >(`
           SELECT
             to_regclass('gateway_model_access_policies')::text AS old_policies,
-            to_regclass('gateway_model_access_policy_assignments')::text AS old_assignments,
-            (
-              SELECT t.typname
-              FROM pg_type t
-              JOIN pg_namespace n ON n.oid = t.typnamespace
-              WHERE n.nspname = '${schema}' AND t.typname = 'GatewayModelAccessAssignmentScope'
-            ) AS old_scope_type,
-            (
-              SELECT t.typname
-              FROM pg_type t
-              JOIN pg_namespace n ON n.oid = t.typnamespace
-              WHERE n.nspname = '${schema}' AND t.typname = 'GatewayReasoningLevel'
-            ) AS old_reasoning_type
+            to_regclass('gateway_model_access_policy_assignments')::text AS old_assignments
         `);
 
-        return { policies, assignments, remainingLegacy: remainingLegacy[0]! };
+        return { policies, assignments, legacyTables: legacyTables[0]! };
       });
 
-      expect(verified.remainingLegacy).toEqual({
-        old_policies: null,
-        old_assignments: null,
-        old_scope_type: null,
-        old_reasoning_type: null,
-      });
+      expect(verified.legacyTables.old_policies).not.toBeNull();
+      expect(verified.legacyTables.old_assignments).not.toBeNull();
 
       const modelAccessPolicies = verified.policies.filter(
         (p) => p.type === "MODEL_ACCESS",

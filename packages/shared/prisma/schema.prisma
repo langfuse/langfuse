@@ -85,6 +85,7 @@ model User {
   tracingReadinessCreated   TracingReadinessSettings[]  @relation("CreatedByUser")
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
+  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy") @ignore
   gatewayPoliciesCreated            GatewayPolicy[]            @relation("GatewayPolicyCreatedBy")
   gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
   gatewayMcpServersCreated          GatewayMcpServer[]         @relation("GatewayMcpServerCreatedBy")
@@ -107,6 +108,7 @@ model User {
   haloAutomations                     HaloAutomation[]
   manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser") @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]            @relation("GatewayPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
@@ -162,6 +164,8 @@ model Organization {
   gatewaySpendLimits               GatewaySpendLimit[]
   gatewayGuardrails                GatewayGuardrail[]
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]           @ignore
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayPolicies                  GatewayPolicy[]
   gatewayPolicyAssignments         GatewayPolicyAssignment[]
   gatewayVirtualModels             GatewayVirtualModel[]
@@ -296,6 +300,7 @@ model ApiKey {
   gatewayAssociation  GatewayApiKeyAssociation?
   gatewaySpendLimits  GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]
   roleAssignments     RoleAssignment[]
 
@@ -622,6 +627,64 @@ model GatewayGuardrailAssignment {
   @@index([userId, organizationId])
   @@index([groupId, organizationId])
   @@map("gateway_guardrail_assignments")
+}
+
+// Unused; kept until no deployed version selects from these legacy tables, then dropped.
+enum GatewayModelAccessAssignmentScope {
+  ORGANIZATION
+  GROUP
+  USER
+  API_KEY
+}
+
+enum GatewayReasoningLevel {
+  MINIMAL
+  LOW
+  MEDIUM
+  HIGH
+  XHIGH
+  MAX
+}
+
+model GatewayModelAccessPolicy {
+  id                String                               @id @default(cuid())
+  organizationId    String                               @map("organization_id")
+  organization      Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name              String
+  allowedModels     Json                                 @default("[]") @map("allowed_models") @db.JsonB
+  onlyPricedModels  Boolean                              @default(false) @map("only_priced_models")
+  allowFastMode     Boolean                              @default(true) @map("allow_fast_mode")
+  maxReasoningLevel GatewayReasoningLevel?               @map("max_reasoning_level")
+  createdBy         String?                              @map("created_by")
+  createdByUser     User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt         DateTime                             @default(now()) @map("created_at")
+  updatedAt         DateTime                             @default(now()) @updatedAt @map("updated_at")
+  assignments       GatewayModelAccessPolicyAssignment[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("gateway_model_access_policies")
+  @@ignore
+}
+
+model GatewayModelAccessPolicyAssignment {
+  id             String                            @id @default(cuid())
+  policyId       String                            @map("policy_id")
+  policy         GatewayModelAccessPolicy          @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  organizationId String                            @map("organization_id")
+  organization   Organization                      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scope          GatewayModelAccessAssignmentScope
+  apiKeyId       String?                           @map("api_key_id")
+  apiKey         ApiKey?                           @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  userId         String?                           @map("user_id")
+  user           User?                             @relation("GatewayModelAccessPolicyAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                           @map("group_id")
+  group          Group?                            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt      DateTime                          @default(now()) @map("created_at")
+
+  @@index([organizationId, policyId], map: "gateway_model_access_policy_assignments_org_policy_idx")
+  @@map("gateway_model_access_policy_assignments")
+  @@ignore
 }
 
 enum GatewayPolicyType {
@@ -1012,6 +1075,7 @@ model Group {
   roleAssignments             RoleAssignment[]
   gatewaySpendLimits          GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayPolicyAssignments            GatewayPolicyAssignment[]
 
   @@index([orgId, displayName])
