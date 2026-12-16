@@ -32,24 +32,32 @@ export function agentTimeFilter(range: AbsoluteTimeRange): TimeFilter[] {
   ];
 }
 
+export type AgentDiscoveryOptions = {
+  enabled?: boolean;
+  /** False reads a range other than the scope's own: no stored names shown first, none stored. */
+  snapshot?: boolean;
+};
+
 /** One mounted discovery cycle owns display order; successful facets never move an existing link. */
 export function useAgentDiscovery(
   projectId: string,
   scope: string,
   range: AbsoluteTimeRange,
+  { enabled = true, snapshot = true }: AgentDiscoveryOptions = {},
 ) {
   const utils = api.useUtils();
   const queryClient = useQueryClient();
   const [cycle] = useState(() => {
     let order: string[] = [];
     let persist = (_names: string[]) => {};
-    try {
-      order = readNameSnapshot(localStorage, scope, Date.now());
-      const write = createNameSnapshotWriter(localStorage, scope);
-      persist = (names) => write(names, Date.now());
-    } catch {
-      /* SSR and blocked browser storage use a cold visit. */
-    }
+    if (snapshot)
+      try {
+        order = readNameSnapshot(localStorage, scope, Date.now());
+        const write = createNameSnapshotWriter(localStorage, scope);
+        persist = (names) => write(names, Date.now());
+      } catch {
+        /* SSR and blocked browser storage use a cold visit. */
+      }
     return {
       order,
       successful: new Map<AgentNameKey, NameFacet[]>(),
@@ -105,6 +113,7 @@ export function useAgentDiscovery(
         }
         return values;
       },
+      enabled,
       staleTime: 60_000,
       gcTime: 5 * 60_000,
       refetchOnMount: "always" as const,

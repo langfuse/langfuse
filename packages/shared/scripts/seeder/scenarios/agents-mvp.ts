@@ -8,7 +8,11 @@ import {
 } from "../../../src/server";
 import { observationToEvent, traceToEvent } from "./event-mirror";
 import { encodeFiltersGeneric } from "../../../src/features/filters/filterQueryEncoding";
-import { generationUsageCost } from "./payload";
+import {
+  GEN_INPUT_PRICE,
+  GEN_OUTPUT_PRICE,
+  generationUsageCost,
+} from "./payload";
 import { jitter, utcDayStartMs } from "./rng";
 import {
   chunk,
@@ -27,6 +31,174 @@ const NAME_KEYS = [
 const OPERATION = "attributes.gen_ai.operation.name";
 const OPENINFERENCE_KIND = "attributes.openinference.span.kind";
 const DAY_MS = 86_400_000;
+
+const UNKNOWN_PRICE_MODEL = "internal-router-v2";
+const FREE_MODEL = "llama-3.3-70b";
+/** Paid models; `price` scales the generation's price pair. */
+const PAID_MODELS = [
+  { name: "gpt-5", price: 1.2 },
+  { name: "gpt-5-mini", price: 0.25 },
+  { name: "claude-sonnet-4-5", price: 2.5 },
+  { name: "gemini-2.5-flash", price: 0.3 },
+];
+/** Percent of an agent's paid generations per PAID_MODELS entry. */
+const DEFAULT_MODEL_MIX = [45, 25, 20, 10];
+const AGENT_MODEL_MIX = new Map([
+  ["Policy desk", [60, 0, 40, 0]],
+  ["Researcher", [30, 0, 60, 10]],
+  ["Planner", [80, 20, 0, 0]],
+  ["Archive", [0, 60, 0, 40]],
+  ["Support triage", [55, 35, 10, 0]],
+  ["Knowledge search", [20, 50, 0, 30]],
+  ["Quality reviewer", [50, 0, 50, 0]],
+  ["Inbox assistant", [65, 35, 0, 0]],
+]);
+
+/** Tools per agent, most used first; errors land on the `flaky` tool. */
+const AGENT_TOOLS = new Map<string, { tools: string[]; flaky: string }>([
+  [
+    "Policy desk",
+    {
+      tools: [
+        "read_policy",
+        "search_reference",
+        "fetch_document",
+        "compare_clauses",
+        "check_compliance",
+        "cite_regulation",
+      ],
+      flaky: "fetch_document",
+    },
+  ],
+  [
+    "Researcher",
+    {
+      tools: [
+        "web_search",
+        "fetch_document",
+        "search_documents",
+        "rerank_results",
+        "extract_citations",
+      ],
+      flaky: "fetch_document",
+    },
+  ],
+  [
+    "Planner",
+    {
+      tools: [
+        "list_open_tasks",
+        "create_plan",
+        "check_calendar",
+        "assign_owner",
+        "estimate_effort",
+      ],
+      flaky: "check_calendar",
+    },
+  ],
+  [
+    "Archive",
+    {
+      tools: [
+        "store_document",
+        "lookup_archive_index",
+        "tag_record",
+        "verify_checksum",
+      ],
+      flaky: "lookup_archive_index",
+    },
+  ],
+  [
+    "Support triage",
+    {
+      tools: [
+        "lookup_customer",
+        "search_tickets",
+        "create_ticket",
+        "classify_intent",
+        "send_email",
+        "escalate_case",
+      ],
+      flaky: "create_ticket",
+    },
+  ],
+  [
+    "Knowledge search",
+    {
+      tools: [
+        "search_reference",
+        "rerank_results",
+        "fetch_document",
+        "run_sql",
+        "expand_query",
+      ],
+      flaky: "run_sql",
+    },
+  ],
+  [
+    "Quality reviewer",
+    {
+      tools: [
+        "fetch_transcript",
+        "score_response",
+        "check_guidelines",
+        "flag_issue",
+        "request_revision",
+      ],
+      flaky: "score_response",
+    },
+  ],
+  [
+    "Inbox assistant",
+    {
+      tools: [
+        "read_inbox",
+        "classify_message",
+        "draft_reply",
+        "send_email",
+        "lookup_contact",
+        "schedule_followup",
+      ],
+      flaky: "send_email",
+    },
+  ],
+  [
+    "Web search",
+    {
+      tools: ["web_search", "fetch_page", "extract_content", "rerank_results"],
+      flaky: "fetch_page",
+    },
+  ],
+  [
+    "Billing agent",
+    {
+      tools: [
+        "lookup_invoice",
+        "run_sql",
+        "lookup_customer",
+        "issue_refund",
+        "send_receipt",
+      ],
+      flaky: "run_sql",
+    },
+  ],
+  [
+    "Escalation desk",
+    {
+      tools: [
+        "lookup_customer",
+        "create_ticket",
+        "page_on_call",
+        "notify_manager",
+      ],
+      flaky: "page_on_call",
+    },
+  ],
+]);
+/** Relative call share by position in an agent's tool list. */
+const TOOL_SHARES = [44, 24, 14, 9, 6, 3];
+/** Tool calls in one run, picked uniformly. */
+const CALLS_PER_RUN = [0, 1, 1, 1, 2, 2, 2, 3, 3, 4];
 
 type Node = {
   key: string;
@@ -93,6 +265,65 @@ const generation = (
   end,
   price,
 });
+
+/** Agent name on the node, else on its nearest labeled ancestor. */
+function agentOf(node: Node, byKey: Map<string, Node>): string | undefined {
+  const name = NAME_KEYS.map((key) => node.metadata[key]).find(Boolean);
+  if (name) return name;
+  const parent = node.parent ? byKey.get(node.parent) : undefined;
+  return parent ? agentOf(parent, byKey) : undefined;
+}
+
+/** Model for a paid generation; depends only on the seed, the agent and the row key. */
+function paidModel(seed: number, agent: string | undefined, rowKey: string) {
+  const mix = AGENT_MODEL_MIX.get(agent ?? "") ?? DEFAULT_MODEL_MIX;
+  let index = 7;
+  for (const char of rowKey)
+    index = (index * 31 + char.charCodeAt(0)) % 1_000_003;
+  let roll = jitter(seed, index, 99);
+  let pick = 0;
+  while (roll >= mix[pick]) roll -= mix[pick++];
+  return PAID_MODELS[pick];
+}
+
+/**
+ * Tool calls of one run, labeled with the agent and laid out in sequence
+ * across the window. A failed run ends on a failing call of the flaky tool.
+ */
+function toolCalls(
+  roll: (salt: number, max?: number) => number,
+  agent: string,
+  parent: string,
+  start: number,
+  window: number,
+  failed: boolean,
+): Node[] {
+  const known = AGENT_TOOLS.get(agent);
+  if (!known) return [];
+  const shares = TOOL_SHARES.slice(0, known.tools.length);
+  const total = shares.reduce((sum, share) => sum + share, 0);
+  const count = Math.max(
+    failed ? 1 : 0,
+    CALLS_PER_RUN[roll(0, CALLS_PER_RUN.length - 1)],
+  );
+  return Array.from({ length: count }, (_, call): Node => {
+    let remaining = roll(1 + call * 3, total - 1);
+    let pick = 0;
+    while (remaining >= shares[pick]) remaining -= shares[pick++];
+    const failing = failed && call === count - 1;
+    const name = failing ? known.flaky : known.tools[pick];
+    return {
+      key: `${parent}-tool-${call}`,
+      parent,
+      name,
+      type: "TOOL",
+      metadata: identity(agent, roll(2 + call * 3, 2)),
+      start: Math.round(start + (window * call) / count),
+      end: Math.round(start + (window * (call + 0.9)) / count),
+      error: failing || (name === known.flaky && roll(3 + call * 3) < 9),
+    };
+  });
+}
 
 const shapes = (): Shape[] => [
   {
@@ -492,18 +723,193 @@ function activityShapes(
           error: failed,
         },
         first,
-        {
-          key: "lookup",
-          parent: "run",
-          name: "search_reference",
-          type: "TOOL",
-          metadata: identity(name, (index + 2) % 3),
-          start: Math.round(duration * 0.38),
-          end: Math.round(duration * 0.6),
-          error: failed,
-        },
+        ...toolCalls(
+          (salt, max = 99) =>
+            jitter(seed, 1_000_000 + (day * 2000 + index) * 16 + salt, max),
+          name,
+          "run",
+          Math.round(duration * 0.38),
+          Math.round(duration * 0.22),
+          failed,
+        ),
         last,
       ],
+    };
+  });
+}
+
+type Step = { agent: string; calls?: Step[] };
+
+/** Multi-agent requests: each caller reaches its callees through an unlabeled tool. */
+function workflowShapes(
+  seed: number,
+  day: number,
+  dayStart: number,
+  days: number,
+  nominal: number,
+): Shape[] {
+  if (nominal === 0) return [];
+  const weekend = [0, 6].includes(new Date(dayStart).getUTCDay());
+  const trend = 0.7 + (0.3 * (days - 1 - day)) / Math.max(1, days - 1);
+  const count = Math.max(
+    1,
+    Math.round(
+      nominal *
+        (weekend ? 0.42 : 1) *
+        trend *
+        (0.85 + jitter(seed, 190_000 + day, 30) / 100),
+    ),
+  );
+  const hours = [
+    1, 1, 1, 1, 1, 2, 4, 8, 13, 16, 19, 21, 15, 20, 22, 18, 16, 11, 7, 5, 4, 3,
+    2, 1,
+  ];
+  const totalWeight = hours.reduce((sum, weight) => sum + weight, 0);
+  return Array.from({ length: count }, (_, index) => {
+    const sample = 5_000_000 + day * 100_000 + index * 53;
+    const roll = (salt: number, max = 99) => jitter(seed, sample + salt, max);
+    let remaining = roll(1, totalWeight - 1);
+    let hour = 0;
+    while (remaining >= hours[hour]) remaining -= hours[hour++];
+    const at = hour * 3_600_000 + roll(2, 54) * 60_000 + roll(3, 59_999);
+
+    const researcher = (salt: number): Step => ({
+      agent: "Researcher",
+      calls: Array.from(
+        { length: roll(salt) < 35 ? 1 + roll(salt + 1, 2) : 0 },
+        () => ({ agent: "Web search" }),
+      ),
+    });
+    const knowledge = (salt: number): Step => ({
+      agent: "Knowledge search",
+      calls: roll(salt) < 55 ? [researcher(salt + 2)] : [],
+    });
+    const support = (salt: number, review: number): Step => {
+      let searches = 1;
+      if (roll(salt) < 30) searches++;
+      if (roll(salt + 1) < 8) searches++;
+      return {
+        agent: "Support triage",
+        calls: [
+          ...Array.from({ length: searches }, (_, search) =>
+            knowledge(salt + 10 + search * 5),
+          ),
+          ...(roll(salt + 2) < review ? [{ agent: "Quality reviewer" }] : []),
+          ...(roll(salt + 3) < 22 ? [{ agent: "Billing agent" }] : []),
+          ...(roll(salt + 4) < 8 ? [{ agent: "Escalation desk" }] : []),
+        ],
+      };
+    };
+    const kind = roll(4);
+    let title = "Resolve a synthetic support request";
+    let tree = support(20, 70);
+    if (kind >= 50 && kind < 70) {
+      title = "Route a synthetic inbox message";
+      tree = {
+        agent: "Inbox assistant",
+        calls: [
+          roll(5) < 75
+            ? support(60, 40)
+            : { agent: "Planner", calls: [{ agent: "Policy desk" }] },
+        ],
+      };
+    } else if (kind >= 70 && kind < 92) {
+      title = "Review a synthetic policy change";
+      tree = {
+        agent: "Planner",
+        calls: [
+          {
+            agent: "Policy desk",
+            calls: [{ agent: roll(6) < 70 ? "Archive" : "Quality reviewer" }],
+          },
+          ...(roll(7) < 40 ? [researcher(100)] : []),
+        ],
+      };
+    } else if (kind >= 92) {
+      title = "Audit a synthetic support answer";
+      tree = { agent: "Quality reviewer", calls: [support(140, 0)] };
+    }
+
+    const nodes: Node[] = [];
+    const tools: Node[] = [];
+    const failed = roll(8) < 3;
+    const model = (
+      key: string,
+      parent: string,
+      name: string,
+      start: number,
+    ) => {
+      const id = nodes.length;
+      const node: Node = {
+        ...generation(
+          key,
+          parent,
+          identity(name, id % 3),
+          start,
+          start + 600 + roll(200 + id, 2400),
+          activityPrice(roll(300 + id)),
+        ),
+        usageInput: 1500 + roll(400 + id, 4000),
+        usageOutput: 200 + roll(500 + id, 1200),
+        prices: { input: 0.000001, output: 0.000004 },
+      };
+      nodes.push(node);
+      return node.end;
+    };
+    // Lays out one execution and its calls in sequence; returns when it ends.
+    const build = (
+      step: Step,
+      parent: string | null,
+      start: number,
+    ): number => {
+      const id = nodes.length;
+      const key = `run-${id}`;
+      const run = runNode(key, parent, step.agent, id % 3, start, 0);
+      nodes.push(run);
+      const toolRoll = (salt: number, max = 99) =>
+        jitter(
+          seed,
+          10_000_000 + (day * 2000 + index) * 4096 + id * 16 + salt,
+          max,
+        );
+      const used = toolCalls(
+        toolRoll,
+        step.agent,
+        key,
+        start + 60,
+        400 + toolRoll(13, 2600),
+        failed && parent === null,
+      );
+      tools.push(...used);
+      const ready = used.length > 0 ? used[used.length - 1].end : start;
+      let cursor = model(`${key}-plan`, key, step.agent, ready + 60) + 80;
+      for (const [call, callee] of (step.calls ?? []).entries()) {
+        const tool: Node = {
+          key: `${key}-call-${call}`,
+          parent: key,
+          name: `ask_${callee.agent.toLowerCase().replaceAll(" ", "_")}`,
+          type: "TOOL",
+          metadata: {},
+          start: cursor,
+          end: 0,
+        };
+        nodes.push(tool);
+        tool.end = build(callee, tool.key, cursor + 40) + 40;
+        cursor = tool.end + 80;
+      }
+      if ((step.calls ?? []).length > 0)
+        cursor = model(`${key}-answer`, key, step.agent, cursor) + 60;
+      run.end = cursor;
+      return cursor;
+    };
+    build(tree, null, 0);
+    nodes[0].error = failed;
+    return {
+      key: `workflow-${index}`,
+      fixture: "workflow",
+      title,
+      at,
+      nodes: [...nodes, ...tools],
     };
   });
 }
@@ -733,6 +1139,15 @@ export const buildAgentsMvpFixture = (
     throw new SeedError(
       "--activity-per-day must be an integer between 0 and 1000",
     );
+  const workflowsPerDay = Number(params["workflows-per-day"] ?? 0);
+  if (
+    !Number.isInteger(workflowsPerDay) ||
+    workflowsPerDay < 0 ||
+    workflowsPerDay > 1000
+  )
+    throw new SeedError(
+      "--workflows-per-day must be an integer between 0 and 1000",
+    );
   if (!Number.isInteger(days) || days < 1 || days > 30) {
     throw new SeedError("--days must be an integer between 1 and 30");
   }
@@ -765,6 +1180,13 @@ export const buildAgentsMvpFixture = (
         referenceDay - (day + 1) * DAY_MS,
         days,
         activityPerDay,
+      ),
+      ...workflowShapes(
+        ctx.seed,
+        day,
+        referenceDay - (day + 1) * DAY_MS,
+        days,
+        workflowsPerDay,
       ),
       ...(day === 0 && params["relations-demo"] === true
         ? relationsDemoShapes()
@@ -809,6 +1231,7 @@ export const buildAgentsMvpFixture = (
       });
       traces.push(trace);
       traceTimestamps.push(timestamp);
+      const byKey = new Map(shape.nodes.map((node) => [node.key, node]));
       for (const [nodeIndex, node] of shape.nodes.entries()) {
         const usageInput =
           node.usageInput ??
@@ -816,7 +1239,28 @@ export const buildAgentsMvpFixture = (
         const usageOutput =
           node.usageOutput ??
           50 + jitter(ctx.seed, nodeIndex + shapeIndex * 70, 400);
-        const usage = generationUsageCost(usageInput, usageOutput, node.prices);
+        const paid =
+          node.type === "GENERATION" && node.price === "paid"
+            ? paidModel(
+                ctx.seed,
+                agentOf(node, byKey),
+                `d${day}-${shape.key}-${node.key}`,
+              )
+            : undefined;
+        let modelName: string | null = null;
+        if (node.type === "GENERATION")
+          modelName =
+            paid?.name ??
+            (node.price === "free" ? FREE_MODEL : UNKNOWN_PRICE_MODEL);
+        const prices = node.prices ?? {
+          input: GEN_INPUT_PRICE,
+          output: GEN_OUTPUT_PRICE,
+        };
+        const priceLevel = paid?.price ?? 1;
+        const usage = generationUsageCost(usageInput, usageOutput, {
+          input: prices.input * priceLevel,
+          output: prices.output * priceLevel,
+        });
         let providedCostDetails: Record<string, number> =
           usage.provided_cost_details;
         let costDetails: Record<string, number> = usage.cost_details;
@@ -856,8 +1300,7 @@ export const buildAgentsMvpFixture = (
               fixture: shape.fixture ?? shape.key,
               ...node.metadata,
             },
-            provided_model_name:
-              node.type === "GENERATION" ? `seed-${node.price}-model` : null,
+            provided_model_name: modelName,
             internal_model_id: null,
             model_parameters: "{}",
             provided_usage_details:
@@ -939,13 +1382,16 @@ export const buildAgentsMvpFixture = (
             .size > 1,
       ).length,
       unknownPriceRows: observations.filter(
-        (row) => row.provided_model_name === "seed-unknown-model",
+        (row) => row.provided_model_name === UNKNOWN_PRICE_MODEL,
       ).length,
       zeroPriceRows: observations.filter(
-        (row) => row.provided_model_name === "seed-free-model",
+        (row) => row.provided_model_name === FREE_MODEL,
       ).length,
       activityTraces: traces.filter(
         (trace) => trace.metadata?.fixture === "activity",
+      ).length,
+      workflowTraces: traces.filter(
+        (trace) => trace.metadata?.fixture === "workflow",
       ).length,
       missingParentTraces: days + (params["relations-demo"] === true ? 1 : 0),
       siblingExecutions: days * 3 + (params["relations-demo"] === true ? 3 : 0),
@@ -1069,12 +1515,12 @@ const run = async (
     );
     summary.verified.unknownPriceRows = await countFixtureRows(
       "events_full",
-      `${where} AND type = 'GENERATION' AND provided_model_name = 'seed-unknown-model' AND length(cost_details) = 0`,
+      `${where} AND type = 'GENERATION' AND provided_model_name = '${UNKNOWN_PRICE_MODEL}' AND length(cost_details) = 0`,
       "uniqExact(span_id)",
     );
     summary.verified.zeroPriceRows = await countFixtureRows(
       "events_full",
-      `${where} AND type = 'GENERATION' AND provided_model_name = 'seed-free-model' AND mapContains(cost_details, 'total') AND cost_details['total'] = 0`,
+      `${where} AND type = 'GENERATION' AND provided_model_name = '${FREE_MODEL}' AND mapContains(cost_details, 'total') AND cost_details['total'] = 0`,
       "uniqExact(span_id)",
     );
   }
@@ -1127,6 +1573,13 @@ export const agentsMvpScenario: ScenarioDefinition = {
       default: 0,
       description:
         "nominal positive executions per completed day, with hourly/weekday variation (0–1000; direct seed only)",
+    },
+    {
+      flag: "workflows-per-day",
+      type: "number",
+      default: 0,
+      description:
+        "nominal multi-agent handoff traces per completed day, with hourly/weekday variation (0–1000; direct seed only)",
     },
     {
       flag: "relations-demo",

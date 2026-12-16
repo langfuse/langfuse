@@ -1,3 +1,4 @@
+import { useTraceAgents, useTraceAgentSpanNames } from "./useTraceAgents";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode } from "react";
@@ -153,4 +154,97 @@ it("confirms capped names only from bounded full-value native metadata and repor
     }),
   );
   client.clear();
+});
+
+it("hides warm trace names on opt-out and never reuses names for a different set of spans", async () => {
+  const client = new QueryClient();
+  const observation = {
+    traceId: "trace",
+    type: "AGENT",
+    startTime: new Date("2026-12-01"),
+  };
+  metadata.mockImplementation(({ observations }) =>
+    Promise.resolve(
+      observations.map(({ id }: { id: string }) => ({
+        id,
+        traceId: "trace",
+        metadata: { [AGENT_NAME_KEYS[0]]: id },
+      })),
+    ),
+  );
+  const { result, rerender } = renderHook(
+    ({ id, enabled }) =>
+      useTraceAgents("project", "trace", [{ ...observation, id }], enabled),
+    {
+      initialProps: { id: "First", enabled: true },
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await waitFor(() =>
+    expect(result.current).toEqual([{ name: "First", observationId: "First" }]),
+  );
+  rerender({ id: "First", enabled: false });
+  expect(result.current).toEqual([]);
+  rerender({ id: "Second", enabled: true });
+  expect(result.current).toEqual([]);
+  await waitFor(() =>
+    expect(result.current).toEqual([
+      { name: "Second", observationId: "Second" },
+    ]),
+  );
+});
+
+vi.mock("./useCanViewAgents", () => ({ useCanViewAgents: () => true }));
+
+it("marks each named sibling without repeating a parent identity or guessing across missing or conflicting labels", async () => {
+  const client = new QueryClient();
+  const root = {
+    traceId: "trace",
+    type: "SPAN",
+    startTime: new Date("2026-12-01"),
+    id: "root",
+    parentObservationId: null,
+  };
+  const observations = [
+    root,
+    ...["a", "b", "c", "d", "e", "child", "lost", "conflict"].map((id) => ({
+      ...root,
+      id,
+      parentObservationId: "root",
+    })),
+  ];
+  observations[6]!.parentObservationId = "a";
+  observations[7]!.parentObservationId = "missing";
+  metadata.mockResolvedValue(
+    observations.map(({ id, traceId }, index) => ({
+      id,
+      traceId,
+      metadata:
+        index === 0
+          ? {}
+          : {
+              [AGENT_NAME_KEYS[0]]: ["c", "d"].includes(id) ? "A2" : "A1",
+              ...(id === "conflict" ? { [AGENT_NAME_KEYS[1]]: "A2" } : {}),
+            },
+    })),
+  );
+  const { result } = renderHook(
+    () => useTraceAgentSpanNames("project", "trace", observations),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await waitFor(() =>
+    expect([...result.current]).toEqual([
+      ["a", "A1"],
+      ["b", "A1"],
+      ["c", "A2"],
+      ["d", "A2"],
+      ["e", "A1"],
+    ]),
+  );
 });

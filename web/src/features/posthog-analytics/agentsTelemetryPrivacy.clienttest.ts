@@ -124,6 +124,30 @@ describe("agent identity telemetry boundary", () => {
     ).toBe(false);
   });
 
+  it("hands back a payload that never mentions an agent as it is, and still scrubs an escaped agent selection", () => {
+    const snapshot = {
+      type: 2,
+      data: {
+        node: {
+          tagName: "a",
+          attributes: {
+            href: "/project/p/traces?timestamp=2026-12-01T10%3A00%3A00.000Z",
+          },
+          childNodes: [{ type: 3, textContent: "*****" }],
+        },
+      },
+    };
+    expect(sanitizeAgentsTelemetryPayload(snapshot)).toBe(snapshot);
+    const name = "private-sentinel-8492";
+    const escapedSelection = `/project/p/traces?%61gent=${name}`;
+    expect(hasAgentIdentityInUrl(escapedSelection)).toBe(true);
+    expect(
+      JSON.stringify(
+        sanitizeAgentsTelemetryPayload({ data: { href: escapedSelection } }),
+      ),
+    ).not.toContain(name);
+  });
+
   it("cleans persisted initial and session referrers before flags or later-page events can reuse them", () => {
     const props: Record<string, unknown> = {
       $initial_person_info: { u: route, r: route },

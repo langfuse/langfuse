@@ -116,7 +116,7 @@ export function DataTablePagination<TData>({
   // wide screen with a ~400px detail table used to wrap "Page N of M" away
   // from the nav buttons. Size chrome off this bar's own width instead.
   const totalCountClassName =
-    "text-muted-foreground hidden text-sm font-normal whitespace-nowrap @min-[640px]/pagination:inline-flex @min-[640px]/pagination:items-center";
+    "text-muted-foreground hidden shrink-0 pl-2 text-sm font-normal whitespace-nowrap @min-[640px]/pagination:inline-flex @min-[640px]/pagination:items-center";
 
   return (
     <div className="@container/pagination flex w-full min-w-0 items-center justify-end gap-4">
@@ -128,45 +128,45 @@ export function DataTablePagination<TData>({
           {resultCountLabel}
         </span>
       )}
+      {showExactTotal ? (
+        // Result fits on the loaded page(s) — the total is exact, no estimate.
+        <span className={totalCountClassName}>
+          Total&nbsp;{compactNumberFormatter(exactTotal)}
+        </span>
+      ) : showApproxTotal ? (
+        <Tooltip
+          label={
+            approxTotalCountIsPartialScope
+              ? "Approximate count over the active column filters and time range only. It excludes full-text search, score, and comment filters, so it can be noticeably higher than the number of matching rows."
+              : "Approximate number of matching rows for the active filters and time range, estimated with ClickHouse's HyperLogLog (typically within a few percent of the true count)."
+          }
+        >
+          {({ getTriggerProps }) => (
+            <span {...getTriggerProps()} className={totalCountClassName}>
+              Total&nbsp;≈&nbsp;
+              {approxTotalCount != null ? (
+                compactNumberFormatter(approxTotalCount)
+              ) : (
+                <span className="inline-flex align-middle">
+                  <Spinner size="xxs" variant="muted" display="inline" />
+                </span>
+              )}
+              {approxTotalCountIsPartialScope && approxTotalCount != null && (
+                // Marks that the estimate ignores some filters (can exceed row count).
+                <span className="text-muted-foreground/70 ml-0.5 align-super text-[0.65rem] leading-none">
+                  *
+                </span>
+              )}
+            </span>
+          )}
+        </Tooltip>
+      ) : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-4 gap-y-2 @min-[520px]/pagination:gap-x-6 @min-[720px]/pagination:gap-x-8">
-        {showExactTotal ? (
-          // Result fits on the loaded page(s) — the total is exact, no estimate.
-          <span className={totalCountClassName}>
-            Total&nbsp;{compactNumberFormatter(exactTotal)}
-          </span>
-        ) : showApproxTotal ? (
-          <Tooltip
-            label={
-              approxTotalCountIsPartialScope
-                ? "Approximate count over the active column filters and time range only. It excludes full-text search, score, and comment filters, so it can be noticeably higher than the number of matching rows."
-                : "Approximate number of matching rows for the active filters and time range, estimated with ClickHouse's HyperLogLog (typically within a few percent of the true count)."
-            }
-          >
-            {({ getTriggerProps }) => (
-              <span {...getTriggerProps()} className={totalCountClassName}>
-                Total&nbsp;≈&nbsp;
-                {approxTotalCount != null ? (
-                  compactNumberFormatter(approxTotalCount)
-                ) : (
-                  <span className="inline-flex align-middle">
-                    <Spinner size="xxs" variant="muted" display="inline" />
-                  </span>
-                )}
-                {approxTotalCountIsPartialScope && approxTotalCount != null && (
-                  // Marks that the estimate ignores some filters (can exceed row count).
-                  <span className="text-muted-foreground/70 ml-0.5 align-super text-[0.65rem] leading-none">
-                    *
-                  </span>
-                )}
-              </span>
-            )}
-          </Tooltip>
-        ) : null}
         <div className="flex shrink-0 items-center gap-2">
-          <p className="text-sm font-bold whitespace-nowrap @min-[440px]/pagination:hidden">
+          <p className="text-muted-foreground text-sm whitespace-nowrap @min-[440px]/pagination:hidden">
             Rows
           </p>
-          <p className="hidden text-sm font-bold whitespace-nowrap @min-[440px]/pagination:block">
+          <p className="text-muted-foreground hidden text-sm whitespace-nowrap @min-[440px]/pagination:block">
             Rows per page
           </p>
           <Select
@@ -191,7 +191,7 @@ export function DataTablePagination<TData>({
           </Select>
         </div>
         <div className="flex shrink-0 flex-nowrap items-center gap-x-4 @min-[520px]/pagination:gap-x-6">
-          <div className="flex items-center justify-center gap-1 text-sm font-bold whitespace-nowrap">
+          <div className="text-muted-foreground flex items-center justify-center gap-1 text-sm whitespace-nowrap">
             {table.getPageCount() !== -1 ? (
               <>
                 Page
@@ -213,7 +213,7 @@ export function DataTablePagination<TData>({
                     onBlur={(e) => {
                       handlePageNavigation(e.target.value);
                     }}
-                    className="h-8 appearance-none"
+                    className="text-foreground h-8 appearance-none"
                     style={{
                       width: `${3 + Math.max(1, pageCount.toString().length)}ch`,
                     }}

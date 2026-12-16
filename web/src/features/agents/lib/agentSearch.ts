@@ -71,7 +71,10 @@ export function withAgentSearchField(registry: FieldRegistry): FieldRegistry {
   });
 }
 
-/** The native run filter currently supports the positive recorded-start selection. */
+/**
+ * The native run filter currently supports the positive recorded-start selection.
+ * @internal
+ */
 export function withAgentRunSearchField(
   registry: FieldRegistry,
 ): FieldRegistry {

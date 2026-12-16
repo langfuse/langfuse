@@ -34,6 +34,8 @@ import { Input } from "@/src/components/ui/input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
 import { CollapsibleBadgeRow } from "@/src/features/traces/components/CollapsibleBadgeRow";
+import { AgentChip } from "@/src/features/agents/components/AgentChip";
+import { AgentMarkStack } from "@/src/features/agents/components/AgentMarkStack";
 import { CostBadge } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
 import { UsageCostWarningBadge } from "@/src/features/traces/components/UsageCostWarningBadge";
 
@@ -79,6 +81,12 @@ export type HeaderMetric = {
           priceSource?: React.ComponentProps<
             typeof BreakdownTooltip
           >["priceSource"];
+        }
+      | { type: "agent"; projectId: string; name: string; href: string }
+      | {
+          /** Several agents as one stack of marks. */
+          type: "agents";
+          agents: React.ComponentProps<typeof AgentMarkStack>["agents"];
         }
       | { type: "missing-cost"; projectId: string; hasUsage: boolean }
       | { type: "missing-usage"; projectId: string }
@@ -621,6 +629,16 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
         hasUsage={metric.hasUsage}
       />
     );
+  if (metric.type === "agent")
+    return (
+      <AgentChip
+        projectId={metric.projectId}
+        name={metric.name}
+        href={metric.href}
+      />
+    );
+  if (metric.type === "agents")
+    return <AgentMarkStack agents={metric.agents} />;
   if (metric.type === "missing-usage")
     return (
       <UsageCostWarningBadge

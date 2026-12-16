@@ -16,7 +16,7 @@ import {
 } from "./agentSearch";
 import { toChartFilters } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { agentScopeFromSelection } from "./agentScope";
-import { MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
+import { agentRowsHref, MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
 
 it("projects the positive run-only selection into scope and leaves native filters separate", () => {
   const registry = withAgentRunSearchField(EVENTS_FIELD_REGISTRY);
@@ -241,4 +241,16 @@ it("marks both scope tokens as applied while only forwarding supported ordinary 
   expect(toChartFilters(filters).map((filter) => filter.column)).toEqual([
     "level",
   ]);
+});
+
+it("opens the same agent rows without inheriting saved Tracing filters or hidden environments", () => {
+  const link = agentRowsHref(
+    "project",
+    { name: "Researcher" },
+    { from: new Date("2026-12-01"), to: new Date("2026-12-02") },
+  );
+  const params = new URL(link, "https://local.invalid").searchParams;
+  expect(params.get("filter")).toBe("");
+  expect(params.get("showAllEnvironments")).toBe("true");
+  expect(params.get("agent")).toBe("Researcher");
 });

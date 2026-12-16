@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { topAgentPaths } from "./agentPaths";
 import { agentScopeSchema, paginationZod } from "@langfuse/shared";
 import { AGENT_NAME_KEYS } from "./discovery";
 import {
@@ -77,6 +78,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
     node("bridge", "planner", "EVENT"),
     node("researcher", "bridge", "AGENT"),
     node("sibling", "root", "AGENT"),
+    node("judge", "sibling", "AGENT"),
   ];
   const traces: Record<string, NativeAgentObservation[]> = {
     complete,
@@ -87,6 +89,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
     planner: "Planner",
     researcher: "Researcher",
     sibling: "Researcher",
+    judge: "Judge",
   };
   const reader: NativeAgentReader = {
     list: async (_projectId, filter, limit, _signal, agentScope) => {
@@ -133,6 +136,11 @@ it("links only a child execution through complete unlabeled parent chains and sk
     },
     new AbortController().signal,
   );
+  // A second Researcher at the root cannot extend the Planner's child path.
+  expect(topAgentPaths(result.traces, 7).map((path) => path.agents)).toEqual([
+    ["Planner", "Researcher"],
+    ["Researcher", "Judge"],
+  ]);
   expect(result).toMatchObject({
     inspectedTraceCount: 1,
     skippedTraceCount: 2,
@@ -149,6 +157,75 @@ it("links only a child execution through complete unlabeled parent chains and sk
           },
         ],
       },
+      { from: "Researcher", to: "Judge", count: 1 },
     ],
   });
+});
+
+it("reports each inspected trace's entry agents and caller and callee pairs, with their runs", async () => {
+  const inRange = new Date("2026-12-05T00:00:00Z");
+  const node = (
+    id: string,
+    parentObservationId: string | null,
+    type = "SPAN",
+    startTime = inRange,
+  ): NativeAgentObservation => ({
+    id,
+    parentObservationId,
+    type,
+    traceId: "trace",
+    startTime,
+  });
+  const nodes = [
+    node("root", null),
+    node("router", "root", "AGENT"),
+    node("writer-1", "router", "AGENT"),
+    node("writer-2", "router", "AGENT"),
+    node("reviewer", "root", "AGENT"),
+    node("early", "root", "AGENT", new Date("2026-12-01T00:00:00Z")),
+  ];
+  const names: Record<string, string> = {
+    router: "Router",
+    "writer-1": "Writer",
+    "writer-2": "Writer",
+    reviewer: "Reviewer",
+    early: "Early",
+  };
+  const reader: NativeAgentReader = {
+    list: async () => ({
+      observations: nodes.filter((value) => value.type === "AGENT"),
+      hasMore: false,
+    }),
+    trace: async () => ({
+      observations: nodes,
+      cutoffObservationsAfterMaxCount: false,
+    }),
+    metadata: async (_projectId, observations) =>
+      observations.map((observation) => ({
+        id: observation.id,
+        traceId: observation.traceId!,
+        metadata: names[observation.id]
+          ? { [AGENT_NAME_KEYS[0]]: names[observation.id] }
+          : {},
+      })),
+  };
+  const result = await readRecentAgentCalls(
+    reader,
+    "project",
+    {
+      from: new Date("2026-12-03T00:00:00Z"),
+      to: new Date("2026-12-09T23:59:59Z"),
+    },
+    new AbortController().signal,
+  );
+  expect(result.traces).toMatchObject([
+    {
+      traceId: "trace",
+      entries: [
+        { name: "Router", runs: 1 },
+        { name: "Reviewer", runs: 1 },
+      ],
+      pairs: [{ from: "Router", to: "Writer", runs: 2 }],
+    },
+  ]);
 });

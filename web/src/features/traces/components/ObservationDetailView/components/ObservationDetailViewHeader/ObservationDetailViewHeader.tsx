@@ -6,7 +6,6 @@ import {
   isGenerationLike,
   LangfuseInternalTraceEnvironment,
   type ScoreDomain,
-  TIME_RANGES,
 } from "@langfuse/shared";
 import type Decimal from "decimal.js";
 import {
@@ -30,11 +29,7 @@ import {
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
 import { readAgentNameLabels } from "@/src/features/agents/lib/nativeAgentReads";
-import {
-  rangeFromString,
-  rangeToString,
-  toAbsoluteTimeRange,
-} from "@/src/utils/date-range-utils";
+import { agentObservationPeriod } from "@/src/features/agents/lib/agentLinks";
 import { SampleBadge } from "@/src/features/traces/components/SampleBadge";
 import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
@@ -79,26 +74,6 @@ export interface ObservationDetailViewHeaderProps {
   commentDrawerControl: { disabled: boolean; openDrawer: () => void };
   subtreeMetrics?: AggregatedTraceMetrics | null;
   treeNodeTotalCost?: Decimal;
-}
-
-function agentObservationPeriod(value: unknown, startTime: Date): string {
-  if (typeof value === "string") {
-    const parsed = rangeFromString(
-      value,
-      Object.keys(TIME_RANGES),
-      "last7Days",
-    );
-    const valid =
-      rangeToString(parsed) === value ||
-      ("range" in parsed && parsed.range === value);
-    const range = valid ? toAbsoluteTimeRange(parsed) : undefined;
-    if (range && range.from <= startTime && range.to >= startTime)
-      return rangeToString(range);
-  }
-  return rangeToString({
-    from: new Date(startTime.getTime() - 3_600_000),
-    to: new Date(startTime.getTime() + 3_600_000),
-  });
 }
 
 export const ObservationDetailViewHeader = memo(
@@ -153,6 +128,7 @@ export const ObservationDetailViewHeader = memo(
       },
     );
     const metrics: HeaderMetric[] = [];
+    const agentMetrics: HeaderMetric[] = [];
     const preparedDate = buildLocalIsoDatePresentation({
       date: observation.startTime,
       accuracy: "millisecond",
@@ -169,7 +145,6 @@ export const ObservationDetailViewHeader = memo(
       if (canViewAgents && !isPlaceholderData && agentName !== null) {
         const query = new URLSearchParams({
           agent: agentName,
-          tab: "dashboard",
           dateRange: agentObservationPeriod(
             router.query.dateRange,
             observation.startTime,
@@ -186,16 +161,17 @@ export const ObservationDetailViewHeader = memo(
               for (const item of value) query.append(key, item);
           }
         }
-        metrics.unshift({
+        agentMetrics.push({
           id: "agent",
-          type: "link",
+          type: "agent",
+          projectId,
+          name: agentName,
           href: `/project/${encodeURIComponent(projectId)}/agents?${query}`,
-          text: `Agent · ${agentName}`,
-          searchText: "agent",
+          searchText: `agent ${agentName}`,
         });
       }
       if (canViewAgents && !isPlaceholderData && agentNames.length > 1) {
-        metrics.unshift({
+        agentMetrics.unshift({
           id: "agent",
           type: "value",
           text: "Conflicting agent names",
@@ -374,9 +350,10 @@ export const ObservationDetailViewHeader = memo(
             onCreate: openModelDialog,
             searchText: `model ${observation.model}`,
           },
+          ...agentMetrics,
         ];
       }
-      return metrics;
+      return [...metrics, ...agentMetrics];
     };
     return (
       <UpsertModelFormDialogController

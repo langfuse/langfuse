@@ -298,7 +298,57 @@ function callsFromNativeTrace(nodes: AgentCallNode[]): AgentCall[] {
   return [...calls.values()];
 }
 
-/** Opt-in browser inspection through existing native reads, with no inferred-run edges. */
+/** Named agents whose parent chain reaches the trace root past no other named agent and no barrier. */
+function entriesFromNativeTrace(nodes: AgentCallNode[]) {
+  if (!completeParentChains(nodes)) return [];
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  return nodes.filter((node) => {
+    if (!node.recognized || !node.agentName) return false;
+    let parentId = node.parentObservationId;
+    while (parentId) {
+      const parent = byId.get(parentId)!;
+      if (parent.recognized || parent.barrier) return false;
+      parentId = parent.parentObservationId;
+    }
+    return true;
+  });
+}
+
+/** Follow execution IDs before grouping names. Sibling runs may share a label. */
+function pathsFromTrace(nodes: AgentCallNode[], range: AbsoluteTimeRange) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const parents = new Set<string>();
+  const paths = [];
+  for (const leaf of nodes) {
+    if (!leaf.recognized || !leaf.agentName) continue;
+    const agents = [leaf.agentName];
+    let valid = leaf.startTime >= range.from && leaf.startTime <= range.to;
+    let parentId = leaf.parentObservationId;
+    while (parentId) {
+      // The caller has already checked that every chain is complete and acyclic.
+      const parent = byId.get(parentId)!;
+      if (parent.recognized && parent.agentName) {
+        parents.add(parent.id);
+        if (parent.startTime < range.from || parent.startTime > range.to)
+          valid = false;
+        if (agents.at(-1) !== parent.agentName) agents.push(parent.agentName);
+      } else if (parent.barrier) {
+        valid = false;
+        break;
+      }
+      parentId = parent.parentObservationId;
+    }
+    if (valid)
+      paths.push({
+        agents: agents.reverse(),
+        observationId: leaf.id,
+        startTime: leaf.startTime.toISOString(),
+      });
+  }
+  return paths.filter((path) => !parents.has(path.observationId));
+}
+
+/** Browser inspection through existing native reads, with no inferred-run edges. */
 export async function readRecentAgentCalls(
   reader: NativeAgentReader,
   projectId: string,
@@ -337,6 +387,12 @@ async function readCallSample(
   let skippedTraceCount = 0;
   let bytes = 0;
   const calls = new Map<string, AgentCall>();
+  const traces: Array<{
+    traceId: string;
+    paths: ReturnType<typeof pathsFromTrace>;
+    entries: Array<{ name: string; runs: number }>;
+    pairs: Array<{ from: string; to: string; runs: number }>;
+  }> = [];
   for (const traceId of selected) {
     if (externalSignal.aborted)
       throw new DOMException("Canceled", "AbortError");
@@ -447,6 +503,30 @@ async function readCallSample(
         return call.count > 0;
       });
       inspectedTraceCount++;
+      const entryRuns = new Map<string, number>();
+      for (const node of entriesFromNativeTrace(evidence)) {
+        const time = node.startTime.getTime();
+        if (
+          node.agentName &&
+          time >= range.from.getTime() &&
+          time <= range.to.getTime()
+        ) {
+          entryRuns.set(
+            node.agentName,
+            (entryRuns.get(node.agentName) ?? 0) + 1,
+          );
+        }
+      }
+      traces.push({
+        traceId,
+        paths: pathsFromTrace(evidence, range),
+        entries: [...entryRuns].map(([name, runs]) => ({ name, runs })),
+        pairs: traceCalls.map((call) => ({
+          from: call.from,
+          to: call.to,
+          runs: call.count,
+        })),
+      });
       for (const call of traceCalls) {
         const key = JSON.stringify([call.from, call.to]);
         const existing = calls.get(key) ?? { ...call, count: 0, examples: [] };
@@ -464,6 +544,7 @@ async function readCallSample(
   }
   return {
     calls: [...calls.values()],
+    traces,
     inspectedTraceCount,
     skippedTraceCount,
     capped: candidates.hasMore || traceIds.length > selected.length,
