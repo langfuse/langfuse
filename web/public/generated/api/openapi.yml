@@ -19186,7 +19186,7 @@ components:
           type: integer
           nullable: true
           description: >-
-            Maximum number of example trace references (1–5). Requires trace
+            Maximum number of example trace references (1–10). Requires trace
             read access. Omit for counts only.
         facets:
           type: array
@@ -19853,7 +19853,7 @@ components:
     unstableTopicFacetPrompt:
       title: unstableTopicFacetPrompt
       type: string
-      description: Instructions for summarizing a trace, 10–4000 characters.
+      description: Instructions for summarizing a trace, 10–10,000 characters.
     unstableCreateTopicFacetRequest:
       title: unstableCreateTopicFacetRequest
       type: object
@@ -19891,7 +19891,9 @@ components:
         outputDefinition:
           $ref: '#/components/schemas/unstableTopicFacetOutputDefinitionInput'
           nullable: true
-          description: Set to null to remove labels. Omit to keep the current definition.
+          description: >-
+            Set to an empty object ({}) or null to remove labels. Omit to keep
+            the current definition.
         outputConfig:
           $ref: '#/components/schemas/unstableTopicFacetOutputConfigInput'
           nullable: true

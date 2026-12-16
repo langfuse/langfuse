@@ -847,7 +847,7 @@ describe("unstable Topics public API access", () => {
       auth,
       "POST",
       {},
-      { filter, window, facets, sampleLimit: 2 },
+      { filter, window, facets, sampleLimit: 10 },
     );
     expect(preview).toMatchObject({
       status: 200,
@@ -857,7 +857,7 @@ describe("unstable Topics public API access", () => {
         coverage: [{ facetId, version: 1, summarizedCount: 0 }],
       },
     });
-    expect(preview.body.traces).toHaveLength(2);
+    expect(preview.body.traces).toHaveLength(10);
     for (const trace of preview.body.traces) {
       expect(ids).toContain(trace.traceId);
       expect(Date.parse(trace.startTime)).toBe(start);

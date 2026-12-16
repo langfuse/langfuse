@@ -128,11 +128,14 @@ function summaryResult(row: BatchRow): TopicExecution {
   };
 }
 
+/** Only interactive Halo supplies a verified user in addition to its temporary key. */
+export type TopicRequestActor = { apiKeyId: string; haloUserId?: string };
+
 /** Postgres owns compact execution settings and progress, never per-trace payloads. */
 export async function createTopicExecution(
   rawInput: TopicExecutionInput,
   originalRequestHash?: string,
-  actor?: string | { apiKeyId: string },
+  actor?: string | TopicRequestActor,
 ): Promise<TopicExecution> {
   const input = topicExecutionInputSchema.parse(rawInput);
   if (!actor || (typeof actor !== "string" && !actor.apiKeyId))
@@ -147,14 +150,14 @@ export async function createTopicExecution(
       ]),
     ).values(),
   ];
-  // Preserve existing UI execution IDs; project keys own separate request namespaces.
+  // UI request IDs are server-generated. Caller-supplied IDs are scoped to their owner.
   const id =
     typeof actor === "string"
       ? executionIdForRequest(input.projectId, input.requestId)
       : hash([
           input.projectId,
-          "api-key",
-          actor.apiKeyId,
+          actor.haloUserId ? "halo" : "api-key",
+          actor.haloUserId ?? actor.apiKeyId,
           input.requestId,
         ]).slice(0, 32);
   const requestHash = originalRequestHash ?? hash(input);
@@ -223,8 +226,11 @@ export async function createTopicExecution(
       data: {
         id,
         projectId,
-        // BatchAction requires a string owner, not a User relation. Never impersonate the key creator.
-        userId: typeof actor === "string" ? actor : `api-key:${actor.apiKeyId}`,
+        // An ordinary project key acts on its own behalf, not as its creator.
+        userId:
+          typeof actor === "string"
+            ? actor
+            : (actor.haloUserId ?? `api-key:${actor.apiKeyId}`),
         actionType: TOPICS_ACTION,
         tableName: "traces",
         status: BatchActionStatus.Queued,

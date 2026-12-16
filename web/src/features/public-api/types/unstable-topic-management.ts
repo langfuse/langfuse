@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { isoDateTime } from "@langfuse/shared";
+import { MAX_FACET_PROMPT_LENGTH } from "@/src/features/topics/facet-page/topic-facet-draft";
 import {
+  TOPICS_PREVIEW_MAX_EXAMPLES,
   topicFacetOutputConfigSchema,
   topicFacetOutputDefinitionSchema,
   topicFacetRefSchema,
@@ -13,7 +15,7 @@ import {
 const requestId = topicIdSchema;
 const name = z.string().trim().min(1).max(100);
 const ifRevision = z.string().min(1).max(128);
-const prompt = z.string().trim().min(10).max(4000);
+const prompt = z.string().trim().min(10).max(MAX_FACET_PROMPT_LENGTH);
 // Reject unknown nested fields before applying domain defaults: a typo in a
 // label option or display setting must not silently change a paid evaluation.
 const labels = topicFacetOutputDefinitionSchema.shape.labels.unwrap();
@@ -142,7 +144,12 @@ export const PreviewTopicMapBody = z.strictObject({
   window,
   filter,
   sampling: sampling.optional(),
-  sampleLimit: z.number().int().min(1).max(5).optional(),
+  sampleLimit: z
+    .number()
+    .int()
+    .min(1)
+    .max(TOPICS_PREVIEW_MAX_EXAMPLES)
+    .optional(),
   facets: facets.optional(),
 });
 export const PreviewTopicMapResponse = z.strictObject({

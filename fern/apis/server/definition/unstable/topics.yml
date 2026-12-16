@@ -731,7 +731,7 @@ types:
         docs: Fraction of matching traces to sample deterministically, greater than 0 and at most 1. Defaults to 1.
       sampleLimit:
         type: optional<integer>
-        docs: Maximum number of example trace references (1–5). Requires trace read access. Omit for counts only.
+        docs: Maximum number of example trace references (1–10). Requires trace read access. Omit for counts only.
       facets:
         type: optional<list<TopicFacetVersion>>
         docs: Saved versions of 1–50 distinct facets to check for reusable summaries.
@@ -1072,7 +1072,7 @@ types:
   # Source: web/src/features/public-api/types/unstable-topic-management.ts - prompt
   TopicFacetPrompt:
     type: string
-    docs: Instructions for summarizing a trace, 10–4000 characters.
+    docs: Instructions for summarizing a trace, 10–10,000 characters.
   # Source: web/src/features/public-api/types/unstable-topic-management.ts
   CreateTopicFacetRequest:
     properties:
@@ -1092,7 +1092,7 @@ types:
       prompt: optional<TopicFacetPrompt>
       outputDefinition:
         type: optional<nullable<TopicFacetOutputDefinitionInput>>
-        docs: Set to null to remove labels. Omit to keep the current definition.
+        docs: Set to an empty object ({}) or null to remove labels. Omit to keep the current definition.
       outputConfig: optional<TopicFacetOutputConfigInput>
 
   TopicFacetRef:

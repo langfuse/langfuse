@@ -245,7 +245,7 @@ describe("Topics execution store application contract", () => {
     );
   });
 
-  it("attributes snapshot retries to the project key, independently of users and other keys", async () => {
+  it("scopes snapshot retries to the project key or verified Halo user", async () => {
     const create = (apiKeyId: string) =>
       createTopicExecution(input, undefined, { apiKeyId });
     const snapshot = await create("key-a");
@@ -255,6 +255,13 @@ describe("Topics execution store application contract", () => {
     const user = await createTopicExecution(input, undefined, "key-a");
     expect(user.id).not.toBe(snapshot.id);
     expect(state.batches.get(user.id)?.userId).toBe("key-a");
+    const halo = (apiKeyId: string, haloUserId: string) =>
+      createTopicExecution(input, undefined, { apiKeyId, haloUserId });
+    const first = await halo("key-a", "user-a");
+    expect(state.batches.get(first.id)?.userId).toBe("user-a");
+    expect((await halo("key-b", "user-a")).id).toBe(first.id);
+    expect((await halo("key-c", "user-b")).id).not.toBe(first.id);
+    expect(first.id).not.toBe(snapshot.id);
   });
 
   it("requires the requesting user or project key", async () => {

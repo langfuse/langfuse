@@ -28,6 +28,7 @@ import {
   startTopicRuleRefresh,
   TopicRuleRefreshCooldownError,
   topicFacetRevision,
+  type TopicRequestActor,
   updateTopicFacetOutputConfig,
 } from "@langfuse/shared/topics/server";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
@@ -56,10 +57,9 @@ import { previewTopicSelection } from "./managementPreview";
 import { readRefreshReceipt, withTopicReceipt } from "./managementReceipt";
 import { startTopicAnalysis } from "./slices";
 
-type Actor = {
+type Actor = TopicRequestActor & {
   projectId: string;
   orgId: string;
-  apiKeyId: string;
   plan: Plan | null;
 };
 type MapRef = { mapId: string };
@@ -291,7 +291,11 @@ export async function createTopicMap(
             facets: input.facets,
             summarize: input.summarize,
           },
-          { apiKeyId: actor.apiKeyId, requestId: input.requestId },
+          {
+            apiKeyId: actor.apiKeyId,
+            haloUserId: actor.haloUserId,
+            requestId: input.requestId,
+          },
         );
         await auditLog({
           ...actor,
@@ -301,7 +305,11 @@ export async function createTopicMap(
         });
         return getTopicMap(actor, { mapId: `snapshot_${id}` });
       }
-      const { id } = await saveTopicRule({ ...input, projectId });
+      const { id } = await saveTopicRule({
+        ...input,
+        projectId,
+        userId: actor.haloUserId,
+      });
       await auditLog({
         ...actor,
         resourceType: "job",

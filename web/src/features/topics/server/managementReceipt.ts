@@ -5,12 +5,13 @@ import {
   ServiceUnavailableError,
 } from "@langfuse/shared";
 import { redis } from "@langfuse/shared/src/server";
+import type { TopicRequestActor } from "@langfuse/shared/topics/server";
 import { z } from "zod";
 
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const receiptSeconds = 24 * 60 * 60;
-type ReceiptActor = { projectId: string; apiKeyId: string };
+type ReceiptActor = TopicRequestActor & { projectId: string };
 type ReceiptAction = "createFacet" | "createMap" | "refreshMap";
 
 function receiptKey(
@@ -18,7 +19,9 @@ function receiptKey(
   action: ReceiptAction,
   requestId: string,
 ) {
-  return `topics:request:${digest([actor.projectId, actor.apiKeyId, action, requestId])}`;
+  // Halo issues a new key per run. Keep its user namespace distinct from ordinary keys.
+  const owner = actor.haloUserId ? ["halo", actor.haloUserId] : actor.apiKeyId;
+  return `topics:request:${digest([actor.projectId, owner, action, requestId])}`;
 }
 
 export async function readRefreshReceipt<T>(

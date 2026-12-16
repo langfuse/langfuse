@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LLMAdapter } from "@langfuse/shared";
+import { getTopicRuns, saveTopicRun } from "@langfuse/shared/topics/server";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
@@ -15,6 +16,7 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { topicsProject, topicsSnapshot } from "@/src/__tests__/fixtures/topics";
+import { MAX_FACET_PROMPT_LENGTH } from "@/src/features/topics/facet-page/topic-facet-draft";
 import {
   createInAppAgentMcpContext,
   createUserWithOrgRole,
@@ -23,6 +25,12 @@ import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
 import { topicsFeature } from "@/src/features/mcp/server/topics";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import type { ServerContext } from "@/src/features/mcp/types";
+
+// Exercise the real refresh receipt and run storage without dispatching paid work.
+vi.mock("@langfuse/shared/src/server/topics/queue", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  enqueueTopicRuleRefit: vi.fn(),
+}));
 
 const TOPICS_TOOLS = topicsFeature.tools.map(
   ({ definition }) => definition.name,
@@ -232,7 +240,10 @@ describe("Topics MCP tools access", () => {
       traceId: randomUUID(),
       startTime: new Date().toISOString(),
     };
-    const prompt = "Summarize this refund request.";
+    const prompt = "Summarize this refund request.".padEnd(
+      MAX_FACET_PROMPT_LENGTH,
+      ".",
+    );
     const draft = await callText(ownerClient, "testTopicFacet", {
       ...trace,
       prompt,
@@ -248,6 +259,9 @@ describe("Topics MCP tools access", () => {
     const created = await callText(ownerClient, "createTopicFacet", {
       name: "Refund",
       prompt,
+      outputDefinition: {
+        labels: { options: [{ value: "billing" }, { value: "other" }] },
+      },
       requestId: randomUUID(),
     });
     expect(created.isError, created.text).toBe(false);
@@ -255,9 +269,10 @@ describe("Topics MCP tools access", () => {
     const updated = await callText(ownerClient, "updateTopicFacet", {
       facetId,
       ifRevision: revision,
-      prompt: "Summarize the reason for this refund.",
+      outputDefinition: {},
     });
     expect(updated.isError, updated.text).toBe(false);
+    expect(JSON.parse(updated.text)).toMatchObject({ outputDefinition: null });
     const saved = await callText(ownerClient, "testTopicFacet", {
       ...trace,
       facetId,
@@ -304,11 +319,10 @@ describe("Topics MCP tools access", () => {
       ["getTopicMap", { mapId: snapshot.mapId }],
       ["previewTopicMap", cohort],
       [
-        "createTopicMap",
+        "createTopicSnapshot",
         {
           ...cohort,
           name: "Foreign",
-          kind: "snapshot",
           requestId: randomUUID(),
         },
       ],
@@ -320,6 +334,83 @@ describe("Topics MCP tools access", () => {
       expect(result.isError, tool).toBe(true);
       expect(result.text, tool).toMatch(/not.found/i);
       expect(result.text).not.toContain(prompt);
+    }
+  });
+
+  it("shares maps across the project but replays Halo requests only for the same user across keys", async () => {
+    const member = () =>
+      createUserWithOrgRole({ orgId: owner.orgId, role: "MEMBER" });
+    const { userId } = await member();
+    const halo = async (createdByUserId: string) => {
+      const { context } = await createInAppAgentMcpContext({
+        ...owner,
+        createdByUserId,
+      });
+      return connect({
+        ...context,
+        inAppAgent: {
+          permissions: "tool-allowlist",
+          allowedToolNames: ["createLiveTopicMap", "refreshTopicMap"],
+        },
+      });
+    };
+    const first = await halo(userId);
+    const next = await halo(userId);
+    const another = await halo((await member()).userId);
+    try {
+      const input = {
+        name: "Support",
+        filter: [],
+        facetIds: [owner.facetId],
+        enabled: true,
+        sampling: 1,
+        requestId: randomUUID(),
+      };
+      const created = await callText(first, "createLiveTopicMap", input);
+      expect(created.isError, created.text).toBe(false);
+      const { id: mapId } = JSON.parse(created.text);
+      expect(await callText(next, "createLiveTopicMap", input)).toEqual(
+        created,
+      );
+      expect(
+        await prisma.evaluationRule.findFirst({
+          where: {
+            projectId: owner.projectId,
+            id: mapId.slice("live_".length),
+          },
+          select: { createdByUserId: true },
+        }),
+      ).toEqual({ createdByUserId: userId });
+      const refresh = { mapId, requestId: randomUUID() };
+      const accepted = await callText(first, "refreshTopicMap", refresh);
+      expect(accepted.isError, accepted.text).toBe(false);
+      expect(await callText(next, "refreshTopicMap", refresh)).toEqual(
+        accepted,
+      );
+      const { runId } = JSON.parse(accepted.text).runs[0];
+      const [run] = await getTopicRuns(owner.projectId, [runId]);
+      await saveTopicRun({
+        ...run,
+        status: "skipped",
+        finishedAt: new Date().toISOString(),
+      });
+      const poll = { mapId, refreshRequestId: refresh.requestId };
+      const result = await callText(next, "getTopicMap", poll);
+      expect(result.isError, result.text).toBe(false);
+      expect(JSON.parse(result.text).refresh.runs).toMatchObject([
+        { runId, facetId: owner.facetId, status: "skipped" },
+      ]);
+      const maps = await callText(another, "listTopicMaps");
+      expect(maps.isError, maps.text).toBe(false);
+      expect(maps.text).toContain(snapshot.mapId);
+      expect(maps.text).toContain(mapId);
+      for (const client of [another, ownerClient]) {
+        const denied = await callText(client, "getTopicMap", poll);
+        expect(denied.isError).toBe(true);
+        expect(denied.text).toMatch(/not found/i);
+      }
+    } finally {
+      await Promise.all([first.close(), next.close(), another.close()]);
     }
   });
 

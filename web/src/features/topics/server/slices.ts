@@ -24,6 +24,7 @@ import {
   nightlyRefitSlot,
   readTopicExecution,
   topicAnalysisCohort,
+  type TopicRequestActor,
 } from "@langfuse/shared/topics/server";
 import { logger } from "@langfuse/shared/src/server";
 import { countUnsummarizedTopicTraces } from "./traceSelection";
@@ -150,7 +151,7 @@ export async function startTopicAnalysis(
     facets: TopicFacetRef[];
     summarize?: TopicSnapshotSummarize;
   },
-  actor: string | { apiKeyId: string; requestId: string },
+  actor: string | (TopicRequestActor & { requestId: string }),
 ) {
   const preview = await previewTopicAnalysis(input);
   // Without a count, the selection itself bounds what gets summarized.

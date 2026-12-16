@@ -3,6 +3,7 @@ import {
   isoDateTime,
   toAuditLogResourceRef,
 } from "@langfuse/shared";
+import { TOPICS_PREVIEW_MAX_EXAMPLES } from "@langfuse/shared/topics";
 import { z } from "zod";
 import { recordMcpAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
 import { requireHaloUser } from "@/src/features/mcp/core/define-halo-only-tool";
@@ -46,8 +47,10 @@ const test = {
   annotations: { readOnlyHint: false, destructiveHint: false },
 } as const;
 
-function actor({ projectId, orgId, apiKeyId, plan }: AuthorizedServerContext) {
-  return { projectId, orgId, apiKeyId, plan };
+type TopicContext = AuthorizedServerContext & { haloUserId?: string };
+
+function actor({ projectId, orgId, apiKeyId, plan, haloUserId }: TopicContext) {
+  return { projectId, orgId, apiKeyId, plan, haloUserId };
 }
 
 function topicTool<const Name extends string, Input>(options: {
@@ -56,7 +59,7 @@ function topicTool<const Name extends string, Input>(options: {
   access: typeof read | typeof write | typeof preview | typeof test;
   inputSchema: z.ZodType<Input>;
   baseSchema?: z.ZodType;
-  run: (context: AuthorizedServerContext, input: Input) => Promise<unknown>;
+  run: (context: TopicContext, input: Input) => Promise<unknown>;
 }) {
   const { name, description, access, inputSchema, run } = options;
   const [definition, handler] = defineTool({
@@ -72,15 +75,15 @@ function topicTool<const Name extends string, Input>(options: {
           context,
           fn: async () => {
             // Automations recheck the owner's current scopes at the MCP boundary.
-            if (
+            const haloUserId =
               context.inAppAgent &&
               context.inAppAgent.permissions !== "automation"
-            )
-              await requireHaloUser(context, [
-                access.action,
-                ...access.additionalActions,
-              ]);
-            return run(context, input);
+                ? await requireHaloUser(context, [
+                    access.action,
+                    ...access.additionalActions,
+                  ])
+                : undefined;
+            return run({ ...context, haloUserId }, input);
           },
         });
       } catch (error) {
@@ -113,9 +116,7 @@ const updateMap = UpdateTopicMapBody.safeExtend(mapId.shape);
 
 // Discovery cannot represent unions, nullable objects or date transforms.
 // Parse calls with the full public schemas, including refinements and defaults.
-const outputDefinition = testFacetBase.shape.outputDefinition.describe(
-  "Single-label options. On update, pass null to remove labels.",
-);
+const outputDefinition = testFacetBase.shape.outputDefinition;
 const filter = z
   .array(McpAdvancedFilterBaseSchema)
   .describe(
@@ -126,17 +127,8 @@ const window = z
   .strictObject({ from: timestamp, to: timestamp })
   .describe("Inclusive start, exclusive end, at most 14 days.");
 const [live, snapshot] = CreateTopicMapBody.options;
-const createMapBase = z.strictObject({
-  ...live.shape,
-  kind: z.enum(["live", "snapshot"]),
-  filter,
-  sampling: live.shape.sampling.optional(),
-  enabled: live.shape.enabled.optional(),
-  facetIds: live.shape.facetIds.optional(),
-  window: window.optional(),
-  facets: snapshot.shape.facets.optional(),
-  summarize: snapshot.shape.summarize,
-});
+const createLive = live.omit({ kind: true });
+const createSnapshot = snapshot.omit({ kind: true });
 
 export const topicManagementTools = [
   topicTool({
@@ -150,15 +142,14 @@ export const topicManagementTools = [
   topicTool({
     name: "getTopicMap",
     description:
-      "Read one live_<id> or snapshot_<id> map, its settings, revision and per-facet results. Pass refreshRequestId to poll a manual refresh made with this key in the last 24 hours.",
+      "Read one live_<id> or snapshot_<id> map, its settings, revision and per-facet results. Pass the original requestId as refreshRequestId to poll a live refresh within 24 hours as the same Halo user or API key.",
     access: read,
     inputSchema: GetUnstableTopicMapQuery.safeExtend(mapId.shape).strict(),
     run: (context, input) => management.getTopicMap(actor(context), input),
   }),
   topicTool({
     name: "previewTopicMap",
-    description:
-      "Estimate matching and sampled trace counts without model calls. Optional sampling is a rate (0,1]. Set sampleLimit (1–5) for real sampled traceId/startTime examples or pass saved facet versions for exact summary coverage. If query limits are exceeded, narrow the window or add filters.",
+    description: `Estimate matching and sampled trace counts without model calls. Optional sampling is a rate (0,1]. Set sampleLimit (1–${TOPICS_PREVIEW_MAX_EXAMPLES}) for real sampled traceId/startTime examples or pass saved facet versions for exact summary coverage. If query limits are exceeded, narrow the window or add filters.`,
     access: preview,
     baseSchema: z.strictObject({
       ...PreviewTopicMapBody.shape,
@@ -211,20 +202,33 @@ export const topicManagementTools = [
     access: write,
     baseSchema: z.strictObject({
       ...updateFacet.shape,
-      outputDefinition,
+      outputDefinition: outputDefinition.describe(
+        "Single-label options. Omit to keep current labels; pass {} to remove them.",
+      ),
       outputConfig: configBase,
     }),
     inputSchema: updateFacet,
     run: (context, input) => management.updateTopicFacet(actor(context), input),
   }),
   topicTool({
-    name: "createTopicMap",
+    name: "createLiveTopicMap",
     description:
-      "Live: supply facetIds, sampling (0,1] and enabled. Future traces only; ongoing processing may incur charges. Snapshot: supply window and facets (saved facetId/version pairs). Reuses summaries unless summarize requests up to 1,000 new traces. Clustering may cost money. Never mix kinds. Reuse requestId only for identical retries.",
+      "Track future matching traces using the latest versions of saved facetIds. Set sampling (0,1] and enabled. No backfill; ongoing processing may incur charges. Reuse requestId only for identical retries.",
     access: write,
-    baseSchema: createMapBase,
-    inputSchema: CreateTopicMapBody,
-    run: (context, input) => management.createTopicMap(actor(context), input),
+    baseSchema: createLive.extend({ filter }),
+    inputSchema: createLive,
+    run: (context, input) =>
+      management.createTopicMap(actor(context), { ...input, kind: "live" }),
+  }),
+  topicTool({
+    name: "createTopicSnapshot",
+    description:
+      "Group historical traces once for a window and pinned facetId/version pairs. Reuses summaries unless summarize requests up to 1,000 new traces. Summarizing and clustering may incur charges. Reuse requestId only for identical retries.",
+    access: write,
+    baseSchema: createSnapshot.extend({ filter, window }),
+    inputSchema: createSnapshot,
+    run: (context, input) =>
+      management.createTopicMap(actor(context), { ...input, kind: "snapshot" }),
   }),
   topicTool({
     name: "updateTopicMap",
@@ -241,7 +245,7 @@ export const topicManagementTools = [
   topicTool({
     name: "refreshTopicMap",
     description:
-      "Start a fit for every live map facet using existing summaries and embeddings. Naming may incur charges. Reuse requestId for retries. Poll getTopicMap for results.",
+      "Start a fit for every live map facet using existing summaries and embeddings. Naming may incur charges. Save requestId for retries and pass it as refreshRequestId to getTopicMap within 24 hours.",
     access: write,
     inputSchema: RefreshTopicMapBody.safeExtend(mapId.shape),
     run: (context, input) => management.refreshTopicMap(actor(context), input),

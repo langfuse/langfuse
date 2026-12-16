@@ -1,10 +1,11 @@
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { traceTranscriptFilterDefinition } from "../../features/evals/traceTranscriptFilters";
 import { conditionFromFilter } from "../../query-ast/filterStateCodec";
-import type {
-  TopicEmbeddingConfig,
-  TopicFacetRef,
-  TopicTimeRange,
+import {
+  TOPICS_PREVIEW_MAX_EXAMPLES,
+  type TopicEmbeddingConfig,
+  type TopicFacetRef,
+  type TopicTimeRange,
 } from "../../topics";
 import type { FilterState } from "../../types";
 import { compileClickhouseQuery } from "../query-ast/compile";
@@ -118,7 +119,9 @@ function assertPreviewInput({
   if (
     !(sampling > 0 && sampling <= 1) ||
     (sampleLimit !== undefined &&
-      (!Number.isInteger(sampleLimit) || sampleLimit < 1 || sampleLimit > 5))
+      (!Number.isInteger(sampleLimit) ||
+        sampleLimit < 1 ||
+        sampleLimit > TOPICS_PREVIEW_MAX_EXAMPLES))
   ) {
     throw new InvalidRequestError("Invalid Topics preview sampling.");
   }
