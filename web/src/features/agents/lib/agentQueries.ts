@@ -61,39 +61,47 @@ const AGENT_MODEL_FILTER: FilterState = [
   },
 ];
 
+const PICK_COLUMNS = { model: "providedModelName", tool: "name" } as const;
+
+function singleOption(filters: FilterState, column: string) {
+  const filter = filters.find((entry) => entry.column === column);
+  return filter?.type === "stringOptions" &&
+    filter.operator === "any of" &&
+    filter.value.length === 1
+    ? (filter.value[0] ?? null)
+    : null;
+}
+
+/** Only a matching type and dimension form a card selection. */
+export function agentDrilldownPick(filters: FilterState) {
+  const type = singleOption(filters, "type");
+  return {
+    model:
+      type === "GENERATION" ? singleOption(filters, PICK_COLUMNS.model) : null,
+    tool: type === "TOOL" ? singleOption(filters, PICK_COLUMNS.tool) : null,
+  };
+}
+
 export function agentDrilldownFilters(
   filters: FilterState,
-  kind: "model" | "tool",
+  kind: keyof typeof PICK_COLUMNS,
   value: string,
 ): FilterState {
-  const column = kind === "model" ? "providedModelName" : "name";
-  const type = kind === "model" ? AGENT_MODEL_FILTER : AGENT_TOOL_FILTER;
-  const selected = filters.some(
-    (f) =>
-      f.column === column &&
-      f.type === "stringOptions" &&
-      f.operator === "any of" &&
-      f.value.length === 1 &&
-      f.value[0] === value,
-  );
-  const sameType = filters.some(
-    (f) =>
-      f.column === "type" &&
-      f.type === "stringOptions" &&
-      f.operator === "any of" &&
-      f.value.length === 1 &&
-      f.value[0] === (kind === "model" ? "GENERATION" : "TOOL"),
-  );
+  const picked = agentDrilldownPick(filters);
+  const column = PICK_COLUMNS[kind];
+  const other = kind === "model" ? "tool" : "model";
   const rest = filters.filter(
-    (f) => f.column !== column && f.column !== "type",
+    (f) =>
+      f.column !== "type" &&
+      f.column !== column &&
+      (picked[other] === null || f.column !== PICK_COLUMNS[other]),
   );
-  return selected && sameType
-    ? rest
-    : [
-        ...rest,
-        ...type,
-        { column, type: "stringOptions", operator: "any of", value: [value] },
-      ];
+  if (picked[kind] === value) return rest;
+  return [
+    ...rest,
+    ...(kind === "model" ? AGENT_MODEL_FILTER : AGENT_TOOL_FILTER),
+    { column, type: "stringOptions", operator: "any of", value: [value] },
+  ];
 }
 
 function agentActivityInterval(range: AbsoluteTimeRange) {

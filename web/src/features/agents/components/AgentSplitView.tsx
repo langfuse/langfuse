@@ -12,7 +12,10 @@ import {
   useAgentInventory,
   type ListedAgent,
 } from "../hooks/useAgentInventory";
-import { useAgentListCounts } from "../hooks/useAgentListCounts";
+import {
+  orderByAgentCount,
+  useAgentListCounts,
+} from "../hooks/useAgentListCounts";
 import { useAgentSortValues } from "../hooks/useAgentSortValues";
 import { agentHref } from "../lib/agentLinks";
 import {
@@ -189,13 +192,7 @@ export function AgentSplitView({
       </div>
     );
 
-  const sorted = counts.isPending
-    ? agents
-    : [...agents].sort(
-        (a, b) =>
-          (counts.data.get(b.name) ?? -1) - (counts.data.get(a.name) ?? -1) ||
-          a.name.localeCompare(b.name),
-      );
+  const sorted = orderByAgentCount(agents, counts.data);
   const countOf = (agent: string) => {
     const count = counts.data.get(agent);
     return count === undefined ? "—" : compactNumberFormatter(count);

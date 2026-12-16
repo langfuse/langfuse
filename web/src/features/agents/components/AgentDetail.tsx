@@ -18,6 +18,7 @@ import { AgentDetailSplit } from "./AgentDetailSplit";
 import {
   AGENT_TRACE_ID_FILTER,
   agentDrilldownFilters,
+  agentDrilldownPick,
 } from "../lib/agentQueries";
 import { agentRowsHref } from "../lib/agentLinks";
 import {
@@ -31,8 +32,6 @@ import {
 } from "../lib/agentNavigation";
 
 const FILTER_CONFIG = getObservationEventsFilterConfig(["topics"]);
-/** The rows column a pick in the agent's card filters on. */
-const PICK_COLUMNS = { model: "providedModelName", tool: "name" } as const;
 const SEARCH_REGISTRY = {
   ...eventsSearchRegistry(["topics"]),
   aiFilterPrompt: false,
@@ -105,26 +104,6 @@ export function AgentDetail({
   // A changed list starts at its first page with no row open.
   const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
   // A model or tool picked in the agent's card is an ordinary filter on the rows.
-  const pickedOf = (column: string) => {
-    const type = column === PICK_COLUMNS.model ? "GENERATION" : "TOOL";
-    if (
-      !filters.some(
-        (f) =>
-          f.column === "type" &&
-          f.type === "stringOptions" &&
-          f.operator === "any of" &&
-          f.value.length === 1 &&
-          f.value[0] === type,
-      )
-    )
-      return null;
-    const filter = filters.find((entry) => entry.column === column);
-    return filter?.type === "stringOptions" &&
-      filter.operator === "any of" &&
-      filter.value.length === 1
-      ? (filter.value[0] ?? null)
-      : null;
-  };
   const togglePick = (kind: "model" | "tool", value: string) => {
     core.setFilterState(agentDrilldownFilters(filters, kind, value));
     // Models and tools are observations, not recorded starts.
@@ -146,10 +125,7 @@ export function AgentDetail({
           ),
       }}
       mark={mark}
-      picked={{
-        model: pickedOf(PICK_COLUMNS.model),
-        tool: pickedOf(PICK_COLUMNS.tool),
-      }}
+      picked={agentDrilldownPick(filters)}
       onPick={togglePick}
     >
       <div className="flex items-center gap-3">

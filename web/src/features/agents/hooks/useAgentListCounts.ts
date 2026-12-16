@@ -8,6 +8,19 @@ import { agentTimeFilter } from "./useAgentDiscovery";
 
 export type AgentListMeasure = "traces" | "runs";
 
+/** Rank known counts first. Uncounted names keep their discovery order. */
+export function orderByAgentCount<T extends { name: string }>(
+  agents: readonly T[],
+  counts: ReadonlyMap<string, number>,
+) {
+  return [...agents].sort((a, b) => {
+    const left = counts.get(a.name);
+    const right = counts.get(b.name);
+    if (left === undefined && right === undefined) return 0;
+    return (right ?? -1) - (left ?? -1) || a.name.localeCompare(b.name);
+  });
+}
+
 /**
  * Whole-period number per agent name, read up front so a list can sort by it:
  * distinct traces, or recorded execution starts.

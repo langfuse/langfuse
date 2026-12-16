@@ -8,7 +8,7 @@ import {
   createNameSnapshotWriter,
   readNameSnapshot,
 } from "../lib/nameSnapshot";
-import { useAgentListCounts } from "./useAgentListCounts";
+import { orderByAgentCount, useAgentListCounts } from "./useAgentListCounts";
 import { useAgentDiscovery } from "./useAgentDiscovery";
 
 const { fetchFacet, count } = vi.hoisted(() => ({
@@ -296,6 +296,12 @@ it("keeps a completed trace count visible during slow and failed sibling request
     },
   );
   await waitFor(() => expect(result.current.data?.get("Ready")).toBe(4));
+  expect(
+    orderByAgentCount(
+      [{ name: "Waiting" }, { name: "Ready" }],
+      result.current.data,
+    ),
+  ).toEqual([{ name: "Ready" }, { name: "Waiting" }]);
   slow.resolve([]);
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect([...result.current.data!]).toEqual([["Ready", 4]]);

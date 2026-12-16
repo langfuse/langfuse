@@ -44,7 +44,10 @@ it("keeps drilldowns on the source observation type without dropping ordinary fi
     { column: "name", value: ["web_search"] },
   ]);
   expect(agentDrilldownFilters(tool, "tool", "web_search")).toEqual(filters);
-  expect(agentDrilldownFilters(filters, "model", "model-a")).toMatchObject([
+  const model = agentDrilldownFilters(filters, "model", "model-a");
+  expect(agentDrilldownFilters(tool, "model", "model-a")).toEqual(model);
+  expect(agentDrilldownFilters(model, "tool", "web_search")).toEqual(tool);
+  expect(model).toMatchObject([
     level,
     { column: "type", value: ["GENERATION"] },
     { column: "providedModelName", value: ["model-a"] },
