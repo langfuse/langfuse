@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ScoreColumnHeaderSummary } from "./ScoreColumnHeaderSummary";
 import { type ScoreColumnSummary } from "@/src/features/experiments/fns/summariseScoreColumn";
 
@@ -15,6 +16,7 @@ const numericSummary = ({
   improved: number;
   regressed: number;
 }): ScoreColumnSummary => ({
+  itemCount: 3,
   baseline: { kind: "average", value: baseline, count: 3 },
   comparison: { kind: "average", value: comparison, count: 3 },
   delta,
@@ -63,6 +65,43 @@ describe("ScoreColumnHeaderSummary", () => {
     expect(screen.queryByText(/^vs /)).not.toBeInTheDocument();
     expect(screen.queryByText("candidate-a")).not.toBeInTheDocument();
     expect(screen.queryByText("Baseline")).not.toBeInTheDocument();
+  });
+
+  it("shows the per-page coverage behind an experiment comparison", async () => {
+    render(
+      <LayerProvider>
+        <ScoreColumnHeaderSummary
+          label="# quality (eval)"
+          dataType="NUMERIC"
+          hasBaseline
+          expanded
+          comparisonNames={["Candidate"]}
+          summaries={[
+            {
+              itemCount: 4,
+              baseline: { kind: "average", value: 0.55, count: 2 },
+              comparison: { kind: "average", value: 0.25, count: 2 },
+              delta: -0.2,
+              movement: {
+                improved: 0,
+                regressed: 1,
+                unchanged: 0,
+                changed: 0,
+                notComparable: 3,
+              },
+            },
+          ]}
+        />
+      </LayerProvider>,
+    );
+
+    fireEvent.mouseEnter(screen.getByText("0.25"), { bubbles: true });
+
+    const preview = await screen.findByLabelText("Preview");
+    expect(preview).toHaveTextContent(/Items on this page\s*4/);
+    expect(preview).toHaveTextContent(/Baseline items used\s*2/);
+    expect(preview).toHaveTextContent(/Comparison items used\s*2/);
+    expect(preview).toHaveTextContent(/Comparable items\s*1/);
   });
 
   it("hides aggregates when the page summary is collapsed", () => {

@@ -155,6 +155,7 @@ export function ExperimentGridSummaryValues({
                 {!isLoading && delta !== null && delta !== 0 && (
                   <DiffLabel
                     plain
+                    title="Change on comparable items"
                     diff={{
                       type: "NUMERIC",
                       absoluteDifference: Math.abs(delta),

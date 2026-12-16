@@ -76,6 +76,7 @@ const MatrixCell = ({
       {hasBaselineColumn && delta !== null && delta !== 0 && (
         <DiffLabel
           plain
+          title="Change on comparable items"
           diff={{
             type: "NUMERIC",
             absoluteDifference: Math.abs(delta),
@@ -87,12 +88,9 @@ const MatrixCell = ({
       {hasBaselineColumn && movement && movement.changed > 0 && (
         <span className="text-muted-foreground">↻{movement.changed}</span>
       )}
-      {/* Items only one of the two runs scored: never folded into the delta.
-          Spelled out rather than abbreviated, because a matrix cell has no
-          hover to move the count into — the words are all the reader gets. */}
       {hasBaselineColumn && notComparable > 0 && (
         <span className="text-muted-foreground opacity-70">
-          {notComparable} not scored
+          {notComparable} not comparable
         </span>
       )}
     </span>
