@@ -1,12 +1,21 @@
 export const formatNumber = (
-  number?: number | bigint,
-  fractionDigits?: number,
-  maxFractionDigits?: number,
+  value?: number | bigint,
+  {
+    notation = "standard",
+    minimumFractionDigits,
+    maximumFractionDigits,
+  }: {
+    notation?: "standard" | "compact";
+    minimumFractionDigits?: number;
+    maximumFractionDigits?: number;
+  } = {},
 ) => {
+  const minimumDigits =
+    minimumFractionDigits ?? (notation === "standard" ? 2 : undefined);
   return Intl.NumberFormat("en-US", {
-    notation: "standard",
-    useGrouping: true,
-    minimumFractionDigits: fractionDigits ?? 2,
-    maximumFractionDigits: maxFractionDigits ?? fractionDigits ?? 2,
-  }).format(number ?? 0);
+    notation,
+    useGrouping: notation === "standard" ? true : undefined,
+    minimumFractionDigits: minimumDigits,
+    maximumFractionDigits: maximumFractionDigits ?? minimumDigits ?? 2,
+  }).format(value ?? 0);
 };

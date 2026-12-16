@@ -16,7 +16,7 @@ import { EvaluatorCostCalculationTooltipContent } from "@/src/features/evals/v2/
 import type { ActivationEstimate } from "@/src/features/evals/v2/fns/requestRuleActivation";
 import { formatEvaluatorCostCalculation } from "@/src/features/evals/v2/fns/formatEvaluatorCostCalculation";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function EvaluatorSavedCostSummary({
@@ -107,10 +107,18 @@ export function EvaluatorSavedCostSummary({
           ) : (
             <>
               <p className="mt-1 font-mono text-base font-bold tabular-nums">
-                {formatCompactNumber(matchingObservations, 1)} / week
+                {formatNumber(matchingObservations, {
+                  notation: "compact",
+                  maximumFractionDigits: 1,
+                })}{" "}
+                / week
               </p>
               <p className="text-muted-foreground text-xs tabular-nums">
-                {formatCompactNumber(sampledObservations, 1)} sampled
+                {formatNumber(sampledObservations, {
+                  notation: "compact",
+                  maximumFractionDigits: 1,
+                })}{" "}
+                sampled
               </p>
             </>
           )}

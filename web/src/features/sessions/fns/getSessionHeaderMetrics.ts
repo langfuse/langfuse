@@ -29,7 +29,7 @@ export function getSessionHeaderMetrics({
     {
       id: "traces",
       type: "value",
-      text: `${formatNumber(countTraces, 0)} ${countTraces === 1 ? "trace" : "traces"}`,
+      text: `${formatNumber(countTraces, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ${countTraces === 1 ? "trace" : "traces"}`,
       searchText: `traces ${countTraces}`,
     },
   ];

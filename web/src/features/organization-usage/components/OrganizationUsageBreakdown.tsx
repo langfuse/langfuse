@@ -201,7 +201,7 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
           <h3 className="font-bold">Usage breakdown</h3>
           <p className="text-muted-foreground text-sm">
             {chart && breakdown.data
-              ? `${formatNumber(chart.total, 0)} units, ${GRANULARITY_LABELS[breakdown.data.granularity]} buckets (UTC)`
+              ? `${formatNumber(chart.total, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} units, ${GRANULARITY_LABELS[breakdown.data.granularity]} buckets (UTC)`
               : "Units (traces, observations, scores)"}
           </p>
         </div>

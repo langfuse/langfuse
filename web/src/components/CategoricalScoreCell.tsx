@@ -8,7 +8,7 @@ function formatScoreValueCount({
   value,
   count,
 }: CategoricalAggregate["valueCounts"][number]): string {
-  return `${value}: ${formatNumber(count, 0)}`;
+  return `${value}: ${formatNumber(count, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 }
 
 function ScoreValueBreakdown({
@@ -24,7 +24,10 @@ function ScoreValueBreakdown({
             {entry.value}:
           </span>
           <span className="shrink-0 tabular-nums">
-            {formatNumber(entry.count, 0)}
+            {formatNumber(entry.count, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            })}
           </span>
         </div>
       ))}

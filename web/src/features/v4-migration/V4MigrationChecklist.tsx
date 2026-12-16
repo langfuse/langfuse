@@ -895,7 +895,10 @@ function V4MigrationApisSection({
                         className="text-muted-foreground text-sm whitespace-nowrap"
                         title={`Last seen at ${row.lastSeen}`}
                       >
-                        {formatNumber(roundedCount, 0)}{" "}
+                        {formatNumber(roundedCount, {
+                          minimumFractionDigits: 0,
+                          maximumFractionDigits: 0,
+                        })}{" "}
                         {roundedCount === 1 ? "call" : "calls"} · last seen{" "}
                         {formatCompactRelativeTime(new Date(row.lastSeen))}
                       </span>
@@ -946,7 +949,10 @@ function V4MigrationApisSection({
                               </div>
                               <div className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 pl-5 sm:pl-0">
                                 <span>
-                                  {formatNumber(callerCount, 0)}{" "}
+                                  {formatNumber(callerCount, {
+                                    minimumFractionDigits: 0,
+                                    maximumFractionDigits: 0,
+                                  })}{" "}
                                   {callerCount === 1 ? "call" : "calls"} · last
                                   seen{" "}
                                   {formatCompactRelativeTime(

@@ -38,7 +38,10 @@ export function LevelCountsDisplay({
                 {symbol}{" "}
                 {customNumberFormatter
                   ? customNumberFormatter(count)
-                  : formatNumber(count, 0)}
+                  : formatNumber(count, {
+                      minimumFractionDigits: 0,
+                      maximumFractionDigits: 0,
+                    })}
               </span>
             </div>
             {index < nonZeroCounts.length - 1 && (

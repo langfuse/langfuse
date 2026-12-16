@@ -927,7 +927,11 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => formatNumber(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     createNumberTableColumn<ObservationsTableRow>({
       accessorKey: "toolCalls",
@@ -936,7 +940,11 @@ export default function ObservationsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => formatNumber(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "timeToFirstToken",
@@ -1152,7 +1160,11 @@ export default function ObservationsTable({
           },
           header: "Output tokens per second",
           size: 200,
-          formatter: (value) => formatNumber(value, 0, 1),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 1,
+            }),
           defaultHidden: true,
           enableHiding: true,
           enableSorting,
@@ -1165,7 +1177,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => formatNumber(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<ObservationsTableRow>({
           accessorFn: (row) => row.usage.outputUsage,
@@ -1175,7 +1191,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => formatNumber(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<ObservationsTableRow>({
           accessorFn: (row) => row.usage.totalUsage,
@@ -1185,7 +1205,11 @@ export default function ObservationsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => formatNumber(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
       ] satisfies LangfuseColumnDef<ObservationsTableRow>[],
     },

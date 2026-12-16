@@ -5,7 +5,7 @@ import {
   fillMissingValuesAndTransform,
 } from "@/src/features/dashboard/components/hooks";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { api } from "@/src/utils/api";
 import {
@@ -336,8 +336,8 @@ export const ModelUsageCard = ({
       tabTitle: "Usage by model",
       data: unitsByModel,
       totalMetric: totalTokens
-        ? formatCompactNumber(totalTokens)
-        : formatCompactNumber(0),
+        ? formatNumber(totalTokens, { notation: "compact" })
+        : formatNumber(0, { notation: "compact" }),
       metricDescription: `Units`,
       chartMetricLabel: "Tokens",
       chartUnit: "tokens",
@@ -346,8 +346,8 @@ export const ModelUsageCard = ({
       tabTitle: "Usage by type",
       data: unitsByType,
       totalMetric: totalTokens
-        ? formatCompactNumber(totalTokens)
-        : formatCompactNumber(0),
+        ? formatNumber(totalTokens, { notation: "compact" })
+        : formatNumber(0, { notation: "compact" }),
       metricDescription: `Units`,
       chartMetricLabel: "Tokens",
       chartUnit: "tokens",

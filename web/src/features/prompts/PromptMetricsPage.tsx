@@ -267,7 +267,11 @@ export default function PromptMetricsPage({
       header: "Generations count",
       size: 150,
       enableHiding: true,
-      formatter: (value) => formatNumber(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) =>
         promptMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),

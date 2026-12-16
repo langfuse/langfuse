@@ -17,7 +17,7 @@ import { env } from "@/src/env.mjs";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api, type RouterOutputs } from "@/src/utils/api";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { MAX_FACET_PROMPT_LENGTH } from "./topic-facet-draft";
 
 const DAY_MS = 86_400_000;
@@ -125,7 +125,7 @@ export function TopicFacetTestPanel({
           matchingDescription=""
           matchingTooltip=""
           formatCount={(count) =>
-            `${formatCompactNumber(count)} ${count === 1 ? "match" : "matches"}`
+            `${formatNumber(count, { notation: "compact" })} ${count === 1 ? "match" : "matches"}`
           }
           mapObservedOptions={preserveObservedOptions}
           samplePresentation="detail"

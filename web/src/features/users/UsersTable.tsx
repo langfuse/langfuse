@@ -43,7 +43,7 @@ import { useTableViewFilterChange } from "@/src/components/table/table-view-pres
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { api } from "@/src/utils/api";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import {
@@ -554,15 +554,18 @@ export function UsersTable({
       data: userRowData.rows?.map((t) => ({
         userId: t.id,
         environment: t.environment ?? undefined,
-        totalTraces: formatCompactNumber(Number(t.traceCount)),
+        totalTraces: formatNumber(Number(t.traceCount), {
+          notation: "compact",
+        }),
         firstEvent: t.firstTrace?.toLocaleString() ?? "No event yet",
         lastEvent: t.lastTrace?.toLocaleString() ?? "No event yet",
-        totalEvents: formatCompactNumber(
+        totalEvents: formatNumber(
           isV4
             ? Number(t.totalObservations ?? 0)
             : Number(t.totalTraces ?? 0) + Number(t.totalObservations ?? 0),
+          { notation: "compact" },
         ),
-        totalTokens: formatCompactNumber(t.totalTokens ?? 0),
+        totalTokens: formatNumber(t.totalTokens ?? 0, { notation: "compact" }),
         totalCost: formatUsd(t.sumCalculatedTotalCost ?? 0, {
           minimumFractionDigits: 2,
           maximumFractionDigits: 2,

@@ -637,7 +637,11 @@ export default function ExperimentsTable({
       accessorKey: "itemCount",
       header: getExperimentsColumnName("itemCount"),
       size: 100,
-      formatter: (value) => formatNumber(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "errorCount",
@@ -646,7 +650,10 @@ export default function ExperimentsTable({
       size: 100,
       cell: ({ row }) => {
         const value: number = row.getValue("errorCount");
-        const formatted = formatNumber(value, 0);
+        const formatted = formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        });
 
         if (value <= 0) {
           return <Badge color="filled" text={formatted} />;
@@ -733,7 +740,8 @@ export default function ExperimentsTable({
       headerTooltip: {
         description: "Average duration of the root span per experiment item.",
       },
-      formatter: (value) => `Ø ${formatNumber(value / 1000, 4)}s`,
+      formatter: (value) =>
+        `Ø ${formatNumber(value / 1000, { minimumFractionDigits: 4, maximumFractionDigits: 4 })}s`,
       metricsLoading,
     }),
     createExperimentMetricColumn<ExperimentsTableRow>({
@@ -742,7 +750,8 @@ export default function ExperimentsTable({
       header: getExperimentsColumnName("totalCost"),
       size: 100,
       enableHiding: true,
-      formatter: (value) => `$${formatNumber(value, 6)}`,
+      formatter: (value) =>
+        `$${formatNumber(value, { minimumFractionDigits: 6, maximumFractionDigits: 6 })}`,
       metricsLoading,
     }),
     {

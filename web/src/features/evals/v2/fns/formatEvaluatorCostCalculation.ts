@@ -27,9 +27,9 @@ export function formatEvaluatorCostCalculation({
 
   const isSelection = period === "selection";
   const observations = isSelection
-    ? `${formatNumber(matchingObservations, 0)} observations`
-    : `${formatNumber(matchingObservations, 0)} matching observations`;
-  const samplingRate = `${formatNumber(sampling * 100, 0, 2)}% sampling`;
+    ? `${formatNumber(matchingObservations, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} observations`
+    : `${formatNumber(matchingObservations, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} matching observations`;
+  const samplingRate = `${formatNumber(sampling * 100, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}% sampling`;
   const periodLabel = isSelection ? "for this run" : "/ week";
   const scope = isSelection
     ? "Expected cost on your linked API key (not Langfuse)."

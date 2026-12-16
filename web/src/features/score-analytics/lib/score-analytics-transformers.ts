@@ -13,7 +13,10 @@ import {
 
 /** At most one decimal, without trailing zeros. Signed zero renders as 0. */
 export function formatDistributionDecimal(value: number): string {
-  const formatted = formatNumber(value, 0, 1);
+  const formatted = formatNumber(value, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 1,
+  });
   return formatted === "-0" ? "0" : formatted;
 }
 

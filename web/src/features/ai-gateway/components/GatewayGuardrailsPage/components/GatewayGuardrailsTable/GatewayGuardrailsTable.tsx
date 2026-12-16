@@ -185,7 +185,10 @@ function createFlaggedColumn({
     enableResizing: false,
     getCell: (count, { row }) => {
       if (count === null || count === undefined) return { type: "empty" };
-      const formatted = formatNumber(count, 0);
+      const formatted = formatNumber(count, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      });
       if (count <= 0 || !ingestionProjectId) {
         return { type: "text", value: formatted };
       }

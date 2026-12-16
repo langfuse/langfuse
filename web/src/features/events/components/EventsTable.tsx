@@ -72,7 +72,7 @@ import { type LangfuseColumnDef } from "@/src/components/table/types";
 
 import { cn } from "@/src/utils/tailwind";
 import { ObservationLevelTag } from "@/src/components/ObservationLevelTag";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
@@ -1253,13 +1253,15 @@ export default function ObservationsEventsTable({
   ).length;
   const selectedItemCount = selectAll ? totalCount : selectedVisibleRowCount;
   const itemCountDisplay =
-    selectedItemCount !== null ? formatCompactNumber(selectedItemCount) : "...";
+    selectedItemCount !== null
+      ? formatNumber(selectedItemCount, { notation: "compact" })
+      : "...";
   const selectedUniqueTraceCount = selectAll
     ? uniqueTraceCount
     : selectedTraceIds.length;
   const traceCountDisplay =
     selectedUniqueTraceCount !== null
-      ? `${selectAll ? "~" : ""}${formatCompactNumber(selectedUniqueTraceCount)}`
+      ? `${selectAll ? "~" : ""}${formatNumber(selectedUniqueTraceCount, { notation: "compact" })}`
       : "...";
 
   // Select-all deletes persist the raw filterState into the batch action, but
@@ -1547,7 +1549,11 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => formatNumber(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     createNumberTableColumn<EventsTableRow>({
       accessorKey: "toolCalls",
@@ -1556,7 +1562,11 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       enableSorting,
       defaultHidden: true,
-      formatter: (value) => formatNumber(value, 0, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
     }),
     {
       accessorKey: "timeToFirstToken",
@@ -1619,7 +1629,11 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => formatNumber(value, 0, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<EventsTableRow>({
           accessorFn: (row) => getCachedInputMetric(row.usageDetails),
@@ -1629,7 +1643,11 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => formatNumber(value, 0, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<EventsTableRow>({
           id: "outputTokens",
@@ -1639,7 +1657,11 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => formatNumber(value, 0, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
         createNumberTableColumn<EventsTableRow>({
           id: "totalTokens",
@@ -1649,7 +1671,11 @@ export default function ObservationsEventsTable({
           enableHiding: true,
           defaultHidden: true,
           enableSorting,
-          formatter: (value) => formatNumber(value, 0, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
         }),
       ] satisfies LangfuseColumnDef<EventsTableRow>[],
     },

@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { Checkbox } from "../../Checkbox/Checkbox.pure";
 import { Badge } from "../../Badge/Badge.pure";
@@ -293,9 +293,15 @@ function OptionLabel({
       {count !== undefined && (
         <span
           className="bg-muted text-muted-foreground shrink-0 self-start rounded-full px-1.5 text-xs whitespace-nowrap tabular-nums"
-          title={formatNumber(count, 0)}
+          title={formatNumber(count, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          })}
         >
-          {formatCompactNumber(count, 1).toLowerCase()}
+          {formatNumber(count, {
+            notation: "compact",
+            maximumFractionDigits: 1,
+          }).toLowerCase()}
         </span>
       )}
     </>

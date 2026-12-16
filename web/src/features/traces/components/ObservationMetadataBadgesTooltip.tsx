@@ -8,7 +8,7 @@ import {
   type CostSource,
   type PriceSource,
 } from "@/src/features/traces/components/BreakdownTooltip";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 /** Header cost: short, with the exact value on hover. */
@@ -17,7 +17,7 @@ export const formatMetricCost = (cost: number) =>
 
 /** Header tokens, e.g. "21k tokens". */
 export const formatMetricTokens = (tokens: number) =>
-  `${formatCompactNumber(tokens, 0).toLowerCase()} tokens`;
+  `${formatNumber(tokens, { notation: "compact", maximumFractionDigits: 0 }).toLowerCase()} tokens`;
 
 type CostBadgeProps =
   | {

@@ -21,7 +21,12 @@ export function DataTableSelectAllBanner({
         <span className="text-sm">
           All{" "}
           <span className="font-bold">
-            {exactCount === null ? "matching" : formatNumber(exactCount, 0)}
+            {exactCount === null
+              ? "matching"
+              : formatNumber(exactCount, {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+                })}
           </span>{" "}
           items are selected.{" "}
           <Button
@@ -37,7 +42,13 @@ export function DataTableSelectAllBanner({
         </span>
       ) : (
         <span className="text-sm">
-          All <span className="font-bold">{formatNumber(pageSize, 0)}</span>{" "}
+          All{" "}
+          <span className="font-bold">
+            {formatNumber(pageSize, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            })}
+          </span>{" "}
           items on this page are selected.{" "}
           <Button
             variant="ghost"
@@ -48,10 +59,10 @@ export function DataTableSelectAllBanner({
           >
             {exactCount === null || totalPages === null
               ? "Select all matching items"
-              : `Select all ${formatNumber(
-                  exactCount,
-                  0,
-                )} items across ${formatNumber(totalPages, 0)} pages`}
+              : `Select all ${formatNumber(exactCount, {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+                })} items across ${formatNumber(totalPages, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} pages`}
           </Button>
         </span>
       )}

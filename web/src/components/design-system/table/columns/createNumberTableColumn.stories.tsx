@@ -29,7 +29,7 @@ function NumberTableColumnStory({
       header: "Number",
       emptyValue,
       formatter: (value, { row }) =>
-        `${formatNumber(value, fractionDigits, fractionDigits)}${row.original.suffix ?? ""}`,
+        `${formatNumber(value, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })}${row.original.suffix ?? ""}`,
       getValue: (value, { row }) => {
         if (row.original.isNumberLoading) return { type: "loading" };
         if (value === null || value === undefined) return undefined;

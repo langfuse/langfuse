@@ -26,7 +26,7 @@ import { type RowSelectionState } from "@tanstack/react-table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import type Decimal from "decimal.js";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
@@ -732,9 +732,13 @@ function TracesTableInternal({
       return "...";
     }
     if (selectAll) {
-      return formatCompactNumber(totalCountQuery.data?.totalCount);
+      return formatNumber(totalCountQuery.data?.totalCount, {
+        notation: "compact",
+      });
     }
-    return formatCompactNumber(Object.keys(selectedRows).length);
+    return formatNumber(Object.keys(selectedRows).length, {
+      notation: "compact",
+    });
   })();
 
   // Select-all deletes persist the raw filterState into the batch action, but
@@ -1092,7 +1096,11 @@ function TracesTableInternal({
       },
       enableHiding: true,
       defaultHidden: true,
-      formatter: (value) => formatNumber(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value, { row }) =>
         isMetricPending(row.original.id) ? { type: "loading" } : (value ?? 0n),
     }),
@@ -1234,7 +1242,11 @@ function TracesTableInternal({
           id: "inputTokens",
           header: "Input Tokens",
           size: 110,
-          formatter: (value) => formatNumber(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }
@@ -1248,7 +1260,11 @@ function TracesTableInternal({
           id: "outputTokens",
           header: "Output Tokens",
           size: 110,
-          formatter: (value) => formatNumber(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }
@@ -1262,7 +1278,11 @@ function TracesTableInternal({
           id: "totalTokens",
           header: "Total Tokens",
           size: 110,
-          formatter: (value) => formatNumber(value, 0),
+          formatter: (value) =>
+            formatNumber(value, {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            }),
           getValue: (value, { row }) =>
             isMetricPending(row.original.id)
               ? { type: "loading" }

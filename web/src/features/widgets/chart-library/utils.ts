@@ -5,7 +5,7 @@ import {
   type MetricUnit,
 } from "./chart-props";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export function parseMetricUnit(
@@ -442,7 +442,12 @@ export function formatMetric(
       );
     }
 
-    return applyNegative({ main: formatCompactNumber(absValue, 3) });
+    return applyNegative({
+      main: formatNumber(absValue, {
+        notation: "compact",
+        maximumFractionDigits: 3,
+      }),
+    });
   }
 
   if (maxCharacters) {
@@ -451,5 +456,10 @@ export function formatMetric(
     );
   }
 
-  return applyNegative({ main: formatNumber(absValue, 0, 2) });
+  return applyNegative({
+    main: formatNumber(absValue, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    }),
+  });
 }

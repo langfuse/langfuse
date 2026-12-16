@@ -203,7 +203,11 @@ function LoadedSpanContent({
                 title="Total tokens"
                 className="text-muted-foreground text-xs"
               >
-                {formatNumber(tokenTotal, 0)} tokens
+                {formatNumber(tokenTotal, {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+                })}{" "}
+                tokens
               </span>
             ) : null}
 

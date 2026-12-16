@@ -74,7 +74,7 @@ function EnterpriseTrialContent({
     return (
       <div className="flex flex-col items-start gap-4">
         <Banner variant="info" title="Your enterprise trial is active">
-          {`All Enterprise features are available until ${formatDate(trialEndsAt)}. After that, the organization returns to the Hobby plan. Ingestion pauses at ${formatNumber(ENTERPRISE_TRIAL_UNIT_LIMIT, 0)} units per billing period.`}
+          {`All Enterprise features are available until ${formatDate(trialEndsAt)}. After that, the organization returns to the Hobby plan. Ingestion pauses at ${formatNumber(ENTERPRISE_TRIAL_UNIT_LIMIT, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} units per billing period.`}
         </Banner>
         <Button
           text="View usage and billing"
@@ -138,7 +138,7 @@ function RedeemEnterpriseTrialForm({ orgId }: { orgId: string }) {
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm">
-        {`Try every Enterprise feature, such as SSO, SCIM, audit logs and unlimited members, with no payment method needed. Your coupon code sets how long the trial lasts; when it ends, the organization returns to the Hobby plan. Ingestion pauses at ${formatNumber(ENTERPRISE_TRIAL_UNIT_LIMIT, 0)} units per billing period.`}
+        {`Try every Enterprise feature, such as SSO, SCIM, audit logs and unlimited members, with no payment method needed. Your coupon code sets how long the trial lasts; when it ends, the organization returns to the Hobby plan. Ingestion pauses at ${formatNumber(ENTERPRISE_TRIAL_UNIT_LIMIT, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} units per billing period.`}
       </p>
       <Form
         onSubmit={form.handleSubmit(({ code }) =>

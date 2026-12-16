@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { EvalTargetObject, type FilterState } from "@langfuse/shared";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   RULE_SAMPLE_FIELD_REGISTRY,
   TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,
@@ -92,7 +92,7 @@ export function RuleSampleObservationSelector({
       matchingDescription="The first match is used to preview attached evaluator mappings."
       matchingTooltip="Observations matching the rule filters over the last seven days."
       formatCount={(count) =>
-        `(${formatCompactNumber(count)} ${count === 1 ? "match" : "matches"})`
+        `(${formatNumber(count, { notation: "compact" })} ${count === 1 ? "match" : "matches"})`
       }
       mapObservedOptions={addRuleTagAlias}
     />

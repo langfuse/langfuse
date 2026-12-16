@@ -1,7 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import { format } from "date-fns";
 import { type MeasureName } from "@langfuse/shared/query";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
@@ -209,8 +209,13 @@ export const OUTLIER_STRIP_METRICS: Record<
     measure: "count",
     aggregations: [{ key: "count", queryAggregation: "count" }],
     fromRaw: (raw) => raw,
-    format: (value) => formatNumber(value, 0),
-    formatTick: (value) => formatCompactNumber(value, 1),
+    format: (value) =>
+      formatNumber(value, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      }),
+    formatTick: (value) =>
+      formatNumber(value, { notation: "compact", maximumFractionDigits: 1 }),
   },
   cost: {
     shortLabel: "Cost",

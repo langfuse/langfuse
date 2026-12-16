@@ -1076,7 +1076,11 @@ function buildGroupedColumns(
         accessorKey: "observationCount",
         header: "Observations",
         size: 110,
-        formatter: (value) => formatNumber(value, 0, 0),
+        formatter: (value) =>
+          formatNumber(value, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          }),
       }),
       {
         accessorKey: "latency",
@@ -1104,7 +1108,11 @@ function buildGroupedColumns(
         accessorFn: (row) => row.usage.totalUsage,
         header: "Tokens",
         size: 100,
-        formatter: (value) => formatNumber(value, 0, 0),
+        formatter: (value) =>
+          formatNumber(value, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          }),
       }),
     ] satisfies LangfuseColumnDef<TraceRow>[],
   };

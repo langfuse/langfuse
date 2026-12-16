@@ -85,7 +85,10 @@ export function TableActionMenu({
           <div className="text-sm font-bold">
             {approximateCount && <span> All matching selected</span>}
             {!approximateCount && selectedCount !== null && (
-              <span> {`${formatNumber(selectedCount, 0)} selected`}</span>
+              <span>
+                {" "}
+                {`${formatNumber(selectedCount, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} selected`}
+              </span>
             )}
             {!approximateCount && selectedCount === null && (
               <Spinner size="sm" />

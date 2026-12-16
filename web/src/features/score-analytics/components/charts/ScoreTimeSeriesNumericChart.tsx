@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { LineChart } from "@/src/components/design-system/charts/LineChart/LineChart";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 export interface NumericTimeSeriesChartProps {
   data: Array<{
@@ -75,7 +75,7 @@ export function ScoreTimeSeriesNumericChart({
       xAxis={{
         type: "time",
       }}
-      valueFormatter={formatCompactNumber}
+      valueFormatter={(value) => formatNumber(value, { notation: "compact" })}
       showDataPointDots
       connectNulls
       legend={{

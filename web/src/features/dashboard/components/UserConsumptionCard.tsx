@@ -2,7 +2,7 @@
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
@@ -166,8 +166,8 @@ export const UserConsumptionCard = ({
       tabTitle: "Count of Traces",
       data: transformedNumberOfTraces,
       totalMetric: totalTraces
-        ? formatCompactNumber(totalTraces)
-        : formatCompactNumber(0),
+        ? formatNumber(totalTraces, { notation: "compact" })
+        : formatNumber(0, { notation: "compact" }),
       metricDescription: "Total traces",
       chartMetricLabel: "Traces",
       chartUnit: "traces",

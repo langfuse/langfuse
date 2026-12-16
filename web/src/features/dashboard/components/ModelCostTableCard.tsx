@@ -3,7 +3,7 @@ import {
   type DataCardActions,
 } from "@/src/components/design-system/DataCard/DataCard";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
-import { formatCompactNumber } from "@/src/fns/formatting/formatCompactNumber.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
@@ -93,7 +93,9 @@ export const ModelCostTableCard = ({
             {
               columnId: "tokens",
               value: item.sum_totalTokens
-                ? formatCompactNumber(item.sum_totalTokens as number)
+                ? formatNumber(item.sum_totalTokens as number, {
+                    notation: "compact",
+                  })
                 : "0",
             },
             {
