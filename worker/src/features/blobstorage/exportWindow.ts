@@ -111,7 +111,6 @@ export const getFrequencyIntervalMs = (frequency: string): number => {
   }
 };
 
-/** @internal */
 export const BLOB_STORAGE_SCHEDULER_INTERVAL_MS =
   BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES * 60 * 1000;
 
@@ -119,8 +118,8 @@ export const BLOB_STORAGE_SCHEDULER_INTERVAL_MS =
 export const BLOB_STORAGE_DUE_TOLERANCE_MS = 60 * 1000;
 
 /**
- * When the window starting at `nextWindowStart` is complete (its end plus the
- * lag buffer), rounded down to the scheduler run that exports it.
+ * The scheduler run that exports the window starting at `nextWindowStart`: its
+ * end plus the lag buffer and the due tolerance, rounded down to a run.
  */
 export const getNextBlobExportSyncAt = (
   nextWindowStart: Date,

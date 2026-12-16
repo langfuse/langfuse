@@ -25,7 +25,7 @@ import {
   isMultipartPartLimitError,
   BLOB_EXPORT_PART_LIMIT_ERROR_MESSAGE,
 } from "./partLimitError";
-import { setLastError } from "./planDisable";
+import { clearLastErrorRecordedBefore, setLastError } from "./planDisable";
 import { isRecordNotFoundError } from "../integrations/prismaErrors";
 import { isFinalBullmqAttempt } from "../integrations/bullmqAttempts";
 import { WORKER_HOST_ID } from "../../utils/hostId";
@@ -58,6 +58,7 @@ import {
   BLOB_STORAGE_REMAINDER_COALESCE_MS,
   getFrequencyIntervalMs,
   getMinTimestampForExport,
+  BLOB_STORAGE_SCHEDULER_INTERVAL_MS,
   getNextBlobExportSyncAt,
 } from "./exportWindow";
 import {
@@ -277,10 +278,10 @@ export const handleBlobStorageIntegrationProjectJob = async (
     );
     return;
   }
-  // This run's writes apply only while it still owns the export: a save that
-  // resets the export changes lastSyncAt or exportMode, and another run's
-  // claim changes runStartedAt (saves and finished runs set it to null).
-  const ownedByThisRun = {
+  // The success and empty-window writes apply only while this run still owns
+  // the export: a save that resets it changes lastSyncAt or exportMode, and
+  // another run's claim changes runStartedAt (saves and finished runs null it).
+  const whereOwnedByThisRun = {
     projectId,
     lastSyncAt: blobStorageIntegration.lastSyncAt,
     exportMode: blobStorageIntegration.exportMode,
@@ -326,21 +327,30 @@ export const handleBlobStorageIntegrationProjectJob = async (
     logger.info(
       `[BLOB INTEGRATION] Skipping export for project ${projectId}: time window is empty (min: ${minTimestamp.toISOString()}, max: ${maxTimestamp.toISOString()})`,
     );
-    const { count: skipped } = await prisma.blobStorageIntegration.updateMany({
-      where: ownedByThisRun,
-      data: {
-        runStartedAt: null,
-        nextSyncAt: getNextBlobExportSyncAt(minTimestamp, frequencyIntervalMs),
-        ...(isExportCaughtUp({
-          lastSyncAt: blobStorageIntegration.lastSyncAt,
-          runStartTime,
-        })
-          ? { backfill: false }
-          : {}),
+    const { count: persisted } = await prisma.blobStorageIntegration.updateMany(
+      {
+        where: whereOwnedByThisRun,
+        data: {
+          runStartedAt: null,
+          // A never-synced export runs at every scheduler run, so it is next due
+          // once its window has data rather than a full interval later.
+          nextSyncAt: getNextBlobExportSyncAt(
+            minTimestamp,
+            blobStorageIntegration.lastSyncAt === null
+              ? BLOB_STORAGE_SCHEDULER_INTERVAL_MS
+              : frequencyIntervalMs,
+          ),
+          ...(isExportCaughtUp({
+            lastSyncAt: blobStorageIntegration.lastSyncAt,
+            runStartTime,
+          })
+            ? { backfill: false }
+            : {}),
+        },
       },
-    });
-    if (skipped > 0) {
-      await setLastError(projectId, null);
+    );
+    if (persisted > 0) {
+      await clearLastErrorRecordedBefore(projectId, runStartTime);
     }
     return;
   }
@@ -568,7 +578,7 @@ export const handleBlobStorageIntegrationProjectJob = async (
 
     const { count: persisted } = await prisma.blobStorageIntegration.updateMany(
       {
-        where: ownedByThisRun,
+        where: whereOwnedByThisRun,
         data: {
           lastSyncAt: maxTimestamp,
           nextSyncAt,
@@ -585,7 +595,7 @@ export const handleBlobStorageIntegrationProjectJob = async (
       );
       return;
     }
-    await setLastError(projectId, null);
+    await clearLastErrorRecordedBefore(projectId, runStartTime);
 
     // If still catching up, immediately queue the next chunk job
     if (!caughtUp) {
