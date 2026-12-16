@@ -57,11 +57,12 @@ describe("AI gateway provider registry", () => {
     expect(getGatewayProviderDefinition("OPENAI")).toMatchObject({
       baseUrl: "https://api.openai.com/v1",
       authType: "bearer",
+      credentialCheck: { path: "/models" },
     });
     expect(getGatewayProviderDefinition("ANTHROPIC")).toMatchObject({
       baseUrl: "https://api.anthropic.com/v1",
       authType: "x-api-key",
-      credentialCheck: { model: "claude-haiku-4-5-20251001" },
+      credentialCheck: { path: "/models" },
     });
     expect(providerSupportsApiFormat("OPENAI", "openai.responses")).toBe(true);
     expect(providerSupportsApiFormat("ANTHROPIC", "anthropic.messages")).toBe(
