@@ -465,12 +465,17 @@ function QueryInputText({ children }: { children: React.ReactNode }) {
 function QueryInputLocked({
   locked,
   size,
+  onMouseDown,
 }: {
   locked: NonNullable<React.ComponentProps<typeof QueryInputEditor>["locked"]>;
   size: React.ComponentProps<typeof QueryInputEditor>["size"];
+  onMouseDown?: React.MouseEventHandler<HTMLDivElement>;
 }) {
   return (
-    <div className="relative min-w-0 self-stretch pr-2">
+    <div
+      className="relative min-w-0 self-stretch pr-2"
+      onMouseDown={onMouseDown}
+    >
       <QueryInputText>
         <div data-testid="search-bar-locked" className="ph-no-capture">
           <QueryTokens
@@ -1721,7 +1726,15 @@ function QueryInputEditor({
           onMouseLeave={() => setHoveredTokenId(null)}
         >
           {locked !== undefined && (
-            <QueryInputLocked locked={locked} size={size} />
+            <QueryInputLocked
+              locked={locked}
+              size={size}
+              // A click on the locked tokens goes to the query, like a click on a field's prefix.
+              onMouseDown={(event) => {
+                event.preventDefault();
+                rootRef.current?.focus();
+              }}
+            />
           )}
           <div
             className={

@@ -840,7 +840,8 @@ export const TestLockedTokensStayOutOfQuery = meta.story({
     await expect(lockedText()).toBe("status:=open");
     await expect(input).not.toContainElement(locked);
 
-    await userEvent.click(input);
+    await userEvent.click(locked);
+    await expect(input).toHaveFocus();
     await userEvent.keyboard("{Backspace}{Backspace}{Delete}");
     await expect(lockedText()).toBe("status:=open");
     await expect(args.onRemoveToken).not.toHaveBeenCalled();
