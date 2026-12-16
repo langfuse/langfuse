@@ -246,9 +246,6 @@ export function TopicTraceList({
     >
       {search && <TopicsTraceToolbar {...search} divider={false} />}
       <div className="flex shrink-0 flex-col gap-1 px-4 py-3">
-        {titleBadge?.ownLine && (
-          <Badge text={titleBadge.text} color={titleBadge.color} size="sm" />
-        )}
         <div className="flex min-h-7 items-center justify-between gap-4">
           <div className="flex min-w-0 items-baseline gap-2">
             <h3 className="flex min-w-0 items-baseline gap-2">
@@ -310,6 +307,9 @@ export function TopicTraceList({
             )}
           </div>
         </div>
+        {titleBadge?.ownLine && (
+          <Badge text={titleBadge.text} color={titleBadge.color} size="sm" />
+        )}
         {description && (
           <p
             className="text-muted-foreground line-clamp-2 text-sm"
@@ -363,7 +363,7 @@ type TopicTraceListProps = {
   titleBadge?: {
     text: string;
     color: ComponentProps<typeof Badge>["color"];
-    /** Above the title: beside a map the list is narrow, and a long group name would shorten the topic name. */
+    /** Below the title: beside a map the list is narrow, and a long group name would shorten the topic name. */
     ownLine?: boolean;
   };
   traces: TopicTracesResult;
