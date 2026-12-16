@@ -135,3 +135,15 @@ Decided: 2026-12-04
 **Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`, and a `latest` key to take `"latest"`. On a right or full join, a FINAL item's tenancy scope sits in WHERE and drops its null-extended rows, while a `"latest"` item keeps them: its scope is inside the subquery. `"latest"` ignores `is_deleted`, which nothing writes; a soft-delete writer would need it added to the lowering.
 
 **Enforced in:** `dedupChoice.ts:DedupChoicePlugin`, `dedup.ts:DedupLoweringPlugin`, `schema.ts:defineTable`, `extensions.ts:dedup`, `extensions.ts:withoutDedup`; `dedupChoice.test.ts`, `dedup.test.ts`, `dedup.golden.test.ts`.
+
+## DR-012 · The condition compiler accepts subqueries in its WHERE; the passes scope them
+
+Decided: 2026-12-16
+
+**Context:** `compileClickhouseCondition` rejected every subquery in the condition, so a trace-level filter (`e.trace_id IN (SELECT trace_id FROM events WHERE public)`) could not go into the events predicate. The alternatives were raw SQL that each host splices in, with a hand-written `project_id`, or a second compile spliced as text with its own param namespace (the shape DR-001 and DR-006 exist to prevent). The condition compiler already runs every pass (DR-002), and the passes already scope, route and dedup IN and scalar subqueries in full compiles.
+
+**Decision:** `compileClickhouseCondition` compiles a subquery in its WHERE. The tenancy pass scopes it, routing picks its events table, and its binds share the condition's placeholder prefix. The compile sees only the condition's own FROM, so a subquery reading a host CTE (`scores_agg`) throws `UnscopedRelationError` as an unknown table. The render helpers (`renderClickhouseExpression`, `renderClickhouseSelections`) run no pass and keep rejecting subqueries (DR-002).
+
+**Consequences:** An events predicate lowering may carry a subquery (the `traceMembership` kind in `events-predicate-fields.ts`), and its cost hides behind a field id: such a field states its bounds where it is lowered. `requiresEventsFull` reports the top-level FROM only; a subquery's table is in its own SQL text.
+
+**Enforced in:** `compile.ts:compileClickhouseCondition`, `tenancy.ts:assertRelationFree` (render helpers only); `extensions.test.ts` ("scopes a subquery in the condition to the project", "rejects a subquery in the condition that reads a host CTE"), `events-predicate.golden.test.ts` ("trace-level conditions").

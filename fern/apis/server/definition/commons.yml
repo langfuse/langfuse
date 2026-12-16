@@ -75,7 +75,7 @@ types:
         docs: Whether the observation is bookmarked
       public:
         type: optional<boolean>
-        docs: Whether the observation is public
+        docs: Whether this observation's own public flag is set. A trace is shared when any of its observations has it set; observations added after sharing keep `false`. Filter with `traceIsPublic` to find shared traces.
       userId:
         type: optional<nullable<string>>
         docs: The user ID associated with the observation

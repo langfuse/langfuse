@@ -165,7 +165,9 @@ export type CompiledCondition = CompiledClickhouseQuery & {
  *
  * Behavior:
  * - runs {@link compilerPasses}, as {@link compileClickhouseQuery} does, so
- *   the WHERE carries what tenancy injects;
+ *   the WHERE carries what tenancy injects, into its subqueries too
+ *   (`e.trace_id IN (SELECT …)`): they read no host context, so the spliced
+ *   text stands on its own (DR-012);
  * - binds take the types of the FROM relation;
  * - `requiresEventsFull` is the routing verdict: the caller reads
  *   `events_full` when it is set. Over `events_truncated` it is set by the
@@ -178,7 +180,6 @@ export type CompiledCondition = CompiledClickhouseQuery & {
  *   pass (a select list, WITH, JOIN, GROUP BY, ORDER BY, LIMIT, LIMIT BY,
  *   DISTINCT, FINAL, a subquery FROM): only the WHERE is emitted, so the
  *   rest would be dropped;
- * - a subquery or raw relation in the condition (`UnscopedRelationError`);
  * - a FROM of a `perRead` table without `withoutDedup`: FINAL is not
  *   emitted, and `dedup(…, "latest")` would turn the FROM into a subquery;
  * - a prefix that is not a plain identifier or ends in a digit;
@@ -201,7 +202,6 @@ export function compileClickhouseCondition(
   const node = applyCompilerPasses(query, projectId);
   assertSelectWithWhere(node);
   assertOnlyFromAndWhere(node);
-  assertRelationFree(unplugged.where);
   return {
     ...new ClickHouseQueryCompiler(paramPrefix).compileCondition(node),
     requiresEventsFull: selectRelations(node).some(

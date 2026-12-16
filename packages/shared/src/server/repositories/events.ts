@@ -114,6 +114,7 @@ import {
 } from "../queries/clickhouse-sql/events-observation-row-selection";
 import {
   type EventsObservationFilterGroups,
+  observationsToTraceLowerBound,
   withoutPositionInTrace,
 } from "./events-row-selection";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -252,7 +253,6 @@ import {
   normalizeEventsTraceName,
   type NumericEventsTableColumnId,
 } from "../../eventsTable";
-import { OBSERVATIONS_TO_TRACE_INTERVAL_DAYS } from "./constants";
 import type { TraceDeleteBatchActionCursor } from "../../features/batchAction/types";
 import { traceDeleteCutoffFilter } from "../../features/batchAction/traceDeletePredicate";
 import {
@@ -1544,14 +1544,6 @@ export const getTraceByIdFromEventsTable = async ({
 
   return res.shift();
 };
-
-/** Earliest start_time an observation of a trace anchored at `anchor` can have. */
-function observationsToTraceLowerBound(anchor: Date): Date {
-  return new Date(
-    anchor.getTime() -
-      OBSERVATIONS_TO_TRACE_INTERVAL_DAYS * 24 * 60 * 60 * 1000,
-  );
-}
 
 /** `input`/`output` of the trace CTE `t`: empty, capped on a truncated read, or full. */
 function traceIoSelects(

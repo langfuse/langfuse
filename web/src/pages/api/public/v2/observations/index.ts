@@ -2,7 +2,12 @@ import {
   getObservationsV2FromEventsTableForPublicApi,
   getObservationsV2PageFromEventsTableForPublicApi,
 } from "@langfuse/shared/src/server";
-import { LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  type EventsTableFilterState,
+  eventsPredicateSource,
+  LangfuseNotFoundError,
+  resolvePredicateSourceField,
+} from "@langfuse/shared";
 
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
@@ -39,10 +44,20 @@ export default withMiddlewares({
       // Extract field groups and metadata expansion keys
       const fieldGroups = query.fields ?? undefined;
       const expandMetadataKeys = query.expandMetadata ?? undefined;
-      const dataAccessWindow = clampToDataAccessDays({
-        plan: auth.scope.plan,
-        fromTimestamp: query.fromStartTime ?? undefined,
-      });
+      // Share links work beyond the data access window, so a read limited to
+      // shared traces skips it; every other filter still applies.
+      const sharedOnly = sharedTracesOnly(query.filter ?? undefined);
+      const dataAccessWindow = sharedOnly
+        ? {
+            accessFloor: undefined,
+            effectiveFromTimestamp: query.fromStartTime
+              ? new Date(query.fromStartTime)
+              : undefined,
+          }
+        : clampToDataAccessDays({
+            plan: auth.scope.plan,
+            fromTimestamp: query.fromStartTime ?? undefined,
+          });
       const advancedFilters = dataAccessWindow.accessFloor
         ? [
             ...(query.filter ?? []),
@@ -117,6 +132,21 @@ export default withMiddlewares({
     },
   }),
 });
+
+/**
+ * Whether `filter` keeps the read to traces shared via a public link: a
+ * `traceIsPublic` condition that is `= true` or `<> false`. API filters form
+ * one conjunction, so that condition scopes every row; `= false` never does.
+ */
+function sharedTracesOnly(filter: EventsTableFilterState | undefined): boolean {
+  return (filter ?? []).some(
+    (condition) =>
+      condition.type === "boolean" &&
+      resolvePredicateSourceField(eventsPredicateSource, condition.column)
+        ?.id === "traceIsPublic" &&
+      (condition.operator === "=") === condition.value,
+  );
+}
 
 async function getObservationsPage(
   opts: Parameters<typeof getObservationsV2PageFromEventsTableForPublicApi>[0],

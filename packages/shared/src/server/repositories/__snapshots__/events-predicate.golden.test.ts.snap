@@ -1,0 +1,65 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`trace-level conditions > <> false, unbounded: IN 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+  },
+  "sql": "SELECT 1
+FROM events AS e
+WHERE (e.project_id = {param1:String}) AND (e.trace_id IN (
+    SELECT shared_ev.trace_id
+    FROM events_core AS shared_ev
+    WHERE (shared_ev.project_id = {param1:String}) AND (shared_ev.public = true)
+))",
+}
+`;
+
+exports[`trace-level conditions > <> true, unbounded: NOT IN 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+  },
+  "sql": "SELECT 1
+FROM events AS e
+WHERE (e.project_id = {param1:String}) AND (e.trace_id NOT IN (
+    SELECT shared_ev.trace_id
+    FROM events_core AS shared_ev
+    WHERE (shared_ev.project_id = {param1:String}) AND (shared_ev.public = true)
+))",
+}
+`;
+
+exports[`trace-level conditions > = false, bounded: NOT IN 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": "2026-01-02 03:04:05.678",
+    "param3": "2025-12-31 03:04:05.678",
+  },
+  "sql": "SELECT 1
+FROM events AS e
+WHERE (e.project_id = {param1:String}) AND (e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.trace_id NOT IN (
+    SELECT shared_ev.trace_id
+    FROM events_core AS shared_ev
+    WHERE (shared_ev.project_id = {param1:String}) AND (shared_ev.public = true) AND (shared_ev.start_time >= {param3:DateTime64(3, 'UTC')})
+))",
+}
+`;
+
+exports[`trace-level conditions > = true, bounded: IN 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": "2026-01-02 03:04:05.678",
+    "param3": "2025-12-31 03:04:05.678",
+  },
+  "sql": "SELECT 1
+FROM events AS e
+WHERE (e.project_id = {param1:String}) AND (e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.trace_id IN (
+    SELECT shared_ev.trace_id
+    FROM events_core AS shared_ev
+    WHERE (shared_ev.project_id = {param1:String}) AND (shared_ev.public = true) AND (shared_ev.start_time >= {param3:DateTime64(3, 'UTC')})
+))",
+}
+`;
