@@ -72,18 +72,18 @@ export function OAuthConsentCard({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col items-center gap-2 text-center">
-        <h1 className="text-primary text-2xl leading-9 font-bold tracking-tight">
+        <h1 className="text-primary ph-no-capture text-2xl leading-9 font-bold tracking-tight">
           Connect {clientName} to Langfuse
         </h1>
         {userEmail ? (
-          <p className="text-muted-foreground text-sm">
+          <p className="text-muted-foreground ph-no-capture text-sm">
             Signed in as {userEmail}
           </p>
         ) : null}
       </div>
 
       <div className="bg-card flex flex-col gap-6 rounded-lg px-6 py-8 shadow-sm sm:px-10">
-        <div className="flex items-center gap-3">
+        <div className="ph-no-capture flex items-center gap-3">
           <div
             aria-hidden
             className="bg-muted text-foreground flex size-10 shrink-0 items-center justify-center rounded-md text-lg font-bold"
