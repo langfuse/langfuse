@@ -38,7 +38,7 @@ function ruleService(auditScope: ApiAccessScope) {
         orgId: auditScope.orgId,
         apiKeyId: auditScope.apiKeyId,
       }),
-    { includeTraceTranscriptRules: true },
+    { includeTraceTranscriptRules: true, includeSessionTranscriptRules: true },
   );
 }
 

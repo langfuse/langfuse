@@ -34,21 +34,32 @@ export type RulePrisma = PrismaClient | Prisma.TransactionClient;
 const MAX_REUSABLE_FILTER_CANDIDATES = 20;
 
 /**
- * Opt-in for trace transcript rules. The gated rule router, the public REST
- * API, and the MCP rule tools set it.
+ * Opt-ins for transcript rules. Only the public REST API includes session
+ * transcript rules, which it reads without a target.
  */
-export type RuleVisibility = { includeTraceTranscriptRules?: boolean };
+export type RuleVisibility = {
+  includeTraceTranscriptRules?: boolean;
+  includeSessionTranscriptRules?: boolean;
+};
 
 /**
- * FACET (Topics) rules are always excluded; trace transcript rules too, unless
- * the caller opts in through `RuleVisibility`.
+ * FACET (Topics) rules are always excluded; transcript rules too, unless the
+ * caller opts in through `RuleVisibility`.
  */
 export function visibleRuleWhere(visibility?: RuleVisibility) {
+  const hiddenTargetObjects = [
+    ...(visibility?.includeTraceTranscriptRules
+      ? []
+      : [EvalTargetObject.TRACE_TRANSCRIPT]),
+    ...(visibility?.includeSessionTranscriptRules
+      ? []
+      : [EvalTargetObject.SESSION_TRANSCRIPT]),
+  ];
   return {
     assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
-    ...(visibility?.includeTraceTranscriptRules
-      ? {}
-      : { targetObject: { not: EvalTargetObject.TRACE_TRANSCRIPT } }),
+    ...(hiddenTargetObjects.length > 0
+      ? { targetObject: { notIn: hiddenTargetObjects } }
+      : {}),
   } satisfies Prisma.EvaluationRuleWhereInput;
 }
 
@@ -508,10 +519,10 @@ export function setRuleStatus(params: {
   const status = params.enabled
     ? JobConfigState.ACTIVE
     : JobConfigState.INACTIVE;
-  // The zero-assignment cleanup covers trace transcript rules too; its AND
-  // predicate keeps the FACET exclusion, so Topics rules stay untouched.
+  // The zero-assignment cleanup covers transcript rules too; its AND predicate
+  // keeps the FACET exclusion, so Topics rules stay untouched.
   const visibility = params.unassignedOnly
-    ? { includeTraceTranscriptRules: true }
+    ? { includeTraceTranscriptRules: true, includeSessionTranscriptRules: true }
     : params.visibility;
   return params.prisma.evaluationRule.updateMany({
     where: {

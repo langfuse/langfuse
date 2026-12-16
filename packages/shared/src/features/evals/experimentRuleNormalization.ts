@@ -18,13 +18,18 @@ const experimentRootFilter = {
   value: true,
 };
 
+const TRANSCRIPT_TARGET_OBJECTS = new Set<EvalTargetObject>([
+  EvalTargetObject.TRACE_TRANSCRIPT,
+  EvalTargetObject.SESSION_TRANSCRIPT,
+]);
+
 export function isExperimentEvaluationRule(params: {
   targetObject: EvalTargetObject;
   filter: FilterState;
 }) {
-  // isExperimentItemRootSpan is also a valid trace transcript filter column, so
-  // it does not make a trace transcript rule an experiment rule.
-  if (params.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) return false;
+  // isExperimentItemRootSpan is also a valid transcript filter column, so it
+  // does not make a transcript rule an experiment rule.
+  if (TRANSCRIPT_TARGET_OBJECTS.has(params.targetObject)) return false;
   return (
     params.targetObject === EvalTargetObject.EXPERIMENT ||
     params.filter.some(
@@ -75,7 +80,7 @@ export function normalizeEvaluationRuleTarget<
   targetObject: TTargetObject | typeof EvalTargetObject.EVENT;
   filter: FilterState;
 } {
-  if (params.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) return params;
+  if (TRANSCRIPT_TARGET_OBJECTS.has(params.targetObject)) return params;
 
   const normalizedParams =
     params.targetObject === EvalTargetObject.EVENT ||

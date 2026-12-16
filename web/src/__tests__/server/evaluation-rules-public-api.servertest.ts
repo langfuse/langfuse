@@ -552,6 +552,50 @@ describe("stable evaluation rules public API", () => {
     expect(readBody.target).toBeUndefined();
   });
 
+  it("skips session rules in lists and omits their target on reads", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const sessionRule = await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "session rule",
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        status: "INACTIVE",
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+      },
+    });
+    const warn = vi.spyOn(logger, "warn");
+
+    const list = createMocks<NextApiRequest, NextApiResponse>({
+      method: "GET",
+      url: "/api/public/v2/evaluation-rules",
+      headers: { authorization: auth },
+    });
+    await evaluationRulesApiHandler(list.req, list.res);
+    expect(list.res._getStatusCode()).toBe(200);
+    expect(
+      ListEvaluationRulesResponse.parse(list.res._getJSONData()).data,
+    ).toEqual([]);
+
+    const read = createMocks<NextApiRequest, NextApiResponse>({
+      method: "GET",
+      url: `/api/public/v2/evaluation-rules/${sessionRule.id}`,
+      query: { evaluationRuleId: sessionRule.id },
+      headers: { authorization: auth },
+    });
+    await evaluationRuleApiHandler(read.req, read.res);
+    expect(read.res._getStatusCode()).toBe(200);
+    const readBody = EvaluationRule.parse(read.res._getJSONData());
+    expect(readBody.id).toBe(sessionRule.id);
+    expect(readBody.target).toBeUndefined();
+    expect(warn).not.toHaveBeenCalledWith(
+      "Unknown evaluation rule target object",
+      expect.anything(),
+    );
+  });
+
   it("creates trace rules", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const evaluator = await makeZodVerifiedAPICall(
