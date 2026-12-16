@@ -85,15 +85,10 @@ const ASSISTANT_TITLE = "Langfuse Halo";
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
 const LANGFUSE_DOCS_MCP_URL = "https://langfuse.com/api/mcp";
 const IN_APP_AGENT_MCP_USER_AGENT = "langfuse-in-app-agent";
-const REPORT_TOOL_NAMES = [
-  "langfuse_getReport",
-  "langfuse_getReportDocument",
-  "langfuse_patchReportDraft",
-  "langfuse_validateReport",
-] as const;
+const REPORT_AUTHORING_TOOL_NAME = "langfuse_patchReportDraft";
 
-function hasReportTools(tools: Record<string, unknown>): boolean {
-  return REPORT_TOOL_NAMES.some((name) => Object.hasOwn(tools, name));
+function hasReportAuthoringTool(tools: Record<string, unknown>): boolean {
+  return Object.hasOwn(tools, REPORT_AUTHORING_TOOL_NAME);
 }
 
 function formatUserContext(context: AgUiRunAgentInput["context"]): string {
@@ -1328,7 +1323,7 @@ async function createMastraAdapter(params: {
     });
     const workspace = new Workspace({
       skills: ["/skills"],
-      skillSource: hasReportTools(tools)
+      skillSource: hasReportAuthoringTool(tools)
         ? withInternalSkills(params.skillSource, [INTERNAL_REPORTS_SKILL])
         : filterSkillSource(
             params.skillSource,

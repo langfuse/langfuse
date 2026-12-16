@@ -649,11 +649,36 @@ describe("createAgUiStream", () => {
     expect(tools).not.toHaveProperty("skill_search");
   });
 
-  it("exposes the internal reports skill only when report tools are available", async () => {
+  it("exposes the internal reports skill only when report authoring is available", async () => {
     await initializeBasicTracedAgent("skills-without-reports");
     const withoutReportTools =
       await getLastAgentConfig()?.workspace?.skills?.list();
     expect(withoutReportTools?.map(({ name }) => name)).toEqual(["langfuse"]);
+
+    vi.mocked(MCPClient).mockImplementationOnce(function () {
+      return {
+        listTools: vi.fn().mockResolvedValue({}),
+        listToolsetsWithErrors: vi.fn().mockResolvedValue({
+          toolsets: {
+            langfuse: {
+              getReport: { server: "langfuse" },
+              getReportDocument: { server: "langfuse" },
+              validateReport: { server: "langfuse" },
+            },
+            langfuseDocs: {},
+          },
+          errors: {},
+        }),
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      } as unknown as MCPClient;
+    });
+
+    await initializeBasicTracedAgent("skills-with-readonly-reports");
+    const withReadOnlyReportTools =
+      await getLastAgentConfig()?.workspace?.skills?.list();
+    expect(withReadOnlyReportTools?.map(({ name }) => name)).toEqual([
+      "langfuse",
+    ]);
 
     vi.mocked(MCPClient).mockImplementationOnce(function () {
       return {
