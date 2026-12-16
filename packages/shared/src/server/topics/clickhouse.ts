@@ -897,7 +897,7 @@ export function decodeTopicWindowRows(
     let value = 0;
     for (let scale = 1; at < bytes.length; scale *= 128) {
       const byte = bytes[at++];
-      value += (byte & 127) * scale;
+      value += (byte % 128) * scale;
       if (byte < 128) return value;
     }
     return -1;

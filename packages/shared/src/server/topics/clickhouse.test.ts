@@ -940,7 +940,10 @@ describe("Topics classifications", () => {
         Buffer.from([labels.length]),
         ...labels.map(text),
         // 300 values need a two-byte length.
-        Buffer.from([(embedding.length & 127) | 128, embedding.length >> 7]),
+        Buffer.from([
+          (embedding.length % 128) + 128,
+          Math.floor(embedding.length / 128),
+        ]),
         Buffer.from(Float32Array.from(embedding).buffer),
       ]);
     };
