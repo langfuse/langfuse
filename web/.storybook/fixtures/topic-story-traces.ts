@@ -122,7 +122,7 @@ function groupedStoryFacet({
       runId: "run",
       groupId: group.id,
       name: topic.name,
-      description: "",
+      description: `Traces about “${topic.name}”: what the user asked for, what the assistant tried, and where the run ended.`,
       count: topic.count,
     })),
   );
