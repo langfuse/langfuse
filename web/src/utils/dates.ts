@@ -121,6 +121,9 @@ export const formatCompactRelativeTime = (
   return `${Math.floor(days / 365)}y ago`;
 };
 
+const unitsAgo = (count: number, unit: string) =>
+  `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+
 export const getRelativeTimestampFromNow = (timestamp: Date): string => {
   const diffInMs = Math.max(0, new Date().getTime() - timestamp.getTime());
   const diffInMinutes = diffInMs / (1000 * 60);
@@ -128,11 +131,11 @@ export const getRelativeTimestampFromNow = (timestamp: Date): string => {
   const diffInDays = diffInHours / 24;
 
   if (diffInHours < 1) {
-    return `${Math.floor(diffInMinutes)} minutes ago`;
+    return unitsAgo(Math.floor(diffInMinutes), "minute");
   } else if (diffInHours < 24) {
-    return `${Math.floor(diffInHours)} hours ago`;
+    return unitsAgo(Math.floor(diffInHours), "hour");
   } else if (diffInDays < 7) {
-    return `${Math.floor(diffInDays)} days ago`;
+    return unitsAgo(Math.floor(diffInDays), "day");
   }
   return timestamp.toLocaleDateString("en-US", {
     year: "2-digit",
