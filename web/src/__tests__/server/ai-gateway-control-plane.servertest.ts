@@ -18,20 +18,27 @@ import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBill
 import { z } from "zod/v4";
 import { PENDING_MEMBERSHIP_INVITE_MESSAGE } from "@/src/features/rbac/constants/membershipErrorMessages";
 
-const { addNotificationJobs, getNotificationJob, defaultGatewayFetcher } =
-  vi.hoisted(() => ({
-    getNotificationJob: vi.fn<(jobId: string) => Promise<unknown>>(),
-    addNotificationJobs: vi.fn<
-      (
-        jobs: Array<{
-          data: { payload: SharedServer.NotificationEventType };
-        }>,
-      ) => Promise<unknown>
-    >(),
-    defaultGatewayFetcher: vi.fn<typeof fetch>(async () =>
-      Response.json({ data: [] }),
-    ),
-  }));
+const {
+  addNotificationJobs,
+  getNotificationJob,
+  defaultGatewayFetcher,
+  actualGetGatewayFetchRef,
+} = vi.hoisted(() => ({
+  getNotificationJob: vi.fn<(jobId: string) => Promise<unknown>>(),
+  addNotificationJobs: vi.fn<
+    (
+      jobs: Array<{
+        data: { payload: SharedServer.NotificationEventType };
+      }>,
+    ) => Promise<unknown>
+  >(),
+  defaultGatewayFetcher: vi.fn<typeof fetch>(async () =>
+    Response.json({ data: [] }),
+  ),
+  actualGetGatewayFetchRef: {
+    current: undefined as unknown as typeof GatewayFetch.getGatewayFetch,
+  },
+}));
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   const actual = await importOriginal<typeof SharedServer>();
@@ -46,9 +53,20 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   };
 });
 
-vi.mock("@/src/features/ai-gateway/server/provider/getGatewayFetch", () => ({
-  getGatewayFetch: vi.fn(() => defaultGatewayFetcher),
-}));
+vi.mock(
+  "@/src/features/ai-gateway/server/provider/getGatewayFetch",
+  async (importOriginal) => {
+    const actual = await importOriginal<typeof GatewayFetch>();
+    actualGetGatewayFetchRef.current = actual.getGatewayFetch;
+    return {
+      getGatewayFetch: vi.fn((params) =>
+        params.logContext === "AI Gateway credential validation"
+          ? defaultGatewayFetcher
+          : actual.getGatewayFetch(params),
+      ),
+    };
+  },
+);
 
 // organizations.delete cancels Stripe on Cloud, which the test env cannot reach.
 const { isCloudBillingEnabled } = vi.hoisted(() => ({
@@ -200,7 +218,11 @@ afterEach(async () => {
     Response.json({ data: [] }),
   );
   vi.mocked(getGatewayFetch).mockReset();
-  vi.mocked(getGatewayFetch).mockReturnValue(defaultGatewayFetcher);
+  vi.mocked(getGatewayFetch).mockImplementation((params) =>
+    params.logContext === "AI Gateway credential validation"
+      ? defaultGatewayFetcher
+      : actualGetGatewayFetchRef.current(params),
+  );
 });
 
 async function authenticateRequest(
@@ -1582,12 +1604,6 @@ describe("AI gateway control plane", () => {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
       LANGFUSE_LLM_CONNECTION_ALLOWED_HOSTS: ["proxy.corp"],
     });
-    const actualGatewayFetch = await vi.importActual<typeof GatewayFetch>(
-      "@/src/features/ai-gateway/server/provider/getGatewayFetch",
-    );
-    vi.mocked(getGatewayFetch).mockImplementation(
-      actualGatewayFetch.getGatewayFetch,
-    );
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response("{}"));

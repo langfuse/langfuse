@@ -222,6 +222,101 @@ describe("AI Gateway model discovery", () => {
     ]);
   });
 
+  it("discovers OpenAI-shaped models via Bearer fallback for custom Anthropic base URLs without changing official Anthropic", async () => {
+    const customFetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      const headers = new Headers(init?.headers);
+      if (headers.get("authorization") === "Bearer sk-gateway") {
+        return Response.json({
+          object: "list",
+          data: [
+            {
+              id: "claude-haiku-4-5",
+              object: "model",
+              created: 0,
+              owned_by: "clickhouse",
+            },
+            {
+              id: "claude-sonnet-4-6",
+              object: "model",
+              created: 1_700_000_000,
+              owned_by: "clickhouse",
+            },
+          ],
+        });
+      }
+      return Response.json(
+        { error: { message: "missing bearer token" } },
+        { status: 401 },
+      );
+    });
+
+    const customResult = await anthropicModelDiscoveryAdapter.fetchCatalog({
+      credential: "sk-gateway",
+      config: null,
+      baseURL: "https://inference.example/v1",
+      extraHeaders: {},
+      fetcher: customFetcher,
+    });
+
+    expect(customResult).toEqual({
+      success: true,
+      models: [
+        {
+          id: "claude-haiku-4-5",
+          provider: "ANTHROPIC",
+          canonicalSlug: "claude-haiku-4-5",
+          displayName: "claude-haiku-4-5",
+          createdAt: "1970-01-01T00:00:00.000Z",
+        },
+        {
+          id: "claude-sonnet-4-6",
+          provider: "ANTHROPIC",
+          canonicalSlug: "claude-sonnet-4-6",
+          displayName: "claude-sonnet-4-6",
+          createdAt: "2023-11-14T22:13:20.000Z",
+        },
+      ],
+      expiresAt: undefined,
+    });
+    expect(customFetcher).toHaveBeenCalledTimes(2);
+    expect(
+      new Headers(customFetcher.mock.calls[0]?.[1]?.headers).get("x-api-key"),
+    ).toBe("sk-gateway");
+    expect(
+      new Headers(customFetcher.mock.calls[1]?.[1]?.headers).get(
+        "authorization",
+      ),
+    ).toBe("Bearer sk-gateway");
+
+    // Official Anthropic keeps strict x-api-key auth and schema validation.
+    const officialAuthFetcher = vi.fn<typeof fetch>(
+      async () => new Response(null, { status: 401 }),
+    );
+    await expect(
+      anthropicModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-ant-bad",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: officialAuthFetcher,
+      }),
+    ).resolves.toEqual({ success: false, error: "unauthorized" });
+    expect(officialAuthFetcher).toHaveBeenCalledTimes(1);
+
+    await expect(
+      anthropicModelDiscoveryAdapter.fetchCatalog({
+        credential: "sk-ant-test",
+        config: null,
+        baseURL: null,
+        extraHeaders: {},
+        fetcher: respondWith({
+          object: "list",
+          data: [{ id: "claude-haiku-4-5", created: 0 }],
+        }),
+      }),
+    ).resolves.toEqual({ success: false, error: "provider_error" });
+  });
+
   it("lists active, servable Bedrock foundation models and active inference profiles in the connection's region", async () => {
     const requestedUrls: string[] = [];
     const result = await bedrockModelDiscoveryAdapter.fetchCatalog({
