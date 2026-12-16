@@ -38,6 +38,7 @@ import {
   typedValue,
   uniqCombined,
   uniqCombinedIf,
+  withoutDedup,
 } from "../query-ast/extensions";
 import {
   type ClickHouseDatabase,
@@ -902,6 +903,12 @@ function inScopedRule(
       "in",
       eb
         .selectFrom("topic_assignments as a")
+        .$call(
+          withoutDedup(
+            ["topic_assignments"],
+            "IN membership: any stored version of the assignment answers it",
+          ),
+        )
         .select(["a.facet_id", "a.unit_hash", "a.rule_id"])
         .$call(countScope(assignmentScopeColumns, window, facetIds))
         .where("a.clustering_run_id", "in", runIds)
@@ -959,6 +966,12 @@ function summaryCountsQuery(args: {
   ) => eb("s.processing_state", "=", literal(value));
   return getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "approximate distinct-unit counts that do not resolve a re-summarized unit to its current version",
+      ),
+    )
     .$if(scope !== undefined, (qb) =>
       qb.$call(
         arrayJoin(() => ({
@@ -1034,6 +1047,12 @@ function assignmentCountsQuery(args: {
   return (
     getClickhouseKysely()
       .selectFrom("topic_assignments as a")
+      .$call(
+        withoutDedup(
+          ["topic_assignments"],
+          "approximate distinct-unit counts that do not resolve a re-summarized unit to its current version",
+        ),
+      )
       .select((eb) => [
         "a.facet_id as facet_id",
         "a.clustering_run_id as clustering_run_id",

@@ -23,6 +23,7 @@ import {
 import { ClickHouseQueryCompiler } from "./compiler";
 import { CteNamePlugin } from "./ctes";
 import { DedupLoweringPlugin } from "./dedup";
+import { DedupChoicePlugin } from "./dedupChoice";
 import { getClickhouseKysely } from "./dialect";
 import {
   QueryCompileError,
@@ -92,8 +93,9 @@ import {
   uniqCombined,
   uniqCombinedIf,
   uniqIf,
-  useFinal,
+  dedup,
   withFill,
+  withoutDedup,
 } from "./extensions";
 import { FunctionAllowlistPlugin } from "./functionGuard";
 import {
@@ -108,6 +110,7 @@ import { SchemaReferencePlugin } from "./schemaReferences";
 import { NameShadowingPlugin } from "./shadowing";
 import { TenancyInjectionPlugin } from "./tenancy";
 import { defineView, fromView } from "./views";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const projectId = "proj-1";
 
@@ -141,7 +144,10 @@ describe("schema-typed selection (condition 7)", () => {
 
   it("types the argument by its relation: a numeric CTE column named like a registry Map column compiles", () => {
     const withX = getClickhouseKysely().with("x", (db) =>
-      db.selectFrom("scores").select(["scores.id", "scores.value as metadata"]),
+      db
+        .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select(["scores.id", "scores.value as metadata"]),
     );
     const fromX = withX
       .selectFrom("x")
@@ -149,6 +155,7 @@ describe("schema-typed selection (condition 7)", () => {
     // The qualifier decides: the left-most relation, `scores as t`, has a Map `metadata`.
     const joined = withX
       .selectFrom("scores as t")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .innerJoin("x", "x.id", "t.id")
       .select((eb) => [eb.fn.avg("x.metadata").as("a")]);
 
@@ -160,6 +167,7 @@ describe("schema-typed selection (condition 7)", () => {
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("scores")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .select((eb) => [eb.fn.sum(db.dynamic.ref("metadata.a")).as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
@@ -168,6 +176,7 @@ describe("schema-typed selection (condition 7)", () => {
   it("rejects sum() over a column whose relation types it non-numeric, naming that type", () => {
     const qb = getClickhouseKysely()
       .selectFrom("scores as t")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
@@ -182,6 +191,7 @@ describe("schema-typed selection (condition 7)", () => {
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("scores")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .select((eb) => [eb.fn.sum(db.dynamic.ref("constructor")).as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
@@ -540,6 +550,7 @@ describe("arraySize", () => {
   it("compares the size0 subcolumn of an array column to a typed bind", () => {
     const qb = getClickhouseKysely()
       .selectFrom("topic_facet_summaries as s")
+      .$call(withoutDedup(["topic_facet_summaries"], TEST_FIXTURE_REASON))
       .select("s.trace_id")
       .where((eb) =>
         eb(
@@ -922,8 +933,9 @@ describe("compiler passes in production", () => {
       NameShadowingPlugin,
       FunctionAllowlistPlugin,
       EventsTableRoutingPlugin,
-      TenancyInjectionPlugin,
+      DedupChoicePlugin,
       DedupLoweringPlugin,
+      TenancyInjectionPlugin,
     ]);
   });
 
@@ -1024,7 +1036,10 @@ describe("compileClickhouseCondition", () => {
     expect(() =>
       compileClickhouseCondition(
         events().where("e.trace_id", "in", (eb) =>
-          eb.selectFrom("traces").select("id"),
+          eb
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+            .select("id"),
         ),
         projectId,
         "f_",
@@ -1075,13 +1090,14 @@ describe("compileClickhouseCondition", () => {
       "a FINAL",
       getClickhouseKysely()
         .selectFrom("scores as s")
-        .$call(useFinal(["scores"]))
+        .$call(dedup(["scores"], "final"))
         .where("s.name", "=", "x"),
     ],
     [
       "a JOIN",
       events()
         .innerJoin("traces as t", "t.id", "e.trace_id")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .where("e.name", "=", "x"),
     ],
     [
@@ -1317,6 +1333,7 @@ describe("literal", () => {
       compileClickhouseQuery(
         getClickhouseKysely()
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select("t.id")
           .where("t.id", "=", literal("a\\")),
         projectId,
@@ -1557,6 +1574,7 @@ describe("time buckets", () => {
     const { sql: compiled } = compileClickhouseQuery(
       getClickhouseKysely()
         .selectFrom("topic_facet_summaries as s")
+        .$call(withoutDedup(["topic_facet_summaries"], TEST_FIXTURE_REASON))
         .select((eb) => [
           toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
         ]),
@@ -1573,7 +1591,10 @@ describe("time buckets", () => {
 });
 
 describe("grouping sets", () => {
-  const traces = () => getClickhouseKysely().selectFrom("traces as t");
+  const traces = () =>
+    getClickhouseKysely()
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON));
 
   it("groups by each set and reads which keys a row rolled up", () => {
     const { sql: compiled } = compileClickhouseQuery(
