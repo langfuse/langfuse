@@ -244,10 +244,22 @@ export async function getProjectUsageBreakdown(
     b.toISOString(),
   );
 
-  const { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery } =
-    buildEventsObservationBreakdownQueries({ from, to: end, topNamesLimit });
+  // Events before the ledger's first row have no billable counterpart, so the
+  // drill-downs start where the ledger starts and every share divides by the
+  // same ledger total.
+  const ledgerStart = await getBillableEventsLedgerStart();
+  const eventsFrom =
+    ledgerStart && ledgerStart.getTime() > from.getTime() ? ledgerStart : from;
+  const eventsWindowOpen = ledgerStart !== null && eventsFrom < end;
 
-  const [ledgerBucketRows, obsTypeRows, obsNameRows, envRows, ledgerStart] =
+  const { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery } =
+    buildEventsObservationBreakdownQueries({
+      from: eventsFrom,
+      to: end,
+      topNamesLimit,
+    });
+
+  const [ledgerBucketRows, obsTypeRows, obsNameRows, envRows] =
     await Promise.all([
       getBillableUnitCountsByProjectAndBucket({
         projectIds: [projectId],
@@ -255,25 +267,30 @@ export async function getProjectUsageBreakdown(
         to: end,
         granularity,
       }),
-      queryClickhouseAst(byObsTypeQuery, {
-        projectId,
-        tags: { route: "projectUsage.breakdown.obsTypes" },
-        preferredClickhouseService: "EventsReadOnly",
-        clickhouseConfigs: { request_timeout: 60_000 },
-      }),
-      queryClickhouseAst(byObsNameQuery, {
-        projectId,
-        tags: { route: "projectUsage.breakdown.obsNames" },
-        preferredClickhouseService: "EventsReadOnly",
-        clickhouseConfigs: { request_timeout: 60_000 },
-      }),
-      queryClickhouseAst(byEnvironmentQuery, {
-        projectId,
-        tags: { route: "projectUsage.breakdown.environments" },
-        preferredClickhouseService: "EventsReadOnly",
-        clickhouseConfigs: { request_timeout: 60_000 },
-      }),
-      getBillableEventsLedgerStart(),
+      eventsWindowOpen
+        ? queryClickhouseAst(byObsTypeQuery, {
+            projectId,
+            tags: { route: "projectUsage.breakdown.obsTypes" },
+            preferredClickhouseService: "EventsReadOnly",
+            clickhouseConfigs: { request_timeout: 60_000 },
+          })
+        : Promise.resolve([]),
+      eventsWindowOpen
+        ? queryClickhouseAst(byObsNameQuery, {
+            projectId,
+            tags: { route: "projectUsage.breakdown.obsNames" },
+            preferredClickhouseService: "EventsReadOnly",
+            clickhouseConfigs: { request_timeout: 60_000 },
+          })
+        : Promise.resolve([]),
+      eventsWindowOpen
+        ? queryClickhouseAst(byEnvironmentQuery, {
+            projectId,
+            tags: { route: "projectUsage.breakdown.environments" },
+            preferredClickhouseService: "EventsReadOnly",
+            clickhouseConfigs: { request_timeout: 60_000 },
+          })
+        : Promise.resolve([]),
     ]);
 
   const timeSeriesRows: ProjectUsageTimeSeriesRow[] = [];
@@ -333,20 +350,11 @@ export async function getProjectUsageBreakdown(
     });
   }
 
-  // Each drill-down divides by the total of its own source so shares stay within
-  // 0-100% even when events-table history is not in the ledger (v4 backfills).
-  const typeItems = [...nonObservationTypes, ...observationTypeItems].sort(
-    (a, b) => b.count - a.count,
-  );
-  const typeItemsTotal = typeItems.reduce((sum, item) => sum + item.count, 0);
-  const byType = typeItems.map((item) =>
-    buildBreakdownItem({ ...item, shareDenominator: typeItemsTotal }),
-  );
-
-  const eventObservationTotal = obsTypeRows.reduce(
-    (sum, row) => sum + Number(row.count),
-    0,
-  );
+  const byType = [...nonObservationTypes, ...observationTypeItems]
+    .sort((a, b) => b.count - a.count)
+    .map((item) =>
+      buildBreakdownItem({ ...item, shareDenominator: totalCount }),
+    );
 
   const byObservationNameItems = obsNameRows
     .map((row) => {
@@ -357,7 +365,7 @@ export async function getProjectUsageBreakdown(
         label: row.name.trim() ? row.name : "(unnamed)",
         category: obsType,
         count: countValue,
-        shareDenominator: eventObservationTotal,
+        shareDenominator: totalCount,
       });
     })
     .filter((item) => item.count > 0);
@@ -369,9 +377,7 @@ export async function getProjectUsageBreakdown(
       count: Number(row.count),
     }))
     .filter((row) => row.count > 0)
-    .map((row) =>
-      buildBreakdownItem({ ...row, shareDenominator: eventObservationTotal }),
-    );
+    .map((row) => buildBreakdownItem({ ...row, shareDenominator: totalCount }));
 
   return {
     from: from.toISOString(),
