@@ -93,9 +93,17 @@ struct JsonRpcEnvelope {
 }
 
 #[derive(Default, Deserialize)]
+struct McpCompletionRef {
+    #[serde(rename = "type")]
+    ref_type: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
 struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
+    #[serde(rename = "ref")]
+    completion_ref: Option<McpCompletionRef>,
     #[serde(rename = "protocolVersion")]
     protocol_version: Option<Value>,
     #[serde(rename = "_meta")]
@@ -107,6 +115,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) method: String,
     pub(crate) is_client_response: bool,
     pub(crate) target_name: Option<String>,
+    completion_ref_type: Option<String>,
     pub(crate) era: McpProtocolEra,
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
@@ -151,13 +160,18 @@ pub(crate) fn is_valid_session_id(value: &str) -> bool {
 pub(crate) fn extract_response_session_id(
     headers: &HeaderMap,
     era: McpProtocolEra,
-) -> Option<HeaderValue> {
-    if era != McpProtocolEra::Legacy {
+    is_success: bool,
+) -> Option<&str> {
+    if era != McpProtocolEra::Legacy || !is_success {
         return None;
     }
-    let value = headers.get(MCP_SESSION_ID_HEADER)?;
-    let raw = value.to_str().ok()?.trim();
-    is_valid_session_id(raw).then(|| value.clone())
+    let mut values = headers.get_all(MCP_SESSION_ID_HEADER).iter();
+    let first = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    let raw = first.to_str().ok()?.trim();
+    is_valid_session_id(raw).then_some(raw)
 }
 
 pub(crate) fn validate_delete_headers(
@@ -284,6 +298,9 @@ pub(crate) fn parse_mcp_request(
         None => McpParamsHead::default(),
     };
     let target_name = extract_target_name(&method, &params_head);
+    let completion_ref_type = params_head
+        .completion_ref
+        .and_then(|reference| reference.ref_type);
     let params_meta = params_head.meta.as_ref();
     let params_protocol_version = params_head
         .protocol_version
@@ -306,6 +323,7 @@ pub(crate) fn parse_mcp_request(
         method,
         is_client_response: false,
         target_name,
+        completion_ref_type,
         era,
         protocol_version,
         session_id,
@@ -378,6 +396,7 @@ fn try_parse_legacy_client_response(
         method: String::new(),
         is_client_response: true,
         target_name: None,
+        completion_ref_type: None,
         era: McpProtocolEra::Legacy,
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
@@ -445,7 +464,13 @@ fn validate_protocol_and_metadata_headers(
                 Some(requested_version),
             ));
         }
-        let session_id = optional_session_id_header(headers, error_id)?;
+        // Strip inbound Mcp-Session-Id on `initialize` to prevent session fixation;
+        // `notifications/initialized` still carries the newly issued session ID.
+        let session_id = if method == "initialize" {
+            None
+        } else {
+            optional_session_id_header(headers, error_id)?
+        };
         return Ok((
             McpProtocolEra::Legacy,
             header_version.map(|_| MCP_LEGACY_PROTOCOL_VERSION),
@@ -524,7 +549,10 @@ enum DisabledAction {
     DropNotification,
 }
 
-fn method_capability_gate(method: &str) -> Option<(McpCapability, DisabledAction)> {
+fn method_capability_gate(
+    method: &str,
+    completion_ref_type: Option<&str>,
+) -> Option<(McpCapability, DisabledAction)> {
     use DisabledAction::{DropNotification, EmptyList, MethodNotFound};
     use McpCapability::{Prompts, Resources, Tools};
 
@@ -543,6 +571,11 @@ fn method_capability_gate(method: &str) -> Option<(McpCapability, DisabledAction
         "notifications/resources/list_changed" | "notifications/resources/updated" => {
             Some((Resources, DropNotification))
         }
+        "completion/complete" => match completion_ref_type {
+            Some("ref/prompt") => Some((Prompts, MethodNotFound)),
+            Some("ref/resource") => Some((Resources, MethodNotFound)),
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -551,8 +584,10 @@ pub(crate) fn check_request_capabilities(
     request: &mut ParsedMcpRequest,
     server: &McpServerTarget,
 ) -> CapabilityDecision {
-    if let Some((capability, action)) = method_capability_gate(request.method.as_str())
-        && server.is_disabled(capability)
+    if let Some((capability, action)) = method_capability_gate(
+        request.method.as_str(),
+        request.completion_ref_type.as_deref(),
+    ) && server.is_disabled(capability)
     {
         let response_id = request.id.as_ref().unwrap_or(&Value::Null);
         return match action {
@@ -579,33 +614,47 @@ pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -
     method == "initialize" || (method == "server/discover" && server.has_disabled_capabilities())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FilterOutcome {
+    Unchanged,
+    Modified,
+    Invalid,
+}
+
 /// Validates negotiated `initialize` protocol versions and strips disabled
 /// server capabilities from an upstream `server/discover` or `initialize`
-/// response in place. Returns `true` only when the payload was modified so
-/// callers can forward original bytes verbatim whenever no edit occurred.
+/// response in place. Returns `FilterOutcome::Modified` only when the payload
+/// was edited so callers can forward original bytes verbatim whenever no edit
+/// occurred.
 pub(crate) fn filter_upstream_json_response(
     value: &mut Value,
     method: &str,
     server: &McpServerTarget,
-) -> bool {
-    if method == "initialize"
-        && let Some(negotiated) = value
-            .get("result")
-            .and_then(|result| result.get("protocolVersion"))
-            .and_then(Value::as_str)
-        && negotiated != MCP_LEGACY_PROTOCOL_VERSION
-    {
-        let id = value.get("id").cloned().unwrap_or(Value::Null);
-        *value = jsonrpc_error(
-            &id,
-            JSONRPC_UNSUPPORTED_PROTOCOL_VERSION,
-            "Upstream MCP server negotiated an unsupported protocol version",
-            Some(json!({
-                "supported": SUPPORTED_MCP_PROTOCOL_VERSIONS,
-                "requested": negotiated,
-            })),
-        );
-        return true;
+) -> FilterOutcome {
+    if !value.is_object() {
+        return FilterOutcome::Invalid;
+    }
+
+    if method == "initialize" && value.get("error").is_none() {
+        let Some(result) = value.get("result").and_then(Value::as_object) else {
+            return FilterOutcome::Invalid;
+        };
+        let negotiated = result.get("protocolVersion").and_then(Value::as_str);
+        if negotiated != Some(MCP_LEGACY_PROTOCOL_VERSION) {
+            let id = value.get("id").cloned().unwrap_or(Value::Null);
+            let mut data = Map::new();
+            data.insert("supported".into(), json!(SUPPORTED_MCP_PROTOCOL_VERSIONS));
+            if let Some(requested) = negotiated {
+                data.insert("requested".into(), json!(requested));
+            }
+            *value = jsonrpc_error(
+                &id,
+                JSONRPC_UNSUPPORTED_PROTOCOL_VERSION,
+                "Upstream MCP server negotiated an unsupported protocol version",
+                Some(Value::Object(data)),
+            );
+            return FilterOutcome::Modified;
+        }
     }
 
     if matches!(method, "server/discover" | "initialize")
@@ -621,10 +670,12 @@ pub(crate) fn filter_upstream_json_response(
                 modified = true;
             }
         }
-        return modified;
+        if modified {
+            return FilterOutcome::Modified;
+        }
     }
 
-    false
+    FilterOutcome::Unchanged
 }
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of

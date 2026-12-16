@@ -23,9 +23,10 @@ import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 
 const MIN_KEY_LENGTH_FOR_SUFFIX = 9;
 const VERIFY_TIMEOUT_MS = 10_000;
-const DELETE_TIMEOUT_MS = 5_000;
+const DELETE_TIMEOUT_MS = 2_000;
 const MAX_HANDSHAKE_RESPONSE_BYTES = 256 * 1024;
 const MCP_LEGACY_PROTOCOL_VERSION = "2025-11-25";
+const MCP_SESSION_ID_PATTERN = /^[\x21-\x7E]{1,1024}$/;
 const MCP_CLIENT_INFO = {
   name: "langfuse-ai-gateway",
   version: "1.0.0",
@@ -53,11 +54,13 @@ export async function postGatewayMcpToolsListRequest(params: {
   requestId?: number;
   cursor?: string;
   timeoutMs?: number;
+  deadlineMs?: number;
   session?: GatewayMcpToolsListSession | null;
   customFetchFn?: typeof fetch;
 }): Promise<GatewayMcpToolsListResult> {
   const fetchFn = resolveMcpFetch(params);
   const timeoutMs = params.timeoutMs ?? VERIFY_TIMEOUT_MS;
+  const deadlineMs = params.deadlineMs ?? Date.now() + timeoutMs;
   const requestId = params.requestId ?? 1;
 
   if (params.session) {
@@ -68,7 +71,7 @@ export async function postGatewayMcpToolsListRequest(params: {
       session: params.session,
       requestId,
       cursor: params.cursor,
-      timeoutMs,
+      timeoutMs: remainingTimeoutMs(deadlineMs, timeoutMs),
     });
     return { response, session: params.session };
   }
@@ -79,7 +82,7 @@ export async function postGatewayMcpToolsListRequest(params: {
     authHeader: params.authHeader,
     requestId,
     cursor: params.cursor,
-    timeoutMs,
+    timeoutMs: remainingTimeoutMs(deadlineMs, timeoutMs),
   });
 
   if (modernResponse.status !== 400) {
@@ -109,6 +112,7 @@ export async function postGatewayMcpToolsListRequest(params: {
     requestId,
     cursor: params.cursor,
     timeoutMs,
+    deadlineMs,
   });
 }
 
@@ -201,6 +205,11 @@ export class GatewayMcpCredentialService {
     try {
       await response.body?.cancel().catch(() => {});
 
+      if (response.status >= 300 && response.status < 400) {
+        throw new InvalidRequestError(
+          "Configured MCP server URL returned a redirect; configure the final URL.",
+        );
+      }
       if (response.status === 401 || response.status === 403) {
         throw new InvalidRequestError(
           `Upstream MCP server rejected this API key (HTTP ${response.status}). Check your key and try again.`,
@@ -530,8 +539,19 @@ function resolveMcpFetch(params: {
         ? { [params.authHeader.name]: params.authHeader.value }
         : {},
       logContext: params.logContext,
+      followRedirects: false,
     })
   );
+}
+
+function remainingTimeoutMs(deadlineMs: number, maxMs: number): number {
+  const remaining = deadlineMs - Date.now();
+  if (remaining <= 0) {
+    const error = new Error("Upstream MCP request timed out");
+    error.name = "TimeoutError";
+    throw error;
+  }
+  return Math.min(maxMs, remaining);
 }
 
 function sendModernToolsList(params: {
@@ -610,6 +630,7 @@ async function runLegacyToolsListHandshake(params: {
   requestId: number;
   cursor?: string;
   timeoutMs: number;
+  deadlineMs: number;
 }): Promise<GatewayMcpToolsListResult> {
   const initResponse = await params.fetchFn(params.url, {
     method: "POST",
@@ -630,20 +651,48 @@ async function runLegacyToolsListHandshake(params: {
         clientInfo: MCP_CLIENT_INFO,
       },
     }),
-    signal: AbortSignal.timeout(params.timeoutMs),
+    signal: AbortSignal.timeout(
+      remainingTimeoutMs(params.deadlineMs, params.timeoutMs),
+    ),
   });
 
   if (!initResponse.ok) {
     return { response: initResponse, session: null };
   }
 
-  const rawSessionId = initResponse.headers.get("mcp-session-id")?.trim() ?? "";
-  const sessionId = rawSessionId.length > 0 ? rawSessionId : null;
+  const rawSessionHeader = initResponse.headers.get("mcp-session-id");
+  const trimmedSessionId = rawSessionHeader?.trim() ?? "";
+  if (
+    trimmedSessionId.length > 0 &&
+    !MCP_SESSION_ID_PATTERN.test(trimmedSessionId)
+  ) {
+    await initResponse.body?.cancel().catch(() => {});
+    return {
+      response: new Response(
+        JSON.stringify({
+          error: {
+            message: "Upstream MCP server returned an invalid Mcp-Session-Id",
+          },
+        }),
+        { status: 400, headers: { "content-type": "application/json" } },
+      ),
+      session: null,
+    };
+  }
+  const sessionId = trimmedSessionId.length > 0 ? trimmedSessionId : null;
   const initPayload = await readInitializePayload(initResponse);
+  const rawNegotiated =
+    initPayload && isPlainRecord(initPayload.result)
+      ? initPayload.result.protocolVersion
+      : null;
+  const validNegotiated =
+    typeof rawNegotiated === "string" &&
+    rawNegotiated.trim() === MCP_LEGACY_PROTOCOL_VERSION;
   if (
     !initPayload ||
     initPayload.error !== undefined ||
-    !isPlainRecord(initPayload.result)
+    !isPlainRecord(initPayload.result) ||
+    !validNegotiated
   ) {
     if (sessionId) {
       await closeGatewayMcpSession({
@@ -660,7 +709,7 @@ async function runLegacyToolsListHandshake(params: {
           initPayload ?? {
             error: {
               message:
-                "Upstream MCP server returned an invalid initialize response",
+                "Upstream MCP server returned an invalid or unsupported initialize response",
             },
           },
         ),
@@ -670,11 +719,7 @@ async function runLegacyToolsListHandshake(params: {
     };
   }
 
-  const rawNegotiated = initPayload.result.protocolVersion;
-  const protocolVersion =
-    typeof rawNegotiated === "string" && rawNegotiated.trim().length > 0
-      ? rawNegotiated.trim()
-      : MCP_LEGACY_PROTOCOL_VERSION;
+  const protocolVersion = MCP_LEGACY_PROTOCOL_VERSION;
   const session: GatewayMcpToolsListSession = { protocolVersion, sessionId };
 
   try {
@@ -693,10 +738,16 @@ async function runLegacyToolsListHandshake(params: {
         jsonrpc: "2.0",
         method: "notifications/initialized",
       }),
-      signal: AbortSignal.timeout(params.timeoutMs),
+      signal: AbortSignal.timeout(
+        remainingTimeoutMs(params.deadlineMs, params.timeoutMs),
+      ),
     });
 
-    if (notifResponse.status === 401 || notifResponse.status === 403) {
+    if (
+      notifResponse.status === 401 ||
+      notifResponse.status === 403 ||
+      (notifResponse.status >= 300 && notifResponse.status < 400)
+    ) {
       return { response: notifResponse, session };
     }
     await notifResponse.body?.cancel().catch(() => {});
@@ -708,7 +759,7 @@ async function runLegacyToolsListHandshake(params: {
       session,
       requestId: params.requestId,
       cursor: params.cursor,
-      timeoutMs: params.timeoutMs,
+      timeoutMs: remainingTimeoutMs(params.deadlineMs, params.timeoutMs),
     });
     return { response, session };
   } catch (error) {
@@ -734,7 +785,7 @@ function shouldFallbackFromModern400(rawBody: string): boolean {
     return true;
   }
   const code = parsed.error.code;
-  if (code === -32020 || code === -32021) {
+  if (typeof code === "string" || code === -32020 || code === -32021) {
     return false;
   }
   if (code === -32022 && isPlainRecord(parsed.error.data)) {
@@ -799,6 +850,7 @@ export async function readMcpSseJsonRpcPayload(
   const decoder = new TextDecoder();
   let totalBytes = 0;
   let pending = "";
+  let skipLeadingLf = false;
 
   try {
     while (true) {
@@ -810,22 +862,43 @@ export async function readMcpSseJsonRpcPayload(
         throw new McpResponseTooLargeError();
       }
 
-      pending += decoder.decode(value, { stream: true });
-      const hasTrailingCr = pending.endsWith("\r");
-      const toProcess = hasTrailingCr ? pending.slice(0, -1) : pending;
-      const parts = normalizeLineEndings(toProcess).split("\n\n");
-      pending = (parts.pop() ?? "") + (hasTrailingCr ? "\r" : "");
+      let chunk = decoder.decode(value, { stream: true });
+      if (skipLeadingLf) {
+        skipLeadingLf = false;
+        if (chunk.startsWith("\n")) {
+          chunk = chunk.slice(1);
+        }
+      }
+      if (chunk.endsWith("\r")) {
+        skipLeadingLf = true;
+      }
+      const normalizedChunk = normalizeLineEndings(chunk);
+      const prevLen = pending.length;
+      pending += normalizedChunk;
 
-      const matched = consumeEvents(parts);
-      if (matched) {
-        await reader.cancel().catch(() => {});
-        return matched;
+      let searchFrom = Math.max(0, prevLen - 1);
+      let sepIdx = pending.indexOf("\n\n", searchFrom);
+      while (sepIdx !== -1) {
+        const event = pending.slice(0, sepIdx);
+        pending = pending.slice(sepIdx + 2);
+        const matched = consumeEvents([event]);
+        if (matched) {
+          await reader.cancel().catch(() => {});
+          return matched;
+        }
+        searchFrom = 0;
+        sepIdx = pending.indexOf("\n\n", searchFrom);
       }
     }
 
-    pending += decoder.decode();
+    const tail = decoder.decode();
+    if (tail.length > 0) {
+      const adjustedTail =
+        skipLeadingLf && tail.startsWith("\n") ? tail.slice(1) : tail;
+      pending += normalizeLineEndings(adjustedTail);
+    }
     if (pending.trim().length > 0) {
-      const matched = consumeEvents([normalizeLineEndings(pending)]);
+      const matched = consumeEvents(pending.split("\n\n"));
       if (matched) return matched;
     }
   } finally {

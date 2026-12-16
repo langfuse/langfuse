@@ -1045,7 +1045,8 @@ describe("AI gateway MCP end-to-end", () => {
           });
           expect(initResponse.status).toBe(200);
           const sessionId = initResponse.headers.get("mcp-session-id");
-          expect(sessionId).toBeTruthy();
+          expect(sessionId).toMatch(/^lf1\.[0-9a-f]{32}\.sess-/);
+          const upstreamSessionId = sessionId!.split(".").slice(2).join(".");
           const initBody = (await parseMcpJsonRpcPayload(initResponse)) as {
             result?: {
               protocolVersion?: string;
@@ -1117,8 +1118,23 @@ describe("AI gateway MCP end-to-end", () => {
             result?: { content?: Array<{ type?: string; text?: string }> };
           };
           expect(toolCallBody.result?.content?.[0]?.text).toBe(
-            `session=${sessionId} msg=hello`,
+            `session=${upstreamSessionId} msg=hello`,
           );
+
+          // Raw/tampered session ID is rejected with 404 before reaching upstream.
+          const forgedSessionRes = await postLegacy(
+            {
+              jsonrpc: "2.0",
+              id: 31,
+              method: "tools/list",
+              params: {},
+            },
+            {
+              "MCP-Protocol-Version": "2025-11-25",
+              "Mcp-Session-Id": upstreamSessionId,
+            },
+          );
+          expect(forgedSessionRes.status).toBe(404);
 
           // DELETE with 2026-07-28 is rejected with 405 and leaves the 2025 session active.
           const modernDeleteResponse = await fetch(endpoint, {
@@ -1131,7 +1147,7 @@ describe("AI gateway MCP end-to-end", () => {
           });
           expect(modernDeleteResponse.status).toBe(405);
           expect(modernDeleteResponse.headers.get("allow")).toBe("POST");
-          expect(upstream.activeSessions.has(sessionId!)).toBe(true);
+          expect(upstream.activeSessions.has(upstreamSessionId)).toBe(true);
 
           // DELETE on 2025-11-25 terminates the upstream session; follow-up calls return 404.
           const legacyDeleteResponse = await fetch(endpoint, {
@@ -1142,8 +1158,8 @@ describe("AI gateway MCP end-to-end", () => {
             },
           });
           expect(legacyDeleteResponse.status).toBe(204);
-          expect(upstream.activeSessions.has(sessionId!)).toBe(false);
-          expect(upstream.deletedSessionIds).toContain(sessionId);
+          expect(upstream.activeSessions.has(upstreamSessionId)).toBe(false);
+          expect(upstream.deletedSessionIds).toContain(upstreamSessionId);
 
           const postDeleteListResponse = await postLegacy(
             {

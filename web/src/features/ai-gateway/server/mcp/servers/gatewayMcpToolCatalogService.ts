@@ -37,6 +37,7 @@ const MCP_TOOLS_REFRESH_LOCK_PREFIX = `${MCP_TOOLS_CACHE_PREFIX}-refresh`;
 const MCP_TOOLS_CACHE_TTL_SECONDS = 5 * 60;
 const MCP_TOOLS_REFRESH_WINDOW_SECONDS = 30;
 const REQUEST_TIMEOUT_MS = 10_000;
+const CATALOG_TOTAL_TIMEOUT_MS = 25_000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_PAGES = 10;
 const MAX_TOOLS = 1000;
@@ -428,6 +429,7 @@ export class GatewayMcpToolCatalogService {
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
     let session: GatewayMcpToolsListSession | null = null;
+    const deadlineMs = Date.now() + CATALOG_TOTAL_TIMEOUT_MS;
 
     try {
       for (let page = 1; page <= MAX_PAGES; page++) {
@@ -438,6 +440,7 @@ export class GatewayMcpToolCatalogService {
           requestId: page,
           cursor,
           timeoutMs: REQUEST_TIMEOUT_MS,
+          deadlineMs,
           session,
           customFetchFn: this.customFetchFn,
         });
@@ -445,6 +448,12 @@ export class GatewayMcpToolCatalogService {
         const { response } = result;
 
         if (!response.ok) {
+          await response.body?.cancel().catch(() => {});
+          if (response.status >= 300 && response.status < 400) {
+            throw new McpToolDiscoveryError(
+              "Configured MCP server URL returned a redirect; configure the final URL.",
+            );
+          }
           if (
             (response.status === 401 || response.status === 403) &&
             authHeader

@@ -88,6 +88,7 @@ pub struct ControlPlaneConfig {
     plain_http: bool,
     service_key: SecretString,
     hop_token: Box<str>,
+    mcp_session_key: [u8; 32],
     resolve_limits: ControlPlaneLimits,
     models_limits: ControlPlaneLimits,
     spend_usage_limits: ControlPlaneLimits,
@@ -146,6 +147,7 @@ impl ControlPlaneConfig {
             web_url: url,
             plain_http,
             hop_token: signing::hop_token(service_key).into_boxed_str(),
+            mcp_session_key: signing::mcp_session_key(service_key),
             service_key: service_key.into(),
             resolve_limits: ControlPlaneLimits {
                 timeout: Duration::from_secs(5),
@@ -185,6 +187,10 @@ impl ControlPlaneConfig {
     pub(crate) fn hop_token(&self) -> &str {
         &self.hop_token
     }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        &self.mcp_session_key
+    }
 }
 
 /// Reuses the HTTP connection pool; credentials belong exclusively to each request.
@@ -219,6 +225,10 @@ impl ControlPlaneClient {
 
     pub(crate) fn hop_token(&self) -> &str {
         self.config.hop_token()
+    }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        self.config.mcp_session_key()
     }
 
     /// Open a pooled connection to Web so the first resolution skips connection setup.

@@ -374,6 +374,10 @@ impl InferenceService {
         self.control_plane.hop_token()
     }
 
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        self.control_plane.mcp_session_key()
+    }
+
     pub(crate) async fn fetch_model_catalog(
         &self,
         gateway_key: &str,

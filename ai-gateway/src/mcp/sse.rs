@@ -23,14 +23,19 @@ use crate::{
 
 use super::{
     errors::apply_mcp_response_headers,
-    protocol::{extract_response_outcome, filter_upstream_json_response},
+    protocol::{FilterOutcome, extract_response_outcome, filter_upstream_json_response},
     telemetry::McpTelemetrySession,
 };
 
-const MAX_FILTERED_SSE_EVENT_BYTES: usize = 16 * 1024 * 1024;
+// Handshake (`initialize`) and capability discovery (`server/discover`) SSE
+// events carry small capability metadata; capping each buffered event to
+// 512 KiB keeps flat-buffer memory well within the per-request reservation
+// and avoids blocking Tokio async workers on huge JSON parses.
+const MAX_FILTERED_SSE_EVENT_BYTES: usize = 512 * 1024;
 
 pub(super) struct SseResponseFilter {
     pub(super) method: String,
+    pub(super) expected_id: Option<Value>,
     pub(super) server: McpServerTarget,
 }
 
@@ -188,9 +193,8 @@ enum FirstEventState {
 struct FilteredSseStream<S> {
     inner: Pin<Box<S>>,
     filter: SseResponseFilter,
-    event_lines: Vec<Vec<u8>>,
-    current_line: Vec<u8>,
-    buffered_bytes: usize,
+    event_buf: Vec<u8>,
+    line_has_bytes: bool,
     skip_lf: bool,
     first_event: FirstEventState,
     pending: VecDeque<Result<Bytes, ProviderError>>,
@@ -202,14 +206,21 @@ impl<S> FilteredSseStream<S> {
         Self {
             inner: Box::pin(inner),
             filter,
-            event_lines: Vec::new(),
-            current_line: Vec::new(),
-            buffered_bytes: 0,
+            event_buf: Vec::new(),
+            line_has_bytes: false,
             skip_lf: false,
             first_event: FirstEventState::Pending,
             pending: VecDeque::new(),
             finished: false,
         }
+    }
+
+    fn push_event_byte(&mut self, byte: u8) -> Result<(), ProviderError> {
+        if self.event_buf.len() >= MAX_FILTERED_SSE_EVENT_BYTES {
+            return Err(ProviderError::Transport);
+        }
+        self.event_buf.push(byte);
+        Ok(())
     }
 
     fn push_bytes(&mut self, bytes: &[u8]) -> Result<(), ProviderError> {
@@ -223,18 +234,15 @@ impl<S> FilteredSseStream<S> {
             }
             if byte == b'\r' || byte == b'\n' {
                 self.skip_lf = byte == b'\r';
-                if self.current_line.is_empty() {
-                    self.flush_event(&mut out)?;
+                if self.line_has_bytes {
+                    self.push_event_byte(b'\n')?;
+                    self.line_has_bytes = false;
                 } else {
-                    self.event_lines
-                        .push(std::mem::take(&mut self.current_line));
+                    self.flush_event(&mut out)?;
                 }
             } else {
-                if self.buffered_bytes >= MAX_FILTERED_SSE_EVENT_BYTES {
-                    return Err(ProviderError::Transport);
-                }
-                self.current_line.push(byte);
-                self.buffered_bytes += 1;
+                self.push_event_byte(byte)?;
+                self.line_has_bytes = true;
             }
         }
         if !out.is_empty() {
@@ -244,11 +252,11 @@ impl<S> FilteredSseStream<S> {
     }
 
     fn finish_eof(&mut self) -> Result<(), ProviderError> {
-        if !self.current_line.is_empty() {
-            self.event_lines
-                .push(std::mem::take(&mut self.current_line));
+        if self.line_has_bytes {
+            self.push_event_byte(b'\n')?;
+            self.line_has_bytes = false;
         }
-        if !self.event_lines.is_empty() {
+        if !self.event_buf.is_empty() {
             let mut out = Vec::new();
             self.flush_event(&mut out)?;
             if !out.is_empty() {
@@ -259,16 +267,16 @@ impl<S> FilteredSseStream<S> {
     }
 
     fn flush_event(&mut self, out: &mut Vec<u8>) -> Result<(), ProviderError> {
-        self.buffered_bytes = 0;
-        let lines = std::mem::take(&mut self.event_lines);
-        if lines.is_empty() {
+        let raw_event = std::mem::take(&mut self.event_buf);
+        if raw_event.is_empty() {
             out.push(b'\n');
             return Ok(());
         }
 
+        let trimmed = raw_event.strip_suffix(b"\n").unwrap_or(&raw_event);
         let mut data_payload = Vec::new();
         let mut has_data = false;
-        for line in &lines {
+        for line in trimmed.split(|&byte| byte == b'\n') {
             if let Some(value) = line
                 .strip_prefix(b"data:")
                 .map(|value| value.strip_prefix(b" ").unwrap_or(value))
@@ -278,7 +286,7 @@ impl<S> FilteredSseStream<S> {
                 }
                 data_payload.extend_from_slice(value);
                 has_data = true;
-            } else if line.as_slice() == b"data" {
+            } else if line == b"data" {
                 if has_data {
                     data_payload.push(b'\n');
                 }
@@ -286,33 +294,45 @@ impl<S> FilteredSseStream<S> {
             }
         }
 
-        if !has_data {
-            emit_raw_lines(&lines, out);
+        if !has_data || data_payload.is_empty() {
+            emit_raw_event(&raw_event, out);
             return Ok(());
         }
 
         let Ok(mut value) = serde_json::from_slice::<Value>(&data_payload) else {
             return Err(ProviderError::Transport);
         };
-        let modified =
+        if is_jsonrpc_notification(&value) {
+            emit_raw_event(&raw_event, out);
+            return Ok(());
+        }
+
+        let outcome =
             filter_upstream_json_response(&mut value, &self.filter.method, &self.filter.server);
-        if self.first_event == FirstEventState::Pending {
+        if outcome == FilterOutcome::Invalid {
+            return Err(ProviderError::Transport);
+        }
+        let id_matches = match self.filter.expected_id.as_ref() {
+            Some(expected) => value.get("id") == Some(expected),
+            None => true,
+        };
+        if self.first_event == FirstEventState::Pending && id_matches {
             if value.get("error").is_some() {
                 self.first_event = FirstEventState::Error;
             } else if value.get("result").is_some() {
                 self.first_event = FirstEventState::Result;
             }
         }
-        if !modified {
-            emit_raw_lines(&lines, out);
+        if outcome == FilterOutcome::Unchanged {
+            emit_raw_event(&raw_event, out);
             return Ok(());
         }
 
         let Ok(serialized) = serde_json::to_vec(&value) else {
             return Err(ProviderError::Transport);
         };
-        for line in &lines {
-            if line.starts_with(b"data:") || line.as_slice() == b"data" {
+        for line in trimmed.split(|&byte| byte == b'\n') {
+            if line.starts_with(b"data:") || line == b"data" {
                 continue;
             }
             out.extend_from_slice(line);
@@ -325,11 +345,15 @@ impl<S> FilteredSseStream<S> {
     }
 }
 
-fn emit_raw_lines(lines: &[Vec<u8>], out: &mut Vec<u8>) {
-    for line in lines {
-        out.extend_from_slice(line);
-        out.push(b'\n');
-    }
+fn is_jsonrpc_notification(value: &Value) -> bool {
+    value.is_object()
+        && value.get("method").is_some()
+        && value.get("result").is_none()
+        && value.get("error").is_none()
+}
+
+fn emit_raw_event(raw_event: &[u8], out: &mut Vec<u8>) {
+    out.extend_from_slice(raw_event);
     out.push(b'\n');
 }
 

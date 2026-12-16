@@ -18,6 +18,7 @@ use crate::{
     observability::Wait,
     resolution::{
         McpAuthType, McpCredentialStatus, McpResolvedContext, McpServerTarget, ResolutionError,
+        signing::{McpSessionScope, unwrap_mcp_session_id, wrap_mcp_session_id},
     },
     telemetry::McpObservationLevel,
 };
@@ -30,12 +31,12 @@ use super::{
         upstream_credential_error_response, upstream_rejected_reason,
     },
     protocol::{
-        CapabilityDecision, DeleteHeaderRejection, MCP_METHOD_HEADER, MCP_NAME_HEADER,
-        MCP_PARAM_HEADER_PREFIX, MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_ID_HEADER,
-        McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest, check_request_capabilities,
-        extract_response_outcome, extract_response_session_id, filter_upstream_json_response,
-        needs_response_filtering, parse_mcp_request, validate_delete_headers,
-        validate_http_headers,
+        CapabilityDecision, DeleteHeaderRejection, FilterOutcome, MCP_METHOD_HEADER,
+        MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX, MCP_PROTOCOL_VERSION_HEADER,
+        MCP_SESSION_ID_HEADER, McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest,
+        check_request_capabilities, extract_response_outcome, extract_response_session_id,
+        filter_upstream_json_response, jsonrpc_error, needs_response_filtering, parse_mcp_request,
+        validate_delete_headers, validate_http_headers,
     },
     sse::{SseRelayConfig, SseResponseFilter, relay_sse_response},
     telemetry::McpTelemetrySession,
@@ -43,6 +44,81 @@ use super::{
 
 const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const FORWARDED_TRACE_HEADERS: &[&str] = &["traceparent", "tracestate", "baggage"];
+const JSONRPC_SESSION_NOT_FOUND: i64 = -32000;
+
+struct McpSessionBinding {
+    key: [u8; 32],
+    organization_id: String,
+    server_id: String,
+    principal: String,
+}
+
+impl McpSessionBinding {
+    fn new(key: &[u8; 32], resolved: &McpResolvedContext) -> Self {
+        let attribution = resolved.attribution();
+        let principal = match attribution.user_id() {
+            Some(user_id) => format!("user:{user_id}"),
+            None => format!("key:{}", attribution.key_id()),
+        };
+        Self {
+            key: *key,
+            organization_id: attribution.organization_id().as_str().to_owned(),
+            server_id: resolved.server().id().to_owned(),
+            principal,
+        }
+    }
+
+    fn scope(&self) -> McpSessionScope<'_> {
+        McpSessionScope {
+            organization_id: &self.organization_id,
+            server_id: &self.server_id,
+            principal: &self.principal,
+        }
+    }
+
+    fn unwrap_request_session(&self, parsed: &mut ParsedMcpRequest) -> bool {
+        if parsed.era == McpProtocolEra::Legacy
+            && let Some(client_sid) = parsed.session_id.as_deref()
+        {
+            let Some(upstream_sid) = self.unwrap(client_sid) else {
+                return false;
+            };
+            parsed.session_id = Some(upstream_sid.to_owned());
+        }
+        true
+    }
+
+    fn unwrap<'a>(&self, client_sid: &'a str) -> Option<&'a str> {
+        unwrap_mcp_session_id(&self.key, &self.scope(), client_sid)
+    }
+
+    fn wrap_from_headers(
+        &self,
+        headers: &HeaderMap,
+        era: McpProtocolEra,
+        is_success: bool,
+    ) -> Option<HeaderValue> {
+        let raw_sid = extract_response_session_id(headers, era, is_success)?;
+        let wrapped = wrap_mcp_session_id(&self.key, &self.scope(), raw_sid);
+        HeaderValue::from_str(&wrapped).ok()
+    }
+}
+
+fn invalid_session_response(
+    id: Option<&Value>,
+    protocol_version: Option<&'static str>,
+) -> Response {
+    json_mcp_response(
+        StatusCode::NOT_FOUND,
+        jsonrpc_error(
+            id.unwrap_or(&Value::Null),
+            JSONRPC_SESSION_NOT_FOUND,
+            "MCP session not found or expired",
+            None,
+        ),
+        protocol_version,
+    )
+}
 
 enum ProcessedUpstreamBody {
     Json {
@@ -56,11 +132,11 @@ enum ProcessedUpstreamBody {
 }
 
 impl ProcessedUpstreamBody {
-    fn is_json_error(&self) -> bool {
+    fn is_valid_json_result(&self) -> bool {
         matches!(
             self,
             Self::Json {
-                rpc_is_error: true,
+                rpc_is_error: false,
                 ..
             }
         )
@@ -192,7 +268,7 @@ pub(crate) async fn handle_mcp_delete(
         return http_error_response(&InferenceHttpError::UnsupportedEncoding, correlation);
     }
 
-    let parsed = match validate_delete_headers(request.headers()) {
+    let mut parsed = match validate_delete_headers(request.headers()) {
         Ok(parsed) => parsed,
         Err(DeleteHeaderRejection::ModernMethodNotAllowed) => {
             return method_not_allowed_response(
@@ -241,6 +317,12 @@ pub(crate) async fn handle_mcp_delete(
         return response;
     }
 
+    let session_binding = McpSessionBinding::new(inference.mcp_session_key(), &resolved);
+    let Some(upstream_sid) = session_binding.unwrap(&parsed.session_id) else {
+        return invalid_session_response(None, parsed.protocol_version);
+    };
+    parsed.session_id = upstream_sid.to_owned();
+
     let upstream_url = match validate_upstream_url(inference, resolved.server().url()) {
         Ok(url) => url,
         Err((code, message)) => {
@@ -271,6 +353,7 @@ pub(crate) async fn handle_mcp_delete(
     finalize_delete_response(
         upstream_response,
         resolved.server(),
+        &session_binding,
         parsed.protocol_version,
         started,
         execution_limits,
@@ -280,9 +363,14 @@ pub(crate) async fn handle_mcp_delete(
     .await
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "handles upstream DELETE response validation, session wrapping, and bounded body relay"
+)]
 async fn finalize_delete_response(
     upstream_response: reqwest::Response,
     server: &McpServerTarget,
+    session_binding: &McpSessionBinding,
     protocol_version: Option<&'static str>,
     started: Instant,
     execution_limits: crate::config::ExecutionLimits,
@@ -326,9 +414,10 @@ async fn finalize_delete_response(
             .cloned(),
         allow: upstream_response.headers().get(header::ALLOW).cloned(),
         protocol_version: status.is_success().then_some(protocol_version).flatten(),
-        session_id: extract_response_session_id(
+        session_id: session_binding.wrap_from_headers(
             upstream_response.headers(),
             McpProtocolEra::Legacy,
+            status.is_success(),
         ),
     };
 
@@ -437,6 +526,10 @@ async fn forward_mcp_request(
     reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
+    let session_binding = McpSessionBinding::new(inference.mcp_session_key(), &resolved);
+    if !session_binding.unwrap_request_session(&mut parsed) {
+        return invalid_session_response(parsed.id.as_ref(), parsed.protocol_version);
+    }
     let upstream_url = match validate_upstream_url(inference, resolved.server().url()) {
         Ok(url) => url,
         Err((code, message)) => {
@@ -490,6 +583,7 @@ async fn forward_mcp_request(
         upstream_response.headers(),
         resolved.server(),
         &req_info,
+        &session_binding,
         correlation,
     ) {
         let (status, level, error_message, response) = early_response;
@@ -498,28 +592,14 @@ async fn forward_mcp_request(
     }
 
     if is_sse_content_type(upstream_response.headers()) {
-        let is_success = upstream_response.status().is_success();
-        let response_version = is_success.then_some(req_info.protocol_version).flatten();
-        let session_id = extract_response_session_id(upstream_response.headers(), req_info.era);
-        let sse_filter = (is_success
-            && needs_response_filtering(&req_info.method, resolved.server()))
-        .then(|| SseResponseFilter {
-            method: req_info.method.clone(),
-            server: resolved.server().clone(),
-        });
-        return relay_sse_response(
-            upstream_response,
-            reservation,
-            telemetry_session,
-            SseRelayConfig {
-                protocol_version: response_version,
-                session_id,
-                filter: sse_filter,
-                max_execution_time: execution_limits.max_execution_time,
-                stall_timeout: execution_limits.stall_timeout,
-            },
-        )
-        .await;
+        let config = build_sse_relay_config(
+            &upstream_response,
+            resolved.server(),
+            &req_info,
+            &session_binding,
+            execution_limits,
+        );
+        return relay_sse_response(upstream_response, reservation, telemetry_session, config).await;
     }
 
     handle_buffered_upstream_response(
@@ -527,6 +607,7 @@ async fn forward_mcp_request(
         upstream_response,
         resolved.server(),
         &req_info,
+        &session_binding,
         reservation,
         telemetry_session,
         correlation,
@@ -535,11 +616,40 @@ async fn forward_mcp_request(
     .await
 }
 
+fn build_sse_relay_config(
+    upstream_response: &reqwest::Response,
+    server: &McpServerTarget,
+    req_info: &ForwardRequestInfo,
+    session_binding: &McpSessionBinding,
+    execution_limits: crate::config::ExecutionLimits,
+) -> SseRelayConfig {
+    let is_success = upstream_response.status().is_success();
+    let filter = (is_success && needs_response_filtering(&req_info.method, server)).then(|| {
+        SseResponseFilter {
+            method: req_info.method.clone(),
+            expected_id: req_info.id.clone(),
+            server: server.clone(),
+        }
+    });
+    SseRelayConfig {
+        protocol_version: is_success.then_some(req_info.protocol_version).flatten(),
+        session_id: session_binding.wrap_from_headers(
+            upstream_response.headers(),
+            req_info.era,
+            is_success,
+        ),
+        filter,
+        max_execution_time: execution_limits.max_execution_time,
+        stall_timeout: execution_limits.stall_timeout,
+    }
+}
+
 fn handle_upstream_short_circuit(
     status: StatusCode,
     upstream_headers: &HeaderMap,
     server: &McpServerTarget,
     req_info: &ForwardRequestInfo,
+    session_binding: &McpSessionBinding,
     correlation: &RequestCorrelation,
 ) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
     if status.is_redirection() {
@@ -585,7 +695,7 @@ fn handle_upstream_short_circuit(
         ));
     }
     if req_info.is_notification() && status == StatusCode::ACCEPTED {
-        let session_id = extract_response_session_id(upstream_headers, req_info.era);
+        let session_id = session_binding.wrap_from_headers(upstream_headers, req_info.era, true);
         return Some((
             StatusCode::ACCEPTED.as_u16(),
             McpObservationLevel::Default,
@@ -674,19 +784,21 @@ async fn await_upstream_send(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "finalizes non-SSE upstream MCP response with telemetry and CPU offloading"
+    reason = "finalizes non-SSE upstream MCP response with session wrapping, telemetry, and CPU offloading"
 )]
 async fn handle_buffered_upstream_response(
     inference: &InferenceService,
     upstream_response: reqwest::Response,
     server: &McpServerTarget,
     req_info: &ForwardRequestInfo,
+    session_binding: &McpSessionBinding,
     mut reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
     execution_limits: crate::config::ExecutionLimits,
 ) -> Response {
     let upstream_status = upstream_response.status();
+    let is_success = upstream_status.is_success();
     let mut forwarded_headers = ForwardedResponseHeaders {
         content_type: upstream_response
             .headers()
@@ -697,11 +809,12 @@ async fn handle_buffered_upstream_response(
             .get(header::RETRY_AFTER)
             .cloned(),
         allow: upstream_response.headers().get(header::ALLOW).cloned(),
-        protocol_version: upstream_status
-            .is_success()
-            .then_some(req_info.protocol_version)
-            .flatten(),
-        session_id: extract_response_session_id(upstream_response.headers(), req_info.era),
+        protocol_version: is_success.then_some(req_info.protocol_version).flatten(),
+        session_id: session_binding.wrap_from_headers(
+            upstream_response.headers(),
+            req_info.era,
+            is_success,
+        ),
     };
     let remaining_budget = execution_limits
         .max_execution_time
@@ -768,7 +881,7 @@ async fn handle_buffered_upstream_response(
     let delivery_deadline =
         tokio::time::Instant::now() + remaining_after_parse.max(execution_limits.stall_timeout);
 
-    if req_info.method == "initialize" && processed.is_json_error() {
+    if req_info.method == "initialize" && !processed.is_valid_json_result() {
         forwarded_headers.session_id = None;
     }
 
@@ -872,10 +985,14 @@ fn process_buffered_response(
     needs_telemetry: bool,
     include_content: bool,
 ) -> ProcessedUpstreamBody {
-    if body_bytes.is_empty() {
-        return ProcessedUpstreamBody::Raw(body_bytes);
-    }
     let filter_required = is_success_status && needs_response_filtering(method, server);
+    if body_bytes.is_empty() {
+        return if filter_required {
+            ProcessedUpstreamBody::UnparseableFiltered
+        } else {
+            ProcessedUpstreamBody::Raw(body_bytes)
+        };
+    }
     // Avoid allocating a serde_json::Value DOM altogether when nothing inspects
     // or mutates the body (e.g. tools/list or IngestionMode::None).
     if !filter_required && !needs_telemetry {
@@ -888,15 +1005,20 @@ fn process_buffered_response(
             ProcessedUpstreamBody::Raw(body_bytes)
         };
     };
-    let output_bytes =
-        if filter_required && filter_upstream_json_response(&mut json_value, method, server) {
-            let Ok(bytes) = serde_json::to_vec(&json_value) else {
-                return ProcessedUpstreamBody::UnparseableFiltered;
-            };
-            bytes
-        } else {
-            body_bytes
-        };
+    let output_bytes = if filter_required {
+        match filter_upstream_json_response(&mut json_value, method, server) {
+            FilterOutcome::Invalid => return ProcessedUpstreamBody::UnparseableFiltered,
+            FilterOutcome::Modified => {
+                let Ok(bytes) = serde_json::to_vec(&json_value) else {
+                    return ProcessedUpstreamBody::UnparseableFiltered;
+                };
+                bytes
+            }
+            FilterOutcome::Unchanged => body_bytes,
+        }
+    } else {
+        body_bytes
+    };
     let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
         let (is_error, error_message, output) =
             extract_response_outcome(&mut json_value, include_content);

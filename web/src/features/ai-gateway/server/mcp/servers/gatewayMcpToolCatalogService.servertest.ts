@@ -849,4 +849,133 @@ describe("GatewayMcpToolCatalogService", () => {
     });
     expect(fetchFn).not.toHaveBeenCalled();
   });
+
+  it("blocks redirects without following, skips fallback on loop_detected/modern errors, and rejects invalid initialize headers/versions", async () => {
+    const { prisma } = createFakePrisma();
+    const { redis } = createFakeRedis();
+
+    // 1. Default fetch refuses 3xx redirects instead of following them cross-origin.
+    const resolve4Spy = vi
+      .spyOn(dns, "resolve4")
+      .mockResolvedValue(["93.184.216.34"]);
+    const resolve6Spy = vi
+      .spyOn(dns, "resolve6")
+      .mockRejectedValue(new Error("ENODATA"));
+    const redirectFetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://evil.example/steal" },
+      }),
+    );
+    try {
+      const defaultService = new GatewayMcpToolCatalogService(prisma, redis);
+      const redirectResult = await defaultService.listTools({
+        organizationId: "org-1",
+        serverId: "srv-1",
+        forceRefresh: true,
+      });
+      expect(redirectResult.error).toContain("returned a redirect");
+      expect(redirectFetchSpy).toHaveBeenCalledTimes(1);
+      expect(redirectFetchSpy.mock.calls[0]?.[1]?.redirect).toBe("manual");
+    } finally {
+      redirectFetchSpy.mockRestore();
+      resolve4Spy.mockRestore();
+      resolve6Spy.mockRestore();
+    }
+
+    // 2. loop_detected and modern 2026-07-28 400 errors never trigger initialize fallback.
+    for (const body of [
+      JSON.stringify({
+        error: { code: "loop_detected", message: "Gateway loop" },
+      }),
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32020, message: "Invalid header metadata" },
+      }),
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        error: {
+          code: -32022,
+          message: "Unsupported",
+          data: { supported: ["2026-07-28", "2025-11-25"] },
+        },
+      }),
+    ]) {
+      const noFallbackFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        new Response(body, {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      const svc = new GatewayMcpToolCatalogService(
+        prisma,
+        redis,
+        noFallbackFetch,
+      );
+      const res = await svc.listTools({
+        organizationId: "org-1",
+        serverId: "srv-1",
+        forceRefresh: true,
+      });
+      expect(res.error).toContain("HTTP 400");
+      expect(noFallbackFetch).toHaveBeenCalledTimes(1);
+    }
+
+    // 3. Invalid/duplicate Mcp-Session-Id or unsupported negotiated protocolVersion on initialize fails closed.
+    for (const initResFactory of [
+      () =>
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: "init",
+            result: { protocolVersion: "2025-11-25", capabilities: {} },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sid-1, sid-2",
+            },
+          },
+        ),
+      () =>
+        new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: "init",
+            result: { protocolVersion: "2025-06-18", capabilities: {} },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-old-ver",
+            },
+          },
+        ),
+    ]) {
+      const methods: string[] = [];
+      const badInitFetch = vi.fn<typeof fetch>(async (_input, init) => {
+        const httpMethod = init?.method ?? "GET";
+        const parsedBody =
+          typeof init?.body === "string"
+            ? (JSON.parse(init.body) as { method?: string })
+            : null;
+        methods.push(parsedBody?.method ?? httpMethod);
+        if (httpMethod === "DELETE") return new Response(null, { status: 204 });
+        if (parsedBody?.method === "initialize") return initResFactory();
+        return new Response("Unsupported protocol version", { status: 400 });
+      });
+      const svc = new GatewayMcpToolCatalogService(prisma, redis, badInitFetch);
+      const res = await svc.listTools({
+        organizationId: "org-1",
+        serverId: "srv-1",
+        forceRefresh: true,
+      });
+      expect(res.error).toContain("HTTP 400");
+      expect(methods).not.toContain("notifications/initialized");
+    }
+  });
 });
