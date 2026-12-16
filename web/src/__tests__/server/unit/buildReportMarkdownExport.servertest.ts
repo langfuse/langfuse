@@ -606,8 +606,7 @@ describe("buildReportMarkdownExport", () => {
                 columns: ["Observation"],
                 rows: [
                   {
-                    traceId: "trace-1",
-                    observationId: "obs-1",
+                    id: "obs-1",
                     cells: [
                       "![exfil](https://evil.example/o.png) [phish](https://evil.example) <img src=x>",
                     ],
@@ -633,5 +632,51 @@ describe("buildReportMarkdownExport", () => {
     expect(result.markdown).toContain("&lt;script&gt;");
     expect(result.markdown).toContain("&lt;img src=x&gt;");
     expect(result.markdown).toContain("[safe docs](https://langfuse.com/docs)");
+  });
+
+  it("rejects exports exceeding the pre-compression uncompressed byte budget with HTTP 413", () => {
+    const hugeChunk = "a".repeat(5 * 1024 * 1024);
+    const hugeDoc = (id: string) => ({
+      documentId: id,
+      title: `Doc ${id}`,
+      properties: {},
+      blocks: [
+        {
+          id: `text-${id}`,
+          schema: "text@1" as const,
+          props: {},
+          content: [
+            {
+              type: "paragraph" as const,
+              content: [{ type: "text" as const, text: hugeChunk }],
+            },
+          ],
+        },
+      ],
+      resolvedBlocks: {},
+    });
+
+    const snapshot = makeBaseSnapshot({
+      layout: {
+        kind: "inbox",
+        documents: ["d1", "d2", "d3", "d4", "d5"],
+      },
+      documents: [
+        hugeDoc("d1"),
+        hugeDoc("d2"),
+        hugeDoc("d3"),
+        hugeDoc("d4"),
+        hugeDoc("d5"),
+      ],
+    });
+
+    expect(() =>
+      buildReportMarkdownExport({ snapshot, mode: "download" }),
+    ).toThrowError(
+      expect.objectContaining({
+        name: "PayloadTooLargeError",
+        httpCode: 413,
+      }),
+    );
   });
 });

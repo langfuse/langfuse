@@ -1,4 +1,4 @@
-import { assertUnreachable } from "@langfuse/shared";
+import { assertUnreachable, BaseError } from "@langfuse/shared";
 import { strToU8, zipSync } from "fflate";
 import { type z } from "zod";
 import {
@@ -149,6 +149,19 @@ function buildInboxReadme({
   return `${heading}\n\n${table}\n`;
 }
 
+const MAX_EXPORT_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
+
+function assertWithinExportByteBudget(bytes: number): void {
+  if (bytes > MAX_EXPORT_UNCOMPRESSED_BYTES) {
+    throw new BaseError(
+      "PayloadTooLargeError",
+      413,
+      "Report export exceeds maximum size limit.",
+      true,
+    );
+  }
+}
+
 function createZipArtifact({
   filename,
   files,
@@ -158,6 +171,11 @@ function createZipArtifact({
   files: Record<string, Uint8Array>;
   mtime: Date;
 }): ReportMarkdownExportArtifact {
+  let totalBytes = 0;
+  for (const content of Object.values(files)) {
+    totalBytes += content.byteLength;
+    assertWithinExportByteBudget(totalBytes);
+  }
   return {
     kind: "zip",
     filename,
@@ -182,6 +200,7 @@ function buildCopyExport({
     assetPrefix: "",
     usedAssetPaths: new Set(),
   });
+  assertWithinExportByteBudget(Buffer.byteLength(markdown, "utf8"));
 
   return {
     kind: "markdown",
@@ -211,6 +230,7 @@ function buildDefaultDownloadExport({
   });
 
   if (assets.length === 0) {
+    assertWithinExportByteBudget(Buffer.byteLength(markdown, "utf8"));
     return {
       kind: "markdown",
       filename: `${reportSlug}.md`,
@@ -218,11 +238,17 @@ function buildDefaultDownloadExport({
     };
   }
 
+  const markdownBytes = strToU8(markdown);
+  let totalBytes = markdownBytes.byteLength;
+  assertWithinExportByteBudget(totalBytes);
   const files: Record<string, Uint8Array> = {
-    [`${reportSlug}.md`]: strToU8(markdown),
+    [`${reportSlug}.md`]: markdownBytes,
   };
   for (const asset of assets) {
-    files[asset.path] = strToU8(asset.content);
+    const assetBytes = strToU8(asset.content);
+    totalBytes += assetBytes.byteLength;
+    assertWithinExportByteBudget(totalBytes);
+    files[asset.path] = assetBytes;
   }
 
   return createZipArtifact({ filename: `${reportSlug}.zip`, files, mtime });
@@ -242,6 +268,7 @@ function buildInboxDownloadExport({
   const usedAssetPaths = new Set<string>();
   const files: Record<string, Uint8Array> = {};
   const readmeEntries: InboxReadmeEntry[] = [];
+  let totalBytes = 0;
 
   for (const [index, document] of snapshot.documents.entries()) {
     const filename = allocateDocumentFilename(index, document, usedFilenames);
@@ -254,16 +281,25 @@ function buildInboxDownloadExport({
       assetPrefix: document.documentId,
       usedAssetPaths,
     });
-    files[filename] = strToU8(markdown);
+    const markdownBytes = strToU8(markdown);
+    totalBytes += markdownBytes.byteLength;
+    assertWithinExportByteBudget(totalBytes);
+    files[filename] = markdownBytes;
     for (const asset of assets) {
-      files[asset.path] = strToU8(asset.content);
+      const assetBytes = strToU8(asset.content);
+      totalBytes += assetBytes.byteLength;
+      assertWithinExportByteBudget(totalBytes);
+      files[asset.path] = assetBytes;
     }
     readmeEntries.push({ filename, document });
   }
 
-  files["README.md"] = strToU8(
+  const readmeBytes = strToU8(
     buildInboxReadme({ snapshot, entries: readmeEntries }),
   );
+  totalBytes += readmeBytes.byteLength;
+  assertWithinExportByteBudget(totalBytes);
+  files["README.md"] = readmeBytes;
 
   return createZipArtifact({ filename: `${reportSlug}.zip`, files, mtime });
 }

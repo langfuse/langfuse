@@ -1,15 +1,17 @@
 import {
   assertUnreachable,
+  BaseError,
   ForbiddenError,
   InvalidRequestError,
-  type Plan,
   UnauthorizedError,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
+import { type Session } from "next-auth";
 import { z } from "zod";
 import { env } from "@/src/env.mjs";
 import { recordInternalApiAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
 import { isReportsEnabled } from "@/src/features/feature-flags/utils";
+import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { buildReportMarkdownExport } from "@/src/features/reports/server/fns/buildReportMarkdownExport";
@@ -40,14 +42,52 @@ const ExportQuerySchema = z.object({
   documentId: ReportDocumentIdSchema.optional(),
 });
 
-function getProjectPlan(
-  organizations: { plan: Plan; projects: { id: string }[] }[],
+const MAX_IN_FLIGHT_EXPORTS_PER_USER = 2;
+const MAX_IN_FLIGHT_EXPORTS_PER_PROCESS = 20;
+
+let activeExportsInProcess = 0;
+const activeExportsByUser = new Map<string, number>();
+
+async function withReportExportInFlightLimit<T>(
+  userId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const userInFlight = activeExportsByUser.get(userId) ?? 0;
+  if (
+    activeExportsInProcess >= MAX_IN_FLIGHT_EXPORTS_PER_PROCESS ||
+    userInFlight >= MAX_IN_FLIGHT_EXPORTS_PER_USER
+  ) {
+    throw new BaseError(
+      "TooManyRequestsError",
+      429,
+      "Too many concurrent report exports. Please retry shortly.",
+      true,
+    );
+  }
+
+  activeExportsInProcess += 1;
+  activeExportsByUser.set(userId, userInFlight + 1);
+  try {
+    return await fn();
+  } finally {
+    activeExportsInProcess = Math.max(0, activeExportsInProcess - 1);
+    const remaining = (activeExportsByUser.get(userId) ?? 1) - 1;
+    if (remaining <= 0) {
+      activeExportsByUser.delete(userId);
+    } else {
+      activeExportsByUser.set(userId, remaining);
+    }
+  }
+}
+
+function getProjectOrganization(
+  organizations: NonNullable<Session["user"]>["organizations"],
   projectId: string,
-): Plan | null {
+) {
   return (
     organizations.find(({ projects }) =>
       projects.some(({ id }) => id === projectId),
-    )?.plan ?? null
+    ) ?? null
   );
 }
 
@@ -92,6 +132,29 @@ export default withMiddlewares({
       );
     }
 
+    const organization = getProjectOrganization(
+      session.user.organizations,
+      projectId,
+    );
+    if (organization) {
+      const rateLimitCheck =
+        await RateLimitService.getInstance().rateLimitRequest(
+          {
+            orgId: organization.id,
+            plan: organization.plan,
+            rateLimitOverrides:
+              organization.cloudConfig?.rateLimitOverrides ?? [],
+            projectId,
+            apiKeyId: "report-export-session",
+            publicKey: "report-export-session",
+          },
+          "public-api-metrics",
+        );
+      if (rateLimitCheck?.isRateLimited()) {
+        return rateLimitCheck.sendRestResponseIfLimited(res);
+      }
+    }
+
     const liveAccessEnabled =
       session.user.v4BetaEnabled === true &&
       env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy";
@@ -106,39 +169,42 @@ export default withMiddlewares({
       scope: "traces:read",
     });
 
-    const { snapshot, observationAudit } = await resolveReportExportSnapshot({
-      db: prisma,
-      projectId,
-      reportId,
-      ownerId: session.user.id,
-      revision,
-      target:
-        mode === "copy" ? { kind: "single", documentId } : { kind: "all" },
-      plan: getProjectPlan(session.user.organizations, projectId),
-      liveAccessEnabled,
-      hasMetricsRead,
-      hasTracesRead,
-    });
-
-    if (observationAudit.queried) {
-      await recordInternalApiAccess({ session, req }, projectId, {
-        route: "GET /api/reports/[reportId]/export",
-        resourceType: "observation",
-        action: "list",
-        resourceRefs: observationAudit.refs,
-        params: {
-          projectId,
-          reportId,
-          revision: snapshot.revision,
-          documentId: mode === "copy" ? documentId : undefined,
-          format,
-          mode,
-        },
-        resultCount: observationAudit.resultCount,
+    const userId = session.user.id;
+    const artifact = await withReportExportInFlightLimit(userId, async () => {
+      const { snapshot, observationAudit } = await resolveReportExportSnapshot({
+        db: prisma,
+        projectId,
+        reportId,
+        ownerId: userId,
+        revision,
+        target:
+          mode === "copy" ? { kind: "single", documentId } : { kind: "all" },
+        plan: organization?.plan ?? null,
+        liveAccessEnabled,
+        hasMetricsRead,
+        hasTracesRead,
       });
-    }
 
-    const artifact = buildReportMarkdownExport({ snapshot, mode });
+      if (observationAudit.queried) {
+        await recordInternalApiAccess({ session, req }, projectId, {
+          route: "GET /api/reports/[reportId]/export",
+          resourceType: "observation",
+          action: "list",
+          resourceRefs: observationAudit.refs,
+          params: {
+            projectId,
+            reportId,
+            revision: snapshot.revision,
+            documentId: mode === "copy" ? documentId : undefined,
+            format,
+            mode,
+          },
+          resultCount: observationAudit.resultCount,
+        });
+      }
+
+      return buildReportMarkdownExport({ snapshot, mode });
+    });
 
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
