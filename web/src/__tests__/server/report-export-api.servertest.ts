@@ -8,6 +8,7 @@ import { type Role } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import * as checkProjectAccess from "@/src/features/rbac/utils/checkProjectAccess";
 import handler from "@/src/pages/api/reports/[reportId]/export";
 import { type ReportBlock } from "@/src/features/reports/schema";
 import { saveDraft } from "@/src/features/reports/server/services/reportService";
@@ -503,5 +504,171 @@ describe("GET /api/reports/[reportId]/export", () => {
       mode: "copy",
     });
     expect(copyRes.status).toBe(400);
+  });
+
+  it("denies exporting a report when paired with a different project the caller can access", async () => {
+    const owner = await createTestUser();
+    const otherSetup = await createOrgProjectAndApiKey();
+    const ownerSession = sessionFor({ userId: owner.id, orgId, projectId });
+
+    const { reportId } = await saveDraft({
+      projectId,
+      ownerId: owner.id,
+      title: "Project A Report",
+      actor: { session: { ...ownerSession, orgId, projectId } },
+      draft: {
+        layout: { kind: "default" },
+        documents: [
+          {
+            documentId: "main",
+            title: "Project A Report",
+            properties: {},
+            jsonl: toJsonl([
+              {
+                id: "text-1",
+                schema: "text@1",
+                props: {},
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "Confidential to A." }],
+                  },
+                ],
+              },
+            ]),
+          },
+        ],
+      },
+    });
+
+    const multiProjectSession = createSession({
+      user: {
+        id: owner.id,
+        email: `${owner.id}@langfuse.com`,
+        v4BetaEnabled: true,
+      },
+      organizations: [
+        {
+          id: orgId,
+          role: "OWNER",
+          plan: "cloud:enterprise",
+          projects: [
+            { id: projectId, role: "OWNER", retentionDays: null, name: "A" },
+          ],
+        },
+        {
+          id: otherSetup.orgId,
+          role: "OWNER",
+          plan: "cloud:enterprise",
+          projects: [
+            {
+              id: otherSetup.projectId,
+              role: "OWNER",
+              retentionDays: null,
+              name: "B",
+            },
+          ],
+        },
+      ],
+    });
+    multiProjectSession.user.featureFlags.reports = true;
+
+    mockGetServerAuthSession.mockResolvedValueOnce(multiProjectSession);
+    const crossProjectRes = await requestExport(reportId, {
+      projectId: otherSetup.projectId,
+    });
+    expect(crossProjectRes.status).toBe(404);
+  });
+
+  it("renders unavailable fallbacks and no live telemetry when caller lacks metrics:read and traces:read", async () => {
+    const owner = await createTestUser();
+    const ownerSession = sessionFor({ userId: owner.id, orgId, projectId });
+
+    const { reportId } = await saveDraft({
+      projectId,
+      ownerId: owner.id,
+      title: "Scoped Permissions Report",
+      actor: { session: { ...ownerSession, orgId, projectId } },
+      draft: {
+        layout: { kind: "default" },
+        documents: [
+          {
+            documentId: "main",
+            title: "Scoped Permissions Report",
+            properties: {},
+            jsonl: toJsonl([
+              {
+                id: "chart-1",
+                schema: "chart@1",
+                props: {
+                  config: {
+                    title: "Protected metric",
+                    description: "",
+                    queries: [
+                      {
+                        id: "q1",
+                        label: "Count",
+                        view: "observations",
+                        dimensions: [],
+                        filters: [],
+                        metrics: [
+                          { id: "m1", measure: "count", aggregation: "count" },
+                        ],
+                      },
+                    ],
+                    display: { chartType: "LINE_TIME_SERIES" },
+                  },
+                  timeRange: {
+                    fromTimestamp: "2026-12-09T00:00:00.000Z",
+                    toTimestamp: "2026-12-10T00:00:00.000Z",
+                  },
+                },
+              },
+              {
+                id: "live-table-1",
+                schema: "table@1",
+                props: {
+                  source: {
+                    kind: "query",
+                    query: {
+                      schema: "observations@1",
+                      lookbackHours: 24,
+                      limit: 5,
+                      filters: [],
+                    },
+                  },
+                  columns: [{ field: "name", label: "Name" }],
+                },
+              },
+            ]),
+          },
+        ],
+      },
+    });
+
+    const accessSpy = vi
+      .spyOn(checkProjectAccess, "hasProjectAccess")
+      .mockImplementation(({ scope }) => scope === "reports:read");
+    try {
+      mockGetServerAuthSession.mockResolvedValueOnce(
+        sessionFor({
+          userId: owner.id,
+          orgId,
+          projectId,
+          v4BetaEnabled: true,
+        }),
+      );
+      const res = await requestExport(reportId, { projectId });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe(
+        "text/markdown; charset=utf-8",
+      );
+      const markdown = await res.text();
+      expect(markdown).toMatch(/_.*metrics:read.*_/);
+      expect(markdown).toMatch(/_.*traces:read.*_/);
+      expect(markdown).not.toContain("| Name |");
+    } finally {
+      accessSpy.mockRestore();
+    }
   });
 });
