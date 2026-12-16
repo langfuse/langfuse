@@ -417,7 +417,7 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
       </Card>
 
       {/* Drill-down tables: Top 20 observation names and instrumentation scopes */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
         <BreakdownTableCard
           title="Top 20 observation names"
           description="Highest-volume observation names in this project. Click a name to inspect matching observations."
