@@ -10,8 +10,8 @@ import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/pro
 import { GatewayModelsService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelsService";
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
-  gatewayProviders,
   getGatewayProviderDefinition,
   getGatewayUpstream,
   providerSupportsApiFormat,
@@ -72,7 +72,7 @@ describe("AI gateway provider registry", () => {
 
   it("routes Decisions only to OpenAI and Vercel", () => {
     expect(
-      gatewayProviders.filter((provider) =>
+      GATEWAY_PROVIDER_NAMES.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.decisions"),
       ),
     ).toEqual(["OPENAI", "VERCEL"]);
@@ -80,7 +80,7 @@ describe("AI gateway provider registry", () => {
 
   it("routes Embeddings to OpenAI, Azure, aggregators, Google AI Studio and Alibaba Cloud", () => {
     expect(
-      gatewayProviders.filter((provider) =>
+      GATEWAY_PROVIDER_NAMES.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.embeddings"),
       ),
     ).toEqual([

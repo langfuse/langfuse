@@ -39,10 +39,8 @@ import {
 
 export { gatewayApiFormats };
 
-export const gatewayProviders = GATEWAY_PROVIDER_NAMES;
-
 export type GatewayApiFormat = (typeof gatewayApiFormats)[number];
-export type GatewayProviderName = (typeof gatewayProviders)[number];
+export type GatewayProviderName = (typeof GATEWAY_PROVIDER_NAMES)[number];
 
 export const GatewayApiFormatSchema = z.enum(gatewayApiFormats);
 const metadataValueSchema = z.union([z.string(), z.number(), z.boolean()]);
@@ -522,7 +520,7 @@ export const GatewayModelsResponseSchema = z
       z
         .object({
           id: z.string(),
-          provider: z.enum(gatewayProviders),
+          provider: z.enum(GATEWAY_PROVIDER_NAMES),
           canonicalSlug: z.string(),
           displayName: z.string(),
           createdAt: z.iso.datetime(),
