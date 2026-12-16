@@ -12,7 +12,7 @@ import { OAuthConsentCard } from "@/src/features/oauth/components/OAuthConsentCa
 import {
   type AccessLevel,
   GATEWAY_SCOPE,
-  offersWriteAccess,
+  offersReadOnly,
   scopesForAccessLevel,
 } from "@/src/features/oauth/scopes";
 import {
@@ -102,8 +102,8 @@ function ConsentForm({
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const forGateway = request.scopes.includes(GATEWAY_SCOPE);
-  const canWrite = offersWriteAccess(request.scopes);
-  const level = canWrite ? access : "write";
+  const canChoose = offersReadOnly(request.scopes);
+  const level = canChoose ? access : "write";
 
   const decide = async (approve: boolean) => {
     setPending(approve ? "approve" : "deny");
@@ -164,7 +164,7 @@ function ConsentForm({
           />
         )}
       </Form.Field>
-      {canWrite ? (
+      {canChoose ? (
         <Form.Field
           label="Access"
           description={

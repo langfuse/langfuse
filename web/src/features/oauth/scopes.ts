@@ -236,6 +236,11 @@ export function offersWriteAccess(scopes: string[]): boolean {
   return scopes.some(isWriteScope);
 }
 
+/** offersReadOnly reports whether read only is a choice: the client asked to write, and dropping that still leaves something. */
+export function offersReadOnly(scopes: string[]): boolean {
+  return offersWriteAccess(scopes) && !scopes.every(isWriteScope);
+}
+
 export function scopesForAccessLevel(
   scopes: string[],
   level: AccessLevel,
