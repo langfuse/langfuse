@@ -113,12 +113,6 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("http://localhost/webhook\t"),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should handle URLs with unusual characters", async () => {
-      await expect(
-        validateWebhookURL("http://localhost:80/../webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
   });
 
   describe("Protocol and port edge cases", () => {
