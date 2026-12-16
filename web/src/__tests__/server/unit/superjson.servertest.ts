@@ -95,10 +95,8 @@ describe("setUpSuperjson", () => {
 
     const restored = superjson.deserialize<Record<string, unknown>>({
       json: {
-        json: [
-          ["__proto__", { polluted: true }],
-          ["constructor", { prototype: { polluted: true } }],
-        ],
+        $__proto__: { $polluted: true },
+        $constructor: { $prototype: { $polluted: true } },
       },
       meta: { values: [["custom", "reserved-object-keys-nested"]] },
     });
@@ -107,5 +105,24 @@ describe("setUpSuperjson", () => {
     expect(Object.getPrototypeOf(restored)).toBe(Object.prototype);
     expect(Object.prototype).not.toHaveProperty("polluted");
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it("decodes each node of a crafted reserved-key payload only once", () => {
+    setUpSuperjson();
+
+    // The inner annotation decodes first and yields `{ $k: 1 }`, which still
+    // looks escaped; unescaping it again at every enclosing level would make
+    // the cost quadratic in the nesting depth.
+    const restored = superjson.deserialize<Record<string, unknown>>({
+      json: { $x: { $$k: 1 } },
+      meta: {
+        values: [
+          ["custom", "reserved-object-keys-nested"],
+          { $x: [["custom", "reserved-object-keys-nested"]] },
+        ],
+      },
+    });
+
+    expect(restored).toEqual({ x: { $k: 1 } });
   });
 });

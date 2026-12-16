@@ -37,10 +37,10 @@ export const getTRPCErrorCodeFromHTTPStatusCode = (
   return HTTP_STATUS_CODE_TO_TRPC_ERROR_CODE[httpStatus] ?? DEFAULT_ERROR_CODE;
 };
 
-// Superjson's prototype-pollution guards: `walker` (serialize) and
-// `validatePath` (deserialize).
+// Thrown by superjson's `validatePath`, its prototype-pollution guard on
+// deserialize.
 const SUPERJSON_RESERVED_KEY_ERROR =
-  /^(?:Detected property (__proto__|constructor|prototype)\.|(__proto__|constructor|prototype) is not allowed as a property)/;
+  /^(__proto__|constructor|prototype) is not allowed as a property/;
 
 /**
  * Deserializes tRPC request input. The payload is client-controlled, so any
@@ -53,8 +53,7 @@ export const deserializeTRPCInput = (input: unknown): unknown => {
     return superjson.deserialize(input as SuperJSONResult);
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
-    const match = SUPERJSON_RESERVED_KEY_ERROR.exec(reason);
-    const reservedKey = match?.[1] ?? match?.[2];
+    const reservedKey = SUPERJSON_RESERVED_KEY_ERROR.exec(reason)?.[1];
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: reservedKey
