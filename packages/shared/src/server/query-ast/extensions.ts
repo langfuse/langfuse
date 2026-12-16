@@ -125,6 +125,7 @@ export { toJSONString } from "./extensions/maps";
 export { mapFromArrays } from "./extensions/maps";
 export { emptyMap } from "./extensions/maps";
 export { uniq } from "./extensions/aggregates";
+export { uniqExact } from "./extensions/aggregates";
 export { uniqCombined } from "./extensions/aggregates";
 export { count } from "./extensions/aggregates";
 export { medianExact } from "./extensions/aggregates";

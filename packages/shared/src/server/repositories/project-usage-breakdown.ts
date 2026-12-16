@@ -1,7 +1,7 @@
 import { env } from "../../env";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { aliasRef, concat, count, literal } from "../query-ast/extensions";
+import { aliasRef, concat, literal, uniqExact } from "../query-ast/extensions";
 import {
   type BillableEventType,
   type BillableUnitBucketGranularity,
@@ -121,14 +121,17 @@ function buildEventsObservationBreakdownQueries(params: {
     .select((eb) => [
       eb.ref("name").as("name"),
       eb.ref("type").as("type"),
-      count().as("count"),
+      uniqExact(eb.ref("span_id")).as("count"),
     ])
     .groupBy(["name", "type"])
     .orderBy(aliasRef("count"), "desc")
     .limit(TOP_N_LIMIT);
 
   const byScopeQuery = applyBaseFilters(db.selectFrom("events_truncated"))
-    .select((eb) => [eb.ref("scope_name").as("scope"), count().as("count")])
+    .select((eb) => [
+      eb.ref("scope_name").as("scope"),
+      uniqExact(eb.ref("span_id")).as("count"),
+    ])
     .groupBy("scope")
     .orderBy(aliasRef("count"), "desc")
     .limit(TOP_N_LIMIT);

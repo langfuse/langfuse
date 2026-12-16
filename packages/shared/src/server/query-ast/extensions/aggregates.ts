@@ -18,6 +18,11 @@ export function uniq(value: Expression<unknown>): ChExpression<number> {
   return aggregate("uniq", [value]);
 }
 
+/** ClickHouse `uniqExact(value)`, an exact distinct count. */
+export function uniqExact(value: Expression<unknown>): ChExpression<number> {
+  return aggregate("uniqExact", [value]);
+}
+
 /**
  * ClickHouse `uniqCombined(value)`, an approximate distinct count with a
  * fixed-size state, more accurate than `uniq` and exact for small counts.
