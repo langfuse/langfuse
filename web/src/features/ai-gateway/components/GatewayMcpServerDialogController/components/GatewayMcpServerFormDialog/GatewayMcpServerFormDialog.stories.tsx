@@ -1,7 +1,15 @@
+import { useId } from "react";
 import { fn } from "storybook/test";
 
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import preview from "@/.storybook/preview";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { GATEWAY_MCP_SERVER_TEMPLATES } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
+import { toGatewayMcpServerTemplateFormValues } from "@/src/features/ai-gateway/fns/toGatewayMcpServerTemplateFormValues";
+import {
+  type GatewayMcpServerFormValues,
+  useGatewayMcpServerForm,
+} from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import { GatewayMcpServerFormDialog } from "./GatewayMcpServerFormDialog";
 
 const BASE_OAUTH_FORM_FIELDS = {
@@ -12,9 +20,87 @@ const BASE_OAUTH_FORM_FIELDS = {
   oauthScopes: "",
 };
 
+const GITHUB_TEMPLATE = GATEWAY_MCP_SERVER_TEMPLATES[0]!;
+
+function StoryMcpServerFormDialog({
+  title = "Add MCP server",
+  description = "Connect a remote Streamable HTTP MCP server through the AI Gateway.",
+  onBack,
+  gatewayBaseUrl,
+  oauthCallbackUrl,
+  initialValues,
+  setupNote,
+  docsUrl,
+  isSubmitting,
+  errorMessage,
+  onSubmit,
+}: {
+  title?: string;
+  description?: string;
+  onBack?: () => void;
+  gatewayBaseUrl: string;
+  oauthCallbackUrl?: string;
+  initialValues: GatewayMcpServerFormValues;
+  setupNote?: string;
+  docsUrl?: string;
+  isSubmitting: boolean;
+  errorMessage: string | null;
+  onSubmit: (values: GatewayMcpServerFormValues) => void;
+}) {
+  const formId = useId();
+  const {
+    form,
+    endpointUrl,
+    submitDisabledReason,
+    requiresSharedApiKey,
+    requiresOAuthClientSecret,
+  } = useGatewayMcpServerForm({
+    initialValues,
+    gatewayBaseUrl,
+  });
+
+  return (
+    <Dialog
+      title={title}
+      description={docsUrl ? undefined : description}
+      size="xl"
+      noCapture
+      back={
+        onBack
+          ? { onClick: onBack, label: "Back to MCP server templates" }
+          : undefined
+      }
+      actions={[
+        {
+          label: "Create server",
+          type: "submit",
+          form: formId,
+          loading: isSubmitting,
+          disabled: Boolean(submitDisabledReason),
+          disabledReason: submitDisabledReason,
+        },
+      ]}
+    >
+      <GatewayMcpServerFormDialog
+        formId={formId}
+        form={form}
+        endpointUrl={endpointUrl}
+        oauthCallbackUrl={oauthCallbackUrl}
+        requiresSharedApiKey={requiresSharedApiKey}
+        requiresOAuthClientSecret={requiresOAuthClientSecret}
+        description={docsUrl ? description : undefined}
+        setupNote={setupNote}
+        docsUrl={docsUrl}
+        errorMessage={errorMessage}
+        onSubmit={onSubmit}
+      />
+    </Dialog>
+  );
+}
+
 const meta = preview.meta({
   decorators: [withOpenOverlay],
-  component: GatewayMcpServerFormDialog,
+  component: StoryMcpServerFormDialog,
   args: {
     gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
     oauthCallbackUrl:
@@ -37,6 +123,17 @@ export const Empty = meta.story({
       ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
+  },
+});
+
+export const PrefilledFromTemplate = meta.story({
+  args: {
+    title: GITHUB_TEMPLATE.name,
+    description: GITHUB_TEMPLATE.description,
+    setupNote: GITHUB_TEMPLATE.setupNote,
+    docsUrl: GITHUB_TEMPLATE.docsUrl,
+    onBack: fn(),
+    initialValues: toGatewayMcpServerTemplateFormValues(GITHUB_TEMPLATE),
   },
 });
 
