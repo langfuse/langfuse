@@ -186,7 +186,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       docsUrl:
         "https://langfuse.com/docs/api-and-data-platform/features/mcp-server",
       setupNote:
-        "Defaults to Langfuse Cloud EU. Update Server URL for US (us.cloud.langfuse.com), JP, HIPAA, or self-hosted deployments, and enter your project secret key (sk-lf-...).",
+        "Prefilled with this Langfuse instance's MCP endpoint. Enter your project secret key (sk-lf-...) or update Server URL to target another region or deployment.",
       defaultName: "langfuse",
       url: "https://cloud.langfuse.com/api/public/mcp",
       auth: {

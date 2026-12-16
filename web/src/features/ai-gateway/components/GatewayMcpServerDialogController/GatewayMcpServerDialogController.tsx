@@ -62,11 +62,18 @@ export function GatewayMcpServerDialogController({
     (typeof window !== "undefined"
       ? getGatewayBaseUrl(new URL(window.location.origin))
       : "https://gateway.cloud.langfuse.com/v1");
+  const baseOriginWithPath =
+    typeof window !== "undefined"
+      ? `${window.location.origin}${(env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "")}`
+      : undefined;
   const resolvedOAuthCallbackUrl =
     oauthCallbackUrl ??
-    (typeof window !== "undefined"
-      ? `${window.location.origin}${(env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "")}${GATEWAY_MCP_OAUTH_CALLBACK_PATH}`
+    (baseOriginWithPath
+      ? `${baseOriginWithPath}${GATEWAY_MCP_OAUTH_CALLBACK_PATH}`
       : undefined);
+  const resolvedLangfuseMcpUrl = baseOriginWithPath
+    ? `${baseOriginWithPath}/api/public/mcp`
+    : undefined;
 
   const clearMutationError = () => {
     if (createMutation.isError) createMutation.reset();
@@ -108,6 +115,7 @@ export function GatewayMcpServerDialogController({
           <McpServerDialogContent
             gatewayBaseUrl={resolvedGatewayBaseUrl}
             oauthCallbackUrl={resolvedOAuthCallbackUrl}
+            langfuseMcpUrl={resolvedLangfuseMcpUrl}
             isSubmitting={createMutation.isPending}
             errorMessage={
               createMutation.isError
@@ -128,6 +136,7 @@ export function GatewayMcpServerDialogController({
 type McpServerDialogContentProps = {
   gatewayBaseUrl: string;
   oauthCallbackUrl?: string;
+  langfuseMcpUrl?: string;
   isSubmitting: boolean;
   errorMessage: string | null;
   onClearError: () => void;
@@ -137,6 +146,7 @@ type McpServerDialogContentProps = {
 function McpServerDialogContent({
   gatewayBaseUrl,
   oauthCallbackUrl,
+  langfuseMcpUrl,
   isSubmitting,
   errorMessage,
   onClearError,
@@ -156,7 +166,9 @@ function McpServerDialogContent({
   const handleSelectTemplate = (template: GatewayMcpServerTemplate) => {
     if (isSubmitting) return;
     onClearError();
-    form.reset(toGatewayMcpServerTemplateFormValues(template));
+    form.reset(
+      toGatewayMcpServerTemplateFormValues(template, { langfuseMcpUrl }),
+    );
     setSelection({ kind: "template", template });
   };
 

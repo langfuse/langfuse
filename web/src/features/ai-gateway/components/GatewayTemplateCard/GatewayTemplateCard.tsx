@@ -1,16 +1,29 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
+import type { IconComponent } from "@langfuse/icons";
 
 import { TemplatePreview } from "@/src/components/TemplatePreview/TemplatePreview";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayTemplateCard.module.css";
 
+export type GatewayTemplateCardPreview =
+  | {
+      kind: "icon";
+      icon: IconComponent;
+      colorClassName?: string;
+    }
+  | {
+      kind: "chip";
+      label: string;
+      value: string;
+    };
+
 export type GatewayTemplateCardProps = {
   name: string;
   description: string;
   previewHue: ComponentProps<typeof TemplatePreview>["hue"];
   hoverLabel?: string;
-  preview: ReactNode;
+  preview: GatewayTemplateCardPreview;
   /** Omit to render a non-interactive card surface (for example, in a hidden height sizer). */
   onSelect?: () => void;
 };
@@ -67,7 +80,7 @@ function CardSurface({
     >
       <div className="px-3 pt-3">
         <TemplatePreview hue={previewHue} hoverLabel={hoverLabel}>
-          {preview}
+          <CardPreviewContent preview={preview} />
         </TemplatePreview>
       </div>
       <div className="flex flex-1 flex-col gap-1 px-3 pt-3 pb-3.5">
@@ -82,5 +95,22 @@ function CardSurface({
         </p>
       </div>
     </div>
+  );
+}
+
+function CardPreviewContent({
+  preview,
+}: {
+  preview: GatewayTemplateCardPreview;
+}) {
+  if (preview.kind === "chip") {
+    return <TemplatePreview.Chip label={preview.label} value={preview.value} />;
+  }
+
+  const Icon = preview.icon;
+  return (
+    <span className={preview.colorClassName}>
+      <Icon size="xl" aria-hidden />
+    </span>
   );
 }

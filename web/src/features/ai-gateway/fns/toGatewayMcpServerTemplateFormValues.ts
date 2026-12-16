@@ -7,14 +7,20 @@ import {
 /** Builds initial MCP server form values for a selected template or a blank custom server. */
 export function toGatewayMcpServerTemplateFormValues(
   template: GatewayMcpServerTemplate | null,
+  options?: { langfuseMcpUrl?: string },
 ): GatewayMcpServerFormValues {
   const defaults = buildDefaultGatewayMcpServerFormValues();
   if (!template) return defaults;
 
+  const url =
+    template.id === "langfuse" && options?.langfuseMcpUrl
+      ? options.langfuseMcpUrl
+      : template.url;
+
   const base: GatewayMcpServerFormValues = {
     ...defaults,
     name: template.defaultName,
-    url: template.url,
+    url,
     disabledCapabilities: [...(template.disabledCapabilities ?? [])],
   };
 

@@ -1,8 +1,9 @@
 import { useRef } from "react";
-import { ArrowUpRight, Plug } from "@langfuse/icons";
+import { Plug } from "@langfuse/icons";
 
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
+import { GatewayDialogDescription } from "@/src/features/ai-gateway/components/GatewayDialogDescription/GatewayDialogDescription";
 import { GatewayTemplateCard } from "@/src/features/ai-gateway/components/GatewayTemplateCard/GatewayTemplateCard";
 import {
   GATEWAY_MCP_SERVER_TEMPLATES,
@@ -37,6 +38,11 @@ const MOBILE_CATEGORY_OPTIONS = SIDEBAR_ITEMS.map((item) => ({
   label: `${item.label} (${item.count})`,
 }));
 
+/**
+ * Brand tints for single-color marks. Multi-color marks carry their own SVG
+ * fills, and officially monochrome brands (github, notion, vercel, square,
+ * wix) intentionally inherit `currentColor` for light/dark theme contrast.
+ */
 const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
   linear: styles.linear,
   atlassian: styles.atlassian,
@@ -109,20 +115,11 @@ export function GatewayMcpServerTemplateGallery({
 
   return (
     <>
-      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 border-b px-4 pb-3 text-sm">
-        Pick a template or start from scratch, or{" "}
-        <a
-          href={REQUEST_MCP_SERVER_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-foreground hover:text-foreground/80 focus-visible:ring-ring inline-flex items-center gap-0.5 rounded-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-        >
-          <span className="underline underline-offset-2">
-            request a new one
-          </span>
-          <ArrowUpRight size="sm" aria-hidden />
-        </a>
-      </p>
+      <GatewayDialogDescription
+        text="Pick a template or start from scratch, or"
+        link={{ label: "request a new one", href: REQUEST_MCP_SERVER_URL }}
+        bordered
+      />
       <div className="@container flex h-[70vh] min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden @2xl:flex-row">
           <GallerySidebar
@@ -341,19 +338,13 @@ function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
       name={template.name}
       description={template.description}
       previewHue="neutral"
-      preview={<McpTemplateIcon template={template} />}
+      preview={{
+        kind: "icon",
+        icon: template.icon,
+        colorClassName: ICON_COLOR_CLASSES[template.id],
+      }}
       onSelect={handleSelect}
     />
-  );
-}
-
-function McpTemplateIcon({ template }: { template: GatewayMcpServerTemplate }) {
-  const Icon = template.icon;
-
-  return (
-    <span className={ICON_COLOR_CLASSES[template.id]}>
-      <Icon size="xl" aria-hidden />
-    </span>
   );
 }
 

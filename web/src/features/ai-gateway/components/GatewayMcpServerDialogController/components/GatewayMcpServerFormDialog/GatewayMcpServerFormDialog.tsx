@@ -1,9 +1,9 @@
-import { ArrowUpRight } from "@langfuse/icons";
 import type { UseFormReturn } from "react-hook-form";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
+import { GatewayDialogDescription } from "@/src/features/ai-gateway/components/GatewayDialogDescription/GatewayDialogDescription";
 import { GatewayMcpServerFormFields } from "@/src/features/ai-gateway/components/GatewayMcpServerFormFields/GatewayMcpServerFormFields";
 import type { GatewayMcpServerFormValues } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 
@@ -38,7 +38,10 @@ export function GatewayMcpServerFormDialog({
   return (
     <>
       {description || docsUrl ? (
-        <HeaderDescription description={description} docsUrl={docsUrl} />
+        <GatewayDialogDescription
+          text={description}
+          link={docsUrl ? { label: "Setup guide", href: docsUrl } : undefined}
+        />
       ) : null}
       <Dialog.Body separators="both">
         {setupNote ? <Banner variant="info">{setupNote}</Banner> : null}
@@ -58,29 +61,5 @@ export function GatewayMcpServerFormDialog({
         </Form>
       </Dialog.Body>
     </>
-  );
-}
-
-type HeaderDescriptionProps = {
-  description?: string;
-  docsUrl?: string;
-};
-
-function HeaderDescription({ description, docsUrl }: HeaderDescriptionProps) {
-  return (
-    <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 px-4 pb-3 text-sm">
-      {description ? `${description} ` : null}
-      {docsUrl ? (
-        <a
-          href={docsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-foreground hover:text-foreground/80 focus-visible:ring-ring inline-flex items-center gap-0.5 rounded-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-        >
-          <span className="underline underline-offset-2">Setup guide</span>
-          <ArrowUpRight size="sm" aria-hidden />
-        </a>
-      ) : null}
-    </p>
   );
 }
