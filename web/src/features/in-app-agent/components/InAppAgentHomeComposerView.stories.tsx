@@ -1,4 +1,12 @@
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { useState } from "react";
+import {
+  expect,
+  fireEvent,
+  fn,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import {
@@ -13,6 +21,7 @@ const meta = preview.meta({
     request: "",
     onRequestChange: fn(),
     onAsk: fn(),
+    onFieldGrowthChange: fn(),
     onStarterPick: fn(),
   },
 });
@@ -55,5 +64,96 @@ export const TestStarterPreviewsItsPromptAndReportsThePick = meta.story({
       context,
       position,
     });
+  },
+});
+
+export const TestFieldGrowsToACapAndShrinksAfterAsking = meta.story({
+  name: "(Test) The field grows to a cap and shrinks after asking",
+  render: (args) => {
+    const [request, setRequest] = useState(args.request);
+
+    return (
+      <InAppAgentHomeComposerView
+        {...args}
+        request={request}
+        onRequestChange={(next) => {
+          setRequest(next);
+          args.onRequestChange(next);
+        }}
+        onAsk={() => {
+          args.onAsk();
+          setRequest("");
+        }}
+      />
+    );
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole("textbox", {
+      name: "Question for Langfuse",
+    });
+    const restingHeight = field.clientHeight;
+    const line = "Compare latency per model.\n";
+
+    await userEvent.click(field);
+    await userEvent.paste(line.repeat(4));
+    await expect(field.clientHeight).toBeGreaterThan(restingHeight);
+    await expect(field.scrollHeight).toBeLessThanOrEqual(field.clientHeight);
+    await waitFor(() =>
+      expect(args.onFieldGrowthChange).toHaveBeenLastCalledWith(
+        field.clientHeight - restingHeight,
+      ),
+    );
+
+    await userEvent.paste(line.repeat(20));
+    await expect(field.clientHeight).toBe(
+      parseFloat(getComputedStyle(field).maxHeight),
+    );
+    await expect(field.scrollHeight).toBeGreaterThan(field.clientHeight);
+
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onAsk).toHaveBeenCalledOnce();
+    await waitFor(() => expect(field.clientHeight).toBe(restingHeight));
+    await waitFor(() =>
+      expect(args.onFieldGrowthChange).toHaveBeenLastCalledWith(0),
+    );
+  },
+});
+
+export const TestEnterAsksAndShiftEnterBreaksTheLine = meta.story({
+  name: "(Test) Enter asks, Shift+Enter breaks the line",
+  args: {
+    request: "Why did latency spike on Tuesday?",
+  },
+  play: async ({ args, canvasElement }) => {
+    const field = within(canvasElement).getByRole("textbox", {
+      name: "Question for Langfuse",
+    });
+
+    await userEvent.click(field);
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    await expect(args.onRequestChange).toHaveBeenCalledWith(
+      expect.stringContaining("\n"),
+    );
+    await expect(args.onAsk).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onAsk).toHaveBeenCalledOnce();
+  },
+});
+
+export const TestEnterThatConfirmsAnImeConversionDoesNotAsk = meta.story({
+  name: "(Test) Enter that confirms an IME conversion does not ask",
+  args: {
+    request: "遅延の原因",
+  },
+  play: async ({ args, canvasElement }) => {
+    const field = within(canvasElement).getByRole("textbox", {
+      name: "Question for Langfuse",
+    });
+
+    // Safari's confirming Enter: keyCode 229 with isComposing already false.
+    await fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    await expect(args.onAsk).not.toHaveBeenCalled();
   },
 });

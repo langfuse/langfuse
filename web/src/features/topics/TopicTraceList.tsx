@@ -264,7 +264,7 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
-            {titleBadge && (
+            {titleBadge && !titleBadge.ownLine && (
               <span className="flex self-center">
                 <Badge
                   text={titleBadge.text}
@@ -307,6 +307,9 @@ export function TopicTraceList({
             )}
           </div>
         </div>
+        {titleBadge?.ownLine && (
+          <Badge text={titleBadge.text} color={titleBadge.color} size="sm" />
+        )}
         {description && (
           <p
             className="text-muted-foreground line-clamp-2 text-sm"
@@ -360,6 +363,8 @@ type TopicTraceListProps = {
   titleBadge?: {
     text: string;
     color: ComponentProps<typeof Badge>["color"];
+    /** Below the title: beside a map the list is narrow, and a long group name would shorten the topic name. */
+    ownLine?: boolean;
   };
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */

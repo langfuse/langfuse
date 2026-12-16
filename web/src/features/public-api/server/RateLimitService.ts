@@ -417,6 +417,8 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 30, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 100, durationInSec: 60 };
         case "ai-gateway-request-bytes":
@@ -533,6 +535,8 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 60, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 500, durationInSec: 60 };
         case "ai-gateway-request-bytes":
@@ -644,6 +648,8 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 120, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 10_000, durationInSec: 60 };
         case "ai-gateway-request-bytes":

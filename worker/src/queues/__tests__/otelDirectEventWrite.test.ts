@@ -168,6 +168,8 @@ describe("Rust OTEL events-only queue path", () => {
         } as unknown as ReturnType<typeof getS3EventStorageClient>);
         vi.mocked(prepareOtelBatch).mockResolvedValue({
           batch: batch as never,
+          sourceUnchanged: false,
+          postMaskingBytes: 2,
         });
         vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
           {} as ClickhouseWriter,
@@ -1005,7 +1007,11 @@ describe("early media extraction rollout", () => {
             }
             return parse(text, reviver);
           });
-          return { batch: nativeBatch, sourceUnchanged: true };
+          return {
+            batch: nativeBatch,
+            sourceUnchanged: true,
+            postMaskingBytes: bytes.byteLength,
+          };
         },
       );
       vi.spyOn(
