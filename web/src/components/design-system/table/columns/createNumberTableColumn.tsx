@@ -2,7 +2,7 @@ import { SkeletonText } from "@/src/components/design-system/SkeletonText/Skelet
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -41,7 +41,7 @@ export function createNumberTableColumn<
         if (value === null || value === undefined)
           return emptyValue ?? <EmptyValue />;
         return (
-          <span>{formatter?.(value, context) ?? numberFormatter(value)}</span>
+          <span>{formatter?.(value, context) ?? formatNumber(value)}</span>
         );
       }
 
@@ -56,8 +56,7 @@ export function createNumberTableColumn<
 
       return (
         <span>
-          {formatter?.(resolvedValue, context) ??
-            numberFormatter(resolvedValue)}
+          {formatter?.(resolvedValue, context) ?? formatNumber(resolvedValue)}
         </span>
       );
     },

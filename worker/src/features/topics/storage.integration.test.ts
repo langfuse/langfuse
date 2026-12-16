@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type {
   TopicAssignment,
   TopicDefinition,
@@ -28,6 +28,10 @@ import {
   listTopicRules,
   saveTopicRule,
   saveTopicRuleAndModels,
+  startTopicRuleRefresh,
+  clearTopicRuleRefreshCooldown,
+  pauseTopicsModels,
+  TopicsUpdateQueue,
   createTopicExecution,
   readTopicExecution,
   writeTopicExecution,
@@ -79,6 +83,7 @@ describe("Topics eval-backed configuration", () => {
   const ruleProjectId = randomUUID();
   const rollbackProjectId = randomUUID();
   const auditProjectId = randomUUID();
+  const refreshProjectId = randomUUID();
   const userIds = [randomUUID(), randomUUID()];
 
   beforeAll(async () => {
@@ -93,6 +98,7 @@ describe("Topics eval-backed configuration", () => {
             { id: ruleProjectId, name: "Topics rule" },
             { id: rollbackProjectId, name: "Topics rollback" },
             { id: auditProjectId, name: "Topics audit" },
+            { id: refreshProjectId, name: "Manual refresh" },
           ],
         },
       },
@@ -188,6 +194,41 @@ describe("Topics eval-backed configuration", () => {
     ).toEqual({ display: { hiddenLabels: ["Low", "Medium"] } });
   });
 
+  it("reads a stored label color it does not know as no color", async () => {
+    const facet = await createTopicFacet({
+      projectId,
+      name: "Urgency",
+      description: "",
+      prompt: "Describe how urgent the request is.",
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Low" }, { value: "High" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+      outputConfig: {
+        clustering: { mode: "global" },
+        display: { hiddenLabels: ["Low"], labelColors: { High: "pink" } },
+      },
+    });
+    await prisma.facetEvaluatorOutputConfig.update({
+      where: { evaluatorId: facet.id },
+      data: {
+        display: {
+          hiddenLabels: ["Low"],
+          labelColors: { High: "pink", Low: "magenta" },
+        },
+      },
+    });
+    const stored = (await listTopicFacets(projectId)).find(
+      ({ id }) => id === facet.id,
+    );
+    expect(stored?.outputConfig.display).toEqual({
+      hiddenLabels: ["Low"],
+      labelColors: { High: "pink" },
+    });
+  });
+
   it("keeps at most five Topics rules per project when creates race", async () => {
     const facets = await ensureDefaultTopicFacets(ruleProjectId);
     const facetIds = facets.slice(0, 2).map((facet) => facet.id);
@@ -211,6 +252,67 @@ describe("Topics eval-backed configuration", () => {
     expect(rules).toHaveLength(5);
     for (const rule of rules)
       expect(rule.facetIds.sort()).toEqual([...facetIds].sort());
+  });
+
+  it("marks manual refreshes without enabling processing and enforces busy, cooldown and provider blocks", async () => {
+    const projectId = refreshProjectId;
+    const facets = (await ensureDefaultTopicFacets(projectId)).slice(0, 2);
+    const { id } = await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: "test",
+        adapter: "openai",
+        displaySecretKey: "unused",
+        secretKey: "unused",
+      },
+    });
+    const rule = await saveTopicRuleAndModels(
+      { projectId, facetIds: facets.map((facet) => facet.id), filter: [] },
+      {
+        summaryLlmApiKeyId: id,
+        summaryModel: "summary",
+        embeddingLlmApiKeyId: id,
+        embeddingModel: "embed",
+        embeddingDimensions: 256,
+        clusteringLlmApiKeyId: id,
+        clusteringModel: "name",
+      },
+      120_000,
+    );
+    const start = () => startTopicRuleRefresh({ projectId, ruleId: rule.id });
+    const queue = vi.spyOn(TopicsUpdateQueue, "getInstance").mockReturnValue({
+      add: vi.fn(),
+    } as unknown as NonNullable<
+      ReturnType<typeof TopicsUpdateQueue.getInstance>
+    >);
+    try {
+      const receipt = await start();
+      const pending = await prisma.topicClusteringRun.findMany({
+        where: { projectId, ruleId: rule.id, status: "pending" },
+      });
+      expect(pending).toHaveLength(2);
+      for (const { config } of pending) {
+        expect(config).toMatchObject({ manualRefresh: true });
+      }
+      expect(receipt.availableAt).toBeTruthy();
+      await expect(start()).rejects.toMatchObject({ httpCode: 409 });
+      await prisma.topicClusteringRun.updateMany({
+        where: { projectId, ruleId: rule.id },
+        data: { status: "skipped" },
+      });
+      await expect(start()).rejects.toMatchObject({ httpCode: 429 });
+      expect(
+        await prisma.topicConfig.findUnique({ where: { projectId } }),
+      ).toMatchObject({ enabled: false });
+      await pauseTopicsModels(projectId, {
+        blockReason: "LLM_CONNECTION_AUTH_INVALID",
+        blockMessage: "Connection rejected",
+      });
+      await expect(start()).rejects.toMatchObject({ httpCode: 409 });
+    } finally {
+      queue.mockRestore();
+      await clearTopicRuleRefreshCooldown(projectId, rule.id);
+    }
   });
 
   it("leaves no rule behind when the model settings cannot be written", async () => {
@@ -519,6 +621,12 @@ describe("Topics eval-backed configuration", () => {
       ...run,
       batchActionId: "snapshot",
     });
+    // A run that judged merges without creating a topic version still adds the judge's cost.
+    await createTopicRun({
+      ...run,
+      ruleId: rule.id,
+      config: { merge: { costDetails: { total: 0.03 } } },
+    });
     const rename = await createTopicRun({ ...run, batchActionId: "snapshot" });
     const free = await createTopicRun({ ...run, batchActionId: "free" });
 
@@ -588,7 +696,7 @@ describe("Topics eval-backed configuration", () => {
     ]);
 
     expect(await getTopicRuleMapCosts(projectId)).toMatchObject({
-      [rule.id]: 0.09,
+      [rule.id]: 0.12,
       [unpriced.id]: null,
     });
     expect(

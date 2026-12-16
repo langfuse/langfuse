@@ -1,8 +1,8 @@
 // Langfuse Cloud only
 
 import { Card } from "@/src/components/ui/card";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+
 import { type Plan } from "@langfuse/shared";
 import type { RouterOutput } from "@/src/utils/types";
 
@@ -31,14 +31,18 @@ export const BillingUsageChart = ({
                 : `Consumed ${usageType} / last 30d`}
             </p>
             <div className="text-3xl font-bold">
-              {numberFormatter(usage.usageCount, 0)}
+              {formatNumber(usage.usageCount, {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 0,
+              })}
             </div>
             {(plan === "cloud:hobby" || plan === "cloud:enterprise-trial") && (
               <>
                 <div className="mt-4 flex justify-between">
-                  <span className="text-sm">{`${numberFormatter((usage.usageCount / planLimit) * 100)}%`}</span>
+                  <span className="text-sm">{`${formatNumber((usage.usageCount / planLimit) * 100)}%`}</span>
                   <span className="text-sm">
-                    Plan limit: {compactNumberFormatter(planLimit)}
+                    Plan limit:{" "}
+                    {formatNumber(planLimit, { notation: "compact" })}
                   </span>
                 </div>
                 <div

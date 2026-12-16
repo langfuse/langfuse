@@ -78,6 +78,7 @@ import {
   getInAppAgentReasoningProviderOptions,
   type InAppAgentLanguageModel,
 } from "./model";
+import { resolveRuntimeSkillSource } from "./skills";
 
 const ASSISTANT_TITLE = "Langfuse Halo";
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
@@ -821,7 +822,14 @@ export async function createAgUiStream(params: {
 
                 let agUiEvents: AgUiEvent[];
                 try {
-                  agUiEvents = normalizeMastraEvent(event, params.input);
+                  agUiEvents = normalizeMastraEvent(
+                    event,
+                    params.input,
+                    (toolCallId) =>
+                      instrumentation?.getModelObservationIdForToolCall(
+                        toolCallId,
+                      ),
+                  );
                 } catch (error) {
                   failStream(error, event?.type);
                   return;
@@ -1316,7 +1324,10 @@ async function createMastraAdapter(params: {
     });
     const workspace = new Workspace({
       skills: ["/skills"],
-      skillSource: params.skillSource,
+      skillSource: resolveRuntimeSkillSource({
+        baseSkillSource: params.skillSource,
+        tools,
+      }),
     });
     const agent = new Agent({
       id: "langfuse-in-app-assistant",

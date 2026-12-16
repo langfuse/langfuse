@@ -14,7 +14,7 @@ import {
   SheetTrigger,
 } from "@/src/components/ui/sheet";
 import { useDataTableControls } from "@/src/components/table/data-table-controls";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 
 interface MobileFiltersSheetProps {
   /** Count shown on the trigger badge — active facet columns (+ free-text
@@ -153,7 +153,7 @@ export function MobileFiltersSheet({
           <SheetClose asChild>
             <Button className="flex-1">
               {resultCount != null
-                ? `Show ${numberFormatter(resultCount, 0)} results`
+                ? `Show ${formatNumber(resultCount, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} results`
                 : "Show results"}
             </Button>
           </SheetClose>

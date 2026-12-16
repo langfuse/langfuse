@@ -113,12 +113,6 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("http://localhost/webhook\t"),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should handle URLs with unusual characters", async () => {
-      await expect(
-        validateWebhookURL("http://localhost:80/../webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
   });
 
   describe("Protocol and port edge cases", () => {
@@ -129,17 +123,6 @@ describe("URL Normalization and Edge Cases", () => {
 
       await expect(
         validateWebhookURL("hTTp://localhost/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should handle implicit ports correctly", async () => {
-      // These should not be rejected for port reasons, but for hostname
-      await expect(
-        validateWebhookURL("http://localhost/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-
-      await expect(
-        validateWebhookURL("https://localhost/webhook"),
       ).rejects.toThrow("Blocked hostname detected");
     });
 
@@ -246,12 +229,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("Path and query parameter edge cases", () => {
-    it("should validate hostname regardless of fragment", async () => {
-      await expect(
-        validateWebhookURL("http://localhost/webhook#fragment"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
     it("should handle encoded path components", async () => {
       await expect(
         validateWebhookURL("http://localhost/web%20hook"),

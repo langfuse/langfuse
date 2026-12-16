@@ -1572,3 +1572,177 @@ async fn records_otlp_telemetry_for_missing_credential_tool_call() {
         Some("Missing per-user API key for MCP server")
     );
 }
+
+async fn start_oauth_resolve_web_server(
+    upstream_url: String,
+    setup_url: &'static str,
+) -> FakeServer {
+    FakeServer::start(move |req| {
+        let upstream_url = upstream_url.clone();
+        async move {
+            let auth = req
+                .headers()
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            let mut payload = mcp_resolve_payload(&upstream_url, &[], "none");
+            payload["server"]["setup_url"] = json!(setup_url);
+            if auth.contains("lg_oauth_ready") {
+                payload["server"]["auth_type"] = json!("oauth_user");
+                payload["server"]["credential_status"] = json!("ready");
+                payload["server"]["auth_header"] =
+                    json!({"name": "Authorization", "value": "Bearer oauth_valid"});
+            } else if auth.contains("lg_oauth_revoked") {
+                payload["server"]["auth_type"] = json!("oauth_user");
+                payload["server"]["credential_status"] = json!("ready");
+                payload["server"]["auth_header"] =
+                    json!({"name": "Authorization", "value": "Bearer oauth_revoked"});
+            } else if auth.contains("lg_oauth_m2m_missing") {
+                payload["server"]["auth_type"] = json!("oauth_client_credentials");
+                payload["server"]["credential_status"] = json!("missing_shared_credential");
+            } else {
+                payload["server"]["auth_type"] = json!("oauth_user");
+                payload["server"]["credential_status"] = json!("missing_user_credential");
+            }
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap()
+        }
+    })
+    .await
+}
+
+async fn start_oauth_upstream_server(seen_auth: Arc<Mutex<Vec<String>>>) -> FakeServer {
+    FakeServer::start(move |req| {
+        let seen = Arc::clone(&seen_auth);
+        async move {
+            let auth = req
+                .headers()
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_owned();
+            seen.lock().unwrap().push(auth.clone());
+            if auth == "Bearer oauth_revoked" {
+                return Response::builder()
+                    .status(StatusCode::UNAUTHORIZED)
+                    .header(
+                        header::WWW_AUTHENTICATE,
+                        r#"Bearer resource_metadata="https://upstream.example/.well-known/oauth-protected-resource""#,
+                    )
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}).to_string(),
+                ))
+                .unwrap()
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn handles_oauth_user_auth_type_and_http_200_reauth_hints() {
+    let seen_auth = Arc::new(Mutex::new(Vec::<String>::new()));
+    let upstream = start_oauth_upstream_server(Arc::clone(&seen_auth)).await;
+
+    let setup_url =
+        "https://cloud.langfuse.com/organization/org-1/ai-gateway/mcp/srv-oauth?tab=connect";
+    let web = start_oauth_resolve_web_server(upstream.url.clone(), setup_url).await;
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+    let call = |key: &str, body: Value| {
+        post_json(&client, &endpoint, &body)
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("mcp-protocol-version", "2026-07-28")
+            .send()
+    };
+
+    let ok_res = call(
+        "lg_oauth_ready",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ok_res.status(), StatusCode::OK);
+    assert_eq!(
+        seen_auth.lock().unwrap().as_slice(),
+        &["Bearer oauth_valid"]
+    );
+
+    let missing_res = call(
+        "lg_oauth_missing",
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(missing_res.status(), StatusCode::OK);
+    assert!(
+        missing_res
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .is_none()
+    );
+    let missing_json = read_json(missing_res).await;
+    assert_eq!(missing_json["error"]["code"], -32603);
+    assert_eq!(
+        missing_json["error"]["data"]["code"],
+        "mcp_upstream_credential_required"
+    );
+    assert_eq!(missing_json["error"]["data"]["authScope"], "user");
+    assert!(
+        missing_json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("OAuth")
+    );
+
+    let rejected_res = call(
+        "lg_oauth_revoked",
+        json!({
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "list_issues", "arguments": {}, "_meta": elicitation_url_meta()}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rejected_res.status(), StatusCode::OK);
+    assert!(
+        rejected_res
+            .headers()
+            .get(header::WWW_AUTHENTICATE)
+            .is_none()
+    );
+    let rejected_json = read_json(rejected_res).await;
+    assert_auth_tool_error(&rejected_json, "mcp_upstream_credential_invalid", setup_url);
+    assert!(
+        rejected_json["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("OAuth")
+    );
+
+    let m2m_missing_res = call(
+        "lg_oauth_m2m_missing",
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(m2m_missing_res.status(), StatusCode::OK);
+    let m2m_missing_json = read_json(m2m_missing_res).await;
+    assert_eq!(m2m_missing_json["error"]["code"], -32603);
+    assert_eq!(m2m_missing_json["error"]["data"]["authScope"], "shared");
+    assert!(
+        m2m_missing_json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("OAuth client credentials")
+    );
+}

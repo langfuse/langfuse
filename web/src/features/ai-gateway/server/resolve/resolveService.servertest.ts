@@ -109,6 +109,7 @@ const serviceWith = (
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
+    gatewayPolicy: { findMany: () => Promise.resolve([]) },
     gatewayModelAccessPolicy: {
       findMany: () =>
         Promise.resolve([
@@ -255,6 +256,7 @@ describe("GatewayResolveService", () => {
         expires_at: expect.any(Number),
       },
       spend_limits: [],
+      rate_limits: [],
       guardrails: [],
       response_guardrails: [],
       request_limits: {
@@ -913,6 +915,7 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1043,6 +1046,7 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        gatewayPolicy: { findMany: () => Promise.resolve([]) },
         gatewayModelAccessPolicy: {
           findMany: () =>
             Promise.resolve([
@@ -1344,6 +1348,7 @@ describe("GatewayResolveService", () => {
           }),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1451,6 +1456,7 @@ describe("GatewayResolveService", () => {
       },
       gatewayVirtualModel: { findMany: () => Promise.resolve([]) },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1553,6 +1559,7 @@ describe("GatewayResolveService", () => {
           ]),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayPolicy: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
           Promise.resolve([
@@ -1623,6 +1630,61 @@ describe("GatewayResolveService", () => {
       expect(v2.steps[0]?.targets[0]?.connection.provider_model).toBe(
         "openai/text-embedding-3-small",
       );
+      expect("request_config" in (v2.steps[0]?.targets[0] ?? {})).toBe(false);
+    }
+
+    const v2WithConfig = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context: {
+          ...context,
+          virtualModelRoute: {
+            ...context.virtualModelRoute!,
+            steps: [
+              {
+                strategy: "weighted",
+                targets: [
+                  {
+                    ...context.virtualModelRoute!.steps[0]!.targets[0]!,
+                    requestConfig: {
+                      overrideParams: { dimensions: 512 },
+                      timeoutMs: 15_000,
+                      retries: 1,
+                      headers: {
+                        set: {
+                          "x-region": { secret: false, value: "eu" },
+                          "x-secret-tag": {
+                            secret: true,
+                            value: realEncrypt("resolved-secret"),
+                          },
+                        },
+                        remove: ["anthropic-beta"],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 2,
+      }),
+    );
+    expect(v2WithConfig.version).toBe(2);
+    if (v2WithConfig.version === 2) {
+      expect(v2WithConfig.steps[0]?.targets[0]?.request_config).toEqual({
+        override_params: { dimensions: 512 },
+        timeout_ms: 15_000,
+        retries: 1,
+        headers: {
+          set: {
+            "x-region": "eu",
+            "x-secret-tag": "resolved-secret",
+          },
+          remove: ["anthropic-beta"],
+        },
+      });
     }
   });
 });

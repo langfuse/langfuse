@@ -32,15 +32,13 @@
 - Shadow-run metrics: inside `shadowRunContext(name)`, `recordIncrement`, `recordGauge`, `recordHistogram` and `recordDistribution` send a stat as `langfuse.shadow.<rest>` instead of `langfuse.<rest>`, in Datadog and CloudWatch, so production series exclude it. The marker is an OpenTelemetry context value: it follows async work, survives `startNewTrace`, and is not carried by request headers or queue jobs.
 - Postgres time metrics: with `LANGFUSE_POSTGRES_QUERY_METRICS_ENABLED=true`, `src/dbQueryTiming.ts` times every Prisma operation into two counters, `langfuse.db.route.time_ms` (`surface`, `route`) and `langfuse.db.query.time_ms` (`query`). ORM calls are named `orm.<model>.<operation>`, raw calls `raw.<verb>.<schema table>`. Wrap a hot raw query in `withPostgresQueryName("<table>.<purpose>", () => prisma.$queryRaw…)` from `src/db.ts` when its derived name would not tell it apart; the callback must start the query, since a Prisma promise runs only once awaited.
 - Server cache utilities: `src/server/cache/*`
-- Blob storage clients: `StorageServiceFactory.getInstance` in
-  `src/server/services/StorageService.ts` takes one `credentials` value:
-  access keys, an S3 role provider, or `undefined` for the deployment's default
-  credentials. Build keys with `storageKeys`; GCS uses `googleCloudCredentials`.
+- Blob storage clients: `StorageServiceFactory.getInstance` in `src/server/services/StorageService.ts` takes one `credentials` value: access keys, an S3 role provider, or `undefined` for the deployment's default credentials. Build keys with `storageKeys`; GCS uses `googleCloudCredentials`. All `uploadJson` implementations use `stringifyWithSizeHint`. Pass an upper bound on any key or string value's UTF-16 length, such as the decoded input byte count for unmodified JSON. Omit the hint when unknown.
 - Media download URLs: sign Langfuse-managed media only through `getMediaDownloadUrl` in `src/server/media/getMediaDownloadUrl.ts`, never `getSignedUrl` directly. It serves the recorded Content-Type and forces a download for anything outside its safe-inline allowlist, so stored HTML or SVG never renders on the bucket's origin. `getSignedUrl`'s `responseContentType` overrides the stored type per URL. Providers without `canOverrideResponseHeaders` (OCI) get no link at all unless both the recorded and the stored type are on the allowlist: the helper returns `null`, and callers show it as unavailable.
 - Eval-rule caches: `src/server/evalJobConfigCache.ts` keeps observation/experiment
   absence (`eventBased`) separate from transcript absence (`traceTranscriptBased`).
   Invalidate through `invalidateProjectEvalConfigCaches` after rule or assignment changes.
 - Trace evals gate: `src/server/evals/traceEvalsProcessingGate.ts` holds the cached "has an active judge rule" lookup, which fails closed like the Topics gate. It is a parallel copy of the Topics processing gate and shares no state with it; `invalidateProjectEvalConfigCaches` clears the lookup. Trace evals have no deployment gate: Langfuse Cloud and self-hosted run them alike.
+- Session evals gate: `isSessionEvalsProjectEnabled` checks the Langfuse Cloud project allowlist (`LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS`); self-hosted deployments fail closed. Web stamps it on each session project as `sessionEvalsEnabled`.
 - Transcript assembly: pass the enriched result of `orderObservations` into
   `assembleTranscript`. `currentTurn.nestingLevel` uses the first contributing
   generation after history is split off; it is not the depth of the first

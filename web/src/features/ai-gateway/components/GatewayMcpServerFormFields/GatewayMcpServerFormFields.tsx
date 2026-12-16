@@ -31,9 +31,13 @@ const CAPABILITY_OPTIONS = GATEWAY_MCP_CAPABILITIES.map((capability) => ({
 export type GatewayMcpServerFormFieldsProps = {
   form: UseFormReturn<GatewayMcpServerFormValues>;
   endpointUrl: string;
+  oauthCallbackUrl?: string;
   readOnly?: boolean;
+  isEditMode?: boolean;
   requiresSharedApiKey?: boolean;
+  requiresOAuthClientSecret?: boolean;
   hasExistingSharedApiKey?: boolean;
+  hasExistingOAuthClientSecret?: boolean;
   willClearUserCredentials?: boolean;
   errorMessage: string | null;
 };
@@ -42,9 +46,13 @@ export type GatewayMcpServerFormFieldsProps = {
 export function GatewayMcpServerFormFields({
   form,
   endpointUrl,
+  oauthCallbackUrl,
   readOnly = false,
+  isEditMode = false,
   requiresSharedApiKey = true,
+  requiresOAuthClientSecret = true,
   hasExistingSharedApiKey = false,
+  hasExistingOAuthClientSecret = false,
   willClearUserCredentials = false,
   errorMessage,
 }: GatewayMcpServerFormFieldsProps) {
@@ -90,7 +98,7 @@ export function GatewayMcpServerFormFields({
                   registerLabelTooltip={getTriggerProps}
                   placeholder="github"
                   maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
-                  disabled={readOnly}
+                  disabled={readOnly || isEditMode}
                   noCapture
                 />
               )}
@@ -114,9 +122,13 @@ export function GatewayMcpServerFormFields({
             name="url"
             label="Server URL"
             required
-            description="Remote Streamable HTTP MCP endpoint the gateway forwards to."
+            description={
+              isEditMode
+                ? "Server name, URL, and authentication method cannot be changed after creation. Delete and recreate the server to change them."
+                : "Remote Streamable HTTP MCP endpoint the gateway forwards to."
+            }
             placeholder="https://mcp.example.com/mcp"
-            disabled={readOnly}
+            disabled={readOnly || isEditMode}
             noCapture
           />
         </div>
@@ -125,8 +137,12 @@ export function GatewayMcpServerFormFields({
       <McpServerAuthSection
         form={form}
         readOnly={readOnly}
+        isEditMode={isEditMode}
         requiresSharedApiKey={requiresSharedApiKey}
+        requiresOAuthClientSecret={requiresOAuthClientSecret}
         hasExistingSharedApiKey={hasExistingSharedApiKey}
+        hasExistingOAuthClientSecret={hasExistingOAuthClientSecret}
+        oauthCallbackUrl={oauthCallbackUrl}
         willClearUserCredentials={willClearUserCredentials}
       />
 

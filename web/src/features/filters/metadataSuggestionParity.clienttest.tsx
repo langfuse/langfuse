@@ -10,7 +10,7 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { KeyValueFilterBuilder } from "@/src/components/table/KeyValueFilterBuilder";
-import { observedMetadataOptions } from "@/src/fns/observedMetadata/metadataPaths";
+import { getObservedMetadataOptions } from "@/src/fns/observedMetadata/getObservedMetadataOptions";
 import {
   useSidebarFilterState,
   type StringKeyValueUIFilter,
@@ -44,7 +44,7 @@ const METADATA_FILTER_CONFIG: FilterConfig = {
 function MetadataFacetHarness() {
   const queryFilter = useSidebarFilterState(
     METADATA_FILTER_CONFIG,
-    observedMetadataOptions({
+    getObservedMetadataOptions({
       region: { type: "string", values: ["eu", "us"] },
       retries: { type: "number" },
       scope: { type: "object" },

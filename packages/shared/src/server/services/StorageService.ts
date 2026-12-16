@@ -36,6 +36,7 @@ import {
   type UploadPartStats,
 } from "./BufferedStreamUploader";
 import { S3ChunkedUploadStrategy } from "./S3ChunkedUploadStrategy";
+import { stringifyWithSizeHint } from "../utils/stringifyWithSizeHint";
 import { addS3ContentMd5Middleware } from "./s3ContentMd5";
 import {
   buildS3RequestDiagnostics,
@@ -374,6 +375,10 @@ type StorageFilePage = {
   continuationToken?: string;
 };
 
+export type JsonUploadBody =
+  | Record<string, unknown>
+  | Record<string, unknown>[];
+
 export interface StorageService {
   uploadFile(params: UploadFile): Promise<void>;
 
@@ -387,9 +392,11 @@ export interface StorageService {
     params: UploadWithSignedUrl,
   ): Promise<{ signedUrl: string }>;
 
+  /** Bound on any string's UTF-16 length. Decoded UTF-8 bytes also bound it. */
   uploadJson(
     path: string,
-    body: Record<string, unknown>[] | Record<string, unknown>,
+    body: JsonUploadBody,
+    maxStringLength?: number,
   ): Promise<void>;
 
   download(path: string): Promise<string>;
@@ -703,13 +710,17 @@ class AzureBlobStorageService implements StorageService {
 
   public async uploadJson(
     path: string,
-    body: Record<string, unknown>[],
+    body: JsonUploadBody,
+    maxStringLength?: number,
   ): Promise<void> {
     await this.createContainerIfNotExists();
 
     const blockBlobClient = this.client.getBlockBlobClient(path);
     // Content length is in bytes, not UTF-16 code units.
-    const content = Buffer.from(JSON.stringify(body), "utf8");
+    const content = Buffer.from(
+      stringifyWithSizeHint(body, maxStringLength),
+      "utf8",
+    );
     try {
       await blockBlobClient.upload(content, content.byteLength);
     } catch (err) {
@@ -1189,12 +1200,16 @@ class S3StorageService implements StorageService {
     }
   }
 
-  public async uploadJson(path: string, body: Record<string, unknown>[]) {
+  public async uploadJson(
+    path: string,
+    body: JsonUploadBody,
+    maxStringLength?: number,
+  ) {
     const putCommand = new PutObjectCommand(
       this.addSSEToParams({
         Bucket: this.bucketName,
         Key: path,
-        Body: JSON.stringify(body),
+        Body: stringifyWithSizeHint(body, maxStringLength),
         ContentType: "application/json",
       }),
     );
@@ -1533,11 +1548,12 @@ class GoogleCloudStorageService implements StorageService {
 
   public async uploadJson(
     path: string,
-    body: Record<string, unknown>[],
+    body: JsonUploadBody,
+    maxStringLength?: number,
   ): Promise<void> {
     try {
       const file = this.bucket.file(path);
-      const content = JSON.stringify(body);
+      const content = stringifyWithSizeHint(body, maxStringLength);
 
       await file.save(content, {
         contentType: "application/json",
@@ -2080,10 +2096,14 @@ class OCIObjectStorageService implements StorageService {
     }
   }
 
-  public async uploadJson(path: string, body: Record<string, unknown>[]) {
+  public async uploadJson(
+    path: string,
+    body: JsonUploadBody,
+    maxStringLength?: number,
+  ) {
     try {
       const { client, namespaceName } = await this.getClientAndNamespace();
-      const jsonString = JSON.stringify(body);
+      const jsonString = stringifyWithSizeHint(body, maxStringLength);
       const req: objectstorage.requests.PutObjectRequest = {
         namespaceName,
         bucketName: this.bucketName,

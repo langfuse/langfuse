@@ -16,6 +16,7 @@ import { CompactConnectorRow } from "@/src/features/filters/components/CompactCo
 import { CompactPickerButton } from "@/src/features/filters/components/CompactPickerButton";
 import { ConnectedMetricsFilterBuilder } from "@/src/features/metrics/components/ConnectedMetricsFilterBuilder";
 import { viewDeclarations, type FilterState } from "@langfuse/shared";
+import { measureLabelOverride } from "@langfuse/shared/query";
 import {
   type CreateMonitor,
   getValidMonitorAggregationsForMeasure,
@@ -269,7 +270,7 @@ function measureOption(
 /** measureLabel renders a measure name, with the row count as "All <view>", e.g. "All observations". */
 function measureLabel(measure: string, view: MonitorView): string {
   if (measure === countMeasure) return `All ${viewLabels[view].toLowerCase()}`;
-  return startCase(measure);
+  return startCase(measureLabelOverride(measure) ?? measure);
 }
 
 /** getMeasuresByAggregation maps each aggregation to the view's measures it is valid for, count first. */

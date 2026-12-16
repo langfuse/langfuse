@@ -395,7 +395,10 @@ function stampTenancy<T extends object>(node: T): T {
  * Carries the stamp from a rewrite pass's input root `from` to the root `to`
  * it returns, which is a new object. Identity-based: a copied property is not
  * a valid stamp. If `from` is unstamped, `to` stays unstamped and the
- * compiler refuses it.
+ * compiler refuses it. Only `passHarness.ts` calls it, to render one pass's
+ * output.
+ *
+ * @internal
  */
 export function stampCompiledTree<T extends object>(from: object, to: T): T {
   return TENANCY_STAMPED.has(from) ? stampTenancy(to) : to;

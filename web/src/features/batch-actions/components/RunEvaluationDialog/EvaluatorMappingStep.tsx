@@ -11,7 +11,7 @@ import {
   type RuleCostEstimate,
 } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function EvaluatorMappingStep({
   projectId,
@@ -112,7 +112,11 @@ function EvaluatorMappingStepWithCosts({
         <div>
           <div className="flex items-center justify-end gap-1.5">
             <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
-              ≈ {usdFormatter(totalCostUsd, 2, 2)}
+              ≈{" "}
+              {formatUsd(totalCostUsd, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </p>
             <InfoHint
               label="About total estimated LLM costs"

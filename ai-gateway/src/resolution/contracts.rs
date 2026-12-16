@@ -540,6 +540,9 @@ struct WireResolutionResponse {
     /// Empty when the key has no limits or its spend is not recorded.
     #[serde(default)]
     spend_limits: Vec<SpendLimit>,
+    /// Checked on requests in every ingestion mode; absent from Web versions without rate limits.
+    #[serde(default)]
+    rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
     /// Present on version 1 responses; absent when the key has no limits or the
     /// model has no prices.
     #[serde(default)]
@@ -577,6 +580,7 @@ struct ResolutionResponse {
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
     spend_limits: Vec<SpendLimit>,
+    rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
     guardrails: Vec<crate::guardrails::Guardrail>,
     response_guardrails: Vec<crate::guardrails::Guardrail>,
     request_limits: RequestPolicyLimits,
@@ -594,12 +598,45 @@ pub(crate) struct VirtualModelInfo {
     pub slug: String,
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TargetHeaderConfig {
+    #[serde(default)]
+    pub set: BTreeMap<String, SecretString>,
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TargetRequestConfig {
+    #[serde(default)]
+    pub override_params: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default)]
+    pub drop_params: Vec<String>,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub retries: Option<u8>,
+    #[serde(default)]
+    pub headers: Option<TargetHeaderConfig>,
+}
+
+impl TargetRequestConfig {
+    pub(crate) fn has_param_edits(&self) -> bool {
+        self.override_params
+            .as_ref()
+            .is_some_and(|map| !map.is_empty())
+            || !self.drop_params.is_empty()
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct RoutingTarget {
     pub connection: ProviderConnection,
     #[serde(default)]
     pub pricing: Option<ModelPricing>,
     pub weight: u32,
+    #[serde(default)]
+    pub request_config: Option<TargetRequestConfig>,
 }
 
 #[derive(Deserialize)]
@@ -675,15 +712,6 @@ impl RoutingPlan {
                 .fallback_steps
                 .iter()
                 .any(|step| step.targets.len() > 1)
-    }
-
-    pub(crate) fn has_non_empty_step_from(&self, step_index: usize) -> bool {
-        if step_index == 0 {
-            return true;
-        }
-        self.fallback_steps
-            .get(step_index - 1..)
-            .is_some_and(|rest| rest.iter().any(|step| !step.targets.is_empty()))
     }
 
     pub(crate) fn step_strategy_and_weights(
@@ -855,6 +883,9 @@ impl ResolvedRequestContext {
     pub(crate) fn spend_limits(&self) -> &[SpendLimit] {
         &self.0.spend_limits
     }
+    pub(crate) fn rate_limits(&self) -> &[crate::rate_limits::GatewayRateLimit] {
+        &self.0.rate_limits
+    }
     pub(crate) fn pricing(&self) -> Option<&ModelPricing> {
         match &self.0.target {
             ResolvedTarget::Direct { pricing, .. } => pricing.as_ref(),
@@ -1025,6 +1056,17 @@ pub(super) fn decode(
             if !valid_provider_connection(&primary.connection, expected_format) {
                 return Err(ResolutionError::InvalidResponse);
             }
+            // Keep the primary-only hard failure so a misconfigured fallback
+            // connection never breaks requests while the primary is healthy.
+            let steps: Vec<RoutingStep> = steps
+                .into_iter()
+                .filter_map(|mut step| {
+                    step.targets.retain(|target| {
+                        valid_provider_connection(&target.connection, expected_format)
+                    });
+                    (!step.targets.is_empty()).then_some(step)
+                })
+                .collect();
             if let Some(virtual_model) = wire.virtual_model {
                 let plan = RoutingPlan::from_wire(virtual_model, steps)
                     .ok_or(ResolutionError::InvalidResponse)?;
@@ -1058,6 +1100,10 @@ pub(super) fn decode(
         .iter()
         .chain(&wire.response_guardrails)
         .all(crate::guardrails::Guardrail::is_valid_from_resolve)
+        || !wire
+            .rate_limits
+            .iter()
+            .all(crate::rate_limits::GatewayRateLimit::is_valid)
         || !attribution.gateway.has_valid_identifiers()
         || attribution.provider_connection_id.trim().is_empty()
     {
@@ -1069,6 +1115,7 @@ pub(super) fn decode(
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,
         spend_limits: wire.spend_limits,
+        rate_limits: wire.rate_limits,
         guardrails: wire.guardrails,
         response_guardrails: wire.response_guardrails,
         request_limits: wire.request_limits,

@@ -8,15 +8,16 @@ import {
   type CostSource,
   type PriceSource,
 } from "@/src/features/traces/components/BreakdownTooltip";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 /** Header cost: short, with the exact value on hover. */
-export const formatMetricCost = (cost: number) => usdFormatter(cost, 2, 3);
+export const formatMetricCost = (cost: number) =>
+  formatUsd(cost, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
 /** Header tokens, e.g. "21k tokens". */
 export const formatMetricTokens = (tokens: number) =>
-  `${compactNumberFormatter(tokens, 0).toLowerCase()} tokens`;
+  `${formatNumber(tokens, { notation: "compact", maximumFractionDigits: 0 }).toLowerCase()} tokens`;
 
 type CostBadgeProps =
   | {

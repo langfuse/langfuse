@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/router";
 
 import Page from "@/src/components/layouts/Page";
@@ -42,6 +42,15 @@ export function HaloHome() {
     });
   }, [aiFeaturesEnabled, capture, hasTracingConfigured, projectId]);
 
+  // The Ask field's growth stays out of the centring, so the content keeps its
+  // top and only what is under the field moves down.
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const pinContentTop = useCallback((growthPx: number) => {
+    if (contentRef.current) {
+      contentRef.current.style.marginBottom = `${-growthPx}px`;
+    }
+  }, []);
+
   return (
     <Page headerProps={{ title: "Home", hideTitleRow: true }}>
       <div className="bg-background h-full overflow-y-auto">
@@ -53,8 +62,11 @@ export function HaloHome() {
           {/* More room below than above: the content sits a little above the
               middle, where it reads as centred. */}
           <div className="relative flex flex-1 flex-col items-center justify-center px-4 pt-16 pb-32 sm:px-6">
-            <div className="flex w-full max-w-190 flex-col gap-18">
-              <InAppAgentHomeComposer />
+            <div
+              ref={contentRef}
+              className="flex w-full max-w-190 flex-col gap-18"
+            >
+              <InAppAgentHomeComposer onFieldGrowthChange={pinContentTop} />
               <HomeBannerCarouselView
                 topicsHref={
                   canViewTopics ? `/project/${projectId}/topics` : undefined

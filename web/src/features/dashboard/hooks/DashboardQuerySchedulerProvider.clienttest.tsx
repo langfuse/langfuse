@@ -621,3 +621,48 @@ it.each([
     }
   },
 );
+
+it("releases cached widgets without exceeding React's nested update limit", async () => {
+  // React aborts after 50 nested updates. A dashboard with many cache-hit
+  // widgets used to markDone → promote → markDone in one effect flush.
+  const widgetCount = 55;
+  const store = createDashboardQuerySchedulerStore({ maxConcurrent: 1 });
+  const query = {
+    view: "traces" as const,
+    dimensions: [],
+    metrics: [{ measure: "count" as const, aggregation: "count" as const }],
+    filters: [],
+    timeDimension: null,
+    fromTimestamp: "2026-01-01T00:00:00.000Z",
+    toTimestamp: "2026-01-02T00:00:00.000Z",
+    orderBy: null,
+  };
+  function Widget({ id }: { id: string }) {
+    useScheduledDashboardExecuteQuery(
+      { projectId: "cache-hit", version: "v1", query },
+      {
+        queryId: id,
+        initialData: [],
+        fetchQuery: { key: id, fetch: async () => [] },
+      },
+    );
+    return null;
+  }
+  const Page = api.withTRPC(() => (
+    <DashboardQuerySchedulerProvider store={store}>
+      {Array.from({ length: widgetCount }, (_, index) => (
+        <Widget key={index} id={`cached-${index}`} />
+      ))}
+    </DashboardQuerySchedulerProvider>
+  ));
+  const view = render(<Page />);
+  try {
+    await waitFor(() => {
+      const items = Object.values(store.getState().items);
+      expect(items).toHaveLength(widgetCount);
+      expect(items.every((item) => item.status === "done")).toBe(true);
+    });
+  } finally {
+    view.unmount();
+  }
+});

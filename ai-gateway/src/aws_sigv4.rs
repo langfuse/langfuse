@@ -155,7 +155,7 @@ pub(crate) fn sign_post(
 pub(crate) fn sign_post_parts(
     url: &Url,
     headers: &mut HeaderMap,
-    parts: &[&[u8]],
+    parts: &[impl AsRef<[u8]>],
     credentials: AwsSigV4Credentials<'_>,
 ) -> Result<(), SigV4Error> {
     let payload_hash = sha256_hex_parts(parts);
@@ -168,10 +168,10 @@ pub(crate) fn sign_post_parts(
     )
 }
 
-fn sha256_hex_parts(parts: &[&[u8]]) -> String {
+fn sha256_hex_parts(parts: &[impl AsRef<[u8]>]) -> String {
     let mut hasher = Sha256::new();
     for part in parts {
-        hasher.update(part);
+        hasher.update(part.as_ref());
     }
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(digest.len() * 2);
@@ -300,7 +300,7 @@ mod tests {
             &url,
             &mut parted_headers,
             SignableBody::Precomputed(sha256_hex_parts(&[
-                br#"{"model":"#,
+                &br#"{"model":"#[..],
                 br#""global.openai.gpt-5.4""#,
                 br#","input":"hello"}"#,
             ])),

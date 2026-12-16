@@ -151,10 +151,9 @@ function LoadedTraceHeader({
 }: Pick<React.ComponentProps<typeof TraceHeader>, "header">) {
   const { trace, observations, mergedScores, corrections, isPlaceholderData } =
     useSingleTraceData();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId: trace.projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId: trace.projectId,
+  });
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(trace.projectId);
   const { traceContext } = useViewPreferences();
@@ -232,7 +231,7 @@ function LoadedTraceHeader({
   const sessionMetric = getTraceSessionLinkMetric({
     projectId: trace.projectId,
     header,
-    unifiedTraceSessionViewEnabled,
+    sessionTimelineEnabled,
     isV4,
     isProjectMember,
     sessionId: trace.sessionId,
@@ -249,7 +248,7 @@ function LoadedTraceHeader({
       label: "user",
       searchText: `user ${trace.userId}`,
     });
-  if (topicFacets.some((facet) => facet.summary)) {
+  if (topicFacets.some((facet) => facet.summary || facet.outcome)) {
     const assigned = topicFacets.filter((facet) => facet.topicName);
     const lead = assigned[0];
     const text = lead?.topicName
@@ -329,10 +328,9 @@ function ConnectedTraceHeaderWorkflowActions({
     useTraceData();
   const { isAnnotationMode } = useViewPreferences();
   const { isV4 } = useReadPath();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const isMember = useIsAuthenticatedAndProjectMember(projectId);
   const sessionId = scope.type === "session" ? scope.sessionId : null;
   const objectId = sessionId ?? trace?.id ?? "";
@@ -346,8 +344,7 @@ function ConnectedTraceHeaderWorkflowActions({
   });
   const count = Number(counts.data?.get(objectId) ?? 0);
   // The unified view can show an observation instead of the trace detail pane.
-  if (!sessionId && (!unifiedTraceSessionViewEnabled || !isV4))
-    return children(header);
+  if (!sessionId && (!sessionTimelineEnabled || !isV4)) return children(header);
   const renderHeader = (
     items: DropdownMenuItemDefinition[],
     totalCount: number | undefined,

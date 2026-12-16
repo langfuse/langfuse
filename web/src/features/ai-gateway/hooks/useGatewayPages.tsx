@@ -9,6 +9,7 @@ import { GatewayApiKeysPage } from "@/src/features/ai-gateway/components/Gateway
 import { GatewayApiKeysHeaderActions } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysHeaderActions/GatewayApiKeysHeaderActions";
 import { GatewayModelsPage } from "@/src/features/ai-gateway/components/GatewayModelsPage/GatewayModelsPage";
 import { GatewayModelAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelAccessPoliciesHeaderActions/GatewayModelAccessPoliciesHeaderActions";
+import { GatewayRateLimitsHeaderActions } from "@/src/features/ai-gateway/components/GatewayRateLimitsHeaderActions/GatewayRateLimitsHeaderActions";
 import { GatewayVirtualModelsHeaderActions } from "@/src/features/ai-gateway/components/GatewayVirtualModelsHeaderActions/GatewayVirtualModelsHeaderActions";
 import { GatewayProvidersHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersHeaderActions/GatewayProvidersHeaderActions";
 import { GatewayNotDeployedNotice } from "@/src/features/ai-gateway/components/GatewayNotDeployedNotice/GatewayNotDeployedNotice";
@@ -200,6 +201,8 @@ export function useGatewayPages(): GatewayPageEntry[] {
         "credentials",
         "openai",
         "anthropic",
+        "rate limits",
+        "rpm",
       ],
       content: access.showNotDeployedNotice ? (
         <GatewayNotDeployedNotice />
@@ -361,6 +364,11 @@ function getModelsPageHeaderActions({
   if (modelsTab === GATEWAY_MODELS_TABS.providers) {
     return <GatewayProvidersHeaderActions organizationId={organizationId} />;
   }
+  if (modelsTab === GATEWAY_MODELS_TABS.virtualModels) {
+    return (
+      <GatewayVirtualModelsHeaderActions organizationId={organizationId} />
+    );
+  }
   if (modelsTab === GATEWAY_MODELS_TABS.policies) {
     return (
       <GatewayModelAccessPoliciesHeaderActions
@@ -368,10 +376,8 @@ function getModelsPageHeaderActions({
       />
     );
   }
-  if (modelsTab === GATEWAY_MODELS_TABS.virtualModels) {
-    return (
-      <GatewayVirtualModelsHeaderActions organizationId={organizationId} />
-    );
+  if (modelsTab === GATEWAY_MODELS_TABS.rateLimits) {
+    return <GatewayRateLimitsHeaderActions organizationId={organizationId} />;
   }
   return undefined;
 }
