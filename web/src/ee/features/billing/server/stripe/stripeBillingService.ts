@@ -341,8 +341,6 @@ export class BillingService {
     return await instrumentAsync(
       { name: "stripe.subscription.getInfo", spanKind: SpanKind.CLIENT },
       async (span) => {
-        const client = this.requireStripe();
-
         const { org, parsedOrg } = await this.getParsedOrg(orgId);
 
         span.setAttributes({
@@ -369,6 +367,8 @@ export class BillingService {
             hasValidPaymentMethod: false,
           };
         }
+
+        const client = this.requireStripe();
 
         const subscription =
           await this.retrieveSubscriptionWithScheduleAndDiscounts(
