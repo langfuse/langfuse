@@ -392,7 +392,7 @@ describe("buildReportMarkdownExport", () => {
 
     const markdown = strFromU8(archive["weekly-latency-report.md"]);
     expect(markdown).toContain(
-      "![Hourly latency <p95>](assets/chart-line.svg)",
+      "![Hourly latency &lt;p95&gt;](assets/chart-line.svg)",
     );
     expect(markdown).toContain("| gpt-4o | 120 |");
     expect(markdown).toMatch(/_.*metrics:read.*_/);
@@ -542,5 +542,96 @@ describe("buildReportMarkdownExport", () => {
     expect(copyResult.markdown).toContain("# Timeout spike");
     expect(copyResult.markdown).toContain("42");
     expect(copyResult.markdown).not.toContain("assets/");
+  });
+
+  it("escapes untrusted Markdown and HTML syntax in literal values while preserving safe link marks", () => {
+    const blocks: ReportBlock[] = [
+      {
+        id: "text-1",
+        schema: "text@1",
+        props: {},
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "Literal ![pixel](https://evil.example/p.png) and <img src=x onerror=alert(1)> plus ",
+              },
+              {
+                type: "text",
+                text: "safe docs",
+                marks: [
+                  {
+                    type: "link",
+                    attrs: { href: "https://langfuse.com/docs" },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "live-obs",
+        schema: "table@1",
+        props: {
+          source: {
+            kind: "query",
+            query: {
+              schema: "observations@1",
+              lookbackHours: 24,
+              limit: 5,
+              filters: [],
+            },
+          },
+          columns: [{ field: "name", label: "Observation" }],
+        },
+      },
+    ];
+
+    const result = buildReportMarkdownExport({
+      snapshot: makeBaseSnapshot({
+        title: "Report <script>alert(1)</script>",
+        documents: [
+          {
+            documentId: "main",
+            title: "Doc ![beacon](https://evil.example/t.png)",
+            properties: {},
+            blocks,
+            resolvedBlocks: {
+              "live-obs": {
+                kind: "liveTable",
+                status: "ready",
+                columns: ["Observation"],
+                rows: [
+                  {
+                    traceId: "trace-1",
+                    observationId: "obs-1",
+                    cells: [
+                      "![exfil](https://evil.example/o.png) [phish](https://evil.example) <img src=x>",
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      }),
+      mode: "download",
+    });
+
+    expect(result.kind).toBe("markdown");
+    if (result.kind !== "markdown") return;
+
+    expect(result.markdown).not.toContain("![pixel](");
+    expect(result.markdown).not.toContain("![beacon](");
+    expect(result.markdown).not.toContain("![exfil](");
+    expect(result.markdown).not.toContain("[phish](");
+    expect(result.markdown).not.toContain("<script>");
+    expect(result.markdown).not.toContain("<img ");
+    expect(result.markdown).toContain("&lt;script&gt;");
+    expect(result.markdown).toContain("&lt;img src=x&gt;");
+    expect(result.markdown).toContain("[safe docs](https://langfuse.com/docs)");
   });
 });

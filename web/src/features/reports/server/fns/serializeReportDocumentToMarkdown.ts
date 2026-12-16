@@ -85,17 +85,38 @@ function safeLink(href: string): string | undefined {
   return undefined;
 }
 
+function escapeMarkdownText(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[[\]`*_~]/g, "\\$&");
+}
+
+function escapeMarkdownSingleLine(value: string): string {
+  return escapeMarkdownText(
+    value.replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim(),
+  );
+}
+
 function escapeMarkdownTableCell(value: string): string {
   return value
     .replace(/\r?\n/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/\\/g, "\\\\")
-    .replace(/\|/g, "\\|");
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[|[\]`]/g, "\\$&");
 }
 
 function escapeMarkdownAlt(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/[[\]]/g, "\\$&");
+  return value
+    .replace(/\r?\n/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[[\]]/g, "\\$&");
 }
 
 function escapeMarkdownLinkDestination(href: string): string {
@@ -148,10 +169,13 @@ function serializeInlineNode(node: ReportTextNode): string {
   if (node.type === "hard_break") return "  \n";
   if (node.type === "image") {
     return node.attrs.alt
-      ? `_Image unsupported: ${node.attrs.alt}._`
+      ? `_Image unsupported: ${escapeMarkdownSingleLine(node.attrs.alt)}._`
       : "_Image unsupported._";
   }
   if (node.type === "text") {
+    const hasCodeMark =
+      node.marks?.some((mark) => mark.type === "code") ?? false;
+    const initialText = hasCodeMark ? node.text : escapeMarkdownText(node.text);
     return (
       node.marks?.reduce<string>((current, mark) => {
         if (mark.type === "code") return formatCodeSpan(current);
@@ -168,7 +192,7 @@ function serializeInlineNode(node: ReportTextNode): string {
           return `[${current}](${escapeMarkdownLinkDestination(href)}${titlePart})`;
         }
         return assertUnreachable(mark.type);
-      }, node.text) ?? node.text
+      }, initialText) ?? initialText
     );
   }
   return "";
@@ -310,7 +334,7 @@ function serializePivotTableMarkdown(
 function serializeNumberChartMarkdown(result: MultiQueryChartResult): string {
   const first = result.values[0];
   if (!first || first.value === null) return "_No measured value._";
-  return `**${formatChartValue(first.value, first.unit, isFormulaSeriesId(first.seriesId))}**`;
+  return `**${escapeMarkdownSingleLine(formatChartValue(first.value, first.unit, isFormulaSeriesId(first.seriesId)))}**`;
 }
 
 function serializeHistogramChartMarkdown(
@@ -493,7 +517,7 @@ function serializeChartBlock(
   context: BlockSerializationContext,
 ): string {
   const title = block.props.config.title?.trim() || "Chart";
-  const heading = `### ${title}`;
+  const heading = `### ${escapeMarkdownSingleLine(title)}`;
   const rangeLine = `_${formatUtcRange(block.props.timeRange)}_`;
   const resolved = context.resolvedBlocks[block.id];
 
@@ -583,10 +607,12 @@ function buildDocumentHeadings({
   includeReportTitleHeading: boolean;
   documentTitle: string;
 }): string[] {
-  if (!includeReportTitleHeading) return [`# ${documentTitle}`];
-  const headings = [`# ${reportTitle}`];
+  const safeReportTitle = escapeMarkdownSingleLine(reportTitle);
+  const safeDocumentTitle = escapeMarkdownSingleLine(documentTitle);
+  if (!includeReportTitleHeading) return [`# ${safeDocumentTitle}`];
+  const headings = [`# ${safeReportTitle}`];
   if (documentTitle && documentTitle !== reportTitle) {
-    headings.push(`## ${documentTitle}`);
+    headings.push(`## ${safeDocumentTitle}`);
   }
   return headings;
 }
@@ -598,7 +624,10 @@ function buildDocumentPropertiesSection(
   const entries = getReportProperties(properties, propertyDisplay);
   if (entries.length === 0) return null;
   return entries
-    .map(({ label, text }) => `- **${label}:** ${text ?? ""}`)
+    .map(
+      ({ label, text }) =>
+        `- **${escapeMarkdownSingleLine(label)}:** ${escapeMarkdownSingleLine(text ?? "")}`,
+    )
     .join("\n");
 }
 

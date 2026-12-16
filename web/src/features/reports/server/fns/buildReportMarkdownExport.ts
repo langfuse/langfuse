@@ -59,7 +59,9 @@ function escapeTableCell(value: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .replace(/\\/g, "\\\\")
-    .replace(/\|/g, "\\|");
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[|[\]`]/g, "\\$&");
 }
 
 function getInboxPropertyDisplay(
@@ -129,7 +131,7 @@ function buildInboxReadme({
   snapshot: ReportExportSnapshot;
   entries: InboxReadmeEntry[];
 }): string {
-  const heading = `# ${snapshot.title}`;
+  const heading = `# ${escapeTableCell(snapshot.title)}`;
   const propertyDisplay = getInboxPropertyDisplay(snapshot.layout);
   const propertyColumns = resolveInboxPropertyColumns(entries, propertyDisplay);
   const headers = ["Document", ...propertyColumns.map(({ label }) => label)];
