@@ -41,10 +41,9 @@ export const sendCloudUsageSpikeAlertEmail = async ({
   recipients,
 }: SendCloudUsageSpikeAlertEmailProps) => {
   if (!env.EMAIL_FROM_ADDRESS || !env.SMTP_CONNECTION_URL) {
-    logger.error(
-      "Missing environment variables for sending cloud usage spike alert email.",
+    throw new Error(
+      `Missing EMAIL_FROM_ADDRESS or SMTP_CONNECTION_URL for cloud usage spike alert email (org ${orgId})`,
     );
-    return;
   }
 
   if (recipients.length === 0) {

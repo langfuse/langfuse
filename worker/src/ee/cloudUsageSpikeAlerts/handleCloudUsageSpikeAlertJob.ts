@@ -127,8 +127,17 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
   });
 
   let emailsSent = 0;
+  const failedOrgIds: string[] = [];
 
   for (const spike of spikes) {
+    const recipients = await getOrgOwnerAndAdminEmails(spike.orgId);
+    if (recipients.length === 0) {
+      logger.warn(
+        `[CloudUsageSpikeAlert] No owner/admin emails for org ${spike.orgId}`,
+      );
+      continue;
+    }
+
     const idempotencyKey = getUsageSpikeIdempotencyKey(
       spike.orgId,
       spike.evaluatedDateUtc,
@@ -152,14 +161,6 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
     }
 
     try {
-      const recipients = await getOrgOwnerAndAdminEmails(spike.orgId);
-      if (recipients.length === 0) {
-        logger.warn(
-          `[CloudUsageSpikeAlert] No owner/admin emails for org ${spike.orgId}`,
-        );
-        continue;
-      }
-
       await sendCloudUsageSpikeAlertEmail({
         env: {
           EMAIL_FROM_ADDRESS: env.EMAIL_FROM_ADDRESS,
@@ -181,6 +182,7 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
 
       emailsSent += 1;
     } catch (error) {
+      failedOrgIds.push(spike.orgId);
       if (redis) {
         await redis.del(idempotencyKey).catch((delErr) => {
           logger.error(
@@ -194,6 +196,14 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
         error,
       );
     }
+  }
+
+  if (failedOrgIds.length > 0) {
+    // Throwing fails the BullMQ job so it is retried. Orgs already emailed hold
+    // their idempotency key and are skipped on the retry.
+    throw new Error(
+      `Usage spike alert failed for ${failedOrgIds.length} org(s) on ${evaluatedDateUtc}`,
+    );
   }
 
   return {

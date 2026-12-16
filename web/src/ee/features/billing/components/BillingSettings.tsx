@@ -27,7 +27,10 @@ import { useOpenBillingSupport } from "./useOpenBillingSupport";
 import { api } from "@/src/utils/api";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { MAX_EVENTS_FREE_PLAN } from "@/src/ee/features/billing/constants";
-import { ENTERPRISE_TRIAL_UNIT_LIMIT } from "@langfuse/shared";
+import {
+  ENTERPRISE_TRIAL_UNIT_LIMIT,
+  hasPaidBillingState,
+} from "@langfuse/shared";
 
 export const BillingSettings = () => {
   const router = useRouter();
@@ -157,7 +160,7 @@ export const BillingSettings = () => {
         {isSpendAlertEntitled && orgId && hasActiveSubscription && (
           <SpendAlertsSection orgId={orgId} />
         )}
-        {organization && hasActiveSubscription && (
+        {organization && hasPaidBillingState(organization) && (
           <UsageSpikeNotificationsSettings
             orgId={organization.id}
             disabled={
