@@ -1,5 +1,5 @@
 /**
- * Local dev/ops script to run the daily Cloud usage spike check on demand.
+ * Local dev/ops script to run the hourly Cloud usage spike check on demand.
  *
  * Usage (from repo root):
  *   LANGFUSE_CLOUD_USAGE_SPIKE_NOTIFICATIONS_ENABLED=true \

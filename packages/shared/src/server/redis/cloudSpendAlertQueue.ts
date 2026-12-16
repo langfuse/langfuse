@@ -52,6 +52,12 @@ export class CloudSpendAlertQueue {
         jobName: QueueJobs.CloudSpendAlertFanOutJob,
         pattern: "15 * * * *",
       });
+      // Usage spike check reads the same hourly cadence on this queue: it
+      // needs no queue of its own and runs with the spend-alert worker.
+      scheduleRecurringJob(CloudSpendAlertQueue.instance, {
+        jobName: QueueJobs.CloudUsageSpikeAlertJob,
+        pattern: "45 * * * *",
+      });
     }
 
     return CloudSpendAlertQueue.instance;

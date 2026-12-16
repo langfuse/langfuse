@@ -23,40 +23,86 @@ export interface UsageSpikeProjectContributor {
   sharePercent: number;
 }
 
-export interface CloudUsageSpikeAlertEmailTemplateProps {
+export interface CloudUsageSpikeAlertEmailData {
   organizationName: string;
-  evaluatedDateUtc: string;
-  lastDayUnits: number;
+  evaluatedAtUtc: string;
+  last24hUnits: number;
+  last24hUsageUsd: number;
   baselineDailyAvg: number;
   baselineDays: number;
+  baselineFrozen: boolean;
   spikeMultiple: number | null;
+  cycleEndDateUtc: string;
+  cycleUnitsSoFar: number;
+  cycleUsageUsd: number;
+  projectedCycleUsageUsd: number;
+  previousCycleUsageUsd: number;
+  includedUnits: number;
   topProjects: UsageSpikeProjectContributor[];
+}
+
+export interface CloudUsageSpikeAlertEmailTemplateProps extends CloudUsageSpikeAlertEmailData {
   billingUrl: string;
   receiverEmail: string;
+  supportEmail: string;
 }
 
 const formatUnits = (value: number): string =>
   Math.round(value).toLocaleString("en-US");
 
+const formatUsd = (value: number): string =>
+  `$${value.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+
 export const CloudUsageSpikeAlertEmailTemplate = ({
   organizationName,
-  evaluatedDateUtc,
-  lastDayUnits,
+  evaluatedAtUtc,
+  last24hUnits,
+  last24hUsageUsd,
   baselineDailyAvg,
   baselineDays,
+  baselineFrozen,
   spikeMultiple,
+  cycleEndDateUtc,
+  cycleUnitsSoFar,
+  cycleUsageUsd,
+  projectedCycleUsageUsd,
+  previousCycleUsageUsd,
+  includedUnits,
   topProjects,
   billingUrl,
   receiverEmail,
+  supportEmail,
 }: CloudUsageSpikeAlertEmailTemplateProps) => {
   const multipleLabel =
-    spikeMultiple !== null ? `${spikeMultiple.toFixed(1)}x` : "New spike";
+    spikeMultiple !== null ? `${spikeMultiple.toFixed(1)}x` : "New usage";
+  const baselineLabel = baselineFrozen
+    ? `Pre-spike daily avg (${baselineDays}-day)`
+    : `${baselineDays}-day daily avg`;
+
+  const billingRows: Array<{ label: string; value: string }> = [
+    {
+      label: "Last 24 hours",
+      value: `${formatUsd(last24hUsageUsd)} (est.)`,
+    },
+    {
+      label: "This billing cycle so far",
+      value: `${formatUsd(cycleUsageUsd)} (est., ${formatUnits(cycleUnitsSoFar)} units)`,
+    },
+    {
+      label: `Projected at ${cycleEndDateUtc} if the last 24 hours repeat`,
+      value: `${formatUsd(projectedCycleUsageUsd)} (est.)`,
+    },
+    {
+      label: "Previous billing cycle",
+      value: `${formatUsd(previousCycleUsageUsd)} (est.)`,
+    },
+  ];
 
   return (
     <Html>
       <Head />
       <Preview>
-        {`Usage spike detected · ${organizationName} ingested ${formatUnits(lastDayUnits)} billable units on ${evaluatedDateUtc}`}
+        {`Usage spike · ${organizationName} ingested ${formatUnits(last24hUnits)} units in the last 24 hours (about ${formatUsd(last24hUsageUsd)})`}
       </Preview>
       <Tailwind>
         <Body className="bg-background my-auto mx-auto font-sans">
@@ -76,13 +122,15 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
                 Unusual usage spike detected
               </Heading>
               <Text className="text-gray-700 text-sm leading-6">
-                Your organization &quot;{organizationName}&quot; ingested
-                significantly more billable units on{" "}
-                <strong>{evaluatedDateUtc} (UTC)</strong> than its trailing{" "}
-                {baselineDays}-day daily average. Ingestion and billing continue
-                as normal — this is an early heads-up so you can check for
-                accidental loops, noisy instrumentation, or misconfigured
-                collectors.
+                &quot;{organizationName}&quot; ingested{" "}
+                <strong>{formatUnits(last24hUnits)} billable units</strong> in
+                the 24 hours to {evaluatedAtUtc}. That is{" "}
+                {spikeMultiple !== null
+                  ? `${spikeMultiple.toFixed(1)}x`
+                  : "well above"}{" "}
+                its usual daily volume. Ingestion and billing continue as
+                normal. Check for accidental loops, noisy instrumentation or a
+                misconfigured collector.
               </Text>
             </Section>
 
@@ -91,10 +139,10 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
                 <Row>
                   <Column className="text-center">
                     <Text className="text-gray-600 text-xs font-medium m-0 mb-1">
-                      Last Day ({evaluatedDateUtc})
+                      Last 24 hours
                     </Text>
                     <Text className="text-xl font-bold text-gray-900 m-0">
-                      {formatUnits(lastDayUnits)}
+                      {formatUnits(last24hUnits)}
                     </Text>
                     <Text className="text-gray-500 text-xs m-0">
                       billable units
@@ -102,13 +150,13 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
                   </Column>
                   <Column className="text-center">
                     <Text className="text-gray-600 text-xs font-medium m-0 mb-1">
-                      {baselineDays}-Day Daily Avg
+                      {baselineLabel}
                     </Text>
                     <Text className="text-xl font-bold text-gray-900 m-0">
                       {formatUnits(baselineDailyAvg)}
                     </Text>
                     <Text className="text-gray-500 text-xs m-0">
-                      billable units/day
+                      units per day
                     </Text>
                   </Column>
                   <Column className="text-center">
@@ -126,10 +174,43 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
               </div>
             </Section>
 
+            <Section className="mt-6">
+              <Heading className="text-black text-[16px] font-bold mb-2">
+                Estimated cost (not an invoice)
+              </Heading>
+              <div className="border border-gray-200 rounded-lg overflow-hidden">
+                {billingRows.map((row, index) => (
+                  <Row
+                    key={row.label}
+                    className={`px-3 py-2 ${index > 0 ? "border-t border-gray-200" : ""}`}
+                  >
+                    <Column className="text-left">
+                      <Text className="text-sm text-gray-700 m-0">
+                        {row.label}
+                      </Text>
+                    </Column>
+                    <Column className="text-right">
+                      <Text className="text-sm font-medium text-gray-900 m-0">
+                        {row.value}
+                      </Text>
+                    </Column>
+                  </Row>
+                ))}
+              </div>
+              <Text className="text-gray-500 text-xs leading-5 mt-2">
+                Estimated at list price, $8 per 100k units above the{" "}
+                {formatUnits(includedUnits)} units included in your plan.
+                Excludes plan fees, credits, discounts and tax.
+                {baselineFrozen
+                  ? " The baseline is frozen at the level before this spike."
+                  : ""}
+              </Text>
+            </Section>
+
             {topProjects.length > 0 ? (
               <Section className="mt-6">
-                <Heading className="text-black text-[16px] font-semibold mb-2">
-                  Top contributing projects
+                <Heading className="text-black text-[16px] font-bold mb-2">
+                  Top contributing projects (last 24 hours)
                 </Heading>
                 <div className="border border-gray-200 rounded-lg overflow-hidden">
                   {topProjects.map((project, index) => (
@@ -158,7 +239,7 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
                 className="rounded bg-black px-5 py-3 text-center text-xs font-semibold text-white no-underline"
                 href={billingUrl}
               >
-                View Usage &amp; Billing
+                Open billing settings
               </Button>
             </Section>
 
@@ -167,10 +248,17 @@ export const CloudUsageSpikeAlertEmailTemplate = ({
             <Section>
               <Text className="text-[#666666] text-[12px] leading-[20px]">
                 This automated notification was sent to {receiverEmail} because
-                you are an owner or admin of &quot;{organizationName}&quot;. You
-                can opt out of usage spike notifications at any time in your{" "}
+                you are an owner or admin of &quot;{organizationName}&quot;.
+                Spend alerts and usage caps are managed in{" "}
                 <a href={billingUrl} className="text-[#666666] underline">
-                  Usage &amp; Billing settings
+                  billing settings
+                </a>
+                . To stop these emails, contact{" "}
+                <a
+                  href={`mailto:${supportEmail}`}
+                  className="text-[#666666] underline"
+                >
+                  {supportEmail}
                 </a>
                 .
               </Text>

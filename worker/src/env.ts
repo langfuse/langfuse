@@ -561,24 +561,10 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("false"),
 
-  // Automatic daily usage spike notifications for paying Langfuse Cloud orgs (default off)
+  // Kill switch for hourly usage spike notifications on paying Langfuse Cloud orgs
   LANGFUSE_CLOUD_USAGE_SPIKE_NOTIFICATIONS_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
-  LANGFUSE_CLOUD_USAGE_SPIKE_MULTIPLIER: z.coerce
-    .number()
-    .positive()
-    .default(3),
-  LANGFUSE_CLOUD_USAGE_SPIKE_MIN_UNITS: z.coerce
-    .number()
-    .int()
-    .nonnegative()
-    .default(100_000),
-  LANGFUSE_CLOUD_USAGE_SPIKE_BASELINE_DAYS: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(7),
 
   LANGFUSE_S3_CONCURRENT_READS: z.coerce.number().positive().default(50),
   LANGFUSE_CLICKHOUSE_PROJECT_DELETION_CONCURRENCY_DURATION_MS: z.coerce

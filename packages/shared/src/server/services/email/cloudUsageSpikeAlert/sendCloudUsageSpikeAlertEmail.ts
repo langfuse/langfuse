@@ -3,9 +3,11 @@ import { createMailTransport } from "../transport";
 import { getEmailAppBaseUrl } from "../getEmailAppBaseUrl";
 import {
   CloudUsageSpikeAlertEmailTemplate,
-  type UsageSpikeProjectContributor,
+  type CloudUsageSpikeAlertEmailData,
 } from "./CloudUsageSpikeAlertEmailTemplate";
 import { logger } from "../../../logger";
+
+const SUPPORT_EMAIL = "support@langfuse.com";
 
 export interface SendCloudUsageSpikeAlertEmailProps {
   env: Partial<
@@ -19,12 +21,7 @@ export interface SendCloudUsageSpikeAlertEmailProps {
   >;
   orgId: string;
   orgName: string;
-  evaluatedDateUtc: string;
-  lastDayUnits: number;
-  baselineDailyAvg: number;
-  baselineDays: number;
-  spikeMultiple: number | null;
-  topProjects: UsageSpikeProjectContributor[];
+  data: CloudUsageSpikeAlertEmailData;
   recipients: string[];
 }
 
@@ -32,12 +29,7 @@ export const sendCloudUsageSpikeAlertEmail = async ({
   env,
   orgId,
   orgName,
-  evaluatedDateUtc,
-  lastDayUnits,
-  baselineDailyAvg,
-  baselineDays,
-  spikeMultiple,
-  topProjects,
+  data,
   recipients,
 }: SendCloudUsageSpikeAlertEmailProps) => {
   if (!env.EMAIL_FROM_ADDRESS || !env.SMTP_CONNECTION_URL) {
@@ -57,22 +49,15 @@ export const sendCloudUsageSpikeAlertEmail = async ({
     const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
     const appBaseUrl = getEmailAppBaseUrl(env) ?? env.NEXTAUTH_URL ?? "";
     const billingUrl = `${appBaseUrl}/organization/${orgId}/settings/billing`;
-    const multipleText =
-      spikeMultiple !== null ? ` (${spikeMultiple.toFixed(1)}x avg)` : "";
-    const emailSubject = `Langfuse Usage Spike · ${orgName} ingested ${Math.round(lastDayUnits).toLocaleString("en-US")} units on ${evaluatedDateUtc}${multipleText}`;
+    const emailSubject = `Langfuse usage spike · ${orgName} ingested ${Math.round(data.last24hUnits).toLocaleString("en-US")} units in 24 hours`;
 
     for (const recipient of recipients) {
       const emailHtml = await render(
         CloudUsageSpikeAlertEmailTemplate({
-          organizationName: orgName,
-          evaluatedDateUtc,
-          lastDayUnits,
-          baselineDailyAvg,
-          baselineDays,
-          spikeMultiple,
-          topProjects,
+          ...data,
           billingUrl,
           receiverEmail: recipient,
+          supportEmail: SUPPORT_EMAIL,
         }),
       );
 

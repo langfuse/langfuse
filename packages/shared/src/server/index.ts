@@ -203,7 +203,6 @@ export * from "./redis/createEvalQueue";
 export * from "./redis/cloudUsageMeteringQueue";
 export * from "./redis/cloudSpendAlertQueue";
 export * from "./redis/cloudFreeTierUsageThresholdQueue";
-export * from "./redis/cloudUsageSpikeAlertQueue";
 export * from "./redis/getQueue";
 export * from "./redis/webhookQueue";
 export * from "./redis/monitorQueue";
