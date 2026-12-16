@@ -152,13 +152,9 @@ const BreadcrumbComponent = ({
               <BreadcrumbItem key={index} className="ph-no-capture">
                 {isCurrentPage && <BreadcrumbPage>{name}</BreadcrumbPage>}
                 {!isCurrentPage && item.href && (
-                  <BreadcrumbLink asChild className="text-foreground">
-                    {name}
-                  </BreadcrumbLink>
+                  <BreadcrumbLink asChild>{name}</BreadcrumbLink>
                 )}
-                {!isCurrentPage && !item.href && (
-                  <span className="text-foreground">{name}</span>
-                )}
+                {!isCurrentPage && !item.href && <span>{name}</span>}
               </BreadcrumbItem>
             </Fragment>
           );

@@ -75,7 +75,9 @@ export function agentRowsHref(
     params.set("search", search.searchQuery);
     for (const type of search.searchType) params.append("searchType", type);
   }
-  if (filters.length > 0) params.set("filter", encodeFiltersGeneric(filters));
+  // An explicit empty filter takes precedence over the saved Tracing sidebar.
+  params.set("filter", encodeFiltersGeneric(filters));
+  params.set("showAllEnvironments", "true");
   return withAgentFilter(
     "/project/" + projectId + "/traces?" + params.toString(),
     scope,

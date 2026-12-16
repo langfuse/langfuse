@@ -11,6 +11,7 @@ type TraceObservation = {
   traceId: string | null;
   startTime: Date;
   type: string;
+  parentObservationId?: string | null;
 };
 
 type TraceAgent = { name: string; observationId: string };
@@ -27,9 +28,25 @@ function useTraceAgentRead(
 ) {
   const reader = useNativeAgentReader();
   const inspectable =
-    observations.length > 0 && observations.length <= AGENT_CALL_SAMPLE.spans;
-  return useQuery({
-    queryKey: ["agents.trace-agents", projectId, traceId, observations.length],
+    enabled &&
+    !!traceId &&
+    observations.length > 0 &&
+    observations.length <= AGENT_CALL_SAMPLE.spans &&
+    observations.every((row) => row.traceId === traceId);
+  const query = useQuery({
+    queryKey: [
+      "agents.trace-agents",
+      projectId,
+      traceId,
+      inspectable
+        ? observations.map((row) => [
+            row.id,
+            row.parentObservationId,
+            row.type,
+            row.startTime.getTime(),
+          ])
+        : null,
+    ],
     queryFn: async ({ signal }) => {
       const rows = await reader.metadata(projectId, observations, signal);
       // Earliest start wins; at the same start an agent span beats its children.
@@ -43,12 +60,17 @@ function useTraceAgentRead(
         string,
         { observationId: string; at: readonly [number, number] }
       >();
-      const spanNames = new Map<string, string>();
+      const names = new Map<string, string | null>();
       for (const row of rows) {
         const at = order.get(row.id);
-        if (!at) continue;
+        if (!at || row.traceId !== traceId) continue;
         const labels = readAgentNameLabels(row.metadata);
-        if (at[1] === 0 && labels[0]) spanNames.set(row.id, labels[0].name);
+        const distinct = new Set(labels.map((label) => label.name));
+        if (names.has(row.id) || distinct.size > 1) {
+          names.set(row.id, null);
+        } else {
+          names.set(row.id, labels[0]?.name ?? "");
+        }
         for (const { name } of labels) {
           const held = first.get(name)?.at;
           if (
@@ -59,16 +81,29 @@ function useTraceAgentRead(
             first.set(name, { observationId: row.id, at });
         }
       }
+      // A change of agent is a visual boundary only. It never counts as a run.
+      const spanNames = new Map<string, string>();
+      for (const row of observations) {
+        const name = names.get(row.id);
+        if (!name) continue;
+        const parent = row.parentObservationId
+          ? names.get(row.parentObservationId)
+          : "";
+        if (row.type === "AGENT" || (parent != null && parent !== name))
+          spanNames.set(row.id, name);
+      }
       const agents = [...first.entries()]
         .sort((a, b) => a[1].at[0] - b[1].at[0] || a[0].localeCompare(b[0]))
         .map(([name, { observationId }]) => ({ name, observationId }));
       return { agents, spanNames };
     },
-    enabled: enabled && inspectable,
+    enabled: inspectable,
     retry: 1,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
+  // Disabling a query alone leaves previously loaded data available.
+  return inspectable && !query.isPlaceholderData ? query.data : undefined;
 }
 
 /** Agents named on a trace's observations, each with the first span that names it, earliest first. */
@@ -79,12 +114,12 @@ export function useTraceAgents(
   enabled: boolean,
 ): TraceAgent[] {
   return (
-    useTraceAgentRead(projectId, traceId, observations, enabled).data?.agents ??
+    useTraceAgentRead(projectId, traceId, observations, enabled)?.agents ??
     NO_AGENTS
   );
 }
 
-/** The agent name of each agent span on a trace, by observation id. */
+/** Agent identities at named boundaries and explicit agent spans, by observation id. */
 export function useTraceAgentSpanNames(
   projectId: string,
   traceId: string,
@@ -92,7 +127,7 @@ export function useTraceAgentSpanNames(
 ): Map<string, string> {
   const allowed = useCanViewAgents(projectId);
   return (
-    useTraceAgentRead(projectId, traceId, observations, allowed).data
-      ?.spanNames ?? NO_SPANS
+    useTraceAgentRead(projectId, traceId, observations, allowed)?.spanNames ??
+    NO_SPANS
   );
 }

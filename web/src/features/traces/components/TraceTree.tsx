@@ -76,11 +76,12 @@ function LoadedTraceTree() {
     isNavigationReady,
     projectId,
     observations,
+    isPlaceholderData,
   } = useTraceData();
   const agentAvatars = useTraceAgentSpanNames(
     projectId,
     trace?.id ?? "",
-    observations,
+    traceScope.type === "trace" && !isPlaceholderData ? observations : [],
   );
   const {
     selectedNodeId,
@@ -162,7 +163,7 @@ function TraceTreeRow({
   onHover,
 }: {
   node: TreeNode;
-  /** The agent whose avatar stands in for the type icon. */
+  /** The identity at this agent boundary, independent of recorded runs. */
   agentName?: string;
   treeMetadata: TreeNodeMetadata;
   isSelected: boolean;
@@ -188,11 +189,21 @@ function TraceTreeRow({
     matchingObservationIds != null &&
     !isSelectedObservation &&
     !isMatchingObservation;
+  const avatar = agentName ? (
+    <span
+      className="ph-no-capture flex shrink-0 items-center"
+      role="img"
+      aria-label={`Agent: ${agentName}`}
+      title={agentName}
+    >
+      <AgentAvatar name={agentName} size={20} />
+    </span>
+  ) : undefined;
   return (
     <VirtualizedTreeNodeWrapper
       metadata={treeMetadata}
       nodeType={node.type}
-      icon={agentName ? <AgentAvatar name={agentName} size={20} /> : undefined}
+      icon={node.type === "AGENT" ? avatar : undefined}
       hasChildren={node.children.length > 0}
       isCollapsed={isCollapsed}
       onToggleCollapse={onToggleCollapse}
@@ -205,6 +216,7 @@ function TraceTreeRow({
       }
       className={isDimmed ? "opacity-50" : undefined}
     >
+      {node.type !== "AGENT" && avatar}
       <SpanContent
         node={node}
         isSelectedObservation={isSelectedObservation}

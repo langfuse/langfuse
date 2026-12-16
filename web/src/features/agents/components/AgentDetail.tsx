@@ -16,11 +16,7 @@ import { agentTimeFilter } from "../hooks/useAgentDiscovery";
 import { AgentDetailSplit } from "./AgentDetailSplit";
 import { AGENT_TRACE_ID_FILTER } from "../lib/agentQueries";
 import { agentRowsHref } from "../lib/agentLinks";
-import {
-  projectAgentSearchFilters,
-  splitAgentSearchFilters,
-  withAgentSearchField,
-} from "../lib/agentSearch";
+import { splitAgentSearchFilters } from "../lib/agentSearch";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
@@ -29,12 +25,12 @@ import {
 const FILTER_CONFIG = getObservationEventsFilterConfig(["topics"]);
 /** The rows column a pick in the agent's card filters on. */
 const PICK_COLUMNS = { model: "providedModelName", tool: "name" } as const;
-const SEARCH_REGISTRY = withAgentSearchField(eventsSearchRegistry(["topics"]));
+const SEARCH_REGISTRY = {
+  ...eventsSearchRegistry(["topics"]),
+  aiFilterPrompt: false,
+};
 const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
 const PAGE_SIZE = 20;
-// Scope chips of the bar that are not stored columns, so they have no observed values to load.
-const SCOPE_COLUMNS = new Set(["agentName", "isAgentRun", "requireAgentRun"]);
-
 type Rows = "runs" | "observations";
 
 /** Runs are recorded execution starts; observations are everything carrying the agent's name. */
@@ -81,15 +77,10 @@ export function AgentDetail({
     refiningFilter: filters,
     lazy: true,
   });
-  // The bar opens with what the list is already narrowed to: this agent, and recorded starts for runs.
+  // The page and active tab own scope. Only ordinary filters can be edited or cleared.
   const shownFilters = useMemo(
-    () =>
-      projectAgentSearchFilters(
-        core.searchBarFilterState,
-        name,
-        rows === "runs",
-      ),
-    [core.searchBarFilterState, name, rows],
+    () => splitAgentSearchFilters(core.searchBarFilterState, false).filters,
+    [core.searchBarFilterState],
   );
   // A changed list starts at its first page with no row open.
   const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
@@ -160,10 +151,8 @@ export function AgentDetail({
             registry={SEARCH_REGISTRY}
             filterState={shownFilters}
             setFilterState={(next) => {
-              // The page owns the agent; the bar can only switch between runs and observations.
-              const split = splitAgentSearchFilters(next);
-              core.setFilterState(split.filters);
-              setRows(split.requireRun ? "runs" : "observations");
+              core.setFilterState(splitAgentSearchFilters(next, false).filters);
+              restart();
             }}
             observed={toObservedOptions(
               options.filterOptions,
@@ -179,12 +168,7 @@ export function AgentDetail({
               },
               setType: search.setSearchType,
             }}
-            onRequestColumns={(columns) => {
-              const stored = columns.filter(
-                (column) => !SCOPE_COLUMNS.has(column),
-              );
-              if (stored.length > 0) options.requestColumns(stored);
-            }}
+            onRequestColumns={options.requestColumns}
             erroredColumns={options.erroredColumns}
             spacing="flush"
           />
@@ -192,7 +176,7 @@ export function AgentDetail({
         <Button
           text="Open Tracing"
           variant="outline"
-          href={agentRowsHref(projectId, scope, range, filters, search)}
+          href={agentRowsHref(projectId, scope, range, listFilters, search)}
         />
       </div>
       <div className="grid flex-1 grid-cols-1">

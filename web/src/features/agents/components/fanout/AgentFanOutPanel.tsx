@@ -4,8 +4,8 @@ import { type AbsoluteTimeRange, TIME_RANGES } from "@langfuse/shared";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { useElementSize } from "@/src/hooks/useElementSize.pure";
-import { formatDateRange, rangeToString } from "@/src/utils/date-range-utils";
-import { withAgentFilter } from "../../lib/agentLinks";
+import { formatDateRange } from "@/src/utils/date-range-utils";
+import { agentRowsHref } from "../../lib/agentLinks";
 import { identityOfAgent } from "../../marks/agentMarks";
 import { AgentViewFrame } from "../AgentViewFrame";
 import { AgentViewSwitch } from "../AgentViewSwitch";
@@ -111,11 +111,6 @@ export function AgentFanOutPanel({
       agent.color === undefined ? [] : [[agent.name, agent.color] as const],
     ),
   );
-  const tracesHref =
-    "/project/" +
-    projectId +
-    "/traces?dateRange=" +
-    encodeURIComponent(rangeToString(range));
 
   return (
     <AgentViewFrame
@@ -156,7 +151,14 @@ export function AgentFanOutPanel({
             unit={measure}
             hrefOf={hrefOf}
             tracesHrefOf={(callee) =>
-              withAgentFilter(tracesHref, { name: callee })
+              agentRowsHref(
+                projectId,
+                {
+                  name: callee,
+                  ...(measure === "runs" ? { requireRun: true } : {}),
+                },
+                range,
+              )
             }
             openTraceOf={sample ? undefined : openTraceOf}
             highlight={highlight}

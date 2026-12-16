@@ -19,17 +19,18 @@ function AgentSummary({
   name: string;
 }) {
   const [range] = useState(() => {
-    const to = new Date();
+    const to = new Date(Math.floor(Date.now() / 60_000) * 60_000);
     return { from: new Date(to.getTime() - WEEK), to };
   });
   const runs = useAgentListCounts(projectId, [name], range, "runs");
   const cost = useAgentCostTotal(projectId, [name], range, true);
   const latency = useAgentLatencyP95(projectId, name, range);
+  const count = runs.data?.get(name);
   const facts = [
     {
       label: "Runs",
       pending: runs.isPending,
-      value: compactNumberFormatter(runs.data?.get(name) ?? 0),
+      value: count == null ? "–" : compactNumberFormatter(count),
     },
     {
       label: "Cost",

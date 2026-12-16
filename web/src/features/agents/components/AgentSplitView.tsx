@@ -384,7 +384,7 @@ export function AgentSplitView({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
       {discovery.failed > 0 && (
         <div
           role="status"
