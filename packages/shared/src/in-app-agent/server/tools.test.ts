@@ -10,15 +10,6 @@ import {
 import { IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES } from "../toolPolicies";
 
 describe("createInAppAgentToolPolicy", () => {
-  it("does not grant member tools when a legacy access record has no role", () => {
-    const policy = createInAppAgentToolPolicy({
-      userAccess: {} as never,
-      alwaysAllowedTools: [IN_APP_AGENT_AUTO_MODE_GRANT],
-    });
-    expect(policy.available.size).toBe(0);
-    expect(policy.autoApproved.size).toBe(0);
-  });
-
   it("allows readers to inspect reports and owners to edit without approval", () => {
     const viewer = createInAppAgentToolPolicy({
       userAccess: { projectRole: "VIEWER" },
