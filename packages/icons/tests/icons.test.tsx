@@ -6,12 +6,16 @@ import { SiGithub } from "@langfuse/icons/si";
 import { TbBrandAzure } from "@langfuse/icons/tb";
 import {
   ApifyColorMark,
+  AtlassianColorMark,
   AwsColorMark,
   AzureColorMark,
   AzureMark,
+  ClerkColorMark,
+  CloudflareColorMark,
   Context7ColorMark,
   DeepWikiMark,
   FigmaColorMark,
+  FirecrawlColorMark,
   GeminiColorMark,
   GoogleCloudColorMark,
   HaloMark,
@@ -19,14 +23,17 @@ import {
   LakeraMark,
   LangfuseMark,
   MicrosoftColorMark,
+  MiroColorMark,
   MondayColorMark,
   NeonColorMark,
   OpenRouterMark,
+  PayPalColorMark,
   PostHogColorMark,
   PylonColorMark,
   SemgrepColorMark,
   SlackColorMark,
-  TavilyMark,
+  SupabaseColorMark,
+  TavilyColorMark,
   XaiMark,
 } from "@langfuse/icons/brand";
 
@@ -57,7 +64,14 @@ test("semantic sizes apply across icon libraries", () => {
     ApifyColorMark,
     Context7ColorMark,
     DeepWikiMark,
-    TavilyMark,
+    TavilyColorMark,
+    CloudflareColorMark,
+    FirecrawlColorMark,
+    MiroColorMark,
+    SupabaseColorMark,
+    AtlassianColorMark,
+    PayPalColorMark,
+    ClerkColorMark,
   ]) {
     for (const [size, pixels] of [
       ["sm", 12],
@@ -108,7 +122,14 @@ test("icons do not shrink in flex layouts by default", () => {
     ApifyColorMark,
     Context7ColorMark,
     DeepWikiMark,
-    TavilyMark,
+    TavilyColorMark,
+    CloudflareColorMark,
+    FirecrawlColorMark,
+    MiroColorMark,
+    SupabaseColorMark,
+    AtlassianColorMark,
+    PayPalColorMark,
+    ClerkColorMark,
   ]) {
     assert.match(renderToStaticMarkup(<Icon />), /flex-shrink:0/);
   }

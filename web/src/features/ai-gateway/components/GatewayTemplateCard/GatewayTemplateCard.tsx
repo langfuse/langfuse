@@ -11,8 +11,8 @@ export type GatewayTemplateCardPreview =
       kind: "icon";
       icon: IconComponent;
       colorClassName?: string;
-      /** Uses a 64px box for wide wordmarks like AWS so lettering stays legible. */
-      scale?: "default" | "wordmark";
+      /** Adjusts preview box for wide horizontal marks (`wide`) or tall wordmarks like AWS (`wordmark`). */
+      scale?: "default" | "wide" | "wordmark";
     }
   | {
       kind: "chip";
@@ -100,6 +100,12 @@ function CardSurface({
   );
 }
 
+const PREVIEW_ICON_SCALE_CLASS = {
+  default: undefined,
+  wide: "size-10",
+  wordmark: "size-16",
+} as const;
+
 function CardPreviewContent({
   preview,
 }: {
@@ -114,7 +120,7 @@ function CardPreviewContent({
     <span className={preview.colorClassName}>
       <Icon
         size="xl"
-        __rawClassName={preview.scale === "wordmark" ? "size-16" : undefined}
+        __rawClassName={PREVIEW_ICON_SCALE_CLASS[preview.scale ?? "default"]}
         aria-hidden
       />
     </span>

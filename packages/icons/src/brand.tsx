@@ -585,25 +585,266 @@ export const DeepWikiMark = /* @__PURE__ */ createIcon(
   0,
 );
 
-function RawTavilyMark({
+function RawTavilyColorMark({
   size: _size,
   ...props
 }: SVGProps<SVGSVGElement> & { size?: number }) {
   return (
-    <svg viewBox="0 0 110 110" fill="currentColor" {...props}>
+    <svg viewBox="0 0 24 24" fill="none" {...props}>
       <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        d="M77.0682 0C88.3242 0 93.9522 0 98.2435 2.17649C102.007 4.10725 105.103 7.16135 107.037 10.9527C109.218 15.2354 109.218 20.8522 109.218 32.0857V76.9143C109.218 88.1478 109.218 93.7646 107.037 98.0473C105.103 101.804 102.042 104.893 98.2435 106.824C93.9522 109 88.3242 109 77.0682 109H32.1499C20.8939 109 15.2659 109 10.9746 106.824C7.21085 104.893 4.11546 101.839 2.18084 98.0473C0 93.7646 0 88.1478 0 76.9143V32.0857C0 20.8522 0 15.2354 2.18084 10.9527C4.11546 7.19646 7.17568 4.10725 10.9746 2.17649C15.2659 0 20.8939 0 32.1499 0H77.0682ZM46.4309 60.2396C45.8329 60.2396 45.2701 60.3449 44.7073 60.5907C44.1445 60.8013 43.6521 61.1523 43.23 61.5736L34.6473 70.1742L32.3609 67.8924C30.6725 66.2074 27.8233 67.0499 27.2957 69.3668L24.0245 83.83C23.9189 84.3214 23.9189 84.848 24.0596 85.3395C24.2003 85.8309 24.4466 86.2873 24.8335 86.6383C25.1852 86.9894 25.6425 87.2702 26.135 87.4106C26.6274 87.551 27.155 87.551 27.6475 87.4457L42.0692 84.181C44.3907 83.6544 45.1997 80.7758 43.5465 79.0908L41.2602 76.809L49.8428 68.2084C50.687 67.3659 51.1443 66.2074 51.1443 65.0139C51.1443 63.8203 50.687 62.6618 49.8428 61.8193L49.7373 61.714L49.6318 61.6087C49.2097 61.1874 48.7172 60.8715 48.1544 60.6258C47.5916 60.4151 47.0288 60.2747 46.4309 60.2747V60.2396ZM77.4551 54.8335C75.4502 53.5697 72.8472 55.009 72.8472 57.3961V60.6258H54.4156C55.0135 61.8193 55.3653 63.1533 55.3653 64.5575C55.3653 66.6287 54.6266 68.4892 53.4307 69.9636H72.812V73.1932C72.812 75.5804 75.415 77.0196 77.4551 75.7559L89.9774 67.8573C90.9271 67.2605 91.3844 66.2776 91.3844 65.2947C91.3844 64.3118 90.9271 63.3288 89.9774 62.732L77.4551 54.8335ZM46.8881 20.2554C46.3957 20.2554 45.8681 20.3958 45.446 20.6415C44.9887 20.8873 44.6369 21.2383 44.3555 21.6947L36.4412 34.2271C35.1749 36.228 36.6171 38.8609 38.9738 38.8609H42.2099V57.4663C43.5465 56.5887 45.1646 56.0622 46.8881 56.0622C48.6117 56.0622 50.2298 56.5887 51.5664 57.4663V38.8609H54.8025C57.1944 38.8609 58.6366 36.228 57.3351 34.2271L49.4207 21.6947C48.8228 20.7469 47.8379 20.2905 46.8881 20.2905V20.2554Z"
+        d="M9.1.503l2.824 4.47a1.078 1.078 0 01-.911 1.655H9.858v6.692h-1.67V0c.35 0 .7.168.912.503z"
+        fill="#8FBCFA"
+      />
+      <path
+        d="M4.453 4.974L7.277.503A1.07 1.07 0 018.189 0v13.32a2.633 2.633 0 00-1.67.48V6.628H5.364c-.85 0-1.366-.936-.912-1.654z"
+        fill="#468BFF"
+      />
+      <path
+        d="M17.041 17.74h-7.028c.423-.457.67-1.049.7-1.67h12.956c0 .35-.168.7-.502.912l-4.472 2.823a1.078 1.078 0 01-1.654-.911v-1.155z"
+        fill="#FDBB11"
+      />
+      <path
+        d="M18.695 12.334l4.47 2.824c.336.212.503.562.503.912H10.713a2.65 2.65 0 00-.493-1.67h6.822v-1.154c0-.85.935-1.366 1.653-.912z"
+        fill="#F6D785"
+      />
+      <path
+        d="M4.394 19.605L.316 23.683a1.07 1.07 0 001 .29l5.158-1.165A1.078 1.078 0 007 20.994l-.816-.816 3.073-3.074a1.61 1.61 0 000-2.276l-.042-.043-4.82 4.82z"
+        fill="#FF9A9D"
+      />
+      <path
+        d="M3.822 17.817l3.073-3.074a1.61 1.61 0 012.277 0l.042.043-4.818 4.819-4.08 4.079a1.07 1.07 0 01-.289-1l1.165-5.158A1.078 1.078 0 013.006 17l.816.817z"
+        fill="#FE363B"
       />
     </svg>
   );
 }
 
-/** The Tavily logomark, drawn in the current color. */
-export const TavilyMark = /* @__PURE__ */ createIcon(
-  RawTavilyMark,
-  "TavilyMark",
+/** The Tavily 3-arrow logomark in its official brand colors; `color` has no effect on it. */
+export const TavilyColorMark = /* @__PURE__ */ createIcon(
+  RawTavilyColorMark,
+  "TavilyColorMark",
+  0,
+);
+
+function RawCloudflareColorMark({
+  size: _size,
+  ...props
+}: SVGProps<SVGSVGElement> & { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" {...props}>
+      <path
+        d="M16.493 17.4c.135-.52.08-.983-.161-1.338-.215-.328-.592-.519-1.05-.519l-8.663-.109a.148.148 0 01-.135-.082c-.027-.054-.027-.109-.027-.163.027-.082.108-.164.189-.164l8.744-.11c1.05-.054 2.153-.9 2.556-1.937l.511-1.31c.027-.055.027-.11.027-.164C17.92 8.91 15.66 7 12.942 7c-2.503 0-4.628 1.638-5.381 3.903a2.432 2.432 0 00-1.803-.491c-1.21.109-2.153 1.092-2.287 2.32-.027.328 0 .628.054.9C1.56 13.688 0 15.326 0 17.319c0 .19.027.355.027.545 0 .082.08.137.161.137h15.983c.08 0 .188-.055.215-.164l.107-.437"
+        fill="#F38020"
+      />
+      <path
+        d="M19.238 11.75h-.242c-.054 0-.108.054-.135.109l-.35 1.2c-.134.52-.08.983.162 1.338.215.328.592.518 1.05.518l1.855.11c.054 0 .108.027.135.082.027.054.027.109.027.163-.027.082-.108.164-.188.164l-1.91.11c-1.05.054-2.153.9-2.557 1.937l-.134.355c-.027.055.026.137.107.137h6.592c.081 0 .162-.055.162-.137.107-.41.188-.846.188-1.31-.027-2.62-2.153-4.777-4.762-4.777"
+        fill="#FCAD32"
+      />
+    </svg>
+  );
+}
+
+/** The Cloudflare cloud logomark in its official two-tone orange; `color` has no effect on it. */
+export const CloudflareColorMark = /* @__PURE__ */ createIcon(
+  RawCloudflareColorMark,
+  "CloudflareColorMark",
+  0,
+);
+
+function RawFirecrawlColorMark({
+  size: _size,
+  ...props
+}: SVGProps<SVGSVGElement> & { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" {...props}>
+      <path
+        d="M18.183 7.67c-.939.278-1.647.905-2.166 1.586-.11.146-.343.036-.299-.143.993-4.058-.318-7.432-4.407-9.092a.272.272 0 00-.368.317C12.803 7.76 4.98 7.135 5.969 15.55a.17.17 0 01-.266.159c-.37-.265-.784-.817-1.068-1.205a.17.17 0 00-.302.054A8.631 8.631 0 004 16.9a8.43 8.43 0 003.843 7.07c.133.086.303-.038.258-.189a4.533 4.533 0 01-.133-2.041c.097-.637.32-1.244.694-1.797 1.283-1.914 3.854-3.763 3.443-6.273-.026-.16.162-.264.281-.155 1.812 1.645 2.17 3.858 1.873 5.844-.026.172.192.264.302.129.277-.345.615-.647.983-.875a.17.17 0 01.25.088c.204.592.508 1.148.796 1.704a4.528 4.528 0 01.307 3.375.17.17 0 00.257.192A8.43 8.43 0 0021 16.9a8.746 8.746 0 00-.524-2.98c-.718-1.982-2.54-3.47-2.08-6.053a.17.17 0 00-.213-.195z"
+        fill="#FA5D19"
+      />
+    </svg>
+  );
+}
+
+/** The Firecrawl flame logomark in its official brand orange; `color` has no effect on it. */
+export const FirecrawlColorMark = /* @__PURE__ */ createIcon(
+  RawFirecrawlColorMark,
+  "FirecrawlColorMark",
+  0,
+);
+
+function RawMiroColorMark({
+  size: _size,
+  ...props
+}: SVGProps<SVGSVGElement> & { size?: number }) {
+  return (
+    <svg viewBox="417 120.6 338 338" fill="none" {...props}>
+      <path
+        d="m490.2 120.6h191.5c40.4 0 73.2 32.8 73.2 73.2v191.5c0 40.4-32.8 73.2-73.2 73.2h-191.5c-40.4 0-73.2-32.8-73.2-73.2v-191.5c0-40.4 32.8-73.2 73.2-73.2z"
+        fill="#FFD02F"
+      />
+      <path
+        d="m651.8 162.8h-37.1l30.9 54.3-68-54.3h-37.1l34 66.4-71.1-66.4h-37.1l37.1 84.5-37.1 169h37.1l71.1-181.1-34 181.1h37.1l68-193.1-30.9 193.1h37.1l68-211.3z"
+        fill="#050038"
+      />
+    </svg>
+  );
+}
+
+/** The Miro logomark (navy M on rounded yellow tile); `color` has no effect on it. */
+export const MiroColorMark = /* @__PURE__ */ createIcon(
+  RawMiroColorMark,
+  "MiroColorMark",
+  0,
+);
+
+function RawSupabaseColorMark({
+  size: _size,
+  ...props
+}: SVGProps<SVGSVGElement> & { size?: number }) {
+  const grad0 = useId();
+  const grad1 = useId();
+  return (
+    <svg viewBox="0 0 109 113" fill="none" {...props}>
+      <defs>
+        <linearGradient
+          id={grad0}
+          x1="53.9738"
+          y1="54.974"
+          x2="94.1635"
+          y2="71.8295"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop stopColor="#249361" />
+          <stop offset="1" stopColor="#3ECF8E" />
+        </linearGradient>
+        <linearGradient
+          id={grad1}
+          x1="36.1558"
+          y1="30.578"
+          x2="54.4844"
+          y2="65.0806"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop />
+          <stop offset="1" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M63.7076 110.284C60.8481 113.885 55.0502 111.912 54.9813 107.314L53.9738 40.0627L99.1935 40.0627C107.384 40.0627 111.952 49.5228 106.859 55.9374L63.7076 110.284Z"
+        fill={`url(#${grad0})`}
+      />
+      <path
+        d="M63.7076 110.284C60.8481 113.885 55.0502 111.912 54.9813 107.314L53.9738 40.0627L99.1935 40.0627C107.384 40.0627 111.952 49.5228 106.859 55.9374L63.7076 110.284Z"
+        fill={`url(#${grad1})`}
+        fillOpacity="0.2"
+      />
+      <path
+        d="M45.317 2.07103C48.1765 -1.53037 53.9745 0.442937 54.0434 5.041L54.4849 72.2922H9.83113C1.64038 72.2922 -2.92775 62.8321 2.1655 56.4175L45.317 2.07103Z"
+        fill="#3ECF8E"
+      />
+    </svg>
+  );
+}
+
+/** The Supabase bolt logomark in its official emerald gradient; `color` has no effect on it. */
+export const SupabaseColorMark = /* @__PURE__ */ createIcon(
+  RawSupabaseColorMark,
+  "SupabaseColorMark",
+  0,
+);
+
+function RawAtlassianColorMark({
+  size: _size,
+  ...props
+}: SVGProps<SVGSVGElement> & { size?: number }) {
+  const gradId = useId();
+  return (
+    <svg viewBox="0 0 146 146" fill="none" {...props}>
+      <defs>
+        <linearGradient
+          id={gradId}
+          gradientTransform="matrix(1 0 0 -1 0 228)"
+          gradientUnits="userSpaceOnUse"
+          x1="62.57"
+          x2="25.03"
+          y1="150.13"
+          y2="85.11"
+        >
+          <stop offset="0" stopColor="#0052CC" />
+          <stop offset=".92" stopColor="#2684FF" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M43 67a4.14 4.14 0 0 0-5.79-.78A4.29 4.29 0 0 0 36 67.73L.45 138.85a4.25 4.25 0 0 0 1.9 5.7 4.18 4.18 0 0 0 1.9.45h49.53a4.08 4.08 0 0 0 3.8-2.35C68.27 120.57 61.79 87 43 67z"
+        fill={`url(#${gradId})`}
+      />
+      <path
+        d="M69.13 2.28a93.82 93.82 0 0 0-5.48 92.61l23.88 47.76a4.25 4.25 0 0 0 3.8 2.35h49.52a4.24 4.24 0 0 0 4.25-4.25 4.31 4.31 0 0 0-.44-1.9L76.36 2.26a4 4 0 0 0-7.23 0z"
+        fill="#2684FF"
+      />
+    </svg>
+  );
+}
+
+/** The Atlassian logomark in its official two-tone blue; `color` has no effect on it. */
+export const AtlassianColorMark = /* @__PURE__ */ createIcon(
+  RawAtlassianColorMark,
+  "AtlassianColorMark",
+  0,
+);
+
+function RawPayPalColorMark({
+  size: _size,
+  ...props
+}: SVGProps<SVGSVGElement> & { size?: number }) {
+  return (
+    <svg viewBox="4 3 44 45" fill="none" {...props}>
+      <path
+        fill="#002991"
+        d="M38.914 13.35c0 5.574-5.144 12.15-12.927 12.15H18.49l-.368 2.322L16.373 39H7.056l5.605-36h15.095c5.083 0 9.082 2.833 10.555 6.77a9.687 9.687 0 0 1 .603 3.58z"
+      />
+      <path
+        fill="#60CDFF"
+        d="M44.284 23.7A12.894 12.894 0 0 1 31.53 34.5h-5.206L24.157 48H14.89l1.483-9 1.75-11.178.367-2.322h7.497c7.773 0 12.927-6.576 12.927-12.15 3.825 1.974 6.055 5.963 5.37 10.35z"
+      />
+      <path
+        fill="#008CFF"
+        d="M38.914 13.35C37.31 12.511 35.365 12 33.248 12h-12.64L18.49 25.5h7.497c7.773 0 12.927-6.576 12.927-12.15z"
+      />
+    </svg>
+  );
+}
+
+/** The PayPal logomark in its official 3-tone blue; `color` has no effect on it. */
+export const PayPalColorMark = /* @__PURE__ */ createIcon(
+  RawPayPalColorMark,
+  "PayPalColorMark",
+  0,
+);
+
+function RawClerkColorMark({
+  size: _size,
+  ...props
+}: SVGProps<SVGSVGElement> & { size?: number }) {
+  return (
+    <svg viewBox="0 0 128 128" fill="none" {...props}>
+      <circle cx="64" cy="64" r="20" fill="#6C47FF" />
+      <path
+        fill="#BAB1FF"
+        d="M99.572 10.788c1.999 1.34 2.17 4.156.468 5.858L85.424 31.262c-1.32 1.32-3.37 1.53-5.033.678A35.846 35.846 0 0 0 64 28c-19.882 0-36 16.118-36 36a35.846 35.846 0 0 0 3.94 16.391c.851 1.663.643 3.712-.678 5.033L16.646 100.04c-1.702 1.702-4.519 1.531-5.858-.468C3.974 89.399 0 77.163 0 64 0 28.654 28.654 0 64 0c13.163 0 25.399 3.974 35.572 10.788Z"
+      />
+      <path
+        fill="#6C47FF"
+        d="M100.04 111.354c1.702 1.702 1.531 4.519-.468 5.858C89.399 124.026 77.164 128 64 128c-13.164 0-25.399-3.974-35.572-10.788-2-1.339-2.17-4.156-.468-5.858l14.615-14.616c1.322-1.32 3.37-1.53 5.033-.678A35.847 35.847 0 0 0 64 100a35.846 35.846 0 0 0 16.392-3.94c1.662-.852 3.712-.643 5.032.678l14.616 14.616Z"
+      />
+    </svg>
+  );
+}
+
+/** The Clerk logomark in its official two-tone violet; `color` has no effect on it. */
+export const ClerkColorMark = /* @__PURE__ */ createIcon(
+  RawClerkColorMark,
+  "ClerkColorMark",
   0,
 );
 

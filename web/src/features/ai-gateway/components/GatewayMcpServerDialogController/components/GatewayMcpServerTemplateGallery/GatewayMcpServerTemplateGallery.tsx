@@ -45,25 +45,29 @@ const MOBILE_CATEGORY_OPTIONS = SIDEBAR_ITEMS.map((item) => ({
  */
 const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
   linear: styles.linear,
-  atlassian: styles.atlassian,
   sentry: styles.sentry,
   stripe: styles.stripe,
-  cloudflare: styles.cloudflare,
-  supabase: styles.supabase,
-  clerk: styles.clerk,
   prisma: styles.prisma,
   hubspot: styles.hubspot,
   asana: styles.asana,
-  paypal: styles.paypal,
   intercom: styles.intercom,
-  miro: styles.miro,
   box: styles.box,
   netlify: styles.netlify,
   upstash: styles.upstash,
   deepwiki: styles.deepwiki,
-  tavily: styles.tavily,
-  firecrawl: styles.firecrawl,
 };
+
+/** Horizontal marks whose ~2:1 aspect ratio needs a wider box to match square icons' visual weight. */
+const WIDE_ICON_IDS = new Set([
+  "langfuse",
+  "langfuse-docs",
+  "cloudflare",
+  "posthog",
+  "semgrep",
+  "monday",
+  "box",
+  "wix",
+]);
 
 export type GatewayMcpServerTemplateGalleryTab =
   | "all"
@@ -342,6 +346,7 @@ function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
         kind: "icon",
         icon: template.icon,
         colorClassName: ICON_COLOR_CLASSES[template.id],
+        scale: WIDE_ICON_IDS.has(template.id) ? "wide" : "default",
       }}
       onSelect={handleSelect}
     />

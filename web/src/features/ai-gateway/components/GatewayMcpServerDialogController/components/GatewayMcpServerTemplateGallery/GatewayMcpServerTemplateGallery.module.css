@@ -12,13 +12,6 @@
   color: #7a86f5;
 }
 
-.atlassian {
-  color: #0052cc;
-}
-:global(.dark) .atlassian {
-  color: #4c9aff;
-}
-
 .sentry {
   color: #6c5fc7;
 }
@@ -31,24 +24,6 @@
 }
 :global(.dark) .stripe {
   color: #8079ff;
-}
-
-.cloudflare {
-  color: #f38020;
-}
-:global(.dark) .cloudflare {
-  color: #f6821f;
-}
-
-.supabase {
-  color: #3ecf8e;
-}
-
-.clerk {
-  color: #6c47ff;
-}
-:global(.dark) .clerk {
-  color: #8b6dff;
 }
 
 .prisma {
@@ -66,25 +41,11 @@
   color: #f06a6a;
 }
 
-.paypal {
-  color: #0070ba;
-}
-:global(.dark) .paypal {
-  color: #009cde;
-}
-
 .intercom {
   color: #286efa;
 }
 :global(.dark) .intercom {
   color: #5b92ff;
-}
-
-.miro {
-  color: #d99b00;
-}
-:global(.dark) .miro {
-  color: #ffd02f;
 }
 
 .box {
@@ -113,18 +74,4 @@
 }
 :global(.dark) .deepwiki {
   color: #38bdf8;
-}
-
-.tavily {
-  color: #2563eb;
-}
-:global(.dark) .tavily {
-  color: #60a5fa;
-}
-
-.firecrawl {
-  color: #ff4c00;
-}
-:global(.dark) .firecrawl {
-  color: #ff6929;
 }
