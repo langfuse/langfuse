@@ -2582,6 +2582,19 @@ async fn enforces_delete_security_and_cross_user_hmac_session_isolation() {
         read_json(unauth_del).await["error"]["data"]["code"],
         "mcp_upstream_credential_invalid"
     );
+
+    // Upstream 401 on initialize must NOT emit a placeholder session ID (avoids 404 re-init loops).
+    let unauth_init = post_json(
+        &client,
+        &endpoint,
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+    )
+    .header(header::AUTHORIZATION, "Bearer lg_auth_reject")
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(unauth_init.status(), StatusCode::OK);
+    assert!(unauth_init.headers().get("mcp-session-id").is_none());
 }
 
 async fn start_malformed_mcp_upstream() -> FakeServer {

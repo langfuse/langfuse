@@ -424,10 +424,12 @@ pub(super) fn upstream_credential_error_response(
     // always stay on HTTP 200 MCP responses.
     let body = build_upstream_credential_body(ctx, &full_message, auth_data);
     let mut response = json_mcp_response(StatusCode::OK, body, ctx.protocol_version);
-    if ctx.method == "initialize" {
+    if ctx.method == "initialize" && matches!(ctx.reason, CredentialErrorReason::Missing) {
         // Placeholder session ID so stateful 2025-11-25 clients carry a session
         // header on subsequent requests and receive 404 (triggering automatic
-        // re-initialization per spec) once credentials become ready.
+        // re-initialization per spec) once credentials become ready. Only set on
+        // missing credentials — not upstream 401/403 — so rejected keys still
+        // surface credential errors on follow-up calls instead of looping on 404.
         response.headers_mut().insert(
             HeaderName::from_static(MCP_SESSION_ID_HEADER),
             HeaderValue::from_static(PENDING_AUTH_SESSION_ID),
