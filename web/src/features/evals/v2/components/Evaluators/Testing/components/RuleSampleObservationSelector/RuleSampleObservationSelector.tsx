@@ -23,7 +23,12 @@ const addRuleTagAlias: Parameters<
 >[0]["mapObservedOptions"] = (observed) =>
   observed === undefined
     ? undefined
-    : { ...observed, tags: observed.traceTags ?? [] };
+    : {
+        ...observed,
+        ...(observed.traceTags !== undefined
+          ? { tags: observed.traceTags }
+          : {}),
+      };
 
 const resolveSelection: Parameters<
   typeof SampleObservationSelectorBase
