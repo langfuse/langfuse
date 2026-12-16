@@ -699,9 +699,10 @@ describe("GatewayMcpOAuthService", () => {
     ).toEqual(minted);
     expect(mockFetch).toHaveBeenCalledTimes(callsAfterMint);
 
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({ error: "invalid_client" }, 401),
-    );
+    // Genuine invalid_client fails both Basic and POST attempts and negative-caches on /resolve.
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ error: "invalid_client" }, 401))
+      .mockResolvedValueOnce(jsonResponse({ error: "invalid_client" }, 401));
     const failedServer = { ...server, updatedAt: 3000 };
     expect(
       (
@@ -723,5 +724,88 @@ describe("GatewayMcpOAuthService", () => {
       ).status,
     ).toBe("error");
     expect(mockFetch).toHaveBeenCalledTimes(callsAfterFail);
+
+    // Retries with client_secret_post on invalid_client and omits resource on invalid_request (e.g. Entra v2),
+    // caps long Redis cache TTL at 3600s, and allows forceRefresh to bypass cache.
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ error: "invalid_client" }, 401))
+      .mockResolvedValueOnce(jsonResponse({ error: "invalid_request" }, 400))
+      .mockImplementationOnce(async (_url, init) => {
+        const form = new URLSearchParams(String(init?.body ?? ""));
+        expect(form.get("client_id")).toBe("m2m-client-1");
+        expect(form.get("client_secret")).toBe("m2m-secret-123");
+        expect(form.has("resource")).toBe(false);
+        return jsonResponse({
+          access_token: "at_post_fallback",
+          token_type: "Bearer",
+          expires_in: 86_400,
+        });
+      });
+    const fallbackServer = { ...server, updatedAt: 4000 };
+    expect(
+      await service.resolveClientCredentialsBearerHeader({
+        organizationId: "org-1",
+        server: fallbackServer,
+        isResolvePath: false,
+      }),
+    ).toEqual({
+      status: "ready",
+      header: { name: "Authorization", value: "Bearer at_post_fallback" },
+    });
+    const cacheSetCall = mockRedis.set.mock.calls.find(
+      (args) =>
+        args[0] === "ai-gateway:mcp-oauth:m2m-token:org-1:srv-1:4000" &&
+        args[2] === "EX",
+    );
+    expect(cacheSetCall?.[3]).toBe(3600);
+
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        access_token: "at_forced",
+        token_type: "Bearer",
+        expires_in: 60,
+      }),
+    );
+    expect(
+      await service.resolveClientCredentialsBearerHeader({
+        organizationId: "org-1",
+        server: fallbackServer,
+        isResolvePath: false,
+        forceRefresh: true,
+      }),
+    ).toEqual({
+      status: "ready",
+      header: { name: "Authorization", value: "Bearer at_forced" },
+    });
+
+    // expires_in <= 0 fails closed and writes the negative-cache sentinel.
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        access_token: "at_expired",
+        token_type: "Bearer",
+        expires_in: 0,
+      }),
+    );
+    const expiredServer = { ...server, updatedAt: 5000 };
+    expect(
+      (
+        await service.resolveClientCredentialsBearerHeader({
+          organizationId: "org-1",
+          server: expiredServer,
+          isResolvePath: true,
+        })
+      ).status,
+    ).toBe("error");
+    const callsAfterExpired = mockFetch.mock.calls.length;
+    expect(
+      (
+        await service.resolveClientCredentialsBearerHeader({
+          organizationId: "org-1",
+          server: expiredServer,
+          isResolvePath: true,
+        })
+      ).status,
+    ).toBe("error");
+    expect(mockFetch).toHaveBeenCalledTimes(callsAfterExpired);
   });
 });

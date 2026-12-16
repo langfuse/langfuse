@@ -169,7 +169,7 @@ export class GatewayMcpToolCatalogService {
       server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
     const cacheUserId = isUserScoped ? params.userId : undefined;
     const canInvoke = params.canInvoke ?? true;
-    const canManage = params.canManage ?? true;
+    const canManage = params.canManage ?? false;
 
     // Prevent downgraded VIEWER users from using/refreshing leftover user credentials.
     if (
@@ -214,7 +214,12 @@ export class GatewayMcpToolCatalogService {
         };
       }
       if (server.authType === "OAUTH_CLIENT_CREDENTIALS" && !canManage) {
-        return { tools: [], syncedAt: null, error: null };
+        return {
+          tools: [],
+          syncedAt: null,
+          error:
+            "Tools for this server load after an organization admin refreshes them.",
+        };
       }
     }
 
@@ -222,6 +227,7 @@ export class GatewayMcpToolCatalogService {
       server,
       params.organizationId,
       params.userId,
+      Boolean(params.forceRefresh),
     );
     if (authResolution.status === "missing") {
       return {
@@ -285,8 +291,8 @@ export class GatewayMcpToolCatalogService {
         error,
       });
       if (error instanceof McpToolDiscoveryError && error.isAuthError) {
-        // Drop only the cached tools so stale tools stay hidden while the
-        // refresh lock continues throttling upstream retries for the window.
+        // Drop cached tools (and any cached M2M token) so stale tokens/tools are evicted
+        // while the refresh lock continues throttling upstream retries for the window.
         if (this.redis) {
           try {
             await this.redis.del(
@@ -300,6 +306,13 @@ export class GatewayMcpToolCatalogService {
           } catch {
             // Redis is optional; still surface the auth error.
           }
+        }
+        if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
+          await GatewayMcpOAuthService.invalidateClientCredentialsTokenCache(
+            params.organizationId,
+            server.id,
+            serverUpdatedAt,
+          );
         }
         return {
           tools: [],
@@ -340,6 +353,7 @@ export class GatewayMcpToolCatalogService {
     server: GatewayMcpServerWithCredentialsRecord,
     organizationId: string,
     userId?: string,
+    forceRefresh = false,
   ): Promise<
     | { status: "ready"; header: DecryptedMcpAuthHeader | null }
     | { status: "missing"; message: string }
@@ -379,6 +393,7 @@ export class GatewayMcpToolCatalogService {
         organizationId,
         server: { ...server, updatedAt: server.updatedAt.getTime() },
         isResolvePath: false,
+        forceRefresh,
       });
       if (m2m.status === "error") {
         return { status: "missing", message: m2m.message };

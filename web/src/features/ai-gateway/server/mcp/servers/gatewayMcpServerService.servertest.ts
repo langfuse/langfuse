@@ -125,6 +125,20 @@ describe("GatewayMcpServerService", () => {
           session: testSession,
         }),
       ).rejects.toThrow("AI Gateway URL cannot be used as an MCP server URL");
+      await expect(
+        service.create({
+          organizationId: "org-1",
+          name: "self-loop-token",
+          url: "https://1.1.1.1/mcp",
+          auth: {
+            type: "OAUTH_CLIENT_CREDENTIALS",
+            clientId: "cid-1",
+            clientSecret: "sec-1",
+            tokenUrl: "https://gateway.cloud.langfuse.com/oauth/token",
+          },
+          session: testSession,
+        }),
+      ).rejects.toThrow("AI Gateway URL cannot be used as an OAuth token URL");
     } finally {
       mutableEnv.LANGFUSE_AI_GATEWAY_PUBLIC_URL = originalPublicUrl;
     }

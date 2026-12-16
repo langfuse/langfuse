@@ -75,6 +75,7 @@ const TOKEN_TIMEOUT_MS = 10_000;
 const RESOLVE_REFRESH_TIMEOUT_MS = 3_500;
 const RELEASE_LOCK_LUA = `if redis.call("GET",KEYS[1])==ARGV[1] then return redis.call("DEL",KEYS[1]) end; return 0`;
 const DEFAULT_M2M_CACHE_TTL_SECONDS = 300;
+const MAX_M2M_CACHE_TTL_SECONDS = 3600;
 const M2M_NEGATIVE_CACHE_TTL_SECONDS = 15;
 const M2M_NEGATIVE_SENTINEL = "__m2m_mint_error__";
 
@@ -603,6 +604,17 @@ export class GatewayMcpOAuthService {
       : null;
   }
 
+  static async invalidateClientCredentialsTokenCache(
+    organizationId: string,
+    serverId: string,
+    updatedAt: number,
+  ): Promise<void> {
+    if (!defaultRedis) return;
+    await defaultRedis
+      .del(m2mTokenCacheKey(organizationId, serverId, updatedAt))
+      .catch(() => {});
+  }
+
   /**
    * Resolves an M2M `client_credentials` bearer header from the required
    * `tokenUrlOverride`. Distinguishes unconfigured servers (`missing`) from
@@ -620,12 +632,13 @@ export class GatewayMcpOAuthService {
       updatedAt: number;
     };
     isResolvePath: boolean;
+    forceRefresh?: boolean;
   }): Promise<
     | { status: "ready"; header: { name: string; value: string } }
     | { status: "missing" }
     | { status: "error"; message: string }
   > {
-    const { organizationId, server, isResolvePath } = params;
+    const { organizationId, server, isResolvePath, forceRefresh } = params;
     const cfg = server.oauthConfig;
     const tokenEndpoint = cfg?.tokenUrlOverride ?? cfg?.tokenEndpoint ?? null;
     const clientSecret = tryDecrypt(server.encryptedCredential);
@@ -633,8 +646,14 @@ export class GatewayMcpOAuthService {
       return { status: "missing" };
     }
 
-    const cacheKey = `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${server.id}:${server.updatedAt}`;
-    const cached = await readCachedM2mToken(cacheKey, tokenEndpoint);
+    const cacheKey = m2mTokenCacheKey(
+      organizationId,
+      server.id,
+      server.updatedAt,
+    );
+    const cached = forceRefresh
+      ? ({ status: "miss" } as const)
+      : await readCachedM2mToken(cacheKey, tokenEndpoint);
     if (cached.status === "hit" && isTokenFresh(cached.token)) {
       return toBearerResult(cached.token.accessToken);
     }
@@ -680,9 +699,11 @@ export class GatewayMcpOAuthService {
     const minted = await withRefreshLock(
       lockKey,
       async () => {
-        const again = await readCachedM2mToken(cacheKey, tokenEndpoint);
-        if (again.status === "hit" && isTokenFresh(again.token)) {
-          return again.token.accessToken;
+        if (!forceRefresh) {
+          const again = await readCachedM2mToken(cacheKey, tokenEndpoint);
+          if (again.status === "hit" && isTokenFresh(again.token)) {
+            return again.token.accessToken;
+          }
         }
         return (await mintClientCredentialsToken(mintParams)) ?? fallbackToken;
       },
@@ -1023,6 +1044,14 @@ async function readCachedM2mToken(
     : { status: "miss" };
 }
 
+function m2mTokenCacheKey(
+  organizationId: string,
+  serverId: string,
+  updatedAt: number,
+): string {
+  return `ai-gateway:mcp-oauth:m2m-token:${organizationId}:${serverId}:${updatedAt}`;
+}
+
 async function mintClientCredentialsToken(params: {
   organizationId: string;
   serverId: string;
@@ -1042,36 +1071,74 @@ async function mintClientCredentialsToken(params: {
     );
     const fetchFn = createOAuthFetch(params.timeoutMs);
     const resource = resourceUrlFromServerUrl(params.serverUrl).toString();
-    const authMethods = params.cfg.tokenEndpointAuthMethod
-      ? [params.cfg.tokenEndpointAuthMethod]
-      : ["client_secret_basic", "client_secret_post"];
     const provider = new ClientCredentialsProvider({
       clientId: params.clientId,
       clientSecret: params.clientSecret,
       expectedIssuer: params.tokenEndpoint,
       scope: params.cfg.scopes ?? undefined,
     });
-    const metadata: AuthorizationServerMetadata = {
-      issuer: params.tokenEndpoint,
-      authorization_endpoint: params.tokenEndpoint,
-      token_endpoint: params.tokenEndpoint,
-      response_types_supported: ["code"],
-      token_endpoint_auth_methods_supported: authMethods,
-    };
-    const tokens = await fetchToken(provider, params.tokenEndpoint, {
-      metadata,
-      resource: new URL(resource),
-      scope: params.cfg.scopes ?? undefined,
-      fetchFn,
-    });
+    let authMethod =
+      params.cfg.tokenEndpointAuthMethod ?? "client_secret_basic";
+    let triedPostFallback = Boolean(params.cfg.tokenEndpointAuthMethod);
+    let includeResource = true;
+    let triedWithoutResource = false;
+    let tokens: OAuthTokens;
+
+    for (;;) {
+      const metadata: AuthorizationServerMetadata = {
+        issuer: params.tokenEndpoint,
+        authorization_endpoint: params.tokenEndpoint,
+        token_endpoint: params.tokenEndpoint,
+        response_types_supported: ["code"],
+        token_endpoint_auth_methods_supported: [authMethod],
+      };
+      try {
+        tokens = await fetchToken(provider, params.tokenEndpoint, {
+          metadata,
+          ...(includeResource ? { resource } : {}),
+          scope: params.cfg.scopes ?? undefined,
+          fetchFn,
+        });
+        break;
+      } catch (error) {
+        if (
+          error instanceof OAuthError &&
+          error.code === "invalid_client" &&
+          !triedPostFallback
+        ) {
+          triedPostFallback = true;
+          authMethod = "client_secret_post";
+          continue;
+        }
+        if (
+          error instanceof OAuthError &&
+          (error.code === "invalid_request" ||
+            error.code === "invalid_target") &&
+          !triedWithoutResource
+        ) {
+          triedWithoutResource = true;
+          includeResource = false;
+          continue;
+        }
+        throw error;
+      }
+    }
+
     const payload = toStoredTokenPayload(
       tokens,
       params.tokenEndpoint,
       resource,
     );
-    if (!isUnexpired(payload)) return null;
+    if (!isUnexpired(payload)) {
+      throw new InvalidRequestError(
+        "Upstream authorization server returned an expired OAuth access token.",
+      );
+    }
     const ttlSeconds = payload.expiresAt
-      ? Math.max(1, Math.floor((payload.expiresAt - Date.now()) / 1000))
+      ? Math.min(
+          MAX_M2M_CACHE_TTL_SECONDS,
+          Math.max(1, Math.floor((payload.expiresAt - Date.now()) / 1000)),
+        )
       : DEFAULT_M2M_CACHE_TTL_SECONDS;
     if (defaultRedis && ttlSeconds > 0) {
       await defaultRedis

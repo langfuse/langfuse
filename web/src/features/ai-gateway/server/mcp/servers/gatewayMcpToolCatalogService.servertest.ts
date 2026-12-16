@@ -626,10 +626,14 @@ describe("GatewayMcpToolCatalogService", () => {
         organizationId: "org-1",
         serverId: "srv-1",
         userId: "viewer-1",
-        canManage: false,
         canInvoke: false,
       }),
-    ).resolves.toEqual({ tools: [], syncedAt: null, error: null });
+    ).resolves.toEqual({
+      tools: [],
+      syncedAt: null,
+      error:
+        "Tools for this server load after an organization admin refreshes them.",
+    });
     expect(fetchFn).not.toHaveBeenCalled();
 
     setServer({
