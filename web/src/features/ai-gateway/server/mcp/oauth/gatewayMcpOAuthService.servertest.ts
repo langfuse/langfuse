@@ -758,6 +758,13 @@ describe("GatewayMcpOAuthService", () => {
         args[2] === "EX",
     );
     expect(cacheSetCall?.[3]).toBe(3600);
+    const cachedLongToken = decryptJson(
+      String(cacheSetCall?.[1] ?? ""),
+      GatewayMcpOAuthTokenPayloadSchema,
+    );
+    expect(cachedLongToken?.refreshAt).toBeLessThanOrEqual(
+      Date.now() + 3600 * 1000 - 55_000,
+    );
 
     mockFetch.mockResolvedValueOnce(
       jsonResponse({

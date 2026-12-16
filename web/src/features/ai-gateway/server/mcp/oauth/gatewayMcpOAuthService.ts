@@ -1136,17 +1136,30 @@ async function mintClientCredentialsToken(params: {
         "Upstream authorization server returned an expired OAuth access token.",
       );
     }
+    const now = Date.now();
     const ttlSeconds = payload.expiresAt
       ? Math.min(
           MAX_M2M_CACHE_TTL_SECONDS,
-          Math.max(1, Math.floor((payload.expiresAt - Date.now()) / 1000)),
+          Math.max(1, Math.floor((payload.expiresAt - now) / 1000)),
         )
       : DEFAULT_M2M_CACHE_TTL_SECONDS;
+    const ttlMs = ttlSeconds * 1000;
+    const cacheRefreshAt =
+      now +
+      ttlMs -
+      Math.min(PROACTIVE_REFRESH_MAX_BUFFER_MS, Math.floor(ttlMs / 2));
+    const cachedPayload: GatewayMcpOAuthTokenPayload = {
+      ...payload,
+      refreshAt:
+        payload.refreshAt != null
+          ? Math.min(payload.refreshAt, cacheRefreshAt)
+          : cacheRefreshAt,
+    };
     if (defaultRedis && ttlSeconds > 0) {
       await defaultRedis
         .set(
           params.cacheKey,
-          encrypt(JSON.stringify(payload)),
+          encrypt(JSON.stringify(cachedPayload)),
           "EX",
           ttlSeconds,
         )
