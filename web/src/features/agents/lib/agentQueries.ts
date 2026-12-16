@@ -166,15 +166,15 @@ export function agentQuery(
 }
 
 /** The start of every interval `activityValues` counts, in the same order. */
-export function activityTimes(range: AbsoluteTimeRange): Date[] {
+export function activityTimes(range: AbsoluteTimeRange): number[] {
   const interval = agentActivityInterval(range).milliseconds;
-  const times: Date[] = [];
+  const times: number[] = [];
   for (
     let time = Math.floor(range.from.getTime() / interval) * interval;
     time <= range.to.getTime();
     time += interval
   )
-    times.push(new Date(time));
+    times.push(time);
   return times;
 }
 
@@ -182,19 +182,11 @@ export function activityValues(
   rows: Record<string, unknown>[],
   range: AbsoluteTimeRange,
 ): number[] {
-  const interval = agentActivityInterval(range).milliseconds;
   const counts = new Map(
     rows.map((row) => [
       parseChartTimestamp(row.time_dimension)?.getTime(),
       Number(row.count_count ?? 0),
     ]),
   );
-  const values: number[] = [];
-  for (
-    let time = Math.floor(range.from.getTime() / interval) * interval;
-    time <= range.to.getTime();
-    time += interval
-  )
-    values.push(counts.get(time) ?? 0);
-  return values;
+  return activityTimes(range).map((time) => counts.get(time) ?? 0);
 }

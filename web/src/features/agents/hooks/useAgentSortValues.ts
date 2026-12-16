@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
 import { AGENT_TRACE_ID_FILTER, agentQuery } from "../lib/agentQueries";
@@ -70,7 +70,6 @@ export function useAgentSortValues(
     enabled: sort !== null && names.length > 0,
     retry: false,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
     queryFn: async () => {
       const read = sort === "cost" ? cost : lastRun;
       const values = new Map<string, number>();

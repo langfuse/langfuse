@@ -8,6 +8,7 @@ import { createTableColumn } from "@/src/components/design-system/table/columns/
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { prepareTimeAxis } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import { formatDistanceToNow } from "date-fns";
@@ -139,22 +140,6 @@ function smoothed(values: number[] | null) {
   return { points, line };
 }
 
-const DAY = 86_400_000;
-/** The date as the dashboard chart tooltips write it; intervals shorter than a day carry the time. */
-const intervalLabel = (time: Date, withTime: boolean) =>
-  time.toLocaleString(
-    "en-US",
-    withTime
-      ? {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        }
-      : { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" },
-  );
-
 /** Inside a trend drawing: the chart tooltip, hover line and dot for the interval under the pointer. */
 function TrendHover({
   points,
@@ -165,9 +150,10 @@ function TrendHover({
   values: number[];
   scope: GalleryScope;
 }) {
-  const times = activityTimes(scope.range);
-  const withTime =
-    (times[1]?.getTime() ?? DAY) - (times[0]?.getTime() ?? 0) < DAY;
+  const { times, formatTooltip } = useMemo(() => {
+    const times = activityTimes(scope.range);
+    return { times, formatTooltip: prepareTimeAxis(times).formatTooltip };
+  }, [scope.range]);
   return (
     <ChartMarkTooltip>
       {({ activeIndex, hideTooltip, getMarkProps }) => {
@@ -190,7 +176,7 @@ function TrendHover({
           if (!point) return;
           getMarkProps({
             index,
-            heading: time ? intervalLabel(time, withTime) : undefined,
+            heading: time !== undefined ? formatTooltip(time) : undefined,
             point,
             label: scope.measure === "runs" ? "Runs" : "Traces",
             value: (values[index] ?? 0).toLocaleString(),
