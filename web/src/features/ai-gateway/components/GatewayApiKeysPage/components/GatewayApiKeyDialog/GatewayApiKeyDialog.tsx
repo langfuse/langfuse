@@ -163,7 +163,6 @@ export function GatewayApiKeyDialog({
     <Dialog
       title={title}
       size="md"
-      footerHint={submitDisabledReason}
       actions={[
         {
           label: submitLabel,
