@@ -651,7 +651,7 @@ it("denies Reports MCP tools access to another project's report for the same use
     };
   };
 
-  const [contextA, contextB] = await Promise.all([
+  const [projectAContext, projectBContext] = await Promise.all([
     createHaloContext(projectAId),
     createHaloContext(projectB.id),
   ]);
@@ -679,12 +679,12 @@ it("denies Reports MCP tools access to another project's report for the same use
         },
       ],
     },
-    contextB,
+    projectBContext,
   )) as { reportId: string; revision: number };
 
   // Positive controls: the same user can read and validate the report in project B.
   await expect(
-    handleGetReport({ reportId: createdInB.reportId }, contextB),
+    handleGetReport({ reportId: createdInB.reportId }, projectBContext),
   ).resolves.toMatchObject({
     reportId: createdInB.reportId,
     revision: createdInB.revision,
@@ -696,20 +696,20 @@ it("denies Reports MCP tools access to another project's report for the same use
         documentId: "main",
         revision: createdInB.revision,
       },
-      contextB,
+      projectBContext,
     ),
   ).resolves.toMatchObject({
     reportId: createdInB.reportId,
     items: [{ line: 1, block: initialBlock }],
   });
   await expect(
-    handleValidateReport({ reportId: createdInB.reportId }, contextB),
+    handleValidateReport({ reportId: createdInB.reportId }, projectBContext),
   ).resolves.toEqual({ revision: createdInB.revision });
 
   // Cross-project denials: an in-app-agent context bound to project A cannot
   // read, mutate, or validate project B's report.
   await expect(
-    handleGetReport({ reportId: createdInB.reportId }, contextA),
+    handleGetReport({ reportId: createdInB.reportId }, projectAContext),
   ).rejects.toThrow(LangfuseNotFoundError);
   await expect(
     handleGetReportDocument(
@@ -718,7 +718,7 @@ it("denies Reports MCP tools access to another project's report for the same use
         documentId: "main",
         revision: createdInB.revision,
       },
-      contextA,
+      projectAContext,
     ),
   ).rejects.toThrow(LangfuseNotFoundError);
   await expect(
@@ -734,18 +734,18 @@ it("denies Reports MCP tools access to another project's report for the same use
           },
         ],
       },
-      contextA,
+      projectAContext,
     ),
   ).rejects.toThrow(LangfuseNotFoundError);
   await expect(
-    handleValidateReport({ reportId: createdInB.reportId }, contextA),
+    handleValidateReport({ reportId: createdInB.reportId }, projectAContext),
   ).rejects.toThrow(LangfuseNotFoundError);
 
   // Rewriting context.projectId to project B without a B-bound key is rejected.
   await expect(
     handleGetReport(
       { reportId: createdInB.reportId },
-      { ...contextA, projectId: projectB.id },
+      { ...projectAContext, projectId: projectB.id },
     ),
   ).rejects.toThrow(ForbiddenError);
 
