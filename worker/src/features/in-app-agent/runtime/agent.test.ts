@@ -649,6 +649,42 @@ describe("createAgUiStream", () => {
     expect(tools).not.toHaveProperty("skill_search");
   });
 
+  it("exposes the internal reports skill only when report tools are available", async () => {
+    await initializeBasicTracedAgent("skills-without-reports");
+    const withoutReportTools =
+      await getLastAgentConfig()?.workspace?.skills?.list();
+    expect(withoutReportTools?.map(({ name }) => name)).toEqual(["langfuse"]);
+
+    vi.mocked(MCPClient).mockImplementationOnce(function () {
+      return {
+        listTools: vi.fn().mockResolvedValue({}),
+        listToolsetsWithErrors: vi.fn().mockResolvedValue({
+          toolsets: {
+            langfuse: {
+              getReport: { server: "langfuse" },
+              patchReportDraft: { server: "langfuse" },
+            },
+            langfuseDocs: {},
+          },
+          errors: {},
+        }),
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      } as unknown as MCPClient;
+    });
+
+    await initializeBasicTracedAgent("skills-with-reports");
+    const skills = getLastAgentConfig()?.workspace?.skills;
+    const withReportTools = await skills?.list();
+    expect(withReportTools?.map(({ name }) => name).sort()).toEqual([
+      "langfuse",
+      "reports",
+    ]);
+    expect(await skills?.get("/skills/reports/SKILL.md")).toMatchObject({
+      name: "reports",
+      instructions: expect.stringContaining("patchReportDraft"),
+    });
+  });
+
   it("uses the shared Bedrock default-credential auth", async () => {
     const { createAmazonBedrock } = await import("ai-sdk-amazon-bedrock-v4");
 

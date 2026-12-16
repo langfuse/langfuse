@@ -13,6 +13,7 @@ import {
 } from "@langfuse/shared";
 import { getProductBaseUrl, logger } from "@langfuse/shared/src/server";
 import { LANGFUSE_HALO_SKILLS } from "@repo/langfuse-skills";
+import type { InternalSkill } from "./reportsSkill";
 
 export type SkillsConfig = {
   tag?: string;
@@ -306,4 +307,146 @@ function findEntry(files: SkillVersionResponse["files"], path: string) {
   if (!path || files.some((entry) => entry.path.startsWith(`${path}/`)))
     return { type: "directory" as const };
   return null;
+}
+
+function findInternalSkillEntry(skill: InternalSkill, relativePath: string) {
+  if (Object.hasOwn(skill.files, relativePath)) {
+    return { type: "file" as const, content: skill.files[relativePath]! };
+  }
+  if (
+    !relativePath ||
+    Object.keys(skill.files).some((filePath) =>
+      filePath.startsWith(`${relativePath}/`),
+    )
+  ) {
+    return { type: "directory" as const };
+  }
+  return null;
+}
+
+function matchInternalSkillPath(
+  path: string,
+  byName: ReadonlyMap<string, InternalSkill>,
+) {
+  const normalized = path.replace(/\/$/, "");
+  if (!normalized.startsWith("/skills/")) return null;
+  const [name, ...parts] = normalized.slice("/skills/".length).split("/");
+  if (!name) return null;
+  const skill = byName.get(name);
+  if (!skill) return null;
+  const relativePath = parts.join("/");
+  if (relativePath) SkillFilePathSchema.parse(relativePath);
+  return { skill, relativePath };
+}
+
+export function withInternalSkills(
+  source: SkillSource,
+  skills: readonly InternalSkill[],
+): SkillSource {
+  const byName = new Map(skills.map((skill) => [skill.name, skill]));
+
+  return {
+    async exists(path) {
+      if (await source.exists(path)) return true;
+      const match = matchInternalSkillPath(path, byName);
+      return (
+        match !== null &&
+        findInternalSkillEntry(match.skill, match.relativePath) !== null
+      );
+    },
+    async stat(path) {
+      const match = matchInternalSkillPath(path, byName);
+      if (!match || (await source.exists(path))) return source.stat(path);
+      const entry = findInternalSkillEntry(match.skill, match.relativePath);
+      if (!entry) throw new Error(`Skill path not found: ${path}`);
+      return {
+        name: match.relativePath.split("/").at(-1) || match.skill.name,
+        type: entry.type,
+        size: entry.type === "file" ? Buffer.byteLength(entry.content) : 0,
+        createdAt: new Date(0),
+        modifiedAt: new Date(0),
+      };
+    },
+    async readFile(path) {
+      const match = matchInternalSkillPath(path, byName);
+      if (!match || (await source.exists(path))) return source.readFile(path);
+      const entry = findInternalSkillEntry(match.skill, match.relativePath);
+      if (entry?.type !== "file") {
+        throw new Error(`Skill file not found: ${path}`);
+      }
+      return entry.content;
+    },
+    async readdir(path) {
+      const normalized = path.replace(/\/$/, "");
+      if (normalized === "/skills") {
+        const baseEntries = await source.readdir(path);
+        const existingNames = new Set(baseEntries.map((entry) => entry.name));
+        return [
+          ...baseEntries,
+          ...skills
+            .filter((skill) => !existingNames.has(skill.name))
+            .map((skill): SkillSourceEntry => ({
+              name: skill.name,
+              type: "directory",
+            })),
+        ];
+      }
+      const match = matchInternalSkillPath(path, byName);
+      if (!match || (await source.exists(path))) return source.readdir(path);
+      const entry = findInternalSkillEntry(match.skill, match.relativePath);
+      if (entry?.type !== "directory") {
+        throw new Error(`Skill directory not found: ${path}`);
+      }
+      const prefix = match.relativePath ? `${match.relativePath}/` : "";
+      const children = new Map<string, SkillSourceEntry>();
+      for (const filePath of Object.keys(match.skill.files)) {
+        if (!filePath.startsWith(prefix)) continue;
+        const [child, ...rest] = filePath.slice(prefix.length).split("/");
+        if (!child) continue;
+        children.set(child, {
+          name: child,
+          type: rest.length > 0 ? "directory" : "file",
+        });
+      }
+      return [...children.values()];
+    },
+  };
+}
+
+export function filterSkillSource(
+  source: SkillSource,
+  isAllowed: (skillName: string) => boolean,
+): SkillSource {
+  const isHiddenPath = (path: string): boolean => {
+    const normalized = path.replace(/\/$/, "");
+    if (!normalized.startsWith("/skills/")) return false;
+    const name = normalized.slice("/skills/".length).split("/")[0];
+    return Boolean(name) && !isAllowed(name);
+  };
+
+  return {
+    async exists(path) {
+      if (isHiddenPath(path)) return false;
+      return source.exists(path);
+    },
+    async stat(path) {
+      if (isHiddenPath(path)) throw new Error(`Skill path not found: ${path}`);
+      return source.stat(path);
+    },
+    async readFile(path) {
+      if (isHiddenPath(path)) throw new Error(`Skill file not found: ${path}`);
+      return source.readFile(path);
+    },
+    async readdir(path) {
+      const normalized = path.replace(/\/$/, "");
+      if (normalized === "/skills") {
+        const entries = await source.readdir(path);
+        return entries.filter((entry) => isAllowed(entry.name));
+      }
+      if (isHiddenPath(path)) {
+        throw new Error(`Skill directory not found: ${path}`);
+      }
+      return source.readdir(path);
+    },
+  };
 }
