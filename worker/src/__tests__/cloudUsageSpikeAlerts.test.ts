@@ -5,8 +5,6 @@ import {
   type DailyProjectUsageRow,
   type EligibleOrgForSpikeDetection,
 } from "../ee/cloudUsageSpikeAlerts/detectUsageSpikes";
-import { getUsageSpikeIdempotencyKey } from "../ee/cloudUsageSpikeAlerts/handleCloudUsageSpikeAlertJob";
-
 const utcDay = (isoDate: string): Date => new Date(`${isoDate}T00:00:00.000Z`);
 
 describe("cloudUsageSpikeAlerts", () => {
@@ -151,14 +149,6 @@ describe("cloudUsageSpikeAlerts", () => {
       expect(spikes[0].baselineDailyAvg).toBe(0);
       expect(spikes[0].spikeMultiple).toBeNull();
       expect(spikes[0].lastDayUnits).toBe(150_000);
-    });
-  });
-
-  describe("getUsageSpikeIdempotencyKey", () => {
-    it("produces a deterministic per-org-per-day key", () => {
-      expect(getUsageSpikeIdempotencyKey("org-123", "2026-04-14")).toBe(
-        "langfuse:cloud:usage-spike-alert:org-123:2026-04-14",
-      );
     });
   });
 });

@@ -15,7 +15,7 @@ import {
 
 const IDEMPOTENCY_TTL_SECONDS = 48 * 60 * 60; // 48 hours
 
-export function getUsageSpikeIdempotencyKey(
+function getUsageSpikeIdempotencyKey(
   orgId: string,
   evaluatedDateUtc: string,
 ): string {
