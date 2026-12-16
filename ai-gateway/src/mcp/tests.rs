@@ -1772,7 +1772,8 @@ async fn start_policy_upstream_server(seen_calls: Arc<Mutex<Vec<String>>>) -> Fa
                     }
                 });
                 if is_sse {
-                    let sse = format!("event: message\ndata: {tools_payload}\n\n");
+                    // Include an MCP 2026 SSE priming event (`id: 1\ndata:\n\n`) before the payload.
+                    let sse = format!("id: 1\ndata:\n\nevent: message\ndata: {tools_payload}\n\n");
                     return Response::builder()
                         .status(StatusCode::OK)
                         .header(header::CONTENT_TYPE, "text/event-stream")

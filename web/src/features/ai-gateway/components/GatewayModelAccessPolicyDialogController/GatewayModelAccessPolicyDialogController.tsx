@@ -1,8 +1,9 @@
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { GatewayBulkTargetsDialog } from "@/src/features/ai-gateway/components/GatewayBulkTargetsDialog/GatewayBulkTargetsDialog";
+import {
+  GatewayAccessPolicyDialogController,
+  type GatewayAccessPolicyDialogState,
+} from "@/src/features/ai-gateway/components/GatewayAccessPolicyDialogController/GatewayAccessPolicyDialogController";
 import {
   GatewayModelAccessPolicyFormDialog,
   type GatewayModelAccessPolicyFormValues,
@@ -10,42 +11,28 @@ import {
 import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
-import { buildGatewaySingleDefaultEveryoneOption } from "@/src/features/ai-gateway/fns/buildGatewaySingleDefaultEveryoneOption";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
 import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGatewayEnabledModels";
 import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
-import { useGatewayTargetPicker } from "@/src/features/ai-gateway/hooks/useGatewayTargetPicker";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import {
   api,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
-  type RouterInputs,
 } from "@/src/utils/api";
 
-type BulkTargetsInput =
-  RouterInputs["aiGateway"]["modelAccessPolicies"]["setAssignments"]["target"];
-
-export type ModelAccessPolicyDialogState =
-  | { mode: "create" }
-  | { mode: "edit"; policy: GatewayModelAccessPolicyRow }
-  | {
-      mode: "bulkTargets";
-      target: BulkTargetsInput;
-      selectedCount: number;
-      singleSelectedPolicyId?: string;
-      initialAssignments?: GatewayModelAccessPolicyRow["assignments"];
-      onAfterSave: () => void;
-    };
+const ERROR_REPORT_SCOPE = "ai-gateway-model-access-policies";
 
 export type GatewayModelAccessPolicyDialogControllerProps = {
   organizationId: string;
   /** ID of the organization's current Everyone (default) policy, if any. */
   defaultPolicyId?: string | null;
   children: (control: {
-    openDialog: (state: ModelAccessPolicyDialogState) => void;
+    openDialog: (
+      state: GatewayAccessPolicyDialogState<GatewayModelAccessPolicyRow>,
+    ) => void;
   }) => ReactNode;
 };
 
@@ -58,17 +45,15 @@ export function GatewayModelAccessPolicyDialogController({
   const invalidatePolicies =
     useInvalidateGatewayModelAccessPolicies(organizationId);
   const createMutation = api.aiGateway.modelAccessPolicies.create.useMutation({
-    onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-model-access-policies"),
+    onError: (error) => reportTrpcErrorWithoutToast(error, ERROR_REPORT_SCOPE),
   });
   const updateMutation = api.aiGateway.modelAccessPolicies.update.useMutation({
-    onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-model-access-policies"),
+    onError: (error) => reportTrpcErrorWithoutToast(error, ERROR_REPORT_SCOPE),
   });
   const bulkTargetsMutation =
     api.aiGateway.modelAccessPolicies.setAssignments.useMutation({
       onError: (error) =>
-        reportTrpcErrorWithoutToast(error, "ai-gateway-model-access-policies"),
+        reportTrpcErrorWithoutToast(error, ERROR_REPORT_SCOPE),
     });
 
   const isPending =
@@ -83,84 +68,72 @@ export function GatewayModelAccessPolicyDialogController({
   };
 
   return (
-    <DialogController<ModelAccessPolicyDialogState>
-      onBeforeClose={() => !isPending}
-      onDismiss={resetMutations}
-      renderDialog={({ state, isOpen, closeDialog }) => (
-        <PolicyDialogContent
+    <GatewayAccessPolicyDialogController<GatewayModelAccessPolicyRow>
+      organizationId={organizationId}
+      defaultPolicyId={defaultPolicyId}
+      errorReportScope={ERROR_REPORT_SCOPE}
+      isPending={isPending}
+      onResetMutations={resetMutations}
+      bulkTargetsMutation={bulkTargetsMutation}
+      onInvalidate={invalidatePolicies}
+      renderPolicyForm={({
+        state,
+        isOpen,
+        closeDialog,
+        targetPicker,
+        everyoneOption,
+      }) => (
+        <ConnectedModelPolicyForm
           organizationId={organizationId}
-          defaultPolicyId={defaultPolicyId}
           state={state}
           isOpen={isOpen}
           closeDialog={closeDialog}
+          targetPicker={targetPicker}
+          everyoneOption={everyoneOption}
           createMutation={createMutation}
           updateMutation={updateMutation}
-          bulkTargetsMutation={bulkTargetsMutation}
           invalidatePolicies={invalidatePolicies}
         />
       )}
     >
-      {({ openDialog }) => children({ openDialog })}
-    </DialogController>
+      {children}
+    </GatewayAccessPolicyDialogController>
   );
 }
 
-function buildEveryoneOption(
-  state: ModelAccessPolicyDialogState,
-  defaultPolicyId: string | null,
-) {
-  if (state.mode === "bulkTargets") {
-    return buildGatewaySingleDefaultEveryoneOption(
-      {
-        mode: "bulkTargets",
-        selectedCount: state.selectedCount,
-        singleSelectedPolicyId: state.singleSelectedPolicyId,
-      },
-      defaultPolicyId,
-    );
-  }
-  if (state.mode === "edit") {
-    return buildGatewaySingleDefaultEveryoneOption(
-      { mode: "edit", policyId: state.policy.id },
-      defaultPolicyId,
-    );
-  }
-  return buildGatewaySingleDefaultEveryoneOption(
-    { mode: "create" },
-    defaultPolicyId,
-  );
-}
-
-function PolicyDialogContent({
+function ConnectedModelPolicyForm({
   organizationId,
-  defaultPolicyId,
   state,
   isOpen,
   closeDialog,
+  targetPicker,
+  everyoneOption,
   createMutation,
   updateMutation,
-  bulkTargetsMutation,
   invalidatePolicies,
 }: {
   organizationId: string;
-  defaultPolicyId: string | null;
-  state: ModelAccessPolicyDialogState;
+  state:
+    | { mode: "create" }
+    | { mode: "edit"; policy: GatewayModelAccessPolicyRow };
   isOpen: boolean;
   closeDialog: () => void;
+  targetPicker: Parameters<
+    typeof GatewayModelAccessPolicyFormDialog
+  >[0]["targetPicker"];
+  everyoneOption: Parameters<
+    typeof GatewayModelAccessPolicyFormDialog
+  >[0]["everyoneOption"];
   createMutation: ReturnType<
     typeof api.aiGateway.modelAccessPolicies.create.useMutation
   >;
   updateMutation: ReturnType<
     typeof api.aiGateway.modelAccessPolicies.update.useMutation
   >;
-  bulkTargetsMutation: ReturnType<
-    typeof api.aiGateway.modelAccessPolicies.setAssignments.useMutation
-  >;
   invalidatePolicies: () => Promise<void>;
 }) {
-  const needsModels = state.mode !== "bulkTargets";
   const enabledModels = useGatewayEnabledModels(organizationId, {
-    enabled: isOpen && needsModels,
+    enabled: isOpen,
   });
   const nonBilledModels = enabledModels
     ? [
@@ -177,53 +150,11 @@ function PolicyDialogContent({
   const pricedModels = useGatewayPricedModels({
     organizationId,
     models: nonBilledModels,
-    enabled: isOpen && needsModels && nonBilledModels.length > 0,
+    enabled: isOpen && nonBilledModels.length > 0,
     silentErrorToast: true,
   });
-  const targetPicker = useGatewayTargetPicker(organizationId, isOpen);
-  const everyoneOption = buildEveryoneOption(state, defaultPolicyId);
 
-  if (state.mode === "bulkTargets") {
-    const handleBulkSubmit = async (targets: AsyncAutocompleteOption[]) => {
-      const assignments = targetOptionsToAssignments(targets);
-      try {
-        await bulkTargetsMutation.mutateAsync({
-          orgId: organizationId,
-          target: state.target,
-          assignments,
-        });
-        await invalidatePolicies();
-        state.onAfterSave();
-        closeDialog();
-      } catch (error) {
-        reportNonTrpcError(error, "ai-gateway-model-access-policies");
-      }
-    };
-
-    return (
-      <GatewayBulkTargetsDialog
-        selectedCount={state.selectedCount}
-        initialTargets={
-          state.initialAssignments
-            ? assignmentsToTargetOptions(state.initialAssignments, {
-                everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
-              })
-            : []
-        }
-        targetPicker={targetPicker}
-        everyoneOption={everyoneOption}
-        subjectSingular="policy"
-        subjectPlural="policies"
-        isSubmitting={bulkTargetsMutation.isPending}
-        errorMessage={bulkTargetsMutation.error?.message ?? null}
-        onSubmit={handleBulkSubmit}
-      />
-    );
-  }
-
-  const handleFormSubmit = async (
-    values: GatewayModelAccessPolicyFormValues,
-  ) => {
+  const handleSubmit = async (values: GatewayModelAccessPolicyFormValues) => {
     const assignments = targetOptionsToAssignments(values.targets);
     try {
       if (state.mode === "create") {
@@ -252,7 +183,7 @@ function PolicyDialogContent({
       await invalidatePolicies();
       closeDialog();
     } catch (error) {
-      reportNonTrpcError(error, "ai-gateway-model-access-policies");
+      reportNonTrpcError(error, ERROR_REPORT_SCOPE);
     }
   };
 
@@ -294,7 +225,7 @@ function PolicyDialogContent({
           ? createMutation.error?.message
           : updateMutation.error?.message) ?? null
       }
-      onSubmit={handleFormSubmit}
+      onSubmit={handleSubmit}
     />
   );
 }

@@ -2,11 +2,7 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
   GATEWAY_REASONING_LEVELS,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import {
-  compileGatewayPatternLists,
-  type CompiledGatewayPatternLists,
-} from "@/src/features/ai-gateway/fns/gatewayPatterns/compileGatewayPatternLists";
-import { compiledGatewayPatternListsMatchSlug } from "@/src/features/ai-gateway/fns/gatewayPatterns/compiledGatewayPatternListsMatchSlug";
+import { compileGatewayPatternMatcher } from "@/src/features/ai-gateway/fns/gatewayPatterns/compileGatewayPatternMatcher";
 import { rawGatewayPatternsMatchSlug } from "@/src/features/ai-gateway/fns/gatewayPatterns/rawGatewayPatternsMatchSlug";
 import type {
   GatewayPolicyRequestOptions,
@@ -37,7 +33,7 @@ export type GatewayModelAccessPolicyMatcher = {
 };
 
 type CompiledPolicy = {
-  lists: CompiledGatewayPatternLists;
+  matchesSlug: (lowerSlug: string) => boolean;
   onlyPricedModels: boolean;
   allowFastMode: boolean;
   maxReasoningLevel: GatewayReasoningLevel | null;
@@ -104,7 +100,7 @@ export function compileGatewayModelAccessPolicies(
     return list.some(
       (policy) =>
         (!policy.onlyPricedModels || allowPricedOnly) &&
-        compiledGatewayPatternListsMatchSlug(policy.lists, slug),
+        policy.matchesSlug(slug),
     );
   };
 
@@ -126,7 +122,7 @@ export function compileGatewayModelAccessPolicies(
     const list = ensureCompiled();
     let needsPrice = false;
     for (const policy of list) {
-      if (!compiledGatewayPatternListsMatchSlug(policy.lists, slug)) continue;
+      if (!policy.matchesSlug(slug)) continue;
       if (!policy.onlyPricedModels) return "allowed";
       needsPrice = true;
     }
@@ -142,7 +138,7 @@ export function compileGatewayModelAccessPolicies(
     const matching = ensureCompiled().filter(
       (policy) =>
         (!policy.onlyPricedModels || allowPricedOnly) &&
-        compiledGatewayPatternListsMatchSlug(policy.lists, slug),
+        policy.matchesSlug(slug),
     );
     if (matching.length === 0) {
       return GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS;
@@ -169,10 +165,10 @@ function compilePolicies(
       "allowedModels" in entry ? (entry.allowFastMode ?? true) : true;
     const maxReasoningLevel =
       "allowedModels" in entry ? (entry.maxReasoningLevel ?? null) : null;
-    const lists = compileGatewayPatternLists(patterns);
-    if (lists !== null) {
+    const matchesSlug = compileGatewayPatternMatcher(patterns);
+    if (matchesSlug !== null) {
       compiled.push({
-        lists,
+        matchesSlug,
         onlyPricedModels,
         allowFastMode,
         maxReasoningLevel,

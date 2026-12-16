@@ -1,16 +1,13 @@
+import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
 import { isGatewayExcludePattern } from "./isGatewayExcludePattern";
 
-export type CompiledGatewayPatternLists = {
-  exactIncludes: Set<string>;
-  globIncludes: string[];
-  exactExcludes: Set<string>;
-  globExcludes: string[];
-};
-
-/** Splits raw include/exclude patterns into exact Sets and glob arrays; returns null when there are no includes. */
-export function compileGatewayPatternLists(
+/**
+ * Compiles raw include/exclude patterns into a lowercased-slug predicate.
+ * Returns `null` when there are no include patterns (fails closed).
+ */
+export function compileGatewayPatternMatcher(
   patterns: readonly string[],
-): CompiledGatewayPatternLists | null {
+): ((lowerSlug: string) => boolean) | null {
   const exactIncludes = new Set<string>();
   const globIncludes: string[] = [];
   const exactExcludes = new Set<string>();
@@ -38,5 +35,15 @@ export function compileGatewayPatternLists(
   if (exactIncludes.size === 0 && globIncludes.length === 0) {
     return null;
   }
-  return { exactIncludes, globIncludes, exactExcludes, globExcludes };
+
+  return (lowerSlug: string) => {
+    const isIncluded =
+      exactIncludes.has(lowerSlug) ||
+      globIncludes.some((pattern) => matchesGatewayGlob(pattern, lowerSlug));
+    if (!isIncluded) return false;
+    return (
+      !exactExcludes.has(lowerSlug) &&
+      !globExcludes.some((pattern) => matchesGatewayGlob(pattern, lowerSlug))
+    );
+  };
 }

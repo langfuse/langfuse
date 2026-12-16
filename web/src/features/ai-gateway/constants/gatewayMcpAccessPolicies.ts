@@ -1,9 +1,0 @@
-export const GATEWAY_MCP_ACCESS_POLICY_DEFAULT_NAME = "Default";
-export const GATEWAY_MCP_ACCESS_POLICY_DEFAULT_PATTERNS = ["*"] as const;
-export const GATEWAY_MCP_ACCESS_POLICY_MAX_PER_ORGANIZATION = 50;
-export const GATEWAY_MCP_ACCESS_POLICY_MAX_NAME_LENGTH = 100;
-export const GATEWAY_MCP_ACCESS_POLICY_MAX_BULK_DELETE = 50;
-export const GATEWAY_MCP_TOOL_PATTERN_MAX_LENGTH = 500;
-export const GATEWAY_MCP_TOOL_PATTERNS_MAX_COUNT = 10_000;
-export const GATEWAY_MCP_POLICY_INCLUDE_REQUIRED_MESSAGE =
-  "Add at least one include pattern (for example `*`) when excluding tools";

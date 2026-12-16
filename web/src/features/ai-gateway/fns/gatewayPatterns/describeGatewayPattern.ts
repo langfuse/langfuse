@@ -1,0 +1,53 @@
+import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import { isGatewayExcludePattern } from "./isGatewayExcludePattern";
+
+/** Describes a gateway glob/exclude pattern in plain English (e.g. "Exclude tools matching delete_* from any server"). */
+export function describeGatewayPattern(
+  pattern: string,
+  options: {
+    itemPlural: string;
+    sourceSingular: string;
+    supportVirtualModels?: boolean;
+  },
+): string {
+  const isExclude = isGatewayExcludePattern(pattern);
+  const verb = isExclude ? "Exclude" : "Include";
+  const term = isExclude ? pattern.slice(1) : pattern;
+  return `${verb} ${describeTerm(term, options)}`;
+}
+
+function describeTerm(
+  term: string,
+  options: {
+    itemPlural: string;
+    sourceSingular: string;
+    supportVirtualModels?: boolean;
+  },
+): string {
+  const { itemPlural, sourceSingular } = options;
+  if (term === "*") return `all ${itemPlural}`;
+  if (options.supportVirtualModels) {
+    const lowerTerm = term.toLowerCase();
+    if (lowerTerm === `${GATEWAY_VIRTUAL_MODEL_PREFIX}*`) {
+      return "all virtual models";
+    }
+    if (lowerTerm.startsWith(GATEWAY_VIRTUAL_MODEL_PREFIX)) {
+      return term.includes("*")
+        ? `virtual models matching ${term}`
+        : `virtual model ${term}`;
+    }
+  }
+  const separator = term.indexOf(":");
+  if (separator === -1) {
+    return `${itemPlural} matching ${term} from any ${sourceSingular}`;
+  }
+  const sourceName = term.slice(0, separator);
+  const item = term.slice(separator + 1);
+  if (sourceName.includes("*")) {
+    return `${itemPlural} matching ${term}`;
+  }
+  const source = `from the ${sourceName} ${sourceSingular}`;
+  if (item === "*") return `all ${itemPlural} ${source}`;
+  if (item.includes("*")) return `${itemPlural} matching ${item} ${source}`;
+  return `${item} ${source}`;
+}

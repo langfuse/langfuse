@@ -99,16 +99,6 @@ export class GatewayMcpServerRepository {
     });
   }
 
-  async listAllNames(
-    organizationId: string,
-  ): Promise<{ id: string; name: string }[]> {
-    return this.prisma.gatewayMcpServer.findMany({
-      where: { organizationId },
-      orderBy: [{ name: "asc" }, { id: "asc" }],
-      select: { id: true, name: true },
-    });
-  }
-
   async findByNameWithCredentials(params: {
     organizationId: string;
     name: string;

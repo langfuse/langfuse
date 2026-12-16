@@ -3,7 +3,6 @@ import { GatewayMcpAccessPoliciesTable } from "@/src/features/ai-gateway/compone
 import { GatewayTargetsTableTabShell } from "@/src/features/ai-gateway/components/GatewayTargetsTableTabShell/GatewayTargetsTableTabShell";
 import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import { useGatewayMcpAccessPoliciesTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpAccessPoliciesTableState";
-import { useInvalidateGatewayMcpAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpAccessPolicies";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 export type GatewayMcpAccessPoliciesTabProps = {
@@ -28,9 +27,12 @@ const NO_DEFAULT_BANNER = {
 export function GatewayMcpAccessPoliciesTab({
   organizationId,
 }: GatewayMcpAccessPoliciesTabProps) {
+  const utils = api.useUtils();
   const table = useGatewayMcpAccessPoliciesTableState(organizationId);
-  const invalidatePolicies =
-    useInvalidateGatewayMcpAccessPolicies(organizationId);
+  const invalidatePolicies = () =>
+    utils.aiGateway.mcpAccessPolicies.list.invalidate({
+      orgId: organizationId,
+    });
   const { policies, selectionStore, clearSelection } = table;
 
   const deleteMutation = api.aiGateway.mcpAccessPolicies.delete.useMutation({

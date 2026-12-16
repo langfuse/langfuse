@@ -1,5 +1,12 @@
-import { useId, useMemo } from "react";
+import { useCallback, useId, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  Hash,
+  LayoutGrid,
+  Plug,
+  Wrench,
+  type IconComponent,
+} from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
@@ -12,29 +19,39 @@ import {
   type AllowedGatewayPreviewItem,
 } from "@/src/features/ai-gateway/components/AllowedGatewayItemsPreview/AllowedGatewayItemsPreview";
 import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
+import {
+  GatewayPatternsInput,
+  type GatewayPatternSuggestionOption,
+} from "@/src/features/ai-gateway/components/GatewayPatternsInput/GatewayPatternsInput";
 import type {
   GatewayEveryoneOptionOverride,
   GatewayTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
-import { McpToolPatternsInput } from "@/src/features/ai-gateway/components/McpToolPatternsInput/McpToolPatternsInput";
 import { PolicyToggleRow } from "@/src/features/ai-gateway/components/PolicyToggleRow/PolicyToggleRow";
-import { GATEWAY_MCP_ACCESS_POLICY_MAX_NAME_LENGTH } from "@/src/features/ai-gateway/constants/gatewayMcpAccessPolicies";
+import { GATEWAY_ACCESS_POLICY_MAX_NAME_LENGTH } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_MCP_TOOL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayMcpToolPatternHelp";
 import {
   GATEWAY_DEFAULT_EVERYONE_LABEL,
   GATEWAY_TARGET_MAX_ASSIGNMENTS,
 } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
-import { compileGatewayMcpAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayMcpAccessPolicies";
+import { compileGatewayPatternMatcher } from "@/src/features/ai-gateway/fns/gatewayPatterns/compileGatewayPatternMatcher";
+import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import {
+  getGatewayMcpToolPatternSuggestions,
+  type GatewayMcpToolPatternSuggestion,
+} from "@/src/features/ai-gateway/fns/getGatewayMcpToolPatternSuggestions";
 import type { GatewayMcpAccessCatalog } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import { GatewayMcpToolPatternsRequiredIncludeFormSchema } from "@/src/features/ai-gateway/types/gatewayMcpToolPatternsSchema";
 import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
+
+const EMPTY_CATALOG: GatewayMcpAccessCatalog = { servers: [] };
 
 const formSchema = z.object({
   name: z
     .string()
     .trim()
     .min(1, "Policies need a name")
-    .max(GATEWAY_MCP_ACCESS_POLICY_MAX_NAME_LENGTH),
+    .max(GATEWAY_ACCESS_POLICY_MAX_NAME_LENGTH),
   patterns: GatewayMcpToolPatternsRequiredIncludeFormSchema,
   readOnlyOnly: z.boolean(),
   targets: createGatewayTargetsFormSchema({
@@ -77,12 +94,22 @@ export function GatewayMcpAccessPolicyFormDialog({
 
   const patterns = form.watch("patterns");
   const readOnlyOnly = form.watch("readOnlyOnly");
+  const resolvedCatalog = catalog ?? EMPTY_CATALOG;
+
+  const getSuggestions = useCallback(
+    (query: string): GatewayPatternSuggestionOption[] =>
+      getGatewayMcpToolPatternSuggestions(query, resolvedCatalog, patterns).map(
+        (suggestion) => ({
+          pattern: suggestion.pattern,
+          icon: toMcpSuggestionIcon(suggestion),
+        }),
+      ),
+    [resolvedCatalog, patterns],
+  );
 
   const previewItems = useMemo<AllowedGatewayPreviewItem[] | undefined>(() => {
     if (!catalog) return undefined;
-    const matcher = compileGatewayMcpAccessPolicies([
-      { patterns, readOnlyOnly },
-    ]);
+    const matcher = compileGatewayPatternMatcher(patterns);
     return catalog.servers.flatMap((server) =>
       server.tools.map((tool) => {
         const slug = `${server.name}:${tool.name}`;
@@ -90,9 +117,10 @@ export function GatewayMcpAccessPolicyFormDialog({
           slug,
           primaryLabel: tool.name,
           secondaryLabel: server.name,
-          allowed: matcher.matches(slug, {
-            isReadOnly: tool.type === "read_only",
-          }),
+          allowed:
+            matcher !== null &&
+            (!readOnlyOnly || tool.type === "read_only") &&
+            matcher(slug.toLowerCase()),
         };
       }),
     );
@@ -100,16 +128,21 @@ export function GatewayMcpAccessPolicyFormDialog({
 
   const unavailableServerNames = useMemo(
     () =>
-      catalog?.servers
+      resolvedCatalog.servers
         .filter((server) => server.toolsUnavailable)
-        .map((server) => server.name) ?? [],
-    [catalog],
+        .map((server) => server.name),
+    [resolvedCatalog.servers],
   );
 
   const unavailableToolsNote =
     unavailableServerNames.length > 0
       ? `Couldn't list the tools of ${unavailableServerNames.join(", ")}, so they aren't shown below. Assigned callers can still call tools these patterns match.`
       : null;
+
+  const pickerNotice =
+    unavailableServerNames.length > 0 ? (
+      <UnavailableServerToolsNotice serverNames={unavailableServerNames} />
+    ) : undefined;
 
   const handleValidSubmit = (values: GatewayMcpAccessPolicyFormValues) => {
     onSubmit(values);
@@ -158,13 +191,20 @@ export function GatewayMcpAccessPolicyFormDialog({
               description={GATEWAY_MCP_TOOL_PATTERN_HELP}
             >
               {({ inputDescribedById, value, onChange, onBlur, ref }) => (
-                <McpToolPatternsInput
+                <GatewayPatternsInput
                   label="Tools"
                   describedById={inputDescribedById}
                   name="patterns"
                   patterns={value}
-                  catalog={catalog}
-                  isCatalogLoading={isCatalogLoading}
+                  allLabel="All tools"
+                  placeholder="Add servers, tools or patterns"
+                  emptyMessage="No matching servers or tools."
+                  describePattern={describeMcpToolPattern}
+                  getSuggestions={getSuggestions}
+                  loadingMessage={
+                    isCatalogLoading ? "Loading tools…" : undefined
+                  }
+                  notice={pickerNotice}
                   onPatternsChange={onChange}
                   onBlur={onBlur}
                   inputRef={ref}
@@ -223,4 +263,48 @@ export function GatewayMcpAccessPolicyFormDialog({
       </Dialog.Body>
     </Dialog>
   );
+}
+
+function UnavailableServerToolsNotice({
+  serverNames,
+}: {
+  serverNames: readonly string[];
+}) {
+  const firstServer = serverNames[0] ?? "server";
+  const title =
+    serverNames.length === 1
+      ? `Couldn't list tools for ${firstServer}`
+      : `Couldn't list tools for ${serverNames.length} servers`;
+  const body =
+    serverNames.length === 1
+      ? `Connect or check authentication for ${firstServer} to browse its tools. You can still add patterns like ${firstServer}:*.`
+      : `Tools for ${serverNames.join(", ")} couldn't be listed. You can still add patterns like ${firstServer}:*.`;
+
+  return (
+    <Banner variant="info" title={title}>
+      {body}
+    </Banner>
+  );
+}
+
+function describeMcpToolPattern(pattern: string): string {
+  return describeGatewayPattern(pattern, {
+    itemPlural: "tools",
+    sourceSingular: "server",
+  });
+}
+
+function toMcpSuggestionIcon(
+  suggestion: GatewayMcpToolPatternSuggestion,
+): IconComponent {
+  switch (suggestion.kind) {
+    case "all-tools":
+      return LayoutGrid;
+    case "server":
+      return Plug;
+    case "tool":
+      return Wrench;
+    case "typed-pattern":
+      return Hash;
+  }
 }

@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
+    capture::sse::SseDecoder,
     mcp::policy::McpToolPolicySet,
     resolution::{McpCapability, McpServerTarget},
     telemetry::McpObservationKind,
@@ -425,25 +426,17 @@ pub(crate) fn filter_upstream_json_response(
     if method == "tools/list"
         && let Some(result) = value.get_mut("result").and_then(Value::as_object_mut)
     {
-        let has_next_cursor = result
-            .get("nextCursor")
-            .and_then(Value::as_str)
-            .is_some_and(|cursor| !cursor.is_empty());
+        let has_next_cursor = extract_next_cursor(result).is_some();
+        let lower_server = server.name().to_lowercase();
         if let Some(tools) = result.get_mut("tools").and_then(Value::as_array_mut) {
             let before_len = tools.len();
             let mut observed = Vec::with_capacity(before_len);
             tools.retain(|tool| {
-                let Some(name) = tool
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                else {
+                let Some((name, is_read_only)) = parse_tool_entry(tool) else {
                     return false;
                 };
-                let is_read_only = tool_is_annotated_read_only(tool);
                 observed.push((name.to_owned(), is_read_only));
-                tool_policy.allows_tool(server.name(), name, is_read_only)
+                tool_policy.allows_tool(&lower_server, name, is_read_only)
             });
             return ResponseFilterOutcome {
                 modified: tools.len() != before_len,
@@ -481,10 +474,6 @@ pub(crate) fn filter_upstream_sse_response(
         if index > 0 {
             output.push_str("\n\n");
         }
-        if block.trim().is_empty() {
-            output.push_str(block);
-            continue;
-        }
         let mut non_data_lines = Vec::new();
         let mut data_lines = Vec::new();
         for line in block.split('\n') {
@@ -494,11 +483,12 @@ pub(crate) fn filter_upstream_sse_response(
                 non_data_lines.push(line);
             }
         }
-        if data_lines.is_empty() {
+        let payload_str = data_lines.join("\n");
+        if payload_str.trim().is_empty() {
+            // Preserve blank frames and MCP 2026 SSE priming events (`id: 1\ndata:\n\n`).
             output.push_str(block);
             continue;
         }
-        let payload_str = data_lines.join("\n");
         let Ok(mut json_value) = serde_json::from_str::<Value>(&payload_str) else {
             return Err(());
         };
@@ -534,11 +524,14 @@ pub(crate) fn filter_upstream_sse_response(
     if !saw_json_event {
         return Err(());
     }
-    if any_modified {
-        Ok((output.into_bytes(), observed_tools))
-    } else {
-        Ok((raw_bytes.to_vec(), observed_tools))
-    }
+    Ok((
+        if any_modified {
+            output.into_bytes()
+        } else {
+            raw_bytes.to_vec()
+        },
+        observed_tools,
+    ))
 }
 
 pub(crate) struct DiscoveredToolsPage {
@@ -553,26 +546,16 @@ pub(crate) fn extract_tools_list_from_payload(
     is_sse: bool,
 ) -> Option<DiscoveredToolsPage> {
     if is_sse {
-        let text = std::str::from_utf8(bytes).ok()?;
-        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-        for block in normalized.split("\n\n") {
-            let data: Vec<&str> = block
-                .split('\n')
-                .filter_map(|line| {
-                    line.strip_prefix("data:")
-                        .map(|rest| rest.strip_prefix(' ').unwrap_or(rest))
-                })
-                .collect();
-            if data.is_empty() {
-                continue;
-            }
-            if let Ok(value) = serde_json::from_str::<Value>(&data.join("\n"))
-                && let Some(parsed) = extract_tools_list_from_json(&value)
+        let mut decoder = SseDecoder::default();
+        let mut found = None;
+        decoder.push(bytes, bytes.len(), |payload| {
+            if found.is_none()
+                && let Ok(value) = serde_json::from_slice::<Value>(payload)
             {
-                return Some(parsed);
+                found = extract_tools_list_from_json(&value);
             }
-        }
-        return None;
+        });
+        return found;
     }
 
     let value: Value = serde_json::from_slice(bytes).ok()?;
@@ -582,35 +565,39 @@ pub(crate) fn extract_tools_list_from_payload(
 fn extract_tools_list_from_json(value: &Value) -> Option<DiscoveredToolsPage> {
     let result = value.get("result")?.as_object()?;
     let tools = result.get("tools")?.as_array()?;
-    let mut parsed = Vec::with_capacity(tools.len());
-    for tool in tools {
-        let Some(name) = tool
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-        else {
-            continue;
-        };
-        parsed.push((name.to_owned(), tool_is_annotated_read_only(tool)));
-    }
-    let next_cursor = result
-        .get("nextCursor")
-        .and_then(Value::as_str)
-        .filter(|cursor| !cursor.is_empty())
-        .map(str::to_owned);
     Some(DiscoveredToolsPage {
-        tools: parsed,
-        next_cursor,
+        tools: tools
+            .iter()
+            .filter_map(|tool| {
+                let (name, is_read_only) = parse_tool_entry(tool)?;
+                Some((name.to_owned(), is_read_only))
+            })
+            .collect(),
+        next_cursor: extract_next_cursor(result),
     })
 }
 
-fn tool_is_annotated_read_only(tool: &Value) -> bool {
-    tool.get("annotations")
+fn extract_next_cursor(result: &Map<String, Value>) -> Option<String> {
+    result
+        .get("nextCursor")
+        .and_then(Value::as_str)
+        .filter(|cursor| !cursor.is_empty())
+        .map(str::to_owned)
+}
+
+fn parse_tool_entry(tool: &Value) -> Option<(&str, bool)> {
+    let name = tool
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())?;
+    let is_read_only = tool
+        .get("annotations")
         .and_then(Value::as_object)
         .and_then(|annotations| annotations.get("readOnlyHint"))
         .and_then(Value::as_bool)
-        == Some(true)
+        == Some(true);
+    Some((name, is_read_only))
 }
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of

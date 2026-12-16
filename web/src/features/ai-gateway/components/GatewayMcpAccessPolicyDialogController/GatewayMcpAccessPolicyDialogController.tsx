@@ -1,48 +1,32 @@
 import type { ReactNode } from "react";
 
-import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { GatewayBulkTargetsDialog } from "@/src/features/ai-gateway/components/GatewayBulkTargetsDialog/GatewayBulkTargetsDialog";
+import {
+  GatewayAccessPolicyDialogController,
+  type GatewayAccessPolicyDialogState,
+} from "@/src/features/ai-gateway/components/GatewayAccessPolicyDialogController/GatewayAccessPolicyDialogController";
 import {
   GatewayMcpAccessPolicyFormDialog,
   type GatewayMcpAccessPolicyFormValues,
 } from "@/src/features/ai-gateway/components/GatewayMcpAccessPolicyDialogController/components/GatewayMcpAccessPolicyFormDialog/GatewayMcpAccessPolicyFormDialog";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
-import { buildGatewaySingleDefaultEveryoneOption } from "@/src/features/ai-gateway/fns/buildGatewaySingleDefaultEveryoneOption";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
-import { useGatewayMcpAccessCatalog } from "@/src/features/ai-gateway/hooks/useGatewayMcpAccessCatalog";
-import { useGatewayTargetPicker } from "@/src/features/ai-gateway/hooks/useGatewayTargetPicker";
-import { useInvalidateGatewayMcpAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpAccessPolicies";
 import type { GatewayMcpAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import {
   api,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
-  type RouterInputs,
 } from "@/src/utils/api";
 
-type BulkTargetsInput =
-  RouterInputs["aiGateway"]["mcpAccessPolicies"]["setAssignments"]["target"];
-
-export type McpAccessPolicyDialogState =
-  | { mode: "create" }
-  | { mode: "edit"; policy: GatewayMcpAccessPolicyRow }
-  | {
-      mode: "bulkTargets";
-      target: BulkTargetsInput;
-      selectedCount: number;
-      singleSelectedPolicyId?: string;
-      initialAssignments?: GatewayMcpAccessPolicyRow["assignments"];
-      onAfterSave: () => void;
-    };
+const ERROR_REPORT_SCOPE = "ai-gateway-mcp-access-policies";
 
 export type GatewayMcpAccessPolicyDialogControllerProps = {
   organizationId: string;
-  /** ID of the organization's current Everyone (default) MCP policy, if any. */
   defaultPolicyId?: string | null;
   children: (control: {
-    openDialog: (state: McpAccessPolicyDialogState) => void;
+    openDialog: (
+      state: GatewayAccessPolicyDialogState<GatewayMcpAccessPolicyRow>,
+    ) => void;
   }) => ReactNode;
 };
 
@@ -52,20 +36,22 @@ export function GatewayMcpAccessPolicyDialogController({
   defaultPolicyId = null,
   children,
 }: GatewayMcpAccessPolicyDialogControllerProps) {
-  const invalidatePolicies =
-    useInvalidateGatewayMcpAccessPolicies(organizationId);
+  const utils = api.useUtils();
+  const invalidatePolicies = () =>
+    utils.aiGateway.mcpAccessPolicies.list.invalidate({
+      orgId: organizationId,
+    });
+
   const createMutation = api.aiGateway.mcpAccessPolicies.create.useMutation({
-    onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-access-policies"),
+    onError: (error) => reportTrpcErrorWithoutToast(error, ERROR_REPORT_SCOPE),
   });
   const updateMutation = api.aiGateway.mcpAccessPolicies.update.useMutation({
-    onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-access-policies"),
+    onError: (error) => reportTrpcErrorWithoutToast(error, ERROR_REPORT_SCOPE),
   });
   const bulkTargetsMutation =
     api.aiGateway.mcpAccessPolicies.setAssignments.useMutation({
       onError: (error) =>
-        reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-access-policies"),
+        reportTrpcErrorWithoutToast(error, ERROR_REPORT_SCOPE),
     });
 
   const isPending =
@@ -80,101 +66,76 @@ export function GatewayMcpAccessPolicyDialogController({
   };
 
   return (
-    <DialogController<McpAccessPolicyDialogState>
-      onBeforeClose={() => !isPending}
-      onDismiss={resetMutations}
-      renderDialog={({ state, isOpen, closeDialog }) => (
-        <McpPolicyDialogContent
+    <GatewayAccessPolicyDialogController<GatewayMcpAccessPolicyRow>
+      organizationId={organizationId}
+      defaultPolicyId={defaultPolicyId}
+      errorReportScope={ERROR_REPORT_SCOPE}
+      isPending={isPending}
+      onResetMutations={resetMutations}
+      bulkTargetsMutation={bulkTargetsMutation}
+      onInvalidate={invalidatePolicies}
+      renderPolicyForm={({
+        state,
+        isOpen,
+        closeDialog,
+        targetPicker,
+        everyoneOption,
+      }) => (
+        <ConnectedMcpPolicyForm
           organizationId={organizationId}
-          defaultPolicyId={defaultPolicyId}
           state={state}
           isOpen={isOpen}
           closeDialog={closeDialog}
+          targetPicker={targetPicker}
+          everyoneOption={everyoneOption}
           createMutation={createMutation}
           updateMutation={updateMutation}
-          bulkTargetsMutation={bulkTargetsMutation}
           invalidatePolicies={invalidatePolicies}
         />
       )}
     >
-      {({ openDialog }) => children({ openDialog })}
-    </DialogController>
+      {children}
+    </GatewayAccessPolicyDialogController>
   );
 }
 
-function McpPolicyDialogContent({
+function ConnectedMcpPolicyForm({
   organizationId,
-  defaultPolicyId,
   state,
   isOpen,
   closeDialog,
+  targetPicker,
+  everyoneOption,
   createMutation,
   updateMutation,
-  bulkTargetsMutation,
   invalidatePolicies,
 }: {
   organizationId: string;
-  defaultPolicyId: string | null;
-  state: McpAccessPolicyDialogState;
+  state:
+    | { mode: "create" }
+    | { mode: "edit"; policy: GatewayMcpAccessPolicyRow };
   isOpen: boolean;
   closeDialog: () => void;
+  targetPicker: Parameters<
+    typeof GatewayMcpAccessPolicyFormDialog
+  >[0]["targetPicker"];
+  everyoneOption: Parameters<
+    typeof GatewayMcpAccessPolicyFormDialog
+  >[0]["everyoneOption"];
   createMutation: ReturnType<
     typeof api.aiGateway.mcpAccessPolicies.create.useMutation
   >;
   updateMutation: ReturnType<
     typeof api.aiGateway.mcpAccessPolicies.update.useMutation
   >;
-  bulkTargetsMutation: ReturnType<
-    typeof api.aiGateway.mcpAccessPolicies.setAssignments.useMutation
-  >;
   invalidatePolicies: () => Promise<void>;
 }) {
-  const needsCatalog = state.mode !== "bulkTargets";
-  const catalogQuery = useGatewayMcpAccessCatalog(organizationId, {
-    enabled: isOpen && needsCatalog,
-  });
-  const targetPicker = useGatewayTargetPicker(organizationId, isOpen);
-  const everyoneOption = buildEveryoneOption(state, defaultPolicyId);
+  const catalogQuery = api.aiGateway.mcpAccessPolicies.listCatalog.useQuery(
+    { orgId: organizationId },
+    { enabled: Boolean(organizationId) && isOpen, staleTime: 60_000 },
+  );
 
-  if (state.mode === "bulkTargets") {
-    const handleBulkSubmit = async (targets: AsyncAutocompleteOption[]) => {
-      const assignments = targetOptionsToAssignments(targets);
-      try {
-        await bulkTargetsMutation.mutateAsync({
-          orgId: organizationId,
-          target: state.target,
-          assignments,
-        });
-        await invalidatePolicies();
-        state.onAfterSave();
-        closeDialog();
-      } catch (error) {
-        reportNonTrpcError(error, "ai-gateway-mcp-access-policies");
-      }
-    };
-
-    return (
-      <GatewayBulkTargetsDialog
-        selectedCount={state.selectedCount}
-        initialTargets={
-          state.initialAssignments
-            ? assignmentsToTargetOptions(state.initialAssignments, {
-                everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
-              })
-            : []
-        }
-        targetPicker={targetPicker}
-        everyoneOption={everyoneOption}
-        subjectSingular="policy"
-        subjectPlural="policies"
-        isSubmitting={bulkTargetsMutation.isPending}
-        errorMessage={bulkTargetsMutation.error?.message ?? null}
-        onSubmit={handleBulkSubmit}
-      />
-    );
-  }
-
-  const handleFormSubmit = async (values: GatewayMcpAccessPolicyFormValues) => {
+  const handleSubmit = async (values: GatewayMcpAccessPolicyFormValues) => {
     const assignments = targetOptionsToAssignments(values.targets);
     try {
       if (state.mode === "create") {
@@ -199,18 +160,13 @@ function McpPolicyDialogContent({
       await invalidatePolicies();
       closeDialog();
     } catch (error) {
-      reportNonTrpcError(error, "ai-gateway-mcp-access-policies");
+      reportNonTrpcError(error, ERROR_REPORT_SCOPE);
     }
   };
 
   const initialValues: GatewayMcpAccessPolicyFormValues =
     state.mode === "create"
-      ? {
-          name: "",
-          patterns: [],
-          readOnlyOnly: false,
-          targets: [],
-        }
+      ? { name: "", patterns: [], readOnlyOnly: false, targets: [] }
       : {
           name: state.policy.name,
           patterns: state.policy.patterns,
@@ -238,33 +194,7 @@ function McpPolicyDialogContent({
           ? createMutation.error?.message
           : updateMutation.error?.message) ?? null
       }
-      onSubmit={handleFormSubmit}
+      onSubmit={handleSubmit}
     />
-  );
-}
-
-function buildEveryoneOption(
-  state: McpAccessPolicyDialogState,
-  defaultPolicyId: string | null,
-) {
-  if (state.mode === "bulkTargets") {
-    return buildGatewaySingleDefaultEveryoneOption(
-      {
-        mode: "bulkTargets",
-        selectedCount: state.selectedCount,
-        singleSelectedPolicyId: state.singleSelectedPolicyId,
-      },
-      defaultPolicyId,
-    );
-  }
-  if (state.mode === "edit") {
-    return buildGatewaySingleDefaultEveryoneOption(
-      { mode: "edit", policyId: state.policy.id },
-      defaultPolicyId,
-    );
-  }
-  return buildGatewaySingleDefaultEveryoneOption(
-    { mode: "create" },
-    defaultPolicyId,
   );
 }

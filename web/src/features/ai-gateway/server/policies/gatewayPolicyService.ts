@@ -8,6 +8,7 @@ import {
   Prisma,
   type PrismaClient,
 } from "@langfuse/shared/src/db";
+import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod/v4";
 
 import {
@@ -89,19 +90,43 @@ export type GatewayPolicyTypeSpec<TConfig extends Prisma.InputJsonValue> = {
 };
 
 /**
- * Selects the active access policies for a given `type`: policies assigned to
- * a caller's GROUP, USER, or API_KEY replace any ORGANIZATION ("Everyone")
- * policy, and multiple matching specific policies are unioned.
+ * Selects the active access policies for a given `type` (specific GROUP/USER/
+ * API_KEY policies replace ORGANIZATION; multiple matching specific policies
+ * union) and parses each config with `schema`, skipping malformed rows
+ * defensively without falling back to the org-wide default.
  */
-export function selectActiveAccessPolicies(
+export function parseAssignedAccessPolicies<TConfig>(
   assigned: readonly GatewayAssignedPolicyRecord[],
   type: GatewayPolicyType,
-): GatewayAssignedPolicyRecord[] {
+  schema: {
+    safeParse: (
+      raw: unknown,
+    ) =>
+      | { success: true; data: TConfig }
+      | { success: false; error: { message: string } };
+  },
+): TConfig[] {
   const matchingType = assigned.filter((policy) => policy.type === type);
   const specific = matchingType.filter((policy) => !policy.isOrgWide);
-  return specific.length > 0
-    ? specific
-    : matchingType.filter((policy) => policy.isOrgWide);
+  const active =
+    specific.length > 0
+      ? specific
+      : matchingType.filter((policy) => policy.isOrgWide);
+
+  const result: TConfig[] = [];
+  for (const policy of active) {
+    const parsed = schema.safeParse(policy.config);
+    if (!parsed.success) {
+      logger.warn("Skipping gateway access policy with invalid config", {
+        policyId: policy.id,
+        type,
+        error: parsed.error.message,
+      });
+      continue;
+    }
+    result.push(parsed.data);
+  }
+  return result;
 }
 
 /**
@@ -229,17 +254,26 @@ export class GatewayPolicyService {
       viewer: { canManageGateway: boolean; userId: string };
     },
   ) {
-    const page = await this.repository.listPage({
-      organizationId: params.organizationId,
-      type: spec.type,
-      searchQuery: params.searchQuery,
-      page: params.page,
-      limit: params.limit,
-    });
+    const [page, defaultPolicyId] = await Promise.all([
+      this.repository.listPage({
+        organizationId: params.organizationId,
+        type: spec.type,
+        searchQuery: params.searchQuery,
+        page: params.page,
+        limit: params.limit,
+      }),
+      spec.singleDefaultPolicy
+        ? this.repository.findDefaultPolicyId({
+            organizationId: params.organizationId,
+            type: spec.type,
+          })
+        : Promise.resolve(null),
+    ]);
     return {
       policies: page.rows.map((row) => toPolicyRow(row, spec, params.viewer)),
       totalCount: page.totalCount,
       organizationCount: page.organizationCount,
+      defaultPolicyId,
     };
   }
 

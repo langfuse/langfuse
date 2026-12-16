@@ -7,8 +7,8 @@ import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { GatewayApiKeysPage } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/GatewayApiKeysPage";
 import { GatewayApiKeysHeaderActions } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysHeaderActions/GatewayApiKeysHeaderActions";
+import { GatewayAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayAccessPoliciesHeaderActions/GatewayAccessPoliciesHeaderActions";
 import { GatewayModelsPage } from "@/src/features/ai-gateway/components/GatewayModelsPage/GatewayModelsPage";
-import { GatewayModelAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelAccessPoliciesHeaderActions/GatewayModelAccessPoliciesHeaderActions";
 import { GatewayRateLimitsHeaderActions } from "@/src/features/ai-gateway/components/GatewayRateLimitsHeaderActions/GatewayRateLimitsHeaderActions";
 import { GatewayVirtualModelsHeaderActions } from "@/src/features/ai-gateway/components/GatewayVirtualModelsHeaderActions/GatewayVirtualModelsHeaderActions";
 import { GatewayProvidersHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersHeaderActions/GatewayProvidersHeaderActions";
@@ -19,7 +19,6 @@ import { GatewayBudgetsPage } from "@/src/features/ai-gateway/components/Gateway
 import { GatewayBudgetsHeaderActions } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsHeaderActions/GatewayBudgetsHeaderActions";
 import { GatewayGuardrailsHeaderActions } from "@/src/features/ai-gateway/components/GatewayGuardrailsHeaderActions/GatewayGuardrailsHeaderActions";
 import { GatewayGuardrailsPage } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/GatewayGuardrailsPage";
-import { GatewayMcpAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayMcpAccessPoliciesHeaderActions/GatewayMcpAccessPoliciesHeaderActions";
 import { GatewayMcpHeaderActions } from "@/src/features/ai-gateway/components/GatewayMcpHeaderActions/GatewayMcpHeaderActions";
 import { GatewayMcpPage } from "@/src/features/ai-gateway/components/GatewayMcpPage/GatewayMcpPage";
 import { buildGatewayMcpTabs } from "@/src/features/ai-gateway/components/GatewayMcpPage/fns/buildGatewayMcpTabs";
@@ -376,8 +375,9 @@ function getModelsPageHeaderActions({
   }
   if (modelsTab === GATEWAY_MODELS_TABS.policies) {
     return (
-      <GatewayModelAccessPoliciesHeaderActions
+      <GatewayAccessPoliciesHeaderActions
         organizationId={organizationId}
+        kind="model"
       />
     );
   }
@@ -408,7 +408,10 @@ function getMcpPageHeaderActions({
   }
   if (mcpTab === GATEWAY_MCP_TABS.policies) {
     return (
-      <GatewayMcpAccessPoliciesHeaderActions organizationId={organizationId} />
+      <GatewayAccessPoliciesHeaderActions
+        organizationId={organizationId}
+        kind="mcp"
+      />
     );
   }
   return undefined;

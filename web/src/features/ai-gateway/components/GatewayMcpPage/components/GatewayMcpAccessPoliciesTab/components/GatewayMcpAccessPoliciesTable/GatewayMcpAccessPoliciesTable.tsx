@@ -1,5 +1,3 @@
-import { Pencil, Trash2 } from "@langfuse/icons";
-
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -8,13 +6,9 @@ import type { AsyncTableData } from "@/src/components/design-system/table/Table"
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import {
-  TableCard,
-  type TableCardProps,
-} from "@/src/components/TableCard/TableCard";
+import type { TableCardProps } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
-import { createGatewayPolicyNameColumn } from "@/src/features/ai-gateway/fns/createGatewayPolicyNameColumn";
+import { GatewayAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayAccessPoliciesTable/GatewayAccessPoliciesTable";
 import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
 import type { GatewayMcpAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 
@@ -34,9 +28,6 @@ type ToolPatternBadge = {
   value: string;
   color: "filled" | "error";
 };
-
-const policyNameColumn =
-  createGatewayPolicyNameColumn<GatewayMcpAccessPolicyRow>();
 
 const toolsColumn = createTableColumn<
   GatewayMcpAccessPolicyRow,
@@ -109,68 +100,20 @@ const optionsColumn = createTextTableColumn<GatewayMcpAccessPolicyRow>({
   enableResizing: false,
 });
 
-const appliesToColumn = createGatewayAppliesToColumn<GatewayMcpAccessPolicyRow>(
-  {
-    size: 280,
-    showUnassignedWhenEmpty: true,
-  },
-);
+const MCP_MIDDLE_COLUMNS: LangfuseColumnDef<GatewayMcpAccessPolicyRow>[] = [
+  toolsColumn,
+  optionsColumn,
+];
 
-export function GatewayMcpAccessPoliciesTable({
-  data,
-  selectColumn,
-  multiSelect,
-  search,
-  pagination,
-  onRowClick,
-  onEditPolicy,
-  onDeletePolicy,
-}: GatewayMcpAccessPoliciesTableProps) {
-  const isFiltered = search.value.trim().length > 0;
-
-  const getRowActions = (row: GatewayMcpAccessPolicyRow) => [
-    {
-      id: "edit",
-      type: "item" as const,
-      title: "Edit policy",
-      icon: Pencil,
-      onClick: () => onEditPolicy(row),
-    },
-    {
-      id: "delete",
-      type: "item" as const,
-      title: "Delete policy",
-      icon: Trash2,
-      variant: "destructive" as const,
-      onClick: () => onDeletePolicy(row),
-    },
-  ];
-
+export function GatewayMcpAccessPoliciesTable(
+  props: GatewayMcpAccessPoliciesTableProps,
+) {
   return (
-    <TableCard
+    <GatewayAccessPoliciesTable
       tableName="gateway-mcp-access-policies"
-      height="fill"
-      columns={[
-        selectColumn,
-        policyNameColumn,
-        toolsColumn,
-        optionsColumn,
-        appliesToColumn,
-      ]}
-      data={data}
-      actions={getRowActions}
-      onRowClick={onRowClick}
-      search={{
-        ...search,
-        placeholder: "Search policies",
-      }}
-      pagination={pagination}
-      multiSelect={multiSelect}
-      noResultsMessage={
-        isFiltered
-          ? "No access policies match your search."
-          : "No access policies configured. Callers cannot access any MCP tools until you add a policy."
-      }
+      middleColumns={MCP_MIDDLE_COLUMNS}
+      emptySubject="MCP tools"
+      {...props}
     />
   );
 }

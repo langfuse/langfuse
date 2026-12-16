@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyRound, User, Users } from "@langfuse/icons";
+import { KeyRound, Users } from "@langfuse/icons";
 import { fn } from "storybook/test";
 
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
@@ -34,13 +34,6 @@ const SAMPLE_CATALOG: GatewayMcpAccessCatalog = {
       toolsUnavailable: false,
       unavailableReason: null,
     },
-    {
-      id: "srv-internal-docs",
-      name: "internal-docs",
-      tools: [{ name: "search_docs", type: "read_only" }],
-      toolsUnavailable: false,
-      unavailableReason: null,
-    },
   ],
 };
 
@@ -64,12 +57,6 @@ const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
     label: "Support",
     secondaryLabel: "8 members",
     icon: Users,
-  },
-  {
-    value: "user:alice",
-    label: "Alice",
-    secondaryLabel: "alice@example.com",
-    icon: User,
   },
   {
     value: "key:support-agent-prod",
@@ -109,12 +96,7 @@ const meta = preview.meta({
 export const CreateEmpty = meta.story({
   args: {
     mode: "create",
-    initialValues: {
-      name: "",
-      patterns: [],
-      readOnlyOnly: false,
-      targets: [],
-    },
+    initialValues: { name: "", patterns: [], readOnlyOnly: false, targets: [] },
     catalog: SAMPLE_CATALOG,
     isSubmitting: false,
     errorMessage: null,
@@ -126,9 +108,9 @@ export const CreateWithPatternsAndReadOnly = meta.story({
     mode: "create",
     initialValues: {
       name: "Support agents",
-      patterns: ["linear:*", "internal-docs:*", "-*:delete_*"],
+      patterns: ["linear:*", "-*:delete_*"],
       readOnlyOnly: true,
-      targets: [TARGET_OPTIONS[0]!, TARGET_OPTIONS[2]!],
+      targets: TARGET_OPTIONS,
     },
     catalog: SAMPLE_CATALOG,
     isSubmitting: false,
@@ -146,21 +128,6 @@ export const WithUnavailableServerTools = meta.story({
       targets: [TARGET_OPTIONS[0]!],
     },
     catalog: CATALOG_WITH_UNAVAILABLE,
-    isSubmitting: false,
-    errorMessage: null,
-  },
-});
-
-export const EditPolicy = meta.story({
-  args: {
-    mode: "edit",
-    initialValues: {
-      name: "Engineering",
-      patterns: ["github:*", "linear:*"],
-      readOnlyOnly: false,
-      targets: [TARGET_OPTIONS[0]!],
-    },
-    catalog: SAMPLE_CATALOG,
     isSubmitting: false,
     errorMessage: null,
   },

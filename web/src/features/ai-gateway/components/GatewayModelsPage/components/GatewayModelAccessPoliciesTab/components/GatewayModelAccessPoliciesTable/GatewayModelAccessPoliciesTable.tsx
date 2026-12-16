@@ -1,16 +1,10 @@
-import { Pencil, Trash2 } from "@langfuse/icons";
-
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
-import {
-  TableCard,
-  type TableCardProps,
-} from "@/src/components/TableCard/TableCard";
+import type { TableCardProps } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
+import { GatewayAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayAccessPoliciesTable/GatewayAccessPoliciesTable";
 import { GATEWAY_REASONING_LEVEL_LABELS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
-import { createGatewayPolicyNameColumn } from "@/src/features/ai-gateway/fns/createGatewayPolicyNameColumn";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 export type GatewayModelAccessPoliciesTableProps = {
@@ -29,8 +23,58 @@ type PolicyModelBadge = {
   value: string;
 };
 
-const policyNameColumn =
-  createGatewayPolicyNameColumn<GatewayModelAccessPolicyRow>();
+const modelsColumn = createBadgeListTableColumn<
+  GatewayModelAccessPolicyRow,
+  PolicyModelBadge
+>({
+  accessorFn: toPolicyModelBadges,
+  id: "models",
+  header: "Models",
+  size: 340,
+  minSize: 200,
+  sensitive: true,
+  enableResizing: false,
+  getBadge: (item) => ({
+    key: item.key,
+    value: item.value,
+    variant: "secondary",
+  }),
+});
+
+const requestOptionsColumn = createBadgeListTableColumn<
+  GatewayModelAccessPolicyRow,
+  PolicyModelBadge
+>({
+  accessorFn: toPolicyRequestOptionBadges,
+  id: "requestOptions",
+  header: "Request options",
+  size: 220,
+  minSize: 160,
+  enableResizing: false,
+  getBadge: (item) => ({
+    key: item.key,
+    value: item.value,
+    variant: "secondary",
+  }),
+});
+
+const MODEL_MIDDLE_COLUMNS: LangfuseColumnDef<GatewayModelAccessPolicyRow>[] = [
+  modelsColumn,
+  requestOptionsColumn,
+];
+
+export function GatewayModelAccessPoliciesTable(
+  props: GatewayModelAccessPoliciesTableProps,
+) {
+  return (
+    <GatewayAccessPoliciesTable
+      tableName="gateway-model-access-policies"
+      middleColumns={MODEL_MIDDLE_COLUMNS}
+      emptySubject="models"
+      {...props}
+    />
+  );
+}
 
 function toPolicyModelBadges(
   row: GatewayModelAccessPolicyRow,
@@ -56,24 +100,6 @@ function toPolicyModelBadges(
   ];
 }
 
-const modelsColumn = createBadgeListTableColumn<
-  GatewayModelAccessPolicyRow,
-  PolicyModelBadge
->({
-  accessorFn: toPolicyModelBadges,
-  id: "models",
-  header: "Models",
-  size: 340,
-  minSize: 200,
-  sensitive: true,
-  enableResizing: false,
-  getBadge: (item) => ({
-    key: item.key,
-    value: item.value,
-    variant: "secondary",
-  }),
-});
-
 function toPolicyRequestOptionBadges(
   row: GatewayModelAccessPolicyRow,
 ): PolicyModelBadge[] {
@@ -90,86 +116,4 @@ function toPolicyRequestOptionBadges(
         ]
       : []),
   ];
-}
-
-const requestOptionsColumn = createBadgeListTableColumn<
-  GatewayModelAccessPolicyRow,
-  PolicyModelBadge
->({
-  accessorFn: toPolicyRequestOptionBadges,
-  id: "requestOptions",
-  header: "Request options",
-  size: 220,
-  minSize: 160,
-  enableResizing: false,
-  getBadge: (item) => ({
-    key: item.key,
-    value: item.value,
-    variant: "secondary",
-  }),
-});
-
-const appliesToColumn =
-  createGatewayAppliesToColumn<GatewayModelAccessPolicyRow>({
-    size: 280,
-    showUnassignedWhenEmpty: true,
-  });
-
-export function GatewayModelAccessPoliciesTable({
-  data,
-  selectColumn,
-  multiSelect,
-  search,
-  pagination,
-  onRowClick,
-  onEditPolicy,
-  onDeletePolicy,
-}: GatewayModelAccessPoliciesTableProps) {
-  const isFiltered = search.value.trim().length > 0;
-
-  const getRowActions = (row: GatewayModelAccessPolicyRow) => [
-    {
-      id: "edit",
-      type: "item" as const,
-      title: "Edit policy",
-      icon: Pencil,
-      onClick: () => onEditPolicy(row),
-    },
-    {
-      id: "delete",
-      type: "item" as const,
-      title: "Delete policy",
-      icon: Trash2,
-      variant: "destructive" as const,
-      onClick: () => onDeletePolicy(row),
-    },
-  ];
-
-  return (
-    <TableCard
-      tableName="gateway-model-access-policies"
-      height="fill"
-      columns={[
-        selectColumn,
-        policyNameColumn,
-        modelsColumn,
-        requestOptionsColumn,
-        appliesToColumn,
-      ]}
-      data={data}
-      actions={getRowActions}
-      onRowClick={onRowClick}
-      search={{
-        ...search,
-        placeholder: "Search policies",
-      }}
-      pagination={pagination}
-      multiSelect={multiSelect}
-      noResultsMessage={
-        isFiltered
-          ? "No access policies match your search."
-          : "No access policies configured. Callers cannot access any models until you add a policy."
-      }
-    />
-  );
 }

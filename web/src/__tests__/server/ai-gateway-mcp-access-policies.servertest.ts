@@ -7,7 +7,6 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
-import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { appRouter } from "@/src/server/api/root";
@@ -77,7 +76,7 @@ const createCaller = (params: {
   orgId: string;
   userId: string;
   role: Role;
-  entitlements?: string[];
+  plan?: "oss" | "cloud:pro" | "cloud:team" | "cloud:enterprise";
 }) => {
   const session = createSession({
     user: { id: params.userId },
@@ -86,9 +85,7 @@ const createCaller = (params: {
         id: params.orgId,
         name: "MCP access policy test",
         role: params.role,
-        ...(params.entitlements
-          ? { entitlements: params.entitlements as never }
-          : {}),
+        ...(params.plan ? { plan: params.plan } : {}),
       },
     ],
   });
@@ -157,7 +154,7 @@ describe("AI Gateway MCP access policies", () => {
       orgId,
       userId: admin.id,
       role: Role.OWNER,
-      entitlements: [GATEWAY_GROUPS_ENTITLEMENT],
+      plan: "cloud:enterprise",
     });
 
     const listed = await caller.aiGateway.mcpAccessPolicies.list({ orgId });
@@ -213,16 +210,19 @@ describe("AI Gateway MCP access policies", () => {
       orgId,
       userId: admin.id,
       role: Role.OWNER,
-      entitlements: [GATEWAY_GROUPS_ENTITLEMENT],
+      plan: "cloud:enterprise",
     });
     const memberCaller = createCaller({
       orgId,
       userId: member.id,
       role: Role.MEMBER,
-      entitlements: [GATEWAY_GROUPS_ENTITLEMENT],
+      plan: "cloud:enterprise",
     });
 
-    // Members cannot create MCP access policies or list the admin catalog.
+    // Members cannot list or create MCP access policies.
+    await expect(
+      memberCaller.aiGateway.mcpAccessPolicies.list({ orgId }),
+    ).rejects.toThrow();
     await expect(
       memberCaller.aiGateway.mcpAccessPolicies.create({
         orgId,

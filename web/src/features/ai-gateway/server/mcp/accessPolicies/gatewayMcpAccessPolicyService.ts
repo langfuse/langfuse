@@ -2,11 +2,11 @@ import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 
 import {
-  GATEWAY_MCP_ACCESS_POLICY_DEFAULT_NAME,
-  GATEWAY_MCP_ACCESS_POLICY_DEFAULT_PATTERNS,
-  GATEWAY_MCP_ACCESS_POLICY_MAX_BULK_DELETE,
-  GATEWAY_MCP_ACCESS_POLICY_MAX_PER_ORGANIZATION,
-} from "@/src/features/ai-gateway/constants/gatewayMcpAccessPolicies";
+  GATEWAY_ACCESS_POLICY_DEFAULT_NAME,
+  GATEWAY_ACCESS_POLICY_DEFAULT_PATTERNS,
+  GATEWAY_ACCESS_POLICY_MAX_BULK_DELETE,
+  GATEWAY_ACCESS_POLICY_MAX_PER_ORGANIZATION,
+} from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
@@ -16,10 +16,9 @@ import {
   type GatewayPolicyRow,
   GatewayPolicyService,
   type GatewayPolicyTypeSpec,
-  selectActiveAccessPolicies,
+  parseAssignedAccessPolicies,
 } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
 import {
-  type GatewayEffectiveMcpAccessPolicy,
   type GatewayMcpAccessCatalog,
   type GatewayMcpAccessCatalogServer,
   type GatewayMcpAccessConfig,
@@ -35,8 +34,8 @@ const MCP_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayMcpAccessConfig> = {
   type: "MCP_ACCESS",
   resourceType: "gatewayMcpAccessPolicy",
   everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
-  maxPerOrganization: GATEWAY_MCP_ACCESS_POLICY_MAX_PER_ORGANIZATION,
-  maxBulkCount: GATEWAY_MCP_ACCESS_POLICY_MAX_BULK_DELETE,
+  maxPerOrganization: GATEWAY_ACCESS_POLICY_MAX_PER_ORGANIZATION,
+  maxBulkCount: GATEWAY_ACCESS_POLICY_MAX_BULK_DELETE,
   singleDefaultPolicy: true,
   messages: {
     plural: "MCP access policies",
@@ -52,24 +51,15 @@ const MCP_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayMcpAccessConfig> = {
   parseConfig: (raw) => GatewayMcpAccessConfigSchema.parse(raw),
 };
 
-/**
- * Extracts effective `MCP_ACCESS` policies from a unified assigned-policy
- * query result. Policies assigned to a caller's GROUP, USER, or API_KEY replace
- * any ORGANIZATION ("Everyone") policy (unioned when multiple match).
- */
+/** Extracts effective `MCP_ACCESS` policies from a unified assigned-policy query result. */
 export function parseAssignedMcpAccessPolicies(
   assigned: readonly GatewayAssignedPolicyRecord[],
-): GatewayEffectiveMcpAccessPolicy[] {
-  // Select the active tier before parsing configs so a malformed specific
-  // policy fails closed instead of falling back to the org-wide default.
-  const active = selectActiveAccessPolicies(assigned, "MCP_ACCESS");
-
-  const result: GatewayEffectiveMcpAccessPolicy[] = [];
-  for (const policy of active) {
-    const parsed = parseEffectivePolicyConfig(policy.id, policy.config);
-    if (parsed) result.push(parsed);
-  }
-  return result;
+): GatewayMcpAccessConfig[] {
+  return parseAssignedAccessPolicies(
+    assigned,
+    "MCP_ACCESS",
+    GatewayMcpAccessConfigSchema,
+  );
 }
 
 export class GatewayMcpAccessPolicyService {
@@ -83,28 +73,7 @@ export class GatewayMcpAccessPolicyService {
     this.toolCatalog = new GatewayMcpToolCatalogService(prisma);
   }
 
-  /**
-   * Resolves active `MCP_ACCESS` policies for a caller. If no policy matches
-   * (e.g. Everyone policy was deleted), returns `[]` (no tools allowed).
-   */
-  async resolveForKey(params: {
-    organizationId: string;
-    apiKeyId?: string | null;
-    userId: string | null;
-    includeGroups?: boolean;
-  }): Promise<GatewayEffectiveMcpAccessPolicy[]> {
-    const assigned = await this.policies.resolveAssignedForKey({
-      ...params,
-      types: ["MCP_ACCESS"],
-    });
-    return parseAssignedMcpAccessPolicies(assigned);
-  }
-
-  /**
-   * On an organization's very first MCP server (when no MCP access policies
-   * exist yet), creates a normal "Default" (`*` -> Everyone) policy so new MCP
-   * gateways work out of the box. Never mutates existing policies.
-   */
+  /** Seeds a normal "Default" (`*` -> Everyone) policy on an org's first MCP server. */
   ensureDefaultPolicyForNewServer(
     tx: Prisma.TransactionClient,
     params: {
@@ -116,9 +85,9 @@ export class GatewayMcpAccessPolicyService {
     return this.policies.ensureDefaultPolicy(tx, MCP_ACCESS_POLICY_SPEC, {
       organizationId: params.organizationId,
       existingResourceCount: params.existingServerCount,
-      name: GATEWAY_MCP_ACCESS_POLICY_DEFAULT_NAME,
+      name: GATEWAY_ACCESS_POLICY_DEFAULT_NAME,
       config: {
-        patterns: [...GATEWAY_MCP_ACCESS_POLICY_DEFAULT_PATTERNS],
+        patterns: [...GATEWAY_ACCESS_POLICY_DEFAULT_PATTERNS],
         readOnlyOnly: false,
       },
       userId: params.userId,
@@ -132,35 +101,26 @@ export class GatewayMcpAccessPolicyService {
     limit: number;
     viewer: { canManageGateway: boolean; userId: string };
   }) {
-    const [page, defaultPolicyId] = await Promise.all([
-      this.policies.list(MCP_ACCESS_POLICY_SPEC, params),
-      this.policies.findDefaultPolicyId(
-        MCP_ACCESS_POLICY_SPEC,
-        params.organizationId,
-      ),
-    ]);
+    const page = await this.policies.list(MCP_ACCESS_POLICY_SPEC, params);
     return {
       ...page,
       policies: page.policies.map(toMcpAccessPolicyRow),
-      defaultPolicyId,
     };
-  }
-
-  listMatching(params: { organizationId: string; searchQuery?: string }) {
-    return this.policies.listMatching(MCP_ACCESS_POLICY_SPEC, params);
   }
 
   /**
    * Loads all registered MCP servers and their discoverable tools for the
-   * policy dialog's tools picker. Servers whose tools cannot be listed (e.g.
-   * unconnected per-user OAuth or upstream error) are returned with
-   * `toolsUnavailable: true` so the UI can show a notice while allowing patterns.
+   * policy dialog picker, flagging servers whose tools cannot be listed.
    */
   async listCatalog(params: {
     organizationId: string;
     userId: string;
   }): Promise<GatewayMcpAccessCatalog> {
-    const servers = await this.mcpServers.listAllNames(params.organizationId);
+    const servers = (
+      await this.mcpServers.listMatching({
+        organizationId: params.organizationId,
+      })
+    ).sort((a, b) => a.name.localeCompare(b.name));
     const results: GatewayMcpAccessCatalogServer[] = new Array(servers.length);
     let nextIndex = 0;
 
@@ -180,10 +140,7 @@ export class GatewayMcpAccessPolicyService {
           results[index] = {
             id: server.id,
             name: server.name,
-            tools: catalog.tools.map((tool) => ({
-              name: tool.name,
-              type: tool.type,
-            })),
+            tools: catalog.tools.map(({ name, type }) => ({ name, type })),
             toolsUnavailable:
               catalog.error !== null && catalog.tools.length === 0,
             unavailableReason: catalog.error,
@@ -222,10 +179,7 @@ export class GatewayMcpAccessPolicyService {
     const created = await this.policies.create(MCP_ACCESS_POLICY_SPEC, {
       organizationId: params.organizationId,
       name: params.name,
-      config: {
-        patterns: params.patterns,
-        readOnlyOnly: params.readOnlyOnly,
-      },
+      config: { patterns: params.patterns, readOnlyOnly: params.readOnlyOnly },
       assignments: params.assignments,
       session: params.session,
     });
@@ -246,10 +200,7 @@ export class GatewayMcpAccessPolicyService {
       organizationId: params.organizationId,
       id: params.id,
       name: params.name,
-      config: {
-        patterns: params.patterns,
-        readOnlyOnly: params.readOnlyOnly,
-      },
+      config: { patterns: params.patterns, readOnlyOnly: params.readOnlyOnly },
       expectedUpdatedAt: params.expectedUpdatedAt,
       assignments: params.assignments,
       session: params.session,
@@ -273,24 +224,6 @@ export class GatewayMcpAccessPolicyService {
   }) {
     return this.policies.deleteMany(MCP_ACCESS_POLICY_SPEC, params);
   }
-}
-
-function parseEffectivePolicyConfig(
-  policyId: string,
-  rawConfig: unknown,
-): GatewayEffectiveMcpAccessPolicy | null {
-  const parsed = GatewayMcpAccessConfigSchema.safeParse(rawConfig);
-  if (!parsed.success) {
-    logger.warn("Skipping gateway MCP access policy with invalid config", {
-      policyId,
-      error: parsed.error.message,
-    });
-    return null;
-  }
-  return {
-    patterns: parsed.data.patterns,
-    readOnlyOnly: parsed.data.readOnlyOnly,
-  };
 }
 
 function toMcpAccessPolicyRow(

@@ -57,8 +57,57 @@ enum ProcessedUpstreamBody {
         output: Option<Value>,
         observed_tools: Option<ObservedToolsPage>,
     },
+    FilteredSse {
+        bytes: Vec<u8>,
+        observed_tools: Option<ObservedToolsPage>,
+    },
     UnparseableFiltered,
     Raw(Vec<u8>),
+}
+
+enum AnnotationDiscoveryError {
+    UpstreamRejected(StatusCode),
+    Gateway {
+        status: StatusCode,
+        code: &'static str,
+        message: &'static str,
+    },
+}
+
+struct ForwardRequestInfo {
+    id: Option<Value>,
+    method: String,
+    has_cursor: bool,
+}
+
+impl ForwardRequestInfo {
+    fn is_notification(&self) -> bool {
+        self.id.is_none()
+    }
+}
+
+struct BufferedResponseContext<'a> {
+    server: &'a McpServerTarget,
+    tool_policy: &'a McpToolPolicySet,
+    req_info: &'a ForwardRequestInfo,
+    cache_key: McpToolCacheKey,
+    execution_limits: crate::config::ExecutionLimits,
+    is_sse: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TelemetryCaptureMode {
+    Disabled,
+    UsageOnly,
+    Full,
+}
+
+#[derive(Clone, Copy)]
+struct BufferedResponseOptions {
+    request_has_cursor: bool,
+    is_success_status: bool,
+    is_sse: bool,
+    telemetry_mode: TelemetryCaptureMode,
 }
 
 pub(crate) async fn handle_mcp_post(
@@ -207,8 +256,8 @@ async fn check_tool_policy_and_credentials(
     reservation: &mut MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Option<Response> {
-    let tool_call_verdict = evaluate_tool_call_policy(parsed, resolved);
-    if tool_call_verdict == ToolCallVerdict::Denied {
+    let verdict = evaluate_tool_call_policy(parsed, resolved);
+    if verdict == ToolCallVerdict::Denied {
         return Some(tool_not_allowed_response(
             inference,
             resolved,
@@ -225,46 +274,43 @@ async fn check_tool_policy_and_credentials(
             correlation,
         ));
     }
-    if tool_call_verdict == ToolCallVerdict::RequiresReadOnly {
-        let Some(tool_name) = parsed.target_name.as_deref() else {
-            return Some(tool_not_allowed_response(
-                inference,
-                resolved,
-                parsed,
-                correlation,
-                true,
-            ));
-        };
-        let is_read_only = verify_tool_is_read_only(
-            inference,
-            incoming_headers,
-            resolved,
-            tool_name,
-            reservation,
-        )
-        .await;
-        if !is_read_only {
-            return Some(tool_not_allowed_response(
-                inference,
-                resolved,
-                parsed,
-                correlation,
-                true,
-            ));
-        }
+    if verdict != ToolCallVerdict::RequiresReadOnly {
+        return None;
     }
-    None
-}
-
-struct ForwardRequestInfo {
-    id: Option<Value>,
-    method: String,
-    has_cursor: bool,
-}
-
-impl ForwardRequestInfo {
-    fn is_notification(&self) -> bool {
-        self.id.is_none()
+    let Some(tool_name) = parsed.target_name.as_deref() else {
+        return Some(tool_not_allowed_response(
+            inference,
+            resolved,
+            parsed,
+            correlation,
+            true,
+        ));
+    };
+    match verify_tool_is_read_only(
+        inference,
+        incoming_headers,
+        resolved,
+        tool_name,
+        reservation,
+    )
+    .await
+    {
+        Ok(true) => None,
+        Ok(false) => Some(tool_not_allowed_response(
+            inference,
+            resolved,
+            parsed,
+            correlation,
+            true,
+        )),
+        Err(AnnotationDiscoveryError::UpstreamRejected(status)) => Some(
+            upstream_rejected_discovery_response(inference, resolved, parsed, status, correlation),
+        ),
+        Err(AnnotationDiscoveryError::Gateway {
+            status,
+            code,
+            message,
+        }) => Some(mcp_http_error(status, code, message, correlation)),
     }
 }
 
@@ -340,26 +386,61 @@ fn tool_not_allowed_response(
     json_mcp_response(StatusCode::OK, body)
 }
 
+fn upstream_rejected_discovery_response(
+    inference: &InferenceService,
+    resolved: &McpResolvedContext,
+    parsed: &mut ParsedMcpRequest,
+    status: StatusCode,
+    correlation: &mut RequestCorrelation,
+) -> Response {
+    if parsed.is_notification() {
+        return accepted_response();
+    }
+    let telemetry_session =
+        McpTelemetrySession::start(inference.telemetry(), resolved, parsed, correlation);
+    let (telemetry_reason, response) = upstream_credential_error_response(
+        &UpstreamCredentialContext {
+            server: resolved.server(),
+            request_id: parsed.id.as_ref().unwrap_or(&Value::Null),
+            method: &parsed.method,
+            reason: CredentialErrorReason::UpstreamRejected(status),
+        },
+        correlation,
+    );
+    telemetry_session.finish(
+        Some(status.as_u16()),
+        McpObservationLevel::Error,
+        Some(telemetry_reason.to_owned()),
+        None,
+    );
+    response
+}
+
 async fn verify_tool_is_read_only(
     inference: &InferenceService,
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     tool_name: &str,
     reservation: &mut MemoryReservation,
-) -> bool {
+) -> Result<bool, AnnotationDiscoveryError> {
     let cache_key = tool_annotation_cache_key(resolved);
     if let Some(is_read_only) = inference
         .mcp_tool_annotations()
         .lookup(&cache_key, tool_name)
     {
-        return is_read_only;
+        return Ok(is_read_only);
     }
 
-    let Ok(upstream_url) = validate_upstream_url(inference, resolved.server().url()) else {
-        return false;
-    };
+    let upstream_url =
+        validate_upstream_url(inference, resolved.server().url()).map_err(|(code, message)| {
+            AnnotationDiscoveryError::Gateway {
+                status: StatusCode::BAD_GATEWAY,
+                code,
+                message,
+            }
+        })?;
     let timeout = inference.mcp_execution_limits().max_execution_time;
-    let Ok(discovered) = fetch_upstream_tool_annotations(
+    let (discovered, complete) = fetch_upstream_tool_annotations(
         inference,
         incoming_headers,
         resolved.server(),
@@ -367,15 +448,12 @@ async fn verify_tool_is_read_only(
         timeout,
         reservation,
     )
-    .await
-    else {
-        return false;
-    };
+    .await?;
     let is_read_only = discovered.get(tool_name).copied().unwrap_or(false);
     inference
         .mcp_tool_annotations()
-        .record_complete(cache_key, discovered);
-    is_read_only
+        .record_tools(cache_key, discovered, complete);
+    Ok(is_read_only)
 }
 
 async fn fetch_upstream_tool_annotations(
@@ -385,33 +463,43 @@ async fn fetch_upstream_tool_annotations(
     upstream_url: Url,
     timeout: Duration,
     reservation: &mut MemoryReservation,
-) -> Result<HashMap<String, bool>, ()> {
+) -> Result<(HashMap<String, bool>, bool), AnnotationDiscoveryError> {
     let mut tools = HashMap::new();
     let mut seen_cursors = HashSet::new();
     let mut cursor: Option<String> = None;
+    let mut complete = false;
     let started = Instant::now();
 
     for page in 1..=MAX_ANNOTATION_DISCOVERY_PAGES {
         let remaining = timeout.saturating_sub(started.elapsed());
         if remaining.is_zero() {
-            return Err(());
+            return Err(AnnotationDiscoveryError::Gateway {
+                status: StatusCode::GATEWAY_TIMEOUT,
+                code: "upstream_timeout",
+                message: "Upstream MCP server timed out",
+            });
         }
-        let body_value = match &cursor {
-            Some(cursor_value) => json!({
-                "jsonrpc": "2.0",
-                "id": page,
-                "method": "tools/list",
-                "params": { "cursor": cursor_value },
-            }),
-            None => json!({
-                "jsonrpc": "2.0",
-                "id": page,
-                "method": "tools/list",
-                "params": {},
-            }),
+        let params = match &cursor {
+            Some(cursor_value) => json!({ "cursor": cursor_value }),
+            None => json!({}),
         };
-        let body_bytes = serde_json::to_vec(&body_value).map_err(|_| ())?;
-        let headers = build_discovery_headers(incoming_headers, server, inference.hop_token());
+        let body_bytes = serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "id": page,
+            "method": "tools/list",
+            "params": params,
+        }))
+        .map_err(|_| AnnotationDiscoveryError::Gateway {
+            status: StatusCode::BAD_GATEWAY,
+            code: "invalid_upstream_response",
+            message: "Failed to build upstream tools/list request",
+        })?;
+        let headers = build_base_upstream_headers(
+            incoming_headers,
+            "tools/list",
+            server,
+            inference.hop_token(),
+        );
         let response = send_upstream_request(
             inference,
             upstream_url.clone(),
@@ -420,23 +508,53 @@ async fn fetch_upstream_tool_annotations(
             remaining,
         )
         .await
-        .map_err(|_| ())?;
-        if !response.status().is_success() {
-            return Err(());
+        .map_err(
+            |(status, code, message)| AnnotationDiscoveryError::Gateway {
+                status,
+                code,
+                message,
+            },
+        )?;
+        let status = response.status();
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+            && server.auth_type() != McpAuthType::None
+        {
+            return Err(AnnotationDiscoveryError::UpstreamRejected(status));
+        }
+        if !status.is_success() {
+            return Err(AnnotationDiscoveryError::Gateway {
+                status: StatusCode::BAD_GATEWAY,
+                code: "invalid_upstream_response",
+                message: "Upstream MCP server failed to list tools for read-only verification",
+            });
         }
         let is_sse = is_sse_content_type(response.headers());
         let read_remaining = timeout.saturating_sub(started.elapsed());
         let payload_bytes = read_bounded_upstream_body(response, read_remaining, reservation)
             .await
-            .map_err(|_| ())?;
-        let discovered = extract_tools_list_from_payload(&payload_bytes, is_sse).ok_or(())?;
+            .map_err(|error| {
+                let (status, code, message) = error.details();
+                AnnotationDiscoveryError::Gateway {
+                    status,
+                    code,
+                    message,
+                }
+            })?;
+        let discovered = extract_tools_list_from_payload(&payload_bytes, is_sse).ok_or(
+            AnnotationDiscoveryError::Gateway {
+                status: StatusCode::BAD_GATEWAY,
+                code: "invalid_upstream_response",
+                message: "Upstream MCP tools/list response could not be parsed",
+            },
+        )?;
         for (name, is_read_only) in discovered.tools {
             if tools.len() >= MAX_ANNOTATION_DISCOVERY_TOOLS {
-                return Ok(tools);
+                return Ok((tools, false));
             }
             tools.entry(name).or_insert(is_read_only);
         }
         let Some(next) = discovered.next_cursor else {
+            complete = true;
             break;
         };
         if !seen_cursors.insert(next.clone()) {
@@ -445,41 +563,7 @@ async fn fetch_upstream_tool_annotations(
         cursor = Some(next);
     }
 
-    Ok(tools)
-}
-
-fn build_discovery_headers(
-    incoming: &HeaderMap,
-    server: &McpServerTarget,
-    own_hop_token: &str,
-) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        HeaderName::from_static(crate::http::GATEWAY_HOP_HEADER),
-        crate::http::next_gateway_hop_header(incoming, own_hop_token),
-    );
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
-    );
-    headers.insert(
-        header::ACCEPT,
-        HeaderValue::from_static("application/json, text/event-stream"),
-    );
-    headers.insert(
-        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
-    );
-    headers.insert(
-        HeaderName::from_static(MCP_METHOD_HEADER),
-        HeaderValue::from_static("tools/list"),
-    );
-    if let Some(auth_header) = server.auth_header()
-        && let Some((name, value)) = auth_header.to_header_pair()
-    {
-        headers.insert(name, value);
-    }
-    headers
+    Ok((tools, complete))
 }
 
 fn missing_credential_response(
@@ -598,26 +682,15 @@ async fn forward_mcp_request(
         return response;
     }
 
-    let cache_key = tool_annotation_cache_key(&resolved);
-
-    if is_sse_content_type(upstream_response.headers()) {
-        if needs_response_filtering(&req_info.method, resolved.server(), resolved.tool_policy())
-            && upstream_response.status().is_success()
-        {
-            return handle_filtered_sse_response(
-                inference,
-                upstream_response,
+    let is_sse = is_sse_content_type(upstream_response.headers());
+    if is_sse
+        && (!upstream_response.status().is_success()
+            || !needs_response_filtering(
+                &req_info.method,
                 resolved.server(),
                 resolved.tool_policy(),
-                &req_info,
-                cache_key,
-                reservation,
-                telemetry_session,
-                correlation,
-                execution_limits,
-            )
-            .await;
-        }
+            ))
+    {
         return relay_sse_response(
             upstream_response,
             reservation,
@@ -627,17 +700,21 @@ async fn forward_mcp_request(
         );
     }
 
+    let response_ctx = BufferedResponseContext {
+        server: resolved.server(),
+        tool_policy: resolved.tool_policy(),
+        req_info: &req_info,
+        cache_key: tool_annotation_cache_key(&resolved),
+        execution_limits,
+        is_sse,
+    };
     handle_buffered_upstream_response(
         inference,
         upstream_response,
-        resolved.server(),
-        resolved.tool_policy(),
-        &req_info,
-        cache_key,
+        response_ctx,
         reservation,
         telemetry_session,
         correlation,
-        execution_limits,
     )
     .await
 }
@@ -751,172 +828,13 @@ async fn send_upstream_request(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "filters buffered SSE MCP responses for capability and tool policy enforcement"
-)]
-async fn handle_filtered_sse_response(
-    inference: &InferenceService,
-    upstream_response: reqwest::Response,
-    server: &McpServerTarget,
-    tool_policy: &McpToolPolicySet,
-    req_info: &ForwardRequestInfo,
-    cache_key: McpToolCacheKey,
-    mut reservation: MemoryReservation,
-    telemetry_session: McpTelemetrySession,
-    correlation: &RequestCorrelation,
-    execution_limits: crate::config::ExecutionLimits,
-) -> Response {
-    let upstream_status = upstream_response.status();
-    let retry_after = upstream_response
-        .headers()
-        .get(header::RETRY_AFTER)
-        .cloned();
-    let remaining_budget = execution_limits
-        .max_execution_time
-        .saturating_sub(telemetry_session.started().elapsed());
-    let body_bytes =
-        match read_bounded_upstream_body(upstream_response, remaining_budget, &mut reservation)
-            .await
-        {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                let (status, code, message) = error.details();
-                telemetry_session.finish(
-                    Some(status.as_u16()),
-                    McpObservationLevel::Error,
-                    Some(message.to_owned()),
-                    None,
-                );
-                return mcp_http_error(status, code, message, correlation);
-            }
-        };
-
-    let body_len = body_bytes.len();
-    let method_owned = req_info.method.clone();
-    let has_cursor = req_info.has_cursor;
-    let server_owned = server.clone();
-    let policy_owned = tool_policy.clone();
-    let (filtered, reservation) = match inference
-        .run_cpu(
-            CpuJob::ParseRequest,
-            CpuClass::Standard,
-            body_len,
-            move || {
-                let result = filter_upstream_sse_response(
-                    &body_bytes,
-                    &method_owned,
-                    &server_owned,
-                    &policy_owned,
-                    has_cursor,
-                );
-                (result, reservation)
-            },
-        )
-        .await
-    {
-        Ok(result) => result,
-        Err(error) => {
-            let response = resolution_error_response(error, correlation);
-            telemetry_session.finish(
-                Some(response.status().as_u16()),
-                McpObservationLevel::Error,
-                Some("Failed to process upstream MCP SSE response".to_owned()),
-                None,
-            );
-            return response;
-        }
-    };
-
-    finalize_filtered_sse_response(
-        inference,
-        filtered,
-        cache_key,
-        upstream_status,
-        retry_after,
-        telemetry_session,
-        correlation,
-        execution_limits,
-        reservation,
-    )
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "emits telemetry and builds filtered SSE MCP response"
-)]
-fn finalize_filtered_sse_response(
-    inference: &InferenceService,
-    filtered: Result<(Vec<u8>, Option<ObservedToolsPage>), ()>,
-    cache_key: McpToolCacheKey,
-    upstream_status: StatusCode,
-    retry_after: Option<HeaderValue>,
-    telemetry_session: McpTelemetrySession,
-    correlation: &RequestCorrelation,
-    execution_limits: crate::config::ExecutionLimits,
-    reservation: MemoryReservation,
-) -> Response {
-    let Ok((output_bytes, observed_tools)) = filtered else {
-        let message = "Upstream MCP SSE response could not be parsed for policy filtering";
-        telemetry_session.finish(
-            Some(StatusCode::BAD_GATEWAY.as_u16()),
-            McpObservationLevel::Error,
-            Some(message.to_owned()),
-            None,
-        );
-        return mcp_http_error(
-            StatusCode::BAD_GATEWAY,
-            "invalid_upstream_response",
-            message,
-            correlation,
-        );
-    };
-
-    if let Some(page) = observed_tools {
-        inference.mcp_tool_annotations().record_page(
-            cache_key,
-            page.tools,
-            page.is_complete_single_page,
-        );
-    }
-
-    let remaining_after_parse = execution_limits
-        .max_execution_time
-        .saturating_sub(telemetry_session.started().elapsed());
-    let delivery_deadline =
-        tokio::time::Instant::now() + remaining_after_parse.max(execution_limits.stall_timeout);
-    telemetry_session.finish(
-        Some(upstream_status.as_u16()),
-        McpObservationLevel::Default,
-        None,
-        None,
-    );
-    buffered_mcp_response(
-        upstream_status,
-        output_bytes,
-        Some(HeaderValue::from_static("text/event-stream")),
-        retry_after,
-        delivery_deadline,
-        execution_limits.stall_timeout,
-        reservation,
-    )
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "finalizes non-SSE upstream MCP response with telemetry and CPU offloading"
-)]
 async fn handle_buffered_upstream_response(
     inference: &InferenceService,
     upstream_response: reqwest::Response,
-    server: &McpServerTarget,
-    tool_policy: &McpToolPolicySet,
-    req_info: &ForwardRequestInfo,
-    cache_key: McpToolCacheKey,
+    ctx: BufferedResponseContext<'_>,
     mut reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
-    execution_limits: crate::config::ExecutionLimits,
 ) -> Response {
     let upstream_status = upstream_response.status();
     let content_type = upstream_response
@@ -927,7 +845,8 @@ async fn handle_buffered_upstream_response(
         .headers()
         .get(header::RETRY_AFTER)
         .cloned();
-    let remaining_budget = execution_limits
+    let remaining_budget = ctx
+        .execution_limits
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
     let body_bytes =
@@ -947,14 +866,17 @@ async fn handle_buffered_upstream_response(
             }
         };
 
-    let telemetry_mode = telemetry_capture_mode(&telemetry_session);
-    let is_success_status = upstream_status.is_success();
+    let options = BufferedResponseOptions {
+        request_has_cursor: ctx.req_info.has_cursor,
+        is_success_status: upstream_status.is_success(),
+        is_sse: ctx.is_sse,
+        telemetry_mode: telemetry_capture_mode(&telemetry_session),
+    };
     let body_len = body_bytes.len();
-    let method_owned = req_info.method.clone();
-    let has_cursor = req_info.has_cursor;
-    let server_owned = server.clone();
-    let policy_owned = tool_policy.clone();
-    let (processed, reservation) = match inference
+    let method_owned = ctx.req_info.method.clone();
+    let server_owned = ctx.server.clone();
+    let policy_owned = ctx.tool_policy.clone();
+    let (mut processed, reservation) = match inference
         .run_cpu(
             CpuJob::ParseRequest,
             CpuClass::Standard,
@@ -965,11 +887,7 @@ async fn handle_buffered_upstream_response(
                     &method_owned,
                     &server_owned,
                     &policy_owned,
-                    BufferedResponseOptions {
-                        request_has_cursor: has_cursor,
-                        is_success_status,
-                        telemetry_mode,
-                    },
+                    options,
                 );
                 (processed, reservation)
             },
@@ -989,14 +907,20 @@ async fn handle_buffered_upstream_response(
         }
     };
 
-    record_observed_tools_if_any(inference, cache_key, &processed);
+    if let Some(page) = take_observed_tools(&mut processed) {
+        inference.mcp_tool_annotations().record_tools(
+            ctx.cache_key,
+            page.tools,
+            page.is_complete_single_page,
+        );
+    }
 
-    // Always grant at least `stall_timeout` to deliver an already-complete buffered body.
-    let remaining_after_parse = execution_limits
+    let remaining_after_parse = ctx
+        .execution_limits
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
     let delivery_deadline =
-        tokio::time::Instant::now() + remaining_after_parse.max(execution_limits.stall_timeout);
+        tokio::time::Instant::now() + remaining_after_parse.max(ctx.execution_limits.stall_timeout);
 
     finalize_buffered_response(
         processed,
@@ -1006,7 +930,7 @@ async fn handle_buffered_upstream_response(
         telemetry_session,
         correlation,
         delivery_deadline,
-        execution_limits.stall_timeout,
+        ctx.execution_limits.stall_timeout,
         reservation,
     )
 }
@@ -1021,21 +945,11 @@ fn telemetry_capture_mode(telemetry_session: &McpTelemetrySession) -> TelemetryC
     }
 }
 
-fn record_observed_tools_if_any(
-    inference: &InferenceService,
-    cache_key: McpToolCacheKey,
-    processed: &ProcessedUpstreamBody,
-) {
-    if let ProcessedUpstreamBody::Json {
-        observed_tools: Some(page),
-        ..
-    } = processed
-    {
-        inference.mcp_tool_annotations().record_page(
-            cache_key,
-            page.tools.clone(),
-            page.is_complete_single_page,
-        );
+fn take_observed_tools(processed: &mut ProcessedUpstreamBody) -> Option<ObservedToolsPage> {
+    match processed {
+        ProcessedUpstreamBody::Json { observed_tools, .. }
+        | ProcessedUpstreamBody::FilteredSse { observed_tools, .. } => observed_tools.take(),
+        ProcessedUpstreamBody::UnparseableFiltered | ProcessedUpstreamBody::Raw(_) => None,
     }
 }
 
@@ -1082,8 +996,33 @@ fn finalize_buffered_response(
                 reservation,
             )
         }
+        ProcessedUpstreamBody::FilteredSse { bytes, .. } => {
+            telemetry_session.finish(
+                Some(upstream_status.as_u16()),
+                McpObservationLevel::Default,
+                None,
+                None,
+            );
+            let mut response = buffered_mcp_response(
+                upstream_status,
+                bytes,
+                Some(HeaderValue::from_static("text/event-stream")),
+                retry_after,
+                delivery_deadline,
+                stall_timeout,
+                reservation,
+            );
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            response.headers_mut().insert(
+                HeaderName::from_static("x-accel-buffering"),
+                HeaderValue::from_static("no"),
+            );
+            response
+        }
         ProcessedUpstreamBody::UnparseableFiltered => {
-            let message = "Upstream MCP response could not be parsed for capability filtering";
+            let message = "Upstream MCP response could not be parsed for policy filtering";
             telemetry_session.finish(
                 Some(StatusCode::BAD_GATEWAY.as_u16()),
                 McpObservationLevel::Error,
@@ -1122,20 +1061,6 @@ fn finalize_buffered_response(
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TelemetryCaptureMode {
-    Disabled,
-    UsageOnly,
-    Full,
-}
-
-#[derive(Clone, Copy)]
-struct BufferedResponseOptions {
-    request_has_cursor: bool,
-    is_success_status: bool,
-    telemetry_mode: TelemetryCaptureMode,
-}
-
 fn process_buffered_response(
     body_bytes: Vec<u8>,
     method: &str,
@@ -1145,6 +1070,21 @@ fn process_buffered_response(
 ) -> ProcessedUpstreamBody {
     if body_bytes.is_empty() {
         return ProcessedUpstreamBody::Raw(body_bytes);
+    }
+    if options.is_sse {
+        return match filter_upstream_sse_response(
+            &body_bytes,
+            method,
+            server,
+            tool_policy,
+            options.request_has_cursor,
+        ) {
+            Ok((bytes, observed_tools)) => ProcessedUpstreamBody::FilteredSse {
+                bytes,
+                observed_tools,
+            },
+            Err(()) => ProcessedUpstreamBody::UnparseableFiltered,
+        };
     }
     let needs_telemetry = options.telemetry_mode != TelemetryCaptureMode::Disabled;
     let include_content = options.telemetry_mode == TelemetryCaptureMode::Full;
@@ -1200,9 +1140,9 @@ fn process_buffered_response(
     }
 }
 
-fn build_upstream_headers(
+fn build_base_upstream_headers(
     incoming: &HeaderMap,
-    parsed: &ParsedMcpRequest,
+    method: &str,
     server: &McpServerTarget,
     own_hop_token: &str,
 ) -> HeaderMap {
@@ -1215,37 +1155,46 @@ fn build_upstream_headers(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );
-    let accept = incoming
-        .get(header::ACCEPT)
-        .cloned()
-        .unwrap_or_else(|| HeaderValue::from_static("application/json, text/event-stream"));
-    headers.insert(header::ACCEPT, accept);
+    headers.insert(
+        header::ACCEPT,
+        HeaderValue::from_static("application/json, text/event-stream"),
+    );
     headers.insert(
         HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
         HeaderValue::from_static(MCP_PROTOCOL_VERSION),
     );
-    if let Ok(method_value) = HeaderValue::from_str(&parsed.method) {
+    if let Ok(method_value) = HeaderValue::from_str(method) {
         headers.insert(HeaderName::from_static(MCP_METHOD_HEADER), method_value);
+    }
+    if let Some(auth_header) = server.auth_header()
+        && let Some((name, value)) = auth_header.to_header_pair()
+    {
+        headers.insert(name, value);
+    }
+    headers
+}
+
+fn build_upstream_headers(
+    incoming: &HeaderMap,
+    parsed: &ParsedMcpRequest,
+    server: &McpServerTarget,
+    own_hop_token: &str,
+) -> HeaderMap {
+    let mut headers = build_base_upstream_headers(incoming, &parsed.method, server, own_hop_token);
+    if let Some(accept) = incoming.get(header::ACCEPT).cloned() {
+        headers.insert(header::ACCEPT, accept);
     }
     if let Some(target_name) = &parsed.target_name
         && let Ok(name_value) = HeaderValue::from_str(target_name)
     {
         headers.insert(HeaderName::from_static(MCP_NAME_HEADER), name_value);
     }
-
     for (name, value) in incoming {
         let lower = name.as_str();
         if lower.starts_with(MCP_PARAM_HEADER_PREFIX) || FORWARDED_TRACE_HEADERS.contains(&lower) {
             headers.append(name.clone(), value.clone());
         }
     }
-
-    if let Some(auth_header) = server.auth_header()
-        && let Some((name, value)) = auth_header.to_header_pair()
-    {
-        headers.insert(name, value);
-    }
-
     headers
 }
 

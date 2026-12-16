@@ -1,9 +1,10 @@
 use std::{
     collections::HashMap,
-    sync::Mutex,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
+use quick_cache::sync::Cache;
 use serde::Deserialize;
 
 const TOOL_ANNOTATION_CACHE_TTL: Duration = Duration::from_mins(5);
@@ -48,10 +49,7 @@ impl CompiledMcpToolPolicy {
                 includes.push(lower);
             }
         }
-        if includes.is_empty() {
-            return None;
-        }
-        Some(Self {
+        (!includes.is_empty()).then_some(Self {
             includes,
             excludes,
             read_only_only: wire.read_only_only,
@@ -101,13 +99,12 @@ impl McpToolPolicySet {
         let Some(wire_policies) = policies else {
             return Self::unrestricted();
         };
-        let compiled = wire_policies
-            .into_iter()
-            .filter_map(CompiledMcpToolPolicy::from_wire)
-            .collect();
         Self {
             unrestricted: false,
-            policies: compiled,
+            policies: wire_policies
+                .into_iter()
+                .filter_map(CompiledMcpToolPolicy::from_wire)
+                .collect(),
         }
     }
 
@@ -123,21 +120,15 @@ impl McpToolPolicySet {
 
     pub(crate) fn allows_tool(
         &self,
-        server_name: &str,
+        lower_server_name: &str,
         tool_name: &str,
         is_read_only: bool,
     ) -> bool {
-        if self.unrestricted {
-            return true;
+        match self.evaluate_slug(&format!("{lower_server_name}:{}", tool_name.to_lowercase())) {
+            ToolCallVerdict::Allowed => true,
+            ToolCallVerdict::RequiresReadOnly => is_read_only,
+            ToolCallVerdict::Denied => false,
         }
-        let lower_slug = format!(
-            "{}:{}",
-            server_name.to_lowercase(),
-            tool_name.to_lowercase()
-        );
-        self.policies.iter().any(|policy| {
-            (!policy.read_only_only || is_read_only) && policy.matches_slug(&lower_slug)
-        })
     }
 
     pub(crate) fn evaluate_call(&self, server_name: &str, tool_name: &str) -> ToolCallVerdict {
@@ -149,9 +140,16 @@ impl McpToolPolicySet {
             server_name.to_lowercase(),
             tool_name.to_lowercase()
         );
+        self.evaluate_slug(&lower_slug)
+    }
+
+    fn evaluate_slug(&self, lower_slug: &str) -> ToolCallVerdict {
+        if self.unrestricted {
+            return ToolCallVerdict::Allowed;
+        }
         let mut requires_read_only = false;
         for policy in &self.policies {
-            if !policy.matches_slug(&lower_slug) {
+            if !policy.matches_slug(lower_slug) {
                 continue;
             }
             if !policy.read_only_only {
@@ -188,21 +186,23 @@ struct CachedServerTools {
     expires_at: Instant,
 }
 
-#[derive(Default)]
 pub(crate) struct McpToolAnnotationCache {
-    entries: Mutex<HashMap<McpToolCacheKey, CachedServerTools>>,
+    entries: Cache<McpToolCacheKey, Arc<CachedServerTools>>,
+}
+
+impl Default for McpToolAnnotationCache {
+    fn default() -> Self {
+        Self {
+            entries: Cache::new(TOOL_ANNOTATION_CACHE_MAX_ENTRIES),
+        }
+    }
 }
 
 impl McpToolAnnotationCache {
     pub(crate) fn lookup(&self, key: &McpToolCacheKey, tool_name: &str) -> Option<bool> {
-        let now = Instant::now();
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let entry = entries.get(key)?;
-        if entry.expires_at <= now {
-            entries.remove(key);
+        let entry = self.entries.get(key)?;
+        if entry.expires_at <= Instant::now() {
+            self.entries.remove(key);
             return None;
         }
         if let Some(&is_read_only) = entry.tools.get(tool_name) {
@@ -211,86 +211,34 @@ impl McpToolAnnotationCache {
         entry.complete.then_some(false)
     }
 
-    pub(crate) fn record_page(
+    pub(crate) fn record_tools(
         &self,
         key: McpToolCacheKey,
-        tools: Vec<(String, bool)>,
-        is_single_complete_page: bool,
+        tools: impl IntoIterator<Item = (String, bool)>,
+        complete: bool,
     ) {
         let now = Instant::now();
         let expires_at = now + TOOL_ANNOTATION_CACHE_TTL;
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if is_single_complete_page {
-            evict_if_full(&mut entries, now, &key);
-            entries.insert(
-                key,
-                CachedServerTools {
-                    tools: tools.into_iter().collect(),
-                    complete: true,
-                    expires_at,
-                },
-            );
-            return;
-        }
-        if let Some(existing) = entries.get_mut(&key)
-            && existing.expires_at > now
-        {
-            for (name, is_read_only) in tools {
-                existing.tools.insert(name, is_read_only);
-            }
-            existing.expires_at = expires_at;
-            return;
-        }
-        evict_if_full(&mut entries, now, &key);
-        entries.insert(
+        let next_tools = if complete {
+            tools.into_iter().collect()
+        } else {
+            let mut merged = self
+                .entries
+                .get(&key)
+                .filter(|existing| existing.expires_at > now)
+                .map(|existing| existing.tools.clone())
+                .unwrap_or_default();
+            merged.extend(tools);
+            merged
+        };
+        self.entries.insert(
             key,
-            CachedServerTools {
-                tools: tools.into_iter().collect(),
-                complete: false,
+            Arc::new(CachedServerTools {
+                tools: next_tools,
+                complete,
                 expires_at,
-            },
+            }),
         );
-    }
-
-    pub(crate) fn record_complete(&self, key: McpToolCacheKey, tools: HashMap<String, bool>) {
-        let now = Instant::now();
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        evict_if_full(&mut entries, now, &key);
-        entries.insert(
-            key,
-            CachedServerTools {
-                tools,
-                complete: true,
-                expires_at: now + TOOL_ANNOTATION_CACHE_TTL,
-            },
-        );
-    }
-}
-
-fn evict_if_full(
-    entries: &mut HashMap<McpToolCacheKey, CachedServerTools>,
-    now: Instant,
-    incoming_key: &McpToolCacheKey,
-) {
-    if entries.len() < TOOL_ANNOTATION_CACHE_MAX_ENTRIES || entries.contains_key(incoming_key) {
-        return;
-    }
-    entries.retain(|_, entry| entry.expires_at > now);
-    if entries.len() < TOOL_ANNOTATION_CACHE_MAX_ENTRIES {
-        return;
-    }
-    if let Some(oldest_key) = entries
-        .iter()
-        .min_by_key(|(_, entry)| entry.expires_at)
-        .map(|(key, _)| key.clone())
-    {
-        entries.remove(&oldest_key);
     }
 }
 

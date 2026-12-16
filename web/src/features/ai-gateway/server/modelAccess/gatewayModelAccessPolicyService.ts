@@ -15,7 +15,7 @@ import {
   type GatewayPolicyRow,
   GatewayPolicyService,
   type GatewayPolicyTypeSpec,
-  selectActiveAccessPolicies,
+  parseAssignedAccessPolicies,
 } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
 import {
   type GatewayEffectiveModelAccessPolicy,
@@ -57,16 +57,11 @@ const MODEL_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayModelAccessConfig> 
 export function parseAssignedModelAccessPolicies(
   assigned: readonly GatewayAssignedPolicyRecord[],
 ): GatewayEffectiveModelAccessPolicy[] {
-  // Select the active tier before parsing configs so a malformed specific
-  // policy fails closed instead of falling back to the org-wide default.
-  const active = selectActiveAccessPolicies(assigned, "MODEL_ACCESS");
-
-  const result: GatewayEffectiveModelAccessPolicy[] = [];
-  for (const policy of active) {
-    const parsed = parseEffectivePolicyConfig(policy.id, policy.config);
-    if (parsed) result.push(parsed);
-  }
-  return result;
+  return parseAssignedAccessPolicies(
+    assigned,
+    "MODEL_ACCESS",
+    GatewayModelAccessConfigSchema,
+  ).map(toEffectiveModelAccessPolicy);
 }
 
 export class GatewayModelAccessPolicyService {
@@ -148,17 +143,10 @@ export class GatewayModelAccessPolicyService {
     limit: number;
     viewer: { canManageGateway: boolean; userId: string };
   }) {
-    const [page, defaultPolicyId] = await Promise.all([
-      this.policies.list(MODEL_ACCESS_POLICY_SPEC, params),
-      this.policies.findDefaultPolicyId(
-        MODEL_ACCESS_POLICY_SPEC,
-        params.organizationId,
-      ),
-    ]);
+    const page = await this.policies.list(MODEL_ACCESS_POLICY_SPEC, params);
     return {
       ...page,
       policies: page.policies.map(toModelAccessPolicyRow),
-      defaultPolicyId,
     };
   }
 
@@ -256,11 +244,17 @@ function parseEffectivePolicyConfig(
     });
     return null;
   }
+  return toEffectiveModelAccessPolicy(parsed.data);
+}
+
+function toEffectiveModelAccessPolicy(
+  config: GatewayModelAccessConfig,
+): GatewayEffectiveModelAccessPolicy {
   return {
-    allowedModels: parsed.data.modelPatterns,
-    onlyPricedModels: parsed.data.onlyPricedModels,
-    allowFastMode: parsed.data.allowFastMode,
-    maxReasoningLevel: parsed.data.maxReasoningLevel,
+    allowedModels: config.modelPatterns,
+    onlyPricedModels: config.onlyPricedModels,
+    allowFastMode: config.allowFastMode,
+    maxReasoningLevel: config.maxReasoningLevel,
   };
 }
 
