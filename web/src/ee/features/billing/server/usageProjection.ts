@@ -9,7 +9,7 @@ import {
 } from "@langfuse/shared";
 import {
   BILLING_SETTLE_MS,
-  getBillableUnitCountForProjectInRange,
+  getBillableUnitCountForProjectsInRange,
   getOrganizationPlanServerSide,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
@@ -78,16 +78,11 @@ export async function getOrgUsageProjection({
   const rollingTo = new Date(now.getTime() - BILLING_SETTLE_MS);
   const rollingFrom = new Date(rollingTo.getTime() - DAY_MS);
 
-  const projectCounts = await Promise.all(
-    org.projects.map((project) =>
-      getBillableUnitCountForProjectInRange({
-        projectId: project.id,
-        from: rollingFrom,
-        to: rollingTo,
-      }),
-    ),
-  );
-  const last24hUnits = projectCounts.reduce((sum, count) => sum + count, 0);
+  const last24hUnits = await getBillableUnitCountForProjectsInRange({
+    projectIds: org.projects.map((project) => project.id),
+    from: rollingFrom,
+    to: rollingTo,
+  });
 
   const projection = projectBillingPeriodUsage({
     cycleUnitsSoFar: usageCount,

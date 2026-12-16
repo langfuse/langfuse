@@ -1,9 +1,6 @@
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "./clickhouse";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
-import { getClickhouseKysely } from "../query-ast/dialect";
-import { queryClickhouseAst } from "../query-ast/exec";
-import { uniqCombined } from "../query-ast/extensions";
 
 export type BillableEventType =
   | "observation"
@@ -274,33 +271,49 @@ export const getBillableEventsLedgerStart = async (): Promise<Date | null> => {
 };
 
 /**
- * Approximate distinct billable units for a single project ingested in
- * `[from, to)` of `billable_events.ingested_at`, deduplicated across the full
- * window without UTC-day bucket splits.
+ * Approximate distinct billable units across `projectIds` ingested in
+ * `[from, to)` of `billable_events.ingested_at`, deduplicated per
+ * `(project_id, event_type)` across the full window without UTC-day bucket
+ * splits. Runs as a single `project_id IN (...)` query with an explicit
+ * execution budget so ClickHouse aborts slow reads rather than keeping them
+ * running after a caller timeout.
  */
-export const getBillableUnitCountForProjectInRange = async ({
-  projectId,
+export const getBillableUnitCountForProjectsInRange = async ({
+  projectIds,
   from,
   to,
+  maxExecutionTimeSeconds = 3,
 }: {
-  projectId: string;
+  projectIds: string[];
   from: Date;
   to: Date;
+  maxExecutionTimeSeconds?: number;
 }): Promise<number> => {
-  const fromSec = new Date(Math.floor(from.getTime() / 1000) * 1000);
-  const toSec = new Date(Math.floor(to.getTime() / 1000) * 1000);
-  if (toSec.getTime() <= fromSec.getTime()) return 0;
+  if (projectIds.length === 0 || to.getTime() <= from.getTime()) return 0;
 
-  const query = getClickhouseKysely()
-    .selectFrom("billable_events")
-    .select((eb) => [uniqCombined(eb.ref("event_id")).as("count")])
-    .where("ingested_at", ">=", fromSec)
-    .where("ingested_at", "<", toSec)
-    .groupBy("event_type");
-
-  const rows = await queryClickhouseAst(query, {
-    projectId,
-    clickhouseConfigs: { request_timeout: 30_000 },
+  const rows = await queryClickhouse<{
+    count: string;
+  }>({
+    query: `
+      SELECT uniqCombined(event_id) AS count
+      FROM billable_events
+      WHERE project_id IN {projectIds: Array(String)}
+      AND ingested_at >= {from: DateTime64(3, 'UTC')}
+      AND ingested_at < {to: DateTime64(3, 'UTC')}
+      GROUP BY project_id, event_type
+    `,
+    params: {
+      projectIds,
+      from: convertDateToClickhouseDateTime(from),
+      to: convertDateToClickhouseDateTime(to),
+    },
+    clickhouseConfigs: {
+      request_timeout: maxExecutionTimeSeconds * 1000,
+    },
+    clickhouseSettings: {
+      max_execution_time: maxExecutionTimeSeconds,
+    },
   });
+
   return rows.reduce((sum, row) => sum + Number(row.count), 0);
 };

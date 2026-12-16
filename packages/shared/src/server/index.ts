@@ -681,7 +681,7 @@ export {
   type BillableUnitBucketGranularity,
   bucketStartSql,
   getBillableEventsLedgerStart,
-  getBillableUnitCountForProjectInRange,
+  getBillableUnitCountForProjectsInRange,
   getBillableUnitCountsByProjectAndBucket,
   getBillableUnitCountsByProjectInWindow,
   getBillableUnitCountsForAllProjectsInRange,
