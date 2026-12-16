@@ -39,3 +39,5 @@ rules:
         - LANGFUSE_LLM_CONNECTION_GOOGLEAISTUDIO_KEY
         # Fern token is generation-only; GitHub write actions use a scoped GitHub App token in the pr-automation environment.
         - FERN_TOKEN
+        # Read-only org team-membership lookup for skipping the CLA check on Maintainer PRs.
+        - ORG_MEMBERS_READ_TOKEN
