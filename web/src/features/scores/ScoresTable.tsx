@@ -89,7 +89,7 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
-import { useKeyedRetry } from "@/src/hooks/useKeyedRetry";
+import { useKeyedRetry } from "@/src/features/filters/hooks/useKeyedRetry";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
   ScoreTag,

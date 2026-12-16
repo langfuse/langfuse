@@ -7,7 +7,7 @@ import {
 } from "@/src/features/events/lib/facet-query-plan";
 import { sortOptionValues } from "@/src/features/filters/lib/option-sort";
 import { tablePlaceholderOptions } from "@/src/components/table/utils/tablePlaceholder";
-import { useKeyedRetryTracker } from "@/src/hooks/useKeyedRetry";
+import { useKeyedRetryTracker } from "@/src/features/filters/hooks/useKeyedRetry";
 
 type EventFilterOptionColumnsInput =
   RouterInputs["events"]["filterOptions"]["columns"];
