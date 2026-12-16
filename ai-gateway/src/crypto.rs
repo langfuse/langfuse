@@ -4,7 +4,7 @@ use std::fmt::Write;
 use aws_lc_rs::{digest, hmac, rand};
 use opentelemetry::trace::{SpanId, TraceId};
 use opentelemetry_sdk::trace::IdGenerator;
-use rustls::crypto::{CryptoProvider, aws_lc_rs as rustls_aws_lc_rs, default_fips_provider};
+use rustls::crypto::{CryptoProvider, aws_lc_rs as rustls_aws_lc_rs};
 
 /// Whether FIPS 140-3 mode is enforced at startup (`LANGFUSE_REQUIRE_FIPS`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,7 +28,8 @@ pub enum CryptoInitError {
 /// Under [`FipsMode::Required`], verifies both AWS-LC FIPS mode and a FIPS-approved
 /// rustls provider and installs only FIPS-approved cipher suites and key-exchange
 /// groups, failing closed otherwise. Under [`FipsMode::Standard`], installs the
-/// standard `aws-lc-rs` suite and key-exchange list so outbound TLS behavior is unchanged.
+/// standard `aws-lc-rs` suite and key-exchange list so outbound TLS behavior
+/// (including `ClientConfig::require_ems == false`) is unchanged.
 ///
 /// # Errors
 /// Returns [`CryptoInitError`] if [`FipsMode::Required`] is requested and either
@@ -37,7 +38,7 @@ pub fn init(mode: FipsMode) -> Result<(), CryptoInitError> {
     match mode {
         FipsMode::Required => {
             aws_lc_rs::try_fips_mode().map_err(|_| CryptoInitError::AwsLcNotFips)?;
-            let provider = default_fips_provider();
+            let provider = fips_provider();
             if !provider.fips() {
                 return Err(CryptoInitError::RustlsNotFips);
             }
@@ -52,6 +53,17 @@ pub fn init(mode: FipsMode) -> Result<(), CryptoInitError> {
         }
     }
     Ok(())
+}
+
+fn fips_provider() -> CryptoProvider {
+    #[cfg(feature = "fips")]
+    {
+        rustls::crypto::default_fips_provider()
+    }
+    #[cfg(not(feature = "fips"))]
+    {
+        rustls_aws_lc_rs::default_provider()
+    }
 }
 
 fn default_non_fips_provider() -> CryptoProvider {
@@ -81,8 +93,7 @@ pub(crate) fn hmac_sha256(key: &[u8], data: &[u8]) -> hmac::Tag {
 pub(crate) fn lowercase_hex(bytes: &[u8]) -> String {
     let mut encoded = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
-        #[expect(clippy::expect_used, reason = "writing to a String cannot fail")]
-        write!(encoded, "{byte:02x}").expect("writing to String cannot fail");
+        let _ = write!(encoded, "{byte:02x}");
     }
     encoded
 }
@@ -121,21 +132,20 @@ impl IdGenerator for AwsLcIdGenerator {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
+    fn client_config_for(provider: CryptoProvider) -> rustls::ClientConfig {
+        rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_no_client_auth()
+    }
+
     #[test]
-    fn fips_provider_is_active_and_non_fips_preserves_all_suites() {
-        assert!(aws_lc_rs::try_fips_mode().is_ok());
-
-        let fips = default_fips_provider();
-        assert!(fips.fips());
-        assert!(
-            fips.cipher_suites
-                .iter()
-                .all(rustls::SupportedCipherSuite::fips)
-        );
-        assert!(fips.kx_groups.iter().all(|group| group.fips()));
-
+    fn non_fips_provider_preserves_all_suites_and_standard_ems_default() {
         let standard = default_non_fips_provider();
         assert!(!standard.fips());
         assert_eq!(
@@ -146,6 +156,34 @@ mod tests {
             standard.kx_groups.len(),
             rustls_aws_lc_rs::DEFAULT_KX_GROUPS.len()
         );
+        let config = client_config_for(standard);
+        assert!(!config.fips());
+        assert!(!config.require_ems);
+    }
+
+    #[cfg(feature = "fips")]
+    #[test]
+    fn fips_provider_is_active_and_requires_ems() {
+        assert!(aws_lc_rs::try_fips_mode().is_ok());
+
+        let fips = fips_provider();
+        assert!(fips.fips());
+        assert!(
+            fips.cipher_suites
+                .iter()
+                .all(rustls::SupportedCipherSuite::fips)
+        );
+        assert!(fips.kx_groups.iter().all(|group| group.fips()));
+
+        let config = client_config_for(fips);
+        assert!(config.fips());
+        assert!(config.require_ems);
+    }
+
+    #[cfg(not(feature = "fips"))]
+    #[test]
+    fn init_fails_closed_when_fips_feature_is_disabled() {
+        assert_eq!(init(FipsMode::Required), Err(CryptoInitError::AwsLcNotFips));
     }
 
     #[test]

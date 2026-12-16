@@ -83,14 +83,14 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} deps AS builder
 # Dependencies compile once against the stub targets; source-only changes
 # rebuild just the crate. `cargo clean -p` drops the stub's own artifacts so
 # the real sources always rebuild regardless of their mtimes.
-RUN cargo build --release --frozen && \
+RUN cargo build --release --frozen --features fips && \
     cargo clean --release --frozen -p ai-gateway -p ai-gateway-guardrail-rules && \
     rm -rf src /app/packages/ai-gateway-guardrail-rules/src
 
 COPY ai-gateway/src ./src
 COPY packages/ai-gateway-guardrail-rules/src /app/packages/ai-gateway-guardrail-rules/src
 
-RUN cargo auditable build --release --frozen
+RUN cargo auditable build --release --frozen --features fips
 
 # Runs in parallel with the compile. `--frozen` reads licenses only from the
 # fetched crate sources, and `generate` fails on any dependency whose license
@@ -98,7 +98,7 @@ RUN cargo auditable build --release --frozen
 FROM --platform=${TARGETPLATFORM:-linux/amd64} deps AS licenses
 
 COPY ai-gateway/about.toml ai-gateway/about.hbs ./
-RUN cargo about generate --frozen --fail about.hbs -o THIRD_PARTY_LICENSES.txt
+RUN cargo about generate --frozen --fail --features fips about.hbs -o THIRD_PARTY_LICENSES.txt
 
 # Runtime rootfs assembled with dnf --installroot and layered onto ubi9-micro:
 # the final image carries no package manager, python, or curl. It holds only

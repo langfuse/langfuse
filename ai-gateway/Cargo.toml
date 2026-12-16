@@ -5,8 +5,11 @@ edition = "2024"
 publish = false
 license = "MIT"
 
+[features]
+fips = ["aws-lc-rs/fips", "rustls/fips"]
+
 [dependencies]
-aws-lc-rs = { version = "1.18", default-features = false, features = ["fips"] }
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
@@ -21,7 +24,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "rustls", "stream"] }
 reqwest-middleware = "0.5"
 reqwest-tracing = { version = "0.7", default-features = false }
-rustls = { version = "0.23", default-features = false, features = ["fips", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1.53.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

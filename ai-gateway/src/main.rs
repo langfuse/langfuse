@@ -2,7 +2,8 @@ use std::{error::Error, io, net::SocketAddr, process::ExitCode};
 
 use ai_gateway::{
     config::GatewayConfig,
-    crypto, http,
+    crypto::{self, FipsMode},
+    http,
     inference::InferenceService,
     observability,
     resolution::ControlPlaneConfig,
@@ -29,6 +30,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let mut config = GatewayConfig::from_env()?;
     crypto::init(config.fips_mode)?;
     let observability = observability::init(&config)?;
+    if config.fips_mode == FipsMode::Required {
+        tracing::info!("FIPS 140-3 mode active");
+    }
     if config.uses_deprecated_connection_drain_timeout_name {
         tracing::warn!(
             "LANGFUSE_AI_GATEWAY_SHUTDOWN_TIMEOUT_SECONDS is deprecated; set LANGFUSE_AI_GATEWAY_CONNECTION_DRAIN_TIMEOUT_SECONDS instead"

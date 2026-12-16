@@ -169,6 +169,7 @@ fn lifecycle_logs_follow_the_shared_format() {
     }
 }
 
+#[cfg(feature = "fips")]
 #[test]
 fn starts_when_fips_mode_is_required() {
     use std::{
@@ -189,16 +190,54 @@ fn starts_when_fips_mode_is_required() {
     let stdout = child.stdout.take().unwrap();
     let (sender, receiver) = mpsc::channel();
     let reader = std::thread::spawn(move || {
-        let mut line = String::new();
-        let result = BufReader::new(stdout).read_line(&mut line).map(|_| line);
-        let _ = sender.send(result);
+        let mut collected = Vec::new();
+        for line in BufReader::new(stdout).lines() {
+            match line {
+                Ok(line) => {
+                    let listening = line.contains("gateway listening");
+                    collected.push(line);
+                    if listening {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    let _ = sender.send(Err(error));
+                    return;
+                }
+            }
+        }
+        let _ = sender.send(Ok(collected));
     });
     let result = receiver.recv_timeout(Duration::from_secs(10));
     let _ = child.kill();
     child.wait().unwrap();
     reader.join().unwrap();
-    let line = result
+    let lines = result
         .expect("gateway must start with LANGFUSE_REQUIRE_FIPS=true")
         .unwrap();
-    assert!(line.contains("gateway listening"), "{line}");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("FIPS 140-3 mode active")),
+        "missing FIPS active log: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.contains("gateway listening")),
+        "missing listening log: {lines:?}"
+    );
+}
+
+#[cfg(not(feature = "fips"))]
+#[test]
+fn fails_closed_when_fips_mode_is_required_without_fips_feature() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ai-gateway"))
+        .env_clear()
+        .env("LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS", "127.0.0.1:0")
+        .env("LANGFUSE_REQUIRE_FIPS", "true")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("LANGFUSE_REQUIRE_FIPS=true"), "{error}");
+    assert!(output.stdout.is_empty());
 }

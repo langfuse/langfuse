@@ -39,7 +39,7 @@ if [ "$SUITE" = "ai-gateway" ]; then
   cd "$WORK_DIR/ai-gateway"
   endgroup
 
-  LANGFUSE_REQUIRE_FIPS=true cargo test --locked "$@"
+  LANGFUSE_REQUIRE_FIPS=true cargo test --locked --features fips "$@"
   exit 0
 fi
 

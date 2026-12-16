@@ -677,12 +677,15 @@ fn parse_boolean(value: &str) -> Option<bool> {
 }
 
 fn fips_mode(value: Option<&str>) -> Result<FipsMode, GatewayConfigError> {
-    match parse_boolean(value.unwrap_or("false")) {
-        Some(true) => Ok(FipsMode::Required),
-        Some(false) => Ok(FipsMode::Standard),
-        None => Err(GatewayConfigError(
-            "LANGFUSE_REQUIRE_FIPS must be true or false",
-        )),
+    match value.filter(|value| is_set(value)) {
+        None => Ok(FipsMode::Standard),
+        Some(value) => match parse_boolean(value.trim()) {
+            Some(true) => Ok(FipsMode::Required),
+            Some(false) => Ok(FipsMode::Standard),
+            None => Err(GatewayConfigError(
+                "LANGFUSE_REQUIRE_FIPS must be true or false",
+            )),
+        },
     }
 }
 
@@ -1176,6 +1179,23 @@ mod tests {
             assert_eq!(
                 error.to_string(),
                 "LANGFUSE_AI_GATEWAY_TELEMETRY_BATCH_LINGER_MS must be an integer from 0 to 60000"
+            );
+        }
+    }
+
+    #[test]
+    fn fips_mode_treats_blank_as_standard_and_rejects_invalid_values() {
+        for value in [None, Some(""), Some("   "), Some("false"), Some(" false ")] {
+            assert_eq!(fips_mode(value).unwrap(), FipsMode::Standard, "{value:?}");
+        }
+        for value in [Some("true"), Some(" true ")] {
+            assert_eq!(fips_mode(value).unwrap(), FipsMode::Required, "{value:?}");
+        }
+        for value in ["TRUE", "1", "yes", "secret-that-must-not-appear"] {
+            let error = fips_mode(Some(value)).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "LANGFUSE_REQUIRE_FIPS must be true or false"
             );
         }
     }

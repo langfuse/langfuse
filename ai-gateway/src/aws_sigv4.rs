@@ -324,8 +324,7 @@ fn percent_encode_sigv4(input: &str, encode_slash: bool) -> String {
         {
             encoded.push(char::from(byte));
         } else {
-            #[expect(clippy::expect_used, reason = "writing to a String cannot fail")]
-            write!(encoded, "%{byte:02X}").expect("writing to String cannot fail");
+            let _ = write!(encoded, "%{byte:02X}");
         }
     }
     encoded
