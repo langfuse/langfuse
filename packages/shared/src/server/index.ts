@@ -686,7 +686,6 @@ export {
   getBillableUnitCountsByProjectAndBucket,
   getBillableUnitCountsByProjectInWindow,
   getBillableUnitCountsForAllProjectsInRange,
-  getDailyBillableUnitCountsForAllProjectsInRange,
 } from "./repositories/billable-events";
 export { getTopicSetupTraceCount } from "./repositories/topic-setup-events";
 export {

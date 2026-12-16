@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { hasPaidBillingState, parseDbOrg } from "@langfuse/shared";
 import {
@@ -6,7 +7,7 @@ import {
   getBillableUnitCountsForAllProjectsInRange,
   getBillingCycleEnd,
   getBillingCycleStart,
-  getDailyBillableUnitCountsForAllProjectsInRange,
+  getBillableUnitCountsByProjectAndBucket,
   getOrganizationPlanServerSide,
   logger,
   redis,
@@ -39,8 +40,13 @@ type DailyUsageCache = {
 };
 
 const stateKey = (orgId: string) => `langfuse:cloud:usage-spike:state:${orgId}`;
-const dailyCacheKey = (todayKey: string) =>
-  `langfuse:cloud:usage-spike:daily:${todayKey}`;
+const dailyCacheKey = (todayKey: string, projectIds: string[]) => {
+  const fingerprint = createHash("sha256")
+    .update([...projectIds].sort().join(","))
+    .digest("hex")
+    .slice(0, 16);
+  return `langfuse:cloud:usage-spike:daily:${todayKey}:${fingerprint}`;
+};
 const notificationKey = (orgId: string, todayKey: string) =>
   `langfuse:cloud:usage-spike-alert:${orgId}:${todayKey}`;
 
@@ -73,17 +79,20 @@ async function loadDailyUsageCache(
   cacheFrom: Date,
   todayStart: Date,
   projectToOrgId: Map<string, string>,
+  projectIds: string[],
 ): Promise<DailyUsageCache> {
-  const key = dailyCacheKey(todayKey);
+  const key = dailyCacheKey(todayKey, projectIds);
   const cached = await redisClient.get(key);
   if (cached) {
     return JSON.parse(cached) as DailyUsageCache;
   }
 
   const [rows, ledgerStart] = await Promise.all([
-    getDailyBillableUnitCountsForAllProjectsInRange({
+    getBillableUnitCountsByProjectAndBucket({
+      projectIds,
       from: cacheFrom,
       to: todayStart,
+      granularity: "day",
     }),
     getBillableEventsLedgerStart(),
   ]);
@@ -185,6 +194,9 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
     return noWork;
   }
 
+  const eligibleProjectIds = eligibleOrgs.flatMap(({ dbOrg }) =>
+    dbOrg.projects.map((project) => project.id),
+  );
   const [dailyCache, rollingRows] = await Promise.all([
     loadDailyUsageCache(
       redisClient,
@@ -192,6 +204,7 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
       new Date(windows.cacheFromMs),
       new Date(windows.todayStartMs),
       projectToOrgId,
+      eligibleProjectIds,
     ),
     getBillableUnitCountsForAllProjectsInRange({
       from: new Date(rollingFromMs),
