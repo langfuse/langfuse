@@ -121,16 +121,18 @@ async function loadDailyUsageCache(
 }
 
 async function sumOrgUnitsInRange(
-  projectIds: Set<string>,
+  projectIds: string[],
   from: Date,
   to: Date,
 ): Promise<number> {
-  if (to.getTime() <= from.getTime()) return 0;
-  const rows = await getBillableUnitCountsForAllProjectsInRange({ from, to });
-  return rows.reduce(
-    (sum, row) => sum + (projectIds.has(row.projectId) ? row.count : 0),
-    0,
-  );
+  if (projectIds.length === 0 || to.getTime() <= from.getTime()) return 0;
+  const rows = await getBillableUnitCountsByProjectAndBucket({
+    projectIds,
+    from,
+    to,
+    granularity: "day",
+  });
+  return rows.reduce((sum, row) => sum + row.count, 0);
 }
 
 export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
@@ -296,7 +298,7 @@ export async function handleCloudUsageSpikeAlertJob(now: Date = new Date()) {
       const cycleStart = getBillingCycleStart(parsedOrg, now);
       const cycleEnd = getBillingCycleEnd(parsedOrg, now);
       const cycleUnitsSoFar = await sumOrgUnitsInRange(
-        new Set(dbOrg.projects.map((project) => project.id)),
+        dbOrg.projects.map((project) => project.id),
         cycleStart,
         new Date(rollingToMs),
       );
