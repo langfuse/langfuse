@@ -50,6 +50,7 @@ describe("AI Gateway organization rate limits", () => {
     modelAccessPolicies: null,
     spendLimits: [],
     guardrails: [],
+    rateLimitPolicies: [],
     ingestionProjectId: "project-1",
     ingestionMode: "USAGE",
     plan: "cloud:hobby",

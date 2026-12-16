@@ -5,7 +5,11 @@ import type {
 } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
-import { toGatewayTargetAssignmentCreateData } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
+import {
+  buildGatewayTargetAssignmentMatchWhere,
+  GATEWAY_TARGET_ASSIGNMENT_SELECT,
+  toGatewayTargetAssignmentCreateData,
+} from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import type { GatewayModelAccessPolicyAssignmentInput } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 const POLICY_SELECT = {
@@ -20,34 +24,7 @@ const POLICY_SELECT = {
   createdAt: true,
   updatedAt: true,
   assignments: {
-    select: {
-      id: true,
-      scope: true,
-      apiKeyId: true,
-      userId: true,
-      groupId: true,
-      apiKey: {
-        select: {
-          id: true,
-          note: true,
-          displaySecretKey: true,
-          userId: true,
-        },
-      },
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-      group: {
-        select: {
-          id: true,
-          displayName: true,
-        },
-      },
-    },
+    select: GATEWAY_TARGET_ASSIGNMENT_SELECT,
     orderBy: [
       { scope: "asc" as const },
       { createdAt: "asc" as const },
@@ -75,40 +52,11 @@ export class GatewayModelAccessPolicyRepository {
     userId: string | null;
     includeGroups?: boolean;
   }) {
-    const includeGroups = params.includeGroups ?? true;
     return this.prisma.gatewayModelAccessPolicy.findMany({
       where: {
         organizationId: params.organizationId,
         assignments: {
-          some: {
-            OR: [
-              { scope: "ORGANIZATION" },
-              ...(params.apiKeyId ? [{ apiKeyId: params.apiKeyId }] : []),
-              ...(params.userId
-                ? [
-                    { userId: params.userId },
-                    ...(includeGroups
-                      ? [
-                          {
-                            scope: "GROUP" as const,
-                            group: {
-                              orgId: params.organizationId,
-                              members: {
-                                some: {
-                                  organizationMembership: {
-                                    orgId: params.organizationId,
-                                    userId: params.userId,
-                                  },
-                                },
-                              },
-                            },
-                          },
-                        ]
-                      : []),
-                  ]
-                : []),
-            ],
-          },
+          some: buildGatewayTargetAssignmentMatchWhere(params),
         },
       },
       orderBy: [{ name: "asc" }, { id: "asc" }],

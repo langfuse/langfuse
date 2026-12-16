@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   EvalTargetObject,
@@ -203,23 +203,17 @@ describe("MCP evaluator input", () => {
     });
   });
 
-  it("allows MCP to replace rules with decision-model assignments", async () => {
-    await expect(
-      assertRuleAssignmentsReplaceableViaMcp(
-        {
-          get: vi.fn().mockResolvedValue({
-            assignments: [
-              {
-                evaluator: {
-                  type: "DECISION_MODEL",
-                },
-              },
-            ],
-          }),
-        } as never,
-        "project-1",
-        "rule-1",
-      ),
-    ).resolves.toBeUndefined();
+  it("allows MCP to replace rules with decision-model assignments", () => {
+    expect(() =>
+      assertRuleAssignmentsReplaceableViaMcp({
+        assignments: [
+          {
+            evaluator: {
+              type: "DECISION_MODEL",
+            },
+          },
+        ],
+      } as never),
+    ).not.toThrow();
   });
 });

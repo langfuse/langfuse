@@ -86,6 +86,7 @@ model User {
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
   gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  gatewayPoliciesCreated            GatewayPolicy[]            @relation("GatewayPolicyCreatedBy")
   gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
   gatewayMcpServersCreated          GatewayMcpServer[]         @relation("GatewayMcpServerCreatedBy")
   gatewayMcpUserCredentials         GatewayMcpUserCredential[]
@@ -108,6 +109,7 @@ model User {
   manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
+  gatewayPolicyAssignments            GatewayPolicyAssignment[]            @relation("GatewayPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
   reports                 Report[]
@@ -164,6 +166,8 @@ model Organization {
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
   gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayPolicies                  GatewayPolicy[]
+  gatewayPolicyAssignments         GatewayPolicyAssignment[]
   gatewayVirtualModels             GatewayVirtualModel[]
   gatewayMcpServers                GatewayMcpServer[]
   gatewayMcpUserCredentials        GatewayMcpUserCredential[]
@@ -297,6 +301,7 @@ model ApiKey {
   gatewaySpendLimits  GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayPolicyAssignments            GatewayPolicyAssignment[]
   roleAssignments     RoleAssignment[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentApiKey") @ignore
@@ -690,6 +695,67 @@ model GatewayModelAccessPolicyAssignment {
   @@map("gateway_model_access_policy_assignments")
 }
 
+enum GatewayPolicyType {
+  MODEL_ACCESS
+  MODEL_RATE_LIMIT
+  MCP_ACCESS
+}
+
+enum GatewayPolicyAssignmentScope {
+  ORGANIZATION
+  GROUP
+  USER
+  API_KEY
+}
+
+// Stateless, reusable gateway governance rule (model access, model rate limits,
+// MCP access). `config` is validated per `type` via Zod on every write and read.
+model GatewayPolicy {
+  id             String                    @id @default(cuid())
+  organizationId String                    @map("organization_id")
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           GatewayPolicyType
+  name           String
+  config         Json                      @default("{}") @db.JsonB
+  createdBy      String?                   @map("created_by")
+  createdByUser  User?                     @relation("GatewayPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt      DateTime                  @default(now()) @map("created_at")
+  updatedAt      DateTime                  @default(now()) @updatedAt @map("updated_at")
+  assignments    GatewayPolicyAssignment[]
+
+  // Composite unique target so `gateway_policy_assignments` can FK `(policy_id, policy_type)`.
+  @@unique([id, type])
+  @@unique([organizationId, type, name])
+  @@map("gateway_policies")
+}
+
+// Applies a GatewayPolicy to Everyone (ORGANIZATION), a Group, a User, or one
+// gateway API key. Each scope sets exactly its subject column (checked in the
+// database); `policyType` is guarded by a composite FK to `gateway_policies`
+// so Postgres can enforce per-type ORGANIZATION uniqueness rules directly.
+model GatewayPolicyAssignment {
+  id             String                       @id @default(cuid())
+  policyId       String                       @map("policy_id")
+  policyType     GatewayPolicyType            @map("policy_type")
+  policy         GatewayPolicy                @relation(fields: [policyId, policyType], references: [id, type], onDelete: Cascade)
+  organizationId String                       @map("organization_id")
+  organization   Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scope          GatewayPolicyAssignmentScope
+  apiKeyId       String?                      @map("api_key_id")
+  apiKey         ApiKey?                      @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  userId         String?                      @map("user_id")
+  user           User?                        @relation("GatewayPolicyAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                      @map("group_id")
+  group          Group?                       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt      DateTime                     @default(now()) @map("created_at")
+
+  @@index([organizationId])
+  @@index([apiKeyId])
+  @@index([userId])
+  @@index([groupId])
+  @@map("gateway_policy_assignments")
+}
+
 // A virtual model (`route:<slug>`) that routes requests across ordered fallback
 // steps, with optional weighted load balancing within each step.
 model GatewayVirtualModel {
@@ -1018,6 +1084,7 @@ model Group {
   gatewaySpendLimits          GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayPolicyAssignments            GatewayPolicyAssignment[]
 
   @@index([orgId, displayName])
   @@map("groups")
