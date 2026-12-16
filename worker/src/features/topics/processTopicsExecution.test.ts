@@ -54,6 +54,8 @@ const state = vi.hoisted(() => ({
   hierarchy: vi.fn(),
   sampleNaming: false,
   numeric: vi.fn(),
+  enabled: true,
+  blockedAt: null as Date | null,
   ruleDeleted: false,
   ruleLookupError: null as Error | null,
 }));
@@ -150,7 +152,8 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
       });
       return {
         projectId,
-        enabled: true,
+        enabled: state.enabled,
+        blockedAt: state.blockedAt,
         summary: slot("summary", "gpt-4.1-nano"),
         embedding: {
           ...slot("embedding", "eu.cohere.embed-v4:0"),
@@ -604,6 +607,8 @@ beforeEach(() => {
   state.visible = true;
   state.hiddenSources = 0;
   state.sampleNaming = false;
+  state.enabled = true;
+  state.blockedAt = null;
   state.ruleDeleted = false;
   state.ruleLookupError = null;
   state.numeric.mockImplementation(async (vectors: number[][]) => ({
@@ -625,6 +630,29 @@ beforeEach(() => {
 });
 
 describe("Topics execution", () => {
+  it("honors a pause after enqueue even for small-sample nightly fits, but permits explicit refreshes until blocked", async () => {
+    seedSummaries(100);
+    state.enabled = false;
+    await updateSelection("snapshot");
+    expect(state.executions.get("snapshot")?.status).toBe("completed");
+    await refitContinuing("nightly", [facet], "project", { refresh: true });
+    expect(state.runs.get("nightly")?.status).toBe("skipped");
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      1,
+      { outcome: "skipped", trigger: "automatic" },
+    );
+
+    const manual = { refresh: true, manualRefresh: true };
+    await refitContinuing("manual", [facet], "project", manual);
+    expect(state.runs.get("manual")?.status).toBe("completed");
+    state.blockedAt = new Date();
+    await refitContinuing("blocked", [facet], "project", manual);
+    expect(state.runs.get("blocked")?.status).toBe("failed");
+    await updateSelection("blocked-snapshot");
+    expect(state.executions.get("blocked-snapshot")?.status).toBe("failed");
+  });
+
   it("fails the pending discovery run when loading its cohort fails, preserving the published map", async () => {
     seedSummaries(100);
     await updateSelection("published");
@@ -2548,6 +2576,7 @@ describe("Topics execution", () => {
             to: "2026-01-08T00:00:00.000Z",
           },
           refresh: true,
+          manualRefresh: true,
         },
       }),
       ruleId: "rule",

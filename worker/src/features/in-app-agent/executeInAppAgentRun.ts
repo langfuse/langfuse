@@ -56,7 +56,6 @@ import {
   createInAppAgentToolPolicy,
   getInAppAgentApprovedMcpToolNames,
   getInAppAgentMcpAllowedToolNames,
-  type InAppAgentUserAccess,
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   IN_APP_AGENT_HEARTBEAT_INTERVAL_MS,
@@ -439,16 +438,11 @@ export async function executeInAppAgentRun(
       ? getInAppAgentApprovedMcpToolNames(approvalRequest)
       : [];
 
-    const userAccess: InAppAgentUserAccess = {
-      projectRole: access.projectRole,
-      topicsAvailable: request.topicsAvailable === true,
-    };
-
     // Rebuild each run so grants invalidated by role changes drop out.
     const toolPolicy =
       automation?.toolPolicy ??
       createInAppAgentToolPolicy({
-        userAccess,
+        userAccess: { projectRole: access.projectRole },
         alwaysAllowedTools: conversation.alwaysAllowedTools,
       });
 
@@ -733,7 +727,7 @@ export async function executeInAppAgentRun(
           user: {
             id: triggeredByUserId,
             email: access.email,
-            projectRole: userAccess.projectRole,
+            projectRole: access.projectRole,
           },
         }),
         sandbox: sandboxState?.sandbox,
@@ -807,7 +801,7 @@ async function resolveUserProjectAccess(params: {
   orgId: string;
   authorizedByAutomation: boolean;
 }): Promise<{
-  projectRole?: Role;
+  projectRole: Role;
   email: string | null;
   v4BetaEnabled: boolean;
 } | null> {

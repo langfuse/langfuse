@@ -148,11 +148,10 @@ export default function SessionsTable({
   isPeekHeld = false,
 }: SessionTableProps) {
   const router = useRouter();
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
-  const useSessionPeek = isV4 && unifiedTraceSessionViewEnabled;
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
+  const useSessionPeek = isV4 && sessionTimelineEnabled;
   const { openPeek, closePeek, expandPeek, resolveDetailNavigationPath } =
     usePeekNavigation({
       tableName: "sessions",
