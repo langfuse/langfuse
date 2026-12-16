@@ -26,7 +26,9 @@ export type InAppAgentReportLink = {
 
 export function readReportLinkFromToolCall(
   tool: Pick<InAppAgentToolCallContent, "args" | "result">,
-): (Omit<InAppAgentReportLink, "title"> & { title?: string }) | null {
+):
+  | (Pick<InAppAgentReportLink, "reportId" | "url"> & { title?: string })
+  | null {
   if (!tool.result) {
     return null;
   }
