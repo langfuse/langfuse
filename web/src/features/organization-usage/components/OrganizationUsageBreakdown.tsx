@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { type ColumnDef } from "@tanstack/react-table";
 import { ArrowUpRight, DownloadIcon } from "@langfuse/icons";
@@ -262,6 +262,16 @@ export const OrganizationUsageBreakdown = ({ orgId }: { orgId: string }) => {
     }
     return undefined;
   }, [selectedAbsoluteRange, breakdown.data]);
+
+  const hasBreakdownData = breakdown.data !== undefined;
+  useEffect(() => {
+    if (!hasBreakdownData || window.location.hash !== "#usage-by-project") {
+      return;
+    }
+    document
+      .getElementById("usage-by-project")
+      ?.scrollIntoView({ block: "start" });
+  }, [hasBreakdownData]);
 
   const pickerTimeRange: TimeRange = useMemo(() => {
     if (selectedTimeRange) return selectedTimeRange;
