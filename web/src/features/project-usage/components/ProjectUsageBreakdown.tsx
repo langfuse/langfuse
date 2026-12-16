@@ -77,8 +77,8 @@ const GRANULARITY_LABELS: Record<
 
 const SAMPLING_DOCS_URL =
   "https://langfuse.com/docs/observability/features/sampling";
-const MASKING_DOCS_URL =
-  "https://langfuse.com/docs/observability/features/masking";
+const DROP_NON_LLM_SPANS_DOCS_URL =
+  "https://langfuse.com/docs/administration/drop-non-llm-spans";
 
 const parseInitialTimeRange = (
   query: Record<string, string | string[] | undefined>,
@@ -118,7 +118,7 @@ const buildObservationsFilterHref = ({
   range,
 }: {
   projectId: string;
-  column: "name" | "environment";
+  column: "name" | "environment" | "instrumentationScope";
   value: string;
   range: { from: Date; to: Date } | undefined;
 }): string => {
@@ -396,7 +396,7 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
               Reduce usage by{" "}
               <InlineButton href={SAMPLING_DOCS_URL} text="sampling" /> or{" "}
               <InlineButton
-                href={MASKING_DOCS_URL}
+                href={DROP_NON_LLM_SPANS_DOCS_URL}
                 text="filtering noisy spans"
               />{" "}
               in your SDK.
@@ -557,32 +557,52 @@ export const ProjectUsageBreakdown = ({ projectId }: { projectId: string }) => {
         />
       </div>
 
-      {/* Drill-down table: Top N observation names */}
-      <BreakdownTableCard
-        title={`Top ${data?.byObservationName.limit ?? 20} observation names`}
-        description="Highest-volume observation names in this project. Click a name to inspect matching observations."
-        emptyLabel="No observations recorded in this time range."
-        items={data?.byObservationName.items ?? []}
-        isLoading={breakdown.isLoading}
-        showCategoryBadge
-        getRowHref={(item) => {
-          const rawName = item.key.slice(item.key.indexOf(":") + 1);
-          return rawName.trim()
-            ? buildObservationsFilterHref({
-                projectId,
-                column: "name",
-                value: rawName,
-                range: effectiveAbsoluteRange,
-              })
-            : null;
-        }}
-      />
+      {/* Drill-down tables: Top N observation names and instrumentation scopes */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <BreakdownTableCard
+          title={`Top ${data?.byObservationName.limit ?? 20} observation names`}
+          description="Highest-volume observation names in this project. Click a name to inspect matching observations."
+          emptyLabel="No observations recorded in this time range."
+          items={data?.byObservationName.items ?? []}
+          isLoading={breakdown.isLoading}
+          showCategoryBadge
+          getRowHref={(item) => {
+            const rawName = item.key.slice(item.key.indexOf(":") + 1);
+            return rawName.trim()
+              ? buildObservationsFilterHref({
+                  projectId,
+                  column: "name",
+                  value: rawName,
+                  range: effectiveAbsoluteRange,
+                })
+              : null;
+          }}
+        />
+
+        <BreakdownTableCard
+          title={`Top ${data?.byObservationName.limit ?? 20} instrumentation scopes`}
+          description="Observation counts per instrumentation scope, the SDK or integration that emitted them. Click a scope to inspect matching observations."
+          emptyLabel="No instrumentation scopes recorded in this time range."
+          items={data?.byInstrumentationScope ?? []}
+          isLoading={breakdown.isLoading}
+          getRowHref={(item) =>
+            item.key.trim()
+              ? buildObservationsFilterHref({
+                  projectId,
+                  column: "instrumentationScope",
+                  value: item.key,
+                  range: effectiveAbsoluteRange,
+                })
+              : null
+          }
+        />
+      </div>
 
       <p className="text-muted-foreground text-xs">
-        Observation counts by type, name, and environment are grouped by event
-        start time and may not sum exactly to the billed (ledger) total, which
-        is metered by ingestion time across traces, observations, scores, and
-        facet results. Environment counts cover observations only, so their
+        Observation counts by type, name, scope, and environment are grouped by
+        event start time and may not sum exactly to the billed (ledger) total,
+        which is metered by ingestion time across traces, observations, scores,
+        and facet results. Environment counts cover observations only, so their
         shares sum to less than 100%.
       </p>
     </div>

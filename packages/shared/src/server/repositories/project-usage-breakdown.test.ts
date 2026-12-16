@@ -20,7 +20,7 @@ describe("project-usage-breakdown helpers", () => {
   });
 
   it("compiles bounded, project-scoped ClickHouse AST queries without FINAL", () => {
-    const { byObsTypeSql, byObsNameSql, byEnvironmentSql } =
+    const { byObsTypeSql, byObsNameSql, byEnvironmentSql, byScopeSql } =
       compileEventsObservationBreakdownQueriesForTest({
         projectId: "proj-1",
         from: new Date("2026-08-08T00:00:00Z"),
@@ -28,7 +28,12 @@ describe("project-usage-breakdown helpers", () => {
         topNamesLimit: 20,
       });
 
-    for (const sql of [byObsTypeSql, byObsNameSql, byEnvironmentSql]) {
+    for (const sql of [
+      byObsTypeSql,
+      byObsNameSql,
+      byEnvironmentSql,
+      byScopeSql,
+    ]) {
       const lower = sql.toLowerCase();
       expect(lower).toContain("events_core");
       expect(lower).not.toContain("final");

@@ -33,6 +33,7 @@ const EVENTS_COLUMN_SPELLINGS = {
   ingestionSdkName: "SDK Name",
   ingestionSdkVersion: "SDK Version",
   ingestionSource: "Ingestion Source",
+  instrumentationScope: "Instrumentation Scope",
   type: "Type",
   id: "ID",
   name: "Name",

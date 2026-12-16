@@ -104,6 +104,7 @@ export const eventsPredicateSource = {
     field("environment", "Environment", "stringOptions", {
       aliases: ["traceEnvironment", "Trace Environment"],
     }),
+    field("instrumentationScope", "Instrumentation Scope", "stringOptions"),
     field("ingestionApiKey", "API Key", "stringOptions"),
     field("ingestionSdkName", "SDK Name", "stringOptions"),
     field("ingestionSdkVersion", "SDK Version", "stringOptions"),

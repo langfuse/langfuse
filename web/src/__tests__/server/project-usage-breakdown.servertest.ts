@@ -164,6 +164,7 @@ describe("getProjectUsageBreakdown", () => {
         span_id: "o-cur-1",
         type: "GENERATION",
         name: "openai.chat",
+        scope_name: "openai.instrumentation",
         environment: "production",
         start_time: new Date("2026-08-09T09:01:00Z").getTime() * 1000,
         created_at: oldCreatedAt,
@@ -174,6 +175,7 @@ describe("getProjectUsageBreakdown", () => {
         span_id: "o-cur-2",
         type: "GENERATION",
         name: "openai.chat",
+        scope_name: "openai.instrumentation",
         environment: "production",
         start_time: new Date("2026-08-09T09:02:00Z").getTime() * 1000,
         created_at: oldCreatedAt,
@@ -184,6 +186,7 @@ describe("getProjectUsageBreakdown", () => {
         span_id: "o-cur-3",
         type: "GENERATION",
         name: "openai.chat",
+        scope_name: "openai.instrumentation",
         environment: "production",
         start_time: new Date("2026-08-10T10:00:00Z").getTime() * 1000,
         created_at: oldCreatedAt,
@@ -194,6 +197,7 @@ describe("getProjectUsageBreakdown", () => {
         span_id: "o-cur-4",
         type: "SPAN",
         name: "retrieve-docs",
+        scope_name: "langchain",
         environment: "staging",
         start_time: new Date("2026-08-11T11:00:00Z").getTime() * 1000,
         created_at: oldCreatedAt,
@@ -305,6 +309,20 @@ describe("getProjectUsageBreakdown", () => {
       }),
       expect.objectContaining({
         key: "staging",
+        count: 1,
+        share: 1 / 8,
+      }),
+    ]);
+
+    // 5. By instrumentation scope (same events_core rows and billed-total denominator)
+    expect(result.byInstrumentationScope).toEqual([
+      expect.objectContaining({
+        key: "openai.instrumentation",
+        count: 3,
+        share: 3 / 8,
+      }),
+      expect.objectContaining({
+        key: "langchain",
         count: 1,
         share: 1 / 8,
       }),

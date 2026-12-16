@@ -280,6 +280,7 @@ export const EVENTS_FIELD_LOWERINGS = {
   ingestionSdkName: text((eb) => eb.ref("e.ingestion_sdk_name")),
   ingestionSdkVersion: text((eb) => eb.ref("e.ingestion_sdk_version")),
   ingestionSource: text((eb) => eb.ref("e.source")),
+  instrumentationScope: text((eb) => eb.ref("e.scope_name")),
   version: text((eb) => eb.ref("e.version")),
   release: text((eb) => eb.ref("e.release"), { emptyEqualsNull: true }),
   userId: text((eb) => eb.ref("e.user_id"), { ngramIndexed: true }),

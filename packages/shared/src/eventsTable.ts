@@ -161,6 +161,13 @@ const eventsTableColsDefinition = [
     nullable: true,
   },
   {
+    name: "Instrumentation Scope",
+    id: "instrumentationScope",
+    type: "stringOptions",
+    internal: "e.scope_name",
+    options: [], // to be added at runtime
+  },
+  {
     name: "API Key",
     id: "ingestionApiKey",
     type: "stringOptions",

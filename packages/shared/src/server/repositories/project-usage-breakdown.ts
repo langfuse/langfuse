@@ -59,6 +59,8 @@ export interface ProjectUsageBreakdownResult {
   };
   /** Observation counts by environment (by event start time). */
   byEnvironment: ProjectUsageBreakdownItem[];
+  /** Top N observation counts by instrumentation scope name (by event start time). */
+  byInstrumentationScope: ProjectUsageBreakdownItem[];
   /** Earliest ledger timestamp in UTC when the ledger started recording. */
   usageRecordedFrom: string | null;
 }
@@ -172,7 +174,18 @@ function buildEventsObservationBreakdownQueries(params: {
     .orderBy(aliasRef("count"), "desc")
     .limit(MAX_ENVIRONMENTS_LIMIT);
 
-  return { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery };
+  const byScopeQuery = applyBaseFilters(db.selectFrom("events_truncated"))
+    .select((eb) => [eb.ref("scope_name").as("scope"), count().as("count")])
+    .groupBy("scope")
+    .orderBy(aliasRef("count"), "desc")
+    .limit(topNamesLimit);
+
+  return {
+    byObsTypeQuery,
+    byObsNameQuery,
+    byEnvironmentQuery,
+    byScopeQuery,
+  };
 }
 
 /**
@@ -184,7 +197,7 @@ export function compileEventsObservationBreakdownQueriesForTest(params: {
   to: Date;
   topNamesLimit: number;
 }) {
-  const { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery } =
+  const { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery, byScopeQuery } =
     buildEventsObservationBreakdownQueries(params);
   return {
     byObsTypeSql: compileClickhouseQuery(byObsTypeQuery, params.projectId).sql,
@@ -193,6 +206,7 @@ export function compileEventsObservationBreakdownQueriesForTest(params: {
       byEnvironmentQuery,
       params.projectId,
     ).sql,
+    byScopeSql: compileClickhouseQuery(byScopeQuery, params.projectId).sql,
   };
 }
 
@@ -237,6 +251,7 @@ export async function getProjectUsageBreakdown(
       byType: [],
       byObservationName: { items: [], limit: topNamesLimit },
       byEnvironment: [],
+      byInstrumentationScope: [],
       usageRecordedFrom: ledgerStart?.toISOString() ?? null,
     };
   }
@@ -254,14 +269,14 @@ export async function getProjectUsageBreakdown(
     ledgerStart && ledgerStart.getTime() > from.getTime() ? ledgerStart : from;
   const eventsWindowOpen = ledgerStart !== null && eventsFrom < end;
 
-  const { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery } =
+  const { byObsTypeQuery, byObsNameQuery, byEnvironmentQuery, byScopeQuery } =
     buildEventsObservationBreakdownQueries({
       from: eventsFrom,
       to: end,
       topNamesLimit,
     });
 
-  const [ledgerBucketRows, obsTypeRows, obsNameRows, envRows] =
+  const [ledgerBucketRows, obsTypeRows, obsNameRows, envRows, scopeRows] =
     await Promise.all([
       getBillableUnitCountsByProjectAndBucket({
         projectIds: [projectId],
@@ -289,6 +304,14 @@ export async function getProjectUsageBreakdown(
         ? queryClickhouseAst(byEnvironmentQuery, {
             projectId,
             tags: { route: "projectUsage.breakdown.environments" },
+            preferredClickhouseService: "EventsReadOnly",
+            clickhouseConfigs: { request_timeout: 60_000 },
+          })
+        : Promise.resolve([]),
+      eventsWindowOpen
+        ? queryClickhouseAst(byScopeQuery, {
+            projectId,
+            tags: { route: "projectUsage.breakdown.scopes" },
             preferredClickhouseService: "EventsReadOnly",
             clickhouseConfigs: { request_timeout: 60_000 },
           })
@@ -381,6 +404,15 @@ export async function getProjectUsageBreakdown(
     .filter((row) => row.count > 0)
     .map((row) => buildBreakdownItem({ ...row, shareDenominator: totalCount }));
 
+  const byInstrumentationScope = scopeRows
+    .map((row) => ({
+      key: row.scope,
+      label: row.scope.trim() ? row.scope : "(unset)",
+      count: Number(row.count),
+    }))
+    .filter((row) => row.count > 0)
+    .map((row) => buildBreakdownItem({ ...row, shareDenominator: totalCount }));
+
   return {
     from: from.toISOString(),
     to: end.toISOString(),
@@ -396,6 +428,7 @@ export async function getProjectUsageBreakdown(
       limit: topNamesLimit,
     },
     byEnvironment,
+    byInstrumentationScope,
     usageRecordedFrom: ledgerStart?.toISOString() ?? null,
   };
 }
