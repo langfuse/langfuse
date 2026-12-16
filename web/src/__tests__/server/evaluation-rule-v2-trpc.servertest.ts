@@ -504,6 +504,33 @@ describe("evaluation rule v2 tRPC", () => {
     }
   });
 
+  it("keeps the stored session idle time when saving the trace idle time", async () => {
+    await prisma.tracingReadinessSettings.create({
+      data: { projectId, traceIdleMs: 120_000, sessionIdleMs: 1_800_000 },
+    });
+    try {
+      await expect(
+        caller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 300_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: 300_000 });
+      expect(
+        await prisma.tracingReadinessSettings.findUnique({
+          where: { projectId },
+          select: { traceIdleMs: true, sessionIdleMs: true },
+        }),
+      ).toEqual({ traceIdleMs: 300_000, sessionIdleMs: 1_800_000 });
+    } finally {
+      await prisma.tracingReadinessSettings.deleteMany({
+        where: { projectId },
+      });
+      await prisma.auditLog.deleteMany({
+        where: { projectId, resourceType: "project", resourceId: projectId },
+      });
+    }
+  });
+
   it("rejects reads and writes for another project", async () => {
     await expect(
       caller.evalsV2.rules.list({ projectId: otherProjectId }),
