@@ -93,6 +93,7 @@ import {
   type ClaimCarryCounts,
   type ClaimTopicState,
   collapsedFit,
+  COLLAPSE_CHECK_VERSION,
   type CollapsedFit,
   evaluateClaimBase,
   matchTopicContinuity,
@@ -369,6 +370,8 @@ function resolveClaim(input: {
   claimBase: ClaimBase | undefined;
   /** A carried map was replaced by this fresh fit. */
   rebased?: true;
+  /** Carried through an unusable fit before the current collapse check judged it. */
+  unchecked?: true;
 } {
   const {
     scope,
@@ -414,6 +417,7 @@ function resolveClaim(input: {
     return {
       claim: { applied: true },
       claimBase: decision.previousBase ?? undefined,
+      ...(decision.reason === "collapse_unchecked" && { unchecked: true }),
     };
 
   logger.info("Topics claim rule rebased map", {
@@ -892,6 +896,10 @@ async function clusterFacet(
       ...run,
       config: {
         ...run.config,
+        // A map carried before the current check judged it stays unchecked until a usable fit replaces it.
+        collapseCheck: resolved.some((entry) => entry.unchecked)
+          ? previous?.config.collapseCheck
+          : COLLAPSE_CHECK_VERSION,
         ...(perLabel
           ? labelConfig
           : {
