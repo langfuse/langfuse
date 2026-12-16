@@ -1,8 +1,7 @@
 import { type ReactNode } from "react";
 
-import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { GatewayBulkTargetsDialog } from "@/src/features/ai-gateway/components/GatewayBulkTargetsDialog/GatewayBulkTargetsDialog";
+import { GatewayPolicyBulkTargetsDialog } from "@/src/features/ai-gateway/components/GatewayPolicyBulkTargetsDialog/GatewayPolicyBulkTargetsDialog";
 import {
   GatewayRateLimitFormDialog,
   type GatewayRateLimitFormValues,
@@ -19,12 +18,15 @@ import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGate
 import { useGatewayTargetPicker } from "@/src/features/ai-gateway/hooks/useGatewayTargetPicker";
 import { useInvalidateGatewayRateLimits } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayRateLimits";
 import type { GatewayRateLimitRow } from "@/src/features/ai-gateway/types/gatewayRateLimit";
+import type { GatewayTargetAssignmentInput } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import {
   api,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
   type RouterInputs,
 } from "@/src/utils/api";
+
+const RATE_LIMIT_ERROR_SCOPE = "ai-gateway-rate-limits";
 
 type BulkTargetsInput =
   RouterInputs["aiGateway"]["rateLimits"]["setAssignments"]["target"];
@@ -55,16 +57,16 @@ export function GatewayRateLimitDialogController({
   const invalidateRateLimits = useInvalidateGatewayRateLimits(organizationId);
   const createMutation = api.aiGateway.rateLimits.create.useMutation({
     onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-rate-limits"),
+      reportTrpcErrorWithoutToast(error, RATE_LIMIT_ERROR_SCOPE),
   });
   const updateMutation = api.aiGateway.rateLimits.update.useMutation({
     onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-rate-limits"),
+      reportTrpcErrorWithoutToast(error, RATE_LIMIT_ERROR_SCOPE),
   });
   const bulkTargetsMutation =
     api.aiGateway.rateLimits.setAssignments.useMutation({
       onError: (error) =>
-        reportTrpcErrorWithoutToast(error, "ai-gateway-rate-limits"),
+        reportTrpcErrorWithoutToast(error, RATE_LIMIT_ERROR_SCOPE),
     });
 
   const isPending =
@@ -72,28 +74,59 @@ export function GatewayRateLimitDialogController({
     updateMutation.isPending ||
     bulkTargetsMutation.isPending;
 
+  const canCloseDialog = () => !isPending;
+
   const resetMutations = () => {
     if (createMutation.status !== "idle") createMutation.reset();
     if (updateMutation.status !== "idle") updateMutation.reset();
     if (bulkTargetsMutation.status !== "idle") bulkTargetsMutation.reset();
   };
 
+  const handleSaveBulkTargets = (
+    target: BulkTargetsInput,
+    assignments: GatewayTargetAssignmentInput[],
+  ) =>
+    bulkTargetsMutation.mutateAsync({
+      orgId: organizationId,
+      target,
+      assignments,
+    });
+
   return (
     <DialogController<RateLimitDialogState>
-      onBeforeClose={() => !isPending}
+      onBeforeClose={canCloseDialog}
       onDismiss={resetMutations}
-      renderDialog={({ state, isOpen, closeDialog }) => (
-        <RateLimitDialogContent
-          organizationId={organizationId}
-          state={state}
-          isOpen={isOpen}
-          closeDialog={closeDialog}
-          createMutation={createMutation}
-          updateMutation={updateMutation}
-          bulkTargetsMutation={bulkTargetsMutation}
-          invalidateRateLimits={invalidateRateLimits}
-        />
-      )}
+      renderDialog={({ state, isOpen, closeDialog }) =>
+        state.mode === "bulkTargets" ? (
+          <GatewayPolicyBulkTargetsDialog
+            organizationId={organizationId}
+            isOpen={isOpen}
+            target={state.target}
+            selectedCount={state.selectedCount}
+            initialAssignments={state.initialAssignments}
+            everyoneOption={GATEWAY_DEFAULT_EVERYONE_OPTION}
+            subjectSingular="rate limit"
+            subjectPlural="rate limits"
+            isSubmitting={bulkTargetsMutation.isPending}
+            errorMessage={bulkTargetsMutation.error?.message ?? null}
+            errorReportScope={RATE_LIMIT_ERROR_SCOPE}
+            onSave={handleSaveBulkTargets}
+            onInvalidate={invalidateRateLimits}
+            onAfterSave={state.onAfterSave}
+            onClose={closeDialog}
+          />
+        ) : (
+          <RateLimitDialogContent
+            organizationId={organizationId}
+            state={state}
+            isOpen={isOpen}
+            closeDialog={closeDialog}
+            createMutation={createMutation}
+            updateMutation={updateMutation}
+            invalidateRateLimits={invalidateRateLimits}
+          />
+        )
+      }
     >
       {({ openDialog }) => children({ openDialog })}
     </DialogController>
@@ -107,11 +140,10 @@ function RateLimitDialogContent({
   closeDialog,
   createMutation,
   updateMutation,
-  bulkTargetsMutation,
   invalidateRateLimits,
 }: {
   organizationId: string;
-  state: RateLimitDialogState;
+  state: Exclude<RateLimitDialogState, { mode: "bulkTargets" }>;
   isOpen: boolean;
   closeDialog: () => void;
   createMutation: ReturnType<
@@ -120,85 +152,37 @@ function RateLimitDialogContent({
   updateMutation: ReturnType<
     typeof api.aiGateway.rateLimits.update.useMutation
   >;
-  bulkTargetsMutation: ReturnType<
-    typeof api.aiGateway.rateLimits.setAssignments.useMutation
-  >;
   invalidateRateLimits: () => Promise<void>;
 }) {
-  const needsModels = state.mode !== "bulkTargets";
   const enabledModels = useGatewayEnabledModels(organizationId, {
-    enabled: isOpen && needsModels,
+    enabled: isOpen,
   });
   const targetPicker = useGatewayTargetPicker(organizationId, isOpen);
 
-  if (state.mode === "bulkTargets") {
-    const handleBulkSubmit = async (targets: AsyncAutocompleteOption[]) => {
-      const assignments = targetOptionsToAssignments(targets);
-      try {
-        await bulkTargetsMutation.mutateAsync({
-          orgId: organizationId,
-          target: state.target,
-          assignments,
-        });
-        await invalidateRateLimits();
-        state.onAfterSave();
-        closeDialog();
-      } catch (error) {
-        reportNonTrpcError(error, "ai-gateway-rate-limits");
-      }
-    };
-
-    return (
-      <GatewayBulkTargetsDialog
-        selectedCount={state.selectedCount}
-        initialTargets={
-          state.initialAssignments
-            ? assignmentsToTargetOptions(state.initialAssignments, {
-                everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
-              })
-            : []
-        }
-        targetPicker={targetPicker}
-        everyoneOption={GATEWAY_DEFAULT_EVERYONE_OPTION}
-        subjectSingular="rate limit"
-        subjectPlural="rate limits"
-        isSubmitting={bulkTargetsMutation.isPending}
-        errorMessage={bulkTargetsMutation.error?.message ?? null}
-        onSubmit={handleBulkSubmit}
-      />
-    );
-  }
-
   const handleFormSubmit = async (values: GatewayRateLimitFormValues) => {
-    const assignments = targetOptionsToAssignments(values.targets);
+    const writeFields = {
+      orgId: organizationId,
+      name: values.name,
+      requestsPerMinute: values.requestsPerMinute,
+      modelPatterns: values.modelPatterns,
+      callerScope: values.callerScope,
+      modelScope: values.modelScope,
+      assignments: targetOptionsToAssignments(values.targets),
+    };
     try {
       if (state.mode === "create") {
-        await createMutation.mutateAsync({
-          orgId: organizationId,
-          name: values.name,
-          requestsPerMinute: values.requestsPerMinute,
-          modelPatterns: values.modelPatterns,
-          callerScope: values.callerScope,
-          modelScope: values.modelScope,
-          assignments,
-        });
+        await createMutation.mutateAsync(writeFields);
       } else {
         await updateMutation.mutateAsync({
-          orgId: organizationId,
+          ...writeFields,
           id: state.rateLimit.id,
-          name: values.name,
-          requestsPerMinute: values.requestsPerMinute,
-          modelPatterns: values.modelPatterns,
-          callerScope: values.callerScope,
-          modelScope: values.modelScope,
           expectedUpdatedAt: state.rateLimit.updatedAt,
-          assignments,
         });
       }
       await invalidateRateLimits();
       closeDialog();
     } catch (error) {
-      reportNonTrpcError(error, "ai-gateway-rate-limits");
+      reportNonTrpcError(error, RATE_LIMIT_ERROR_SCOPE);
     }
   };
 
