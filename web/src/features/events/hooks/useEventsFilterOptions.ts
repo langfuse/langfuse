@@ -259,6 +259,31 @@ export function useEventsFilterOptions({
     timeRange: undefined,
   });
 
+  // A filter edit moves a facet between the bulk query and its own per-column
+  // query, so neither query's previous data holds that facet's options: it
+  // would blank and shift the list under the cursor. Placeholders fall back to
+  // the column's most recently loaded options anywhere in the cache.
+  const queryClient = useQueryClient();
+  const lastLoadedOptions = <C extends EventFilterOptionColumn>(
+    column: C,
+  ): FilterOptionsData[C] | undefined => {
+    let latest:
+      | { updatedAt: number; options: FilterOptionsData[C] }
+      | undefined;
+    for (const query of queryClient.getQueryCache().findAll({
+      queryKey: getQueryKey(api.events.filterOptions, { projectId }, "query"),
+    })) {
+      const options = (query.state.data as FilterOptionsData | undefined)?.[
+        column
+      ];
+      if (options === undefined) continue;
+      if (!latest || query.state.dataUpdatedAt > latest.updatedAt) {
+        latest = { updatedAt: query.state.dataUpdatedAt, options };
+      }
+    }
+    return latest?.options;
+  };
+
   // Eager bulk query: one ClickHouse scan for the plan's shared columns. Only
   // this query carries includeApproxCount, so the approximate total ("Total ≈
   // X") is computed once here (riding this scan), not per lazy per-column facet.
@@ -275,15 +300,27 @@ export function useEventsFilterOptions({
       ...FILTER_OPTION_QUERY_OPTIONS,
       meta: countPlaceholderOptions.meta,
       // Facets remain visible across scopes; counts also require matching scope.
-      placeholderData: (previousData, previousQuery) =>
-        countPlaceholderOptions.placeholderData(previousData, previousQuery) ??
-        (previousData
-          ? {
-              ...previousData,
-              approxTotalCount: null,
-              approxTotalCountIsPartial: false,
-            }
-          : undefined),
+      placeholderData: (previousData, previousQuery) => {
+        if (!previousData) return undefined;
+        const placeholder = countPlaceholderOptions.placeholderData(
+          previousData,
+          previousQuery,
+        ) ?? {
+          ...previousData,
+          approxTotalCount: null,
+          approxTotalCountIsPartial: false,
+        };
+        const returningColumns = (plan.bulk.columns ?? []).filter(
+          (column) => placeholder[column] === undefined,
+        );
+        if (returningColumns.length === 0) return placeholder;
+        return Object.assign(
+          { ...placeholder },
+          ...returningColumns.map((column) => ({
+            [column]: lastLoadedOptions(column),
+          })),
+        );
+      },
     },
   );
 
@@ -326,32 +363,6 @@ export function useEventsFilterOptions({
     [perColumnPlan],
   );
 
-  // useQueries starts a fresh observer whenever a query's key changes, so the
-  // shared `placeholderData: (prev) => prev` never sees a per-column facet's
-  // previous options: every filter edit would blank the facet and shift the
-  // list under the cursor. Fall back to that column's most recent options in
-  // the cache — its previous per-column query, or the bulk payload it left.
-  const queryClient = useQueryClient();
-  const lastLoadedColumnOptions = (
-    column: EventFilterOptionColumn,
-  ): FilterOptionsData | undefined => {
-    let latest: { updatedAt: number; data: FilterOptionsData } | undefined;
-    for (const query of queryClient.getQueryCache().findAll({
-      queryKey: getQueryKey(api.events.filterOptions, { projectId }, "query"),
-    })) {
-      const data = query.state.data as FilterOptionsData | undefined;
-      if (data?.[column] === undefined) continue;
-      if (!latest || query.state.dataUpdatedAt > latest.updatedAt) {
-        latest = { updatedAt: query.state.dataUpdatedAt, data };
-      }
-    }
-    if (!latest) return undefined;
-    return Object.assign(
-      { approxTotalCount: null, approxTotalCountIsPartial: false },
-      { [column]: latest.data[column] },
-    );
-  };
-
   const lazyResult = api.useQueries(
     (t) =>
       perColumnPlan.map(({ column, filter }) =>
@@ -360,8 +371,17 @@ export function useEventsFilterOptions({
           {
             enabled,
             ...FILTER_OPTION_QUERY_OPTIONS,
-            placeholderData: (previousData) =>
-              previousData ?? lastLoadedColumnOptions(column),
+            // useQueries starts a fresh observer whenever a key changes, so
+            // previousData is only set when the key did not change.
+            placeholderData: (previousData) => {
+              if (previousData) return previousData;
+              const options = lastLoadedOptions(column);
+              if (options === undefined) return undefined;
+              return Object.assign(
+                { approxTotalCount: null, approxTotalCountIsPartial: false },
+                { [column]: options },
+              );
+            },
           },
         ),
       ),

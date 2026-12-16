@@ -214,9 +214,10 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     expect(result.current.isApproxTotalCountLoading).toBe(false);
   });
 
-  it("keeps a self-excluded facet's options while its refined query reloads", () => {
+  it("keeps a facet's options while its refined query reloads", () => {
     const environment = [{ value: "production", count: 120 }];
     mocks.perColumnData.environment = { environment };
+    mocks.bulkClient = mocks.queryClient;
     const initial: Parameters<typeof useEventsFilterOptions>[0] = {
       projectId: "p",
       startTimeFilter: [START_TIME],
@@ -231,6 +232,12 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
 
     mocks.perColumnPending = true;
     rerender({ ...initial, refiningFilter: [ENV_PROD, LEVEL_ERROR] });
+
+    expect(result.current.filterOptions.environment).toEqual(environment);
+    expect(result.current.loadingColumns?.has("environment")).toBe(false);
+
+    // Clearing its own condition moves the facet back into the bulk query.
+    rerender({ ...initial, refiningFilter: [LEVEL_ERROR] });
 
     expect(result.current.filterOptions.environment).toEqual(environment);
     expect(result.current.loadingColumns?.has("environment")).toBe(false);
