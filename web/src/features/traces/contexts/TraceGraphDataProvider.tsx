@@ -177,7 +177,9 @@ export function TraceGraphDataProvider({
   }, [query.data, sessionQuery.data, sessionId, observations]);
 
   const isError = query.isError;
-  const isTooLargeError = isTooLargeQueryError(query.error);
+  const isTooLargeError = isTooLargeQueryError(query.error, {
+    requireSizeMessage: true,
+  });
   const isRetrying = query.isFetching && query.isError;
 
   const { refetch: refetchTraces } = tracesQuery;
@@ -196,11 +198,11 @@ export function TraceGraphDataProvider({
   }, [sessionId, isV4, refetchSession, refetchEvents, refetchTraces]);
 
   const graphAvailability = useMemo<GraphAvailability>(() => {
-    if (exceedsThreshold || isTooLargeError) {
+    if (exceedsThreshold) {
       return { available: false, reason: "too-large" };
     }
     return resolveGraphAvailability(agentGraphData);
-  }, [exceedsThreshold, isTooLargeError, agentGraphData]);
+  }, [exceedsThreshold, agentGraphData]);
   const isGraphViewAvailable = graphAvailability.available;
   const isAgentGraph =
     graphAvailability.available && graphAvailability.isAgentGraph;

@@ -23,6 +23,14 @@ import {
   toDomainArrayWithStringifiedMetadata,
 } from "@/src/utils/clientSideDomainTypes";
 import { partition } from "lodash";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
+
+export interface RootIOStatus {
+  isError: boolean;
+  isTooLarge: boolean;
+  isRetrying: boolean;
+  refetch: () => void;
+}
 
 interface UseEventsTraceDataProps {
   projectId: string;
@@ -52,6 +60,7 @@ interface UseEventsTraceDataResult {
   truncatedAtObservations: number | undefined;
   /** `data` is the previously loaded trace, kept on screen while this one loads. */
   isPlaceholderData: boolean;
+  rootIOStatus: RootIOStatus;
   refetch: () => void;
 }
 
@@ -219,10 +228,31 @@ export function useEventsTraceData(
 
   const { refetch: refetchEvents } = eventsQuery;
   const { refetch: refetchScores } = scoresQuery;
+  const { refetch: refetchRootIOQuery } = rootIOQuery;
+  const refetchRootIO = useCallback(() => {
+    refetchRootIOQuery?.();
+  }, [refetchRootIOQuery]);
   const refetch = useCallback(() => {
     refetchEvents();
     refetchScores();
-  }, [refetchEvents, refetchScores]);
+    refetchRootIO();
+  }, [refetchEvents, refetchScores, refetchRootIO]);
+
+  const isRootIOError = Boolean(rootIOQuery.isError && !rootIOQuery.data?.[0]);
+  const isRootIOTooLarge = Boolean(
+    rootIOQuery.isError &&
+    isTooLargeQueryError(rootIOQuery.error, { requireSizeMessage: true }),
+  );
+  const isRetryingRootIO = Boolean(rootIOQuery.isFetching);
+  const rootIOStatus = useMemo<RootIOStatus>(
+    () => ({
+      isError: isRootIOError,
+      isTooLarge: isRootIOTooLarge,
+      isRetrying: isRetryingRootIO,
+      refetch: refetchRootIO,
+    }),
+    [isRootIOError, isRootIOTooLarge, isRetryingRootIO, refetchRootIO],
+  );
 
   return {
     data: shown.data,
@@ -232,6 +262,7 @@ export function useEventsTraceData(
     error: eventsQuery.error,
     truncatedAtObservations: shown.truncatedAtObservations,
     isPlaceholderData,
+    rootIOStatus,
     refetch,
   };
 }

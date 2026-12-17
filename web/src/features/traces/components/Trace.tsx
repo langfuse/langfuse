@@ -7,6 +7,7 @@ import {
   TraceDataProvider,
   useTraceData,
 } from "@/src/features/traces/contexts/TraceDataProvider";
+import { type RootIOStatus } from "@/src/features/events/hooks/useEventsTraceData";
 import { ViewPreferencesProvider } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import {
   SelectionProvider,
@@ -79,6 +80,7 @@ export type TraceProps = {
   truncatedAtObservations?: number;
   /** This is the previous trace, kept on screen while the next one loads. */
   isPlaceholderData?: boolean;
+  rootIOStatus?: RootIOStatus;
 };
 
 const DESKTOP_LAYOUTS = {
@@ -313,6 +315,7 @@ function TraceWithSelection({
   projectId,
   truncatedAtObservations,
   isPlaceholderData = false,
+  rootIOStatus,
   desktopLayout,
   context,
   header,
@@ -325,6 +328,7 @@ function TraceWithSelection({
   | "projectId"
   | "truncatedAtObservations"
   | "isPlaceholderData"
+  | "rootIOStatus"
   | "context"
   | "header"
 > & {
@@ -459,6 +463,7 @@ function TraceWithSelection({
           detachedObservationIsMisplaced={detachedIsMisplaced}
           truncatedAtObservations={scopedTruncation}
           isPlaceholderData={isPlaceholderData}
+          rootIOStatus={rootIOStatus}
           isNavigationReady={
             !isPlaceholderData &&
             (!scopeToSession || !!sessionData || sessionQuery.isError)

@@ -110,21 +110,44 @@ describe("TraceGraphDataProvider", () => {
     });
     expect(refetchEvents).toHaveBeenCalledTimes(1);
 
+    // Transient 422 resource errors (e.g. ClickHouse timeout/overcommit) remain retryable
+    // and do not falsely disable the Graph tab as "too many observations".
     mocks.eventsGraph.mockReturnValue({
       data: undefined,
       isLoading: false,
       isError: true,
       isFetching: false,
-      error: { data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 } },
+      error: {
+        message: "Your query could not be completed.",
+        data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 },
+      },
+      refetch: refetchEvents,
+    });
+    rerender();
+
+    expect(result.current.isError).toBe(true);
+    expect(result.current.isTooLargeError).toBe(false);
+    expect(result.current.graphAvailability).not.toEqual({
+      available: false,
+      reason: "too-large",
+    });
+
+    // Result-size 422 sets isTooLargeError for the inline graph view state.
+    mocks.eventsGraph.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      isFetching: false,
+      error: {
+        message:
+          "The query result is too large. Try a shorter date range or add more specific filters.",
+        data: { code: "UNPROCESSABLE_CONTENT", httpStatus: 422 },
+      },
       refetch: refetchEvents,
     });
     rerender();
 
     expect(result.current.isError).toBe(true);
     expect(result.current.isTooLargeError).toBe(true);
-    expect(result.current.graphAvailability).toEqual({
-      available: false,
-      reason: "too-large",
-    });
   });
 });

@@ -314,6 +314,21 @@ export function ConnectedObservationDetailView({
       : undefined;
 
   const showObservationError = isObservationError && !observationWithIO;
+  const observationErrorState = (
+    <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center p-6">
+      {isObservationTooLarge ? (
+        <p role="status" className="text-muted-foreground text-center text-sm">
+          This observation is too large to show here
+        </p>
+      ) : (
+        <InlineErrorState
+          message="Couldn't load this observation"
+          onRetry={refetchObservation}
+          isRetrying={isRetryingObservation}
+        />
+      )}
+    </div>
+  );
 
   // For backward compatibility, create observationWithIO query-like object
   const observationWithIOCompat = {
@@ -416,7 +431,7 @@ export function ConnectedObservationDetailView({
                     "flex shrink-0 items-center",
                     !(
                       selectedTab === "log" ||
-                      selectedTab === "attributes" ||
+                      (selectedTab === "attributes" && !showObservationError) ||
                       (selectedTab === "preview" &&
                         isPrettyViewAvailable &&
                         !showObservationError)
@@ -506,22 +521,7 @@ export function ConnectedObservationDetailView({
 
             <Tabs.Content value="preview" layout="fill">
               {showObservationError ? (
-                <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center p-6">
-                  {isObservationTooLarge ? (
-                    <p
-                      role="status"
-                      className="text-muted-foreground text-center text-sm"
-                    >
-                      This observation is too large to show here
-                    </p>
-                  ) : (
-                    <InlineErrorState
-                      message="Couldn't load this observation"
-                      onRetry={refetchObservation}
-                      isRetrying={isRetryingObservation}
-                    />
-                  )}
-                </div>
+                observationErrorState
               ) : (
                 <ObservationPreview
                   currentView={currentView}
@@ -598,18 +598,22 @@ export function ConnectedObservationDetailView({
             </Tabs.Content>
 
             <Tabs.Content value="attributes" layout="fill">
-              <DetailAttributesTab
-                observation={{
-                  attributes,
-                  attributesAnchorTime: observation.startTime,
-                  modelParameters,
-                }}
-                metadata={observationWithIOCompat.data?.metadata ?? undefined}
-                parsedMetadata={parsedMetadata}
-                objectId={observation.id}
-                projectId={projectId}
-                currentView={selectedViewTab}
-              />
+              {showObservationError ? (
+                observationErrorState
+              ) : (
+                <DetailAttributesTab
+                  observation={{
+                    attributes,
+                    attributesAnchorTime: observation.startTime,
+                    modelParameters,
+                  }}
+                  metadata={observationWithIOCompat.data?.metadata ?? undefined}
+                  parsedMetadata={parsedMetadata}
+                  objectId={observation.id}
+                  projectId={projectId}
+                  currentView={selectedViewTab}
+                />
+              )}
             </Tabs.Content>
 
             {showScoresTab ? (
