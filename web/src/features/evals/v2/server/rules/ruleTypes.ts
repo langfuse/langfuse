@@ -85,17 +85,19 @@ export const CreateRuleSchema = RuleMetadataSchema.extend({
 });
 
 /** Assignment shape matches CreateRuleSchema; transcript mapping checks live in RuleService.prepareAssignments. */
-export const CreateTraceTranscriptRuleSchema = RuleMetadataSchema.extend({
+const TranscriptRuleSchema = RuleMetadataSchema.extend({
   projectId: z.string(),
-  targetObject: z.literal(EvalTargetObject.TRACE_TRANSCRIPT),
   enabled: z.boolean(),
   evaluatorAssignments: z.array(RuleAssignmentInputSchema).max(100),
 });
 
-export const CreateSessionTranscriptRuleSchema =
-  CreateTraceTranscriptRuleSchema.extend({
-    targetObject: z.literal(EvalTargetObject.SESSION_TRANSCRIPT),
-  });
+export const CreateTraceTranscriptRuleSchema = TranscriptRuleSchema.extend({
+  targetObject: z.literal(EvalTargetObject.TRACE_TRANSCRIPT),
+});
+
+export const CreateSessionTranscriptRuleSchema = TranscriptRuleSchema.extend({
+  targetObject: z.literal(EvalTargetObject.SESSION_TRANSCRIPT),
+});
 
 export const UpdateRuleSchema = RuleIdSchema.extend({
   name: RuleMetadataSchema.shape.name.optional(),
