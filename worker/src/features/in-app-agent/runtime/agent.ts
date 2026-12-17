@@ -74,6 +74,11 @@ import { logger } from "@langfuse/shared/src/server";
 import type { InAppAgentModelConfig } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import { applyPromptCacheToCall } from "./promptCache";
 import {
+  createToolInputRetry,
+  TOOL_INPUT_PROCESSOR_RETRIES,
+  TOOL_INPUT_RETRY_PROCESSOR_ID,
+} from "./toolInputErrors";
+import {
   createInAppAgentLanguageModel,
   getInAppAgentReasoningProviderOptions,
   type InAppAgentLanguageModel,
@@ -1029,6 +1034,7 @@ function withModelTracing(
   callbacks: {
     onStart?: (options: unknown) => void;
     onStreamPart?: (part: unknown) => void;
+    toolInputRetry: ReturnType<typeof createToolInputRetry>;
   },
 ): InAppAgentLanguageModel {
   // Copy provider/supportedUrls after the spread: @ai-sdk/anthropic defines
@@ -1061,14 +1067,16 @@ function withModelTracing(
 
       return {
         ...result,
-        stream: result.stream.pipeThrough(
-          new TransformStream({
-            transform(part, controller) {
-              callbacks.onStreamPart?.(part);
-              controller.enqueue(part);
-            },
-          }),
-        ),
+        stream: result.stream
+          .pipeThrough(
+            new TransformStream({
+              transform(part, controller) {
+                callbacks.onStreamPart?.(part);
+                controller.enqueue(part);
+              },
+            }),
+          )
+          .pipeThrough(callbacks.toolInputRetry.createStreamGuard()),
       };
     },
   };
@@ -1318,9 +1326,11 @@ async function createMastraAdapter(params: {
     // instruction channel so the model receives the same higher-priority
     // guidance on resumed runs.
     let developerGuidance: string | undefined;
+    const toolInputRetry = createToolInputRetry();
     const model = withModelTracing(languageModel, {
       onStart: params.onModelCallStart,
       onStreamPart: params.onModelStreamPart,
+      toolInputRetry,
     });
     const workspace = new Workspace({
       skills: ["/skills"],
@@ -1340,6 +1350,8 @@ async function createMastraAdapter(params: {
       tools,
       workspace,
       maxRetries: 2,
+      outputProcessors: [toolInputRetry.processor],
+      maxProcessorRetries: TOOL_INPUT_PROCESSOR_RETRIES,
       inputProcessors: [
         {
           id: "workspace-tracing",
@@ -1535,6 +1547,9 @@ type MastraApprovalStreamChunk = {
   type?: string;
   runId?: string;
   payload?: {
+    output?: {
+      steps?: { tripwire?: { processorId?: string; reason?: string } }[];
+    };
     toolCallId?: string;
     toolName?: string;
     args?: unknown;
@@ -1573,6 +1588,14 @@ export function patchMastraToolErrors(adapter: MastraAgent) {
       ...processor,
       handleChunk(chunk: unknown) {
         const mastraChunk = chunk as MastraApprovalStreamChunk;
+
+        if (mastraChunk?.type === "finish") {
+          const tripwire = mastraChunk.payload?.output?.steps?.at(-1)?.tripwire;
+          if (tripwire?.processorId === TOOL_INPUT_RETRY_PROCESSOR_ID) {
+            callbacks.onError(new Error(tripwire.reason));
+            return true;
+          }
+        }
 
         if (mastraChunk?.type === "tool-error") {
           const {
