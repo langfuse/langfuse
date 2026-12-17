@@ -1196,26 +1196,16 @@ export default function ScoresTable({
     setColumnVisibility(next);
   };
 
-  const visibleScores = useMemo(
-    () =>
-      enrichedScores?.filter((score) => !pendingDeletedScoreIds.has(score.id)),
-    [enrichedScores, pendingDeletedScoreIds],
-  );
-  const hiddenOnCurrentPage =
-    (enrichedScores?.length ?? 0) - (visibleScores?.length ?? 0);
-  const visibleTotalCount =
-    totalCount !== null ? Math.max(0, totalCount - hiddenOnCurrentPage) : null;
-
   const visibleSelectedScoreIds = useMemo(
     () =>
       Object.keys(selectedRows).filter((scoreId) =>
-        (visibleScores ?? []).some((s) => s.id === scoreId),
+        scores.data?.scores.map((s) => s.id).includes(scoreId),
       ),
-    [selectedRows, visibleScores],
+    [selectedRows, scores.data?.scores],
   );
 
   const selectedScoreCount = selectAll
-    ? visibleTotalCount
+    ? totalCount
     : visibleSelectedScoreIds.length;
 
   if (
@@ -1352,7 +1342,7 @@ export default function ScoresTable({
                 setSelectAll,
                 selectedRowIds: visibleSelectedScoreIds,
                 setRowSelection: setSelectedRows,
-                totalCount: visibleTotalCount,
+                totalCount,
                 ...paginationState,
               }}
               hideMobileFilterControls
@@ -1424,26 +1414,23 @@ export default function ScoresTable({
               <DataTable
                 tableName="scores"
                 columns={columns}
+                getRowClassName={(row) =>
+                  pendingDeletedScoreIds.has(row.id)
+                    ? "opacity-50 line-through"
+                    : ""
+                }
                 noResultsMessage={
-                  hiddenOnCurrentPage > 0 ? (
-                    <div className="flex flex-col items-center">
-                      <span>
-                        Selected scores on this page are queued for deletion.
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center">
-                      <span>No scores found.</span>
-                      <a
-                        href="https://langfuse.com/faq/all/what-are-scores"
-                        className="text-primary pointer-events-auto italic underline"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        What are scores?
-                      </a>
-                    </div>
-                  )
+                  <div className="flex flex-col items-center">
+                    <span>No scores found.</span>
+                    <a
+                      href="https://langfuse.com/faq/all/what-are-scores"
+                      className="text-primary pointer-events-auto italic underline"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      What are scores?
+                    </a>
+                  </div>
                 }
                 data={
                   scores.isPending || isViewLoading
@@ -1457,11 +1444,11 @@ export default function ScoresTable({
                       : {
                           isLoading: false,
                           isError: false,
-                          data: visibleScores ?? [],
+                          data: enrichedScores ?? [],
                         }
                 }
                 pagination={{
-                  totalCount: visibleTotalCount,
+                  totalCount,
                   onChange: setPaginationState,
                   state: paginationState,
                 }}
