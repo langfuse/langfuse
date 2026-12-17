@@ -1,5 +1,6 @@
 import { Grip } from "@langfuse/icons";
 import { useState } from "react";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { env } from "@/src/env.mjs";
@@ -28,6 +29,9 @@ export function AppSwitcher() {
           {...props}
           className="bg-popover text-popover-foreground flex w-72 flex-col gap-0.5 rounded-md border p-1 shadow-md"
         >
+          <div className="flex px-2 pt-1.5 pb-1">
+            <FeatureReleaseStatus status="internal" />
+          </div>
           {APP_SWITCHER_APPS.map((app) => {
             const content = (
               <>
@@ -72,10 +76,9 @@ export function AppSwitcher() {
                 key={app.id}
                 href={app.href}
                 className={rowClassName}
-                onClick={() => {
-                  capture("app_switcher:app_clicked", { app: app.id });
-                  setOpen(false);
-                }}
+                onClick={() =>
+                  capture("app_switcher:app_clicked", { app: app.id })
+                }
               >
                 {content}
               </a>
