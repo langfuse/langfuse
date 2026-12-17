@@ -12,7 +12,7 @@ import * as checkProjectAccess from "@/src/features/rbac/utils/checkProjectAcces
 import handler from "@/src/pages/api/reports/[reportId]/export";
 import { type ReportBlock } from "@/src/features/reports/schema";
 import { saveDraft } from "@/src/features/reports/server/services/reportService";
-import { MAX_EXPORT_LIVE_BLOCKS } from "@/src/features/reports/server/services/reportExportService";
+import { MAX_EXPORT_LIVE_BLOCKS } from "@/src/features/reports/server/exportLimits";
 
 const { mockGetServerAuthSession } = vi.hoisted(() => ({
   mockGetServerAuthSession: vi.fn(),

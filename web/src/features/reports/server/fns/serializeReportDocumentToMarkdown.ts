@@ -386,7 +386,7 @@ function serializeTextBlockNode(
       .join("\n");
   }
   if (node.type === "list_item") {
-    return serializeListItem(item, "- ", links);
+    return serializeListItem(node, "- ", links);
   }
   return serializeInlineNode(node, links);
 }

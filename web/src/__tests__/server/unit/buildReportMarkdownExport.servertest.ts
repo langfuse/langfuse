@@ -7,9 +7,9 @@ import {
 import { type ReportBlock } from "@/src/features/reports/schema";
 import {
   buildReportMarkdownExport,
-  MAX_EXPORT_UNCOMPRESSED_BYTES,
   type ReportExportSnapshot,
 } from "@/src/features/reports/server/fns/buildReportMarkdownExport";
+import { MAX_EXPORT_UNCOMPRESSED_BYTES } from "@/src/features/reports/server/exportLimits";
 
 const TIME_RANGE = {
   fromTimestamp: "2026-12-09T00:00:00.000Z",
@@ -714,8 +714,14 @@ describe("buildReportMarkdownExport", () => {
     }));
     const pieRows = pieSeries.map((series) => ({
       seriesId: series.id,
+      queryId: "q1",
+      metricId: "m1",
       queryLabel: series.label,
+      metricLabel: "Count",
+      time: null,
+      dimensions: { providedModelName: series.label },
       value: 10,
+      unit: "count" as const,
     }));
 
     const result = buildReportMarkdownExport({
@@ -741,7 +747,10 @@ describe("buildReportMarkdownExport", () => {
                 result: {
                   series: pieSeries,
                   values: pieRows,
-                  timeSeries: [],
+                  bucketTimes: [],
+                  failures: [],
+                  pending: false,
+                  status: "complete",
                 },
               },
             },

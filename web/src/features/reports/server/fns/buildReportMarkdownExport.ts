@@ -6,6 +6,7 @@ import {
   type ReportLayoutSchema,
 } from "../../schema";
 import { getReportProperties } from "../../fns/getReportProperties";
+import { MAX_EXPORT_UNCOMPRESSED_BYTES } from "../exportLimits";
 import {
   type ReportExportDocument,
   serializeReportDocumentToMarkdown,
@@ -162,8 +163,6 @@ function buildInboxReadme({
 
   return `${heading}\n\n${table}\n`;
 }
-
-export const MAX_EXPORT_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
 
 function assertWithinExportByteBudget(bytes: number): void {
   if (bytes > MAX_EXPORT_UNCOMPRESSED_BYTES) {

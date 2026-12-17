@@ -25,6 +25,7 @@ import {
   StoredReportBlockSchema,
 } from "../../schema";
 import { env } from "@/src/env.mjs";
+import { MAX_EXPORT_LIVE_BLOCKS } from "../exportLimits";
 import { type ReportExportSnapshot } from "../fns/buildReportMarkdownExport";
 import { type ReportExportDocument } from "../fns/serializeReportDocumentToMarkdown";
 import { queryReportChart, queryReportTable } from "./reportBlockService";
@@ -32,7 +33,6 @@ import { readRevisionDocuments } from "./reportDocuments";
 import { getReportAppOrigin } from "./reportEntityLinksService";
 
 const MAX_LIVE_BLOCK_CONCURRENCY = 4;
-export const MAX_EXPORT_LIVE_BLOCKS = 50;
 
 const REPORT_DOCUMENT_NOT_FOUND_MESSAGE = "Report document not found.";
 const NO_VISIBLE_DOCUMENTS_MESSAGE =
