@@ -52,3 +52,11 @@ export function findClientMetadata(
     [ALLOWED_SCOPES_METADATA]: client.allowedScopes,
   };
 }
+
+/** clientDisplayName is a client's name as it can be shown: without control or formatting characters, which can make it read as another name, and bounded. */
+export function clientDisplayName(name: string): string {
+  return name
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .trim()
+    .slice(0, 120);
+}
