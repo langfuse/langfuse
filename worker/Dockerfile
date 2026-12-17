@@ -13,6 +13,12 @@
 #   --build-arg MICRO_BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.9
 ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.9
 ARG MICRO_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:9.9
+# Red Hat's nodejs:26 RPMs rebuilt with backported Node security fixes
+# (scripts/docker/nodejs-rpm/README.md). install-nodejs.sh uses them only while
+# they are newer than the repos' nodejs, and test-node-security-fixes.js fails
+# the build if the installed Node lacks any of the fixes.
+ARG NODEJS_RPM_IMAGE=ghcr.io/langfuse/langfuse-nodejs-rpm:26.15.0-1.lf1-c7d0430196b4@sha256:958b8332e8691bbc145ceba86fc50424f911ee4490743581f7e898fb370fe947
+FROM ${NODEJS_RPM_IMAGE} AS nodejs-rpm
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 
@@ -21,9 +27,13 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 # nodejs-full-i18n is required: the RPM Node is a small-ICU build and V8
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
-RUN dnf -y upgrade && \
-    dnf -y install --setopt=install_weak_deps=0 @nodejs:26/common nodejs-full-i18n && \
-    dnf clean all
+COPY scripts/docker/nodejs-rpm/install-nodejs.sh scripts/docker/nodejs-rpm/test-node-security-fixes.js /opt/nodejs-rpm/
+RUN --mount=type=bind,from=nodejs-rpm,source=/rpms,target=/tmp/nodejs-rpms \
+    dnf -y upgrade && \
+    bash /opt/nodejs-rpm/install-nodejs.sh /tmp/nodejs-rpms \
+    nodejs nodejs-libs npm nodejs-full-i18n openssl-fips-provider openssl-fips-provider-so && \
+    dnf clean all && \
+    node /opt/nodejs-rpm/test-node-security-fixes.js
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
@@ -47,11 +57,10 @@ ARG GID=1001
 # wget keeps exec-style container health checks working (e.g. `wget --spider
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
-RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
-    --setopt=module_platform_id=platform:el9 \
-    --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
-    --disableexcludes=all \
-    install @nodejs:26/minimal nodejs-full-i18n bash coreutils-single sed \
+RUN --mount=type=bind,from=nodejs-rpm,source=/rpms,target=/tmp/nodejs-rpms \
+    NODEJS_INSTALLROOT=/mnt/rootfs bash /opt/nodejs-rpm/install-nodejs.sh /tmp/nodejs-rpms \
+    nodejs nodejs-libs npm nodejs-full-i18n openssl-fips-provider openssl-fips-provider-so \
+    bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
     test "$(rpm --root /mnt/rootfs -q nodejs nodejs-full-i18n)" = "$(rpm -q nodejs nodejs-full-i18n)" && \
     dnf --installroot /mnt/rootfs clean all && \
