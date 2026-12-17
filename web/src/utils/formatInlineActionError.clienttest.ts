@@ -1,16 +1,23 @@
 import { TRPCClientError } from "@trpc/client";
+import { CreateSkillVersionBodySchema } from "@langfuse/shared";
 import { describe, expect, it } from "vitest";
 import { formatInlineActionError } from "./formatInlineActionError";
 
 const FALLBACK = "Couldn't save the alert. Try again.";
 
-const makeTrpcError = (message: string, code?: string) =>
+const makeTrpcError = (message: string, code?: string, zodError?: unknown) =>
   new TRPCClientError(message, {
     result: {
       error: {
         message,
         code: -32603,
-        data: code ? { code } : undefined,
+        data:
+          code || zodError !== undefined
+            ? {
+                ...(code ? { code } : {}),
+                ...(zodError !== undefined ? { zodError } : {}),
+              }
+            : undefined,
       },
     },
   });
@@ -41,7 +48,7 @@ describe("formatInlineActionError", () => {
     ).toBe("You don't have permission to do that.");
   });
 
-  it("falls back on raw status titles and Zod JSON payloads", () => {
+  it("falls back on raw status titles and opaque JSON payloads", () => {
     expect(formatInlineActionError(new Error("Not Found"), FALLBACK)).toBe(
       FALLBACK,
     );
@@ -51,6 +58,63 @@ describe("formatInlineActionError", () => {
         FALLBACK,
       ),
     ).toBe(FALLBACK);
+  });
+
+  it("surfaces client-side ZodError validation issues without falling back to retry copy", () => {
+    let thrown: unknown;
+    try {
+      CreateSkillVersionBodySchema.parse({
+        files: [{ path: "SKILL.md", content: "# Skill" }],
+        commitMessage: "a".repeat(501),
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    const formatted = formatInlineActionError(
+      thrown,
+      "Couldn't save the skill version. Try again.",
+    );
+    expect(formatted).toContain("Commit message:");
+    expect(formatted).toContain("500");
+    expect(formatted).not.toContain("Try again");
+  });
+
+  it("surfaces tRPC Zod validation issues from JSON and flattened payloads", () => {
+    const jsonZodError = makeTrpcError(
+      JSON.stringify([
+        {
+          code: "too_big",
+          maximum: 50,
+          origin: "array",
+          inclusive: true,
+          path: ["tags"],
+          message: "Too big: expected array to have <=50 items",
+        },
+      ]),
+      "BAD_REQUEST",
+    );
+
+    expect(
+      formatInlineActionError(
+        jsonZodError,
+        "Couldn't update the tags. Try again.",
+      ),
+    ).toBe("Tags: Too big: expected array to have <=50 items");
+
+    const flattenedZodError = makeTrpcError("Invalid input", "BAD_REQUEST", {
+      formErrors: [],
+      fieldErrors: {
+        labels: ["The 'latest' label is managed by Langfuse"],
+      },
+    });
+
+    expect(
+      formatInlineActionError(
+        flattenedZodError,
+        "Couldn't update the labels. Try again.",
+      ),
+    ).toBe("Labels: The 'latest' label is managed by Langfuse");
   });
 
   it("preserves actionable domain error messages", () => {
