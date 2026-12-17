@@ -4,6 +4,7 @@ import {
   observationVariableMappingList,
   paginationLimitZod,
   singleFilterList,
+  TRANSCRIPT_TARGET_OBJECTS,
 } from "@langfuse/shared";
 import { z } from "zod";
 
@@ -45,8 +46,7 @@ export const ListRulesSchema = z.object({
       z.enum([
         EvalTargetObject.EVENT,
         EvalTargetObject.EXPERIMENT,
-        EvalTargetObject.TRACE_TRANSCRIPT,
-        EvalTargetObject.SESSION_TRANSCRIPT,
+        ...TRANSCRIPT_TARGET_OBJECTS,
       ]),
     )
     .min(1)

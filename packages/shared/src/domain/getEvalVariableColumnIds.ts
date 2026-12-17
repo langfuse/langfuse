@@ -1,6 +1,6 @@
 import { observationEvalVariableColumns } from "../features/evals/observationForEval";
 import {
-  EvalTargetObject,
+  isTranscriptTargetObject,
   TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
 } from "../features/evals/types";
 
@@ -20,10 +20,7 @@ export function getEvalVariableColumnIds(targetObject?: string) {
       TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID,
     ];
   }
-  if (
-    targetObject === EvalTargetObject.TRACE_TRANSCRIPT ||
-    targetObject === EvalTargetObject.SESSION_TRANSCRIPT
-  ) {
+  if (isTranscriptTargetObject(targetObject)) {
     return [TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID];
   }
   return OBSERVATION_VARIABLE_COLUMN_IDS;

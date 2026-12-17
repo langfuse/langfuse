@@ -4,6 +4,7 @@ import {
   getEvaluatorPromptMessages,
   InvalidRequestError,
   isTraceTranscriptEvalType,
+  isTranscriptTargetObject,
   isExperimentEvaluationRule,
   LangfuseConflictError,
   LangfuseNotFoundError,
@@ -444,9 +445,7 @@ export class RuleService {
             : current.status === JobConfigState.ACTIVE),
         assignmentCount: resultingAssignmentCount,
       });
-      const isTranscriptRule =
-        current.targetObject === EvalTargetObject.TRACE_TRANSCRIPT ||
-        current.targetObject === EvalTargetObject.SESSION_TRANSCRIPT;
+      const isTranscriptRule = isTranscriptTargetObject(current.targetObject);
       const { targetObject, filter } = this.resolveRuleUpdateTarget(
         current,
         input,
