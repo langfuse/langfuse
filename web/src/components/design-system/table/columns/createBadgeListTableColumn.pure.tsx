@@ -13,7 +13,7 @@ import {
 import {
   badgeVariantToColor,
   type BadgeVariant,
-} from "./utils/badgeVariantColor";
+} from "./utils/badgeVariantColor.pure";
 
 type SemanticBadgeVariant = Extract<
   BadgeVariant,
