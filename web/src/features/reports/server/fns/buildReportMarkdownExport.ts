@@ -12,10 +12,13 @@ import {
 } from "./serializeReportDocumentToMarkdown";
 
 export type ReportExportSnapshot = {
+  projectId: string;
   reportId: string;
   title: string;
   revision: number;
   editedAt: Date | null;
+  appOrigin: string | undefined;
+  basePath: string;
   layout: z.output<typeof ReportLayoutSchema>;
   documents: [ReportExportDocument, ...ReportExportDocument[]];
 };
@@ -210,6 +213,13 @@ function buildCopyExport({
     chartMode: "inline",
     assetPrefix: "",
     usedAssetPaths: new Set(),
+    links: {
+      projectId: snapshot.projectId,
+      reportId: snapshot.reportId,
+      revision: snapshot.revision,
+      appOrigin: snapshot.appOrigin,
+      basePath: snapshot.basePath,
+    },
   });
   assertWithinExportByteBudget(Buffer.byteLength(markdown, "utf8"));
 
@@ -238,6 +248,13 @@ function buildDefaultDownloadExport({
     chartMode: "bundle",
     assetPrefix: "",
     usedAssetPaths: new Set(),
+    links: {
+      projectId: snapshot.projectId,
+      reportId: snapshot.reportId,
+      revision: snapshot.revision,
+      appOrigin: snapshot.appOrigin,
+      basePath: snapshot.basePath,
+    },
   });
 
   if (assets.length === 0) {
@@ -278,11 +295,21 @@ function buildInboxDownloadExport({
   const usedFilenames = new Set<string>(["README.md"]);
   const usedAssetPaths = new Set<string>();
   const files: Record<string, Uint8Array> = {};
-  const readmeEntries: InboxReadmeEntry[] = [];
+  const readmeEntries: InboxReadmeEntry[] = snapshot.documents.map(
+    (document, index) => ({
+      filename: allocateDocumentFilename(index, document, usedFilenames),
+      document,
+    }),
+  );
+  const documentFilenames = new Map(
+    readmeEntries.map(({ filename, document }) => [
+      document.documentId,
+      filename,
+    ]),
+  );
   let totalBytes = 0;
 
-  for (const [index, document] of snapshot.documents.entries()) {
-    const filename = allocateDocumentFilename(index, document, usedFilenames);
+  for (const { filename, document } of readmeEntries) {
     const { markdown, assets } = serializeReportDocumentToMarkdown({
       reportTitle: snapshot.title,
       includeReportTitleHeading: false,
@@ -291,6 +318,14 @@ function buildInboxDownloadExport({
       chartMode: "bundle",
       assetPrefix: document.documentId,
       usedAssetPaths,
+      links: {
+        projectId: snapshot.projectId,
+        reportId: snapshot.reportId,
+        revision: snapshot.revision,
+        appOrigin: snapshot.appOrigin,
+        basePath: snapshot.basePath,
+        documentFilenames,
+      },
     });
     const markdownBytes = strToU8(markdown);
     totalBytes += markdownBytes.byteLength;
@@ -302,7 +337,6 @@ function buildInboxDownloadExport({
       assertWithinExportByteBudget(totalBytes);
       files[asset.path] = assetBytes;
     }
-    readmeEntries.push({ filename, document });
   }
 
   const readmeBytes = strToU8(

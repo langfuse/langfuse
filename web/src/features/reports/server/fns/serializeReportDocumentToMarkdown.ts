@@ -7,7 +7,7 @@ import {
 import { groupedMetricTable } from "@/src/features/dashboard-blocks/multi-query/multiQueryTable";
 import { multiQueryFormatter } from "@/src/features/dashboard-blocks/multi-query/multiQueryPresentation";
 import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
-import { assertUnreachable } from "@langfuse/shared";
+import { assertUnreachable, parseReportLink } from "@langfuse/shared";
 import {
   MAX_REPORT_NESTING,
   type InboxPropertyDisplaySchema,
@@ -67,22 +67,103 @@ type SerializedReportAsset = {
 
 type ChartSerializationMode = "bundle" | "inline";
 
+export type ReportExportLinkContext = {
+  projectId: string;
+  reportId: string;
+  revision: number;
+  appOrigin: string | undefined;
+  basePath: string;
+  documentFilenames?: ReadonlyMap<string, string>;
+};
+
 type BlockSerializationContext = {
   resolvedBlocks: Record<string, ResolvedReportBlockData>;
   chartMode: ChartSerializationMode;
   assetPrefix: string;
   usedAssetPaths: Set<string>;
   assets: SerializedReportAsset[];
+  links: ReportExportLinkContext;
 };
 
-function safeLink(href: string): string | undefined {
-  try {
-    const url = new URL(href, "https://report.invalid");
-    if (url.protocol === "https:" || url.protocol === "http:") return href;
-  } catch {
+function normalizeBasePath(basePath: string): string {
+  const trimmed = basePath.trim().replace(/\/+$/, "");
+  if (!trimmed || trimmed === "/") return "";
+  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+}
+
+function toAbsoluteAppUrl(
+  pathWithQueryAndHash: string,
+  appOrigin: string | undefined,
+  basePath: string,
+): string | undefined {
+  if (!appOrigin) return undefined;
+  const normalizedBase = normalizeBasePath(basePath);
+  const normalizedPath = pathWithQueryAndHash.startsWith("/")
+    ? pathWithQueryAndHash
+    : `/${pathWithQueryAndHash}`;
+  const fullPath =
+    normalizedBase &&
+    (normalizedPath === normalizedBase ||
+      normalizedPath.startsWith(`${normalizedBase}/`))
+      ? normalizedPath
+      : `${normalizedBase}${normalizedPath}`;
+  return `${appOrigin.replace(/\/+$/, "")}${fullPath}`;
+}
+
+function resolveMarkdownLink(
+  href: string,
+  links: ReportExportLinkContext,
+): string | undefined {
+  const parsed = parseReportLink(href, {
+    projectId: links.projectId,
+    reportId: links.reportId,
+    origin: links.appOrigin,
+    basePath: links.basePath || undefined,
+  });
+
+  if (parsed.kind === "unsafe") return undefined;
+
+  if (parsed.kind === "document") {
+    const hashSuffix = parsed.hash ? `#${encodeURIComponent(parsed.hash)}` : "";
+    const bundledFilename = links.documentFilenames?.get(parsed.documentId);
+    if (bundledFilename) {
+      return `./${bundledFilename}${hashSuffix}`;
+    }
+    const reportPath = `/project/${encodeURIComponent(links.projectId)}/reports/${encodeURIComponent(links.reportId)}`;
+    const documentPath = `${reportPath}/${encodeURIComponent(parsed.documentId)}?revision=${links.revision}${hashSuffix}`;
+    return toAbsoluteAppUrl(documentPath, links.appOrigin, links.basePath);
+  }
+
+  if (
+    parsed.kind === "trace" ||
+    parsed.kind === "observation" ||
+    parsed.kind === "session" ||
+    parsed.kind === "prompt" ||
+    parsed.kind === "skill"
+  ) {
+    return toAbsoluteAppUrl(parsed.href, links.appOrigin, links.basePath);
+  }
+
+  if (parsed.kind === "external") {
+    try {
+      const url = new URL(parsed.href, "https://report.invalid");
+      if (url.origin === "https://report.invalid") {
+        return toAbsoluteAppUrl(
+          `${url.pathname}${url.search}${url.hash}`,
+          links.appOrigin,
+          links.basePath,
+        );
+      }
+      if (url.protocol === "https:" || url.protocol === "http:") {
+        return parsed.href;
+      }
+    } catch {
+      return undefined;
+    }
     return undefined;
   }
-  return undefined;
+
+  return assertUnreachable(parsed);
 }
 
 function escapeMarkdownText(value: string): string {
@@ -173,7 +254,10 @@ function formatMarkdownTable(
   return lines.join("\n");
 }
 
-function serializeInlineNode(node: ReportTextNode): string {
+function serializeInlineNode(
+  node: ReportTextNode,
+  links: ReportExportLinkContext,
+): string {
   if (node.type === "hard_break") return "  \n";
   if (node.type === "image") {
     return node.attrs.alt
@@ -192,7 +276,7 @@ function serializeInlineNode(node: ReportTextNode): string {
         }
         if (mark.type === "em") return `*${current}*`;
         if (mark.type === "link") {
-          const href = safeLink(mark.attrs.href);
+          const href = resolveMarkdownLink(mark.attrs.href, links);
           if (!href) return current;
           const titlePart = mark.attrs.title
             ? ` "${mark.attrs.title.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
@@ -208,8 +292,11 @@ function serializeInlineNode(node: ReportTextNode): string {
 
 function serializeInlineChildren(
   content: ReportTextNode[] | undefined,
+  links: ReportExportLinkContext,
 ): string {
-  return (content ?? []).map(serializeInlineNode).join("");
+  return (content ?? [])
+    .map((child) => serializeInlineNode(child, links))
+    .join("");
 }
 
 function prefixLines(text: string, prefix: string): string {
@@ -222,9 +309,12 @@ function prefixLines(text: string, prefix: string): string {
 function serializeListItem(
   item: Extract<ReportTextNode, { type: "list_item" }>,
   marker: string,
+  links: ReportExportLinkContext,
 ): string {
   const indent = " ".repeat(marker.length);
-  const blocks = item.content.map(serializeTextBlockNode);
+  const blocks = item.content.map((child) =>
+    serializeTextBlockNode(child, links),
+  );
   const [first = "", ...rest] = blocks;
   const firstLines = first.split("\n");
   const headed = [
@@ -238,12 +328,15 @@ function serializeListItem(
   return `${headed}\n\n${indentedRest}`;
 }
 
-function serializeTextBlockNode(node: ReportTextNode): string {
+function serializeTextBlockNode(
+  node: ReportTextNode,
+  links: ReportExportLinkContext,
+): string {
   if (node.type === "paragraph") {
-    return serializeInlineChildren(node.content);
+    return serializeInlineChildren(node.content, links);
   }
   if (node.type === "heading") {
-    return `${"#".repeat(node.attrs.level)} ${serializeInlineChildren(node.content)}`;
+    return `${"#".repeat(node.attrs.level)} ${serializeInlineChildren(node.content, links)}`;
   }
   if (node.type === "code_block") {
     const code = (node.content ?? []).map((child) => child.text).join("");
@@ -253,22 +346,28 @@ function serializeTextBlockNode(node: ReportTextNode): string {
     return "---";
   }
   if (node.type === "blockquote") {
-    const inner = node.content.map(serializeTextBlockNode).join("\n\n");
+    const inner = node.content
+      .map((child) => serializeTextBlockNode(child, links))
+      .join("\n\n");
     return prefixLines(inner, "> ");
   }
   if (node.type === "bullet_list") {
-    return node.content.map((item) => serializeListItem(item, "- ")).join("\n");
+    return node.content
+      .map((item) => serializeListItem(item, "- ", links))
+      .join("\n");
   }
   if (node.type === "ordered_list") {
     const start = node.attrs?.order ?? 1;
     return node.content
-      .map((item, index) => serializeListItem(item, `${start + index}. `))
+      .map((item, index) =>
+        serializeListItem(item, `${start + index}. `, links),
+      )
       .join("\n");
   }
   if (node.type === "list_item") {
-    return serializeListItem(node, "- ");
+    return serializeListItem(item, "- ", links);
   }
-  return serializeInlineNode(node);
+  return serializeInlineNode(node, links);
 }
 
 function formatUtcRange(timeRange: {
@@ -482,9 +581,10 @@ function allocateAssetPath(
 
 function serializeTextBlock(
   block: Extract<ReportBlock, { schema: "text@1" }>,
+  links: ReportExportLinkContext,
 ): string {
   return block.content
-    .map(serializeTextBlockNode)
+    .map((node) => serializeTextBlockNode(node, links))
     .filter((part) => part.length > 0)
     .join("\n\n");
 }
@@ -575,7 +675,8 @@ function serializeParsedBlock(
   block: Extract<ReportBlock, { schema: "text@1" | "table@1" | "chart@1" }>,
   context: BlockSerializationContext,
 ): string {
-  if (block.schema === "text@1") return serializeTextBlock(block);
+  if (block.schema === "text@1")
+    return serializeTextBlock(block, context.links);
   if (block.schema === "table@1") {
     return serializeTableBlock(block, context.resolvedBlocks);
   }
@@ -647,6 +748,7 @@ export function serializeReportDocumentToMarkdown({
   chartMode,
   assetPrefix,
   usedAssetPaths,
+  links,
 }: {
   reportTitle: string;
   includeReportTitleHeading: boolean;
@@ -655,6 +757,7 @@ export function serializeReportDocumentToMarkdown({
   chartMode: ChartSerializationMode;
   assetPrefix: string;
   usedAssetPaths: Set<string>;
+  links: ReportExportLinkContext;
 }): {
   markdown: string;
   assets: SerializedReportAsset[];
@@ -680,6 +783,7 @@ export function serializeReportDocumentToMarkdown({
     assetPrefix,
     usedAssetPaths,
     assets,
+    links,
   };
   for (const block of document.blocks) {
     sections.push(...serializeUnknownBlock(block, 0, context));

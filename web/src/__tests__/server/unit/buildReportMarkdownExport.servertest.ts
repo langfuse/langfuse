@@ -162,10 +162,13 @@ function makeBaseSnapshot(
   ];
 
   return {
+    projectId: "proj-1",
     reportId: "rep-1",
     title: "Weekly latency report",
     revision: 3,
     editedAt: new Date("2026-12-10T12:00:00.000Z"),
+    appOrigin: "https://cloud.langfuse.com",
+    basePath: "",
     layout: { kind: "default" },
     documents: [
       {
@@ -748,5 +751,88 @@ describe("buildReportMarkdownExport", () => {
     if (result.kind !== "markdown") return;
     expect(result.markdown).toContain("| model-1 | 10 | 4.0% |");
     expect(result.markdown).toContain("| model-25 | 10 | 4.0% |");
+  });
+
+  it("resolves doc:, ./doc, and entity links for both inbox bundles and standalone copy exports", () => {
+    const blocks: ReportBlock[] = [
+      {
+        id: "t-links",
+        schema: "text@1",
+        props: {},
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "See details",
+                marks: [{ type: "link", attrs: { href: "doc:doc-2#summary" } }],
+              },
+              { type: "text", text: ", " },
+              {
+                type: "text",
+                text: "relative doc",
+                marks: [{ type: "link", attrs: { href: "./doc-2" } }],
+              },
+              { type: "text", text: ", and " },
+              {
+                type: "text",
+                text: "trace link",
+                marks: [
+                  {
+                    type: "link",
+                    attrs: { href: "/project/proj-1/traces/trace-123" },
+                  },
+                ],
+              },
+              { type: "text", text: "." },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const snapshot = makeBaseSnapshot({
+      appOrigin: "https://cloud.langfuse.com",
+      basePath: "/app",
+      layout: { kind: "inbox", documents: ["doc-1", "doc-2"] },
+      documents: [
+        {
+          documentId: "doc-1",
+          title: "Overview",
+          properties: {},
+          blocks,
+          resolvedBlocks: {},
+        },
+        {
+          documentId: "doc-2",
+          title: "Latency Spike",
+          properties: {},
+          blocks: [],
+          resolvedBlocks: {},
+        },
+      ],
+    });
+
+    const zipExport = buildReportMarkdownExport({ snapshot, mode: "download" });
+    expect(zipExport.kind).toBe("zip");
+    if (zipExport.kind !== "zip") return;
+    const files = unzipSync(zipExport.bytes);
+    const doc1Md = strFromU8(files["01-overview.md"]!);
+    expect(doc1Md).toContain("[See details](./02-latency-spike.md#summary)");
+    expect(doc1Md).toContain("[relative doc](./02-latency-spike.md)");
+    expect(doc1Md).toContain(
+      "[trace link](https://cloud.langfuse.com/app/project/proj-1/traces/trace-123)",
+    );
+
+    const copyExport = buildReportMarkdownExport({ snapshot, mode: "copy" });
+    expect(copyExport.kind).toBe("markdown");
+    if (copyExport.kind !== "markdown") return;
+    expect(copyExport.markdown).toContain(
+      "[See details](https://cloud.langfuse.com/app/project/proj-1/reports/rep-1/doc-2?revision=3#summary)",
+    );
+    expect(copyExport.markdown).toContain(
+      "[trace link](https://cloud.langfuse.com/app/project/proj-1/traces/trace-123)",
+    );
   });
 });

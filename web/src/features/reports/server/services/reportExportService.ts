@@ -24,10 +24,12 @@ import {
   ReportRowEnvelopeSchema,
   StoredReportBlockSchema,
 } from "../../schema";
+import { env } from "@/src/env.mjs";
 import { type ReportExportSnapshot } from "../fns/buildReportMarkdownExport";
 import { type ReportExportDocument } from "../fns/serializeReportDocumentToMarkdown";
 import { queryReportChart, queryReportTable } from "./reportBlockService";
 import { readRevisionDocuments } from "./reportDocuments";
+import { getReportAppOrigin } from "./reportEntityLinksService";
 
 const MAX_LIVE_BLOCK_CONCURRENCY = 4;
 const MAX_EXPORT_LIVE_BLOCKS = 50;
@@ -472,10 +474,13 @@ export async function resolveReportExportSnapshot({
 
   return {
     snapshot: {
+      projectId,
       reportId,
       title: report.title,
       revision: version.version,
       editedAt: version.editedAt,
+      appOrigin: getReportAppOrigin(),
+      basePath: env.NEXT_PUBLIC_BASE_PATH ?? "",
       layout,
       documents: exportDocuments,
     },
