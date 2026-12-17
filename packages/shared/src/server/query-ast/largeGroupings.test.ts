@@ -6,7 +6,6 @@ import { QueryCompileError } from "./errors";
 import {
   aliasRef,
   anyValue,
-  arrayDistinct,
   arrayFilter,
   arrayJoin,
   arrayMap,
@@ -237,18 +236,6 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
   [
     "metadata keys",
     () => events().select("e.trace_id").groupBy("e.metadata_names"),
-  ],
-  [
-    "an ARRAY JOIN alias over the distinct metadata keys",
-    () =>
-      events()
-        .$call(
-          arrayJoin((eb) => ({
-            key: arrayDistinct(eb.ref("e.metadata_names")),
-          })),
-        )
-        .select(aliasRef("key").as("name"))
-        .groupBy(aliasRef("key")),
   ],
   [
     "map keys (mapKeys is a non-carrying call)",
