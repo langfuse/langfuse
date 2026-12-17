@@ -33,6 +33,7 @@ function SidebarPanelSection({ children }: { children: ReactNode }) {
   return <div className="shrink-0 px-2 pt-2">{children}</div>;
 }
 
+/** Scrolls vertically only: collapsed navigation rows run 1px under the rail's border, which must not add a horizontal scrollbar. */
 function SidebarPanelBody({ children }: { children: ReactNode }) {
   const scrollportRef = useSidebarScrollportRef();
   return (
