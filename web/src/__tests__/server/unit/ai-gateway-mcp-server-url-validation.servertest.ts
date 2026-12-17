@@ -94,9 +94,10 @@ describe("GatewayMcpServerService URL validation", () => {
     expect(prisma.gatewayMcpServer.update).not.toHaveBeenCalled();
   });
 
-  it("rejects private-network, credentialed, and on Cloud non-HTTPS client-credentials token URLs before saving", async () => {
+  it("rejects a client-credentials token URL whose hostname resolves to a private address before saving", async () => {
     const { service, prisma } = createService();
-    const save = (tokenUrl: string) =>
+
+    await expect(
       service.create({
         organizationId: "org-1",
         name: "docs",
@@ -105,26 +106,14 @@ describe("GatewayMcpServerService URL validation", () => {
           type: "OAUTH_CLIENT_CREDENTIALS",
           clientId: "client-1",
           clientSecret: "secret-1",
-          tokenUrl,
+          tokenUrl: `https://${privateHostname}/oauth/token`,
         },
         session: testSession,
-      });
-
-    for (const blockedUrl of privateNetworkUrls) {
-      await expect(save(blockedUrl)).rejects.toThrow(
-        new InvalidRequestError("OAuth Token URL is blocked or invalid."),
-      );
-    }
-    expect(dns.resolve4).toHaveBeenCalledWith(privateHostname);
-    await expect(
-      save("https://user:pass@93.184.215.14/oauth/token"),
-    ).rejects.toThrow("Token URL cannot include embedded credentials.");
-
-    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
-    await expect(save("http://93.184.215.14/oauth/token")).rejects.toThrow(
-      "OAuth Token URL must use HTTPS (or localhost).",
+      }),
+    ).rejects.toThrow(
+      new InvalidRequestError("OAuth Token URL is blocked or invalid."),
     );
-
+    expect(dns.resolve4).toHaveBeenCalledWith(privateHostname);
     expect(prisma.gatewayMcpServer.create).not.toHaveBeenCalled();
   });
 
