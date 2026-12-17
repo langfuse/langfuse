@@ -40,10 +40,8 @@ import {
 import { StringParam, useQueryParam } from "use-query-params";
 import { cn } from "@/src/utils/tailwind";
 import { useCallback } from "react";
-import {
-  TraceSettingsDropdown,
-  TraceViewOptionsMenuItems,
-} from "../TraceSettingsDropdown";
+import { TraceSettingsDropdown } from "../TraceSettingsDropdown";
+import { TraceViewOptionsMenuItems } from "../TraceViewOptionsMenuItems";
 import { TracePanelNavigationButton } from "./components/TracePanelNavigationButton";
 import { useDesktopLayoutContextOptional } from "../TraceLayoutDesktop";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
