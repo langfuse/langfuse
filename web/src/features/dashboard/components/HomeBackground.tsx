@@ -3,6 +3,7 @@ import { useTheme } from "next-themes";
 
 const PITCH = 5.4;
 const MAX_PIXEL_RATIO = 2;
+const RESIZE_SETTLE_MS = 150;
 
 function hash(ix: number, iy: number, seed: number) {
   const wave = Math.sin(ix * 127.1 + iy * 311.7 + seed * 74.7) * 43758.5453;
@@ -63,72 +64,92 @@ function toneAt(x: number, y: number, calm: Rect) {
   return Math.max(0, tone) * (1 - pool) * (0.35 + 0.65 * away);
 }
 
+/** Adds one anti-aliased dot to the image's alpha channel. */
+function stampDot(
+  image: ImageData,
+  ratio: number,
+  x: number,
+  y: number,
+  radius: number,
+) {
+  const reach = radius + 0.5;
+  const left = Math.max(0, Math.floor((x - reach) * ratio));
+  const right = Math.min(image.width - 1, Math.ceil((x + reach) * ratio));
+  const top = Math.max(0, Math.floor((y - reach) * ratio));
+  const bottom = Math.min(image.height - 1, Math.ceil((y + reach) * ratio));
+  for (let py = top; py <= bottom; py++) {
+    for (let px = left; px <= right; px++) {
+      const cover =
+        reach - Math.hypot((px + 0.5) / ratio - x, (py + 0.5) / ratio - y);
+      if (cover <= 0) continue;
+      const alpha = (py * image.width + px) * 4 + 3;
+      image.data[alpha] = Math.max(
+        image.data[alpha] ?? 0,
+        Math.min(1, cover) * 255,
+      );
+    }
+  }
+}
+
 /** Halftone dots on a 45 degree lattice; the dot size carries the tone. */
-function drawHalftone(canvas: HTMLCanvasElement, calmElement: Element | null) {
-  const bounds = canvas.getBoundingClientRect();
-  const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1);
-  const width = Math.round(bounds.width * ratio);
-  const height = Math.round(bounds.height * ratio);
-  const context = canvas.getContext("2d");
-  if (!context || width === 0 || height === 0) return;
-  canvas.width = width;
-  canvas.height = height;
-
-  const calmBounds = (calmElement ?? canvas).getBoundingClientRect();
-  const calm: Rect = {
-    x: calmBounds.left - bounds.left,
-    y: calmBounds.top - bounds.top,
-    width: calmBounds.width,
-    height: calmBounds.height,
-  };
-
-  const image = context.createImageData(width, height);
+function rasterizeDots(image: ImageData, ratio: number, calm: Rect) {
+  const width = image.width / ratio;
+  const height = image.height / ratio;
   const step = PITCH * Math.SQRT2;
-  const lastU = Math.ceil((bounds.width + bounds.height) / step);
-  const firstV = Math.floor(-bounds.height / step) - 1;
-  const lastV = Math.ceil(bounds.width / step);
+  const lastU = Math.ceil((width + height) / step);
+  const firstV = Math.floor(-height / step) - 1;
+  const lastV = Math.ceil(width / step);
 
   for (let iu = -1; iu <= lastU; iu++) {
     for (let iv = firstV; iv <= lastV; iv++) {
       const x = ((iu + iv + 1) * step) / 2;
       const y = ((iu - iv) * step) / 2;
-      if (
-        x < -PITCH ||
-        y < -PITCH ||
-        x > bounds.width + PITCH ||
-        y > bounds.height + PITCH
-      ) {
+      if (x < -PITCH || y < -PITCH || x > width + PITCH || y > height + PITCH) {
         continue;
       }
       const tone = toneAt(x, y, calm);
       if (tone < 0.012) continue;
-
-      const radius =
-        PITCH * 0.564 * Math.sqrt(tone) * (0.7 + 0.6 * hash(iu, iv, 7));
-      const reach = radius + 0.5;
-      const left = Math.max(0, Math.floor((x - reach) * ratio));
-      const right = Math.min(width - 1, Math.ceil((x + reach) * ratio));
-      const top = Math.max(0, Math.floor((y - reach) * ratio));
-      const bottom = Math.min(height - 1, Math.ceil((y + reach) * ratio));
-      for (let py = top; py <= bottom; py++) {
-        for (let px = left; px <= right; px++) {
-          const cover =
-            reach - Math.hypot((px + 0.5) / ratio - x, (py + 0.5) / ratio - y);
-          if (cover <= 0) continue;
-          const alpha = (py * width + px) * 4 + 3;
-          image.data[alpha] = Math.max(
-            image.data[alpha] ?? 0,
-            Math.min(1, cover) * 255,
-          );
-        }
-      }
+      const jitter = 0.7 + 0.6 * hash(iu, iv, 7);
+      stampDot(image, ratio, x, y, PITCH * 0.564 * Math.sqrt(tone) * jitter);
     }
   }
+}
 
-  context.putImageData(image, 0, 0);
+/** Matches the bitmap to the canvas box; returns device pixels per CSS pixel. */
+function fitBitmapToBox(canvas: HTMLCanvasElement, box: DOMRect) {
+  const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1);
+  canvas.width = Math.round(box.width * ratio);
+  canvas.height = Math.round(box.height * ratio);
+  return ratio;
+}
+
+function rectWithin(box: DOMRect, element: Element): Rect {
+  const bounds = element.getBoundingClientRect();
+  return {
+    x: bounds.left - box.left,
+    y: bounds.top - box.top,
+    width: bounds.width,
+    height: bounds.height,
+  };
+}
+
+/** Colours everything already drawn, keeping its alpha. */
+function tint(context: CanvasRenderingContext2D, color: string) {
   context.globalCompositeOperation = "source-in";
-  context.fillStyle = getComputedStyle(canvas).color;
-  context.fillRect(0, 0, width, height);
+  context.fillStyle = color;
+  context.fillRect(0, 0, context.canvas.width, context.canvas.height);
+}
+
+function drawHalftone(canvas: HTMLCanvasElement, calmElement: Element | null) {
+  const context = canvas.getContext("2d");
+  const box = canvas.getBoundingClientRect();
+  if (!context || box.width === 0 || box.height === 0) return;
+
+  const ratio = fitBitmapToBox(canvas, box);
+  const image = context.createImageData(canvas.width, canvas.height);
+  rasterizeDots(image, ratio, rectWithin(box, calmElement ?? canvas));
+  context.putImageData(image, 0, 0);
+  tint(context, getComputedStyle(canvas).color);
 }
 
 /** Faint halftone texture that fills its parent, lighter behind `calmRef`. */
@@ -140,16 +161,29 @@ export function HomeBackground({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { resolvedTheme } = useTheme();
 
-  // The canvas is the external system: it is redrawn when its box or the
-  // theme's ink colour changes. Observing fires once right away.
+  // The canvas is the external system: it is redrawn when the theme's ink
+  // colour changes and once its box settles after a resize. Observing fires
+  // once right away, which is the first draw.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const draw = () => drawHalftone(canvas, calmRef.current);
+    let hasDrawn = false;
+    let settling: number | undefined;
     const observer = new ResizeObserver(() => {
-      drawHalftone(canvas, calmRef.current);
+      window.clearTimeout(settling);
+      if (hasDrawn) {
+        settling = window.setTimeout(draw, RESIZE_SETTLE_MS);
+        return;
+      }
+      hasDrawn = true;
+      draw();
     });
     observer.observe(canvas);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(settling);
+    };
   }, [calmRef, resolvedTheme]);
 
   return (
