@@ -627,7 +627,7 @@ function QueryInputLocked({
         aria-hidden="true"
         className={clsx(
           "bg-input absolute right-0 w-px",
-          size === "large" ? "-inset-y-1.25" : "-inset-y-0.75",
+          size === "large" ? "-inset-y-1.25" : "-inset-y-0.25",
         )}
       />
     </div>
@@ -2111,7 +2111,7 @@ function QueryInputAction({
       }}
       className={clsx(
         onClick !== undefined && "absolute right-2 z-20",
-        onClick !== undefined && (size === "large" ? "top-1.25" : "top-0.75"),
+        onClick !== undefined && (size === "large" ? "top-1.25" : "top-0.25"),
         "inline-flex items-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5",
         "bg-background text-muted-foreground font-sans text-xs",
         "hover:text-foreground transition-colors disabled:opacity-50",
@@ -2138,7 +2138,7 @@ function QueryInputAction({
       className={clsx(
         "absolute right-2 z-20",
         hidden ? "hidden" : "flex",
-        size === "large" ? "top-1.25" : "top-0.75",
+        size === "large" ? "top-1.25" : "top-0.25",
       )}
     >
       {action.renderDisabled(button)}
