@@ -713,47 +713,79 @@ export async function executeInAppAgentRun(
             : resolveCompletedRunFinish(outcome);
           await flushPersistedRunEvents(finish);
 
-          if (
-            automation &&
-            !interruptRequest &&
-            finish.status === InAppAgentRunStatus.SUCCEEDED
-          ) {
-            const pendingNotification =
-              await prisma.haloAutomationRunNotification.findFirst({
+          if (automation && !interruptRequest) {
+            if (finish.status === InAppAgentRunStatus.SUCCEEDED) {
+              const pendingNotification =
+                await prisma.haloAutomationRunNotification.findFirst({
+                  where: {
+                    automationRunId: automation.run.id,
+                    status: "PENDING",
+                  },
+                  select: { id: true },
+                });
+              if (pendingNotification) {
+                const queue = HaloAutomationNotificationQueue.getInstance();
+                if (queue) {
+                  try {
+                    await queue.add(
+                      QueueJobs.HaloAutomationNotificationJob,
+                      {
+                        id: pendingNotification.id,
+                        timestamp: new Date(),
+                        name: QueueJobs.HaloAutomationNotificationJob,
+                        payload: {
+                          projectId,
+                          automationRunId: automation.run.id,
+                        },
+                      },
+                      {
+                        jobId: `halo-automation-notification-${automation.run.id}`,
+                      },
+                    );
+                  } catch (enqueueError) {
+                    logger.error(
+                      "Failed to enqueue automation notification; marking FAILED",
+                      {
+                        error: enqueueError,
+                        projectId,
+                        automationRunId: automation.run.id,
+                        notificationId: pendingNotification.id,
+                      },
+                    );
+                    await prisma.haloAutomationRunNotification.updateMany({
+                      where: {
+                        id: pendingNotification.id,
+                        status: "PENDING",
+                      },
+                      data: { status: "FAILED" },
+                    });
+                  }
+                } else {
+                  logger.error(
+                    "HaloAutomationNotificationQueue unavailable; marking automation notification FAILED",
+                    {
+                      projectId,
+                      automationRunId: automation.run.id,
+                      notificationId: pendingNotification.id,
+                    },
+                  );
+                  await prisma.haloAutomationRunNotification.updateMany({
+                    where: {
+                      id: pendingNotification.id,
+                      status: "PENDING",
+                    },
+                    data: { status: "FAILED" },
+                  });
+                }
+              }
+            } else {
+              await prisma.haloAutomationRunNotification.updateMany({
                 where: {
                   automationRunId: automation.run.id,
                   status: "PENDING",
                 },
-                select: { id: true },
+                data: { status: "FAILED" },
               });
-            if (pendingNotification) {
-              const queue = HaloAutomationNotificationQueue.getInstance();
-              if (queue) {
-                await queue.add(
-                  QueueJobs.HaloAutomationNotificationJob,
-                  {
-                    id: pendingNotification.id,
-                    timestamp: new Date(),
-                    name: QueueJobs.HaloAutomationNotificationJob,
-                    payload: {
-                      projectId,
-                      automationRunId: automation.run.id,
-                    },
-                  },
-                  {
-                    jobId: `halo-automation-notification-${automation.run.id}`,
-                  },
-                );
-              } else {
-                logger.error(
-                  "HaloAutomationNotificationQueue unavailable; cannot enqueue automation notification",
-                  {
-                    projectId,
-                    automationRunId: automation.run.id,
-                    notificationId: pendingNotification.id,
-                  },
-                );
-              }
             }
           }
         },
@@ -781,6 +813,15 @@ export async function executeInAppAgentRun(
                     errorMessage: "Run cancelled by user request",
                   },
             );
+            if (automation) {
+              await prisma.haloAutomationRunNotification.updateMany({
+                where: {
+                  automationRunId: automation.run.id,
+                  status: "PENDING",
+                },
+                data: { status: "FAILED" },
+              });
+            }
             return;
           }
 
@@ -791,6 +832,15 @@ export async function executeInAppAgentRun(
               errorMessage: "The run was interrupted by a deploy",
             }),
           });
+          if (automation) {
+            await prisma.haloAutomationRunNotification.updateMany({
+              where: {
+                automationRunId: automation.run.id,
+                status: "PENDING",
+              },
+              data: { status: "FAILED" },
+            });
+          }
         },
         onError: async (error) => {
           // The loop may close the stream after this callback instead of
@@ -805,6 +855,15 @@ export async function executeInAppAgentRun(
                 error instanceof Error ? error.message : "Unknown agent error",
             }),
           });
+          if (automation) {
+            await prisma.haloAutomationRunNotification.updateMany({
+              where: {
+                automationRunId: automation.run.id,
+                status: "PENDING",
+              },
+              data: { status: "FAILED" },
+            });
+          }
         },
         onFinish: async () => {
           await cleanupMcpApiKeyLogged();

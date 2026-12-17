@@ -139,12 +139,24 @@ function splitSlackMrkdwn(
 }
 
 function resolveNotificationLink(link: string | null): string | null {
-  if (!link) return null;
-  if (link.startsWith("http://") || link.startsWith("https://")) {
-    return link;
+  if (!link || !env.NEXTAUTH_URL) {
+    return null;
   }
-  if (link.startsWith("/") && !link.startsWith("//") && env.NEXTAUTH_URL) {
-    return `${env.NEXTAUTH_URL.replace(/\/+$/, "")}${link}`;
+  const baseUrl = env.NEXTAUTH_URL.replace(/\/+$/, "");
+  if (link.startsWith("/") && !link.startsWith("//")) {
+    return `${baseUrl}${link}`;
+  }
+  try {
+    const parsedLink = new URL(link);
+    const parsedBase = new URL(baseUrl);
+    if (
+      (parsedLink.protocol === "https:" || parsedLink.protocol === "http:") &&
+      parsedLink.origin === parsedBase.origin
+    ) {
+      return parsedLink.toString();
+    }
+  } catch {
+    return null;
   }
   return null;
 }
@@ -709,6 +721,346 @@ async function resolveReportBlockAttachments(params: {
   return attachments;
 }
 
+function buildSlackMessageBlocks(params: {
+  title: string;
+  bodyChunks: string[];
+  resolvedLink: string | null;
+  automationName: string;
+}): Record<string, unknown>[] {
+  const blocks: Record<string, unknown>[] = [
+    {
+      type: "header",
+      text: {
+        type: "plain_text",
+        text: params.title.slice(0, 150),
+        emoji: true,
+      },
+    },
+    ...params.bodyChunks.map((chunk) => ({
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: chunk,
+      },
+    })),
+  ];
+
+  // Use a mrkdwn link instead of a Slack button to stay compliant with Slack
+  // Marketplace user-interaction guidelines.
+  if (params.resolvedLink) {
+    blocks.push({
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: `<${params.resolvedLink}|Open in Langfuse>`,
+      },
+    });
+  }
+
+  blocks.push({
+    type: "context",
+    elements: [
+      {
+        type: "mrkdwn",
+        text: `Halo automation · *${escapeSlackMrkdwn(params.automationName)}*`,
+      },
+    ],
+  });
+
+  return blocks;
+}
+
+async function uploadAttachmentsWithFallback(params: {
+  slackService: SlackService;
+  client: Awaited<ReturnType<SlackService["getWebClientForProject"]>>;
+  projectId: string;
+  automationRunId: string;
+  notificationId: string;
+  notificationTitle: string;
+  destinationId: string;
+  channelId: string;
+  sentChannel: string;
+  sentMessageTs: string;
+  attachments: RenderedReportBlockAttachment[];
+  uploadedBlockIds: Set<string>;
+  resultsByDestination: Map<
+    string,
+    HaloAutomationNotificationDestinationResult
+  >;
+}): Promise<{ usedFallback: boolean }> {
+  let missingScope = false;
+  const fallbackBlocks: string[] = [];
+
+  for (const attachment of params.attachments) {
+    if (params.uploadedBlockIds.has(attachment.blockId)) {
+      continue;
+    }
+    if (!missingScope && attachment.pngBuffer) {
+      try {
+        await params.slackService.uploadFile({
+          client: params.client,
+          channelId: params.channelId,
+          file: attachment.pngBuffer,
+          filename: attachment.filename,
+          title: attachment.title,
+        });
+        params.uploadedBlockIds.add(attachment.blockId);
+        params.resultsByDestination.set(params.destinationId, {
+          destinationId: params.destinationId,
+          type: "SLACK",
+          status: "PENDING",
+          channelId: params.sentChannel,
+          messageTs: params.sentMessageTs,
+          uploadedBlockIds: [...params.uploadedBlockIds],
+        });
+        await prisma.haloAutomationRunNotification.update({
+          where: { id: params.notificationId },
+          data: {
+            deliveryResults: [...params.resultsByDestination.values()],
+          },
+        });
+        continue;
+      } catch (uploadError) {
+        if (
+          uploadError instanceof SlackApiError &&
+          uploadError.slackErrorCode === "missing_scope"
+        ) {
+          missingScope = true;
+          logger.warn(
+            "Slack workspace missing files:write scope; falling back to text/table blocks",
+            {
+              projectId: params.projectId,
+              channelId: params.channelId,
+              automationRunId: params.automationRunId,
+            },
+          );
+        } else {
+          logger.warn(
+            "Failed to upload report block PNG to Slack; falling back to text/table block",
+            {
+              error: uploadError,
+              projectId: params.projectId,
+              channelId: params.channelId,
+              blockId: attachment.blockId,
+            },
+          );
+        }
+      }
+    }
+    fallbackBlocks.push(attachment.fallbackMrkdwn);
+  }
+
+  if (fallbackBlocks.length === 0) {
+    return { usedFallback: false };
+  }
+
+  const fallbackSlackBlocks: Record<string, unknown>[] = fallbackBlocks.flatMap(
+    (fb) =>
+      splitSlackMrkdwn(fb).map((chunk) => ({
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: chunk,
+        },
+      })),
+  );
+  if (missingScope) {
+    fallbackSlackBlocks.push({
+      type: "context",
+      elements: [
+        {
+          type: "mrkdwn",
+          text: "Reconnect Slack in project settings to enable chart and table image attachments.",
+        },
+      ],
+    });
+  }
+  await params.slackService.sendMessage({
+    client: params.client,
+    channelId: params.channelId,
+    blocks: fallbackSlackBlocks,
+    text: `${params.notificationTitle} — report blocks`,
+  });
+
+  return { usedFallback: true };
+}
+
+async function deliverToSlackDestination(params: {
+  projectId: string;
+  automationRunId: string;
+  notificationId: string;
+  notificationTitle: string;
+  blocks: Record<string, unknown>[];
+  attachments: RenderedReportBlockAttachment[];
+  destination: { id: string; config: unknown };
+  prior: HaloAutomationNotificationDestinationResult | undefined;
+  resultsByDestination: Map<
+    string,
+    HaloAutomationNotificationDestinationResult
+  >;
+}): Promise<{ retryableError: Error | null }> {
+  const configParsed = HaloAutomationSlackDestinationConfigSchema.safeParse(
+    params.destination.config,
+  );
+  if (!configParsed.success) {
+    params.resultsByDestination.set(params.destination.id, {
+      destinationId: params.destination.id,
+      type: "SLACK",
+      status: "FAILED",
+      error: "Invalid Slack destination configuration.",
+    });
+    return { retryableError: null };
+  }
+
+  const { channelId } = configParsed.data;
+  try {
+    const slackService = SlackService.getInstance();
+    const client = await slackService.getWebClientForProject(params.projectId);
+
+    const uploadedBlockIds = new Set(params.prior?.uploadedBlockIds ?? []);
+    let sentChannel = params.prior?.channelId ?? channelId;
+    let sentMessageTs = params.prior?.messageTs;
+
+    if (!sentMessageTs) {
+      const sent = await slackService.sendMessage({
+        client,
+        channelId,
+        blocks: params.blocks,
+        text: params.notificationTitle,
+      });
+      sentChannel = sent.channel;
+      sentMessageTs = sent.messageTs;
+
+      // Persist immediately so a retry after an attachment/fallback failure
+      // never duplicates the main Slack message.
+      params.resultsByDestination.set(params.destination.id, {
+        destinationId: params.destination.id,
+        type: "SLACK",
+        status: "PENDING",
+        channelId: sentChannel,
+        messageTs: sentMessageTs,
+        uploadedBlockIds: [...uploadedBlockIds],
+      });
+      await prisma.haloAutomationRunNotification.update({
+        where: { id: params.notificationId },
+        data: {
+          deliveryResults: [...params.resultsByDestination.values()],
+        },
+      });
+    }
+
+    const { usedFallback } = await uploadAttachmentsWithFallback({
+      slackService,
+      client,
+      projectId: params.projectId,
+      automationRunId: params.automationRunId,
+      notificationId: params.notificationId,
+      notificationTitle: params.notificationTitle,
+      destinationId: params.destination.id,
+      channelId,
+      sentChannel,
+      sentMessageTs,
+      attachments: params.attachments,
+      uploadedBlockIds,
+      resultsByDestination: params.resultsByDestination,
+    });
+
+    params.resultsByDestination.set(params.destination.id, {
+      destinationId: params.destination.id,
+      type: "SLACK",
+      status: "DELIVERED",
+      channelId: sentChannel,
+      messageTs: sentMessageTs,
+      ...(uploadedBlockIds.size > 0
+        ? { uploadedBlockIds: [...uploadedBlockIds] }
+        : {}),
+      ...(usedFallback ? { imageFallback: true } : {}),
+      deliveredAt: new Date().toISOString(),
+    });
+    return { retryableError: null };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to deliver to Slack";
+    const isNonRetryable =
+      (error instanceof SlackApiError &&
+        error.slackErrorCode !== undefined &&
+        NON_RETRYABLE_SLACK_ERRORS.has(error.slackErrorCode)) ||
+      message.includes("Slack integration not found");
+
+    const existingProgress = params.resultsByDestination.get(
+      params.destination.id,
+    );
+    params.resultsByDestination.set(params.destination.id, {
+      destinationId: params.destination.id,
+      type: "SLACK",
+      status: "FAILED",
+      channelId: existingProgress?.channelId ?? channelId,
+      ...(existingProgress?.messageTs
+        ? { messageTs: existingProgress.messageTs }
+        : {}),
+      ...(existingProgress?.uploadedBlockIds &&
+      existingProgress.uploadedBlockIds.length > 0
+        ? { uploadedBlockIds: existingProgress.uploadedBlockIds }
+        : {}),
+      error: message,
+    });
+
+    if (isNonRetryable) {
+      return { retryableError: null };
+    }
+    return {
+      retryableError: error instanceof Error ? error : new Error(String(error)),
+    };
+  }
+}
+
+async function persistDeliveryOutcome(params: {
+  notificationId: string;
+  enabledDestinations: Array<{ id: string }>;
+  resultsByDestination: Map<
+    string,
+    HaloAutomationNotificationDestinationResult
+  >;
+  lastRetryableError: Error | null;
+  isFinalAttempt: boolean;
+}): Promise<void> {
+  const allResults = [...params.resultsByDestination.values()];
+  const allDelivered = params.enabledDestinations.every(
+    (d) => params.resultsByDestination.get(d.id)?.status === "DELIVERED",
+  );
+
+  if (allDelivered) {
+    await prisma.haloAutomationRunNotification.update({
+      where: { id: params.notificationId },
+      data: {
+        status: "DELIVERED",
+        deliveredAt: new Date(),
+        deliveryResults: allResults,
+      },
+    });
+    return;
+  }
+
+  if (params.lastRetryableError && !params.isFinalAttempt) {
+    await prisma.haloAutomationRunNotification.update({
+      where: { id: params.notificationId },
+      data: {
+        status: "PENDING",
+        deliveryResults: allResults,
+      },
+    });
+    throw params.lastRetryableError;
+  }
+
+  await prisma.haloAutomationRunNotification.update({
+    where: { id: params.notificationId },
+    data: {
+      status: "FAILED",
+      deliveryResults: allResults,
+    },
+  });
+}
+
 export async function deliverAutomationNotification(params: {
   projectId: string;
   automationRunId: string;
@@ -739,28 +1091,34 @@ export async function deliverAutomationNotification(params: {
     },
   });
 
-  if (!notification) return;
-  const { automationRun } = notification;
-  const { automation } = automationRun;
-
-  if (automation.projectId !== params.projectId || automation.deletedAt) {
+  if (!notification || notification.status === "DELIVERED") {
     return;
   }
 
-  // Strictly deliver only when the automation run succeeded.
-  if (automationRun.status !== "SUCCEEDED") {
+  const { automationRun } = notification;
+  const { automation } = automationRun;
+
+  if (automation.projectId !== params.projectId) {
+    return;
+  }
+
+  if (automation.deletedAt || automationRun.status !== "SUCCEEDED") {
     logger.info(
-      "Skipping automation notification delivery for non-succeeded run",
+      "Marking automation notification FAILED because run did not succeed or automation was deleted",
       {
         projectId: params.projectId,
         automationRunId: params.automationRunId,
         runStatus: automationRun.status,
+        deleted: Boolean(automation.deletedAt),
       },
     );
-    return;
-  }
-
-  if (notification.status === "DELIVERED") {
+    await prisma.haloAutomationRunNotification.update({
+      where: { id: notification.id },
+      data: {
+        status: "FAILED",
+        deliveryResults: [],
+      },
+    });
     return;
   }
 
@@ -804,287 +1162,43 @@ export async function deliverAutomationNotification(params: {
     refs: refsParsed.success ? refsParsed.data : [],
   });
 
-  const resolvedLink = resolveNotificationLink(notification.link);
   const mrkdwnBody = formatSlackMrkdwn(notification.text);
-  const bodyChunks = splitSlackMrkdwn(mrkdwnBody || notification.text);
+  const blocks = buildSlackMessageBlocks({
+    title: notification.title,
+    bodyChunks: splitSlackMrkdwn(mrkdwnBody || notification.text),
+    resolvedLink: resolveNotificationLink(notification.link),
+    automationName: automation.name,
+  });
 
-  let hasRetryableFailure = false;
-  let lastError: Error | null = null;
-
+  let lastRetryableError: Error | null = null;
   for (const destination of enabledDestinations) {
     const prior = resultsByDestination.get(destination.id);
     if (prior?.status === "DELIVERED") {
       continue;
     }
-
     if (destination.type === "SLACK") {
-      const configParsed = HaloAutomationSlackDestinationConfigSchema.safeParse(
-        destination.config,
-      );
-      if (!configParsed.success) {
-        resultsByDestination.set(destination.id, {
-          destinationId: destination.id,
-          type: "SLACK",
-          status: "FAILED",
-          error: "Invalid Slack destination configuration.",
-        });
-        continue;
-      }
-
-      const { channelId } = configParsed.data;
-      try {
-        const slackService = SlackService.getInstance();
-        const client = await slackService.getWebClientForProject(
-          params.projectId,
-        );
-
-        const blocks: Record<string, unknown>[] = [
-          {
-            type: "header",
-            text: {
-              type: "plain_text",
-              text: notification.title.slice(0, 150),
-              emoji: true,
-            },
-          },
-          ...bodyChunks.map((chunk) => ({
-            type: "section",
-            text: {
-              type: "mrkdwn",
-              text: chunk,
-            },
-          })),
-        ];
-
-        if (resolvedLink) {
-          blocks.push({
-            type: "actions",
-            elements: [
-              {
-                type: "button",
-                text: {
-                  type: "plain_text",
-                  text: "Open in Langfuse",
-                  emoji: true,
-                },
-                url: resolvedLink,
-              },
-            ],
-          });
-        }
-
-        blocks.push({
-          type: "context",
-          elements: [
-            {
-              type: "mrkdwn",
-              text: `Halo automation · *${escapeSlackMrkdwn(automation.name)}*`,
-            },
-          ],
-        });
-
-        const uploadedBlockIds = new Set(prior?.uploadedBlockIds ?? []);
-        let sentChannel = prior?.channelId ?? channelId;
-        let sentMessageTs = prior?.messageTs;
-
-        if (!sentMessageTs) {
-          const sent = await slackService.sendMessage({
-            client,
-            channelId,
-            blocks,
-            text: notification.title,
-          });
-          sentChannel = sent.channel;
-          sentMessageTs = sent.messageTs;
-
-          // Persist immediately so a retry after an attachment/fallback failure
-          // never duplicates the main Slack message.
-          resultsByDestination.set(destination.id, {
-            destinationId: destination.id,
-            type: "SLACK",
-            status: "PENDING",
-            channelId: sentChannel,
-            messageTs: sentMessageTs,
-            uploadedBlockIds: [...uploadedBlockIds],
-          });
-          await prisma.haloAutomationRunNotification.update({
-            where: { id: notification.id },
-            data: {
-              deliveryResults: [...resultsByDestination.values()],
-            },
-          });
-        }
-
-        let missingScope = false;
-        const fallbackBlocks: string[] = [];
-
-        for (const attachment of attachments) {
-          if (uploadedBlockIds.has(attachment.blockId)) {
-            continue;
-          }
-          if (!missingScope && attachment.pngBuffer) {
-            try {
-              await slackService.uploadFile({
-                client,
-                channelId,
-                file: attachment.pngBuffer,
-                filename: attachment.filename,
-                title: attachment.title,
-              });
-              uploadedBlockIds.add(attachment.blockId);
-              resultsByDestination.set(destination.id, {
-                destinationId: destination.id,
-                type: "SLACK",
-                status: "PENDING",
-                channelId: sentChannel,
-                messageTs: sentMessageTs,
-                uploadedBlockIds: [...uploadedBlockIds],
-              });
-              await prisma.haloAutomationRunNotification.update({
-                where: { id: notification.id },
-                data: {
-                  deliveryResults: [...resultsByDestination.values()],
-                },
-              });
-              continue;
-            } catch (uploadError) {
-              if (
-                uploadError instanceof SlackApiError &&
-                uploadError.slackErrorCode === "missing_scope"
-              ) {
-                missingScope = true;
-                logger.warn(
-                  "Slack workspace missing files:write scope; falling back to text/table blocks",
-                  {
-                    projectId: params.projectId,
-                    channelId,
-                    automationRunId: params.automationRunId,
-                  },
-                );
-              } else {
-                logger.warn(
-                  "Failed to upload report block PNG to Slack; falling back to text/table block",
-                  {
-                    error: uploadError,
-                    projectId: params.projectId,
-                    channelId,
-                    blockId: attachment.blockId,
-                  },
-                );
-              }
-            }
-          }
-          fallbackBlocks.push(attachment.fallbackMrkdwn);
-        }
-
-        if (fallbackBlocks.length > 0) {
-          const fallbackSlackBlocks: Record<string, unknown>[] =
-            fallbackBlocks.flatMap((fb) =>
-              splitSlackMrkdwn(fb).map((chunk) => ({
-                type: "section",
-                text: {
-                  type: "mrkdwn",
-                  text: chunk,
-                },
-              })),
-            );
-          if (missingScope) {
-            fallbackSlackBlocks.push({
-              type: "context",
-              elements: [
-                {
-                  type: "mrkdwn",
-                  text: "Reconnect Slack in project settings to enable chart and table image attachments.",
-                },
-              ],
-            });
-          }
-          await slackService.sendMessage({
-            client,
-            channelId,
-            blocks: fallbackSlackBlocks,
-            text: `${notification.title} — report blocks`,
-          });
-        }
-
-        resultsByDestination.set(destination.id, {
-          destinationId: destination.id,
-          type: "SLACK",
-          status: "DELIVERED",
-          channelId: sentChannel,
-          messageTs: sentMessageTs,
-          ...(uploadedBlockIds.size > 0
-            ? { uploadedBlockIds: [...uploadedBlockIds] }
-            : {}),
-          ...(fallbackBlocks.length > 0 ? { imageFallback: true } : {}),
-          deliveredAt: new Date().toISOString(),
-        });
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Failed to deliver to Slack";
-        const isNonRetryable =
-          (error instanceof SlackApiError &&
-            error.slackErrorCode !== undefined &&
-            NON_RETRYABLE_SLACK_ERRORS.has(error.slackErrorCode)) ||
-          message.includes("Slack integration not found");
-
-        const existingProgress = resultsByDestination.get(destination.id);
-        resultsByDestination.set(destination.id, {
-          destinationId: destination.id,
-          type: "SLACK",
-          status: "FAILED",
-          channelId: existingProgress?.channelId ?? channelId,
-          ...(existingProgress?.messageTs
-            ? { messageTs: existingProgress.messageTs }
-            : {}),
-          ...(existingProgress?.uploadedBlockIds &&
-          existingProgress.uploadedBlockIds.length > 0
-            ? { uploadedBlockIds: existingProgress.uploadedBlockIds }
-            : {}),
-          error: message,
-        });
-
-        if (!isNonRetryable) {
-          hasRetryableFailure = true;
-          lastError = error instanceof Error ? error : new Error(String(error));
-        }
+      const { retryableError } = await deliverToSlackDestination({
+        projectId: params.projectId,
+        automationRunId: params.automationRunId,
+        notificationId: notification.id,
+        notificationTitle: notification.title,
+        blocks,
+        attachments,
+        destination,
+        prior,
+        resultsByDestination,
+      });
+      if (retryableError) {
+        lastRetryableError = retryableError;
       }
     }
   }
 
-  const allResults = [...resultsByDestination.values()];
-  const allDelivered = enabledDestinations.every(
-    (d) => resultsByDestination.get(d.id)?.status === "DELIVERED",
-  );
-
-  if (allDelivered) {
-    await prisma.haloAutomationRunNotification.update({
-      where: { id: notification.id },
-      data: {
-        status: "DELIVERED",
-        deliveredAt: new Date(),
-        deliveryResults: allResults,
-      },
-    });
-    return;
-  }
-
-  if (hasRetryableFailure && !params.isFinalAttempt) {
-    await prisma.haloAutomationRunNotification.update({
-      where: { id: notification.id },
-      data: {
-        status: "PENDING",
-        deliveryResults: allResults,
-      },
-    });
-    throw lastError ?? new Error("Transient error delivering notification");
-  }
-
-  await prisma.haloAutomationRunNotification.update({
-    where: { id: notification.id },
-    data: {
-      status: "FAILED",
-      deliveryResults: allResults,
-    },
+  await persistDeliveryOutcome({
+    notificationId: notification.id,
+    enabledDestinations,
+    resultsByDestination,
+    lastRetryableError,
+    isFinalAttempt: Boolean(params.isFinalAttempt),
   });
 }

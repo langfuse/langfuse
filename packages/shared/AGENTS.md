@@ -207,7 +207,9 @@
   args, positional answers carried on `approvalDecision` requests, result, and
   the shared resolver web and worker both validate with), and the batch tool
   contract (`batch.ts`: steps, limits, and the result the drawer
-  renders). Never re-export server code here.
+  renders), and Halo automation notification contracts (`automationNotifications.ts`:
+  tool args, destination configs, and delivery-result schemas). Never re-export
+  server code here.
 - `mcpPolicy` also decides what a human approval unlocks:
   `getInAppAgentApprovedMcpToolNames` expands an approved `langfuse_batch` call
   into every step tool for that continuation's MCP run override.
@@ -224,7 +226,9 @@
   loads only env and the license check, so it can run before anything
   connects),
   `@langfuse/shared/src/server/ee/encryption/*` (application-level encryption; one subpath per module, `policy` loads only env and the license check),
-  `@langfuse/shared/src/server/llm/llmText`, and
+  `@langfuse/shared/src/server/llm/llmText`,
+  `@langfuse/shared/reports/renderReportChartSvg`,
+  `@langfuse/shared/reports/renderReportTableSvg`, and
   `@langfuse/shared/src/utils/chatml`. The
   `@langfuse/shared/src/utils/normalized-io` parser is client-safe and is the
   only parser behind the web Formatted trace/observation view; the legacy

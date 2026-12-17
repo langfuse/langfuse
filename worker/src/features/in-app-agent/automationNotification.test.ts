@@ -195,14 +195,21 @@ describe("Halo automation notifications", () => {
         },
       } as never);
 
-      const updateSpy = vi.spyOn(
-        prisma.haloAutomationRunNotification,
-        "update",
-      );
+      const updateSpy = vi
+        .spyOn(prisma.haloAutomationRunNotification, "update")
+        .mockResolvedValue({} as never);
+      const slackSpy = vi.spyOn(SlackService, "getInstance");
 
       await deliverAutomationNotification({ projectId, automationRunId });
 
-      expect(updateSpy).not.toHaveBeenCalled();
+      expect(slackSpy).not.toHaveBeenCalled();
+      expect(updateSpy).toHaveBeenCalledWith({
+        where: { id: "notif-1" },
+        data: {
+          status: "FAILED",
+          deliveryResults: [],
+        },
+      });
     });
 
     it("rasterizes table@1 SVG to PNG and uploads via files.uploadV2, falling back cleanly on missing_scope", async () => {
