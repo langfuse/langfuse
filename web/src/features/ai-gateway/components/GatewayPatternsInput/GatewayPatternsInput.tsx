@@ -6,7 +6,6 @@ import {
   type AsyncAutocompleteNotice,
   type AsyncAutocompleteOption,
 } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
 import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 
 const ALL_ITEMS_VALUE = "__all_gateway_items__";
@@ -31,6 +30,7 @@ export type GatewayPatternsInputProps = {
   getSuggestions: (query: string) => GatewayPatternSuggestionOption[];
   loadingMessage?: string;
   notice?: AsyncAutocompleteNotice;
+  onQueryChange?: (query: string) => void;
   onPatternsChange: (patterns: string[]) => void;
   onBlur: () => void;
   inputRef: Ref<HTMLInputElement>;
@@ -53,6 +53,7 @@ export function GatewayPatternsInput({
   getSuggestions,
   loadingMessage,
   notice,
+  onQueryChange,
   onPatternsChange,
   onBlur,
   inputRef,
@@ -69,7 +70,7 @@ export function GatewayPatternsInput({
             title: describePattern(pattern),
           };
         }
-        const isExclude = isGatewayExcludePattern(pattern);
+        const isExclude = pattern.startsWith("-");
         return {
           value: pattern,
           label: isExclude ? pattern.slice(1) : pattern,
@@ -129,10 +130,12 @@ export function GatewayPatternsInput({
   const handleQueryChange = (value: string) => {
     if (!value.includes(",")) {
       setQuery(value);
+      onQueryChange?.(value);
       return;
     }
     onPatternsChange(addGatewayPatterns(patterns, value));
     setQuery("");
+    onQueryChange?.("");
   };
 
   const handleEditItem = (item: AsyncAutocompleteOption) => {

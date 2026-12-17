@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import {
   GatewayAccessPolicyDialogController,
@@ -99,6 +99,20 @@ export function GatewayMcpAccessPolicyDialogController({
   );
 }
 
+const MAX_ON_DEMAND_SERVERS = 10;
+
+function extractExplicitServerNames(patterns: readonly string[]): Set<string> {
+  const names = new Set<string>();
+  for (const raw of patterns) {
+    const term = raw.startsWith("-") ? raw.slice(1).trim() : raw.trim();
+    const colon = term.indexOf(":");
+    if (colon <= 0) continue;
+    const serverPart = term.slice(0, colon).toLowerCase();
+    if (!serverPart.includes("*")) names.add(serverPart);
+  }
+  return names;
+}
+
 function ConnectedMcpPolicyForm({
   organizationId,
   state,
@@ -130,10 +144,98 @@ function ConnectedMcpPolicyForm({
   >;
   invalidatePolicies: () => Promise<void>;
 }) {
+  const [requestedServerIds, setRequestedServerIds] = useState<string[]>([]);
   const catalogQuery = api.aiGateway.mcpAccessPolicies.listCatalog.useQuery(
     { orgId: organizationId },
     { enabled: Boolean(organizationId) && isOpen, staleTime: 60_000 },
   );
+
+  const onDemandServerIds = useMemo(() => {
+    const servers = catalogQuery.data?.servers;
+    if (!servers) return [];
+    const uncachedIds = new Set(
+      servers
+        .filter((server) => server.toolsLoaded === false)
+        .map((server) => server.id),
+    );
+    const ids = new Set<string>();
+    if (state.mode === "edit") {
+      const explicitNames = extractExplicitServerNames(state.policy.patterns);
+      for (const server of servers) {
+        if (
+          uncachedIds.has(server.id) &&
+          explicitNames.has(server.name.toLowerCase()) &&
+          ids.size < MAX_ON_DEMAND_SERVERS
+        ) {
+          ids.add(server.id);
+        }
+      }
+    }
+    for (const id of requestedServerIds) {
+      if (uncachedIds.has(id) && ids.size < MAX_ON_DEMAND_SERVERS) {
+        ids.add(id);
+      }
+    }
+    return [...ids];
+  }, [catalogQuery.data?.servers, requestedServerIds, state]);
+
+  const onDemandToolQueries = api.useQueries((t) =>
+    onDemandServerIds.map((serverId) =>
+      t.aiGateway.mcp.listTools(
+        { orgId: organizationId, id: serverId },
+        { enabled: Boolean(organizationId) && isOpen, staleTime: 5 * 60_000 },
+      ),
+    ),
+  );
+
+  const mergedCatalog = useMemo(() => {
+    const base = catalogQuery.data;
+    if (!base) return undefined;
+    if (onDemandServerIds.length === 0) return base;
+    const queryByServerId = new Map(
+      onDemandServerIds.map((id, index) => [id, onDemandToolQueries[index]]),
+    );
+    return {
+      servers: base.servers.map((server) => {
+        const query = queryByServerId.get(server.id);
+        if (!query || query.isPending) return server;
+        if (query.isError) {
+          return {
+            ...server,
+            toolsLoaded: true,
+            toolsUnavailable: true,
+            unavailableReason: "Failed to load tools from this server.",
+          };
+        }
+        return {
+          ...server,
+          tools: query.data.tools.map(({ name }) => name),
+          toolsLoaded: true,
+          toolsUnavailable:
+            query.data.error !== null && query.data.tools.length === 0,
+          unavailableReason: query.data.error,
+        };
+      }),
+    };
+  }, [catalogQuery.data, onDemandServerIds, onDemandToolQueries]);
+
+  const handleRequestServerTools = useCallback(
+    (serverIds: readonly string[]) => {
+      setRequestedServerIds((current) => {
+        const next = new Set(current);
+        for (const id of serverIds) {
+          if (next.size >= MAX_ON_DEMAND_SERVERS) break;
+          next.add(id);
+        }
+        return next.size === current.length ? current : [...next];
+      });
+    },
+    [],
+  );
+
+  const isCatalogLoading =
+    catalogQuery.isPending ||
+    onDemandToolQueries.some((query) => query.isPending);
 
   const handleSubmit = async (values: GatewayMcpAccessPolicyFormValues) => {
     const assignments = targetOptionsToAssignments(values.targets);
@@ -177,8 +279,9 @@ function ConnectedMcpPolicyForm({
     <GatewayMcpAccessPolicyFormDialog
       mode={state.mode}
       initialValues={initialValues}
-      catalog={catalogQuery.data}
-      isCatalogLoading={catalogQuery.isPending}
+      catalog={mergedCatalog}
+      isCatalogLoading={isCatalogLoading}
+      onRequestServerTools={handleRequestServerTools}
       targetPicker={targetPicker}
       everyoneOption={everyoneOption}
       isSubmitting={

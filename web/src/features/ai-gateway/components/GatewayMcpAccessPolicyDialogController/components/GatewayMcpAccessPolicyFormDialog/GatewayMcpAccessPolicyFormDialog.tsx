@@ -40,7 +40,6 @@ import {
   type GatewayPatternCatalog,
   type GatewayPatternSuggestion,
 } from "@/src/features/ai-gateway/fns/gatewayPatterns/getGatewayPatternSuggestions";
-import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
 import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import type { GatewayMcpAccessCatalog } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import { GatewayMcpToolPatternsRequiredIncludeFormSchema } from "@/src/features/ai-gateway/types/gatewayMcpToolPatternsSchema";
@@ -68,6 +67,7 @@ export type GatewayMcpAccessPolicyFormDialogProps = {
   initialValues: GatewayMcpAccessPolicyFormValues;
   catalog: GatewayMcpAccessCatalog | undefined;
   isCatalogLoading?: boolean;
+  onRequestServerTools?: (serverIds: readonly string[]) => void;
   targetPicker: GatewayTargetPicker;
   everyoneOption?: GatewayEveryoneOptionOverride;
   isSubmitting: boolean;
@@ -80,6 +80,7 @@ export function GatewayMcpAccessPolicyFormDialog({
   initialValues,
   catalog,
   isCatalogLoading = false,
+  onRequestServerTools,
   targetPicker,
   everyoneOption = { label: GATEWAY_DEFAULT_EVERYONE_LABEL },
   isSubmitting,
@@ -100,7 +101,8 @@ export function GatewayMcpAccessPolicyFormDialog({
     () => ({
       sources: resolvedCatalog.servers.map((server) => ({
         name: server.name,
-        isCatalogUnknown: server.toolsUnavailable,
+        isCatalogUnknown:
+          server.toolsUnavailable || server.toolsLoaded === false,
       })),
       items: resolvedCatalog.servers.flatMap((server) =>
         server.tools.map((toolName) => ({
@@ -111,6 +113,53 @@ export function GatewayMcpAccessPolicyFormDialog({
       ),
     }),
     [resolvedCatalog.servers],
+  );
+
+  const handlePickerQueryChange = useCallback(
+    (query: string) => {
+      if (!onRequestServerTools) return;
+      const trimmed = query.trim();
+      const term = (
+        trimmed.startsWith("-") ? trimmed.slice(1).trim() : trimmed
+      ).toLowerCase();
+      const serverPrefix = (term.split(":")[0] ?? "").trim();
+      if (serverPrefix.length < 2 || serverPrefix.includes("*")) return;
+      const matchingIds = resolvedCatalog.servers
+        .filter(
+          (server) =>
+            server.toolsLoaded === false &&
+            server.name.toLowerCase().includes(serverPrefix),
+        )
+        .slice(0, 2)
+        .map((server) => server.id);
+      if (matchingIds.length > 0) onRequestServerTools(matchingIds);
+    },
+    [onRequestServerTools, resolvedCatalog.servers],
+  );
+
+  const handlePatternsChange = useCallback(
+    (nextPatterns: string[], onFieldChange: (value: string[]) => void) => {
+      onFieldChange(nextPatterns);
+      if (!onRequestServerTools) return;
+      const namedServers = new Set<string>();
+      for (const raw of nextPatterns) {
+        const term = raw.startsWith("-") ? raw.slice(1).trim() : raw.trim();
+        const colon = term.indexOf(":");
+        if (colon <= 0) continue;
+        const serverPart = term.slice(0, colon).toLowerCase();
+        if (!serverPart.includes("*")) namedServers.add(serverPart);
+      }
+      if (namedServers.size === 0) return;
+      const matchingIds = resolvedCatalog.servers
+        .filter(
+          (server) =>
+            server.toolsLoaded === false &&
+            namedServers.has(server.name.toLowerCase()),
+        )
+        .map((server) => server.id);
+      if (matchingIds.length > 0) onRequestServerTools(matchingIds);
+    },
+    [onRequestServerTools, resolvedCatalog.servers],
   );
 
   const getSuggestions = useCallback(
@@ -128,9 +177,7 @@ export function GatewayMcpAccessPolicyFormDialog({
 
   const previewItems = useMemo<AllowedGatewayPreviewItem[] | undefined>(() => {
     if (!catalog) return undefined;
-    const hasInclude = patterns.some(
-      (pattern) => !isGatewayExcludePattern(pattern),
-    );
+    const hasInclude = patterns.some((pattern) => !pattern.startsWith("-"));
     return catalog.servers.flatMap((server) =>
       server.tools.map((toolName) => {
         const slug = `${server.name}:${toolName}`;
@@ -223,7 +270,10 @@ export function GatewayMcpAccessPolicyFormDialog({
                     isCatalogLoading ? "Loading tools…" : undefined
                   }
                   notice={pickerNotice}
-                  onPatternsChange={onChange}
+                  onQueryChange={handlePickerQueryChange}
+                  onPatternsChange={(next) =>
+                    handlePatternsChange(next, onChange)
+                  }
                   onBlur={onBlur}
                   inputRef={ref}
                 />

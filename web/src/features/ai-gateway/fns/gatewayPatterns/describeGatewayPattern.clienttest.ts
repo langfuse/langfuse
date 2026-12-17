@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { describeGatewayModelPattern } from "@/src/features/ai-gateway/fns/describeGatewayModelPattern";
+import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
 import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
+
+const describeModelPattern = (pattern: string) =>
+  describeGatewayPattern(pattern, {
+    itemPlural: "models",
+    sourceSingular: "connection",
+    supportVirtualModels: true,
+  });
 
 const models = [
   "openai:gpt-5",
@@ -35,10 +42,10 @@ describe("matchesGatewayPatterns", () => {
     expect(allowed(["*GPT-5*", "- OpenAI:*Mini"])).toEqual(["openai:gpt-5"]);
     expect(toTypedGatewayPattern("- github:delete_*")).toBe("-github:delete_*");
     expect(toTypedGatewayPattern("openai*")).toBe("openai*");
-    expect(describeGatewayModelPattern("-*:gpt-*")).toBe(
+    expect(describeModelPattern("-*:gpt-*")).toBe(
       "Exclude models matching gpt-* from any connection",
     );
-    expect(describeGatewayModelPattern("-openai*")).toBe(
+    expect(describeModelPattern("-openai*")).toBe(
       "Exclude models whose connection:name slug matches openai*",
     );
   });
@@ -52,7 +59,7 @@ describe("matchesGatewayPatterns", () => {
         "*mini*",
         "open*:o3",
         "*",
-      ].map(describeGatewayModelPattern),
+      ].map(describeModelPattern),
     ).toEqual([
       "Exclude all models from the openai connection",
       "Include gpt-5 from the openai connection",

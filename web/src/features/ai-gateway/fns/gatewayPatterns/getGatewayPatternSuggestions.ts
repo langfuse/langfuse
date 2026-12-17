@@ -1,5 +1,4 @@
 import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
-import { isGatewayExcludePattern } from "./isGatewayExcludePattern";
 import { matchesGatewayPatterns } from "./matchesGatewayPatterns";
 import { toTypedGatewayPattern } from "./toTypedGatewayPattern";
 
@@ -63,7 +62,9 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
 ): GatewayPatternSuggestion<TMeta>[] {
   const allowAllWhenNonEmpty = options.allowAllWhenNonEmpty ?? false;
   const canSuggestAll = patterns.length === 0 || allowAllWhenNonEmpty;
-  const excludes = patterns.filter(isGatewayExcludePattern);
+  const excludes = patterns.filter((pattern) =>
+    pattern.startsWith(EXCLUDE_PREFIX),
+  );
   const suggestableItems = catalog.items.filter((item) =>
     matchesGatewayPatterns(excludes, item.slug),
   );
@@ -182,7 +183,7 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
         sources,
         suggestableItems,
         matchingItems,
-        !prefix && patterns.some((p) => !isGatewayExcludePattern(p))
+        !prefix && patterns.some((p) => !p.startsWith(EXCLUDE_PREFIX))
           ? patterns
           : null,
         options,

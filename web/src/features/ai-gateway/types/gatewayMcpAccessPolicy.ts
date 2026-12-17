@@ -24,6 +24,16 @@ export const GatewayMcpAccessConfigSchema = z
   })
   .strict();
 
+/** Splits normalized MCP access patterns into lowercased `includes`/`excludes` on resolve cache miss. */
+export const GatewayMcpEffectivePolicySchema =
+  GatewayMcpAccessConfigSchema.transform(({ patterns }) => ({
+    includes: patterns.filter((pattern) => !pattern.startsWith("-")),
+    excludes: patterns
+      .filter((pattern) => pattern.startsWith("-"))
+      .map((pattern) => pattern.slice(1).trim())
+      .filter((term) => term.length > 0),
+  }));
+
 export type GatewayMcpAccessConfig = z.infer<
   typeof GatewayMcpAccessConfigSchema
 >;
@@ -36,10 +46,12 @@ export type GatewayMcpAccessPolicyRow = {
   assignments: GatewayTargetAssignment[];
 };
 
-export type GatewayMcpAccessCatalogServer = {
+type GatewayMcpAccessCatalogServer = {
   id: string;
   name: string;
   tools: string[];
+  /** False when tools were not in the Redis cache yet and should be fetched on demand. */
+  toolsLoaded?: boolean;
   toolsUnavailable: boolean;
   unavailableReason: string | null;
 };

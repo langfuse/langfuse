@@ -1,5 +1,4 @@
 import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
-import { isGatewayExcludePattern } from "./isGatewayExcludePattern";
 
 /** Describes a gateway glob/exclude pattern in plain English (e.g. "Exclude tools matching delete_* from any server"). */
 export function describeGatewayPattern(
@@ -10,7 +9,7 @@ export function describeGatewayPattern(
     supportVirtualModels?: boolean;
   },
 ): string {
-  const isExclude = isGatewayExcludePattern(pattern);
+  const isExclude = pattern.startsWith("-");
   const verb = isExclude ? "Exclude" : "Include";
   const term = isExclude ? pattern.slice(1).trim() : pattern;
   return `${verb} ${describeTerm(term, options)}`;

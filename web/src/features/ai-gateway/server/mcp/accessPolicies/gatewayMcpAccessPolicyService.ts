@@ -1,5 +1,4 @@
 import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
-import { logger } from "@langfuse/shared/src/server";
 
 import {
   GATEWAY_ACCESS_POLICY_DEFAULT_NAME,
@@ -8,28 +7,21 @@ import {
   GATEWAY_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
-import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
-import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
-  type GatewayAssignedPolicyRecord,
   type GatewayPolicyBulkTarget,
   type GatewayPolicyRow,
   GatewayPolicyService,
   type GatewayPolicyTypeSpec,
-  parseAssignedAccessPolicies,
 } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
 import {
   type GatewayMcpAccessCatalog,
-  type GatewayMcpAccessCatalogServer,
   type GatewayMcpAccessConfig,
   GatewayMcpAccessConfigSchema,
   type GatewayMcpAccessPolicyRow,
 } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import type { GatewayTargetAssignmentInput } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
-
-const CATALOG_FETCH_CONCURRENCY = 5;
 
 const MCP_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayMcpAccessConfig> = {
   type: "MCP_ACCESS",
@@ -52,39 +44,12 @@ const MCP_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayMcpAccessConfig> = {
   parseConfig: (raw) => GatewayMcpAccessConfigSchema.parse(raw),
 };
 
-const GatewayMcpEffectivePolicySchema = GatewayMcpAccessConfigSchema.transform(
-  ({ patterns }) => ({
-    includes: patterns.filter((pattern) => !isGatewayExcludePattern(pattern)),
-    excludes: patterns
-      .filter(isGatewayExcludePattern)
-      .map((pattern) => pattern.slice(1).trim())
-      .filter((term) => term.length > 0),
-  }),
-);
-
-/**
- * Extracts effective `MCP_ACCESS` policies from a unified assigned-policy query
- * result and splits patterns into lowercased `includes`/`excludes` via Zod once
- * on cache miss so `/mcp/resolve` cache hits do zero pattern normalization.
- */
-export function parseAssignedMcpAccessPolicies(
-  assigned: readonly GatewayAssignedPolicyRecord[],
-): Array<{ includes: string[]; excludes: string[] }> {
-  return parseAssignedAccessPolicies(
-    assigned,
-    "MCP_ACCESS",
-    GatewayMcpEffectivePolicySchema,
-  );
-}
-
 export class GatewayMcpAccessPolicyService {
   private readonly policies: GatewayPolicyService;
-  private readonly mcpServers: GatewayMcpServerRepository;
   private readonly toolCatalog: GatewayMcpToolCatalogService;
 
-  constructor(prisma: PrismaClient) {
+  constructor(private readonly prisma: PrismaClient) {
     this.policies = new GatewayPolicyService(prisma);
-    this.mcpServers = new GatewayMcpServerRepository(prisma);
     this.toolCatalog = new GatewayMcpToolCatalogService(prisma);
   }
 
@@ -121,63 +86,41 @@ export class GatewayMcpAccessPolicyService {
   }
 
   /**
-   * Loads all registered MCP servers and their discoverable tools for the
-   * policy dialog picker, flagging servers whose tools cannot be listed.
+   * Lists registered MCP servers and any tool names already warm in the Redis
+   * tools cache without making upstream HTTP calls; uncached servers are
+   * fetched on demand via `aiGateway.mcp.listTools` when targeted in the picker.
    */
   async listCatalog(params: {
     organizationId: string;
     userId: string;
   }): Promise<GatewayMcpAccessCatalog> {
-    const servers = (
-      await this.mcpServers.listMatching({
-        organizationId: params.organizationId,
-      })
-    ).sort((a, b) => a.name.localeCompare(b.name));
-    const results: GatewayMcpAccessCatalogServer[] = new Array(servers.length);
-    let nextIndex = 0;
-
-    const worker = async () => {
-      while (nextIndex < servers.length) {
-        const index = nextIndex;
-        nextIndex += 1;
-        const server = servers[index]!;
-        try {
-          const catalog = await this.toolCatalog.listTools({
-            organizationId: params.organizationId,
-            serverId: server.id,
-            userId: params.userId,
-            canManage: true,
-            canInvoke: true,
-          });
-          results[index] = {
-            id: server.id,
-            name: server.name,
-            tools: catalog.tools.map(({ name }) => name),
-            toolsUnavailable:
-              catalog.error !== null && catalog.tools.length === 0,
-            unavailableReason: catalog.error,
-          };
-        } catch (error) {
-          logger.warn("Failed to load MCP server tools for policy picker", {
-            organizationId: params.organizationId,
-            serverId: server.id,
-            error,
-          });
-          results[index] = {
-            id: server.id,
-            name: server.name,
-            tools: [],
-            toolsUnavailable: true,
-            unavailableReason: "Failed to load tools from this server.",
-          };
-        }
-      }
+    const servers = await this.prisma.gatewayMcpServer.findMany({
+      where: { organizationId: params.organizationId },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, authType: true, updatedAt: true },
+    });
+    const cachedByServer = await Promise.all(
+      servers.map((server) =>
+        this.toolCatalog.readCachedToolNames({
+          organizationId: params.organizationId,
+          userId: params.userId,
+          server,
+        }),
+      ),
+    );
+    return {
+      servers: servers.map((server, index) => {
+        const cached = cachedByServer[index] ?? null;
+        return {
+          id: server.id,
+          name: server.name,
+          tools: cached ?? [],
+          toolsLoaded: cached !== null,
+          toolsUnavailable: false,
+          unavailableReason: null,
+        };
+      }),
     };
-
-    const workerCount = Math.min(CATALOG_FETCH_CONCURRENCY, servers.length);
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
-
-    return { servers: results };
   }
 
   async create(params: {

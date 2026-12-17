@@ -1,5 +1,4 @@
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
-import { isGatewayExcludePattern } from "./isGatewayExcludePattern";
 
 /**
  * Whether `patterns` allow `slug` (`*` wildcard, leading `-` excludes, case-insensitive).
@@ -13,10 +12,10 @@ export function matchesGatewayPatterns(
   const lowerSlug = slug.toLowerCase();
   const lowerCasePatterns = patterns.map((pattern) => pattern.toLowerCase());
   const includes = lowerCasePatterns.filter(
-    (pattern) => !isGatewayExcludePattern(pattern),
+    (pattern) => !pattern.startsWith("-"),
   );
   const excludes = lowerCasePatterns
-    .filter(isGatewayExcludePattern)
+    .filter((pattern) => pattern.startsWith("-"))
     .map((pattern) => pattern.slice(1).trim())
     .filter((term) => term.length > 0);
   const isIncluded =

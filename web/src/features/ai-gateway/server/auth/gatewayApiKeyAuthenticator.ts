@@ -41,9 +41,12 @@ import {
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
-import { parseAssignedMcpAccessPolicies } from "@/src/features/ai-gateway/server/mcp/accessPolicies/gatewayMcpAccessPolicyService";
 import { parseAssignedModelAccessPolicies } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
-import { GatewayPolicyService } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
+import {
+  GatewayPolicyService,
+  parseAssignedAccessPolicies,
+} from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
+import { GatewayMcpEffectivePolicySchema } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import { parseAssignedRateLimitPolicies } from "@/src/features/ai-gateway/server/rateLimits/gatewayRateLimitService";
 import {
   GatewayModelRoutingService,
@@ -557,7 +560,11 @@ export class GatewayApiKeyAuthenticator {
         row.gatewayAssociation?.allowedModels ?? null,
       ),
       modelAccessPolicies: parseAssignedModelAccessPolicies(assignedPolicies),
-      mcpAccessPolicies: parseAssignedMcpAccessPolicies(assignedPolicies),
+      mcpAccessPolicies: parseAssignedAccessPolicies(
+        assignedPolicies,
+        "MCP_ACCESS",
+        GatewayMcpEffectivePolicySchema,
+      ),
       // Additive layers: key budget, user budget (explicit USER > winning
       // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
       // the organization budget. Whichever is reached first blocks the request.

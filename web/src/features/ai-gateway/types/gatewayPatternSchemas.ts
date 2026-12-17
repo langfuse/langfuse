@@ -1,15 +1,13 @@
 import { z } from "zod/v4";
 
-import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
-
 const normalizeExcludeSpacing = (pattern: string) =>
-  isGatewayExcludePattern(pattern) ? `-${pattern.slice(1).trim()}` : pattern;
+  pattern.startsWith("-") ? `-${pattern.slice(1).trim()}` : pattern;
 
 const hasNonEmptyExclude = (pattern: string) =>
-  !isGatewayExcludePattern(pattern) || pattern.slice(1).trim().length > 0;
+  !pattern.startsWith("-") || pattern.slice(1).trim().length > 0;
 
 const hasIncludePattern = (patterns: readonly string[]) =>
-  patterns.some((pattern) => !isGatewayExcludePattern(pattern));
+  patterns.some((pattern) => !pattern.startsWith("-"));
 
 /** Builds reusable form and server Zod schemas for gateway glob + `-` exclude pattern arrays. */
 export function createGatewayPatternSchemas(options: {

@@ -8,7 +8,6 @@ import { EmptyValue } from "@/src/components/design-system/table/components/Empt
 import type { TableCardProps } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GatewayAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayAccessPoliciesTable/GatewayAccessPoliciesTable";
-import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
 import type { GatewayMcpAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 
 export type GatewayMcpAccessPoliciesTableProps = {
@@ -120,6 +119,6 @@ function toPolicyToolBadges(
   return patterns.map((pattern) => ({
     key: `pattern:${pattern}`,
     value: pattern === "*" ? "All tools" : pattern,
-    color: isGatewayExcludePattern(pattern) ? "error" : "filled",
+    color: pattern.startsWith("-") ? "error" : "filled",
   }));
 }
