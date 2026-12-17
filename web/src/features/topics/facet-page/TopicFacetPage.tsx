@@ -276,7 +276,7 @@ function TopicFacetPageContent({
             ],
             actionButtonsLeft: facet ? (
               <>
-                <Badge text={`# ${version}`} color="inverted" size="lg" />
+                <Badge text={`# ${version}`} color="outline" size="lg" />
                 {builtIn && <Tag text="built-in" />}
               </>
             ) : undefined,
