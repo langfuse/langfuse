@@ -91,26 +91,35 @@ const cell = (cells: number) => (cells * 64) / 5;
 const RAD = Math.PI / 180;
 const clamp = (value: number) => Math.max(-0.8, Math.min(0.8, value));
 
-/** Two white oval eyes on a ball whose face points at the disc: narrower near the rim, leaning along the curve. */
-function eyes([discX, discY]: [number, number]) {
+/** Where the two eyes sit on a ball whose face points at the disc: narrower near the rim, leaning along the curve. */
+export function agentEyeMatrices([discX, discY]: [number, number]) {
   const pitch = Math.asin(clamp((128 - discY) / 128));
   const yaw = Math.asin(clamp((discX - 128) / 128 / Math.cos(pitch)));
   const chi = pitch + 6 * RAD;
-  return [-1, 1]
-    .map((side) => {
-      const psi = yaw + side * 17 * RAD;
-      const matrix = [
-        Math.cos(psi),
-        0,
-        Math.sin(psi) * Math.sin(chi),
-        Math.cos(chi),
-        cell(10 + 10 * Math.sin(psi) * Math.cos(chi)),
-        cell(10 - 10 * Math.sin(chi)),
-      ]
-        .map((value) => +value.toFixed(3))
-        .join(" ");
-      return `<ellipse rx="${cell(1.3)}" ry="${cell(1.8)}" fill="#fff" transform="matrix(${matrix})"/>`;
-    })
+  return [-1, 1].map((side) => {
+    const psi = yaw + side * 17 * RAD;
+    return [
+      Math.cos(psi),
+      0,
+      Math.sin(psi) * Math.sin(chi),
+      Math.cos(chi),
+      cell(10 + 10 * Math.sin(psi) * Math.cos(chi)),
+      cell(10 - 10 * Math.sin(chi)),
+    ]
+      .map((value) => +value.toFixed(3))
+      .join(" ");
+  });
+}
+
+export const AGENT_EYE = { rx: cell(1.3), ry: cell(1.8) };
+
+/** Two white oval eyes. */
+function eyes(disc: [number, number]) {
+  return agentEyeMatrices(disc)
+    .map(
+      (matrix) =>
+        `<ellipse rx="${AGENT_EYE.rx}" ry="${AGENT_EYE.ry}" fill="#fff" transform="matrix(${matrix})"/>`,
+    )
     .join("");
 }
 
@@ -134,8 +143,18 @@ function faceSrc(index: number, mode: Mode) {
   return src;
 }
 
+const faceIndex = (name: string) => {
+  const identity = identityOfAgent(name);
+  return (identity.mark * 8 + identity.color) % FACES.length;
+};
+
+/** The face an agent name picks, with its place in the set. */
+export function agentFace(name: string) {
+  const index = faceIndex(name);
+  return { index, ...FACES[index] };
+}
+
 /** A stable face per agent name, drawn in place so no image address carries the name; dimmed colours in dark mode. */
 export function agentAvatarSrc(name: string, mode: Mode) {
-  const identity = identityOfAgent(name);
-  return faceSrc((identity.mark * 8 + identity.color) % FACES.length, mode);
+  return faceSrc(faceIndex(name), mode);
 }
