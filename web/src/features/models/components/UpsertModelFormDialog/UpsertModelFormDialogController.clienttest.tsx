@@ -17,6 +17,7 @@ const upsertMutateAsync = vi.fn().mockResolvedValue({
 });
 
 vi.mock("@/src/utils/api", () => ({
+  reportTrpcErrorWithoutToast: vi.fn(),
   api: {
     useUtils: () => ({
       models: { invalidate: vi.fn() },
@@ -44,10 +45,6 @@ vi.mock("next/router", () => ({
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
-}));
-
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: vi.fn(),
 }));
 
 vi.mock("@/src/components/editor/CodeMirrorEditor", () => ({
