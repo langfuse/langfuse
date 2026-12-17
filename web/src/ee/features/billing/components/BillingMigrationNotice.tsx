@@ -41,7 +41,8 @@ export const BillingMigrationNotice = ({
             </p>
             <p>
               Invoices from Langfuse GmbH, including the final one from the
-              move, no longer appear here. Contact support for copies.
+              move, no longer appear here. For past invoices, please contact
+              support.
             </p>
           </div>
         </Banner>
