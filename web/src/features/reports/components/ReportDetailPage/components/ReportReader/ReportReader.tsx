@@ -248,14 +248,17 @@ export function ReportReader({
               <div className="@container/report relative flex min-h-0 min-w-0 flex-1">
                 <article
                   ref={scrollContainerRef}
-                  className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
+                  className={cn(
+                    "min-h-0 w-full min-w-0 flex-1 overflow-y-auto",
+                    headings.length > 0 &&
+                      "@[32rem]/report:pr-8 @[64rem]/report:pr-0",
+                  )}
                 >
                   <div
                     className={cn(
                       state.report.layout.kind === "inbox"
                         ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
                         : readingColumnClassName,
-                      headings.length > 0 && "pr-12 @[64rem]/report:pr-6",
                       "py-6 wrap-break-word",
                     )}
                   >
