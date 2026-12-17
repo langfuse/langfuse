@@ -3,7 +3,7 @@
 
 import { JsonViewController } from "@/src/components/ui/JsonViewController";
 import { FoldVertical, UnfoldVertical } from "@langfuse/icons";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { useRouter } from "next/router";
 import type { MediaReturnType } from "@/src/features/media/validation";
 
@@ -23,6 +23,7 @@ import {
 export function DetailAttributesTab({
   observation,
   metadata,
+  metadataError,
   parsedMetadata,
   objectId,
   projectId,
@@ -39,6 +40,7 @@ export function DetailAttributesTab({
     modelParameters: Record<string, unknown> | null;
   };
   metadata: unknown;
+  metadataError?: ReactNode;
   /** Avoids re-parsing. */
   parsedMetadata?: unknown;
   objectId: string;
@@ -151,7 +153,20 @@ export function DetailAttributesTab({
             )}
           </JsonViewController>
         ) : null}
-        {hasMetadata ? (
+        {metadataError &&
+        (hasAttributes || Boolean(observation?.modelParameters)) ? (
+          <IOSection title="Custom Metadata">
+            <div className="flex items-center justify-center py-4">
+              {metadataError}
+            </div>
+          </IOSection>
+        ) : null}
+        {metadataError && !hasAttributes && !observation?.modelParameters ? (
+          <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center p-6">
+            {metadataError}
+          </div>
+        ) : null}
+        {!metadataError && hasMetadata ? (
           <div>
             {metadataTooLarge ? (
               <IOSection title="Custom Metadata">
@@ -224,7 +239,10 @@ export function DetailAttributesTab({
             )}
           </div>
         ) : null}
-        {!hasAttributes && !observation?.modelParameters && !hasMetadata ? (
+        {!hasAttributes &&
+        !observation?.modelParameters &&
+        !hasMetadata &&
+        !metadataError ? (
           <p className="text-muted-foreground text-base">
             {observation
               ? "No attributes, model parameters or metadata on this observation."
