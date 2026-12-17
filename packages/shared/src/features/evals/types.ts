@@ -122,8 +122,8 @@ export const EvalTargetObject = {
   SESSION_TRANSCRIPT: "session_transcript",
 } as const;
 
-/** The only column trace transcript evaluators can map variables to. */
-export const TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
+/** The only column transcript evaluators can map variables to. */
+export const TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
 
 export type EvalTargetObject =
   (typeof EvalTargetObject)[keyof typeof EvalTargetObject];
