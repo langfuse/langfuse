@@ -10,7 +10,7 @@ export const LabelCommandItem = (props: {
   setSelectedLabels: React.Dispatch<React.SetStateAction<string[]>>;
   disabled?: boolean;
   disabledReason?: string;
-  onChange?: () => void;
+  onBeforeChange?: () => void;
 }) => {
   const {
     label,
@@ -18,12 +18,12 @@ export const LabelCommandItem = (props: {
     setSelectedLabels,
     disabled = false,
     disabledReason,
-    onChange,
+    onBeforeChange,
   } = props;
 
   const handleLabelChange = () => {
     if (disabled) return;
-    onChange?.();
+    onBeforeChange?.();
     setSelectedLabels((prev) => {
       return prev.includes(label)
         ? prev.filter((l) => l !== label)

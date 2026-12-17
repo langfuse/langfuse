@@ -268,7 +268,7 @@ export function SetPromptVersionLabels({
                   disabledReason={
                     productionLocked ? PROTECTED_LABEL_TOOLTIP : undefined
                   }
-                  onChange={clearError}
+                  onBeforeChange={clearError}
                 />
               </InputCommandGroup>
               <InputCommandSeparator />
@@ -356,7 +356,7 @@ export function SetPromptVersionLabels({
                         disabledReason={
                           locked ? PROTECTED_LABEL_TOOLTIP : undefined
                         }
-                        onChange={clearError}
+                        onBeforeChange={clearError}
                       />
                     );
                   })}
