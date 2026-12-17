@@ -44,7 +44,7 @@ function PathsCard({
             {skipped > 0 ? " · " + skipped + " skipped" : ""}
           </p>
         </div>
-        <ul className="flex flex-col divide-y">
+        <ul className="ph-no-capture flex flex-col divide-y">
           {paths.map((path) => {
             const last = path.agents[path.agents.length - 1];
             const before = path.agents.slice(0, -1);

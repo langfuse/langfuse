@@ -474,7 +474,6 @@ function TableLook({ items, scope }: Omit<GalleryProps, "look">) {
         onRowClick={(row) => {
           router.push(row.href);
         }}
-        getRowLabel={(row) => row.name}
       />
     </TableScope>
   );
