@@ -2,15 +2,15 @@
 
 The web and worker images install Red Hat's `nodejs:26` RPMs from UBI to use the system OpenSSL FIPS provider.
 
-Red Hat's newest `nodejs:26` build, `26.15.0-1`, lacks the `JSON.parse` memory corruption fix (CVE-2026-143945) that Node 26.15.1 ships, so `build.sh` rebuilds Red Hat's signed source RPM with that fix. Steps 1 to 3 below are done; step 4 waits for the published image digest.
+Red Hat's newest `nodejs:26` build, `26.15.0-1`, lacks the `JSON.parse` memory corruption fix (CVE-2026-143945) that Node 26.15.1 ships, so `build.sh` rebuilds Red Hat's signed source RPM with that fix, and the web and worker images install the result (steps 1 to 4 below).
 
-| File                                          | Role                                                                                                              |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `build.sh`                                    | Rebuilds Red Hat's source RPM with the files in `PATCHES`; the header lists each patch and its CVE.               |
-| `0002-deps-V8-cherry-pick-c00d450dc609.patch` | The upstream fix commit, vendored with `git format-patch`; one file per fix.                                      |
-| `Dockerfile`                                  | Builds the RPMs, verifies the fixes and FIPS mode, and packs them into a scratch image.                           |
-| `install-nodejs.sh`                           | Installs the patched RPMs while they are newer than the repos' `nodejs`, otherwise Red Hat's.                     |
-| `test-node-security-fixes.js`                 | Fails unless the installed Node has every fix. Runs in this image, and in the web and worker images once revived. |
+| File                                          | Role                                                                                                |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `build.sh`                                    | Rebuilds Red Hat's source RPM with the files in `PATCHES`; the header lists each patch and its CVE. |
+| `0002-deps-V8-cherry-pick-c00d450dc609.patch` | The upstream fix commit, vendored with `git format-patch`; one file per fix.                        |
+| `Dockerfile`                                  | Builds the RPMs, verifies the fixes and FIPS mode, and packs them into a scratch image.             |
+| `install-nodejs.sh`                           | Installs the patched RPMs while they are newer than the repos' `nodejs`, otherwise Red Hat's.       |
+| `test-node-security-fixes.js`                 | Fails unless the installed Node has every fix. Runs in this image and in the web and worker images. |
 
 `.github/workflows/nodejs-rpm.yml` builds the image for amd64 and arm64 and publishes it to `ghcr.io/langfuse/langfuse-nodejs-rpm`. For a multi-patch example, `git show f0f65b838a -- scripts/docker/nodejs-rpm/` has four Node 24.22.1 fixes on Red Hat's `nodejs-24.21.0-1`.
 
