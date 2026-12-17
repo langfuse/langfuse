@@ -296,6 +296,7 @@ function ExperimentsMultiSelectActionMenu({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
+          onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
           onSuccess={(summary) => {
             clearSelection();
             if (summary) {

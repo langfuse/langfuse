@@ -2888,6 +2888,7 @@ export default function ObservationsEventsTable({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
+          onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
           onSuccess={(summary) => {
             setSelectedRows({});
             setSelectAll(false);

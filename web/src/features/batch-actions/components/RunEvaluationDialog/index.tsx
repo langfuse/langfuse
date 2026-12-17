@@ -27,7 +27,9 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
+import { ErrorBanner } from "@/src/components/design-system/ErrorBanner/ErrorBanner";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { type QueuedEvaluationSummary } from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
 import { ChevronLeft, SquareArrowOutUpRight, Plus } from "@langfuse/icons";
@@ -63,6 +65,7 @@ type RunEvaluationDialogProps = {
   selectAll: boolean;
   totalCount: number;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
   onSuccess: (summary?: QueuedEvaluationSummary) => void;
   experimentCount?: number;
   exampleObservation?: {
@@ -172,7 +175,9 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   );
   const forceV3Experience = forceV3Query.data === true;
   const isExperiencePending = forceV3Query.isPending;
-  const showMappingEditor = !isExperiencePending && !forceV3Experience;
+  const isExperienceError = forceV3Query.isError;
+  const showMappingEditor =
+    !isExperiencePending && !isExperienceError && !forceV3Experience;
 
   const evaluatorsQuery = api.evalsV2.options.useQuery(
     {
@@ -400,6 +405,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
       >
         <DialogContent
           {...(showMappingEditor ? { size: "lg" as const } : {})}
+          onCloseAutoFocus={props.onCloseAutoFocus}
           className={
             showMappingEditor
               ? "flex max-h-[85vh] min-h-[38vh] flex-col"
@@ -432,37 +438,57 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
           >
             {isExperiencePending ? (
               <div className="bg-skeleton h-20 w-full rounded-md" />
+            ) : isExperienceError ? (
+              <ErrorBanner
+                message="Couldn't load evaluation settings"
+                description="Retry to load the right evaluator setup for this project."
+                onRetry={() => {
+                  forceV3Query.refetch();
+                }}
+                isRetrying={forceV3Query.isFetching}
+              />
             ) : step === "select-evaluator" ? (
-              showMappingEditor ? (
-                <EvaluatorMappingStep
-                  projectId={projectId}
-                  evaluatorOptions={evaluatorOptions}
-                  isQueryLoading={evaluatorsQuery.isLoading}
-                  isQueryError={evaluatorsQuery.isError}
-                  queryErrorMessage={evaluatorsQuery.error?.message}
-                  search={mappingSearch}
-                  onSearchChange={(value) => {
-                    setMappingSearch(value);
-                    debouncedMappingSearch(value);
-                  }}
-                  sampleObject={sampleObject}
-                  costObservationCount={costObservationCount}
-                />
-              ) : (
-                <EvaluatorSelectionStep
-                  eligibleEvaluators={eligibleEvaluators}
-                  selectedEvaluators={selectedEvaluators}
-                  isQueryLoading={evaluatorsQuery.isLoading}
-                  isQueryError={evaluatorsQuery.isError}
-                  queryErrorMessage={evaluatorsQuery.error?.message}
-                  previewObservation={previewQuery.data?.[0]}
-                  isPreviewLoading={previewQuery.isLoading}
-                  selectedEvaluatorIds={selectedEvaluatorIds}
-                  evaluatorSearchQuery={evaluatorSearchQuery}
-                  onSearchQueryChange={setEvaluatorSearchQuery}
-                  onToggleEvaluator={toggleEvaluatorSelection}
-                />
-              )
+              <>
+                {previewQuery.isError ? (
+                  <InlineErrorState
+                    message="Couldn't load sample observation preview"
+                    onRetry={() => {
+                      previewQuery.refetch();
+                    }}
+                    isRetrying={previewQuery.isFetching}
+                  />
+                ) : null}
+                {showMappingEditor ? (
+                  <EvaluatorMappingStep
+                    projectId={projectId}
+                    evaluatorOptions={evaluatorOptions}
+                    isQueryLoading={evaluatorsQuery.isLoading}
+                    isQueryError={evaluatorsQuery.isError}
+                    queryErrorMessage={evaluatorsQuery.error?.message}
+                    search={mappingSearch}
+                    onSearchChange={(value) => {
+                      setMappingSearch(value);
+                      debouncedMappingSearch(value);
+                    }}
+                    sampleObject={sampleObject}
+                    costObservationCount={costObservationCount}
+                  />
+                ) : (
+                  <EvaluatorSelectionStep
+                    eligibleEvaluators={eligibleEvaluators}
+                    selectedEvaluators={selectedEvaluators}
+                    isQueryLoading={evaluatorsQuery.isLoading}
+                    isQueryError={evaluatorsQuery.isError}
+                    queryErrorMessage={evaluatorsQuery.error?.message}
+                    previewObservation={previewQuery.data?.[0]}
+                    isPreviewLoading={previewQuery.isLoading}
+                    selectedEvaluatorIds={selectedEvaluatorIds}
+                    evaluatorSearchQuery={evaluatorSearchQuery}
+                    onSearchQueryChange={setEvaluatorSearchQuery}
+                    onToggleEvaluator={toggleEvaluatorSelection}
+                  />
+                )}
+              </>
             ) : (
               <ConfirmationStep
                 projectId={projectId}
@@ -530,7 +556,11 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
                       setSubmitError(null);
                       setStep("confirm");
                     }}
-                    disabled={isExperiencePending || selectedCount === 0}
+                    disabled={
+                      isExperiencePending ||
+                      isExperienceError ||
+                      selectedCount === 0
+                    }
                   >
                     Continue{" "}
                     {selectedCount > 0

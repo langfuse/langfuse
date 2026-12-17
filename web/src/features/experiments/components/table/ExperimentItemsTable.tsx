@@ -2207,6 +2207,7 @@ export default function ExperimentItemsTable({
             onClose={() => {
               setShowRunEvaluationDialog(false);
             }}
+            onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
             onSuccess={(summary) => {
               setSelectedRows({});
               setSelectAll(false);
