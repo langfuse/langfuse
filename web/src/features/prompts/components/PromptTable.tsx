@@ -1,4 +1,5 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
+import Link from "next/link";
 import { useEffect, useMemo } from "react";
 import {
   normalizeOrderByForTable,
@@ -10,7 +11,8 @@ import {
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
-import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { createFolderKeyTableColumn } from "@/src/components/design-system/table/columns/createFolderKeyTableColumn";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
@@ -332,37 +334,49 @@ export function PromptTable() {
         return value ?? undefined;
       },
     }),
-    createLinkTableColumn<PromptTableRow, number>({
+    {
       accessorKey: "numberOfObservations",
+      id: "numberOfObservations",
       header: "Number of Observations (7d)",
       size: 170,
       hideBelowMd: true,
-      getCell: (numberOfObservations, { row }) => {
-        if (row.original.type === "folder") return undefined;
+      loadingCell: <SkeletonText length={14} />,
+      cell: ({ getValue, row }) => {
+        if (row.original.type === "folder") return null;
         if (promptMetrics.isError) {
-          return {
-            type: "text",
-            value: "–",
-            tooltip: "Couldn't load observation count",
-          };
+          return (
+            <Tooltip label="Couldn't load observation count">
+              {({ getTriggerProps }) => (
+                <span tabIndex={0} {...getTriggerProps()}>
+                  –
+                </span>
+              )}
+            </Tooltip>
+          );
         }
         if (!promptMetrics.isSuccess) {
-          return { type: "loading", skeleton: "half-width" };
+          return <div className="bg-skeleton h-3 w-1/2 rounded-md" />;
         }
 
+        const numberOfObservations = getValue<number | undefined>();
         const promptPath = row.original.fullPath;
         const filter = encodeURIComponent(
           `promptName;stringOptions;;any of;${promptPath}`,
         );
-        return {
-          type: "link",
-          props: {
-            path: `/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`,
-            value: numberOfObservations?.toLocaleString() ?? "",
-          },
-        };
+        const displayValue = numberOfObservations?.toLocaleString() ?? "";
+
+        return (
+          <Link
+            className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+            href={`/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`}
+            title={displayValue}
+            prefetch={false}
+          >
+            {displayValue}
+          </Link>
+        );
       },
-    }),
+    },
     {
       accessorKey: "tags",
       header: "Tags",

@@ -1,5 +1,4 @@
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import {
@@ -28,7 +27,7 @@ export function createLinkTableColumn<TData extends RowData, TValue = string>({
   ) =>
     | { type: "loading"; skeleton?: "half-width" }
     | { type: "empty" }
-    | { type: "text"; value: string; tooltip?: string }
+    | { type: "text"; value: string }
     | { type: "link"; props: LinkTableColumnProps }
     | undefined;
 }) {
@@ -46,18 +45,7 @@ export function createLinkTableColumn<TData extends RowData, TValue = string>({
         );
       }
       if (cell.type === "empty") return <EmptyValue />;
-      if (cell.type === "text") {
-        if (!cell.tooltip) return <span>{cell.value}</span>;
-        return (
-          <Tooltip label={cell.tooltip}>
-            {({ getTriggerProps }) => (
-              <span tabIndex={0} {...getTriggerProps()}>
-                {cell.value}
-              </span>
-            )}
-          </Tooltip>
-        );
-      }
+      if (cell.type === "text") return <span>{cell.value}</span>;
 
       return (
         <TextLink
