@@ -257,6 +257,7 @@ export function agentExample(now: Date) {
       { label: "Cost", value: formatUsd(TOTAL_COST, { style: "adaptive" }) },
       { label: "Error rate", value: percent.format(errorCount / runCount) },
     ],
+    showTraceActivity: false,
     runsChange: null,
     runs: {
       totals: days.map((day, index) => ({

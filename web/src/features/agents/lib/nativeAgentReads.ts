@@ -8,7 +8,7 @@ import { AGENT_NAME_KEYS, type AgentNameKey } from "./discovery";
 
 export const AGENT_METADATA_VALUE_LIMIT = 2000;
 export const AGENT_CALL_SAMPLE = {
-  candidates: 100,
+  candidates: 200,
   traces: 20,
   spans: 100,
   milliseconds: 8000,
@@ -114,6 +114,8 @@ async function boundedRead<T>(
   try {
     return await work(controller.signal);
   } finally {
+    // A failed candidate request may leave sibling requests in flight.
+    controller.abort();
     clearTimeout(timeout);
     signal.removeEventListener("abort", cancel);
   }
@@ -368,28 +370,67 @@ async function readCallSample(
   externalSignal: AbortSignal,
 ) {
   const started = Date.now();
-  const candidates = await reader.list(
-    projectId,
-    agentReadTimeFilters(range),
-    AGENT_CALL_SAMPLE.candidates,
-    signal,
-    { requireRun: true },
-  );
-  const traceIds = [
-    ...new Set(
-      candidates.observations.flatMap((row) =>
-        row.traceId ? [row.traceId] : [],
+  // Share two bounded reads across aliases. A trace with many labeled
+  // spans can fill the first page, so exclude seen traces from the refill.
+  const latest = new Map<string, number>();
+  let keys: readonly AgentNameKey[] = AGENT_NAME_KEYS;
+  for (let round = 0; round < 2; round++) {
+    const filter = agentReadTimeFilters(range);
+    if (latest.size > 0) {
+      filter.push({
+        type: "stringOptions",
+        column: "traceId",
+        operator: "none of",
+        value: [...latest.keys()],
+      });
+    }
+    const pages = await Promise.all(
+      keys.map((key) =>
+        reader.list(
+          projectId,
+          [
+            ...filter,
+            {
+              type: "stringObject",
+              column: "metadata",
+              key,
+              operator: "is set",
+              value: "",
+            },
+          ],
+          Math.floor(AGENT_CALL_SAMPLE.candidates / 2 / keys.length),
+          signal,
+        ),
       ),
-    ),
-  ];
-  const selected = traceIds.slice(0, AGENT_CALL_SAMPLE.traces);
-  let inspectedTraceCount = 0;
+    );
+    for (const page of pages) {
+      for (const { traceId, startTime } of page.observations) {
+        if (traceId)
+          latest.set(
+            traceId,
+            Math.max(latest.get(traceId) ?? -Infinity, startTime.getTime()),
+          );
+      }
+    }
+    keys = keys.filter((_, index) => pages[index].hasMore);
+    if (
+      keys.length === 0 ||
+      latest.size >= AGENT_CALL_SAMPLE.traces ||
+      signal.aborted
+    )
+      break;
+  }
+  const selected = [...latest]
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, AGENT_CALL_SAMPLE.traces)
+    .map(([traceId]) => traceId);
   let skippedTraceCount = 0;
   let bytes = 0;
   const calls = new Map<string, AgentCall>();
   const traces: Array<{
     traceId: string;
     paths: ReturnType<typeof pathsFromTrace>;
+    inferred: boolean;
     entries: Array<{ name: string; runs: number }>;
     pairs: Array<{ from: string; to: string; runs: number }>;
   }> = [];
@@ -445,23 +486,31 @@ async function readCallSample(
       bytes += responseBytes(metadataRows);
       if (
         bytes > MAX_SAMPLE_BYTES ||
-        metadataRows.length !== nodes.length ||
         metadataRows.some((row) => row.traceId !== traceId)
       ) {
         skippedTraceCount++;
         continue;
       }
-      const metadata = new Map(
-        metadataRows.map((row) => [row.id, metadataRecord(row.metadata)]),
-      );
+      // batchIO may return several versions of a span. Conflicting
+      // metadata makes that trace unsafe to use for relationship evidence.
+      const metadata = new Map<string, Record<string, unknown> | null>();
+      for (const row of metadataRows) {
+        const values = metadataRecord(row.metadata);
+        const previous = metadata.get(row.id);
+        const conflict =
+          previous !== undefined &&
+          JSON.stringify(previous) !== JSON.stringify(values);
+        metadata.set(row.id, conflict ? null : values);
+      }
       if (
         metadata.size !== nodes.length ||
-        [...metadata.values()].some((value) => value === null)
+        nodes.some((node) => node.traceId !== traceId || !metadata.get(node.id))
       ) {
         skippedTraceCount++;
         continue;
       }
       const recordedIds = new Set(recorded.observations.map((row) => row.id));
+      let ambiguous = false;
       const evidence = nodes.map((node): AgentCallNode => {
         const values = metadata.get(node.id)!;
         const names = new Set(
@@ -472,6 +521,7 @@ async function readCallSample(
             values![key] !== undefined &&
             fullMetadataValue(values!, key) === null,
         );
+        if (incompleteName || names.size > 1) ambiguous = true;
         const potential =
           ["AGENT", "CHAIN"].includes(node.type ?? "") ||
           values!["attributes.gen_ai.operation.name"] === "invoke_agent" ||
@@ -494,6 +544,41 @@ async function readCallSample(
         skippedTraceCount++;
         continue;
       }
+      const inPeriod = (node: AgentCallNode) =>
+        node.startTime >= range.from && node.startTime <= range.to;
+      if (
+        !ambiguous &&
+        !evidence.some((node) => node.recognized && inPeriod(node))
+      ) {
+        // A single unambiguous label can establish presence, never a handoff.
+        const labeled = evidence.filter((node) => node.agentName);
+        const first = labeled
+          .filter(inPeriod)
+          .sort(
+            (a, b) =>
+              a.startTime.getTime() - b.startTime.getTime() ||
+              (a.id < b.id ? -1 : 1),
+          )[0];
+        if (
+          first?.agentName &&
+          labeled.every((node) => node.agentName === first.agentName)
+        ) {
+          traces.push({
+            traceId,
+            inferred: true,
+            entries: [{ name: first.agentName, runs: 1 }],
+            paths: [
+              {
+                agents: [first.agentName],
+                observationId: first.id,
+                startTime: first.startTime.toISOString(),
+              },
+            ],
+            pairs: [],
+          });
+          continue;
+        }
+      }
       const traceCalls = callsFromNativeTrace(evidence).filter((call) => {
         call.examples = call.examples.filter((example) => {
           const time = new Date(example.startTime).getTime();
@@ -502,15 +587,9 @@ async function readCallSample(
         call.count = call.examples.length;
         return call.count > 0;
       });
-      inspectedTraceCount++;
       const entryRuns = new Map<string, number>();
       for (const node of entriesFromNativeTrace(evidence)) {
-        const time = node.startTime.getTime();
-        if (
-          node.agentName &&
-          time >= range.from.getTime() &&
-          time <= range.to.getTime()
-        ) {
+        if (node.agentName && inPeriod(node)) {
           entryRuns.set(
             node.agentName,
             (entryRuns.get(node.agentName) ?? 0) + 1,
@@ -519,6 +598,7 @@ async function readCallSample(
       }
       traces.push({
         traceId,
+        inferred: false,
         paths: pathsFromTrace(evidence, range),
         entries: [...entryRuns].map(([name, runs]) => ({ name, runs })),
         pairs: traceCalls.map((call) => ({
@@ -545,9 +625,9 @@ async function readCallSample(
   return {
     calls: [...calls.values()],
     traces,
-    inspectedTraceCount,
+    inspectedTraceCount: traces.length,
     skippedTraceCount,
-    capped: candidates.hasMore || traceIds.length > selected.length,
+    capped: keys.length > 0 || latest.size > selected.length,
     budget: AGENT_CALL_SAMPLE,
   };
 }

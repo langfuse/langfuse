@@ -90,12 +90,16 @@ export function AgentFanOutPanel({
     LOOKS.find((item) => item.value === router.query.look) ?? LOOKS[0];
 
   const period = formatDateRange(range.from, range.to);
-  const traceCount = counts.traces ?? flows.total;
+  const inferred = traces.filter((trace) => trace.inferred);
+  const inferredNames = new Set(
+    inferred.flatMap((trace) => trace.entries.map((entry) => entry.name)),
+  );
   const subtitle =
     sample?.window ??
     [
       period,
       traces.length.toLocaleString() + " traces sampled",
+      inferred.length > 0 ? inferred.length + " inferred" : null,
       skipped ? skipped + " skipped" : null,
     ]
       .filter(Boolean)
@@ -131,7 +135,9 @@ export function AgentFanOutPanel({
       >
         {flows.nodes.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            No calls found in {traceCount.toLocaleString()} inspected traces.
+            {traces.length > 0
+              ? "No clear entry agents or handoffs in the sample."
+              : "No named traces to sample in this period."}
           </p>
         ) : (
           <AgentFanOut
@@ -145,7 +151,9 @@ export function AgentFanOutPanel({
                 projectId,
                 {
                   name: callee,
-                  ...(measure === "runs" ? { requireRun: true } : {}),
+                  ...(measure === "runs" && !inferredNames.has(callee)
+                    ? { requireRun: true }
+                    : {}),
                 },
                 range,
               )

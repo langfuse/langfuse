@@ -13,6 +13,7 @@ import { toObservedOptions } from "@/src/features/search-bar/lib/observed-option
 import { lockedQuery } from "@/src/features/search-bar/lib/fns/lockedQuery";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
+import { useAgentDashboard } from "../hooks/useAgentDashboard";
 import { AgentDetailSplit } from "./AgentDetailSplit";
 import {
   AGENT_TRACE_ID_FILTER,
@@ -62,13 +63,11 @@ export function AgentDetail({
     ...AGENT_NAVIGATION_PARAMS,
     cardPick: StringParam,
   });
-  const rows = tab === "observations" ? "observations" : "runs";
   // Kept in the address only, so filters set on the Tracing table never follow the user back here.
   const core = useSidebarFilterStateCore(FILTER_CONFIG, {
     stateLocation: "url",
   });
   const search = useFullTextSearch();
-  const scope = scopeOf(rows, name);
   const filters = useMemo(
     () => splitAgentSearchFilters(core.filterState, false).filters,
     [core.filterState],
@@ -77,6 +76,25 @@ export function AgentDetail({
     () => agentDashboardFilters(filters, cardPick),
     [filters, cardPick],
   );
+  const context = {
+    projectId,
+    name,
+    range,
+    filters: dashboardFilters,
+    searchQuery: search.searchQuery,
+    searchType: search.searchType,
+    unsupported:
+      Boolean(search.searchQuery?.trim()) ||
+      dashboardFilters.some(
+        (filter) => chartConditionExclusionReason(filter) !== null,
+      ),
+  };
+  const dashboard = useAgentDashboard(context);
+  const rows =
+    tab === "observations" || (!tab && dashboard.showTraceActivity)
+      ? "observations"
+      : "runs";
+  const scope = scopeOf(rows, name);
   const listFilters = useMemo(
     () => [...filters, ...(rows === "runs" ? AGENT_TRACE_ID_FILTER : [])],
     [filters, rows],
@@ -103,7 +121,7 @@ export function AgentDetail({
     [name, rows],
   );
   // A changed list starts at its first page with no row open.
-  const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
+  const restart = () => setNavigation({ ...CLEAR_AGENT_SELECTION, tab: rows });
   // A model or tool picked in the agent's card is an ordinary filter on the rows.
   const togglePick = (kind: "model" | "tool", value: string) => {
     const next = agentDrilldownFilters(filters, kind, value);
@@ -117,19 +135,8 @@ export function AgentDetail({
   };
   return (
     <AgentDetailSplit
-      context={{
-        projectId,
-        name,
-        range,
-        filters: dashboardFilters,
-        searchQuery: search.searchQuery,
-        searchType: search.searchType,
-        unsupported:
-          Boolean(search.searchQuery?.trim()) ||
-          dashboardFilters.some(
-            (filter) => chartConditionExclusionReason(filter) !== null,
-          ),
-      }}
+      context={context}
+      dashboard={dashboard}
       mark={mark}
       picked={agentDrilldownPick(filters)}
       onPick={togglePick}
@@ -167,6 +174,7 @@ export function AgentDetail({
                   agentDrilldownPick(filters)[cardPick];
               setNavigation({
                 ...CLEAR_AGENT_SELECTION,
+                tab: rows,
                 cardPick: retain ? cardPick : undefined,
               });
             }}

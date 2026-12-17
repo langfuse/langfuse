@@ -31,7 +31,7 @@ export function AgentStatChartView({
 }: {
   dashboard: Pick<
     Dashboard,
-    "stats" | "runsChange" | "runs" | "errorRate" | "cost"
+    "showTraceActivity" | "stats" | "runsChange" | "runs" | "errorRate" | "cost"
   >;
   selected: string;
   onSelect: (label: string) => void;
@@ -41,6 +41,7 @@ export function AgentStatChartView({
     content: AgentChartSpec["content"];
   };
 }) {
+  const { showTraceActivity } = dashboard;
   const runs: AgentChartSpec = {
     chartType: "BAR_TIME_SERIES",
     data: dashboard.runs.totals,
@@ -87,7 +88,16 @@ export function AgentStatChartView({
       content: dashboard.cost.content,
     },
   };
-  const chart = views[selected] ?? runs;
+  const chart: AgentChartSpec =
+    views[selected] ??
+    (showTraceActivity && runs.line
+      ? {
+          chartType: "BAR_TIME_SERIES",
+          data: runs.line.data,
+          label: "Traces",
+          missingValue: "zero",
+        }
+      : runs);
   const change = dashboard.runsChange;
   return (
     <div className="relative">
@@ -105,7 +115,12 @@ export function AgentStatChartView({
           selected={selected}
           onSelect={onSelect}
         />
-        <div className="h-64 px-4 pt-8 pb-4">
+        <div className="relative h-64 px-4 pt-8 pb-4">
+          {selected === "Runs" && showTraceActivity && (
+            <p className="text-muted-foreground absolute top-2 text-xs">
+              No recorded runs. Showing traces with this agent.
+            </p>
+          )}
           <div className="relative size-full">
             <div className="absolute inset-0">
               <AgentChart key={selected} {...chart} />

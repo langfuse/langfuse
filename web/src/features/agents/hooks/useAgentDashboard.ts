@@ -50,7 +50,8 @@ export function useAgentWidget(
       projectId: props.projectId,
       agentScope: {
         name: props.name,
-        ...(AGENT_RUN_RECIPES.has(recipe) || props.requireRun
+        ...((recipe !== "traces" && AGENT_RUN_RECIPES.has(recipe)) ||
+        props.requireRun
           ? { requireRun: true }
           : {}),
       },
@@ -212,6 +213,12 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     },
   ];
   const buckets = runBuckets(runRows);
+  const showTraceActivity =
+    summary.data?.total === 0 &&
+    runs.isSuccess &&
+    runCount === 0 &&
+    traces.isSuccess &&
+    Boolean(traces.data?.some((row) => Number(row.uniq_traceId) > 0));
   const costs = costSeries(costRows);
   const toolData = toolSeries(tools.data ?? []);
   const runContent =
@@ -221,6 +228,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       : undefined);
   return {
     stats,
+    showTraceActivity,
     /** The Runs change against the period before, as text; null when it cannot be told. */
     runsChange: change,
     runs: {

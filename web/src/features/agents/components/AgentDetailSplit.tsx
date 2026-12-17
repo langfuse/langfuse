@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import {
-  useAgentDashboard,
+  type useAgentDashboard,
   type AgentDashboardContext,
 } from "../hooks/useAgentDashboard";
 import { AgentDetailLayout } from "./AgentDetailLayout";
@@ -11,19 +11,20 @@ import { type AgentCardPick } from "./AgentSummaryCardView";
 /** The page of a recorded agent: reads its numbers for the card and the chart. */
 export function AgentDetailSplit({
   context,
+  dashboard,
   mark,
   picked,
   onPick,
   children,
 }: {
   context: AgentDashboardContext;
+  dashboard: ReturnType<typeof useAgentDashboard>;
   mark: "avatar" | "mark" | null;
   picked: AgentCardPick;
   onPick: (kind: keyof AgentCardPick, value: string) => void;
   children: ReactNode;
 }) {
   const { projectId, name, range } = context;
-  const dashboard = useAgentDashboard(context);
   return (
     <AgentDetailLayout
       card={

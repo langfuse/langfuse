@@ -10,14 +10,12 @@ export function useNativeAgentReader(): NativeAgentReader {
   const { client } = api.useUtils();
   return {
     list: (projectId, filter, limit, signal, agentScope) =>
-      client.events.all.query(
+      client.events.listCursor.query(
         {
           projectId,
           ...(agentScope ? { agentScope } : {}),
           filter,
           limit,
-          page: 1,
-          orderBy: { column: "startTime", order: "DESC" },
           searchQuery: null,
           searchType: [],
         },
