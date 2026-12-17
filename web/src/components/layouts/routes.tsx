@@ -71,6 +71,7 @@ export type Route = {
     | "v4-migration"
     | "ai-gateway"
     | "gateway-ingestion-project"
+    | "organization-projects"
     | "book-a-call";
   title: string;
   menuNode?: (props: { isCollapsed: boolean }) => ReactNode;
@@ -121,7 +122,9 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    // The organization's first projects are listed beneath; see useFilteredNavigation.
     title: "Projects",
+    id: "organization-projects",
     href: "/organization/[organizationId]",
     icon: Grid2X2,
     section: RouteSection.Main,
