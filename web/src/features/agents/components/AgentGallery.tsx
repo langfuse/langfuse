@@ -121,11 +121,8 @@ export function AgentGallery({
       searchType: [],
       orderBy: null,
     },
-    {
-      enabled: empty || (noNames && discovery.knownEmpty),
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
+    // Read alongside the names, so an empty project waits for one round trip.
+    { enabled: noNames, retry: 1, refetchOnWindowFocus: false },
   );
   // The empty state has two forms, so it waits for the read that picks one.
   const loadingAgents =
