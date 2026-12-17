@@ -130,12 +130,13 @@ function TopicFacetPageContent({
   const saving = saveFacet.isPending || saveOutputConfig.isPending;
   const saveError = (saveFacet.error ?? saveOutputConfig.error)?.message;
 
-  // A new facet just saved stays on this page behind the saved dialog; it must not collide with its own name.
-  const [savedId, setSavedId] = useState<string | null>(null);
   const isNew = !facet;
   const builtIn = facet?.isBuiltIn === true;
   const version = Math.max(0, ...(facet?.versions ?? []).map((v) => v.version));
   const change = facetDraftChange(initialDraft, draft);
+  // A facet just saved stays on this page behind the saved dialog.
+  const savedId =
+    saveFacet.data && "versions" in saveFacet.data ? saveFacet.data.id : null;
   const nameTaken =
     isNew &&
     facets.some(
@@ -193,7 +194,6 @@ function TopicFacetPageContent({
       outputDefinition: facetDraftOutputDefinition(draft),
       outputConfig: facetDraftOutputConfig(draft),
     });
-    if ("versions" in saved) setSavedId(saved.id);
     await invalidate();
     if ("versions" in saved) openSaved({ id: saved.id, name: saved.name });
     else setInitialDraft(draft);
