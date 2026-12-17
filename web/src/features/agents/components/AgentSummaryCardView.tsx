@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { chartFillColors } from "@/src/components/design-system/charts/constants.pure";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
@@ -7,6 +7,10 @@ import { type useAgentDashboard } from "../hooks/useAgentDashboard";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentMarkTile } from "./AgentMarkTile";
 import { AgentPanel } from "./AgentPanel";
+import {
+  AgentTopicsInvite,
+  type AgentTopicsInviteAction,
+} from "./AgentTopicsInvite";
 
 const share = new Intl.NumberFormat("en-US", {
   style: "percent",
@@ -24,16 +28,20 @@ export type AgentCardPick = { model: string | null; tool: string | null };
 const ROW_BUTTON =
   "focus-visible:ring-foreground/40 w-full cursor-pointer rounded-xs text-left focus-visible:ring-2 focus-visible:outline-hidden";
 
-export type AgentSummaryCardProps = {
+export type AgentSummaryCardViewProps = {
   name: string;
   /** The agent's picture: its avatar, its mark, or none. */
   mark: "avatar" | "mark" | null;
+  /** Unknown while it is read; null when the agent has no recorded run. */
+  lastRun: Date | null | undefined;
   cost: ReturnType<typeof useAgentDashboard>["cost"];
   tools: ReturnType<typeof useAgentDashboard>["tools"];
   /** The model and tool the rows are narrowed to. */
   picked: AgentCardPick;
   /** A click on a model or tool: narrow the rows to it, or lift that again. */
   onPick: (kind: keyof AgentCardPick, value: string) => void;
+  /** What a press on the Topics box does. */
+  topics: AgentTopicsInviteAction;
 };
 
 /** Who the agent is and what it runs on: last run, cost by model, tools, topics. */
@@ -46,12 +54,7 @@ export function AgentSummaryCardView({
   picked,
   onPick,
   topics,
-}: AgentSummaryCardProps & {
-  /** Unknown while it is read; null when the agent has no recorded run. */
-  lastRun: Date | null | undefined;
-  /** What the Topics section holds. */
-  topics: ReactNode;
-}) {
+}: AgentSummaryCardViewProps) {
   /** The model under the pointer, in the bar or the list; the others dim. Without one, the picked model stands out. */
   const [hovered, setHovered] = useState<string | null>(null);
   const shown = hovered ?? picked.model;
@@ -215,7 +218,7 @@ export function AgentSummaryCardView({
       </section>
       <section className={SECTION + "pb-6"}>
         <h3 className="text-sm font-bold">Topics</h3>
-        {topics}
+        <AgentTopicsInvite action={topics} />
       </section>
     </AgentPanel>
   );

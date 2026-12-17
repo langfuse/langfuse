@@ -24,7 +24,6 @@ import {
 import { AgentDetailLayout } from "./AgentDetailLayout";
 import { AgentStatChartView } from "./AgentStatChartView";
 import { AgentSummaryCardView } from "./AgentSummaryCardView";
-import { AGENT_TOPICS_BOX, AgentTopicsInvite } from "./AgentTopicsInvite";
 
 const COLUMNS: LangfuseColumnDef<AgentExampleRow>[] = [
   createDateTableColumn<AgentExampleRow>({
@@ -62,6 +61,7 @@ const COLUMNS: LangfuseColumnDef<AgentExampleRow>[] = [
   }),
 ];
 const NOTHING_PICKED = { model: null, tool: null };
+const PREVIEW_TOPICS = { kind: "preview" } as const;
 const ignore = () => undefined;
 const halt = (event: SyntheticEvent) => {
   event.preventDefault();
@@ -107,11 +107,7 @@ export function AgentExample() {
           tools={example.dashboard.tools}
           picked={NOTHING_PICKED}
           onPick={ignore}
-          topics={
-            <div className={AGENT_TOPICS_BOX}>
-              <AgentTopicsInvite />
-            </div>
-          }
+          topics={PREVIEW_TOPICS}
         />
       }
       chart={
