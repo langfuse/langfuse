@@ -130,7 +130,6 @@ impl McpServerTarget {
 struct WireMcpResolutionResponse {
     version: u8,
     server: McpServerTarget,
-    #[serde(default)]
     tool_policies: McpToolPolicySet,
     attribution: GatewayAttribution,
     #[serde(deserialize_with = "string_enum")]

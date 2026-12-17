@@ -30,11 +30,11 @@ use super::{
         resolution_error_response, tool_not_allowed_error_response,
         upstream_credential_error_response, upstream_rejected_reason,
     },
-    policy::{McpToolPolicySet, filter_tools_list_bytes},
+    policy::{McpToolPolicySet, filter_tools_list_in_place},
     protocol::{
         CapabilityDecision, MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX,
         MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, ParsedMcpRequest,
-        check_request_capabilities, extract_response_outcome, filter_server_discover_bytes,
+        check_request_capabilities, extract_response_outcome, filter_server_discover_in_place,
         is_json_rpc_response_payload, parse_mcp_request, validate_http_headers,
     },
     sse::relay_sse_response,
@@ -729,40 +729,42 @@ fn process_buffered_response(
     if !filter_required && !needs_telemetry {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
-    let output_bytes = if filter_required {
-        let filtered = match method {
-            "tools/list" => filter_tools_list_bytes(&body_bytes, server.name(), tool_policy),
-            "server/discover" => filter_server_discover_bytes(&body_bytes, server),
-            _ => Ok(None),
+    let Ok(mut json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
+        return if filter_required {
+            ProcessedUpstreamBody::UnparseableFiltered
+        } else {
+            ProcessedUpstreamBody::Raw(body_bytes)
         };
-        let Ok(rewritten) = filtered else {
+    };
+    let modified = filter_required
+        && match method {
+            "tools/list" => filter_tools_list_in_place(&mut json_value, server.name(), tool_policy),
+            "server/discover" => filter_server_discover_in_place(&mut json_value, server),
+            _ => false,
+        };
+    let output_bytes = if modified {
+        let Ok(bytes) = serde_json::to_vec(&json_value) else {
             return ProcessedUpstreamBody::UnparseableFiltered;
         };
-        rewritten.unwrap_or(body_bytes)
+        bytes
     } else {
         body_bytes
     };
-    if !needs_telemetry {
-        return ProcessedUpstreamBody::Json {
-            bytes: output_bytes,
-            rpc_is_error: false,
-            rpc_error_message: None,
-            output: None,
-        };
-    }
-    let Ok(mut json_value) = serde_json::from_slice::<Value>(&output_bytes) else {
-        return ProcessedUpstreamBody::Raw(output_bytes);
+    let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
+        let (is_error, error_message, output) =
+            extract_response_outcome(&mut json_value, include_content);
+        let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
+            .then_some(output)
+            .flatten();
+        (is_error, error_message, bounded_output)
+    } else {
+        (false, None, None)
     };
-    let (rpc_is_error, rpc_error_message, output) =
-        extract_response_outcome(&mut json_value, include_content);
-    let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
-        .then_some(output)
-        .flatten();
     ProcessedUpstreamBody::Json {
         bytes: output_bytes,
         rpc_is_error,
         rpc_error_message,
-        output: bounded_output,
+        output,
     }
 }
 

@@ -366,30 +366,24 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-/// Strips disabled capabilities from a `server/discover` JSON-RPC response.
-/// Returns `Ok(None)` when nothing changed so callers forward original bytes verbatim.
-pub(crate) fn filter_server_discover_bytes(
-    raw_bytes: &[u8],
-    server: &McpServerTarget,
-) -> Result<Option<Vec<u8>>, ()> {
-    let mut value: Value = serde_json::from_slice(raw_bytes).map_err(|_| ())?;
-    if let Some(capabilities) = value
+/// Strips disabled capabilities from a `server/discover` JSON-RPC response in place.
+/// Returns `true` only when modified so callers forward original bytes verbatim otherwise.
+pub(crate) fn filter_server_discover_in_place(value: &mut Value, server: &McpServerTarget) -> bool {
+    let Some(capabilities) = value
         .get_mut("result")
         .and_then(Value::as_object_mut)
         .and_then(|result| result.get_mut("capabilities"))
         .and_then(Value::as_object_mut)
-    {
-        let mut modified = false;
-        for cap in McpCapability::ALL {
-            if server.is_disabled(cap) && capabilities.remove(cap.as_str()).is_some() {
-                modified = true;
-            }
-        }
-        if modified {
-            return serde_json::to_vec(&value).map(Some).map_err(|_| ());
+    else {
+        return false;
+    };
+    let mut modified = false;
+    for cap in McpCapability::ALL {
+        if server.is_disabled(cap) && capabilities.remove(cap.as_str()).is_some() {
+            modified = true;
         }
     }
-    Ok(None)
+    modified
 }
 
 #[derive(Deserialize)]

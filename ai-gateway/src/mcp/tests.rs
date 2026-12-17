@@ -131,6 +131,7 @@ fn mcp_resolve_payload(
             "auth_type": "none",
             "disabled_capabilities": disabled_capabilities,
         },
+        "tool_policies": [{ "includes": ["*"], "excludes": [] }],
         "attribution": {
             "organization_id": "org-1",
             "project_id": "proj-1",
