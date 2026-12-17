@@ -90,36 +90,30 @@ const MERGED_QUERY_ERROR_TOAST_TITLE = "Some data on this page couldn't load";
 const MERGED_QUERY_ERROR_TOAST_DESCRIPTION =
   "Try again, or refresh the page if this persists.";
 
-export const getTrpcErrorToastType = (error: unknown): "WARNING" | "ERROR" => {
-  if (!(error instanceof TRPCClientError)) return "ERROR";
-  if (isTrpcNonJsonBodyError(error)) return "WARNING";
-  const httpStatus =
-    typeof error.data?.httpStatus === "number" ? error.data.httpStatus : 500;
-  return httpStatus >= 500 && httpStatus < 600 ? "ERROR" : "WARNING";
-};
-
-export const trpcMergedQueryErrorToast = (
-  error: unknown,
-  type: "WARNING" | "ERROR",
-  options: ShowErrorToastOptions,
-) => {
-  showErrorToast(
-    MERGED_QUERY_ERROR_TOAST_TITLE,
-    MERGED_QUERY_ERROR_TOAST_DESCRIPTION,
-    classifyTrpcToastError(error, "query.execute"),
-    type,
-    undefined,
-    undefined,
-    "trpc",
-    options,
-  );
-};
+interface TrpcErrorToastOptions extends ShowErrorToastOptions {
+  mergedType?: "WARNING" | "ERROR";
+}
 
 export const trpcErrorToast = (
   error: unknown,
   operation: ToastOperation,
-  options?: ShowErrorToastOptions,
+  options?: TrpcErrorToastOptions,
 ) => {
+  if (options?.mergedType) {
+    const { mergedType, ...toastOptions } = options;
+    showErrorToast(
+      MERGED_QUERY_ERROR_TOAST_TITLE,
+      MERGED_QUERY_ERROR_TOAST_DESCRIPTION,
+      classifyTrpcToastError(error, operation),
+      mergedType,
+      undefined,
+      undefined,
+      "trpc",
+      toastOptions,
+    );
+    return;
+  }
+
   const extraArgs = options ? ([options] as const) : ([] as const);
 
   if (error instanceof TRPCClientError) {

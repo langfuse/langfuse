@@ -40,11 +40,7 @@ import {
   trpcCorrelationTags,
 } from "@/src/utils/trpcCorrelation";
 import { EXPECTED_TRPC_BAD_REQUEST_PATHS } from "@/src/utils/trpcErrorClassification";
-import {
-  getTrpcErrorToastType,
-  trpcErrorToast,
-  trpcMergedQueryErrorToast,
-} from "@/src/utils/trpcErrorToast";
+import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import {
   createToastOperationMutationCache,
   getTrpcToastOperation,
@@ -94,7 +90,8 @@ const REPORTED_FAILED_FETCH_MESSAGE = /^failed to fetch(?: \([^)]+\))?$/i;
 
 // Cache to store hashes of recently shown errors (client-side only)
 const recentErrorCache = new Set<string>();
-const ERROR_DEBOUNCE_MS = 20000;
+/** @internal */
+export const ERROR_DEBOUNCE_MS = 20000;
 
 const hasResponseMeta = (error: TRPCClientError<any>): boolean =>
   Boolean((error.meta as { response?: unknown } | undefined)?.response);
@@ -838,20 +835,113 @@ export const QUERY_ERROR_TOAST_ID = "trpc-query-error";
 export const QUERY_ERROR_MERGE_WINDOW_MS = 10_000;
 
 type QueryErrorToastBatch = {
-  lastErrorAt: number;
-  failedQueryKeys: Map<string, QueryKey>;
-  hasServerError: boolean;
-  isMerged: boolean;
+  readonly toastId: string;
+  readonly lastErrorAt: number;
+  readonly failedQueryKeys: ReadonlyMap<string, QueryKey>;
+  readonly errorHashes: ReadonlySet<string>;
+  readonly hasServerError: boolean;
+  readonly isMerged: boolean;
 };
+
+const isBackgroundRefetchWithData = (
+  query: Query<unknown, unknown, unknown, QueryKey>,
+): boolean =>
+  query.state.data !== undefined && !query.state.fetchMeta?.fetchMore;
+
+const getQueryErrorToastType = (error: unknown): "WARNING" | "ERROR" => {
+  if (!(error instanceof TRPCClientError)) return "ERROR";
+  if (isTrpcNonJsonBodyError(error)) return "WARNING";
+  const httpStatus =
+    typeof error.data?.httpStatus === "number" ? error.data.httpStatus : 500;
+  return httpStatus >= 500 && httpStatus < 600 ? "ERROR" : "WARNING";
+};
+
+const createQueryErrorBatch = (params: {
+  toastId: string;
+  now: number;
+  query: Query<unknown, unknown, unknown, QueryKey>;
+  errorHash: string;
+  errorToastType: "WARNING" | "ERROR";
+}): QueryErrorToastBatch => ({
+  toastId: params.toastId,
+  lastErrorAt: params.now,
+  failedQueryKeys: new Map([[params.query.queryHash, params.query.queryKey]]),
+  errorHashes: new Set([params.errorHash]),
+  hasServerError: params.errorToastType === "ERROR",
+  isMerged: false,
+});
+
+const mergeErrorIntoBatch = (
+  batch: QueryErrorToastBatch,
+  params: {
+    now: number;
+    query: Query<unknown, unknown, unknown, QueryKey>;
+    errorHash: string;
+    errorToastType: "WARNING" | "ERROR";
+  },
+): QueryErrorToastBatch => {
+  const failedQueryKeys = new Map(batch.failedQueryKeys);
+  failedQueryKeys.set(params.query.queryHash, params.query.queryKey);
+
+  const errorHashes = new Set(batch.errorHashes);
+  errorHashes.add(params.errorHash);
+
+  return {
+    toastId: batch.toastId,
+    lastErrorAt: params.now,
+    failedQueryKeys,
+    errorHashes,
+    hasServerError: batch.hasServerError || params.errorToastType === "ERROR",
+    isMerged: true,
+  };
+};
+
+const replaceTrackedQueryInBatch = (
+  batch: QueryErrorToastBatch,
+  previousQueryHash: string,
+  query: Query<unknown, unknown, unknown, QueryKey>,
+): QueryErrorToastBatch => {
+  const failedQueryKeys = new Map(batch.failedQueryKeys);
+  failedQueryKeys.delete(previousQueryHash);
+  failedQueryKeys.set(query.queryHash, query.queryKey);
+  return { ...batch, failedQueryKeys };
+};
+
+const isSameSingleQueryFailure = (
+  batch: QueryErrorToastBatch,
+  queryHash: string,
+): boolean =>
+  !batch.isMerged &&
+  batch.failedQueryKeys.size === 1 &&
+  batch.failedQueryKeys.has(queryHash);
+
+const shouldMergeIntoActiveBatch = (
+  batch: QueryErrorToastBatch,
+  now: number,
+): boolean =>
+  batch.isMerged || now - batch.lastErrorAt <= QUERY_ERROR_MERGE_WINDOW_MS;
 
 /** @internal */
 export const createAppQueryClient = (): QueryClient => {
   let activeQueryErrorBatch: QueryErrorToastBatch | null = null;
+  let batchSequence = 0;
+  // Track errors already toasted so an outer query wrapping utils.*.fetch()
+  // does not double-toast or falsely merge a single re-thrown failure.
+  const handledQueryErrors = new WeakMap<object, string>();
+  const recentQueryErrorTimestamps = new Map<string, number>();
 
-  const clearBatchIfCurrent = (targetBatch: QueryErrorToastBatch) => {
-    if (activeQueryErrorBatch === targetBatch) {
+  const clearBatchIfCurrent = (toastId: string) => {
+    if (activeQueryErrorBatch?.toastId === toastId) {
       activeQueryErrorBatch = null;
     }
+  };
+
+  const isRecentlyDebounced = (errorHash: string, now: number): boolean => {
+    const lastShownAt = recentQueryErrorTimestamps.get(errorHash);
+    if (lastShownAt === undefined) return false;
+    if (now - lastShownAt < ERROR_DEBOUNCE_MS) return true;
+    recentQueryErrorTimestamps.delete(errorHash);
+    return false;
   };
 
   const retryFailedQueries = (
@@ -859,10 +949,65 @@ export const createAppQueryClient = (): QueryClient => {
     client: QueryClient,
   ) => {
     const queryKeys = Array.from(targetBatch.failedQueryKeys.values());
-    clearBatchIfCurrent(targetBatch);
+    clearBatchIfCurrent(targetBatch.toastId);
+    for (const errorHash of targetBatch.errorHashes) {
+      recentQueryErrorTimestamps.delete(errorHash);
+    }
     for (const queryKey of queryKeys) {
       client.refetchQueries({ queryKey, exact: true }).catch(() => {});
     }
+  };
+
+  const showMergedQueryErrorToast = (
+    batch: QueryErrorToastBatch,
+    error: Error,
+    client: QueryClient,
+  ) => {
+    trpcErrorToast(error, "query.execute", {
+      id: batch.toastId,
+      onDismiss: () => clearBatchIfCurrent(batch.toastId),
+      mergedType: batch.hasServerError ? "ERROR" : "WARNING",
+      action: {
+        label: "Retry",
+        onClick: () => retryFailedQueries(batch, client),
+      },
+    });
+  };
+
+  const showSingleQueryErrorToast = (
+    batch: QueryErrorToastBatch,
+    error: Error,
+    operation: ToastOperation,
+    replacesToastId?: string,
+  ) => {
+    trpcErrorToast(error, operation, {
+      id: batch.toastId,
+      replacesToastId,
+      onDismiss: () => clearBatchIfCurrent(batch.toastId),
+    });
+  };
+
+  const adoptRethrownQueryError = (
+    error: Error,
+    query: Query<unknown, unknown, unknown, QueryKey>,
+  ): boolean => {
+    const previousQueryHash = handledQueryErrors.get(error);
+    if (
+      previousQueryHash === undefined ||
+      previousQueryHash === query.queryHash ||
+      activeQueryErrorBatch === null ||
+      !activeQueryErrorBatch.failedQueryKeys.has(previousQueryHash)
+    ) {
+      return false;
+    }
+
+    activeQueryErrorBatch = replaceTrackedQueryInBatch(
+      activeQueryErrorBatch,
+      previousQueryHash,
+      query,
+    );
+    handledQueryErrors.set(error, query.queryHash);
+    return true;
   };
 
   const handleQueryError = (
@@ -873,63 +1018,61 @@ export const createAppQueryClient = (): QueryClient => {
     const isSilenced = shouldSilenceError(query.meta ?? {}, error);
     reportTrpcClientError(error, isSilenced);
 
-    // Keep refetches quiet while stale cached data is still on screen.
-    if (isSilenced || query.state.data !== undefined) {
+    // Keep background refetches quiet while stale cached data is still on screen.
+    if (isSilenced || isBackgroundRefetchWithData(query)) {
+      return;
+    }
+
+    if (adoptRethrownQueryError(error, query)) {
       return;
     }
 
     const now = Date.now();
-    const operation = resolveToastOperation(error, query.meta, "query.execute");
-    const errorToastType = getTrpcErrorToastType(error);
-    const isWithinMergeWindow =
+    const errorHash = getErrorHash(error);
+    const errorToastType = getQueryErrorToastType(error);
+
+    if (
       activeQueryErrorBatch !== null &&
-      now - activeQueryErrorBatch.lastErrorAt <= QUERY_ERROR_MERGE_WINDOW_MS;
+      shouldMergeIntoActiveBatch(activeQueryErrorBatch, now)
+    ) {
+      handledQueryErrors.set(error, query.queryHash);
+      recentQueryErrorTimestamps.set(errorHash, now);
 
-    if (activeQueryErrorBatch !== null && isWithinMergeWindow) {
-      const currentBatch = activeQueryErrorBatch;
-      const isSameSingleQuery =
-        !currentBatch.isMerged &&
-        currentBatch.failedQueryKeys.size === 1 &&
-        currentBatch.failedQueryKeys.has(query.queryHash);
-
-      currentBatch.lastErrorAt = now;
-
-      if (isSameSingleQuery) {
+      if (isSameSingleQueryFailure(activeQueryErrorBatch, query.queryHash)) {
+        activeQueryErrorBatch = { ...activeQueryErrorBatch, lastErrorAt: now };
         return;
       }
 
-      currentBatch.failedQueryKeys.set(query.queryHash, query.queryKey);
-      currentBatch.hasServerError =
-        currentBatch.hasServerError || errorToastType === "ERROR";
-      currentBatch.isMerged = true;
-
-      trpcMergedQueryErrorToast(
-        error,
-        currentBatch.hasServerError ? "ERROR" : "WARNING",
-        {
-          id: QUERY_ERROR_TOAST_ID,
-          onDismiss: () => clearBatchIfCurrent(currentBatch),
-          action: {
-            label: "Retry",
-            onClick: () => retryFailedQueries(currentBatch, client),
-          },
-        },
-      );
+      const mergedBatch = mergeErrorIntoBatch(activeQueryErrorBatch, {
+        now,
+        query,
+        errorHash,
+        errorToastType,
+      });
+      activeQueryErrorBatch = mergedBatch;
+      showMergedQueryErrorToast(mergedBatch, error, client);
       return;
     }
 
-    const nextBatch: QueryErrorToastBatch = {
-      lastErrorAt: now,
-      failedQueryKeys: new Map([[query.queryHash, query.queryKey]]),
-      hasServerError: errorToastType === "ERROR",
-      isMerged: false,
-    };
+    if (isRecentlyDebounced(errorHash, now)) {
+      return;
+    }
+
+    handledQueryErrors.set(error, query.queryHash);
+    recentQueryErrorTimestamps.set(errorHash, now);
+
+    const replacesToastId = activeQueryErrorBatch?.toastId;
+    const nextBatch = createQueryErrorBatch({
+      toastId: `${QUERY_ERROR_TOAST_ID}-${++batchSequence}`,
+      now,
+      query,
+      errorHash,
+      errorToastType,
+    });
     activeQueryErrorBatch = nextBatch;
 
-    trpcErrorToast(error, operation, {
-      id: QUERY_ERROR_TOAST_ID,
-      onDismiss: () => clearBatchIfCurrent(nextBatch),
-    });
+    const operation = resolveToastOperation(error, query.meta, "query.execute");
+    showSingleQueryErrorToast(nextBatch, error, operation, replacesToastId);
   };
 
   const queryClient: QueryClient = new QueryClient({

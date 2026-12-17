@@ -7,6 +7,7 @@ import { type ToastErrorAnalytics } from "@/src/features/notifications/toastAnal
 
 export interface ShowErrorToastOptions {
   id?: string | number;
+  replacesToastId?: string | number;
   onDismiss?: () => void;
   action?: ErrorNotificationAction;
 }
@@ -36,6 +37,10 @@ export const showErrorToast = (
   source: "application" | "trpc" = "application",
   options?: ShowErrorToastOptions,
 ) => {
+  if (options?.replacesToastId !== undefined) {
+    toast.dismiss(options.replacesToastId);
+  }
+
   return toast.custom(
     (t) => (
       <ErrorNotification
