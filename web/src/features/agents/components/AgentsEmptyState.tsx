@@ -42,21 +42,21 @@ export function AgentsEmptyState({
   const showPeriodButton = emptyPeriod && changePeriod !== undefined;
   return (
     <>
-      <EmptyState size="lg">
+      <EmptyState size={emptyPeriod ? "lg" : "xl"}>
         <EmptyState.Title level="h2">
           {emptyPeriod
             ? "No agent names found in this period"
-            : "See your agents here"}
+            : "Trace your first agent"}
         </EmptyState.Title>
         <EmptyState.Description>
           {emptyPeriod
             ? "Try another period or record an agent name in your traces."
-            : "Record an agent name in your traces to see its runs and observations."}
+            : "Start tracing your agents to spot patterns and failures."}
         </EmptyState.Description>
         <div className="mt-3 w-full max-w-2xl text-left">
           <CodeSection content={SETUP_PROMPT} isCopyable={showPeriodButton}>
             <span className="relative -mb-3 block">
-              <span className="block max-h-20 overflow-y-auto pb-6">
+              <span className="text-muted-foreground block max-h-20 overflow-y-auto pb-6">
                 {SETUP_PROMPT}
               </span>
               <span
