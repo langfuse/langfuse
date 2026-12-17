@@ -665,9 +665,6 @@ function TopicsWorkspaceContent({
     return stored.isBuiltIn ? "built-in" : `custom, v${version}`;
   };
   const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
-  const customFacets = api.topics.customFacetsEnabled.useQuery({ projectId });
-  const customFacetsOn = customFacets.data === true;
-  const canCreateFacet = canWrite && customFacetsOn;
   const hasCurrentMap = analysisId
     ? analysisResults.data?.execution.status === "completed"
     : !results.isPlaceholderData;
@@ -739,7 +736,7 @@ function TopicsWorkspaceContent({
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
       onCreateFacet={
-        canCreateFacet
+        canWrite
           ? () =>
               window.open(
                 topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
@@ -791,7 +788,7 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                   activeMenu={
-                    storedFacet && customFacetsOn
+                    storedFacet
                       ? {
                           kind: facetKind(storedFacet.id),
                           items: [
@@ -809,7 +806,7 @@ function TopicsWorkspaceContent({
                                   .catch(() => undefined);
                               },
                             },
-                            ...(storedFacet.isBuiltIn && canCreateFacet
+                            ...(storedFacet.isBuiltIn && canWrite
                               ? [
                                   {
                                     type: "item" as const,
@@ -830,7 +827,7 @@ function TopicsWorkspaceContent({
                       : undefined
                   }
                   onNewFacet={
-                    canCreateFacet
+                    canWrite
                       ? () => {
                           router.push(newFacetHref).catch(() => undefined);
                         }
@@ -884,37 +881,6 @@ function TopicsWorkspaceContent({
         // Onboarding hides both picker placements.
         const mapPickerShown =
           !showOnboarding && Boolean(maps.data && mapSelection);
-        let selectedDeleteTarget: TopicDeleteTarget | null = null;
-        let selectedDeleteLabel = "";
-        if (selectedRule) {
-          selectedDeleteTarget = {
-            kind: "rule",
-            id: selectedRule.id,
-            name: selectedRule.name,
-          };
-          selectedDeleteLabel = "Delete live map";
-        } else if (selectedAnalysis) {
-          selectedDeleteTarget = {
-            kind: "analysis",
-            id: selectedAnalysis.id,
-            name: selectedAnalysis.label,
-          };
-          selectedDeleteLabel = "Delete snapshot";
-        }
-        const refreshMapEntry = (rule: NonNullable<typeof selectedRule>) => ({
-          onSelect: () => openSliceDialog({ kind: "refresh", rule }),
-          disabledReason: refreshMapDisabledReason({
-            canWrite,
-            state: automaticProcessing.state,
-            rule,
-            // Setup progress is only loaded for the selected map; another map without a fit is still building.
-            setupActive:
-              rule.id === setupRuleId
-                ? Boolean(setup?.active)
-                : !rule.lastRefitAt,
-            now: Date.now(),
-          }),
-        });
         const actions = prepareTopicsActions({
           automaticProcessing,
           canWrite,
@@ -927,18 +893,20 @@ function TopicsWorkspaceContent({
             selectedRule && !showOnboarding
               ? () => openSliceDialog({ kind: "rule", rule: selectedRule })
               : undefined,
-          onRefreshSelected:
-            selectedRule && !showOnboarding
-              ? refreshMapEntry(selectedRule)
-              : undefined,
-          onDeleteSelected:
-            !showOnboarding && selectedDeleteTarget
-              ? {
-                  label: selectedDeleteLabel,
-                  onSelect: () => openDeleteDialog(selectedDeleteTarget),
-                }
-              : undefined,
-          refreshMap: refreshMapEntry,
+          refreshMap: (rule) => ({
+            onSelect: () => openSliceDialog({ kind: "refresh", rule }),
+            disabledReason: refreshMapDisabledReason({
+              canWrite,
+              state: automaticProcessing.state,
+              rule,
+              // Setup progress is only loaded for the selected map; another map without a fit is still building.
+              setupActive:
+                rule.id === setupRuleId
+                  ? Boolean(setup?.active)
+                  : !rule.lastRefitAt,
+              now: Date.now(),
+            }),
+          }),
           onNewMap: () => openSliceDialog({ kind: "map" }),
           onNewSnapshot: () => openSliceDialog({ kind: "snapshot" }),
           mapDisabledReason: mapLimitReason,

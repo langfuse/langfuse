@@ -453,6 +453,26 @@ const createPatchedChunkProcessor = () => {
 };
 
 describe("patchMastraToolErrors", () => {
+  it("reports exhausted tool-input retries as a run error", () => {
+    const { forwardedChunks, onError, processor } =
+      createPatchedChunkProcessor();
+    const reason = "I couldn't complete the tool call after retrying.";
+    expect(
+      processor.handleChunk({
+        type: "finish",
+        payload: {
+          output: {
+            steps: [
+              { tripwire: { processorId: "halo-tool-input-retry", reason } },
+            ],
+          },
+        },
+      }),
+    ).toBe(true);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(new Error(reason));
+    expect(forwardedChunks).toEqual([]);
+  });
+
   it("converts tool-error chunks to tool-result error chunks", () => {
     const { forwardedChunks, onError, processor } =
       createPatchedChunkProcessor();

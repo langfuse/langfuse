@@ -1,5 +1,8 @@
 import { History, Lock, Share2, Users } from "@langfuse/icons";
-import { type ReportVisibility } from "@langfuse/shared";
+import {
+  type ReportLinkContext,
+  type ReportVisibility,
+} from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
@@ -11,7 +14,10 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
-import { ReportDocument } from "./components/ReportDocument/ReportDocument";
+import {
+  ReportDocument,
+  type ReportPeekTarget,
+} from "./components/ReportDocument/ReportDocument";
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { getReportProperties } from "./fns/getReportProperties";
@@ -68,6 +74,9 @@ export function ReportReader({
   reportsPath,
   search,
   share,
+  linkContext,
+  resolvedEntities,
+  onPeekEntity,
 }: {
   reportPath: string;
   revision?: number;
@@ -76,6 +85,9 @@ export function ReportReader({
   reportsPath?: string;
   search?: string;
   share?: ReportShareConfig;
+  linkContext?: ReportLinkContext;
+  resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
+  onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
   const title = state.type === "ready" ? state.report.title : "Report";
   const visibilityBadge =
@@ -154,6 +166,15 @@ export function ReportReader({
         )?.properties
       : undefined;
   const properties = getReportProperties(documentProperties, propertyDisplay);
+  const documentTitles: Record<string, string> =
+    state.type === "ready"
+      ? Object.fromEntries(
+          state.report.documents.map(({ documentId, title: docTitle }) => [
+            documentId,
+            docTitle,
+          ]),
+        )
+      : {};
   const content = (
     <>
       {state.type === "loading" && (
@@ -236,6 +257,15 @@ export function ReportReader({
                     key={`${state.report.number}:${state.document.id}`}
                     jsonl={state.document.jsonl}
                     renderBlock={renderBlock}
+                    links={{
+                      context: linkContext,
+                      reportPath,
+                      revision,
+                      search,
+                      documentTitles,
+                      resolvedEntities,
+                      onPeekEntity,
+                    }}
                   />
                 </div>
               </article>

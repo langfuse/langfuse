@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Session } from "next-auth";
-import { EvalTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, type FilterState } from "@langfuse/shared";
 import {
   JobConfigState,
   prisma,
@@ -127,7 +127,20 @@ afterAll(async () => {
   await prisma.user.deleteMany({ where: { id: userId } });
 });
 
-function createEvaluator(name: string) {
+const threadsMapping = [
+  {
+    templateVariable: "output",
+    selectedColumnId: "threads",
+    jsonSelector: null,
+  },
+];
+
+function createEvaluator(
+  name: string,
+  variableMapping: Prisma.InputJsonValue = [
+    { templateVariable: "output", selectedColumnId: "output" },
+  ],
+) {
   return prisma.evaluator.create({
     data: {
       projectId,
@@ -138,9 +151,7 @@ function createEvaluator(name: string) {
           version: 1,
           prompt: "Judge {{output}}",
           vars: ["output"],
-          variableMapping: [
-            { templateVariable: "output", selectedColumnId: "output" },
-          ],
+          variableMapping,
         },
       },
     },
@@ -443,6 +454,176 @@ describe("evaluation rule v2 tRPC", () => {
       }),
     ).resolves.toMatchObject({
       assignments: [expect.objectContaining({ evaluatorId: first.id })],
+    });
+  });
+
+  it("hides session rules without session evals access and manages them with it", async () => {
+    const rule = await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "Session rule",
+        status: JobConfigState.INACTIVE,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+      },
+    });
+    await expect(caller.evalsV2.rules.list({ projectId })).resolves.toEqual({
+      rules: [],
+      totalItems: 0,
+    });
+    await expect(
+      caller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const sessionEvalsCaller = callerFor(
+      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+    );
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.list({
+        projectId,
+        targetObjects: [EvalTargetObject.SESSION_TRANSCRIPT],
+      }),
+    ).resolves.toMatchObject({
+      rules: [expect.objectContaining({ id: rule.id })],
+      totalItems: 1,
+    });
+    const filter: FilterState = [
+      {
+        type: "stringOptions",
+        column: "traceName",
+        operator: "any of",
+        value: ["checkout"],
+      },
+    ];
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.update({
+        projectId,
+        ruleId: rule.id,
+        filter,
+      }),
+    ).resolves.toMatchObject({
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      filter,
+    });
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      prisma.evaluationRule.count({ where: { id: rule.id } }),
+    ).resolves.toBe(0);
+  });
+
+  describe("session rule creation", () => {
+    let sessionEvalsCaller: ReturnType<typeof callerFor>;
+
+    beforeAll(() => {
+      sessionEvalsCaller = callerFor(
+        sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+      );
+    });
+
+    it("creates a threads-mapped session rule only with session evals access", async () => {
+      const evaluator = await createEvaluator("Session evaluator");
+      const sessionRuleInput = {
+        ...ruleInput(),
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        evaluatorAssignments: [
+          { evaluatorId: evaluator.id, variableMapping: threadsMapping },
+        ],
+      };
+
+      await expect(
+        caller.evalsV2.rules.createSessionTranscriptRule(sessionRuleInput),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.createSessionTranscriptRule(
+          sessionRuleInput,
+        ),
+      ).resolves.toMatchObject({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        enabled: true,
+        assignments: [
+          expect.objectContaining({
+            evaluatorId: evaluator.id,
+            variableMapping: threadsMapping,
+          }),
+        ],
+      });
+    });
+
+    it("creates a session rule with a code evaluator", async () => {
+      const codeEvaluator = await prisma.evaluator.create({
+        data: {
+          projectId,
+          name: "Session code evaluator",
+          type: "CODE",
+          versions: {
+            create: {
+              version: 1,
+              sourceCode: "function evaluate() { return { scores: [] }; }",
+              sourceCodeLanguage: "TYPESCRIPT",
+            },
+          },
+        },
+      });
+
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.createSessionTranscriptRule({
+          ...ruleInput(codeEvaluator.id),
+          targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        }),
+      ).resolves.toMatchObject({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        assignments: [
+          expect.objectContaining({
+            evaluatorId: codeEvaluator.id,
+            variableMapping: null,
+          }),
+        ],
+      });
+    });
+
+    it("suggests a name and creates a rule from evaluator filters for sessions only with session evals access", async () => {
+      const evaluator = await createEvaluator(
+        "Session evaluator",
+        threadsMapping,
+      );
+      const sessionTarget = {
+        projectId,
+        filter: [],
+        sampling: 1,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      };
+
+      await expect(
+        caller.evalsV2.rules.suggestName(sessionTarget),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        caller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
+          ...sessionTarget,
+          evaluatorId: evaluator.id,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      // The test organization has AI features disabled, so no name is generated.
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.suggestName(sessionTarget),
+      ).resolves.toBeNull();
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
+          ...sessionTarget,
+          evaluatorId: evaluator.id,
+        }),
+      ).resolves.toMatchObject({
+        action: "created",
+        rule: {
+          name: "All sessions",
+          targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        },
+      });
     });
   });
 

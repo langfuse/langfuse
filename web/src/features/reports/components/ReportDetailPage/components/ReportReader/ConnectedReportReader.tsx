@@ -1,10 +1,16 @@
 import { useRouter } from "next/router";
 import { type ComponentProps } from "react";
+import { env } from "@/src/env.mjs";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
+import { ConnectedReportEntityPeek } from "./components/ConnectedReportEntityPeek/ConnectedReportEntityPeek";
 import { useReportReader } from "./hooks/useReportReader";
+import {
+  REPORT_PEEK_STRIP_PARAMS,
+  useReportEntityPeek,
+} from "./hooks/useReportEntityPeek";
 import { ReportReader } from "./ReportReader";
 import { reportSearch } from "../../../../fns/reportSearch";
 import { withReportSearch } from "../../../../fns/withReportSearch";
@@ -24,9 +30,18 @@ export function ConnectedReportReader({
 }) {
   const router = useRouter();
   const { asPath } = router;
-  const search = reportSearch(asPath);
+  const rawSearch = new URLSearchParams(reportSearch(asPath));
+  for (const param of REPORT_PEEK_STRIP_PARAMS) {
+    rawSearch.delete(param);
+  }
+  const search = rawSearch.toString();
   const ref = { projectId, reportId };
-  const { view, history } = useReportReader(ref, documentId, revision);
+  const { view, history } = useReportReader(
+    ref,
+    documentId,
+    revision,
+    readPath,
+  );
   const utils = api.useUtils();
   const canCud = useHasProjectAccess({ projectId, scope: "reports:CUD" });
   const canUnshareAny = useHasProjectAccess({
@@ -39,11 +54,25 @@ export function ConnectedReportReader({
   const unshareMutation = api.reports.unshare.useMutation({
     meta: { silentAllErrors: true },
   });
+  const origin =
+    view.data?.appOrigin ??
+    (typeof window !== "undefined" ? window.location.origin : undefined);
+  const linkContext = {
+    projectId,
+    reportId,
+    origin,
+    basePath: env.NEXT_PUBLIC_BASE_PATH,
+  };
   const reportsPath = `/project/${encodeURIComponent(projectId)}/reports`;
   const reportPath = `${reportsPath}/${encodeURIComponent(reportId)}`;
   const listSearch = new URLSearchParams(search);
   listSearch.delete("revision");
   const reportsHref = withReportSearch(reportsPath, listSearch.toString());
+
+  const peek = useReportEntityPeek({
+    projectId,
+    isV4: readPath === "v4",
+  });
 
   const state = ((): ComponentProps<typeof ReportReader>["state"] => {
     if (view.isPending) return { type: "loading" };
@@ -115,28 +144,48 @@ export function ConnectedReportReader({
     return undefined;
   })();
 
+  const resolvedEntities =
+    state.type === "ready" && !view.isPlaceholderData
+      ? view.data?.resolvedEntities
+      : undefined;
+
   return (
-    <ReportReader
-      reportsPath={reportsHref}
-      search={search}
-      reportPath={reportPath}
-      revision={revision}
-      state={state}
-      share={share}
-      renderBlock={(block) =>
-        state.type === "ready" && state.document ? (
-          <ConnectedReportBlock
-            block={block}
-            snapshot={{
-              ...ref,
-              documentId: state.document.id,
-              revision,
-              expectedRevision: state.report.number,
-              readPath,
-            }}
-          />
-        ) : null
-      }
-    />
+    <>
+      <ReportReader
+        reportsPath={reportsHref}
+        search={search}
+        reportPath={reportPath}
+        revision={revision}
+        linkContext={linkContext}
+        resolvedEntities={resolvedEntities}
+        onPeekEntity={peek.openPeekEntity}
+        state={state}
+        share={share}
+        renderBlock={(block) =>
+          state.type === "ready" && state.document ? (
+            <ConnectedReportBlock
+              block={block}
+              snapshot={{
+                ...ref,
+                documentId: state.document.id,
+                revision,
+                expectedRevision: state.report.number,
+                readPath,
+              }}
+            />
+          ) : null
+        }
+      />
+      {peek.peekType && (
+        <ConnectedReportEntityPeek
+          projectId={projectId}
+          peekType={peek.peekType}
+          closePeek={peek.closePeek}
+          expandPeek={peek.expandPeek}
+          tableName={peek.tableName}
+          isV4={peek.isV4}
+        />
+      )}
+    </>
   );
 }

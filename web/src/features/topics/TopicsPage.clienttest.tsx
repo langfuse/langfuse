@@ -273,7 +273,6 @@ vi.mock("@/src/utils/api", () => ({
         }),
       },
       ruleSetupStatus: { useQuery: () => ({ data: null }) },
-      customFacetsEnabled: { useQuery: () => ({ data: false }) },
       ruleMapCosts: {
         useQuery: (
           input: { projectId: string },
@@ -624,7 +623,7 @@ it.each([
   },
 );
 
-it("shows Refresh map and Delete live map in the header menu while leaving creation to the map picker", async () => {
+it("leaves creating, refreshing and deleting maps out of the header menu while the map picker offers them", async () => {
   withSummaries();
   renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
@@ -632,8 +631,6 @@ it("shows Refresh map and Delete live map in the header menu while leaving creat
   expect(items.map((item) => item.textContent)).toEqual([
     "Snapshot history",
     "Settings",
-    "Refresh mapTurn on Topics in Settings to refresh this map.",
-    "Delete live map",
   ]);
 });
 
@@ -730,7 +727,7 @@ it.each([
         entry.textContent?.includes("You need permission to edit Topics."),
       ).toBe(!canWrite);
     }
-    // The preview card's actions menu at its top right carries Edit map, Refresh and Delete live map.
+    // The map's actions menu carries Edit map, Refresh and Delete live map.
     fireEvent.click(picker.getByRole("button", { name: "Actions for Rule" }));
     const refreshItem = await screen.findByRole("menuitem", {
       name: /^Refresh/,

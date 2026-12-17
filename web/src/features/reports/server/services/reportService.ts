@@ -5,6 +5,7 @@ import {
   InvalidRequestError,
   LangfuseConflictError,
   LangfuseNotFoundError,
+  parseReportLink,
 } from "@langfuse/shared";
 import {
   type Prisma,
@@ -15,12 +16,14 @@ import { planReportChart } from "../../fns/planReportChart";
 import { reportTextSchema } from "../../reportTextSchema";
 import { prepareExecuteQuery } from "@langfuse/shared/query/server";
 import { validatePublicApiObservationsFilters } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 import {
   auditLog,
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
 import { type z } from "zod";
 import { decodeReportBlockLine } from "../../fns/decodeReportBlockLine";
+import { collectReportBlockLinkHrefs } from "../../fns/collectReportBlockLinkHrefs";
 import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   hasValidDocumentPropertyDepth,
@@ -31,6 +34,7 @@ import {
   ReportLayoutSchema,
   StoredReportBlockSchema,
 } from "../../schema";
+import { getReportAppOrigin } from "./reportEntityLinksService";
 import { readRevisionDocuments } from "./reportDocuments";
 import { readableReportWhere } from "./reportReadService";
 
@@ -163,9 +167,28 @@ async function validateRevision(
       "All documents must be reachable in the report layout.",
     );
   }
-  for (const { blocks } of revision.documents) {
+  const documentIds = new Set(
+    revision.documents.map(({ documentId }) => documentId),
+  );
+  const linkContext = {
+    projectId,
+    reportId: revision.reportId,
+    origin: getReportAppOrigin(),
+    basePath: env.NEXT_PUBLIC_BASE_PATH,
+  };
+  for (const { documentId, blocks } of revision.documents) {
     if (!Array.isArray(blocks)) throw new InternalServerError();
-    await validateDocument(blocks, projectId);
+    const validatedBlocks = await validateDocument(blocks, projectId);
+    for (const { blockId, href } of collectReportBlockLinkHrefs(
+      validatedBlocks,
+    )) {
+      const parsed = parseReportLink(href, linkContext);
+      if (parsed.kind === "document" && !documentIds.has(parsed.documentId)) {
+        throw new InvalidRequestError(
+          `Document '${documentId}' block '${blockId}' links to missing document '${parsed.documentId}'.`,
+        );
+      }
+    }
   }
 }
 

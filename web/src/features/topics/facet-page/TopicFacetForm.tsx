@@ -21,8 +21,6 @@ type TopicFacetFormProps = {
   editable: "all" | "config" | "none";
   /** New facets get Halo and "Copy from a facet"; existing ones keep their name. */
   isNew: boolean;
-  /** Labels stay off the form until facet labels ship. */
-  labelsEnabled: boolean;
   copyFrom?: {
     facets: CopyFromFacet[];
     copiedFrom: string | null;
@@ -55,7 +53,6 @@ export function TopicFacetForm({
   onChange,
   editable,
   isNew,
-  labelsEnabled,
   copyFrom,
   labelError,
   nameError,
@@ -162,12 +159,7 @@ export function TopicFacetForm({
               onValueChange={(value) => set({ withLabels: value === "label" })}
             >
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {OUTPUTS.filter(
-                  (output) =>
-                    output.value === "summary" ||
-                    labelsEnabled ||
-                    draft.withLabels,
-                ).map((output) => (
+                {OUTPUTS.map((output) => (
                   <label
                     key={output.value}
                     className={cn(
