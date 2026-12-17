@@ -93,6 +93,7 @@ import { ResilientSessionProvider } from "@/src/features/auth/components/Resilie
 import { DetailPageListsProvider } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { env } from "@/src/env.mjs";
 import { ThemeProvider } from "@/src/features/theming/ThemeProvider";
+import { PrismProvider } from "@/src/context/PrismContext/PrismProvider";
 import { MarkdownRenderCharacterLimitProvider } from "@/src/components/MarkdownRenderCharacterLimitProvider/MarkdownRenderCharacterLimitProvider";
 import { SupportDrawerProvider } from "@/src/features/support-chat/SupportDrawerProvider";
 import { V4MigrationPanelProvider } from "@/src/features/v4-migration/V4MigrationPanelProvider";
@@ -243,21 +244,23 @@ const MyApp: AppType<{ session: Session | null }> = ({
                           enableSystem
                           disableTransitionOnChange
                         >
-                          <ScoreCacheProvider>
-                            <CorrectionCacheProvider>
-                              <SupportDrawerProvider>
-                                <V4MigrationPanelProvider>
-                                  <InAppAiAgentProvider defaultOpen={false}>
-                                    {skipAppLayout ? (
-                                      page
-                                    ) : (
-                                      <AppLayout>{page}</AppLayout>
-                                    )}
-                                  </InAppAiAgentProvider>
-                                </V4MigrationPanelProvider>
-                              </SupportDrawerProvider>
-                            </CorrectionCacheProvider>
-                          </ScoreCacheProvider>
+                          <PrismProvider>
+                            <ScoreCacheProvider>
+                              <CorrectionCacheProvider>
+                                <SupportDrawerProvider>
+                                  <V4MigrationPanelProvider>
+                                    <InAppAiAgentProvider defaultOpen={false}>
+                                      {skipAppLayout ? (
+                                        page
+                                      ) : (
+                                        <AppLayout>{page}</AppLayout>
+                                      )}
+                                    </InAppAiAgentProvider>
+                                  </V4MigrationPanelProvider>
+                                </SupportDrawerProvider>
+                              </CorrectionCacheProvider>
+                            </ScoreCacheProvider>
+                          </PrismProvider>
                         </ThemeProvider>
                       </MarkdownRenderCharacterLimitProvider>
                     </DetailPageListsProvider>

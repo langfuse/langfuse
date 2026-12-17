@@ -15,6 +15,7 @@ import { SessionProvider } from "next-auth/react";
 import { ClipboardProvider } from "../src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "../src/context/LayerContext/LayerContext";
 import { ThemeProvider } from "../src/features/theming/ThemeProvider";
+import { PrismProvider } from "../src/context/PrismContext/PrismProvider";
 import { fontVariables } from "../src/styles/fonts";
 import { cn } from "../src/utils/tailwind";
 import "./storybook.css";
@@ -65,7 +66,9 @@ function StorybookThemeProvider({
         className={cn(fontVariables, "bg-background text-foreground")}
         style={{ height: fullHeight ? "100vh" : "auto" }}
       >
-        <div>{children}</div>
+        <PrismProvider>
+          <div>{children}</div>
+        </PrismProvider>
       </div>
     </ThemeProvider>
   );
