@@ -1,13 +1,13 @@
 import { cva } from "class-variance-authority";
 import { Check, X } from "@langfuse/icons";
-import { useRef } from "react";
+import { type Ref, useRef } from "react";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
 const launchStatusVariants = cva(
-  "bg-light-blue text-foreground inline-flex max-w-full min-w-0 items-center rounded-md text-xs",
+  "bg-light-blue text-foreground focus-visible:ring-foreground/20 inline-flex max-w-full min-w-0 items-center rounded-md text-xs focus:outline-hidden focus-visible:ring-3",
   {
     variants: {
       size: {
@@ -22,6 +22,7 @@ const launchStatusVariants = cva(
 );
 
 type ExperimentLaunchStatusProps = {
+  ref?: Ref<HTMLDivElement>;
   label: string;
   title?: string;
   href?: string;
@@ -34,6 +35,7 @@ type ExperimentLaunchStatusProps = {
 };
 
 export function ExperimentLaunchStatus({
+  ref,
   label,
   title,
   href,
@@ -49,7 +51,9 @@ export function ExperimentLaunchStatus({
 
   return (
     <div
+      ref={ref}
       role="status"
+      tabIndex={-1}
       className={launchStatusVariants({ size })}
       onMouseEnter={() => {
         isPointerOverRef.current = true;

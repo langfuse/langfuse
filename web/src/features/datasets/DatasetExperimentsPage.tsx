@@ -200,6 +200,7 @@ function DatasetExperimentsView({
     if (experimentLaunch.status.kind === "started") {
       return (
         <ExperimentLaunchStatus
+          ref={experimentLaunch.statusRef}
           label={experimentLaunch.status.label}
           href={experimentLaunch.status.href}
           onDismiss={experimentLaunch.dismiss}
@@ -222,6 +223,7 @@ function DatasetExperimentsView({
 
     return (
       <Button
+        ref={experimentLaunch.setTriggerRef}
         onClick={(event) => {
           capture("dataset_run:new_form_open");
           openDialogFrom(event.currentTarget);
@@ -236,7 +238,10 @@ function DatasetExperimentsView({
   const runExperimentControl = (
     <DialogController
       renderDialog={({ closeDialog }) => (
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogContent
+          className="max-h-[90vh] max-w-3xl overflow-y-auto"
+          onCloseAutoFocus={experimentLaunch.onDialogCloseAutoFocus}
+        >
           <CreateExperimentsForm
             key={`create-experiment-form-${datasetId}`}
             projectId={projectId}

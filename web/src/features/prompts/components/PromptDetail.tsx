@@ -413,6 +413,7 @@ export const PromptDetail = ({
     if (experimentLaunch.status.kind === "started") {
       return (
         <ExperimentLaunchStatus
+          ref={experimentLaunch.statusRef}
           size="sm"
           label={experimentLaunch.status.label}
           title="Experiment started"
@@ -437,6 +438,7 @@ export const PromptDetail = ({
 
     return (
       <Button
+        ref={experimentLaunch.setTriggerRef}
         variant="ghost"
         size="sm"
         onClick={(event) => {
@@ -604,7 +606,12 @@ export const PromptDetail = ({
                 {hasAccess && (
                   <DialogController
                     renderDialog={({ closeDialog }) => (
-                      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+                      <DialogContent
+                        className="max-h-[90vh] max-w-3xl overflow-y-auto"
+                        onCloseAutoFocus={
+                          experimentLaunch.onDialogCloseAutoFocus
+                        }
+                      >
                         <CreateExperimentsForm
                           key={`create-experiment-form-${prompt.id}`}
                           projectId={projectId as string}
