@@ -1,20 +1,32 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const envMock = vi.hoisted(() => ({
   env: {
     CLICKHOUSE_DISABLE_LAZY_MATERIALIZATION: "auto",
     CLICKHOUSE_DISABLE_TOP_K_THROUGH_JOIN: "auto",
     CLICKHOUSE_ENABLE_SKIP_INDEXES_ON_DATA_READ: "auto",
+    CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES: "auto",
   },
 }));
 
+const clientMock = vi.hoisted(() => ({
+  createClient: vi.fn(),
+}));
+
 vi.mock("../../env", () => envMock);
+vi.mock("@clickhouse/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@clickhouse/client")>()),
+  createClient: clientMock.createClient,
+}));
 
 import {
+  getClickHouseCompatibilitySettings,
+  initializeClickhouseCompatibility,
   resolveClickHouseJsonBadUnicodeEscapeMode,
   isClickHouseVersionInBand,
   parseClickHouseVersion,
   resolveClickHouseCompatibility,
+  setClickHouseCompatibilityVersionForTests,
 } from "./compatibility";
 
 const noCompatibilitySettings = {};
@@ -23,6 +35,10 @@ const disableLazyMaterialization = {
 };
 const disableTopKThroughJoin = { query_plan_top_k_through_join: 0 };
 const enableSkipIndexesOnDataRead = { use_skip_indexes_on_data_read: 1 };
+const finalJoinSetting =
+  "analyzer_compatibility_apply_final_to_all_joined_tables";
+const disableFinalOnJoinedTables = { [finalJoinSetting]: 0 };
+const knowsFinalJoinSetting = new Set([finalJoinSetting]);
 
 describe("ClickHouse compatibility version parsing", () => {
   it("parses and compares ClickHouse build components", () => {
@@ -121,6 +137,12 @@ describe("resolveClickHouseCompatibility", () => {
         matchesVersionBand: true,
         applied: true,
       }),
+      expect.objectContaining({
+        id: "disable-final-on-joined-tables",
+        setting: finalJoinSetting,
+        matchesVersionBand: false,
+        applied: false,
+      }),
     ]);
   });
 
@@ -137,6 +159,116 @@ describe("resolveClickHouseCompatibility", () => {
       ...disableLazyMaterialization,
       ...enableSkipIndexesOnDataRead,
     });
+  });
+});
+
+describe("disable-final-on-joined-tables", () => {
+  // A 26.6 build with the backport knows the setting; open-source 26.6.1.1193
+  // does not. The version alone cannot tell them apart.
+  it.each([
+    ["26.6.1.9000", knowsFinalJoinSetting, true],
+    ["26.6.1.1193", new Set<string>(), false],
+    ["26.8.1.2041", knowsFinalJoinSetting, true],
+    // Detection failed or has not run.
+    ["26.8.1.2041", null, false],
+    ["26.8.1.2041", undefined, false],
+    // Below the version band.
+    ["26.5.99.9999", knowsFinalJoinSetting, false],
+  ] as const)(
+    "on %s with server settings %s applies: %s",
+    (version, serverSettings, expected) => {
+      const { settings } = resolveClickHouseCompatibility({
+        version,
+        serverSettings,
+      });
+      expect(finalJoinSetting in settings).toBe(expected);
+      if (expected) expect(settings).toMatchObject(disableFinalOnJoinedTables);
+    },
+  );
+
+  it("follows the override regardless of detection", () => {
+    expect(
+      resolveClickHouseCompatibility({
+        version: "25.12.11.4",
+        serverSettings: null,
+        overrides: { CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES: "true" },
+      }).settings,
+    ).toMatchObject(disableFinalOnJoinedTables);
+    expect(
+      resolveClickHouseCompatibility({
+        version: "26.8.1.2041",
+        serverSettings: knowsFinalJoinSetting,
+        overrides: { CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES: "false" },
+      }).settings,
+    ).not.toHaveProperty(finalJoinSetting);
+  });
+});
+
+describe("initializeClickhouseCompatibility", () => {
+  const mockServer = (options: {
+    version: string;
+    knownSettings?: string[];
+    settingsQueryFails?: boolean;
+  }) => {
+    const query = vi.fn(async ({ query }: { query: string }) => {
+      if (query.includes("version()")) {
+        return { json: async () => [{ version: options.version }] };
+      }
+      if (options.settingsQueryFails) throw new Error("not allowed");
+      return {
+        json: async () =>
+          (options.knownSettings ?? []).map((name) => ({ name })),
+      };
+    });
+    clientMock.createClient.mockReturnValue({
+      query,
+      close: vi.fn(async () => undefined),
+    });
+    return query;
+  };
+
+  beforeEach(() => {
+    clientMock.createClient.mockReset();
+    setClickHouseCompatibilityVersionForTests(null);
+  });
+
+  it("asks system.settings for the settings the rules need", async () => {
+    const query = mockServer({
+      version: "26.6.1.9000",
+      knownSettings: [finalJoinSetting],
+    });
+
+    await initializeClickhouseCompatibility();
+
+    expect(query).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: expect.stringContaining("FROM system.settings"),
+        query_params: { names: [finalJoinSetting] },
+      }),
+    );
+    expect(getClickHouseCompatibilitySettings()).toMatchObject(
+      disableFinalOnJoinedTables,
+    );
+  });
+
+  it("leaves the setting off when the server does not know it", async () => {
+    mockServer({ version: "26.6.1.1193", knownSettings: [] });
+
+    await initializeClickhouseCompatibility();
+
+    expect(getClickHouseCompatibilitySettings()).not.toHaveProperty(
+      finalJoinSetting,
+    );
+  });
+
+  it("keeps version rules when the settings lookup fails", async () => {
+    mockServer({ version: "26.6.1.9000", settingsQueryFails: true });
+
+    await initializeClickhouseCompatibility();
+
+    const settings = getClickHouseCompatibilitySettings();
+    expect(settings).not.toHaveProperty(finalJoinSetting);
+    expect(settings).toMatchObject(enableSkipIndexesOnDataRead);
   });
 });
 

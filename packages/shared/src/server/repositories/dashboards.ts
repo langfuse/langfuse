@@ -147,7 +147,7 @@ export const getObservationCostByTypeByTime = async (
             SUM(cost) AS cost_sum
         FROM 
             observations o FINAL
-        ${tracesFilter ? "LEFT JOIN traces t ON o.trace_id = t.id AND o.project_id = t.project_id" : ""}
+        ${tracesFilter ? "LEFT JOIN traces t FINAL ON o.trace_id = t.id AND o.project_id = t.project_id" : ""}
         ARRAY JOIN
             mapKeys(cost_details) AS cost_key, 
             mapValues(cost_details) AS cost
@@ -240,7 +240,7 @@ export const getObservationUsageByTypeByTime = async (
             SUM(usage) AS usage_sum
         FROM 
             observations o FINAL
-        ${tracesFilter ? "LEFT JOIN traces t ON o.trace_id = t.id AND o.project_id = t.project_id" : ""}
+        ${tracesFilter ? "LEFT JOIN traces t FINAL ON o.trace_id = t.id AND o.project_id = t.project_id" : ""}
         ARRAY JOIN
             mapKeys(usage_details) AS usage_key, 
             mapValues(usage_details) AS usage

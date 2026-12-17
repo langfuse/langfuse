@@ -254,6 +254,12 @@ const EnvSchema = z.object({
   CLICKHOUSE_ENABLE_SKIP_INDEXES_ON_DATA_READ: z
     .enum(["auto", "true", "false"])
     .default("auto"),
+  // Sends `analyzer_compatibility_apply_final_to_all_joined_tables = 0`, so
+  // FINAL applies only to the table it is written on. In "auto", only when the
+  // server knows the setting. See the compatibility rule for details.
+  CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES: z
+    .enum(["auto", "true", "false"])
+    .default("auto"),
   CLICKHOUSE_MAX_BYTES_BEFORE_EXTERNAL_GROUP_BY: z.coerce
     .number()
     .default(32_000_000_000), // ~32GB
