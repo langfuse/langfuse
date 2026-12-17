@@ -4,7 +4,7 @@ import {
   PaginationBar,
   type PaginationBarState,
 } from "@/src/components/design-system/PaginationBar/PaginationBar";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { cn } from "@/src/utils/tailwind";
 import { type TopicTracesResult } from "./facet-topics";
 import { TopicSummaryBadge } from "./TopicSummaryBadge";
