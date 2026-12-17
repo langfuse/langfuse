@@ -229,6 +229,8 @@ type DropdownMenuItem = {
         badge?: React.ReactNode;
         icon?: IconComponent;
         description?: string;
+        /** Keeps the menu open after activation, e.g. for inline copy feedback. */
+        shouldKeepOpen?: boolean;
         searchBehavior?: SearchBehavior;
         secondaryAction?: MenuAction & {
           ariaLabel: string;
@@ -943,7 +945,9 @@ function DropdownMenuNode({
               inset: item.type === "entity" ? "tile" : "default",
             })}
             onClick={() => {
-              tree?.events.emit("click");
+              if (!(item.type === "item" && item.shouldKeepOpen)) {
+                tree?.events.emit("click");
+              }
               item.onClick?.();
             }}
           >
