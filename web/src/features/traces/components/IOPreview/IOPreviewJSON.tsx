@@ -462,7 +462,6 @@ function IOPreviewJSONInner({
           return (
             <LargeJsonFieldFallback
               title={title}
-              hideTitle
               serialized={probe.serialized}
               isString={probe.isString}
               charCount={probe.size}
@@ -484,7 +483,6 @@ function IOPreviewJSONInner({
             </div>
             <LargeJsonFieldFallback
               title={title}
-              hideTitle
               serialized={probe.serialized}
               isString={probe.isString}
               charCount={probe.size}

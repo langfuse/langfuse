@@ -192,16 +192,12 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
-  // Continued maps keep every previous topic and add only novel fit topics, so maps stay stable between refits.
-  LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED: z
-    .enum(["true", "false"])
-    .default("false"),
-  // Rendered transcript characters per Topics summary request; ~135k-150k o200k tokens at typical density.
+  // Rendered transcript characters per Topics summary request; ~200k-220k o200k tokens at typical density.
   LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: z.coerce
     .number()
     .int()
     .positive()
-    .default(500_000),
+    .default(800_000),
   LANGFUSE_SECONDARY_OTEL_INGESTION_QUEUE_ENABLED_PROJECT_IDS: z
     .string()
     .optional(),
@@ -731,7 +727,7 @@ const EnvSchema = z.object({
   // EVALS: trace and dataset LLM-as-a-Judge evaluators. New jobs are not created.
   LANGFUSE_V4_CUTOFF_EVALS: z.enum(["true", "false"]).default("false"),
   // Comma-separated project ids that skip every cutoff.
-  // Keep in sync with web/src/env.mjs.
+  // Keep in sync with web/src/env.mjs and packages/shared/src/env.ts.
   LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
     .string()
     .optional()

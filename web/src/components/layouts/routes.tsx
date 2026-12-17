@@ -12,6 +12,7 @@ import {
   TerminalIcon,
   Lightbulb,
   Grid2X2,
+  Bot,
   Sparkle,
   FileJson,
   FolderCode,
@@ -25,6 +26,7 @@ import {
   Box,
   Gauge,
   KeyRound,
+  Plug,
   ShieldCheck,
 } from "@langfuse/icons";
 import { useRouter } from "next/router";
@@ -65,15 +67,12 @@ export enum RouteGroup {
   Infrastructure = "Infrastructure",
 }
 
-export const ROUTE_GROUP_BADGES: Partial<Record<RouteGroup, ReactNode>> = {
-  [RouteGroup.AiGateway]: <FeatureReleaseStatus status="beta" />,
-};
-
 export type Route = {
   id?:
     | "v4-migration"
     | "ai-gateway"
     | "gateway-ingestion-project"
+    | "organization-projects"
     | "book-a-call";
   title: string;
   menuNode?: (props: { isCollapsed: boolean }) => ReactNode;
@@ -100,6 +99,7 @@ export type Route = {
       | undefined;
     projectId: string | undefined;
     canViewTopics: boolean;
+    canViewAgents: boolean;
     visibleGatewayPages: Record<GatewayPageSlug, boolean>;
     isLangfuseCloud: boolean;
     hasActiveCloudIncident: boolean;
@@ -124,7 +124,9 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    // The organization's first projects are listed beneath; see useFilteredNavigation.
     title: "Projects",
+    id: "organization-projects",
     href: "/organization/[organizationId]",
     icon: Grid2X2,
     section: RouteSection.Main,
@@ -145,6 +147,11 @@ export const ROUTES: Route[] = [
         title: "Connections & Models",
         slug: GATEWAY_PAGE_SLUGS.models,
         icon: Box,
+      },
+      {
+        title: "MCP Gateway",
+        slug: GATEWAY_PAGE_SLUGS.mcp,
+        icon: Plug,
       },
       {
         title: "Budgets",
@@ -204,6 +211,15 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Reports",
+    featureFlag: "reports",
+    label: <FeatureReleaseStatus status="internal" />,
+    href: "/project/[projectId]/reports",
+    icon: ClipboardPen,
+    projectRbacScopes: ["reports:read"],
+    section: RouteSection.Main,
+  },
+  {
     title: "Tracing",
     icon: ListTree,
     productModule: "tracing",
@@ -227,6 +243,17 @@ export const ROUTES: Route[] = [
     title: "Users",
     href: `/project/[projectId]/users`,
     icon: UsersIcon,
+    productModule: "tracing",
+    group: RouteGroup.Observability,
+    section: RouteSection.Main,
+  },
+  {
+    title: "Agents",
+    href: "/project/[projectId]/agents",
+    icon: Bot,
+    label: <FeatureReleaseStatus status="internal" />,
+    projectRbacScopes: ["traces:read"],
+    show: ({ canViewAgents }) => canViewAgents,
     productModule: "tracing",
     group: RouteGroup.Observability,
     section: RouteSection.Main,

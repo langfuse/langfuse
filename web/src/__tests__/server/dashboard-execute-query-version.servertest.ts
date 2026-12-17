@@ -13,6 +13,7 @@ import {
   createOrgProjectAndApiKey,
   createEvent,
   createEventsCh,
+  agentScopeConditions,
 } from "@langfuse/shared/src/server";
 import { executeQuery } from "@langfuse/shared/query/server";
 import { randomUUID } from "crypto";
@@ -39,6 +40,8 @@ describe("dashboard.executeQuery version contract", () => {
         {
           id: orgId,
           role: "OWNER",
+          // No history limit, so the fixed-date fixtures aren't cut to Hobby's 30 days.
+          plan: "cloud:pro",
           aiTelemetryEnabled: true,
           projects: [{ id: projectId, role: "ADMIN", hasTraces: true }],
         },
@@ -140,7 +143,9 @@ describe("dashboard.executeQuery version contract", () => {
           cost: Number(row.sum_totalCost),
         }));
     for (const singleLevel of [false, true]) {
-      const options = { agentScope };
+      const options = {
+        extraEventsConditions: agentScopeConditions(agentScope),
+      };
       expect(
         summarize(
           await executeQuery(

@@ -7,14 +7,12 @@
 //   score_categories[.<name>]       → categorical score names / their values
 //   (metadata key paths are not enumerated by the API — they are merged in
 //   client-side from the observed-metadata store by withMetadataPathOptions
-//   below; see fns/observedMetadata/metadataPaths.ts)
+//   below; see fns/observedMetadata/collectMetadataPathTypes.ts)
 
 import type { ScoreTypeContext } from "./adapter";
 import { SCORE_COLUMNS } from "./fields";
-import {
-  observedMetadataOptions,
-  type StoredKeyInfo,
-} from "../../../fns/observedMetadata/metadataPaths";
+import { getObservedMetadataOptions } from "../../../fns/observedMetadata/getObservedMetadataOptions";
+import { type StoredKeyInfo } from "../../../fns/observedMetadata/collectMetadataPathTypes";
 
 type ObservedValue = {
   value: string;
@@ -110,7 +108,7 @@ export function toObservedOptions(
 
 /**
  * Merge the observed-metadata suggestions into the map the completion planner
- * reads (see fns/observedMetadata/metadataPaths.ts). `undefined` observed
+ * reads (see fns/observedMetadata/collectMetadataPathTypes.ts). `undefined` observed
  * (filter options still loading) stays `undefined` so the planner's loading
  * semantics are untouched.
  */
@@ -119,7 +117,7 @@ export function withMetadataPathOptions(
   paths: Record<string, StoredKeyInfo> | undefined,
 ): ObservedOptions | undefined {
   if (observed === undefined) return observed;
-  const suggestions = observedMetadataOptions(paths);
+  const suggestions = getObservedMetadataOptions(paths);
   return Object.keys(suggestions).length === 0
     ? observed
     : { ...observed, ...suggestions };

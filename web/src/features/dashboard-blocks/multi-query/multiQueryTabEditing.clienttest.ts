@@ -58,6 +58,31 @@ describe("hideFormulaSourcesOnUnitClash", () => {
     expect(hiddenIds(next)).toEqual([]);
   });
 
+  it("plots counts alongside a plain ratio without hiding its inputs, but keeps percentages separate", () => {
+    const queries = [{ ...count, id: "a" }, count];
+    const ratio = tab("a.count / b.count", queries);
+    const next = hideFormulaSourcesOnUnitClash(
+      tab("a.count /", queries),
+      ratio,
+      "f",
+      "v4",
+    );
+    expect(hiddenIds(next)).toEqual([]);
+    expect(incompatibleTabUnits(ratio, "v4")).toEqual([]);
+    expect(
+      incompatibleTabUnits(
+        {
+          ...ratio,
+          formulas: ratio.formulas?.map((formula) => ({
+            ...formula,
+            format: "percent",
+          })),
+        },
+        "v4",
+      ),
+    ).toEqual(["integer", "percent"]);
+  });
+
   it("hides nothing when the formula cannot draw from the mixed units", () => {
     const next = hideFormulaSourcesOnUnitClash(
       tab("a.cost +"),

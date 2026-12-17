@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 // The App Router's root layout loads no styles. Importing them here, outside
 // the lazily loaded view, links them in the page's HTML.
 import "@/src/styles/globals.css";
@@ -15,5 +16,9 @@ const WidgetApp = dynamic(
 
 /** Page content of the `renderWidget` MCP App (`/mcp-apps/widget`). */
 export function McpWidgetPage() {
-  return <WidgetApp />;
+  return (
+    <ClipboardProvider>
+      <WidgetApp />
+    </ClipboardProvider>
+  );
 }

@@ -28,6 +28,12 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/router";
 import { useAutoHideScrollbars } from "@/src/hooks/useAutoHideScrollbars";
 
+import {
+  sanitizeAgentsTelemetryPayload,
+  sanitizeAgentsTelemetryPersistence,
+  sanitizeAgentsTelemetryUrl,
+} from "@/src/features/posthog-analytics/agentsTelemetryPrivacy";
+import { stopReplayForAgentNavigation } from "@/src/utils/sentryAgentPrivacy";
 import posthog from "posthog-js";
 import { PostHogProvider } from "posthog-js/react";
 import prexit from "prexit";
@@ -97,7 +103,12 @@ import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { ScoreCacheProvider } from "@/src/features/scores/contexts/ScoreCacheProvider";
 import { CorrectionCacheProvider } from "@/src/features/corrections/contexts/CorrectionCacheProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { V4_BETA_ENABLED_POSTHOG_PROPERTY } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import {
+  analyticsScope,
+  setAnalyticsProjects,
+} from "@/src/features/posthog-analytics/analyticsScope";
 import {
   getPostHogClientConfig,
   isPostHogClientEnabled,
@@ -121,7 +132,13 @@ if (typeof window !== "undefined" && postHogClientConfig) {
     ui_host: "https://eu.posthog.com",
     // Enable debug mode in development
     loaded: (posthog) => {
+      sanitizeAgentsTelemetryPersistence(posthog);
       if (process.env.NODE_ENV === "development") posthog.debug();
+    },
+    before_send(event) {
+      sanitizeAgentsTelemetryPersistence(posthog);
+      // Compressed recorder snapshots are redacted before compression via its URL hook.
+      return sanitizeAgentsTelemetryPayload(event);
     },
     disable_session_recording: !isPostHogSessionRecordingEnabled,
     session_recording: {
@@ -133,6 +150,8 @@ if (typeof window !== "undefined" && postHogClientConfig) {
       // the surrounding UI without capturing customer input/output values.
       blockClass: "ph-no-capture",
       maskCapturedNetworkRequestFn(request) {
+        if (request.name)
+          request.name = sanitizeAgentsTelemetryUrl(request.name);
         request.requestBody = request.requestBody ? "REDACTED" : undefined;
         request.responseBody = request.responseBody ? "REDACTED" : undefined;
         return request;
@@ -155,11 +174,21 @@ const MyApp: AppType<{ session: Session | null }> = ({
   const authBasePath = `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/auth`;
   useAutoHideScrollbars();
 
+  // External router lifecycle: stop before history or DOM recording can see the URL.
+  useEffect(() => {
+    router.events.on("routeChangeStart", stopReplayForAgentNavigation);
+    router.events.on("beforeHistoryChange", stopReplayForAgentNavigation);
+    return () => {
+      router.events.off("routeChangeStart", stopReplayForAgentNavigation);
+      router.events.off("beforeHistoryChange", stopReplayForAgentNavigation);
+    };
+  }, [router.events]);
+
   useEffect(() => {
     // PostHog (cloud.langfuse.com)
     if (isPostHogClientEnabled()) {
       const handleRouteChange = () => {
-        posthog.capture("$pageview");
+        posthog.capture("$pageview", analyticsScope());
       };
       router.events.on("routeChangeComplete", handleRouteChange);
 
@@ -172,8 +201,9 @@ const MyApp: AppType<{ session: Session | null }> = ({
 
   const page = (
     <>
-      <Component {...pageProps} />
+      {/* Before the page: its effects run first, so the page's first events already carry the organization. */}
       <UserTracking />
+      <Component {...pageProps} />
     </>
   );
 
@@ -194,49 +224,51 @@ const MyApp: AppType<{ session: Session | null }> = ({
       </Head>
       <DefaultHead />
       <LayerProvider>
-        <QueryParamProvider
-          adapter={NextAdapterPagesWithReadyGuard}
-          options={{ enableBatching: true }}
-        >
-          <CommandMenuProvider>
-            <PostHogProvider client={posthog}>
-              <SessionProvider
-                session={session}
-                refetchOnWindowFocus={true}
-                refetchInterval={5 * 60} // 5 minutes
-                basePath={authBasePath}
-              >
-                <ResilientSessionProvider basePath={authBasePath}>
-                  <DetailPageListsProvider>
-                    <MarkdownRenderCharacterLimitProvider>
-                      <ThemeProvider
-                        attribute="class"
-                        enableSystem
-                        disableTransitionOnChange
-                      >
-                        <ScoreCacheProvider>
-                          <CorrectionCacheProvider>
-                            <SupportDrawerProvider defaultOpen={false}>
-                              <V4MigrationPanelProvider defaultOpen={false}>
-                                <InAppAiAgentProvider defaultOpen={false}>
-                                  {skipAppLayout ? (
-                                    page
-                                  ) : (
-                                    <AppLayout>{page}</AppLayout>
-                                  )}
-                                </InAppAiAgentProvider>
-                              </V4MigrationPanelProvider>
-                            </SupportDrawerProvider>
-                          </CorrectionCacheProvider>
-                        </ScoreCacheProvider>
-                      </ThemeProvider>
-                    </MarkdownRenderCharacterLimitProvider>
-                  </DetailPageListsProvider>
-                </ResilientSessionProvider>
-              </SessionProvider>
-            </PostHogProvider>
-          </CommandMenuProvider>
-        </QueryParamProvider>
+        <ClipboardProvider>
+          <QueryParamProvider
+            adapter={NextAdapterPagesWithReadyGuard}
+            options={{ enableBatching: true }}
+          >
+            <CommandMenuProvider>
+              <PostHogProvider client={posthog}>
+                <SessionProvider
+                  session={session}
+                  refetchOnWindowFocus={true}
+                  refetchInterval={5 * 60} // 5 minutes
+                  basePath={authBasePath}
+                >
+                  <ResilientSessionProvider basePath={authBasePath}>
+                    <DetailPageListsProvider>
+                      <MarkdownRenderCharacterLimitProvider>
+                        <ThemeProvider
+                          attribute="class"
+                          enableSystem
+                          disableTransitionOnChange
+                        >
+                          <ScoreCacheProvider>
+                            <CorrectionCacheProvider>
+                              <SupportDrawerProvider>
+                                <V4MigrationPanelProvider>
+                                  <InAppAiAgentProvider defaultOpen={false}>
+                                    {skipAppLayout ? (
+                                      page
+                                    ) : (
+                                      <AppLayout>{page}</AppLayout>
+                                    )}
+                                  </InAppAiAgentProvider>
+                                </V4MigrationPanelProvider>
+                              </SupportDrawerProvider>
+                            </CorrectionCacheProvider>
+                          </ScoreCacheProvider>
+                        </ThemeProvider>
+                      </MarkdownRenderCharacterLimitProvider>
+                    </DetailPageListsProvider>
+                  </ResilientSessionProvider>
+                </SessionProvider>
+              </PostHogProvider>
+            </CommandMenuProvider>
+          </QueryParamProvider>
+        </ClipboardProvider>
       </LayerProvider>
     </div>
   );
@@ -248,6 +280,10 @@ function UserTracking() {
   const session = useSession();
   const { region } = useLangfuseCloudRegion();
   const sessionUser = session.data?.user;
+  // Keeps the analytics module's project-to-organization map in step with the session.
+  useEffect(() => {
+    setAnalyticsProjects(sessionUser?.organizations ?? []);
+  }, [sessionUser]);
 
   // Track user identity and properties
   const lastIdentifiedUser = useRef<string | null>(null);

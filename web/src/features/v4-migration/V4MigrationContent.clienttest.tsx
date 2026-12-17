@@ -2,12 +2,16 @@
 import React from "react";
 import {
   fireEvent,
-  render,
+  render as rtlRender,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+
+const render = (ui: React.ReactElement) =>
+  rtlRender(ui, { wrapper: ClipboardProvider });
 
 import {
   V4MigrationAgentUpgradeSection,
@@ -1494,20 +1498,35 @@ describe("V4MigrationHeaderContent", () => {
     ).toHaveLength(3);
   });
 
-  it("shows the prompt without any click and copies it in a single click", () => {
-    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+  it("shows the prompt without any click and confirms copy in place", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
     render(<V4MigrationAgentUpgradeSection projectId="project-1" />);
 
     // The prompt is always visible; no reveal step required.
     expect(screen.getByText("coding-agent-prompt")).toBeInTheDocument();
     expect(mocks.createProjectApiKey).not.toHaveBeenCalled();
 
-    // A single CTA click copies; still no credentials. (jsdom has no clipboard.)
+    // A single CTA click copies and confirms in place; still no credentials.
     fireEvent.click(screen.getByRole("button", { name: "Copy prompt" }));
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      "coding-agent-prompt",
-    );
+    expect(writeText).toHaveBeenCalledWith("coding-agent-prompt");
     expect(mocks.createProjectApiKey).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Copied" }),
+      ).toBeInTheDocument(),
+    );
+
+    // When the clipboard rejects, show an inline hint at the same spot.
+    writeText.mockRejectedValueOnce(new Error("permission denied"));
+    fireEvent.click(screen.getByRole("button", { name: "Copied" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Couldn't copy to clipboard. Copy the prompt below instead.",
+        ),
+      ).toHaveAttribute("role", "alert"),
+    );
   });
 
   it("creates keys only on the explicit create action and shows an env block", async () => {

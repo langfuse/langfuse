@@ -1,5 +1,5 @@
 /* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
-/* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements */
+/* eslint-disable @repo/no-margin-on-root-elements */
 import {
   type default as React,
   useContext,
@@ -54,6 +54,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { FilterValueInput } from "@/src/components/design-system/fields/FilterValueInput/FilterValueInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -529,6 +530,9 @@ export function DataTableControls({
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
           conditionCount={filter.conditionCount}
+          hasLoadError={filter.hasLoadError}
+          isRetrying={filter.isRetrying}
+          onRetry={filter.onRetry}
         />
       );
     }
@@ -600,7 +604,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -624,7 +627,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -648,7 +650,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -1245,6 +1246,9 @@ interface CategoricalFacetProps extends BaseFacetProps {
   getOptionTitle?: (value: string, displayLabel: string) => string;
   operator?: "any of" | "all of" | "none of";
   onOperatorChange?: (operator: "any of" | "all of" | "none of") => void;
+  hasLoadError?: boolean;
+  isRetrying?: boolean;
+  onRetry?: () => void;
   textFilters?: TextFilterEntry[];
   onTextFilterAdd?: (
     operator: "contains" | "does not contain",
@@ -1279,7 +1283,6 @@ interface KeyValueFacetProps extends BaseFacetProps {
   displayByKeyValue?: Record<string, Record<string, string>>;
   value: KeyValueFilterEntry[];
   onChange: (filters: KeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface NumericKeyValueFacetProps extends BaseFacetProps {
@@ -1287,7 +1290,6 @@ interface NumericKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: NumericKeyValueFilterEntry[];
   onChange: (filters: NumericKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface BooleanKeyValueFacetProps extends BaseFacetProps {
@@ -1295,7 +1297,6 @@ interface BooleanKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: BooleanKeyValueFilterEntry[];
   onChange: (filters: BooleanKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface StringKeyValueFacetProps extends BaseFacetProps {
@@ -1311,12 +1312,12 @@ interface StringKeyValueFacetProps extends BaseFacetProps {
 const FilterAccordionItemPrimitive = AccordionPrimitive.Item;
 
 const FilterAccordionContent = ({
-  className,
   children,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Content>) => (
-  <AccordionPrimitive.Content className="overflow-hidden text-sm" {...props}>
-    <div className={cn("pt-1 pb-2", className)}>{children}</div>
+}: {
+  children: React.ReactNode;
+}) => (
+  <AccordionPrimitive.Content className="overflow-hidden text-sm">
+    <div className="pt-1 pb-2">{children}</div>
   </AccordionPrimitive.Content>
 );
 
@@ -1415,7 +1416,7 @@ function FilterAccordionItem({
           </FacetHeader>
         </AccordionPrimitive.Trigger>
       </AccordionPrimitive.Header>
-      <FilterAccordionContent className="pb-2">
+      <FilterAccordionContent>
         <fieldset
           disabled={isDisabled}
           className={cn(
@@ -1460,6 +1461,9 @@ export function CategoricalFacet({
   textFilters,
   onTextFilterAdd,
   onTextFilterRemove,
+  hasLoadError,
+  isRetrying,
+  onRetry,
 }: CategoricalFacetProps) {
   const capture = usePostHogClientCapture();
   const { tableName } = useContext(ControlsContext) ?? {};
@@ -1526,22 +1530,39 @@ export function CategoricalFacet({
 
           {/* SELECT MODE: checkboxes with optional counts */}
           {filterMode === "select" && (
-            <CategoricalFilterSelect
-              tableName={tableName}
-              filterKey={filterKey}
-              loading={loading}
-              options={options}
-              counts={counts}
-              displayByValue={displayByValue}
-              value={value}
-              onChange={onChange}
-              onOnlyChange={onOnlyChange}
-              renderIcon={renderIcon}
-              renderOptionSuffix={renderOptionSuffix}
-              getOptionTitle={getOptionTitle}
-              operator={operator}
-              onOperatorChange={onOperatorChange}
-            />
+            <>
+              {hasLoadError ? (
+                <div className="px-2 py-1">
+                  {onRetry ? (
+                    <InlineErrorState
+                      message="Couldn't load values"
+                      onRetry={onRetry}
+                      isRetrying={isRetrying}
+                    />
+                  ) : (
+                    <InlineErrorState message="Couldn't load values" />
+                  )}
+                </div>
+              ) : null}
+              {!(hasLoadError && options.length === 0 && value.length === 0) ? (
+                <CategoricalFilterSelect
+                  tableName={tableName}
+                  filterKey={filterKey}
+                  loading={loading}
+                  options={options}
+                  counts={counts}
+                  displayByValue={displayByValue}
+                  value={value}
+                  onChange={onChange}
+                  onOnlyChange={onOnlyChange}
+                  renderIcon={renderIcon}
+                  renderOptionSuffix={renderOptionSuffix}
+                  getOptionTitle={getOptionTitle}
+                  operator={operator}
+                  onOperatorChange={onOperatorChange}
+                />
+              ) : null}
+            </>
           )}
 
           {/* TEXT MODE: Contains/Does Not Contain filters */}
@@ -1866,7 +1887,6 @@ function KeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: KeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1893,7 +1913,7 @@ function KeyValueFacet({
           displayByKeyValue={displayByKeyValue}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -1916,7 +1936,6 @@ function NumericKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: NumericKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1941,7 +1960,7 @@ function NumericKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
@@ -1964,7 +1983,6 @@ function BooleanKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: BooleanKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1989,7 +2007,7 @@ function BooleanKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>

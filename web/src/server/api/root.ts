@@ -1,4 +1,6 @@
+import { reportRouter } from "@/src/features/reports/server/routers/reportRouter";
 import { createTRPCRouter } from "@/src/server/api/trpc";
+import { telemetryRouter } from "@/src/features/telemetry/server/telemetryRouter";
 import { traceRouter } from "./routers/traces";
 import { generationsRouter } from "./routers/generations";
 import { eventsRouter } from "@/src/features/events/server/eventsRouter";
@@ -133,6 +135,7 @@ export const appRouter = createTRPCRouter({
   commentReactions: commentReactionsRouter,
   media: mediaRouter,
   backgroundMigrations: backgroundMigrationsRouter,
+  telemetry: telemetryRouter,
   auditLogs: auditLogsRouter,
   accessAuditLog: accessAuditLogRouter,
   publicSharing: publicSharingRouter,
@@ -154,6 +157,7 @@ export const appRouter = createTRPCRouter({
   v4Transition: v4TransitionRouter,
   aiGateway: aiGatewayRouter,
   skills: skillRouter,
+  reports: reportRouter,
 });
 
 // export type definition of API

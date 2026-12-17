@@ -44,6 +44,11 @@ const NOTIFIED_EVENT_COPY: Record<
     description:
       "Sent when a PostHog export is disabled after a configuration error, such as an unreachable host.",
   },
+  "mixpanel-export-failed": {
+    title: "Mixpanel export failed",
+    description:
+      "Sent when a Mixpanel export is disabled after a configuration error, such as a wrong region or a rejected project token.",
+  },
   "evaluator-blocked": {
     title: "Evaluator deactivated",
     description:

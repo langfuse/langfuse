@@ -1267,7 +1267,16 @@ function valueStageSections(input: ValueStageInput): {
           },
         ];
         return {
-          sections: section(SECTION_VALUES, valueOptions(all, typed)),
+          sections: section(
+            SECTION_VALUES,
+            valueOptions(
+              all.filter(
+                (option) =>
+                  !f.knownValues || f.knownValues.includes(option.value),
+              ),
+              typed,
+            ),
+          ),
           loading: false,
         };
       }

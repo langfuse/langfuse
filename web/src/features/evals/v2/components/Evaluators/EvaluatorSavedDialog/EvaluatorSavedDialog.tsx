@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import type { ReactNode } from "react";
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import {
   Collapsible,
@@ -72,7 +72,10 @@ export function EvaluatorSavedDialog({
   onOpenAutoFocus?: () => void;
   onCloseAnimationEnd?: () => void;
 }) {
-  const unit = targetObject === TopicsTargetObject ? "traces" : "observations";
+  const unit =
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? "traces"
+      : "observations";
   return (
     <Dialog
       open={open}

@@ -49,7 +49,8 @@ import {
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
-import { usdFormatter, latencyFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import { type RowSelectionState } from "@tanstack/react-table";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
@@ -242,11 +243,6 @@ function buildScoreColumnSummaries({
 
   return summaries;
 }
-
-const shouldEnableExperimentPeek = (props: {
-  hasBaseline: boolean;
-  hideControls: boolean;
-}) => !props.hideControls && props.hasBaseline;
 
 /**
  * Cell component that renders stacked values for each experiment.
@@ -524,7 +520,6 @@ const StackedOutputCell = ({
  */
 export default function ExperimentItemsTable({
   projectId,
-  hideControls = false,
   toolbarSettings,
 }: ExperimentItemsTableProps) {
   const router = useRouter();
@@ -555,10 +550,7 @@ export default function ExperimentItemsTable({
   const isExpectedDiff = diffMode === "expected";
 
   const hasSelectedRuns = allExperimentIds.length > 0;
-  const canUsePeek = shouldEnableExperimentPeek({
-    hasBaseline,
-    hideControls,
-  });
+  const canUsePeek = hasBaseline;
 
   // `openPeek` lives on `usePeekNavigation` further down (it needs state this
   // component only has by then), but the column builders below need a click
@@ -1261,7 +1253,7 @@ export default function ExperimentItemsTable({
 
   const columns: LangfuseColumnDef<ExperimentItemsTableRow>[] =
     withTopAlignedHeaders([
-      ...(hideControls ? [] : [selectActionColumn]),
+      selectActionColumn,
       createIOTableColumn<ExperimentItemsTableRow>({
         accessorKey: "input",
         header: () => (
@@ -1374,7 +1366,10 @@ export default function ExperimentItemsTable({
                 // value reads as data.
                 <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
                   {exp.totalCost ? (
-                    usdFormatter(exp.totalCost, 2, 6)
+                    formatUsd(exp.totalCost, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 6,
+                    })
                   ) : (
                     <NotRecordedMetric metric="cost" />
                   )}
@@ -1382,7 +1377,11 @@ export default function ExperimentItemsTable({
                     exp,
                     value: exp.totalCost,
                     baselineValue: baselineCost,
-                    format: (value) => usdFormatter(value, 2, 6),
+                    format: (value) =>
+                      formatUsd(value, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 6,
+                      }),
                     verb: "cost",
                   })}
                 </span>
@@ -1415,7 +1414,7 @@ export default function ExperimentItemsTable({
               renderValue={(exp) => (
                 <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
                   {exp.latencyMs != null ? (
-                    latencyFormatter(exp.latencyMs)
+                    formatLatency(exp.latencyMs)
                   ) : (
                     <NotRecordedMetric metric="latency" />
                   )}
@@ -1423,7 +1422,7 @@ export default function ExperimentItemsTable({
                     exp,
                     value: exp.latencyMs,
                     baselineValue: baselineLatency,
-                    format: latencyFormatter,
+                    format: formatLatency,
                     verb: "took",
                   })}
                 </span>
@@ -1933,92 +1932,88 @@ export default function ExperimentItemsTable({
       <div className="flex h-full w-full flex-col">
         <SearchableTableFilterLayout
           search={
-            hideControls ? null : (
-              <TableSearchBar
-                size="large"
-                key={`${projectId}:${viewControllers.filterEditorResetKey}:${queryFilter.draftResetKey}`}
-                projectId={projectId}
-                tableName="experiment-items"
-                registry={searchRegistry}
-                filterState={queryFilter.searchBarFilterState}
-                setFilterState={queryFilter.setFilterState}
-                observed={toObservedOptions(
-                  scoreFilterOptions,
-                  isFilterOptionsLoading,
-                )}
-                isV4={true}
-              />
-            )
+            <TableSearchBar
+              size="large"
+              key={`${projectId}:${viewControllers.filterEditorResetKey}:${queryFilter.draftResetKey}`}
+              projectId={projectId}
+              tableName="experiment-items"
+              registry={searchRegistry}
+              filterState={queryFilter.searchBarFilterState}
+              setFilterState={queryFilter.setFilterState}
+              observed={toObservedOptions(
+                scoreFilterOptions,
+                isFilterOptionsLoading,
+              )}
+              isV4={true}
+            />
           }
           toolbar={
             <>
-              {!hideControls && (
-                <DataTableToolbar
-                  columns={columns}
-                  filterState={queryFilter.filterState}
-                  viewConfig={{
-                    tableName: TableViewPresetTableName.ExperimentItems,
-                    projectId,
-                    controllers: viewControllers,
-                  }}
-                  tableName={experimentItemsFilterConfig.tableName}
-                  isV4={true}
-                  onColumnGroupToggle={handleColumnGroupToggle}
-                  columnsWithCustomSelect={["datasetItemId"]}
-                  columnVisibility={columnVisibility}
-                  setColumnVisibility={handleColumnVisibilityChange}
-                  columnOrder={columnOrder}
-                  setColumnOrder={handleColumnOrderChange}
-                  orderByState={orderByState}
-                  rowHeight={rowHeight}
-                  setRowHeight={setRowHeight}
-                  customRowHeight={customRowHeightMenu(adjustableRowHeight)}
-                  toolbarSettings={toolbarSettings}
-                  multiSelect={{
-                    selectAll,
-                    setSelectAll,
-                    selectedRowIds:
-                      Object.keys(selectedRows).filter((itemId) =>
-                        items.rows
-                          ?.map((item: ExperimentItemsTableRow) => item.itemId)
-                          .includes(itemId),
-                      ) ?? [],
-                    setRowSelection: setSelectedRows,
-                    totalCount,
-                    pageSize: paginationState.pageSize,
-                    pageIndex: paginationState.pageIndex,
-                  }}
-                  actionButtons={
-                    (selectAll || selectedItemCount > 0) &&
-                    tableActions.length > 0
-                      ? [
-                          <TableActionMenu
-                            key="experiment-items-multi-select-actions"
-                            projectId={projectId}
-                            actions={tableActions}
-                            tableName={BatchExportTableName.Sessions}
-                            selectedCount={
-                              selectAll ? totalCount : selectedItemCount
+              <DataTableToolbar
+                columns={columns}
+                filterState={queryFilter.filterState}
+                viewConfig={{
+                  tableName: TableViewPresetTableName.ExperimentItems,
+                  projectId,
+                  controllers: viewControllers,
+                }}
+                tableName={experimentItemsFilterConfig.tableName}
+                isV4={true}
+                onColumnGroupToggle={handleColumnGroupToggle}
+                columnsWithCustomSelect={["datasetItemId"]}
+                columnVisibility={columnVisibility}
+                setColumnVisibility={handleColumnVisibilityChange}
+                columnOrder={columnOrder}
+                setColumnOrder={handleColumnOrderChange}
+                orderByState={orderByState}
+                rowHeight={rowHeight}
+                setRowHeight={setRowHeight}
+                customRowHeight={customRowHeightMenu(adjustableRowHeight)}
+                toolbarSettings={toolbarSettings}
+                multiSelect={{
+                  selectAll,
+                  setSelectAll,
+                  selectedRowIds:
+                    Object.keys(selectedRows).filter((itemId) =>
+                      items.rows
+                        ?.map((item: ExperimentItemsTableRow) => item.itemId)
+                        .includes(itemId),
+                    ) ?? [],
+                  setRowSelection: setSelectedRows,
+                  totalCount,
+                  pageSize: paginationState.pageSize,
+                  pageIndex: paginationState.pageIndex,
+                }}
+                actionButtons={
+                  (selectAll || selectedItemCount > 0) &&
+                  tableActions.length > 0
+                    ? [
+                        <TableActionMenu
+                          key="experiment-items-multi-select-actions"
+                          projectId={projectId}
+                          actions={tableActions}
+                          tableName={BatchExportTableName.Sessions}
+                          selectedCount={
+                            selectAll ? totalCount : selectedItemCount
+                          }
+                          onClearSelection={() => {
+                            setSelectedRows({});
+                            setSelectAll(false);
+                          }}
+                          onCustomAction={(actionId) => {
+                            if (
+                              actionId ===
+                                ActionId.ObservationBatchEvaluation &&
+                              !isBatchEvaluationDisabled
+                            ) {
+                              setShowRunEvaluationDialog(true);
                             }
-                            onClearSelection={() => {
-                              setSelectedRows({});
-                              setSelectAll(false);
-                            }}
-                            onCustomAction={(actionId) => {
-                              if (
-                                actionId ===
-                                  ActionId.ObservationBatchEvaluation &&
-                                !isBatchEvaluationDisabled
-                              ) {
-                                setShowRunEvaluationDialog(true);
-                              }
-                            }}
-                          />,
-                        ]
-                      : undefined
-                  }
-                />
-              )}
+                          }}
+                        />,
+                      ]
+                    : undefined
+                }
+              />
 
               {/* Score comparison filters — evaluated over the loaded page */}
               {scoreComparisonPills.length > 0 && (
@@ -2050,26 +2045,24 @@ export default function ExperimentItemsTable({
             </>
           }
         >
-          {!hideControls && (
-            <ExperimentFilterSidebar
-              key={`${viewControllers.filterEditorResetKey}:${queryFilter.draftResetKey}`}
-              filters={queryFilter.filterState}
-              onChange={queryFilter.setFilterState}
-              onClearAll={queryFilter.clearAll}
-              targets={(searchRegistry.targeting?.targets ?? []).map(
-                (target) => ({
-                  ...target,
-                  label: target.displayLabel ?? target.label,
-                }),
-              )}
-              options={sidebarScoreOptions}
-              legacyDefaultTarget={
-                searchRegistry.targeting?.legacyDefaultTarget ?? "baseline"
-              }
-              optionsError={filterOptionsError}
-              onRetryOptions={retryFilterOptions}
-            />
-          )}
+          <ExperimentFilterSidebar
+            key={`${viewControllers.filterEditorResetKey}:${queryFilter.draftResetKey}`}
+            filters={queryFilter.filterState}
+            onChange={queryFilter.setFilterState}
+            onClearAll={queryFilter.clearAll}
+            targets={(searchRegistry.targeting?.targets ?? []).map(
+              (target) => ({
+                ...target,
+                label: target.displayLabel ?? target.label,
+              }),
+            )}
+            options={sidebarScoreOptions}
+            legacyDefaultTarget={
+              searchRegistry.targeting?.legacyDefaultTarget ?? "baseline"
+            }
+            optionsError={filterOptionsError}
+            onRetryOptions={retryFilterOptions}
+          />
 
           <div className="flex flex-1 flex-col overflow-hidden">
             {layout === "matrix" ? (
@@ -2104,10 +2097,8 @@ export default function ExperimentItemsTable({
                   ioLoading={ioLoading}
                   rowHeight={rowHeight}
                   customRowHeightPx={activeHeightPx}
-                  onCustomRowHeightChange={
-                    hideControls ? undefined : setCustomPx
-                  }
-                  onSelectRowHeight={hideControls ? undefined : setRowHeight}
+                  onCustomRowHeightChange={setCustomPx}
+                  onSelectRowHeight={setRowHeight}
                   showExpectedOutput={showExpectedOutput}
                   pagination={pagination}
                   observationScoreOrder={observationScoreOrder}
@@ -2115,9 +2106,7 @@ export default function ExperimentItemsTable({
                   showScoreLevelLabels={showScoreLevelLabels}
                   peekView={peekConfig}
                   columnVisibility={columnVisibility}
-                  selectActionColumn={
-                    hideControls ? undefined : selectActionColumn
-                  }
+                  selectActionColumn={selectActionColumn}
                   rowSelection={selectedRows}
                   setRowSelection={setSelectedRows}
                   highlightAllRows={selectAll}
@@ -2154,8 +2143,8 @@ export default function ExperimentItemsTable({
                 onColumnVisibilityChange={handleColumnVisibilityChange}
                 rowHeight={rowHeight}
                 customRowHeightPx={activeHeightPx}
-                onCustomRowHeightChange={hideControls ? undefined : setCustomPx}
-                onSelectRowHeight={hideControls ? undefined : setRowHeight}
+                onCustomRowHeightChange={setCustomPx}
+                onSelectRowHeight={setRowHeight}
                 peekView={peekConfig}
                 noResultsMessage={
                   !hasSelectedRuns ? (

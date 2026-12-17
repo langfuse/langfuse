@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { Card } from "@/src/components/ui/card";
 import { Input } from "@/src/components/ui/input";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
@@ -19,7 +18,7 @@ import { useQueryProject } from "@/src/features/projects/hooks";
 import { useSession } from "next-auth/react";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { projectRetentionSchema } from "@/src/features/auth/lib/projectRetentionSchema";
-import { ActionButton } from "@/src/components/ActionButton";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 
 export default function ConfigureRetention() {
@@ -70,27 +69,37 @@ export default function ConfigureRetention() {
           event may be available for a while after they expired.
         </p>
         {Boolean(form.getValues().retention) &&
-        form.getValues().retention !== project?.retentionDays ? (
-          <p className="text-primary mb-4 text-sm">
-            Your Project&#39;s retention will be set from &quot;
-            {project?.retentionDays ?? "Indefinite"}
-            &quot; to &quot;
-            {Number(form.watch("retention")) === 0
-              ? "Indefinite"
-              : Number(form.watch("retention"))}
-            &quot; days.
-          </p>
-        ) : !Boolean(project?.retentionDays) ? (
-          <p className="text-primary mb-4 text-sm">
-            Your Project retains data indefinitely.
-          </p>
-        ) : (
-          <p className="text-primary mb-4 text-sm">
-            Your Project&#39;s current retention is &quot;
-            {project?.retentionDays ?? ""}
-            &quot; days.
-          </p>
-        )}
+          form.getValues().retention !== project?.retentionDays && (
+            <p className="text-primary mb-4 text-sm">
+              Your Project&#39;s retention will be set from &quot;
+              {project?.retentionDays ?? "Indefinite"}
+              &quot; to &quot;
+              {Number(form.watch("retention")) === 0
+                ? "Indefinite"
+                : Number(form.watch("retention"))}
+              &quot; days.
+            </p>
+          )}
+        {!(
+          Boolean(form.getValues().retention) &&
+          form.getValues().retention !== project?.retentionDays
+        ) &&
+          !Boolean(project?.retentionDays) && (
+            <p className="text-primary mb-4 text-sm">
+              Your Project retains data indefinitely.
+            </p>
+          )}
+        {!(
+          Boolean(form.getValues().retention) &&
+          form.getValues().retention !== project?.retentionDays
+        ) &&
+          Boolean(project?.retentionDays) && (
+            <p className="text-primary mb-4 text-sm">
+              Your Project&#39;s current retention is &quot;
+              {project?.retentionDays ?? ""}
+              &quot; days.
+            </p>
+          )}
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(onSubmit)}
@@ -128,16 +137,16 @@ export default function ConfigureRetention() {
               )}
             />
             <div className="mt-4">
-              <ActionButton
+              <LockedActionButton
+                lock="data-retention"
                 variant="secondary"
                 hasAccess={hasAccess}
-                hasEntitlement={hasEntitlement}
                 loading={setRetention.isPending}
                 disabled={form.getValues().retention === null}
                 type="submit"
               >
                 Save
-              </ActionButton>
+              </LockedActionButton>
             </div>
           </form>
         </Form>

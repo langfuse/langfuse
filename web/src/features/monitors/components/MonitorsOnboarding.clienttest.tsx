@@ -17,6 +17,14 @@ vi.mock(
   }),
 );
 
+vi.mock("@/src/features/plan-locks/hooks", () => ({
+  useLock: (_id: string, { hasAccess }: { hasAccess: boolean }) => ({
+    state: hasAccess ? { kind: "open" } : { kind: "role" },
+    plan: "cloud:pro",
+    organizationId: "org-1",
+  }),
+}));
+
 const sessionMock = vi.hoisted(() => ({ data: null as Session | null }));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: sessionMock.data, status: "authenticated" }),

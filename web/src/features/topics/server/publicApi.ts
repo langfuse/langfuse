@@ -244,6 +244,13 @@ type PublicTopicMap = {
   facets: TopicMapFacetSummary[];
 };
 
+/** A run row lists parent topics too; the run's config holds how many. */
+function leafTopicCount(run: { topicVersionIds: string[]; config: unknown }) {
+  const parents = (run.config as { hierarchy?: { parents?: number } } | null)
+    ?.hierarchy?.parents;
+  return run.topicVersionIds.length - (parents ?? 0);
+}
+
 async function hydrateTopicMaps(params: {
   projectId: string;
   rules: TopicRule[];
@@ -290,7 +297,7 @@ async function hydrateTopicMaps(params: {
         clusteringRunId: run?.id ?? null,
         outcome: null,
         completedAt: run?.finishedAt ?? null,
-        topicCount: run?.topicVersionIds.length ?? 0,
+        topicCount: run ? leafTopicCount(run) : 0,
       };
     });
     let lastRefitAt: Date | null = null;
@@ -335,7 +342,7 @@ async function hydrateTopicMaps(params: {
           clusteringRunId: run?.id ?? null,
           outcome: progress?.outcome ?? null,
           completedAt: run?.finishedAt ?? null,
-          topicCount: run?.topicVersionIds.length ?? 0,
+          topicCount: run ? leafTopicCount(run) : 0,
         };
       },
     );
@@ -1009,10 +1016,11 @@ async function loadPublicTopics(params: TopicsRequest) {
   const completedRunIds = (await getTopicRunRows(params.projectId, runIds))
     .filter(({ status }) => status === "completed")
     .map(({ id }) => id);
+  // Parent topics only group leaves; the API lists leaves.
   const runsById = new Map(
     (await getTopicRuns(params.projectId, completedRunIds)).map((run) => [
       run.id,
-      run,
+      { ...run, topics: run.topics.filter(({ type }) => type !== "parent") },
     ]),
   );
   entries = entries.map((entry) =>

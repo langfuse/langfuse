@@ -44,7 +44,10 @@ import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
 } from "../clickhouse/queryOptions";
-import { convertDateToClickhouseDateTime } from "../clickhouse/client";
+import {
+  bindUtcDateTimeParam,
+  convertDateToClickhouseDateTime,
+} from "../clickhouse/client";
 import type { TraceDeleteBatchActionCursor } from "../../features/batchAction/types";
 import { traceDeleteCutoffFilter } from "../../features/batchAction/traceDeletePredicate";
 import {
@@ -298,6 +301,9 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
     (f) =>
       f.field === "timestamp" && (f.operator === ">=" || f.operator === ">"),
   ) as DateTimeFilter | undefined;
+  const traceTimestampParam = timeStampFilter
+    ? bindUtcDateTimeParam("traceTimestamp", timeStampFilter.value)
+    : undefined;
 
   const ordersByScoreData =
     findUiColumnMapping(tracesTableUiColumnDefinitions, orderBy?.column)
@@ -345,7 +351,7 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
         project_id
       FROM observations o ${skipObservationsDedup ? "" : "FINAL"}
       WHERE o.project_id = {projectId: String}
-        ${timeStampFilter ? `AND o.start_time >= {traceTimestamp: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
+        ${traceTimestampParam ? `AND o.start_time >= ${traceTimestampParam.placeholder} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
         ${observationsFilter ? `AND ${observationFilterRes.query}` : ""}
       GROUP BY trace_id, project_id
     ),
@@ -375,7 +381,7 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
                   FROM scores s ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"}
                   WHERE
                     project_id = {projectId: String}
-                    ${timeStampFilter ? `AND s.timestamp >= {traceTimestamp: DateTime64(3)} - ${SCORE_TO_TRACE_OBSERVATIONS_INTERVAL}` : ""}
+                    ${traceTimestampParam ? `AND s.timestamp >= ${traceTimestampParam.placeholder} - ${SCORE_TO_TRACE_OBSERVATIONS_INTERVAL}` : ""}
                     ${scoresFilterRes ? `AND ${scoresFilterRes.query}` : ""}
                     ${scoreRowsFilter ? `AND ${scoreRowsFilter.query}` : ""}
                   GROUP BY
@@ -543,7 +549,9 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
     params: {
       limit: limit,
       offset: limit && page ? limit * page : 0,
-      traceTimestamp: timeStampFilter?.value.getTime(),
+      ...(traceTimestampParam
+        ? { traceTimestamp: traceTimestampParam.value }
+        : {}),
       ...(traceDeleteCursor
         ? {
             cursorTimestamp: convertDateToClickhouseDateTime(

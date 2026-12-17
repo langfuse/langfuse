@@ -4,10 +4,7 @@ import { useId } from "react";
 import { useSidebarSurface } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { SidebarNavItem } from "@/src/components/nav/SidebarNavItem";
-import {
-  ROUTE_GROUP_BADGES,
-  type RouteGroup,
-} from "@/src/components/layouts/routes";
+import { type RouteGroup } from "@/src/components/layouts/routes";
 import { type NavigationItem } from "@/src/components/layouts/utilities/routes";
 import { useAppShellSidebarActions } from "@/src/features/app-shell/contexts/AppShellSidebarProvider";
 
@@ -79,6 +76,43 @@ function NavigationEntry({
   );
 }
 
+/** `ml-3.75` is half the parent row's 30px icon lane, so the guide line runs under the parent icon. */
+function NavigationSubLinks({
+  links,
+  isCollapsed,
+}: {
+  links: NonNullable<NavigationItem["sidebarLinks"]>;
+  isCollapsed: boolean;
+}) {
+  const { close } = useAppShellSidebarActions();
+  return (
+    <div
+      className={motion.expandedSection}
+      data-collapsed={isCollapsed}
+      data-sidebar-expanded-only=""
+      inert={isCollapsed}
+    >
+      <div className={cn(motion.sectionContent, motion.label)}>
+        <ul className="ph-no-capture border-sidebar-border mt-0.5 ml-3.75 flex flex-col gap-0.5 border-l pl-1 [--sidebar-nav-leading-width:0.625rem]">
+          {links.map((link) => (
+            <li key={link.url}>
+              <SidebarNavItem
+                isCollapsed={isCollapsed}
+                href={link.url}
+                onNavigate={close}
+                isActive={false}
+                opensInNewTab={false}
+                leading={null}
+                label={link.title}
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function NavigationList({
   items,
   isCollapsed,
@@ -91,6 +125,12 @@ function NavigationList({
       {items.map((item) => (
         <li key={`${item.title}:${item.url}`}>
           <NavigationEntry item={item} isCollapsed={isCollapsed} />
+          {item.sidebarLinks ? (
+            <NavigationSubLinks
+              links={item.sidebarLinks}
+              isCollapsed={isCollapsed}
+            />
+          ) : null}
         </li>
       ))}
     </ul>
@@ -118,7 +158,6 @@ function NavigationGroup({
           )}
         >
           {title}
-          {ROUTE_GROUP_BADGES[title as RouteGroup]}
         </span>
       </div>
       <NavigationList items={items} isCollapsed={isCollapsed} />

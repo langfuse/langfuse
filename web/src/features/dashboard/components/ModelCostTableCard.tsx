@@ -3,7 +3,8 @@ import {
   type DataCardActions,
 } from "@/src/components/design-system/DataCard/DataCard";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
@@ -92,13 +93,15 @@ export const ModelCostTableCard = ({
             {
               columnId: "tokens",
               value: item.sum_totalTokens
-                ? compactNumberFormatter(item.sum_totalTokens as number)
+                ? formatNumber(item.sum_totalTokens as number, {
+                    notation: "compact",
+                  })
                 : "0",
             },
             {
               columnId: "cost",
               value: item.sum_totalCost
-                ? costFormatter(item.sum_totalCost as number)
+                ? formatUsd(item.sum_totalCost as number, { style: "adaptive" })
                 : "$0",
             },
           ],
@@ -138,7 +141,7 @@ export const ModelCostTableCard = ({
               };
             })()}
             metric={{
-              value: costFormatter(totalTokenCost),
+              value: formatUsd(totalTokenCost, { style: "adaptive" }),
               description: "Total cost",
               documentation: getTriggerProps(),
             }}

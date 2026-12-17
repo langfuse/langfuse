@@ -3,7 +3,10 @@ import {
   APP_SHELL_CHROME_ROW_CLASS,
   APP_SHELL_CHROME_ROW_TEST_ID,
 } from "@/src/components/layouts/app-shell-chrome";
-import { useSidebarSurface } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
+import {
+  useSidebarScrollportRef,
+  useSidebarSurface,
+} from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
 import { cn } from "@/src/utils/tailwind";
 
 function SidebarPanelRoot({ children }: { children: ReactNode }) {
@@ -33,14 +36,17 @@ function SidebarPanelSection({ children }: { children: ReactNode }) {
   return <div className="shrink-0 px-2 pt-2">{children}</div>;
 }
 
+/** Scrolls vertically only: collapsed navigation rows run 1px under the rail's border, which must not add a horizontal scrollbar. */
 function SidebarPanelBody({ children }: { children: ReactNode }) {
   const isCollapsed = useSidebarSurface() === "collapsed";
+  const scrollportRef = useSidebarScrollportRef();
 
   return (
     <div
+      ref={scrollportRef}
       className={cn(
-        "scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto pb-2",
-        // The icon rail has no width to give a scrollbar.
+        "scroll-fade-y flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-2",
+        // The icon rail draws no scrollbar, so it has none to widen for.
         isCollapsed && "[scrollbar-width:none]",
       )}
     >

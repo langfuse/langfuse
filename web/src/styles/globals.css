@@ -266,13 +266,13 @@
   --bold-weight-lg: 480;
   --bold-weight-xl: 480;
   --bold-weight-2xl: 480;
-  --bold-weight-3xl: 480;
-  --bold-weight-4xl: 480;
-  --bold-weight-5xl: 480;
-  --bold-weight-6xl: 480;
-  --bold-weight-7xl: 480;
-  --bold-weight-8xl: 480;
-  --bold-weight-9xl: 480;
+  --bold-weight-3xl: 460;
+  --bold-weight-4xl: 460;
+  --bold-weight-5xl: 460;
+  --bold-weight-6xl: 460;
+  --bold-weight-7xl: 460;
+  --bold-weight-8xl: 460;
+  --bold-weight-9xl: 460;
 
   --animate-rainbow: rainbow var(--speed, 2s) infinite linear;
   --animate-accordion-down: accordion-down 0.2s ease-out;

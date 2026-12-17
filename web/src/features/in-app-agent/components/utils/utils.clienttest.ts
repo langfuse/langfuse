@@ -88,8 +88,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_listDatasets: "Browsing datasets",
   langfuse_listEvaluationRules: "Browsing evaluation rules",
   langfuse_listEvaluators: "Browsing evaluators",
-  langfuse_listManagedEvaluatorTemplates:
-    "Browsing managed evaluator templates",
+  langfuse_listEvaluatorTemplates: "Browsing evaluator templates",
   langfuse_listExperimentItems: "Browsing experiment items",
   langfuse_listExperiments: "Browsing experiments",
   langfuse_listModels: "Browsing models",
@@ -110,10 +109,8 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_upsertDatasetItem: "Saving dataset item",
   langfuse_createEvaluator: "Creating evaluator",
   langfuse_updateEvaluator: "Updating evaluator",
-  langfuse_attachEvaluatorToEvaluationRule:
-    "Attach Evaluator To Evaluation Rule",
-  langfuse_detachEvaluatorFromEvaluationRule:
-    "Detach Evaluator From Evaluation Rule",
+  langfuse_attachEvaluatorToRule: "Attach Evaluator To Rule",
+  langfuse_detachEvaluatorFromRule: "Detach Evaluator From Rule",
 };
 
 describe("getInAppAgentToolProgressLabel", () => {

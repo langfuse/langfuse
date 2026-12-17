@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { SessionProvider } from "next-auth/react";
+import { ClipboardProvider } from "../src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "../src/context/LayerContext/LayerContext";
 import { ThemeProvider } from "../src/features/theming/ThemeProvider";
 import { useAutoHideScrollbars } from "../src/hooks/useAutoHideScrollbars";
@@ -157,7 +158,9 @@ export default definePreview({
               flags call useSession, which throws without a provider. A null
               session resolves every flag to false (regular-user behavior). */}
           <SessionProvider session={null}>
-            <Story />
+            <ClipboardProvider>
+              <Story />
+            </ClipboardProvider>
           </SessionProvider>
         </StorybookThemeProvider>
       );

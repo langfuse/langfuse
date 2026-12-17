@@ -22,6 +22,7 @@ import {
   type StorageService,
 } from "@langfuse/shared/src/server";
 import { metricAggregations, viewDeclarations } from "@langfuse/shared/query";
+import { IN_APP_AGENT_AUTO_MODE_GRANT } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   prisma,
   Prisma,
@@ -344,17 +345,29 @@ export const fetchPromptCoreDataPage = ({
 type SkillCoreDataInput = {
   labels: string[];
   tags: string[];
+  files: { blob: { contentLength: number } }[];
 } & Record<string, unknown>;
 
-/** @internal */
+/**
+ * Exports labels and tags as counts, and files as a count plus their total
+ * size in UTF-8 bytes.
+ *
+ * @internal
+ */
 export const mapSkillToCoreDataRow = ({
   labels,
   tags,
+  files,
   ...skill
 }: SkillCoreDataInput) => ({
   ...skill,
   ...countLabels(labels, SKILL_PRODUCTION_LABEL),
   tagCount: tags.length,
+  fileCount: files.length,
+  totalFileSizeBytes: files.reduce(
+    (sum, file) => sum + file.blob.contentLength,
+    0,
+  ),
 });
 
 type PromptProtectedLabelCoreDataInput = { label: string } & Record<
@@ -424,7 +437,10 @@ const mapInAppAgentConversationToCoreDataRow = ({
   ...conversation
 }: InAppAgentConversationCoreDataInput) => ({
   ...conversation,
-  alwaysAllowedToolCount: alwaysAllowedTools.length,
+  // The auto mode grant is not a tool, so it is not counted.
+  alwaysAllowedToolCount: alwaysAllowedTools.filter(
+    (grant) => grant !== IN_APP_AGENT_AUTO_MODE_GRANT,
+  ).length,
 });
 
 type InAppAgentRunCoreDataInput = {
@@ -1431,7 +1447,7 @@ export const coreDataTableExports: Array<
     uploadTableCoreDataJsonl({
       ...args,
       tableName: "skills",
-      /** Omits the name, description, frontmatter, commit message and files, and counts labels and tags. */
+      /** Omits the name, description, frontmatter, commit message and file contents, and counts labels, tags and files. */
       fetchPage: ({ lastRow, take }: TablePageArgs<{ id: string }>) =>
         prisma.skill.findMany({
           take,
@@ -1446,6 +1462,7 @@ export const coreDataTableExports: Array<
             tags: true,
             createdAt: true,
             updatedAt: true,
+            files: { select: { blob: { select: { contentLength: true } } } },
           },
         }),
       mapRow: mapSkillToCoreDataRow,

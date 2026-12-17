@@ -495,6 +495,8 @@ export const env = createEnv({
     LANGFUSE_S3_MEDIA_UPLOAD_SSE: z.enum(["AES256", "aws:kms"]).optional(),
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID: z.string().optional(),
 
+    // Older deployments may set this only on the worker.
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED: z.enum(["true", "false"]).optional(),
     // S3 batch export bucket; must match the worker's config so the exports
     // page can mint fresh short-lived download URLs for stored export files
     LANGFUSE_S3_BATCH_EXPORT_BUCKET: z.string().optional(),
@@ -823,7 +825,8 @@ export const env = createEnv({
     LANGFUSE_V4_CUTOFF_PUBLIC_API: z.enum(["true", "false"]).default("false"),
     // Comma-separated project ids that skip every cutoff. The same list is the
     // one-week banner extension: November 23 shows only when every actionable
-    // project is on it. Keep in sync with worker/src/env.ts.
+    // project is on it. Keep in sync with worker/src/env.ts and
+    // packages/shared/src/env.ts.
     LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
       .string()
       .optional()
@@ -843,6 +846,13 @@ export const env = createEnv({
       .int()
       .positive()
       .default(150_000),
+    // Most rows a batch export writes; the largest row limit the export menu
+    // offers. The worker reads the same variable and caps every export at it.
+    BATCH_EXPORT_ROW_LIMIT: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(1_500_000),
     // Skill Management limits per skill version, enforced by the server only.
     // Skill versions are sent as JSON through 4.5 MB request bodies on the
     // tRPC, public API, and MCP routes, which bounds the usable byte limit.
@@ -1267,6 +1277,8 @@ export const env = createEnv({
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID:
       process.env.LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID,
     // S3 batch export
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED:
+      process.env.LANGFUSE_S3_BATCH_EXPORT_ENABLED,
     LANGFUSE_S3_BATCH_EXPORT_BUCKET:
       process.env.LANGFUSE_S3_BATCH_EXPORT_BUCKET,
     LANGFUSE_S3_BATCH_EXPORT_REGION:
@@ -1478,6 +1490,7 @@ export const env = createEnv({
       process.env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
     LANGFUSE_MARKDOWN_RENDER_CHARACTER_LIMIT:
       process.env.LANGFUSE_MARKDOWN_RENDER_CHARACTER_LIMIT,
+    BATCH_EXPORT_ROW_LIMIT: process.env.BATCH_EXPORT_ROW_LIMIT,
     LANGFUSE_SKILL_MAX_BYTES: process.env.LANGFUSE_SKILL_MAX_BYTES,
     LANGFUSE_SKILL_MAX_FILES: process.env.LANGFUSE_SKILL_MAX_FILES,
     LANGFUSE_TRUSTED_PROXY_COUNT: process.env.LANGFUSE_TRUSTED_PROXY_COUNT,

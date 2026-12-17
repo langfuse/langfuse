@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import type * as ApiModule from "@/src/utils/api";
+import type { LockState } from "@/src/features/plan-locks/types";
 
 const { invite, captureExceptionMock, trpcErrorToastMock, successToastMock } =
   vi.hoisted(() => ({
@@ -39,8 +40,9 @@ vi.mock("next-auth/react", () => ({
   }),
 }));
 
+const { capture } = vi.hoisted(() => ({ capture: vi.fn() }));
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
-  usePostHogClientCapture: () => vi.fn(),
+  usePostHogClientCapture: () => capture,
 }));
 
 const { hasOrganizationAccess } = vi.hoisted(() => ({
@@ -54,10 +56,30 @@ vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => true,
 }));
 
+const { lockState, seatLockState, memberLimit, hasEntitlement } = vi.hoisted(
+  () => ({
+    lockState: { current: { kind: "open" } as LockState },
+    seatLockState: { current: { kind: "open" } as LockState },
+    memberLimit: { current: false as number | false },
+    hasEntitlement: { current: true },
+  }),
+);
+
 vi.mock("@/src/features/entitlements/hooks", () => ({
-  useHasEntitlement: () => true,
-  useEntitlementLimit: () => false,
+  useHasEntitlement: () => hasEntitlement.current,
+  useEntitlementLimit: (limit: string) =>
+    limit === "organization-member-count" ? memberLimit.current : false,
   usePlan: () => "cloud:hobby",
+}));
+vi.mock("@/src/features/plan-locks/hooks", () => ({
+  useLock: (id: string) => {
+    const state = id === "members" ? seatLockState.current : lockState.current;
+    return {
+      state,
+      plan: state.kind === "plan" ? "cloud:hobby" : "oss",
+      organizationId: state.kind === "plan" ? "org-1" : undefined,
+    };
+  },
 }));
 
 vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
@@ -358,5 +380,76 @@ describe("the role the dialog opens with", () => {
         expect.objectContaining({ orgRole: "NONE", projectRole: "VIEWER" }),
       ),
     );
+  });
+});
+
+describe("project role lock", () => {
+  afterEach(() => {
+    lockState.current = { kind: "open" };
+    hasEntitlement.current = true;
+    hasOrganizationAccess.mockImplementation(() => true);
+    cleanup();
+  });
+
+  it.each([
+    {
+      who: "people who manage the organization's members",
+      orgAccess: true,
+      shown: true,
+    },
+    {
+      who: "nobody who manages only a project's members",
+      orgAccess: false,
+      shown: false,
+    },
+  ])("shows the locked project role to $who", ({ orgAccess, shown }) => {
+    lockState.current = {
+      kind: "plan",
+      liftingPlan: "cloud:team",
+      via: "upgrade",
+    };
+    hasEntitlement.current = false;
+    hasOrganizationAccess.mockImplementation(() => orgAccess);
+    renderInviteDialog();
+    expect(
+      screen.queryByRole("button", { name: "Set a project role" }) !== null,
+    ).toBe(shown);
+  });
+});
+
+describe("seat limit lock", () => {
+  afterEach(() => {
+    memberLimit.current = false;
+    seatLockState.current = { kind: "open" };
+    capture.mockClear();
+    vi.restoreAllMocks();
+    cleanup();
+  });
+
+  const seatLockEvents = () =>
+    capture.mock.calls
+      .filter(
+        ([event, properties]) =>
+          String(event).startsWith("plan_lock:") &&
+          properties?.lockId === "members",
+      )
+      .map(([event]) => event);
+
+  it("counts a full plan's seats line once, and its upgrade link as the lock's click", () => {
+    memberLimit.current = 1;
+    seatLockState.current = {
+      kind: "plan",
+      liftingPlan: "cloud:core",
+      via: "upgrade",
+      limit: { used: 1, max: 1 },
+    };
+    vi.spyOn(window, "open").mockReturnValue(null);
+    renderInviteDialog();
+    expect(seatLockEvents()).toEqual(["plan_lock:shown"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Upgrade/ }));
+    expect(seatLockEvents()).toEqual([
+      "plan_lock:shown",
+      "plan_lock:action_clicked",
+    ]);
   });
 });

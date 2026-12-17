@@ -2,7 +2,6 @@ import {
   EvalTargetObject,
   ForbiddenError,
   InvalidRequestError,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
@@ -20,6 +19,8 @@ import {
 } from "@/src/features/public-api/types/evaluation/evaluators";
 import type { PublicEvaluationRuleTargetType } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import {
+  assertRuleChangeableViaPublicApi,
+  PUBLIC_API_RULE_VISIBILITY,
   toInternalAssignments,
   toInternalFilters,
   toPublicRule,
@@ -39,7 +40,7 @@ function ruleService(auditScope: ApiAccessScope) {
         orgId: auditScope.orgId,
         apiKeyId: auditScope.apiKeyId,
       }),
-    { includeTraceTranscriptRules: true },
+    PUBLIC_API_RULE_VISIBILITY,
   );
 }
 
@@ -142,8 +143,8 @@ function createRuleForTarget(
   rule: ReturnType<typeof toInternalRuleInput>,
 ) {
   return target === "trace"
-    ? service.createTraceTranscriptRule(
-        { ...rule, targetObject: TopicsTargetObject },
+    ? service.createTranscriptRule(
+        { ...rule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
         null,
       )
     : service.create({ ...rule, targetObject: EvalTargetObject.EVENT }, null);
@@ -174,14 +175,13 @@ export async function updateEvaluationRuleForPublicApi(params: {
   auditScope: ApiAccessScope;
 }) {
   const service = ruleService(params.auditScope);
-  if (params.input.filter) {
-    const current = await service.get(
-      params.projectId,
-      params.evaluationRuleId,
-    );
-    if (current.targetObject === TopicsTargetObject) {
-      assertPublicTraceRuleFilters(params.input.filter);
-    }
+  const current = await service.get(params.projectId, params.evaluationRuleId);
+  assertRuleChangeableViaPublicApi(current);
+  if (
+    params.input.filter &&
+    current.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+  ) {
+    assertPublicTraceRuleFilters(params.input.filter);
   }
   return toPublicRule(
     await service.update({

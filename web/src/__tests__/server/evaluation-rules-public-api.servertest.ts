@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
-import {
-  EvalTargetObject,
-  EvalTemplateType,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import {
@@ -51,14 +47,28 @@ const createLegacyRule = (projectId: string, name: string) =>
     },
   });
 
+const createSessionRule = (projectId: string) =>
+  prisma.evaluationRule.create({
+    data: {
+      projectId,
+      name: "session rule",
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      status: "INACTIVE",
+      filter: [],
+      sampling: 1,
+      delay: 0,
+      timeScope: ["NEW"],
+    },
+  });
+
 const createTraceRule = (projectId: string, evaluatorId: string) =>
   new RuleService(prisma, async () => undefined, {
     includeTraceTranscriptRules: true,
-  }).createTraceTranscriptRule(
+  }).createTranscriptRule(
     {
       projectId,
       name: "trace rule",
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       filter: [],
       sampling: 1,
       enabled: false,
@@ -556,6 +566,65 @@ describe("stable evaluation rules public API", () => {
     expect(readBody.target).toBeUndefined();
   });
 
+  it("skips session rules in lists and omits their target on reads", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const sessionRule = await createSessionRule(projectId);
+    const warn = vi.spyOn(logger, "warn");
+
+    const list = createMocks<NextApiRequest, NextApiResponse>({
+      method: "GET",
+      url: "/api/public/v2/evaluation-rules",
+      headers: { authorization: auth },
+    });
+    await evaluationRulesApiHandler(list.req, list.res);
+    expect(list.res._getStatusCode()).toBe(200);
+    expect(
+      ListEvaluationRulesResponse.parse(list.res._getJSONData()).data,
+    ).toEqual([]);
+
+    const read = createMocks<NextApiRequest, NextApiResponse>({
+      method: "GET",
+      url: `/api/public/v2/evaluation-rules/${sessionRule.id}`,
+      query: { evaluationRuleId: sessionRule.id },
+      headers: { authorization: auth },
+    });
+    await evaluationRuleApiHandler(read.req, read.res);
+    expect(read.res._getStatusCode()).toBe(200);
+    const readBody = EvaluationRule.parse(read.res._getJSONData());
+    expect(readBody.id).toBe(sessionRule.id);
+    expect(readBody.target).toBeUndefined();
+    expect(warn).not.toHaveBeenCalledWith(
+      "Unknown evaluation rule target object",
+      expect.anything(),
+    );
+  });
+
+  it("rejects PATCH on session rules and leaves them unchanged", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const sessionRule = await createSessionRule(projectId);
+
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "PATCH",
+      url: `/api/public/v2/evaluation-rules/${sessionRule.id}`,
+      query: { evaluationRuleId: sessionRule.id },
+      headers: { authorization: auth, "content-type": "application/json" },
+      body: { sampling: 0.5 },
+    });
+    await evaluationRuleApiHandler(req, res);
+
+    expect(res._getStatusCode()).toBe(400);
+    expect(PublicApiError.parse(res._getJSONData())).toMatchObject({
+      code: "invalid_request",
+      message:
+        "Session rules can't be changed through the public API or MCP yet. Use the Langfuse UI.",
+    });
+    await expect(
+      prisma.evaluationRule.findUniqueOrThrow({
+        where: { id: sessionRule.id },
+      }),
+    ).resolves.toEqual(sessionRule);
+  });
+
   it("creates trace rules", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const evaluator = await makeZodVerifiedAPICall(
@@ -632,7 +701,10 @@ describe("stable evaluation rules public API", () => {
         where: { id: created.body.id },
         select: { targetObject: true, delay: true },
       }),
-    ).resolves.toEqual({ targetObject: TopicsTargetObject, delay: 0 });
+    ).resolves.toEqual({
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+      delay: 0,
+    });
 
     const inheritedObservationMapping = await makeAPICall(
       "POST",

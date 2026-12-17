@@ -11,7 +11,7 @@ import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.
 import {
   DialogExitContext,
   useDialogExit,
-} from "@/src/context/DialogExitContext/DialogExitContext";
+} from "@/src/context/DialogExitContext/DialogExitContext.pure";
 import { DialogController as DesignSystemDialogController } from "@/src/components/design-system/DialogController/DialogController";
 import motionStyles from "./dialog-motion.module.css";
 

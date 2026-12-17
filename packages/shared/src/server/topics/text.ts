@@ -76,7 +76,8 @@ export async function generateTopicText<T>(
 ): Promise<TopicTextResult & TopicTextUsageDetails> {
   // Reasoning we cannot turn off spends output tokens before the JSON starts.
   const params =
-    topicReasoning(requested.model) === undefined
+    topicReasoning(requested.model) === undefined ||
+    requested.model.modelParams?.reasoning_effort === "low"
       ? {
           ...requested,
           maxOutputTokens: Math.max(
@@ -327,6 +328,16 @@ async function generateWithConnection<T>(
     ...(isOpenAIReasoningModel(params.model)
       ? { providerOptions: { openai: { forceReasoning: true } } }
       : {}),
+    // It drops a stored effort on the Responses API otherwise; the compatible
+    // Chat Completions adapter would forward these options into the request body.
+    ...(params.model.connection.config?.useResponsesApi === true &&
+    params.model.modelParams?.reasoning_effort
+      ? {
+          providerOptions: {
+            openai: { forceReasoning: true, systemMessageMode: "system" },
+          },
+        }
+      : {}),
     // The AI SDK retries 429 and 5xx responses with exponential backoff.
     maxRetries: params.maxRetries ?? 2,
     timeout: params.timeoutMs ?? TIMEOUT_MS,
@@ -351,6 +362,11 @@ async function generateWithConnection<T>(
     output: result.output,
     usage,
     providedCostDetails: suppliedCosts(body),
+    reasoned:
+      Boolean(usage.reasoningTokens) ||
+      result.finalStep.content.some(
+        (part) => part.type === "reasoning" && part.text.length > 0,
+      ),
   };
 }
 
@@ -425,6 +441,8 @@ function hasOpenAIRefusal(body: unknown): boolean {
 function topicReasoning(
   model: TopicsModel,
 ): "none" | "minimal" | "low" | undefined {
+  if (model.modelParams?.reasoning_effort)
+    return model.modelParams.reasoning_effort;
   if (isFirstPartyOpenAI(model)) return openAIReasoning(model.model);
   const effort =
     model.adapter === LLMAdapter.OpenAI
@@ -434,10 +452,19 @@ function topicReasoning(
   /** Compatible endpoints choose their own supported reasoning settings. */
   if (
     model.adapter === LLMAdapter.OpenAI &&
-    model.connection.config?.useResponsesApi !== true
+    (model.connection.config?.useResponsesApi !== true || !isOpenAIModel(model))
   )
     return undefined;
   return "none";
+}
+
+/** Custom models Topics has no reasoning setting for; the setup check finds and stores one. */
+export function needsReasoningCheck(model: TopicsModel): boolean {
+  return (
+    model.modelParams === undefined &&
+    !isOpenAIModel(model) &&
+    topicReasoning(model) === undefined
+  );
 }
 
 /** Topics owns its OpenAI request options; saved evaluator options keep their routing. */
@@ -703,6 +730,8 @@ type TopicTextResult = {
     cacheWriteTokens?: number;
     reasoningTokens?: number;
   };
+  /** Whether the response showed reasoning tokens or reasoning text. */
+  reasoned?: boolean;
 };
 
 type TopicTextParams<T> = {
