@@ -42,8 +42,7 @@ function getDockBarScaleClass(index: number, hoveredIndex: number | null) {
 }
 
 function getItemToneClass(isActive: boolean, isDirectlyHovered: boolean) {
-  if (isActive) return "text-foreground font-bold";
-  if (isDirectlyHovered) return "text-foreground";
+  if (isActive || isDirectlyHovered) return "text-foreground";
   return "text-muted-foreground hover:text-foreground";
 }
 
@@ -267,13 +266,18 @@ export function ReportTableOfContents({
         onKeyDown={handleKeyDown}
         onWheel={handleWheel}
         className={cn(
-          "pointer-events-auto min-h-0 overflow-y-auto rounded-lg border py-1.5 pr-2 transition-colors duration-150 motion-reduce:transition-none",
+          "pointer-events-auto min-h-0 overflow-y-auto rounded-lg border transition-all duration-150 ease-out motion-reduce:transition-none",
           isExpanded
-            ? "bg-popover/95 border-border/80 pl-5 shadow-md backdrop-blur-sm"
-            : "border-transparent bg-transparent pl-2",
+            ? "bg-popover/95 border-border/80 py-3 pr-3.5 pl-6 shadow-md backdrop-blur-sm"
+            : "border-transparent bg-transparent px-2 py-1.5",
         )}
       >
-        <ul className="flex flex-col items-end">
+        <ul
+          className={cn(
+            "flex flex-col items-end transition-[gap] duration-150 ease-out motion-reduce:transition-none",
+            isExpanded ? "gap-1.5" : "gap-0",
+          )}
+        >
           {headings.map((heading, index) => {
             const depth = getHeadingDepth(heading.level, minLevel);
             const isActive = heading.id === effectiveActiveId;
@@ -294,7 +298,7 @@ export function ReportTableOfContents({
                   }}
                   onClick={(event) => handleSelectHeading(event, heading.id)}
                   className={cn(
-                    "group/toc-item focus-visible:ring-ring flex h-4 origin-right items-center justify-end gap-2 rounded-sm px-1 transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden motion-reduce:transform-none motion-reduce:transition-none",
+                    "group/toc-item focus-visible:ring-ring flex h-4 origin-right items-center justify-end gap-2.5 rounded-sm px-1 transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden motion-reduce:transform-none motion-reduce:transition-none",
                     getDockRowScaleClass(index, hoveredIndex),
                     getItemToneClass(isActive, isDirectlyHovered),
                   )}
