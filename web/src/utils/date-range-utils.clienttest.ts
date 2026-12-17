@@ -46,6 +46,16 @@ describe("resolveTimeRange (presence-XOR)", () => {
     ).toEqual({ range: fallback });
   });
 
+  it("prefers a saved view default over the stored preference, but not over the URL", () => {
+    const sources = { viewDefault: "7d", storedValue: "30d" };
+    expect(resolveTimeRange(sources, allowed, fallback)).toEqual({
+      range: "last7Days",
+    });
+    expect(
+      resolveTimeRange({ ...sources, urlValue: "90d" }, allowed, fallback),
+    ).toEqual({ range: "last90Days" });
+  });
+
   it("treats an empty-string URL value as absent", () => {
     expect(
       resolveTimeRange({ urlValue: "", storedValue: "7d" }, allowed, fallback),

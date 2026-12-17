@@ -27,6 +27,11 @@ import {
   dashboardDateRangeAggregationSettings,
   findClosestDashboardInterval,
 } from "@/src/utils/date-range-utils";
+import {
+  applyTimeBucketLimit,
+  isFixedTimeBucket,
+  type FixedTimeBucket,
+} from "./timeBuckets";
 
 export type MultiQuerySource = MultiQueryTab["queries"][number];
 export type MultiQueryContext = {
@@ -45,6 +50,11 @@ export type PlannedMultiQuery = {
 export type MultiQueryPlan = {
   queries: PlannedMultiQuery[];
   warnings: string[];
+  /** Set when the chart's fixed bucket size is too fine for the range. */
+  coarsenedTimeBuckets?: {
+    requested: FixedTimeBucket;
+    applied: FixedTimeBucket;
+  };
 };
 export type MultiQueryResult = {
   data: Record<string, unknown>[] | undefined;
@@ -146,6 +156,19 @@ export function buildMultiQueryPlan(
   if (!(context.dateRange.from < context.dateRange.to))
     throw new InvalidRequestError("Choose a valid time range");
   const warnings: string[] = [];
+  const timeSeries = isTimeSeriesChart(config.display.chartType);
+  const { timeBuckets } = config.display;
+  const fixedTimeBucket =
+    timeSeries && isFixedTimeBucket(timeBuckets)
+      ? applyTimeBucketLimit(timeBuckets, context.dateRange)
+      : undefined;
+  const granularity: NonNullable<QueryType["timeDimension"]>["granularity"] =
+    fixedTimeBucket ??
+    (timeBuckets === "dashboard"
+      ? (dashboardDateRangeAggregationSettings[
+          findClosestDashboardInterval(context.dateRange) ?? "last7Days"
+        ].dateTrunc ?? "day")
+      : "auto");
   const queries = config.queries
     .filter(
       (source) => !selectedQueryIds || selectedQueryIds.includes(source.id),
@@ -212,7 +235,6 @@ export function buildMultiQueryPlan(
         measure,
         aggregation,
       }));
-      const timeSeries = isTimeSeriesChart(config.display.chartType);
       const needsBucketCount =
         (timeSeries &&
           dimensions.length > 0 &&
@@ -240,17 +262,7 @@ export function buildMultiQueryPlan(
           widgetFilters: source.filters,
           dashboardFilters: context.filterState,
         }),
-        timeDimension: timeSeries
-          ? {
-              granularity:
-                config.display.timeBuckets === "dashboard"
-                  ? (dashboardDateRangeAggregationSettings[
-                      findClosestDashboardInterval(context.dateRange) ??
-                        "last7Days"
-                    ].dateTrunc ?? "day")
-                  : "auto",
-            }
-          : null,
+        timeDimension: timeSeries ? { granularity } : null,
         fromTimestamp: context.dateRange.from.toISOString(),
         toTimestamp: context.dateRange.to.toISOString(),
         orderBy:
@@ -296,7 +308,16 @@ export function buildMultiQueryPlan(
         homeScoreFilters,
       };
     });
-  return { queries, warnings };
+  return {
+    queries,
+    warnings,
+    coarsenedTimeBuckets:
+      isFixedTimeBucket(timeBuckets) &&
+      fixedTimeBucket &&
+      fixedTimeBucket !== timeBuckets
+        ? { requested: timeBuckets, applied: fixedTimeBucket }
+        : undefined,
+  };
 }
 
 const finite = (value: unknown): number | null =>

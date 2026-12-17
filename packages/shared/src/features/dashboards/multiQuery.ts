@@ -77,7 +77,14 @@ const displaySchema = z.object({
     .max(129)
     .optional(),
   hideUnattributedRows: z.boolean().optional(),
-  timeBuckets: z.enum(["auto", "dashboard"]).optional(),
+  /**
+   * Time-series bucket size. `auto` and `dashboard` derive it from the time
+   * range; `hour` to `month` fix it, so a weekly chart stays weekly whatever
+   * range the viewer picks.
+   */
+  timeBuckets: z
+    .enum(["auto", "dashboard", "hour", "day", "week", "month"])
+    .optional(),
   /** Number tiles compare the raw metric against these chart thresholds. */
   thresholds: chartThresholdListSchema.optional(),
 });
