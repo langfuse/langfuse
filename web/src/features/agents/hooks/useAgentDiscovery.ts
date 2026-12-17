@@ -32,7 +32,7 @@ export function agentTimeFilter(range: AbsoluteTimeRange): TimeFilter[] {
   ];
 }
 
-export type AgentDiscoveryOptions = {
+type AgentDiscoveryOptions = {
   enabled?: boolean;
   /** False reads a range other than the scope's own: no stored names shown first, none stored. */
   snapshot?: boolean;
@@ -68,6 +68,8 @@ function createDiscoveryCycle(scope: string, snapshot: boolean) {
   };
   return cycle;
 }
+
+export type AgentDiscovery = ReturnType<typeof useAgentDiscovery>;
 
 /** One discovery cycle per scope owns display order; successful facets never move an existing link. */
 export function useAgentDiscovery(
