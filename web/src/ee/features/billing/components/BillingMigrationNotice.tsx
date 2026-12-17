@@ -35,7 +35,7 @@ export const BillingMigrationNotice = ({
         >
           <div className="space-y-1">
             <p>
-              Your {planLabel} plan, prices, projects and data did not change.
+              Your plan, prices, projects and data did not change with the move.
               ClickHouse, Inc. bills your plan once per calendar month, and its
               invoices appear on this page.
             </p>
