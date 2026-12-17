@@ -1,20 +1,23 @@
 import { useContext, useEffect, useState } from "react";
 import {
-  PrismContext,
+  CodeHighlightingContext,
   type ExtraPrismGrammar,
-} from "@/src/context/PrismContext/PrismContext.pure";
+} from "./CodeHighlightingContext.pure";
 
 export function usePrismGrammarReady(language: string) {
-  const loadGrammar = useContext(PrismContext);
+  const highlighting = useContext(CodeHighlightingContext);
+  const loadGrammar = highlighting?.loadPrismGrammar;
   const grammar = language === "sh" || language === "shell" ? "bash" : language;
   const extraGrammar =
     grammar === "bash" || grammar === "toml" ? grammar : null;
   const [readyGrammar, setReadyGrammar] = useState<ExtraPrismGrammar | null>(
     null,
   );
+  const isCached =
+    extraGrammar !== null && highlighting?.isPrismGrammarLoaded(extraGrammar);
 
   useEffect(() => {
-    if (!extraGrammar || !loadGrammar) return;
+    if (!extraGrammar || !loadGrammar || isCached) return;
     let active = true;
     loadGrammar(extraGrammar).then(
       () => {
@@ -27,10 +30,10 @@ export function usePrismGrammarReady(language: string) {
     return () => {
       active = false;
     };
-  }, [extraGrammar, loadGrammar]);
+  }, [extraGrammar, loadGrammar, isCached]);
 
   if (!loadGrammar) {
-    throw new Error("usePrismGrammarReady requires a PrismProvider");
+    throw new Error("usePrismGrammarReady requires a CodeHighlightingProvider");
   }
-  return extraGrammar === null || extraGrammar === readyGrammar;
+  return extraGrammar === null || extraGrammar === readyGrammar || isCached;
 }
