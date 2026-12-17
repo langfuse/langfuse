@@ -106,9 +106,12 @@ export function assembleTranscriptInputs(
   orderedObservations: OrderedObservation[],
 ): TranscriptInputs {
   const context = assembleTranscriptContext(orderedObservations);
+  if (context) return { ...context, rootIO: null };
+  const rootIO = collectRootIO(orderedObservations);
   return {
-    transcript: context?.transcript ?? null,
-    executionIssues: context?.executionIssues ?? [],
-    rootIO: context ? null : collectRootIO(orderedObservations),
+    transcript: null,
+    // Issues travel with the root I/O, as they do with a transcript.
+    executionIssues: rootIO ? collectExecutionIssues(orderedObservations) : [],
+    rootIO,
   };
 }

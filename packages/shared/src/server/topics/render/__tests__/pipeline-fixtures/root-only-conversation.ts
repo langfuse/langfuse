@@ -135,8 +135,14 @@ export const rootOnlyConversationFixture = {
     transcript: false,
     response: "application_output",
     contains: [
-      "Plan a three-day trip to Lisbon in May.",
-      "Here is your three-day Lisbon plan with a morning flight on May 3.",
+      "[input · request] Plan a three-day trip to Lisbon in May.",
+      "[output] Checking flights first.",
+      "[final output] Here is your three-day Lisbon plan with a morning flight on May 3.",
+    ],
+    header: [
+      "source: application input/output",
+      "rendered user entries: 1",
+      "last action: application output",
     ],
     // The offered tools are not conversation.
     excludes: ["Search flights between two airports."],
@@ -190,6 +196,9 @@ export const rootOnlyEmptyRequestFixture = {
     hasContent: true,
     transcript: false,
     response: "application_output",
-    contains: ["Your saved itinerary is ready to share."],
+    contains: ["[final output] Your saved itinerary is ready to share."],
+    // An empty request renders nothing, not its raw JSON, and is not counted.
+    excludes: ["[input · request]", '"content":""'],
+    header: ["rendered user entries: 0", "last action: application output"],
   },
 } satisfies TopicsPipelineFixture;

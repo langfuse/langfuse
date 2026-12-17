@@ -66,6 +66,8 @@ describe.each(topicsPipelineFixtures)("Topics pipeline: $name", (fixture) => {
       expect(rendered?.text).toContain(text);
     for (const text of fixture.topics.excludes ?? [])
       expect(rendered?.text).not.toContain(text);
+    for (const text of fixture.topics.header ?? [])
+      expect(rendered?.text).toContain(text);
   });
 });
 

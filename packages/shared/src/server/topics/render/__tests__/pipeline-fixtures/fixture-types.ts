@@ -27,5 +27,12 @@ export type TopicsPipelineFixture = {
     contains?: string[];
     /** Strings the model's text must not contain. */
     excludes?: string[];
+    /** Substrings of the run facts and end-of-run block. */
+    header?: string[];
   };
+  /**
+   * An undecided rendering question this shape raises. The expectations above
+   * pin current behaviour; change them together with the decision.
+   */
+  openQuestion?: string;
 };
