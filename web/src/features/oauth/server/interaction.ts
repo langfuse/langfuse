@@ -10,6 +10,7 @@ import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/serve
 import { authorize } from "@/src/features/rbac/authorize";
 
 import { GATEWAY_SCOPE, MCP_SCOPES } from "../scopes";
+import { findBuiltInClient } from "./clients";
 import { consentPagePath } from "./config";
 import { createGrant } from "./grants";
 import { getOAuthProvider } from "./provider";
@@ -18,7 +19,7 @@ type Http = { req: IncomingMessage; res: ServerResponse };
 
 export type ConsentRequest = {
   clientName: string;
-  /** True once an instance admin marked the client as verified. */
+  /** True for Langfuse's own clients. */
   verified: boolean;
   /** For a client known by its metadata document, the host that published it, since anyone can choose the client name. */
   clientHost: string | null;
@@ -81,17 +82,11 @@ export async function readConsentRequest(
     throw new InteractionMismatchError("Sign in again from the application");
   }
   const clientId = String(interaction.params.client_id);
-  const [client, row] = await Promise.all([
-    provider.Client.find(clientId),
-    prisma.oAuthClient.findUnique({
-      where: { clientId },
-      select: { registration: true, isVerified: true },
-    }),
-  ]);
+  const client = await provider.Client.find(clientId);
   const isDocument = Boolean(client?.clientIdMetadataDocument);
   return {
     clientName: client?.clientName ?? clientId,
-    verified: !isDocument && row?.registration === "ADMIN" && row.isVerified,
+    verified: findBuiltInClient(clientId) !== undefined,
     clientHost: isDocument ? new URL(clientId).host : null,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
     scopes: requestedScopes(interaction).scopes,
@@ -157,28 +152,28 @@ async function assertCanGrant(
   }
 }
 
-/** clientRowId returns the oauth_clients row a grant points to, recording a client known by its metadata document the first time a user approves it. */
+/** clientRowId returns the oauth_clients row a grant points to, recording a built-in client or one known by its metadata document the first time a user approves it. */
 async function clientRowId(client: {
   clientId: string;
   clientName?: string;
   redirectUris?: readonly string[];
-  clientIdMetadataDocument?: unknown;
 }): Promise<string> {
-  if (!client.clientIdMetadataDocument) {
-    const row = await prisma.oAuthClient.findUniqueOrThrow({
-      where: { clientId: client.clientId },
-      select: { id: true },
-    });
-    return row.id;
-  }
-  const data = {
-    name: client.clientName ?? client.clientId,
-    redirectUris: [...(client.redirectUris ?? [])],
-    allowedScopes: MCP_SCOPES,
-  };
+  const builtIn = findBuiltInClient(client.clientId);
+  const registration = builtIn ? "BUILT_IN" : "CIMD";
+  const data = builtIn
+    ? {
+        name: builtIn.name,
+        redirectUris: builtIn.redirectUris,
+        allowedScopes: builtIn.allowedScopes,
+      }
+    : {
+        name: client.clientName ?? client.clientId,
+        redirectUris: [...(client.redirectUris ?? [])],
+        allowedScopes: MCP_SCOPES,
+      };
   const row = await prisma.oAuthClient.upsert({
     where: { clientId: client.clientId },
-    create: { clientId: client.clientId, registration: "CIMD", ...data },
+    create: { clientId: client.clientId, registration, ...data },
     update: data,
     select: { id: true },
   });
