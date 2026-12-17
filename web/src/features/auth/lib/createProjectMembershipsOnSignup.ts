@@ -266,10 +266,7 @@ export function isProductionCloudRegion() {
   return region !== undefined && !["STAGING", "DEV"].includes(region);
 }
 
-export async function processMembershipInvitations(
-  email: string,
-  userId: string,
-) {
+async function processMembershipInvitations(email: string, userId: string) {
   const invitationsForUser = await prisma.membershipInvitation.findMany({
     where: {
       email: email.toLowerCase(),

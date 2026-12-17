@@ -119,6 +119,11 @@ export async function handleUpdateMembership(
       userId: validatedBody.data.userId,
       role: validatedBody.data.role,
     });
+    if (user.email) {
+      await tx.membershipInvitation.deleteMany({
+        where: { orgId, email: user.email.toLowerCase() },
+      });
+    }
     await auditLog(
       {
         orgId,

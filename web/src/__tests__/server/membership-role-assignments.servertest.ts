@@ -10,6 +10,7 @@ import { provisionStarterOrganizationForNewUser } from "@/src/features/onboardin
 import {
   createOrgMembership,
   createProjectMembership,
+  deleteOrgMembership,
   deleteProjectMemberships,
   findOrCreateOrgMembership,
   findOrCreateProjectMembership,
@@ -909,6 +910,30 @@ describe("membership role assignments", () => {
       expect(
         await prisma.membershipInvitation.count({
           where: { email: user.email! },
+        }),
+      ).toBe(0);
+    });
+
+    it("deletes leftover pending invitations for the org when removing an org membership", async () => {
+      const user = await createUser();
+      await createOrgMembership(prisma, {
+        userId: user.id,
+        orgId,
+        role: Role.MEMBER,
+      });
+      await prisma.membershipInvitation.create({
+        data: {
+          email: user.email!,
+          orgId,
+          orgRole: Role.ADMIN,
+        },
+      });
+
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
+
+      expect(
+        await prisma.membershipInvitation.count({
+          where: { orgId, email: user.email! },
         }),
       ).toBe(0);
     });

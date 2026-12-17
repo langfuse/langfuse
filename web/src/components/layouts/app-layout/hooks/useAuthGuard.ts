@@ -3,6 +3,7 @@
  * Determines if user should be redirected, signed out, or allowed to proceed
  */
 
+import { useState } from "react";
 import { useRouter } from "next/router";
 import * as z from "zod";
 import { PATH_CONSTANTS } from "../utils/pathClassification";
@@ -38,15 +39,29 @@ export function useAuthGuard(
 ): AuthGuardResult {
   const router = useRouter();
   const { pathname, query, asPath, isReady } = router;
+  const isUnauthPath = PATH_CONSTANTS.unauthenticated.some((p) =>
+    pathname.startsWith(p),
+  );
+  // Track when this auth page was already rendered unauthenticated: if the
+  // user then signs in on the page (`signIn(..., { redirect: false })`), the
+  // new session is intentional even when its email differs from `?email=`.
+  const [signedInFromAuthPage, setSignedInFromAuthPage] = useState(false);
+  if (
+    isUnauthPath &&
+    session.status === "unauthenticated" &&
+    !signedInFromAuthPage
+  ) {
+    setSignedInFromAuthPage(true);
+  }
+  if (!isUnauthPath && signedInFromAuthPage) {
+    setSignedInFromAuthPage(false);
+  }
 
   // Loading state
   if (session.status === "loading") {
     return { action: "loading", message: "Loading" };
   }
 
-  const isUnauthPath = PATH_CONSTANTS.unauthenticated.some((p) =>
-    pathname.startsWith(p),
-  );
   const isPublicPath = pathname.startsWith("/public/");
 
   // Check if path is publishable (can be accessed without authentication)
@@ -125,6 +140,7 @@ export function useAuthGuard(
       typeof rawQueryEmail === "string" ? rawQueryEmail.trim() : undefined;
     const sessionEmail = session.data?.user?.email?.trim();
     if (
+      !signedInFromAuthPage &&
       (pathname === "/auth/sign-in" || pathname === "/auth/sign-up") &&
       requestedEmail &&
       sessionEmail &&

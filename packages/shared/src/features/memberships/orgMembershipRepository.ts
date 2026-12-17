@@ -83,15 +83,21 @@ export async function findOrCreateOrgMembership(
   });
 }
 
-/** deleteOrgMembership deletes an organization membership and revokes the member's organization and project role assignments. */
+/** deleteOrgMembership deletes an organization membership, clears any pending invitations for that email in the org, and revokes the member's organization and project role assignments. */
 export async function deleteOrgMembership(
   prisma: Prisma.TransactionClient,
   { orgId, userId }: { orgId: string; userId: string },
 ): Promise<OrganizationMembership> {
   return await withTransaction(prisma, async (tx) => {
-    const membership = await tx.organizationMembership.delete({
+    const { user, ...membership } = await tx.organizationMembership.delete({
       where: { orgId_userId: { orgId, userId } },
+      include: { user: { select: { email: true } } },
     });
+    if (user?.email) {
+      await tx.membershipInvitation.deleteMany({
+        where: { orgId, email: user.email.toLowerCase() },
+      });
+    }
     // User budgets and per-user MCP credentials leave with the membership.
     await tx.gatewaySpendLimit.deleteMany({
       where: { organizationId: orgId, userId, scope: "USER" },
