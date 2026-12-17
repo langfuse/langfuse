@@ -28,20 +28,19 @@ import {
   MoreVertical,
 } from "@langfuse/icons";
 import {
-  DropdownMenu,
   DropdownMenuController,
-  DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
 import { StringParam, useQueryParam } from "use-query-params";
 import { cn } from "@/src/utils/tailwind";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import {
+  DropdownMenu,
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { TraceSettingsDropdown } from "../TraceSettingsDropdown";
-import { TraceViewOptionsMenuItems } from "../TraceViewOptionsMenuItems";
+import { useTraceViewOptionsMenuItems } from "@/src/features/traces/hooks/useTraceViewOptionsMenuItems";
 import { TracePanelNavigationButton } from "./components/TracePanelNavigationButton";
 import { useDesktopLayoutContextOptional } from "../TraceLayoutDesktop";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -197,6 +196,22 @@ function TracePanelNavigationHeaderExpanded({
         ? "graph"
         : "tree";
 
+  const traceViewOptionsMenuItems = useTraceViewOptionsMenuItems();
+  const overflowMenuItems = useMemo((): DropdownMenuItemDefinition[] => {
+    const toggleIcon = isEverythingCollapsed ? UnfoldVertical : FoldVertical;
+    return [
+      {
+        type: "item",
+        id: "toggle-tree-nodes",
+        title: isEverythingCollapsed ? "Expand all" : "Collapse all",
+        icon: toggleIcon,
+        onClick: handleToggleTreeNodes,
+      },
+      { id: "view-options-separator", type: "separator" },
+      ...traceViewOptionsMenuItems,
+    ];
+  }, [handleToggleTreeNodes, isEverythingCollapsed, traceViewOptionsMenuItems]);
+
   const handleSelectView = (view: TraceViewMode) => {
     // Clicking the already-active option is a no-op — don't count it.
     if (view !== activeView) {
@@ -208,20 +223,6 @@ function TracePanelNavigationHeaderExpanded({
     setViewMode(view === "tree" ? null : view);
   };
 
-  const renderOverflowMenuItems = () => (
-    <>
-      <DropdownMenuItem onSelect={handleToggleTreeNodes}>
-        {isEverythingCollapsed ? (
-          <UnfoldVertical size="base" color="default" __rawClassName="mr-2" />
-        ) : (
-          <FoldVertical size="base" color="default" __rawClassName="mr-2" />
-        )}
-        {isEverythingCollapsed ? "Expand all" : "Collapse all"}
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <TraceViewOptionsMenuItems />
-    </>
-  );
   const searchControl = (
     <div
       key="search"
@@ -285,9 +286,15 @@ function TracePanelNavigationHeaderExpanded({
             </div>
 
             <div className="@min-[510px]/navheader:hidden">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+              <DropdownMenu
+                ariaLabel="More options"
+                placement="bottom"
+                width="wide"
+                items={overflowMenuItems}
+              >
+                {({ getTriggerProps }) => (
                   <Button
+                    {...getTriggerProps()}
                     variant="ghost"
                     size="icon"
                     title="More"
@@ -296,10 +303,7 @@ function TracePanelNavigationHeaderExpanded({
                   >
                     <MoreVertical size="base" color="default" />
                   </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="center" className="w-64">
-                  {renderOverflowMenuItems()}
-                </DropdownMenuContent>
+                )}
               </DropdownMenu>
             </div>
 

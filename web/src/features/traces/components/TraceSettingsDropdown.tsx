@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /**
  * TraceSettingsDropdown - View preferences dropdown component
  *
@@ -14,32 +13,33 @@
  */
 
 import { Settings2 } from "@langfuse/icons";
+
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
-import { DropdownMenuController } from "@/src/components/ui/dropdown-menu";
-import { TraceViewOptionsMenuItems } from "@/src/features/traces/components/TraceViewOptionsMenuItems";
+import { useTraceViewOptionsMenuItems } from "@/src/features/traces/hooks/useTraceViewOptionsMenuItems";
 
 export function TraceSettingsDropdown() {
+  const items = useTraceViewOptionsMenuItems();
+
   return (
-    <DropdownMenuController
-      align="center"
-      renderMenu={() => (
-        <div className="w-64 space-y-0 space-x-0 p-0 px-0">
-          <TraceViewOptionsMenuItems />
-        </div>
-      )}
+    <DropdownMenu
+      ariaLabel="View options"
+      placement="bottom"
+      width="wide"
+      items={items}
     >
-      {({ Trigger }) => (
-        <Trigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="View Options"
-            className="h-7 w-7"
-          >
-            <Settings2 size="base" color="default" />
-          </Button>
-        </Trigger>
+      {({ getTriggerProps }) => (
+        <Button
+          {...getTriggerProps()}
+          variant="ghost"
+          size="icon"
+          title="View options"
+          aria-label="View options"
+          className="h-7 w-7"
+        >
+          <Settings2 size="base" color="default" />
+        </Button>
       )}
-    </DropdownMenuController>
+    </DropdownMenu>
   );
 }
