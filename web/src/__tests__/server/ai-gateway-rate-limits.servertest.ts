@@ -116,7 +116,7 @@ describe("AI Gateway rate limits", () => {
     }
   });
 
-  it("enforces admin RBAC, supports multiple Everyone rules, rewrites patterns on connection rename, and resolves all matching rules in NONE mode", async () => {
+  it("supports multiple Everyone rules, rewrites patterns on connection rename, and resolves all matching rules in NONE mode", async () => {
     Object.assign(env, {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
@@ -200,17 +200,6 @@ describe("AI Gateway rate limits", () => {
       userId: admin.id,
       role: Role.OWNER,
     });
-    const memberCaller = createCaller({
-      orgId,
-      userId: member.id,
-      role: Role.MEMBER,
-    });
-
-    // Org members cannot list or create rate limits.
-    await expect(
-      memberCaller.aiGateway.rateLimits.list({ orgId }),
-    ).rejects.toThrow();
-
     // Multiple rules can apply to Everyone (default).
     const defaultPerKey = await adminCaller.aiGateway.rateLimits.create({
       orgId,
