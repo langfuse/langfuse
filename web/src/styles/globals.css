@@ -425,7 +425,7 @@
     --header: 0 0% 98%; /* zinc-50 */
     --header-foreground: var(--foreground);
 
-    --border: 240 5.9% 90%; /* zinc-200 */
+    --border: 240 5.2% 93.5%; /* between zinc-100 and zinc-200 */
     /* Structural/viz lines (tree connectors, timeline grid + bar outlines):
        one clear step stronger than the hairline --border. */
     --border-contrast: 240 4.9% 83.9%; /* zinc-300 */
@@ -574,7 +574,7 @@
     --sidebar-primary-foreground: 0 0% 98%;
     --sidebar-accent: 240 5.2% 93.5%; /* between zinc-100 and zinc-200 */
     --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 240 5.9% 90%; /* zinc-200 */
+    --sidebar-border: var(--border);
     --sidebar-ring: 217.2 91.2% 59.8%;
 
     --find-match-background: 60 60% 85%;
@@ -684,7 +684,7 @@
     --header-foreground: var(--foreground);
 
     /* Hairline must read on EVERY surface tier, including popover (12%). */
-    --border: 0 0% 20%;
+    --border: 0 0% 16%;
     --border-contrast: 0 0% 26%;
     --line-dotted: 0 0% 42%;
     --input: 0 0% 18%;
@@ -825,7 +825,7 @@
     --sidebar-primary-foreground: 0 0% 3.5%;
     --sidebar-accent: 0 0% 10%;
     --sidebar-accent-foreground: 0 0% 91%;
-    --sidebar-border: 0 0% 12%;
+    --sidebar-border: var(--border);
     --sidebar-ring: 246 55% 70%;
 
     --find-match-background: 60 100% 20%;
