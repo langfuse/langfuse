@@ -25,6 +25,11 @@ import { cn } from "@/src/utils/tailwind";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { GATEWAY_ANALYTICS_TIME_RANGE_PRESETS } from "@/src/features/ai-gateway/constants/gatewayAnalyticsTimeRangePresets";
+import {
+  GATEWAY_OVERVIEW_TABS,
+  type GatewayOverviewTab,
+} from "@/src/features/ai-gateway/constants/gatewayOverviewTabs";
+import { useGatewayOverviewTab } from "@/src/features/ai-gateway/hooks/useGatewayOverviewTab";
 
 /**
  * Managers see all gateway usage; members see only their own, which the
@@ -58,6 +63,7 @@ function GatewayAnalyticsContent({
 }) {
   const { canManageGateway, showMcp } =
     useGatewaySettingsAccess(organizationId);
+  const activeTab = useGatewayOverviewTab(showMcp);
   const exceededBudget = useGatewayExceededBudgetStatus(organizationId);
   const view = useGatewayAnalyticsView(organizationId);
   const [timeRange, setTimeRange] = useState<TimeRange>({
@@ -107,13 +113,13 @@ function GatewayAnalyticsContent({
       <div className="flex flex-col gap-4">
         {exceededBanner}
         {view === "loading" ? (
-          <AnalyticsSkeleton showMcp={showMcp} />
+          <AnalyticsSkeleton activeTab={activeTab} />
         ) : (
           <GatewayAnalyticsDashboard
             organizationId={organizationId}
             timeRange={timeRange}
             canManageGateway={canManageGateway}
-            showMcp={showMcp}
+            activeTab={activeTab}
           />
         )}
       </div>
@@ -157,15 +163,19 @@ function AnalyticsNotRecorded({
   );
 }
 
-/** Mirrors the dashboard's widget grid so nothing moves when it loads. */
-function AnalyticsSkeleton({ showMcp }: { showMcp: boolean }) {
+/** Mirrors the active tab's widget grid so nothing moves when it loads. */
+function AnalyticsSkeleton({ activeTab }: { activeTab: GatewayOverviewTab }) {
+  const widgets =
+    activeTab === GATEWAY_OVERVIEW_TABS.mcp
+      ? GATEWAY_MCP_ANALYTICS_WIDGETS
+      : GATEWAY_ANALYTICS_WIDGETS;
   return (
     <div
       className="flex flex-col gap-4"
       data-testid="gateway-analytics-loading"
     >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">
-        {GATEWAY_ANALYTICS_WIDGETS.map((widget) => (
+        {widgets.map((widget) => (
           <div
             key={widget.id}
             className={cn(
@@ -175,19 +185,6 @@ function AnalyticsSkeleton({ showMcp }: { showMcp: boolean }) {
           />
         ))}
       </div>
-      {showMcp ? (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">
-          {GATEWAY_MCP_ANALYTICS_WIDGETS.map((widget) => (
-            <div
-              key={widget.id}
-              className={cn(
-                "bg-skeleton rounded-lg",
-                GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES[widget.size],
-              )}
-            />
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }
