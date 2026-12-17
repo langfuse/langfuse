@@ -5,6 +5,7 @@ import { GatewayAnalyticsDashboard } from "@/src/features/ai-gateway/components/
 import { GatewayAnalyticsNoKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsNoKeysEmptyState/GatewayAnalyticsNoKeysEmptyState";
 import { GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgetSizeClasses";
 import { GATEWAY_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
+import { GATEWAY_MCP_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayMcpAnalyticsWidgets";
 import { useGatewayAnalyticsView } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsView";
 import {
   GATEWAY_ANALYTICS_DOCS_URL,
@@ -55,7 +56,8 @@ function GatewayAnalyticsContent({
   organizationId: string;
   onCreateKey: () => void;
 }) {
-  const { canManageGateway } = useGatewaySettingsAccess(organizationId);
+  const { canManageGateway, showMcp } =
+    useGatewaySettingsAccess(organizationId);
   const exceededBudget = useGatewayExceededBudgetStatus(organizationId);
   const view = useGatewayAnalyticsView(organizationId);
   const [timeRange, setTimeRange] = useState<TimeRange>({
@@ -105,12 +107,13 @@ function GatewayAnalyticsContent({
       <div className="flex flex-col gap-4">
         {exceededBanner}
         {view === "loading" ? (
-          <AnalyticsSkeleton />
+          <AnalyticsSkeleton showMcp={showMcp} />
         ) : (
           <GatewayAnalyticsDashboard
             organizationId={organizationId}
             timeRange={timeRange}
             canManageGateway={canManageGateway}
+            showMcp={showMcp}
           />
         )}
       </div>
@@ -155,7 +158,7 @@ function AnalyticsNotRecorded({
 }
 
 /** Mirrors the dashboard's widget grid so nothing moves when it loads. */
-function AnalyticsSkeleton() {
+function AnalyticsSkeleton({ showMcp }: { showMcp: boolean }) {
   return (
     <div
       className="flex flex-col gap-4"
@@ -172,6 +175,19 @@ function AnalyticsSkeleton() {
           />
         ))}
       </div>
+      {showMcp ? (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">
+          {GATEWAY_MCP_ANALYTICS_WIDGETS.map((widget) => (
+            <div
+              key={widget.id}
+              className={cn(
+                "bg-skeleton rounded-lg",
+                GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES[widget.size],
+              )}
+            />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
