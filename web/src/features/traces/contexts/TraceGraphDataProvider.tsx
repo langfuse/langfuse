@@ -7,7 +7,13 @@
  * - Avoids duplicate fetches in header and graph components
  */
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  type ReactNode,
+} from "react";
 import { api } from "@/src/utils/api";
 import type { AgentGraphDataResponse } from "@/src/features/trace-graph-view/types";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -16,6 +22,7 @@ import {
   resolveGraphAvailability,
   type GraphAvailability,
 } from "@/src/features/traces/fns/graphAvailability";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
 import { type TraceTarget } from "../types/traceScope";
 
 interface TraceGraphDataContextValue {
@@ -33,6 +40,14 @@ interface TraceGraphDataContextValue {
   isAgentGraph: boolean;
   /** Whether data is currently loading */
   isLoading: boolean;
+  /** Whether the active graph query failed */
+  isError: boolean;
+  /** Whether the active graph query failed with a 422 / size limit error */
+  isTooLargeError: boolean;
+  /** Whether a retry fetch is currently in flight after an error */
+  isRetrying: boolean;
+  /** Refetch the active graph query */
+  refetch: () => void;
 }
 
 const TraceGraphDataContext = createContext<TraceGraphDataContextValue | null>(
@@ -109,7 +124,7 @@ export function TraceGraphDataProvider({
     refetchOnReconnect: false,
     staleTime: 50 * 60 * 1000, // 50 minutes
     meta: {
-      silentHttpCodes: [422],
+      silentAllErrors: true,
     },
   };
 
@@ -161,10 +176,31 @@ export function TraceGraphDataProvider({
       }));
   }, [query.data, sessionQuery.data, sessionId, observations]);
 
-  const graphAvailability = useMemo(
-    () => resolveGraphAvailability(agentGraphData),
-    [agentGraphData],
-  );
+  const isError = query.isError;
+  const isTooLargeError = isTooLargeQueryError(query.error);
+  const isRetrying = query.isFetching && query.isError;
+
+  const { refetch: refetchTraces } = tracesQuery;
+  const { refetch: refetchEvents } = eventsQuery;
+  const { refetch: refetchSession } = sessionQuery;
+  const refetch = useCallback(() => {
+    if (sessionId) {
+      refetchSession();
+      return;
+    }
+    if (isV4) {
+      refetchEvents();
+      return;
+    }
+    refetchTraces();
+  }, [sessionId, isV4, refetchSession, refetchEvents, refetchTraces]);
+
+  const graphAvailability = useMemo<GraphAvailability>(() => {
+    if (exceedsThreshold || isTooLargeError) {
+      return { available: false, reason: "too-large" };
+    }
+    return resolveGraphAvailability(agentGraphData);
+  }, [exceedsThreshold, isTooLargeError, agentGraphData]);
   const isGraphViewAvailable = graphAvailability.available;
   const isAgentGraph =
     graphAvailability.available && graphAvailability.isAgentGraph;
@@ -176,6 +212,10 @@ export function TraceGraphDataProvider({
       graphAvailability,
       isAgentGraph,
       isLoading: query.isLoading,
+      isError,
+      isTooLargeError,
+      isRetrying,
+      refetch,
     }),
     [
       agentGraphData,
@@ -183,6 +223,10 @@ export function TraceGraphDataProvider({
       graphAvailability,
       isAgentGraph,
       query.isLoading,
+      isError,
+      isTooLargeError,
+      isRetrying,
+      refetch,
     ],
   );
 

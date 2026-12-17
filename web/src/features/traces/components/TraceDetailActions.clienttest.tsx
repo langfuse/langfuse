@@ -9,6 +9,7 @@ import { type ConnectedDetailHeaderActionsMenuController } from "./ConnectedDeta
 
 const mocks = vi.hoisted(() => ({
   aggregation: "trace",
+  omitsLargeFields: false,
   sessionActions: vi.fn(() => [
     { id: "session-options", type: "dropdown", label: "Session actions" },
   ]),
@@ -44,7 +45,11 @@ vi.mock("@/src/components/useShareMenuItems", () => ({
   useShareMenuItems: () => [],
 }));
 vi.mock("@/src/features/traces/hooks/useDownloadTraceAsJson", () => ({
-  useDownloadTraceAsJson: () => [vi.fn(), false],
+  useDownloadTraceAsJson: () => ({
+    handleDownload: vi.fn(),
+    isDownloading: false,
+    omitsLargeFields: mocks.omitsLargeFields,
+  }),
 }));
 vi.mock("./TraceTranscriptDialogController", () => ({
   TraceTranscriptDialogController: ({
@@ -143,3 +148,65 @@ it.each(["fullscreen", "peek"] as const)(
     }
   },
 );
+
+it("shows the large-trace download note before downloading while keeping Download JSON enabled", () => {
+  mocks.aggregation = "trace";
+  mocks.omitsLargeFields = true;
+  const trace: NonNullable<ComponentProps<typeof TraceDetailActions>["trace"]> =
+    {
+      id: "trace-1",
+      projectId: "project-1",
+      sessionId: null,
+      name: null,
+      timestamp: new Date("2026-01-01"),
+      environment: "default",
+      tags: [],
+      bookmarked: false,
+      public: false,
+      release: null,
+      version: null,
+      input: null,
+      output: null,
+      metadata: null,
+      createdAt: new Date("2026-01-01"),
+      updatedAt: new Date("2026-01-01"),
+      userId: null,
+      observations: [],
+      scores: [],
+      corrections: [],
+    };
+  let capturedActions: Parameters<
+    ComponentProps<typeof TraceDetailActions>["children"]
+  >[0] = [];
+  const view = () => (
+    <TraceDetailActions trace={trace} traceContext="fullscreen">
+      {(actions) => {
+        capturedActions = actions;
+        return null;
+      }}
+    </TraceDetailActions>
+  );
+
+  const { rerender } = render(view());
+  const largeDownload = capturedActions.find(
+    (action) => action.id === "download-json",
+  );
+  expect(largeDownload).toMatchObject({
+    type: "button",
+    label: "Download JSON",
+    description: "Large trace: inputs, outputs and metadata aren't included",
+    disabled: false,
+  });
+
+  mocks.omitsLargeFields = false;
+  rerender(view());
+  const regularDownload = capturedActions.find(
+    (action) => action.id === "download-json",
+  );
+  expect(regularDownload).toMatchObject({
+    type: "button",
+    label: "Download JSON",
+    description: undefined,
+    disabled: false,
+  });
+});

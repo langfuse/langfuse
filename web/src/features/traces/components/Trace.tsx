@@ -939,12 +939,19 @@ function MobileTraceContent() {
   const {
     isGraphViewAvailable,
     isLoading: isGraphLoading,
-    agentGraphData,
+    isError: isGraphError = false,
+    isTooLargeError: isGraphTooLarge = false,
+    isRetrying: isGraphRetrying = false,
+    refetch: refetchGraph,
+    agentGraphData = [],
   } = useTraceGraphData();
-  const showGraphTab = isGraphViewAvailable || isGraphLoading;
+  const showGraphError = isGraphError && agentGraphData.length === 0;
+  const showGraphTab = isGraphViewAvailable || isGraphLoading || showGraphError;
   const hasGraphContent =
     showGraphTab &&
-    (isGraphLoading || (isGraphViewAvailable && agentGraphData.length > 0));
+    (isGraphLoading ||
+      showGraphError ||
+      (isGraphViewAvailable && agentGraphData.length > 0));
   const graph = useMemo((): ReactNode => {
     if (!hasGraphContent) {
       return null;
@@ -952,8 +959,28 @@ function MobileTraceContent() {
     if (isGraphLoading) {
       return <TraceGraphView variant="loading" />;
     }
+    if (showGraphError) {
+      if (isGraphTooLarge) {
+        return <TraceGraphView variant="too-large" />;
+      }
+      return (
+        <TraceGraphView
+          variant="error"
+          onRetry={refetchGraph}
+          isRetrying={isGraphRetrying}
+        />
+      );
+    }
     return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
-  }, [agentGraphData, hasGraphContent, isGraphLoading]);
+  }, [
+    agentGraphData,
+    hasGraphContent,
+    isGraphLoading,
+    isGraphRetrying,
+    isGraphTooLarge,
+    refetchGraph,
+    showGraphError,
+  ]);
 
   return (
     <TraceLayoutMobile

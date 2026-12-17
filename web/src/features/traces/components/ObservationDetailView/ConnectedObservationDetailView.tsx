@@ -25,6 +25,7 @@ import { cn } from "@/src/utils/tailwind";
 import { useCallback, useMemo, useState } from "react";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   CommentDrawerController,
@@ -293,6 +294,10 @@ export function ConnectedObservationDetailView({
     parsedMetadata,
     isLoadingObservation,
     isWaitingForParsing,
+    isError: isObservationError,
+    isTooLarge: isObservationTooLarge,
+    isRetrying: isRetryingObservation,
+    refetch: refetchObservation,
   } = useParsedObservation({
     observationId: observation.id,
     traceId: traceId,
@@ -307,6 +312,8 @@ export function ConnectedObservationDetailView({
     observationWithIORaw && "type" in observationWithIORaw
       ? observationWithIORaw
       : undefined;
+
+  const showObservationError = isObservationError && !observationWithIO;
 
   // For backward compatibility, create observationWithIO query-like object
   const observationWithIOCompat = {
@@ -410,7 +417,9 @@ export function ConnectedObservationDetailView({
                     !(
                       selectedTab === "log" ||
                       selectedTab === "attributes" ||
-                      (selectedTab === "preview" && isPrettyViewAvailable)
+                      (selectedTab === "preview" &&
+                        isPrettyViewAvailable &&
+                        !showObservationError)
                     ) && "invisible",
                   )}
                 >
@@ -496,76 +505,96 @@ export function ConnectedObservationDetailView({
             />
 
             <Tabs.Content value="preview" layout="fill">
-              <ObservationPreview
-                currentView={currentView}
-                previewKey={observation.id}
-                onPrettyViewAvailabilityChange={setIsPrettyViewAvailable}
-                previewProps={{
-                  observationName: observation.name ?? undefined,
-                  observationType: observation.type,
-                  skills: previewSkills,
-                  input: observationWithIOCompat.data?.input ?? undefined,
-                  output: observationWithIOCompat.data?.output ?? undefined,
-                  status: observation.statusMessage
-                    ? {
-                        level: observation.level,
-                        message: observation.statusMessage,
-                      }
-                    : undefined,
-                  outputCorrection,
-                  traceOutputCorrection,
-                  metadata: observationWithIOCompat.data?.metadata ?? undefined,
-                  parsedInput,
-                  parsedOutput,
-                  parsedMetadata,
-                  isLoading: observationWithIOCompat.isLoading,
-                  isParsing: isWaitingForParsing,
-                  media: observationMedia.data,
-                  inputExpansionState: formattedExpansion.input,
-                  outputExpansionState: formattedExpansion.output,
-                  metadataExpansionState: formattedExpansion.metadata,
-                  onInputExpansionChange: (exp) =>
-                    setFormattedFieldExpansion(
-                      "input",
-                      exp as Record<string, boolean>,
-                    ),
-                  onOutputExpansionChange: (exp) =>
-                    setFormattedFieldExpansion(
-                      "output",
-                      exp as Record<string, boolean>,
-                    ),
-                  onMetadataExpansionChange: (exp) =>
-                    setFormattedFieldExpansion(
-                      "metadata",
-                      exp as Record<string, boolean>,
-                    ),
-                  advancedJsonExpansionState: advancedJsonExpansion,
-                  onAdvancedJsonExpansionChange: setAdvancedJsonExpansion,
-                  jsonInputExpanded: jsonExpansion.input,
-                  jsonOutputExpanded: jsonExpansion.output,
-                  jsonMetadataExpanded: jsonExpansion.metadata,
-                  onJsonInputExpandedChange: (expanded) =>
-                    setJsonFieldExpansion("input", expanded),
-                  onJsonOutputExpandedChange: (expanded) =>
-                    setJsonFieldExpansion("output", expanded),
-                  onJsonMetadataExpandedChange: (expanded) =>
-                    setJsonFieldExpansion("metadata", expanded),
-                  enableInlineComments: true,
-                  onAddInlineComment: (selection) =>
-                    openDrawer({
-                      type: "inline-comment",
-                      selection,
-                      objectId: observation.id,
-                      objectType: "OBSERVATION",
-                      objectStartTime: observation.startTime,
-                    }),
-                  commentedPathsByField,
-                  observationId: observation.id,
-                  projectId,
-                  traceId,
-                  environment: observation.environment,
-                }}
-              />
+              {showObservationError ? (
+                <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center p-6">
+                  {isObservationTooLarge ? (
+                    <p
+                      role="status"
+                      className="text-muted-foreground text-center text-sm"
+                    >
+                      This observation is too large to show here
+                    </p>
+                  ) : (
+                    <InlineErrorState
+                      message="Couldn't load this observation"
+                      onRetry={refetchObservation}
+                      isRetrying={isRetryingObservation}
+                    />
+                  )}
+                </div>
+              ) : (
+                <ObservationPreview
+                  currentView={currentView}
+                  previewKey={observation.id}
+                  onPrettyViewAvailabilityChange={setIsPrettyViewAvailable}
+                  previewProps={{
+                    observationName: observation.name ?? undefined,
+                    observationType: observation.type,
+                    skills: previewSkills,
+                    input: observationWithIOCompat.data?.input ?? undefined,
+                    output: observationWithIOCompat.data?.output ?? undefined,
+                    status: observation.statusMessage
+                      ? {
+                          level: observation.level,
+                          message: observation.statusMessage,
+                        }
+                      : undefined,
+                    outputCorrection,
+                    traceOutputCorrection,
+                    metadata:
+                      observationWithIOCompat.data?.metadata ?? undefined,
+                    parsedInput,
+                    parsedOutput,
+                    parsedMetadata,
+                    isLoading: observationWithIOCompat.isLoading,
+                    isParsing: isWaitingForParsing,
+                    media: observationMedia.data,
+                    inputExpansionState: formattedExpansion.input,
+                    outputExpansionState: formattedExpansion.output,
+                    metadataExpansionState: formattedExpansion.metadata,
+                    onInputExpansionChange: (exp) =>
+                      setFormattedFieldExpansion(
+                        "input",
+                        exp as Record<string, boolean>,
+                      ),
+                    onOutputExpansionChange: (exp) =>
+                      setFormattedFieldExpansion(
+                        "output",
+                        exp as Record<string, boolean>,
+                      ),
+                    onMetadataExpansionChange: (exp) =>
+                      setFormattedFieldExpansion(
+                        "metadata",
+                        exp as Record<string, boolean>,
+                      ),
+                    advancedJsonExpansionState: advancedJsonExpansion,
+                    onAdvancedJsonExpansionChange: setAdvancedJsonExpansion,
+                    jsonInputExpanded: jsonExpansion.input,
+                    jsonOutputExpanded: jsonExpansion.output,
+                    jsonMetadataExpanded: jsonExpansion.metadata,
+                    onJsonInputExpandedChange: (expanded) =>
+                      setJsonFieldExpansion("input", expanded),
+                    onJsonOutputExpandedChange: (expanded) =>
+                      setJsonFieldExpansion("output", expanded),
+                    onJsonMetadataExpandedChange: (expanded) =>
+                      setJsonFieldExpansion("metadata", expanded),
+                    enableInlineComments: true,
+                    onAddInlineComment: (selection) =>
+                      openDrawer({
+                        type: "inline-comment",
+                        selection,
+                        objectId: observation.id,
+                        objectType: "OBSERVATION",
+                        objectStartTime: observation.startTime,
+                      }),
+                    commentedPathsByField,
+                    observationId: observation.id,
+                    projectId,
+                    traceId,
+                    environment: observation.environment,
+                  }}
+                />
+              )}
             </Tabs.Content>
 
             <Tabs.Content value="attributes" layout="fill">

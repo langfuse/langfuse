@@ -142,6 +142,7 @@ export function useEventsTraceData(
         !!eventsQuery.data &&
         !eventsQuery.isPlaceholderData,
       staleTime: 60 * 1000,
+      meta: { silentAllErrors: true },
     },
   );
 

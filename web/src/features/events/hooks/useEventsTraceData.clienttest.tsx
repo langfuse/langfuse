@@ -165,6 +165,9 @@ describe("useEventsTraceData across a trace switch", () => {
     expect(mockScoresForTrace.mock.calls.at(-1)?.[1]).toMatchObject({
       meta: { silentHttpCodes: [404] },
     });
+    expect(mockBatchIO.mock.calls.at(-1)?.[1]).toMatchObject({
+      meta: { silentAllErrors: true },
+    });
     expect(result.current.isLoading).toBe(false);
     expect(result.current.error).toEqual({
       data: { code: "NOT_FOUND", httpStatus: 404 },
