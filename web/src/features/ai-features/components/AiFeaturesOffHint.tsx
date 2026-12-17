@@ -45,14 +45,17 @@ export function AiFeaturesOffHint({
           content={
             <div className="text-muted-foreground flex max-w-lg flex-wrap items-center gap-x-1.5 gap-y-0.5 px-3 py-2 text-xs">
               <span>AI features are disabled for this organization.</span>
-              <InlineButton
-                text="Enable AI features"
-                onClick={() => {
-                  // The card would otherwise stay on top of the dialog while the pointer rests in it.
-                  setIsCardOpen(false);
-                  openDialog(entryPoint);
-                }}
-              />
+              {/* A press leaves focus where it is, so a field beside the control does not blur before the click. */}
+              <span onMouseDown={(event) => event.preventDefault()}>
+                <InlineButton
+                  text="Enable AI features"
+                  onClick={() => {
+                    // The card would otherwise stay on top of the dialog while the pointer rests in it.
+                    setIsCardOpen(false);
+                    openDialog(entryPoint);
+                  }}
+                />
+              </span>
             </div>
           }
         >
