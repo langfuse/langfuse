@@ -87,8 +87,7 @@ pub(crate) fn filter_tools_list_in_place(
     tools.retain(|tool| {
         tool.get("name")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
+            .filter(|name| !name.is_empty() && name.trim() == *name)
             .is_some_and(|name| tool_policy.allows_tool(&lower_server, name))
     });
     tools.len() != original_len

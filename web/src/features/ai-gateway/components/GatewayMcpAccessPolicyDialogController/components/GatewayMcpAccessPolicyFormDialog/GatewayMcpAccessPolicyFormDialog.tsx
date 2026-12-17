@@ -199,10 +199,31 @@ export function GatewayMcpAccessPolicyFormDialog({
     [resolvedCatalog.servers],
   );
 
-  const unavailableToolsNote =
-    unavailableServerNames.length > 0
-      ? `Couldn't list the tools of ${unavailableServerNames.join(", ")}, so they aren't shown below. Assigned callers can still call tools these patterns match.`
-      : null;
+  const unloadedServerNames = useMemo(
+    () =>
+      resolvedCatalog.servers
+        .filter(
+          (server) => server.toolsLoaded === false && !server.toolsUnavailable,
+        )
+        .map((server) => server.name),
+    [resolvedCatalog.servers],
+  );
+
+  const unknownSourcesNote = useMemo(() => {
+    const notes: string[] = [];
+    if (unavailableServerNames.length > 0) {
+      notes.push(
+        `Couldn't list the tools of ${unavailableServerNames.join(", ")}, so they aren't shown below.`,
+      );
+    }
+    if (unloadedServerNames.length > 0) {
+      notes.push(
+        `Tools for ${unloadedServerNames.join(", ")} aren't loaded yet — type a server name above to load them.`,
+      );
+    }
+    if (notes.length === 0) return null;
+    return `${notes.join(" ")} Assigned callers can still call tools these patterns match.`;
+  }, [unavailableServerNames, unloadedServerNames]);
 
   const pickerNotice = useMemo<AsyncAutocompleteNotice | undefined>(
     () => buildUnavailableServerToolsNotice(unavailableServerNames),
@@ -292,8 +313,12 @@ export function GatewayMcpAccessPolicyFormDialog({
                 pluralLabel="tools"
                 searchPlaceholder="Search tools"
                 noSearchMatchMessage="No tools match your search."
-                emptyMessage="No tools available for your MCP servers."
-                unknownSourcesNote={unavailableToolsNote}
+                emptyMessage={
+                  unloadedServerNames.length > 0
+                    ? "Type a server name above to load and preview its tools."
+                    : "No tools available for your MCP servers."
+                }
+                unknownSourcesNote={unknownSourcesNote}
               />
             ) : null}
           </div>
