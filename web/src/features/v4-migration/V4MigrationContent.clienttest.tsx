@@ -1521,9 +1521,11 @@ describe("V4MigrationHeaderContent", () => {
     writeText.mockRejectedValueOnce(new Error("permission denied"));
     fireEvent.click(screen.getByRole("button", { name: "Copied" }));
     await waitFor(() =>
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "Couldn't copy to clipboard. Copy the prompt below instead.",
-      ),
+      expect(
+        screen.getByText(
+          "Couldn't copy to clipboard. Copy the prompt below instead.",
+        ),
+      ).toHaveAttribute("role", "alert"),
     );
   });
 

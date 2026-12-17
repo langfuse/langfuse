@@ -17,6 +17,7 @@ import { RainbowButton } from "@/src/components/magicui/RainbowButton";
 import { Separator } from "@/src/components/ui/separator";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { cn } from "@/src/utils/tailwind";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import {
   getCustomInstrumentationSectionState,
@@ -130,38 +131,48 @@ function CodeBlockWithCopy({
   );
 
   return (
-    <div className={cn("bg-muted/50 relative rounded-md border", className)}>
-      {/* The button anchors to the outer wrapper so it stays in the corner
-          while the content scrolls. */}
-      <div className={cn("p-3", scrollable && "max-h-32 overflow-y-auto")}>
-        <code className="text-muted-foreground font-mono text-[10px] leading-4 break-words whitespace-pre-wrap">
-          {text}
-        </code>
+    <div className={cn("flex flex-col gap-1", className)}>
+      <div className="bg-muted/50 relative rounded-md border">
+        {/* The button anchors to the outer wrapper so it stays in the corner
+            while the content scrolls. */}
+        <div className={cn("p-3", scrollable && "max-h-32 overflow-y-auto")}>
+          <code className="text-muted-foreground font-mono text-[10px] leading-4 break-words whitespace-pre-wrap">
+            {text}
+          </code>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={async () => {
+            try {
+              // Falls back to a hidden textarea on non-secure contexts
+              // (plain-HTTP self-hosted) where navigator.clipboard is
+              // unavailable.
+              await copy(text);
+              onCopy?.();
+            } catch {
+              // Clipboard failure is reflected inline via copyStatus.
+            }
+          }}
+          aria-label={buttonLabel}
+          title={buttonLabel}
+          className="text-muted-foreground absolute top-1 right-1 h-6 w-6"
+        >
+          {isCopied ? (
+            <Check size="base" color="default" />
+          ) : (
+            <Copy size="base" color="default" />
+          )}
+        </Button>
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={async () => {
-          try {
-            // Falls back to a hidden textarea on non-secure contexts
-            // (plain-HTTP self-hosted) where navigator.clipboard is
-            // unavailable.
-            await copy(text);
-            onCopy?.();
-          } catch {
-            // Clipboard failure is reflected inline via copyStatus.
-          }
-        }}
-        aria-label={buttonLabel}
-        title={buttonLabel}
-        className="text-muted-foreground absolute top-1 right-1 h-6 w-6"
-      >
-        {isCopied ? (
-          <Check size="base" color="default" />
-        ) : (
-          <Copy size="base" color="default" />
-        )}
-      </Button>
+      <FormError
+        announce
+        message={
+          copyStatus.kind === "failed"
+            ? "Couldn't copy to clipboard."
+            : undefined
+        }
+      />
     </div>
   );
 }
@@ -455,11 +466,14 @@ export function V4MigrationAgentUpgradeSection({
             {isPromptCopied ? "Copied" : "Copy prompt"}
           </span>
         </RainbowButton>
-        {promptCopyStatus.kind === "failed" && (
-          <p role="status" className="text-destructive text-xs">
-            {"Couldn't copy to clipboard. Copy the prompt below instead."}
-          </p>
-        )}
+        <FormError
+          announce
+          message={
+            promptCopyStatus.kind === "failed"
+              ? "Couldn't copy to clipboard. Copy the prompt below instead."
+              : undefined
+          }
+        />
         <CodeBlockWithCopy
           text={V4_CODING_AGENT_PROMPT}
           copyLabel="Copy prompt to clipboard"

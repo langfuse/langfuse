@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
 import { ArrowRight, Check } from "@langfuse/icons";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { Card } from "@/src/components/ui/card";
 import { Table } from "@/src/components/design-system/table/Table";
@@ -502,7 +503,7 @@ function V4MigrationStatusPageContent() {
     ),
   );
 
-  const faqItems: { q: string; a: ReactNode }[] = [
+  const faqItems: { q: string; a: ReactNode; error?: ReactNode }[] = [
     {
       q: "Why is this happening?",
       a: (
@@ -565,14 +566,19 @@ function V4MigrationStatusPageContent() {
               Copied
             </span>
           )}
-          {promptCopyStatus.kind === "failed" && (
-            <span role="status" className="text-destructive ml-1 text-xs">
-              {"(couldn't copy)"}
-            </span>
-          )}
           : the agent updates your SDK and evals, and migrates your API calls,
           checking with you before it changes anything.
         </>
+      ),
+      error: (
+        <FormError
+          announce
+          message={
+            promptCopyStatus.kind === "failed"
+              ? "Couldn't copy to clipboard."
+              : undefined
+          }
+        />
       ),
     },
     {
@@ -692,12 +698,13 @@ function V4MigrationStatusPageContent() {
           <p className="text-base font-bold">What&apos;s new in v4</p>
           <div className="flex flex-col gap-6 pt-4">
             <div className="divide-y">
-              {faqItems.map(({ q, a }) => (
+              {faqItems.map(({ q, a, error }) => (
                 <div key={q} className="py-3">
                   <p className="text-sm font-bold">{q}</p>
                   <p className="text-muted-foreground mt-1 text-sm leading-relaxed">
                     {a}
                   </p>
+                  {error}
                 </div>
               ))}
             </div>

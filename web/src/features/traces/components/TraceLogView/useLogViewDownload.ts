@@ -11,6 +11,7 @@ import { useState, useCallback } from "react";
 import { stringify } from "@langfuse/shared";
 import { showToast } from "@/src/features/notifications/showToast";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
+import { reportError } from "@/src/utils/reportError";
 import { type ObservationIOData } from "./useLogViewAllObservationsIO";
 
 export interface UseLogViewDownloadParams {
@@ -72,7 +73,8 @@ export function useLogViewDownload({
         let serialized: string;
         try {
           serialized = stringify(buildDataFromCache(), undefined, 2);
-        } catch {
+        } catch (error) {
+          reportError(error, { area: "trace-log" });
           setHasLoadFailed(true);
           return;
         }
@@ -89,7 +91,8 @@ export function useLogViewDownload({
       let serialized: string;
       try {
         serialized = stringify(allObservationsData, undefined, 2);
-      } catch {
+      } catch (error) {
+        reportError(error, { area: "trace-log" });
         setHasLoadFailed(true);
         return;
       }
@@ -108,7 +111,8 @@ export function useLogViewDownload({
       try {
         const data = await loadAllData();
         serialized = stringify(data, undefined, 2);
-      } catch {
+      } catch (error) {
+        reportError(error, { area: "trace-log" });
         setHasLoadFailed(true);
         return;
       }

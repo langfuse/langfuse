@@ -20,6 +20,7 @@ import {
 import { Button } from "@/src/components/ui/button";
 import { Command, CommandInput } from "@/src/components/ui/command";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { cn } from "@/src/utils/tailwind";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
@@ -261,14 +262,14 @@ export const LogViewToolbar = memo(function LogViewToolbar({
         {/* Copy JSON */}
         {onCopyJson && (
           <div className="flex items-center gap-1">
-            {isCopyFailed && !isCopyOrDownloadLoading && (
-              <span
-                role="status"
-                className="text-destructive px-1 text-xs whitespace-nowrap"
-              >
-                {"Couldn't copy"}
-              </span>
-            )}
+            <FormError
+              announce
+              message={
+                isCopyFailed && !isCopyOrDownloadLoading
+                  ? "Couldn't copy"
+                  : undefined
+              }
+            />
             <HoverCard
               openDelay={200}
               enabled={isCopyOrDownloadCacheOnly && !isCopyOrDownloadLoading}

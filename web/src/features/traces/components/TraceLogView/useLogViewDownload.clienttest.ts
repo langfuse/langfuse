@@ -5,11 +5,14 @@ import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvi
 import { useLogViewDownload } from "./useLogViewDownload";
 import { type ObservationIOData } from "./useLogViewAllObservationsIO";
 
-const { toastCustom, toastWarning, toastError } = vi.hoisted(() => ({
-  toastCustom: vi.fn(),
-  toastWarning: vi.fn(),
-  toastError: vi.fn(),
-}));
+const { toastCustom, toastWarning, toastError, reportError } = vi.hoisted(
+  () => ({
+    toastCustom: vi.fn(),
+    toastWarning: vi.fn(),
+    toastError: vi.fn(),
+    reportError: vi.fn(),
+  }),
+);
 
 vi.mock("sonner", () => ({
   toast: {
@@ -18,6 +21,10 @@ vi.mock("sonner", () => ({
     warning: toastWarning,
     error: toastError,
   },
+}));
+
+vi.mock("@/src/utils/reportError", () => ({
+  reportError,
 }));
 
 // Escaped Japanese as ingested via the Python SDK's ensure_ascii=True.
@@ -100,14 +107,16 @@ describe("useLogViewDownload", () => {
     });
 
     expect(result.current.copyStatus.kind).toBe("failed");
+    expect(reportError).not.toHaveBeenCalled();
     expect(toastCustom).not.toHaveBeenCalled();
     expect(toastError).not.toHaveBeenCalled();
   });
 
   it("reports failure inline without toasting when loading observations rejects", async () => {
+    const loadError = new Error("network error");
     const { result } = renderDownloadHook({
       allObservationsData: null,
-      loadAllData: vi.fn().mockRejectedValue(new Error("network error")),
+      loadAllData: vi.fn().mockRejectedValue(loadError),
     });
 
     await act(async () => {
@@ -116,6 +125,7 @@ describe("useLogViewDownload", () => {
 
     expect(writeText).not.toHaveBeenCalled();
     expect(result.current.copyStatus.kind).toBe("failed");
+    expect(reportError).toHaveBeenCalledWith(loadError, { area: "trace-log" });
     expect(toastCustom).not.toHaveBeenCalled();
     expect(toastError).not.toHaveBeenCalled();
   });
