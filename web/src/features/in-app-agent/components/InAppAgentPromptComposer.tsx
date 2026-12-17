@@ -104,13 +104,16 @@ export function InAppAgentPromptComposer({
         onKeyDown={handleKeyDown}
         className="max-h-40 min-h-8 min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-1.5 leading-5 focus-visible:ring-0"
       />
-      <IconButton
-        type="submit"
-        variant="plain"
-        icon={SendHorizontal}
-        label={submitLabel}
-        disabled={disabled || !request.trim()}
-      />
+      {/* Centred on the last line of the field. */}
+      <span className="flex h-8 shrink-0 items-center">
+        <IconButton
+          type="submit"
+          variant="plain"
+          icon={SendHorizontal}
+          label={submitLabel}
+          disabled={disabled || !request.trim()}
+        />
+      </span>
     </form>
   );
 }

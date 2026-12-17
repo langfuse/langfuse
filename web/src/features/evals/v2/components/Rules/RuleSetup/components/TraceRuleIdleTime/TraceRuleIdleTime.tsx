@@ -144,7 +144,7 @@ export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
               aria-label="Project-level idle time"
               className={cn(
                 selectTriggerButtonClassName,
-                "h-auto min-h-8 w-auto max-w-full min-w-0 justify-start",
+                "h-auto min-h-7 w-auto max-w-full min-w-0 justify-start",
               )}
             >
               <span className="flex min-w-0 items-center gap-2">
