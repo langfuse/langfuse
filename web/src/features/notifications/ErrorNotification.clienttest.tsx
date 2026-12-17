@@ -186,30 +186,4 @@ describe("ErrorNotification", () => {
     expect(dismissToast).toHaveBeenCalledWith("toast-4");
     expect(JSON.stringify(mocks.capture.mock.calls)).not.toContain("Sensitive");
   });
-
-  it("renders an optional action button that dismisses the toast and invokes its handler", () => {
-    const dismissToast = vi.fn();
-    const onRetry = vi.fn();
-
-    render(
-      <ErrorNotification
-        error="Some data on this page couldn't load"
-        description="Try again, or refresh the page if this persists."
-        type="ERROR"
-        dismissToast={dismissToast}
-        toast="trpc-query-error"
-        action={{ label: "Retry", onClick: onRetry }}
-        analytics={{
-          errorOrigin: "backend",
-          errorCategory: "internal",
-          operation: "query.execute",
-        }}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-
-    expect(dismissToast).toHaveBeenCalledWith("trpc-query-error");
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
 });

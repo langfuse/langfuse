@@ -8,7 +8,7 @@ import { type ToastErrorAnalytics } from "@/src/features/notifications/toastAnal
 export interface ShowErrorToastOptions {
   id?: string | number;
   replacesToastId?: string | number;
-  onDismiss?: () => void;
+  onAfterDismiss?: () => void;
   action?: ErrorNotificationAction;
 }
 
@@ -53,15 +53,20 @@ export const showErrorToast = (
         analytics={analytics}
         action={options?.action}
         dismissToast={(toastId) => {
-          options?.onDismiss?.();
           toast.dismiss(toastId);
+          options?.onAfterDismiss?.();
         }}
         toast={t}
       />
     ),
     {
-      id: options?.id,
-      onDismiss: options?.onDismiss,
+      // Only include `id`/`onDismiss` when defined: Sonner's `toast.custom`
+      // spreads `...data` over its auto-generated `id`, so an own
+      // `id: undefined` key would overwrite it and break the close button.
+      ...(options?.id !== undefined ? { id: options.id } : {}),
+      ...(options?.onAfterDismiss !== undefined
+        ? { onDismiss: options.onAfterDismiss }
+        : {}),
       duration: Infinity,
       style: {
         padding: "1rem",

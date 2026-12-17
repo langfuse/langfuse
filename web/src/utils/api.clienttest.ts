@@ -1588,7 +1588,7 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
     expect(lastToastCall().options?.id).toBe(`${QUERY_ERROR_TOAST_ID}-1`);
   });
 
-  it("merges 3 quick query errors into one toast with Retry, refetches all failed keys on Retry, and uses a fresh toast id if Retry fails fast", async () => {
+  it("merges 3 quick query errors into one toast with Retry, refetches only active failed keys on Retry, and uses a fresh toast id if Retry fails fast", async () => {
     vi.useFakeTimers();
     const queryClient = createAppQueryClient();
     const shouldFail = { a: true, b: true, c: true };
@@ -1610,23 +1610,25 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
     const fnB = makeQueryFn("b", "batchExport.rowLimits");
     const fnC = makeQueryFn("c", "topics.filterOptions");
 
-    await Promise.allSettled([
-      queryClient.fetchQuery({
+    // Mount active observers (matching React `useQuery` hooks on the current page).
+    const unsubscribes = [
+      new QueryObserver(queryClient, {
         queryKey: ["presets"],
         queryFn: fnA,
         retry: false,
-      }),
-      queryClient.fetchQuery({
+      }).subscribe(() => {}),
+      new QueryObserver(queryClient, {
         queryKey: ["rowLimits"],
         queryFn: fnB,
         retry: false,
-      }),
-      queryClient.fetchQuery({
+      }).subscribe(() => {}),
+      new QueryObserver(queryClient, {
         queryKey: ["topics"],
         queryFn: fnC,
         retry: false,
-      }),
-    ]);
+      }).subscribe(() => {}),
+    ];
+    await vi.runAllTimersAsync();
 
     // Every toast update within the batch targets the same Sonner toast id.
     const batch1ToastIds = new Set(
@@ -1642,8 +1644,7 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
     expect(merged.path).toBeUndefined();
     expect(merged.options?.action?.label).toBe("Retry");
 
-    // If a 4th query fails >10s later while the merged toast is still open,
-    // it merges into the open toast so the Retry action and prior keys aren't lost.
+    // An unmounted (inactive) query that failed earlier must NOT be refetched by Retry.
     vi.advanceTimersByTime(QUERY_ERROR_MERGE_WINDOW_MS + 1);
     let shouldFailD = true;
     const fnD = vi.fn(async () => {
@@ -1656,18 +1657,19 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
       }
       return { ok: "d" };
     });
-    await Promise.allSettled([
-      queryClient.fetchQuery({
-        queryKey: ["scores"],
-        queryFn: fnD,
-        retry: false,
-      }),
-    ]);
+    const unsubD = new QueryObserver(queryClient, {
+      queryKey: ["scores"],
+      queryFn: fnD,
+      retry: false,
+    }).subscribe(() => {});
+    await vi.runAllTimersAsync();
+    unsubD();
+
     const stillMerged = lastToastCall();
     expect(stillMerged.title).toBe("Some data on this page couldn't load");
     expect(stillMerged.options?.id).toBe(`${QUERY_ERROR_TOAST_ID}-1`);
 
-    // If Retry runs while one query still fails fast, the new toast uses a fresh
+    // If Retry runs while one active query still fails fast, the new toast uses a fresh
     // id (avoiding Sonner's 200ms exit-animation collision) and isn't suppressed.
     shouldFail.b = false;
     shouldFail.c = false;
@@ -1675,14 +1677,14 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
 
     stillMerged.options?.action?.onClick();
     await vi.runAllTimersAsync();
+    unsubscribes.forEach((unsub) => unsub());
 
     expect(fnA).toHaveBeenCalledTimes(2);
     expect(fnB).toHaveBeenCalledTimes(2);
     expect(fnC).toHaveBeenCalledTimes(2);
-    expect(fnD).toHaveBeenCalledTimes(2);
+    expect(fnD).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryData(["rowLimits"])).toEqual({ ok: "b" });
     expect(queryClient.getQueryData(["topics"])).toEqual({ ok: "c" });
-    expect(queryClient.getQueryData(["scores"])).toEqual({ ok: "d" });
 
     const postRetryToast = lastToastCall();
     expect(postRetryToast.title).toBe("Internal Server Error");
@@ -1742,7 +1744,7 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
 
     // Dismissing clears the batch, but repeating the same path::status within
     // ERROR_DEBOUNCE_MS stays suppressed (e.g. polling/remount loops).
-    lastToastCall().options?.onDismiss?.();
+    lastToastCall().options?.onAfterDismiss?.();
     vi.advanceTimersByTime(1_000);
     await queryClient.refetchQueries({
       queryKey: ["traces.countAll"],
@@ -1762,7 +1764,7 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
     expect(lastToastCall().options?.id).toBe(`${QUERY_ERROR_TOAST_ID}-3`);
   });
 
-  it("does not double-toast or falsely merge when an outer query re-throws an inner fetchQuery error", async () => {
+  it("re-renders merged Retry with the outer wrapper key when an inner fetchQuery error is re-thrown after a batch merges", async () => {
     const queryClient = createAppQueryClient();
     let shouldFail = true;
 
@@ -1778,24 +1780,7 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
       return { rows: [1] };
     });
 
-    await Promise.allSettled([
-      queryClient.fetchQuery({
-        queryKey: ["dashboard.outer"],
-        retry: false,
-        queryFn: () =>
-          queryClient.fetchQuery({
-            queryKey: ["dashboard.inner"],
-            retry: false,
-            queryFn: innerFn,
-          }),
-      }),
-    ]);
-
-    expect(showErrorToastMock).toHaveBeenCalledTimes(1);
-    expect(lastToastCall().path).toBe("dashboard.executeQuery");
-    expect(lastToastCall().options?.action).toBeUndefined();
-
-    // When a second distinct query fails within 10s, Retry refetches the outer wrapper.
+    // 1. Another query fails first, opening a batch.
     await Promise.allSettled([
       queryClient.fetchQuery({
         queryKey: ["topics.filterOptions"],
@@ -1810,14 +1795,97 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
       }),
     ]);
 
+    // 2. Active outer query wraps an inner fetchQuery that fails and re-throws
+    // the exact same error: inner triggers merge, outer adopts it and refreshes Retry.
+    const outerObserver = new QueryObserver(queryClient, {
+      queryKey: ["dashboard.outer"],
+      retry: false,
+      queryFn: () =>
+        queryClient.fetchQuery({
+          queryKey: ["dashboard.inner"],
+          retry: false,
+          queryFn: innerFn,
+        }),
+    });
+    const unsubscribe = outerObserver.subscribe(() => {});
+    await vi.waitFor(() => {
+      expect(outerObserver.getCurrentResult().isError).toBe(true);
+    });
+
     expect(lastToastCall().title).toBe("Some data on this page couldn't load");
+
     shouldFail = false;
     lastToastCall().options?.action?.onClick();
     await vi.waitFor(() => {
-      expect(queryClient.getQueryData(["dashboard.outer"])).toEqual({
-        rows: [1],
-      });
+      expect(outerObserver.getCurrentResult().data).toEqual({ rows: [1] });
     });
+    unsubscribe();
+  });
+
+  it("starts a fresh toast batch after route navigation and handles primitive rejections safely", async () => {
+    const queryClient = createAppQueryClient();
+    let currentPathname = "/project/p1/traces";
+    vi.stubGlobal("window", {
+      location: {
+        get pathname() {
+          return currentPathname;
+        },
+      },
+    });
+
+    try {
+      await Promise.allSettled([
+        queryClient.fetchQuery({
+          queryKey: ["q1"],
+          retry: false,
+          queryFn: async () => {
+            throw trpcServerError({
+              code: "INTERNAL_SERVER_ERROR",
+              httpStatus: 500,
+              path: "traces.all",
+            });
+          },
+        }),
+        queryClient.fetchQuery({
+          queryKey: ["q2"],
+          retry: false,
+          queryFn: async () => {
+            throw trpcServerError({
+              code: "INTERNAL_SERVER_ERROR",
+              httpStatus: 500,
+              path: "scores.all",
+            });
+          },
+        }),
+      ]);
+      expect(lastToastCall().title).toBe(
+        "Some data on this page couldn't load",
+      );
+      expect(lastToastCall().options?.id).toBe(`${QUERY_ERROR_TOAST_ID}-1`);
+
+      // Navigating to another page starts a fresh batch replacing the stale toast,
+      // and a primitive rejection still produces an error toast without throwing.
+      currentPathname = "/project/p1/prompts";
+      const primitiveRejection = "unexpected string error" as unknown as Error;
+      await expect(
+        queryClient.fetchQuery({
+          queryKey: ["primitive-rejection"],
+          retry: false,
+          queryFn: () =>
+            new Promise<never>((_resolve, reject) => {
+              reject(primitiveRejection);
+            }),
+        }),
+      ).rejects.toBe(primitiveRejection);
+
+      expect(lastToastCall().title).toBe("Unexpected Error");
+      expect(lastToastCall().options?.id).toBe(`${QUERY_ERROR_TOAST_ID}-2`);
+      expect(lastToastCall().options?.replacesToastId).toBe(
+        `${QUERY_ERROR_TOAST_ID}-1`,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("leaves mutation error toasts unchanged and independent of the query pile-up guard", async () => {
