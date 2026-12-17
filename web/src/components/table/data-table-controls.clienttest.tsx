@@ -461,9 +461,8 @@ describe("CategoricalFacet", () => {
     expect(screen.getByLabelText("Clear Type filter")).toBeInTheDocument();
   });
 
-  it("pins a selected option to the top of a long list so it is visible without 'Show more'", () => {
-    // 20 options, one selected near the bottom. Without pinning the selected
-    // value sits below the 12-item cap and is hidden behind "Show more".
+  it("keeps a selected option below the cap listed after it, without reordering", () => {
+    // 20 options, one selected near the bottom, below the 12-item cap.
     const options = Array.from({ length: 20 }, (_, i) => `opt-${i}`);
     render(
       <AccordionPrimitive.Root type="multiple" value={["c"]}>
@@ -491,16 +490,16 @@ describe("CategoricalFacet", () => {
       screen.getByRole("button", { name: "Show more values" }),
     ).toBeInTheDocument();
 
-    // ...yet the selected value is shown despite sitting at position 19,
-    // and it precedes the first unselected option in DOM order (pinned to top).
+    // ...yet the selected value is shown despite sitting at position 19. It
+    // follows the last row above the cap, and the rows between stay hidden.
     const selected = screen.getByText("opt-18");
-    const firstUnselected = screen.getByText("opt-0");
-    expect(selected).toBeInTheDocument();
+    const lastAboveCap = screen.getByText("opt-11");
     expect(
       // eslint-disable-next-line @repo/no-exotic-operators
-      selected.compareDocumentPosition(firstUnselected) &
+      lastAboveCap.compareDocumentPosition(selected) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(screen.queryByText("opt-12")).not.toBeInTheDocument();
   });
 
   it("reveals values in portions — 'more' means more, not all — and collapses back", () => {
@@ -580,11 +579,11 @@ describe("CategoricalFacet", () => {
     expect(screen.queryByText("opt-19")).not.toBeInTheDocument();
   });
 
-  it("never bypasses the cap, even for a large selection", () => {
-    // A large selection (e.g. a "none of" include-set) must still respect the
-    // visible-count cap rather than dumping every value into the DOM.
-    const options = Array.from({ length: 20 }, (_, i) => `opt-${i}`);
-    const selected = options.slice(0, 18); // 18 of 20 selected
+  it("bounds the rows listed for a large selection", () => {
+    // A large selection must not dump every value into the DOM: the cap, plus
+    // at most as many applied values from below it.
+    const options = Array.from({ length: 60 }, (_, i) => `opt-${i}`);
+    const selected = options.slice(0, 58); // 58 of 60 selected
     render(
       <AccordionPrimitive.Root type="multiple" value={["c"]}>
         <CategoricalFacet
@@ -609,15 +608,14 @@ describe("CategoricalFacet", () => {
     expect(
       screen.getByRole("button", { name: "Show more values" }),
     ).toBeInTheDocument();
-    // Only the capped number of rows render, not all 18 selected.
-    expect(screen.getAllByRole("checkbox").length).toBeLessThanOrEqual(12);
+    // 12 above the cap + 12 applied below it, not all 58 selected.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(24);
   });
 
-  it("pins the excluded (unchecked) options to the top for none-of filters (LFE-10717)", () => {
+  it("keeps the excluded (unchecked) option below the cap listed for none-of filters", () => {
     // Under the checked=kept model a `none of [opt-18]` exclusion reports
-    // every option EXCEPT opt-18 as selected. The applied filter — the thing
-    // LFE-10494 pinning exists to surface — is the excluded value, so it must
-    // be pinned above the kept options instead of sinking below the cap.
+    // every option EXCEPT opt-18 as selected. The applied filter is the
+    // excluded value, so that is the one to keep listed below the cap.
     const options = Array.from({ length: 20 }, (_, i) => `opt-${i}`);
     const value = options.filter((option) => option !== "opt-18");
     render(
@@ -648,16 +646,16 @@ describe("CategoricalFacet", () => {
       screen.getByRole("button", { name: "Show more values" }),
     ).toBeInTheDocument();
 
-    // ...yet the excluded value is visible despite sitting at position 19,
-    // and it precedes the first kept option in DOM order (pinned to top).
+    // ...yet the excluded value is visible despite sitting at position 19. It
+    // follows the last row above the cap, and the kept rows between stay hidden.
     const excluded = screen.getByText("opt-18");
-    const firstKept = screen.getByText("opt-0");
-    expect(excluded).toBeInTheDocument();
+    const lastAboveCap = screen.getByText("opt-11");
     expect(
       // eslint-disable-next-line @repo/no-exotic-operators
-      excluded.compareDocumentPosition(firstKept) &
+      lastAboveCap.compareDocumentPosition(excluded) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(screen.queryByText("opt-12")).not.toBeInTheDocument();
   });
 
   it("disables 'None of' with an explanation while it would be a no-op", () => {

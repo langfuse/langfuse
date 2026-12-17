@@ -1,4 +1,4 @@
-import { Fragment, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
@@ -78,41 +78,42 @@ export function CategoricalFilterSelect({
     ? rankFacetOptions(visibleOptionValues, searchQuery, displayByValue)
     : visibleOptionValues;
 
-  // Pin selected values for positive filters and unchecked values for exclusions.
-  // The common visibility cap still bounds large applied selections.
+  // Rows keep their order. An applied value below the cap stays listed after
+  // it, so a filter never hides what it filters on: checked values for
+  // positive filters, unchecked ones for exclusions. While searching,
+  // rankFacetOptions owns the list.
   const selectedSet = new Set(value);
-  const pinnedSet =
-    operator === "none of"
-      ? new Set(
-          visibleOptionValues.filter((option) => !selectedSet.has(option)),
-        )
-      : selectedSet;
-  // While searching, rankFacetOptions owns the order (prefix matches first);
-  // pinning checked rows above better matches would fight it.
-  const pinApplied =
+  const isApplied = (option: string) =>
+    operator === "none of" ? !selectedSet.has(option) : selectedSet.has(option);
+  const keepsAppliedListed =
     !searchQuery &&
-    hasMoreOptions &&
     value.length > 0 &&
     value.length < visibleOptionValues.length;
-  const orderedOptions = pinApplied
-    ? [
-        ...filteredOptions.filter((option) => pinnedSet.has(option)),
-        ...filteredOptions.filter((option) => !pinnedSet.has(option)),
-      ]
-    : filteredOptions;
+  const appliedBelowCap = keepsAppliedListed
+    ? filteredOptions
+        .slice(visibleCount)
+        .filter(isApplied)
+        .slice(0, MAX_VISIBLE_OPTIONS)
+    : [];
+  const listedOptions = [
+    ...filteredOptions.slice(0, visibleCount),
+    ...appliedBelowCap,
+  ];
 
-  // Keep visible rows in place while a row has focus, including when selection
-  // changes their pinning. Incoming options still join the bounded list.
+  // Keep visible rows in place while a row has focus. Incoming options still
+  // join the bounded list.
   const focusedOptionSet = new Set(focusedOptions);
-  const currentOptions =
+  const visibleOptions =
     focusedOptions === null
-      ? orderedOptions
+      ? listedOptions
       : [
           ...focusedOptions,
-          ...orderedOptions.filter((option) => !focusedOptionSet.has(option)),
-        ];
-  const visibleOptions = currentOptions.slice(0, visibleCount);
-  const canShowMore = currentOptions.length > visibleCount;
+          ...listedOptions.filter((option) => !focusedOptionSet.has(option)),
+        ].slice(0, Math.max(visibleCount, focusedOptions.length));
+  const visibleOptionSet = new Set(visibleOptions);
+  const canShowMore = filteredOptions.some(
+    (option) => !visibleOptionSet.has(option),
+  );
   const canShowFewer = visibleCount > MAX_VISIBLE_OPTIONS;
 
   const renderOption = (option: string) => {
@@ -271,20 +272,7 @@ export function CategoricalFilterSelect({
             </div>
           ) : (
             <>
-              {visibleOptions.map((option, index) => (
-                <Fragment key={option}>
-                  {pinApplied &&
-                    index > 0 &&
-                    pinnedSet.has(visibleOptions[index - 1]) &&
-                    !pinnedSet.has(option) && (
-                      <div
-                        className="border-border/60 mx-3 my-1 border-t"
-                        aria-hidden
-                      />
-                    )}
-                  {renderOption(option)}
-                </Fragment>
-              ))}
+              {visibleOptions.map(renderOption)}
               {(canShowMore || canShowFewer) && (
                 <div className="mt-1 flex flex-col items-start gap-1 py-1 pl-2">
                   {canShowFewer && (
