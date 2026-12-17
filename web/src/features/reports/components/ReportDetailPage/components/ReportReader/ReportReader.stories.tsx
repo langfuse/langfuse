@@ -755,87 +755,94 @@ const longHeadingReport = [
           },
         ],
       },
+      {
+        type: "heading",
+        attrs: { level: 4 },
+        content: [{ type: "text", text: "Canary metrics" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Track p95 latency, timeout count, and retry rate across checkout traces during the 30-minute canary window. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
     ],
   },
 ] satisfies ReportBlock[];
 
 export const TableOfContentsNavigation = meta.story({
-  name: "(Test) Table of contents scrolls to headings and collapses to hover gutter",
+  name: "(Test) Table of contents reveals labels on bar hover and scrolls to headings",
   render: () => {
     const jsonl = longHeadingReport
       .map((block) => JSON.stringify(block))
       .join("\n");
-    const readyState = {
-      type: "ready" as const,
-      history: [],
-      report: {
-        title: "Checkout latency postmortem",
-        number: 1,
-        layout: { kind: "default" as const },
-        documents: [],
-      },
-      document: {
-        id: "main",
-        title: "Checkout latency postmortem",
-        jsonl,
-      },
-    };
     return (
-      <div className="flex flex-col gap-6">
-        <div data-testid="wide-report" className="h-[480px] w-[1360px] border">
-          <ReportReader
-            reportPath="/project/proj-1/reports/rep-toc-wide"
-            state={readyState}
-            renderBlock={() => null}
-          />
-        </div>
-        <div data-testid="narrow-report" className="h-[480px] w-[760px] border">
-          <ReportReader
-            reportPath="/project/proj-1/reports/rep-toc-narrow"
-            state={readyState}
-            renderBlock={() => null}
-          />
-        </div>
-      </div>
+      <ReportReader
+        reportPath="/project/proj-1/reports/rep-toc"
+        state={{
+          type: "ready",
+          history: [],
+          report: {
+            title: "Checkout latency postmortem",
+            number: 1,
+            layout: { kind: "default" },
+            documents: [],
+          },
+          document: {
+            id: "main",
+            title: "Checkout latency postmortem",
+            jsonl,
+          },
+        }}
+        renderBlock={() => null}
+      />
     );
   },
   play: async ({ canvas }) => {
-    const wideContainer = canvas.getByTestId("wide-report");
-    const wide = within(wideContainer);
-    const wideArticle = wide.getByRole("article");
-    const wideNav = wide.getByRole("navigation", { name: "Table of contents" });
-    const rolloutLink = within(wideNav).getByRole("link", {
+    const article = canvas.getByRole("article");
+    const tocNav = canvas.getByRole("navigation", {
+      name: "Table of contents",
+    });
+    const overviewLink = within(tocNav).getByRole("link", {
+      name: "Overview",
+    });
+    const latencyLink = within(tocNav).getByRole("link", {
+      name: "Latency regression",
+    });
+    const canaryLink = within(tocNav).getByRole("link", {
+      name: "Canary metrics",
+    });
+
+    const getBarWidth = (link: HTMLElement) =>
+      link
+        .querySelector<HTMLElement>("[aria-hidden='true']")!
+        .getBoundingClientRect().width;
+
+    await expect(getBarWidth(overviewLink)).toBeGreaterThan(
+      getBarWidth(latencyLink),
+    );
+    await expect(getBarWidth(latencyLink)).toBeGreaterThan(
+      getBarWidth(canaryLink),
+    );
+
+    const rolloutLink = within(tocNav).getByRole("link", {
       name: "Rollout checklist",
     });
-    await expect(rolloutLink).toBeVisible();
+    await userEvent.hover(tocNav);
+    await waitFor(() => {
+      expect(
+        rolloutLink.querySelector("span")!.getBoundingClientRect().width,
+      ).toBeGreaterThan(10);
+    });
     await userEvent.click(rolloutLink);
     await expect(rolloutLink).toHaveAttribute("aria-current", "location");
     await waitFor(() => {
-      expect(wideArticle.scrollTop).toBeGreaterThan(0);
-    });
-
-    const narrowContainer = canvas.getByTestId("narrow-report");
-    const narrow = within(narrowContainer);
-    const narrowArticle = narrow.getByRole("article");
-    await expect(
-      narrow.queryByRole("navigation", { name: "Table of contents" }),
-    ).not.toBeInTheDocument();
-    const gutterButton = narrow.getByRole("button", {
-      name: "Table of contents",
-    });
-    await expect(gutterButton).toBeVisible();
-    await userEvent.hover(gutterButton);
-    const hoverLink = await waitFor(() => {
-      const links = within(document.body).getAllByRole("link", {
-        name: "Mitigation plan",
-      });
-      const popoverLink = links.find((link) => !wideContainer.contains(link));
-      expect(popoverLink).toBeDefined();
-      return popoverLink!;
-    });
-    await userEvent.click(hoverLink);
-    await waitFor(() => {
-      expect(narrowArticle.scrollTop).toBeGreaterThan(0);
+      expect(article.scrollTop).toBeGreaterThan(0);
     });
   },
 });

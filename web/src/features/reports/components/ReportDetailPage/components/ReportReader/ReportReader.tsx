@@ -150,29 +150,16 @@ export function ReportReader({
                 />
               )}
             {state.document ? (
-              <article
-                ref={scrollContainerRef}
-                className="@container/report min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
-              >
-                <div
-                  className={
-                    headings.length > 0
-                      ? "flex w-full items-start @[82rem]/report:grid @[82rem]/report:grid-cols-[minmax(13rem,1fr)_minmax(0,56rem)_minmax(13rem,1fr)]"
-                      : undefined
-                  }
+              <div className="relative flex min-h-0 min-w-0 flex-1">
+                <article
+                  ref={scrollContainerRef}
+                  className="@container/report min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
                 >
-                  {headings.length > 0 && (
-                    <div
-                      className="hidden @[82rem]/report:block"
-                      aria-hidden="true"
-                    />
-                  )}
                   <div
                     className={cn(
                       state.report.layout.kind === "inbox"
                         ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
                         : readingColumnClassName,
-                      headings.length > 0 && "min-w-0 flex-1",
                       "py-6 wrap-break-word",
                     )}
                   >
@@ -231,15 +218,15 @@ export function ReportReader({
                       }}
                     />
                   </div>
-                  {headings.length > 0 && (
-                    <ReportTableOfContents
-                      key={`${state.report.number}:${state.document.id}`}
-                      headings={headings}
-                      scrollContainerRef={scrollContainerRef}
-                    />
-                  )}
-                </div>
-              </article>
+                </article>
+                {headings.length > 0 && (
+                  <ReportTableOfContents
+                    key={`${state.report.number}:${state.document.id}`}
+                    headings={headings}
+                    scrollContainerRef={scrollContainerRef}
+                  />
+                )}
+              </div>
             ) : (
               <ReportDocumentFallback loading={state.documentLoading} />
             )}

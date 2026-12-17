@@ -1,38 +1,33 @@
 import {
+  type FocusEvent,
+  type KeyboardEvent,
   type MouseEvent,
   type RefObject,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { cn } from "@/src/utils/tailwind";
 import { type ReportHeading } from "../../fns/extractReportHeadings";
 
-type HeadingDepth = 0 | 1 | 2 | 3;
+type HeadingDepth = 0 | 1 | 2 | 3 | 4;
 
 const ACTIVATION_OFFSET_PX = 96;
 const SCROLL_MARGIN_TOP_PX = 24;
 const SCROLL_LOCK_MS = 600;
 
-const itemPaddingClasses = {
-  0: "pl-3",
-  1: "pl-5",
-  2: "pl-7",
-  3: "pl-9",
-} as const satisfies Record<HeadingDepth, string>;
-
-const gutterTickWidthClasses = {
-  0: "w-4",
-  1: "w-3",
-  2: "w-2.5",
-  3: "w-2",
+const barWidthClasses = {
+  0: "w-7",
+  1: "w-5",
+  2: "w-3.5",
+  3: "w-2.5",
+  4: "w-1.5",
 } as const satisfies Record<HeadingDepth, string>;
 
 function getHeadingDepth(level: number, minLevel: number): HeadingDepth {
-  const depth = Math.min(Math.max(level - minLevel, 0), 3);
-  if (depth === 0 || depth === 1 || depth === 2) return depth;
-  return 3;
+  const depth = Math.min(Math.max(level - minLevel, 0), 4);
+  if (depth === 0 || depth === 1 || depth === 2 || depth === 3) return depth;
+  return 4;
 }
 
 function findActiveHeadingId(
@@ -78,7 +73,9 @@ export function ReportTableOfContents({
   const [activeId, setActiveId] = useState<string | null>(
     headings[0]?.id ?? null,
   );
-  const [gutterOpen, setGutterOpen] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isKeyboardFocused, setIsKeyboardFocused] = useState(false);
+  const isExpanded = isHovered || isKeyboardFocused;
   const scrollLockUntilRef = useRef(0);
 
   const effectiveActiveId = headings.some((heading) => heading.id === activeId)
@@ -142,7 +139,6 @@ export function ReportTableOfContents({
   const handleSelectHeading = (
     event: MouseEvent<HTMLAnchorElement>,
     headingId: string,
-    closeGutter: boolean,
   ) => {
     event.preventDefault();
     const container = scrollContainerRef.current;
@@ -153,9 +149,6 @@ export function ReportTableOfContents({
 
     setActiveId(headingId);
     scrollLockUntilRef.current = Date.now() + SCROLL_LOCK_MS;
-    if (closeGutter) {
-      setGutterOpen(false);
-    }
 
     const prefersReducedMotion =
       typeof window !== "undefined" &&
@@ -178,115 +171,78 @@ export function ReportTableOfContents({
     }
   };
 
-  return (
-    <aside className="sticky top-6 shrink-0 self-start">
-      <div className="hidden max-h-[calc(100dvh-8rem)] w-52 overflow-y-auto px-4 @[82rem]/report:block">
-        <TableOfContentsList
-          headings={headings}
-          minLevel={minLevel}
-          activeId={effectiveActiveId}
-          onSelect={(event, headingId) =>
-            handleSelectHeading(event, headingId, false)
-          }
-        />
-      </div>
+  const handleFocus = (event: FocusEvent<HTMLElement>) => {
+    if (event.target.matches(":focus-visible")) {
+      setIsKeyboardFocused(true);
+    }
+  };
 
-      <div className="pr-2 sm:pr-3 @[82rem]/report:hidden">
-        <ControlledHoverCard
-          open={gutterOpen}
-          onOpenChange={setGutterOpen}
-          placement="left-start"
-          sideOffset={8}
-          openDelay={80}
-          closeDelay={200}
-          hideWhenDetached
-          content={
-            <div className="ph-no-capture max-h-[70vh] w-60 overflow-y-auto p-3">
-              <TableOfContentsList
-                headings={headings}
-                minLevel={minLevel}
-                activeId={effectiveActiveId}
-                onSelect={(event, headingId) =>
-                  handleSelectHeading(event, headingId, true)
-                }
-              />
-            </div>
-          }
-        >
-          {({ getTriggerProps }) => (
-            <button
-              type="button"
-              aria-label="Table of contents"
-              aria-expanded={gutterOpen}
-              {...getTriggerProps()}
-              className="group/toc-gutter hover:bg-accent/60 focus-visible:ring-ring flex flex-col items-end gap-2 rounded-md px-2 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-            >
-              {headings.map((heading) => {
-                const depth = getHeadingDepth(heading.level, minLevel);
-                const isActive = heading.id === effectiveActiveId;
-                return (
+  const handleBlur = (event: FocusEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setIsKeyboardFocused(false);
+    }
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape") {
+      setIsHovered(false);
+      setIsKeyboardFocused(false);
+    }
+  };
+
+  return (
+    <aside className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+      <nav
+        aria-label="Table of contents"
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        className="pointer-events-auto max-h-[calc(100%-2rem)] overflow-y-auto py-2"
+      >
+        <ul className="flex flex-col items-end">
+          {headings.map((heading) => {
+            const depth = getHeadingDepth(heading.level, minLevel);
+            const isActive = heading.id === effectiveActiveId;
+            return (
+              <li key={heading.id}>
+                <a
+                  href={`#${heading.id}`}
+                  aria-current={isActive ? "location" : undefined}
+                  onClick={(event) => handleSelectHeading(event, heading.id)}
+                  className={cn(
+                    "group/toc-item focus-visible:ring-ring flex h-6 items-center justify-end gap-2.5 rounded-sm px-1 focus-visible:ring-2 focus-visible:outline-hidden",
+                    isActive
+                      ? "text-foreground font-bold"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
                   <span
-                    key={heading.id}
+                    title={heading.text}
+                    className={cn(
+                      "bg-background/90 max-w-52 truncate rounded px-1.5 py-0.5 text-xs leading-none backdrop-blur-xs transition-opacity duration-150",
+                      isExpanded ? "opacity-100" : "sr-only",
+                    )}
+                  >
+                    {heading.text}
+                  </span>
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      "block h-0.5 rounded-full transition-colors",
-                      gutterTickWidthClasses[depth],
+                      "block h-0.5 shrink-0 rounded-full transition-colors",
+                      barWidthClasses[depth],
                       isActive
                         ? "bg-foreground"
-                        : "bg-muted-foreground/35 group-hover/toc-gutter:bg-muted-foreground/60",
+                        : "bg-muted-foreground/35 group-hover/toc-item:bg-foreground",
                     )}
                   />
-                );
-              })}
-            </button>
-          )}
-        </ControlledHoverCard>
-      </div>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </aside>
-  );
-}
-
-function TableOfContentsList({
-  headings,
-  minLevel,
-  activeId,
-  onSelect,
-}: {
-  headings: ReportHeading[];
-  minLevel: number;
-  activeId: string | null;
-  onSelect: (event: MouseEvent<HTMLAnchorElement>, headingId: string) => void;
-}) {
-  return (
-    <nav aria-label="Table of contents">
-      <p className="text-muted-foreground mb-2 text-xs font-bold">
-        On this page
-      </p>
-      <ul className="border-border border-l">
-        {headings.map((heading) => {
-          const depth = getHeadingDepth(heading.level, minLevel);
-          const isActive = heading.id === activeId;
-          return (
-            <li key={heading.id}>
-              <a
-                href={`#${heading.id}`}
-                aria-current={isActive ? "location" : undefined}
-                title={heading.text}
-                onClick={(event) => onSelect(event, heading.id)}
-                className={cn(
-                  "focus-visible:ring-ring -ml-px block border-l-2 py-1 pr-2 text-xs leading-snug transition-colors focus-visible:ring-2 focus-visible:outline-hidden",
-                  itemPaddingClasses[depth],
-                  isActive
-                    ? "border-foreground text-foreground font-bold"
-                    : "text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground border-transparent",
-                )}
-              >
-                <span className="line-clamp-2">{heading.text}</span>
-              </a>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
   );
 }
