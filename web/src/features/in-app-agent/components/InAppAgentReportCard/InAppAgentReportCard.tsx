@@ -29,7 +29,7 @@ export function InAppAgentReportCard({
         </span>
         <span
           aria-hidden
-          className="bg-card border-border -mb-3 flex h-12 w-20 shrink-0 flex-col justify-between self-end rounded-t-md border border-b-0 px-2 pt-1.5 pb-1 shadow-xs transition-transform group-hover:-translate-y-0.5 motion-reduce:transform-none"
+          className="bg-card border-border -mb-4 flex h-13 w-20 shrink-0 flex-col justify-between self-end rounded-t-md border border-b-0 px-2 pt-1.5 pb-2 shadow-xs transition-transform group-hover:-translate-y-0.5 motion-reduce:transform-none"
         >
           <span className="flex flex-col gap-1">
             <span className="bg-foreground/20 block h-1 w-10 rounded-full" />
