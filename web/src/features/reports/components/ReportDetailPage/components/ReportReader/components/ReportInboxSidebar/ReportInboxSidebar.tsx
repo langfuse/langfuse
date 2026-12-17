@@ -254,17 +254,15 @@ export function ReportInboxSidebar({
   const hiddenKeys = columnKeys.slice(visibleColumnCount);
   const hasHiddenColumns = hiddenKeys.length > 0;
   const rowGridStyle: CSSProperties = {
-    gridTemplateColumns:
-      colWidths.length >= visibleKeys.length && visibleKeys.length > 0
-        ? [
-            ...visibleKeys.map(
-              (_, index) => `minmax(0, ${colWidths[index]}px)`,
-            ),
-            ...(hasHiddenColumns ? ["minmax(max-content, 1fr)"] : []),
-          ].join(" ")
-        : hasHiddenColumns
-          ? "minmax(0, 1fr) auto"
-          : "minmax(0, 1fr)",
+    gridTemplateColumns: (() => {
+      if (colWidths.length >= visibleKeys.length && visibleKeys.length > 0) {
+        return [
+          ...visibleKeys.map((_, index) => `minmax(0, ${colWidths[index]}px)`),
+          ...(hasHiddenColumns ? ["minmax(max-content, 1fr)"] : []),
+        ].join(" ");
+      }
+      return hasHiddenColumns ? "minmax(0, 1fr) auto" : "minmax(0, 1fr)";
+    })(),
   };
   const sidebarWidthStyle = {
     "--report-inbox-width": `${widthPx}px`,
