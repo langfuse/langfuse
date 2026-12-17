@@ -149,7 +149,9 @@ describe("GatewayMcpToolCatalogService", () => {
                   },
                   {
                     name: "unannotated_tool",
-                    inputSchema: { type: "object" },
+                  },
+                  {
+                    badEntryWithoutName: true,
                   },
                 ],
               },

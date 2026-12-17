@@ -89,7 +89,11 @@ export async function withGatewayMcpClient<T>(
   },
   run: (
     client: Client,
-    requestOptions: { signal: AbortSignal; timeout: number },
+    requestOptions: {
+      signal: AbortSignal;
+      timeout: number;
+      consumeRawResult: () => unknown;
+    },
   ) => Promise<T>,
 ): Promise<T> {
   const authHeaders: Record<string, string> = params.authHeader
@@ -223,7 +227,25 @@ export async function withGatewayMcpClient<T>(
       timeout: timeoutMs,
     });
     connected = true;
-    return await run(client, { signal: totalDeadline, timeout: timeoutMs });
+    // Capture the raw JSON-RPC result before Client's strict wire-schema decode
+    // so tolerant callers (e.g. tools/list discovery) can still process valid
+    // entries when one item fails strict SDK validation.
+    let lastRawResult: unknown;
+    const origOnMessage = transport.onmessage;
+    transport.onmessage = (message) => {
+      lastRawResult = "result" in message ? message.result : undefined;
+      origOnMessage?.(message);
+    };
+    const consumeRawResult = () => {
+      const value = lastRawResult;
+      lastRawResult = undefined;
+      return value;
+    };
+    return await run(client, {
+      signal: totalDeadline,
+      timeout: timeoutMs,
+      consumeRawResult,
+    });
   } catch (error) {
     if (terminal.error) throw terminal.error;
     if (

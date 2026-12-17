@@ -1,4 +1,4 @@
-import type { Tool } from "@modelcontextprotocol/client";
+import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { logger, redis as defaultRedis } from "@langfuse/shared/src/server";
@@ -405,15 +405,34 @@ export class GatewayMcpToolCatalogService {
         }
 
         for (let page = 1; page <= MAX_PAGES; page++) {
-          const rpcResult = await client.request(
-            {
-              method: "tools/list",
-              ...(cursor ? { params: { cursor } } : {}),
-            },
-            requestOptions,
-          );
+          let rawTools: unknown[];
+          let rawNextCursor: unknown;
+          try {
+            const rpcResult = await client.request(
+              {
+                method: "tools/list",
+                ...(cursor ? { params: { cursor } } : {}),
+              },
+              requestOptions,
+            );
+            rawTools = rpcResult.tools;
+            rawNextCursor = rpcResult.nextCursor;
+          } catch (error) {
+            const fallback = requestOptions.consumeRawResult();
+            if (
+              SdkError.isInstance(error) &&
+              error.code === SdkErrorCode.InvalidResult &&
+              isPlainObject(fallback) &&
+              Array.isArray(fallback.tools)
+            ) {
+              rawTools = fallback.tools;
+              rawNextCursor = fallback.nextCursor;
+            } else {
+              throw error;
+            }
+          }
 
-          for (const rawTool of rpcResult.tools) {
+          for (const rawTool of rawTools) {
             const normalized = normalizeTool(rawTool);
             if (!normalized || seenToolNames.has(normalized.name)) {
               continue;
@@ -426,8 +445,8 @@ export class GatewayMcpToolCatalogService {
           }
 
           const nextCursor =
-            rpcResult.nextCursor && rpcResult.nextCursor.length > 0
-              ? rpcResult.nextCursor
+            typeof rawNextCursor === "string" && rawNextCursor.length > 0
+              ? rawNextCursor
               : undefined;
           if (!nextCursor || seenCursors.has(nextCursor)) {
             break;
@@ -560,7 +579,8 @@ function toDiscoveryError(
   }
 }
 
-function normalizeTool(raw: Tool): GatewayMcpTool | null {
+function normalizeTool(raw: unknown): GatewayMcpTool | null {
+  if (!isPlainObject(raw) || typeof raw.name !== "string") return null;
   const name = raw.name.trim().slice(0, MAX_TOOL_NAME_LENGTH);
   if (name.length === 0) return null;
 
