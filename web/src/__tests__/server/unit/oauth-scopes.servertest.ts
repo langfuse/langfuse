@@ -1,9 +1,12 @@
 import {
   API_SCOPE_NAMES,
   apiScopeActions,
+  groupScopes,
+  levelsOf,
   MCP_SCOPES,
-  offersReadOnly,
+  presetLevel,
   scopesForAccessLevel,
+  scopesForLevels,
 } from "@/src/features/oauth/scopes";
 
 describe("OAuth scopes", () => {
@@ -23,9 +26,45 @@ describe("OAuth scopes", () => {
     ).toBe(true);
   });
 
-  it("offers read only only when it leaves something to grant", () => {
-    expect(offersReadOnly(["prompts:read", "prompts:write"])).toBe(true);
-    expect(offersReadOnly(["prompts:write"])).toBe(false);
-    expect(offersReadOnly(["prompts:read"])).toBe(false);
+  it("groups requested scopes per resource, offering only the levels asked for", () => {
+    const groups = groupScopes([
+      "prompts:read",
+      "prompts:write",
+      "traces:read",
+      "skills:write",
+      "gateway:invoke",
+    ]);
+    expect(groups.map((g) => g.key)).toEqual([
+      "traces",
+      "prompts",
+      "skills",
+      "gateway",
+    ]);
+    const byKey = Object.fromEntries(groups.map((g) => [g.key, g]));
+    expect(levelsOf(byKey.prompts!)).toEqual(["none", "read", "write"]);
+    expect(levelsOf(byKey.traces!)).toEqual(["none", "read"]);
+    expect(levelsOf(byKey.skills!)).toEqual(["none", "write"]);
+    expect(levelsOf(byKey.gateway!)).toEqual(["none", "allow"]);
+    // "Read" for all never grants a write.
+    expect(presetLevel(byKey.skills!, "read")).toBe("none");
+    expect(presetLevel(byKey.traces!, "write")).toBe("read");
+  });
+
+  it("turns per-resource picks into scopes, keeping the read scope with a write", () => {
+    const groups = groupScopes(MCP_SCOPES);
+    expect(groups).toHaveLength(17);
+    expect(
+      scopesForLevels(groups, {
+        prompts: "write",
+        traces: "read",
+        datasets: "none",
+      }).sort(),
+    ).toEqual(["prompts:read", "prompts:write", "traces:read"]);
+    const allRead = Object.fromEntries(
+      groups.map((g) => [g.key, presetLevel(g, "read")]),
+    );
+    expect(scopesForLevels(groups, allRead).sort()).toEqual(
+      scopesForAccessLevel(MCP_SCOPES, "read").sort(),
+    );
   });
 });

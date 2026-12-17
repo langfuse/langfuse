@@ -27,7 +27,10 @@ import {
   getMcpResourceMetadataUrl,
   hashOAuthCredential,
 } from "@/src/features/oauth/server/config";
-import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
+import {
+  GATEWAY_SCOPE,
+  scopesForAccessLevel,
+} from "@/src/features/oauth/scopes";
 import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/prismaAdapter";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { authorize } from "@/src/features/rbac/authorize";
@@ -307,11 +310,15 @@ async function approve(
   consent: Awaited<ReturnType<typeof openConsent>>,
   decision: { organizationId: string; access: "read" | "write" },
 ) {
-  const { go, uid, verifier } = consent;
+  const { go, uid, verifier, view } = consent;
   const { redirectTo } = await (
     await go(
       `/api/oauth/interaction/${uid}/decision`,
-      postJson({ approve: true, ...decision }),
+      postJson({
+        approve: true,
+        organizationId: decision.organizationId,
+        scopes: scopesForAccessLevel(view.scopes, decision.access),
+      }),
     )
   ).json();
   const callback = new URL((await go(redirectTo)).headers.get("location")!);
@@ -520,7 +527,7 @@ describe("OAuth authorization server", () => {
     const decide = (organizationId: string) =>
       consent.go(
         `/api/oauth/interaction/${consent.uid}/decision`,
-        postJson({ approve: true, organizationId, access: "read" }),
+        postJson({ approve: true, organizationId, scopes: [GATEWAY_SCOPE] }),
       );
     expect((await decide(other.orgId)).status).toBe(403);
 
@@ -672,7 +679,7 @@ describe("OAuth authorization server", () => {
           postJson({
             approve: true,
             organizationId: other.orgId,
-            access: "read",
+            scopes: ["traces:read"],
           }),
         )
       ).status,
@@ -811,7 +818,7 @@ describe("OAuth authorization server", () => {
     ).toBe(0);
   });
 
-  it("lists members' connections to admins, lets members see and disconnect only their own", async () => {
+  it("lists only the user's own connections and lets only them disconnect one", async () => {
     const { orgId, projectId, user } = await newMember();
     const client = await registerClient({ allowedScopes: ["traces:read"] });
     const consent = await openConsent(client, {
@@ -845,27 +852,23 @@ describe("OAuth authorization server", () => {
     };
 
     const owner = await callerFor(Role.MEMBER, user.id);
-    const mine = await owner.oauthConnections.list({ orgId });
-    expect(mine).toMatchObject({ canManage: false });
+    const mine = await owner.oauthConnections.list();
     expect(mine.connections).toHaveLength(1);
     const [connection] = mine.connections;
     expect(connection).toMatchObject({
       clientName: "Example tool",
       access: "read",
+      organization: { id: orgId },
     });
 
-    const colleague = await callerFor(Role.MEMBER);
-    expect(
-      (await colleague.oauthConnections.list({ orgId })).connections,
-    ).toEqual([]);
-    await expect(
-      colleague.oauthConnections.revoke({ orgId, grantId: connection.id }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-
+    // Connections belong to the user: not even an admin sees or revokes them.
     const admin = await callerFor(Role.ADMIN);
-    const all = await admin.oauthConnections.list({ orgId });
-    expect(all.connections.map((c) => c.user.id)).toEqual([user.id]);
-    await admin.oauthConnections.revoke({ orgId, grantId: connection.id });
+    expect((await admin.oauthConnections.list()).connections).toEqual([]);
+    await expect(
+      admin.oauthConnections.revoke({ grantId: connection.id }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    await owner.oauthConnections.revoke({ grantId: connection.id });
     expect(
       await authenticateFor(tokens.access_token, getMcpResource()),
     ).toMatchObject({ success: false });

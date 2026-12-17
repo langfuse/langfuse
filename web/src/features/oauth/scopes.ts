@@ -228,7 +228,7 @@ export function describeScope(scope: string): string {
 }
 
 /** AccessLevel is what the user picks at consent: read only keeps the read scopes of what the client asked for. */
-export type AccessLevel = "read" | "write";
+type AccessLevel = "read" | "write";
 
 const isWriteScope = (scope: string) => scope.endsWith(":write");
 
@@ -236,14 +236,102 @@ export function offersWriteAccess(scopes: string[]): boolean {
   return scopes.some(isWriteScope);
 }
 
-/** offersReadOnly reports whether read only is a choice: the client asked to write, and dropping that still leaves something. */
-export function offersReadOnly(scopes: string[]): boolean {
-  return offersWriteAccess(scopes) && !scopes.every(isWriteScope);
-}
-
 export function scopesForAccessLevel(
   scopes: string[],
   level: AccessLevel,
 ): string[] {
   return level === "write" ? scopes : scopes.filter((s) => !isWriteScope(s));
+}
+
+/** PermissionLevel is what the user picks for one group of scopes at consent. "allow" is for a scope without read and write variants, like the gateway's. */
+export type PermissionLevel = "none" | "read" | "write" | "allow";
+
+/** PermissionGroup is one resource the client asked for, with the levels the user can pick from. */
+export type PermissionGroup = {
+  key: string;
+  label: string;
+  section: string;
+  /** The requested scope each level grants. "write" also keeps the read scope. */
+  scopes: Partial<Record<Exclude<PermissionLevel, "none">, string>>;
+};
+
+/** RESOURCES names each resource and its section; their order is the display order. */
+const RESOURCES: Record<string, { label: string; section: string }> = {
+  project: { label: "Project", section: "Observability" },
+  traces: { label: "Traces and sessions", section: "Observability" },
+  media: { label: "Media", section: "Observability" },
+  metrics: { label: "Metrics", section: "Observability" },
+  topics: { label: "Topics", section: "Observability" },
+  comments: { label: "Comments", section: "Observability" },
+  prompts: { label: "Prompts", section: "Prompt management" },
+  skills: { label: "Skills", section: "Prompt management" },
+  models: { label: "Models", section: "Prompt management" },
+  llm_connections: { label: "LLM connections", section: "Prompt management" },
+  datasets: { label: "Datasets", section: "Evaluation" },
+  experiments: { label: "Experiments", section: "Evaluation" },
+  scores: { label: "Scores", section: "Evaluation" },
+  evaluators: { label: "Evaluators", section: "Evaluation" },
+  annotation_queues: { label: "Annotation queues", section: "Evaluation" },
+  dashboards: { label: "Dashboards", section: "Dashboards and alerts" },
+  alerts: { label: "Alerts", section: "Dashboards and alerts" },
+  gateway: { label: "AI gateway", section: "AI gateway" },
+};
+
+/** groupScopes folds the requested scopes into one group per resource, in display order. */
+export function groupScopes(scopes: string[]): PermissionGroup[] {
+  const groups = new Map<string, PermissionGroup>();
+  for (const scope of scopes) {
+    const [key = scope, action] = scope.split(":");
+    const group = groups.get(key) ?? {
+      key,
+      ...(RESOURCES[key] ?? { label: key, section: "Other" }),
+      scopes: {},
+    };
+    const level = action === "read" || action === "write" ? action : "allow";
+    group.scopes[level] = scope;
+    groups.set(key, group);
+  }
+  const order = Object.keys(RESOURCES);
+  const rank = (g: PermissionGroup) => {
+    const index = order.indexOf(g.key);
+    return index < 0 ? order.length : index;
+  };
+  return [...groups.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+/** levelsOf lists the levels a group offers, from least to most access. */
+export function levelsOf(group: PermissionGroup): PermissionLevel[] {
+  return [
+    "none",
+    ...(["read", "write", "allow"] as const).filter((l) => group.scopes[l]),
+  ];
+}
+
+/** presetLevel picks a group's level for a "set all" choice: the closest one the group offers, never more than asked. */
+export function presetLevel(
+  group: PermissionGroup,
+  preset: "none" | "read" | "write",
+): PermissionLevel {
+  if (preset === "none") return "none";
+  if (group.scopes.allow) return "allow";
+  if (preset === "write" && group.scopes.write) return "write";
+  return group.scopes.read ? "read" : "none";
+}
+
+/** scopesForLevels turns the user's picks into the scopes to grant. */
+export function scopesForLevels(
+  groups: PermissionGroup[],
+  levels: Record<string, PermissionLevel>,
+): string[] {
+  return groups.flatMap((group) => {
+    const level = levels[group.key] ?? "none";
+    if (level === "none") return [];
+    if (level === "write") {
+      return [group.scopes.read, group.scopes.write].filter((s): s is string =>
+        Boolean(s),
+      );
+    }
+    const scope = group.scopes[level];
+    return scope ? [scope] : [];
+  });
 }

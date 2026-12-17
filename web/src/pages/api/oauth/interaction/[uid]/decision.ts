@@ -7,7 +7,7 @@ const DecisionSchema = z.discriminatedUnion("approve", [
   z.object({
     approve: z.literal(true),
     organizationId: z.string().min(1),
-    access: z.enum(["read", "write"]),
+    scopes: z.array(z.string()).min(1).max(100),
   }),
   z.object({ approve: z.literal(false) }),
 ]);

@@ -2,12 +2,8 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import {
-  hasOrganizationAccess,
-  throwIfNoOrganizationAccess,
-} from "@/src/features/rbac/utils/checkOrganizationAccess";
-import {
+  authenticatedProcedure,
   createTRPCRouter,
-  protectedOrganizationProcedure,
 } from "@/src/server/api/trpc";
 
 import { GATEWAY_SCOPE, offersWriteAccess } from "../scopes";
@@ -21,84 +17,66 @@ function accessOf(scopes: string[]): Access {
 }
 
 /**
- * Lists and revokes the OAuth connections of an organization. Members see and
- * revoke their own; whoever may manage members sees and revokes everyone's.
+ * Lists and revokes the signed-in user's own OAuth connections, across all
+ * their organizations. A connection is part of the user's account, so nobody
+ * else sees or revokes it here; leaving an organization ends its connections.
  */
 export const oauthConnectionsRouter = createTRPCRouter({
-  list: protectedOrganizationProcedure
-    .input(z.object({ orgId: z.string() }))
-    .query(async ({ input, ctx }) => {
-      const canManage = hasOrganizationAccess({
-        session: ctx.session,
-        organizationId: input.orgId,
-        scope: "organizationMembers:CUD",
-      });
-      const grants = await ctx.prisma.oAuthGrant.findMany({
-        where: {
-          expiresAt: { gt: new Date() },
-          organizationMembership: {
-            orgId: input.orgId,
-            ...(canManage ? {} : { userId: ctx.session.user.id }),
+  list: authenticatedProcedure.query(async ({ ctx }) => {
+    const grants = await ctx.prisma.oAuthGrant.findMany({
+      where: {
+        expiresAt: { gt: new Date() },
+        organizationMembership: { userId: ctx.session.user.id },
+      },
+      select: {
+        id: true,
+        scopes: true,
+        createdAt: true,
+        lastUsedAt: true,
+        client: {
+          select: {
+            name: true,
+            clientId: true,
+            registration: true,
+            isVerified: true,
           },
         },
-        select: {
-          id: true,
-          scopes: true,
-          createdAt: true,
-          lastUsedAt: true,
-          client: {
-            select: {
-              name: true,
-              clientId: true,
-              registration: true,
-              isVerified: true,
-            },
-          },
-          organizationMembership: {
-            select: { user: { select: { id: true, name: true, email: true } } },
-          },
+        organizationMembership: {
+          select: { organization: { select: { id: true, name: true } } },
         },
-        orderBy: { createdAt: "desc" },
-        take: 500,
-      });
-      return {
-        currentUserId: ctx.session.user.id,
-        canManage,
-        connections: grants.map((grant) => ({
-          id: grant.id,
-          clientName: grant.client.name,
-          clientHost:
-            grant.client.registration === "CIMD"
-              ? (URL.parse(grant.client.clientId)?.host ?? null)
-              : null,
-          verified:
-            grant.client.registration === "ADMIN" && grant.client.isVerified,
-          user: grant.organizationMembership.user,
-          access: accessOf(grant.scopes),
-          createdAt: grant.createdAt,
-          lastUsedAt: grant.lastUsedAt,
-        })),
-      };
-    }),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    });
+    return {
+      connections: grants.map((grant) => ({
+        id: grant.id,
+        clientName: grant.client.name,
+        clientHost:
+          grant.client.registration === "CIMD"
+            ? (URL.parse(grant.client.clientId)?.host ?? null)
+            : null,
+        verified:
+          grant.client.registration === "ADMIN" && grant.client.isVerified,
+        organization: grant.organizationMembership.organization,
+        access: accessOf(grant.scopes),
+        createdAt: grant.createdAt,
+        lastUsedAt: grant.lastUsedAt,
+      })),
+    };
+  }),
 
-  revoke: protectedOrganizationProcedure
-    .input(z.object({ orgId: z.string(), grantId: z.string() }))
+  revoke: authenticatedProcedure
+    .input(z.object({ grantId: z.string() }))
     .mutation(async ({ input, ctx }) => {
       const grant = await ctx.prisma.oAuthGrant.findFirst({
         where: {
           id: input.grantId,
-          organizationMembership: { orgId: input.orgId },
+          organizationMembership: { userId: ctx.session.user.id },
         },
-        select: { organizationMembership: { select: { userId: true } } },
+        select: { id: true },
       });
       if (!grant) throw new TRPCError({ code: "NOT_FOUND" });
-      if (grant.organizationMembership.userId !== ctx.session.user.id) {
-        throwIfNoOrganizationAccess({
-          session: ctx.session,
-          organizationId: input.orgId,
-          scope: "organizationMembers:CUD",
-        });
-      }
-      await revokeGrant(input.grantId, { userId: ctx.session.user.id });
+      await revokeGrant(grant.id, { userId: ctx.session.user.id });
     }),
 });

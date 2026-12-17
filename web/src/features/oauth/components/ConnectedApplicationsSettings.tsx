@@ -17,7 +17,7 @@ const ACCESS_LABELS: Record<Connection["access"], string> = {
   gateway: "AI gateway",
 };
 
-const baseColumns = [
+const columns = [
   createTextTableColumn<Connection>({
     id: "application",
     header: "Application",
@@ -27,6 +27,13 @@ const baseColumns = [
       [row.clientName, row.clientHost, row.verified ? null : "unverified"]
         .filter(Boolean)
         .join(" · "),
+  }),
+  createTextTableColumn<Connection>({
+    id: "organization",
+    header: "Organization",
+    size: 150,
+    sensitive: true,
+    accessorFn: (row) => row.organization.name,
   }),
   createTextTableColumn<Connection>({
     id: "access",
@@ -49,14 +56,6 @@ const baseColumns = [
   }),
 ];
 
-const memberColumn = createTextTableColumn<Connection>({
-  id: "member",
-  header: "Member",
-  size: 150,
-  sensitive: true,
-  accessorFn: (row) => row.user.name ?? row.user.email ?? row.user.id,
-});
-
 function tableData(list: {
   data?: { connections: Connection[] };
   error: { message: string } | null;
@@ -67,29 +66,24 @@ function tableData(list: {
 }
 
 /**
- * ConnectedApplicationsSettings lists the tools members connected to the
- * organization with OAuth, such as MCP clients, and lets them disconnect one,
- * which revokes its tokens at once.
+ * ConnectedApplicationsSettings lists the tools the user connected to Langfuse
+ * with OAuth, such as MCP clients, in any of their organizations, and lets them
+ * disconnect one, which revokes its tokens at once.
  */
-export function ConnectedApplicationsSettings({ orgId }: { orgId: string }) {
+export function ConnectedApplicationsSettings() {
   const utils = api.useUtils();
-  const list = api.oauthConnections.list.useQuery({ orgId });
+  const list = api.oauthConnections.list.useQuery();
   const revoke = api.oauthConnections.revoke.useMutation({
-    onSuccess: () => utils.oauthConnections.list.invalidate({ orgId }),
+    onSuccess: () => utils.oauthConnections.list.invalidate(),
   });
-
-  const canManage = list.data?.canManage ?? false;
-  const columns = canManage
-    ? [baseColumns[0], memberColumn, ...baseColumns.slice(1)]
-    : baseColumns;
 
   return (
     <div className="flex flex-col gap-3">
       <Header title="Connected applications" />
       <p className="text-muted-foreground text-sm">
-        {canManage
-          ? "Tools that members signed in to this organization with, such as MCP clients and coding tools. Each one acts as its member and never does more than their role allows."
-          : "Tools you signed in to this organization with, such as MCP clients and coding tools. Each one acts as you and never does more than your role allows."}
+        Tools you signed in to Langfuse with, such as MCP clients and coding
+        tools. Each one acts as you in one organization and never does more than
+        your role allows.
       </p>
       <ConfirmationDialogController<Connection>
         title={(connection) => `Disconnect ${connection.clientName}?`}
@@ -98,7 +92,7 @@ export function ConnectedApplicationsSettings({ orgId }: { orgId: string }) {
         variant="destructive"
         loading={revoke.isPending}
         onConfirm={async (connection) => {
-          await revoke.mutateAsync({ orgId, grantId: connection.id });
+          await revoke.mutateAsync({ grantId: connection.id });
         }}
       >
         {({ openDialog }) => (
@@ -114,13 +108,6 @@ export function ConnectedApplicationsSettings({ orgId }: { orgId: string }) {
                 title: "Disconnect",
                 icon: Trash,
                 variant: "destructive",
-                disabled:
-                  canManage || connection.user.id === list.data?.currentUserId
-                    ? undefined
-                    : {
-                        reason:
-                          "Only admins can disconnect others' applications",
-                      },
                 onClick: () => openDialog(connection),
               },
             ]}
