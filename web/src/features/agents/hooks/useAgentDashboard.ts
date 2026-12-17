@@ -37,6 +37,7 @@ export type AgentDashboardContext = {
   searchQuery: string | null;
   searchType: TracingSearchType[];
   unsupported: boolean;
+  deferWidgets?: boolean;
 };
 
 export function useAgentWidget(
@@ -59,7 +60,7 @@ export function useAgentWidget(
     },
     {
       queryId: "agents:" + recipe,
-      enabled: enabled && !props.unsupported,
+      enabled: enabled && !props.unsupported && !props.deferWidgets,
       refreshKey: attempt,
       retry: 1,
       useSSE: true,

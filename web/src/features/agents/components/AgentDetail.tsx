@@ -103,6 +103,8 @@ export function AgentDetail({
     queryId: "agents:summary:period:" + projectId + ":" + name,
   });
   const initialRows = needsPeriodCount ? period : summary;
+  // Child widgets register first. Let the count that selects the tab claim a slot before them.
+  const deferWidgets = !tab && initialRows.isPending && !initialRows.isFetching;
   const rows =
     tab === "observations" || (!tab && initialRows.data?.total === 0)
       ? "observations"
@@ -148,7 +150,7 @@ export function AgentDetail({
   };
   return (
     <AgentDetailSplit
-      context={context}
+      context={{ ...context, deferWidgets }}
       summary={summary}
       mark={mark}
       picked={agentDrilldownPick(filters)}
