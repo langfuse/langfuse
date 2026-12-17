@@ -113,6 +113,7 @@ export async function withGatewayMcpClient<T>(
     params.maxResponseBytes ?? GATEWAY_MCP_MAX_RESPONSE_BYTES;
 
   let connected = false;
+  let lastRawResult: unknown;
   const terminal: { error: Error | null } = { error: null };
   const recordTerminal = (err: Error) => {
     if (!terminal.error) terminal.error = err;
@@ -128,6 +129,7 @@ export async function withGatewayMcpClient<T>(
     // Skip idle standalone GET SSE streams during short-lived discovery/verification.
     if (method === "GET") return new Response(null, { status: 405 });
     if (method !== "DELETE" && terminal.error) throw terminal.error;
+    if (method === "POST") lastRawResult = undefined;
 
     // Best-effort DELETE teardown uses its own live signal because the SDK
     // closes its transport AbortController when initialization fails.
@@ -229,11 +231,17 @@ export async function withGatewayMcpClient<T>(
     connected = true;
     // Capture the raw JSON-RPC result before Client's strict wire-schema decode
     // so tolerant callers (e.g. tools/list discovery) can still process valid
-    // entries when one item fails strict SDK validation.
-    let lastRawResult: unknown;
+    // entries when one item fails strict SDK validation. Notifications never
+    // clobber a captured result, and each POST resets the slot.
     const origOnMessage = transport.onmessage;
     transport.onmessage = (message) => {
-      lastRawResult = "result" in message ? message.result : undefined;
+      if ("id" in message) {
+        if ("result" in message) {
+          lastRawResult = message.result;
+        } else if ("error" in message) {
+          lastRawResult = undefined;
+        }
+      }
       origOnMessage?.(message);
     };
     const consumeRawResult = () => {
