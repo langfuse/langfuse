@@ -71,17 +71,8 @@ Raw ingress limits and byte-length telemetry remain pre-media measurements. Trac
 
 ## Rust direct processing
 
-Rust handles direct OTEL writes to `events_full` by default. Set
-`LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=ts` to switch back to TypeScript.
-Legacy writes still use TypeScript, including in dual-write mode.
+Rust handles direct OTEL writes to `events_full` by default. Set `LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=ts` to switch back to TypeScript. Legacy writes still use TypeScript, including in dual-write mode.
 
-Rust always prepares a native batch. Embedded media stays inline unless
-`LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED=true` and a media bucket is configured.
-Whole-field overflow has its own setting and also requires a bucket.
-For TypeScript, early preparation requires both
-`LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED=true` and a matching project in
-`LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS`.
+Rust always prepares a native batch. Embedded media stays inline unless `LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED=true` and a media bucket is configured. Whole-field overflow has its own setting and also requires a bucket. For TypeScript, early preparation requires both `LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED=true` and a matching project in `LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS`.
 
-`langfuse.ingestion.otel.direct_implementation` counts direct writes by
-`implementation`. The job span carries the same value.
-Native errors reject the job without falling back to TypeScript processing.
+`langfuse.ingestion.otel.direct_implementation` counts direct writes by `implementation`. The job span carries the same value. Native errors reject the job without falling back to TypeScript processing.
