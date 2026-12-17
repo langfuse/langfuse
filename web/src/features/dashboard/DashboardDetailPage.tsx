@@ -1,3 +1,5 @@
+import { AgentFilter } from "@/src/features/agents/components/AgentFilter";
+import { useAgentFilterSelection } from "@/src/features/agents/hooks/useAgentFilterSelection";
 import {
   widgetDefinitionSchema,
   toEditableWidgetDefinition,
@@ -67,6 +69,7 @@ import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
+  rangeToString,
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
@@ -185,6 +188,8 @@ function DashboardDetailView({
   const capture = usePostHogClientCapture();
   const onFilterAnalyticsEvent = useFilterBuilderAnalytics("dashboard", false);
 
+  const { agentName, agentScope, setAgentName, setRequireRun } =
+    useAgentFilterSelection(projectId);
   const { addWidgetId } = router.query as { addWidgetId?: string };
   const mounted = useRef(true);
   // In-flight widget creation may finish after navigation. Its caller must
@@ -1493,6 +1498,7 @@ function DashboardDetailView({
             {({ openDialog: openEditDialog }) => (
               <DashboardQuerySchedulerProvider
                 store={schedulerStore}
+                agentScope={agentScope}
                 keepsToPlanHistory
                 shouldBucketQueriesByTimeRange={!("from" in timeRange)}
               >
@@ -1504,6 +1510,7 @@ function DashboardDetailView({
                   canCloneToEdit={isLockedEditable}
                   readPath={readPath}
                   dateRange={absoluteTimeRange}
+
                   filterState={gridFilterState}
                   widgets={dashboardDefinition?.widgets ?? []}
                   dashboardState={(() => {
@@ -1692,6 +1699,17 @@ function DashboardDetailView({
                     }}
                   >
                     <PageHeaderControlsPortal>
+                      {absoluteTimeRange && (
+                        <AgentFilter
+                          projectId={projectId}
+                          dateRange={absoluteTimeRange}
+                          rangeToken={rangeToString(timeRange)}
+                          value={agentName}
+                          onValueChange={setAgentName}
+                          requireRun={agentScope?.requireRun === true}
+                          onRequireRunChange={setRequireRun}
+                        />
+                      )}
                       <TimeRangePicker
                         presetLockedOn={presetLockedOn}
                         presetsFooter={

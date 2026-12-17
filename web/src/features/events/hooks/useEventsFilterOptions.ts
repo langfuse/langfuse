@@ -2,7 +2,11 @@ import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { getQueryKey } from "@trpc/react-query";
 import { useCallback, useMemo, useState } from "react";
-import { type FilterState, type TimeFilter } from "@langfuse/shared";
+import {
+  type AgentScope,
+  type FilterState,
+  type TimeFilter,
+} from "@langfuse/shared";
 import {
   planEventFacetQueries,
   splitFacetFilter,
@@ -125,6 +129,7 @@ const EMPTY_FILTER_STATE: FilterState = [];
 
 type UseEventsFilterOptionsParams = {
   projectId: string;
+  agentScope?: AgentScope;
   /** Time scope for the bounded facet scan. Separate from `refiningFilter`, so
    *  a window move re-keys every query but a filter edit only the refined ones. */
   startTimeFilter?: TimeFilter[];
@@ -169,6 +174,7 @@ type UseEventsFilterOptionsParams = {
 
 export function useEventsFilterOptions({
   projectId,
+  agentScope,
   startTimeFilter,
   refiningFilter = EMPTY_FILTER_STATE,
   includeApproxCount = false,
@@ -193,11 +199,13 @@ export function useEventsFilterOptions({
     ];
     return {
       projectId,
+      ...(agentScope ? { agentScope } : {}),
       startTimeFilter: mergedStartTime.length > 0 ? mergedStartTime : undefined,
       isRootObservation,
     };
   }, [
     projectId,
+    agentScope,
     startTimeFilter,
     splitFilter.startTimeFilter,
     isRootObservation,
@@ -254,6 +262,7 @@ export function useEventsFilterOptions({
 
   const countPlaceholderOptions = tablePlaceholderOptions({
     projectId,
+    agentScope,
     filter: (plan.bulk.filter ?? []).concat(
       baseInput.startTimeFilter ?? [],
       isRootObservation === undefined
@@ -277,7 +286,13 @@ export function useEventsFilterOptions({
   // other surfaces cache the same columns under their own baseline filter, and
   // a facet's first load must still show a skeleton.
   const queryClient = useQueryClient();
-  const [cacheOwner] = useState(() => Symbol("events-filter-options"));
+  // A change of project, agent or run scope starts a new set of facet placeholders.
+  const scopeKey = JSON.stringify([
+    projectId,
+    agentScope?.name,
+    agentScope?.requireRun,
+  ]);
+  const cacheOwner = useMemo(() => Symbol(scopeKey), [scopeKey]);
   const lastLoadedOptions = <C extends EventFilterOptionColumn>(
     column: C,
   ): FilterOptionsData[C] | undefined => {
@@ -324,9 +339,10 @@ export function useEventsFilterOptions({
           silentHttpCodes: FILTER_OPTION_SILENT_HTTP_CODES,
         }
       : { ...countPlaceholderOptions.meta, cacheOwner },
-    // Facets remain visible across scopes; counts also require matching scope.
+    // Keep options across ordinary filter edits within the same agent scope.
     placeholderData: (previousData, previousQuery) => {
-      if (!previousData) return undefined;
+      if (!previousData || previousQuery?.meta?.cacheOwner !== cacheOwner)
+        return undefined;
       const placeholder = countPlaceholderOptions.placeholderData(
         previousData,
         previousQuery,
