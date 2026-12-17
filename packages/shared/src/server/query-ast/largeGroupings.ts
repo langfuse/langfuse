@@ -68,6 +68,76 @@ import {
 import { isPlainAlias, selectRelations, type Relation } from "./relations";
 import { LARGE_VALUE_COLUMN_SETS, TABLE_BIND_TYPES } from "./schema";
 
+/**
+ * Comparison and logical operators: their result is a boolean, whatever the
+ * operands. `->` is not here: a lambda carries its body.
+ */
+const NON_CARRYING_OPERATORS: ReadonlySet<string> = new Set([
+  "=",
+  "==",
+  "!=",
+  "<>",
+  "<",
+  ">",
+  "<=",
+  ">=",
+  "in",
+  "not in",
+  "like",
+  "not like",
+  "ilike",
+  "not ilike",
+  "is",
+  "is not",
+  "and",
+  "or",
+  "not",
+  "exists",
+  "not exists",
+]);
+
+/**
+ * Functions and aggregates whose result cannot hold their argument's value:
+ * a boolean, a count, a length, a position, a hash, or map keys. Every other
+ * call carries its arguments, so a new pass-through helper (`lowerUTF8`,
+ * `substring`) is rejected until it is listed here or is not one.
+ */
+const NON_CARRYING_CALLS: ReadonlySet<string> = new Set([
+  "length",
+  "lengthUTF8",
+  "empty",
+  "notEmpty",
+  "has",
+  "hasAny",
+  "hasAll",
+  "mapContains",
+  "mapKeys",
+  "indexOf",
+  "countEqual",
+  "position",
+  "positionUTF8",
+  "positionCaseInsensitive",
+  "positionCaseInsensitiveUTF8",
+  "startsWith",
+  "endsWith",
+  "isNull",
+  "isNotNull",
+  "toBool",
+  "cityHash64",
+  "xxHash32",
+  "xxHash64",
+  "count",
+  "countIf",
+  "uniq",
+  "uniqIf",
+  "uniqExact",
+  "uniqExactIf",
+  "sum",
+  "sumIf",
+  "avg",
+  "avgIf",
+]);
+
 export class LargeGroupingPlugin implements KyselyPlugin {
   /** @param allowLargeGroupings The compile's opt-in: the pass checks nothing. */
   constructor(private readonly allowLargeGroupings: boolean) {}
@@ -189,76 +259,6 @@ function windowPartitionKeys(select: SelectQueryNode): OperationNode[] {
   });
   return keys;
 }
-
-/**
- * Comparison and logical operators: their result is a boolean, whatever the
- * operands. `->` is not here: a lambda carries its body.
- */
-const NON_CARRYING_OPERATORS: ReadonlySet<string> = new Set([
-  "=",
-  "==",
-  "!=",
-  "<>",
-  "<",
-  ">",
-  "<=",
-  ">=",
-  "in",
-  "not in",
-  "like",
-  "not like",
-  "ilike",
-  "not ilike",
-  "is",
-  "is not",
-  "and",
-  "or",
-  "not",
-  "exists",
-  "not exists",
-]);
-
-/**
- * Functions and aggregates whose result cannot hold their argument's value:
- * a boolean, a count, a length, a position, a hash, or map keys. Every other
- * call carries its arguments, so a new pass-through helper (`lowerUTF8`,
- * `substring`) is rejected until it is listed here or is not one.
- */
-const NON_CARRYING_CALLS: ReadonlySet<string> = new Set([
-  "length",
-  "lengthUTF8",
-  "empty",
-  "notEmpty",
-  "has",
-  "hasAny",
-  "hasAll",
-  "mapContains",
-  "mapKeys",
-  "indexOf",
-  "countEqual",
-  "position",
-  "positionUTF8",
-  "positionCaseInsensitive",
-  "positionCaseInsensitiveUTF8",
-  "startsWith",
-  "endsWith",
-  "isNull",
-  "isNotNull",
-  "toBool",
-  "cityHash64",
-  "xxHash32",
-  "xxHash64",
-  "count",
-  "countIf",
-  "uniq",
-  "uniqIf",
-  "uniqExact",
-  "uniqExactIf",
-  "sum",
-  "sumIf",
-  "avg",
-  "avgIf",
-]);
 
 /**
  * The first declared large column `node` carries, or `undefined`. Each case
