@@ -9,6 +9,7 @@ import {
   readNameSnapshot,
 } from "../lib/nameSnapshot";
 import { orderByAgentCount, useAgentListCounts } from "./useAgentListCounts";
+import { useHeldAgentOrder } from "./useHeldAgentOrder";
 import { useAgentDiscovery } from "./useAgentDiscovery";
 
 const { fetchFacet, count } = vi.hoisted(() => ({
@@ -328,4 +329,28 @@ it("keeps a completed trace count visible during slow and failed sibling request
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect([...result.current.data!]).toEqual([["Ready", 4]]);
   client.clear();
+});
+
+it("holds the card order while counts load, then ranks once", () => {
+  const agents = [{ name: "First" }, { name: "Second" }, { name: "Third" }];
+  const { result, rerender } = renderHook(
+    (counts: { data: Map<string, number>; isPending: boolean }) =>
+      useHeldAgentOrder(agents, counts),
+    { initialProps: { data: new Map([["Third", 9]]), isPending: true } },
+  );
+  expect(result.current).toEqual(agents);
+
+  const ranked = [{ name: "Third" }, { name: "Second" }, { name: "First" }];
+  rerender({
+    data: new Map([
+      ["First", 1],
+      ["Second", 5],
+      ["Third", 9],
+    ]),
+    isPending: false,
+  });
+  expect(result.current).toEqual(ranked);
+
+  rerender({ data: new Map([["First", 100]]), isPending: true });
+  expect(result.current).toEqual(ranked);
 });

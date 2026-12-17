@@ -2,6 +2,8 @@ const STORAGE_KEY = "langfuse:agent-names:v1";
 const MAX_SCOPES = 6;
 const MAX_NAMES = 50;
 const MAX_AGE_MS = 15 * 60 * 1000;
+/** A snapshot without names holds only that a lookup found none. */
+const MAX_EMPTY_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 type Snapshot = { scope: string; names: string[]; fetchedAt: number };
 type StorageAccess = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -38,8 +40,9 @@ function snapshots(storage: StorageAccess, now: number): Snapshot[] {
           typeof value.scope === "string" &&
           typeof value.fetchedAt === "number" &&
           value.fetchedAt <= now &&
-          now - value.fetchedAt < MAX_AGE_MS &&
           Array.isArray(value.names) &&
+          now - value.fetchedAt <
+            (value.names.length === 0 ? MAX_EMPTY_AGE_MS : MAX_AGE_MS) &&
           value.names.length <= MAX_NAMES &&
           value.names.every(
             (name: unknown) =>
@@ -63,6 +66,18 @@ export function readNameSnapshot(
   return (
     snapshots(storage, now).find((snapshot) => snapshot.scope === scope)
       ?.names ?? []
+  );
+}
+
+/** True when the scope's last complete lookup found no names. */
+export function isNameSnapshotEmpty(
+  storage: StorageAccess,
+  scope: string,
+  now: number,
+): boolean {
+  return (
+    snapshots(storage, now).find((snapshot) => snapshot.scope === scope)?.names
+      .length === 0
   );
 }
 

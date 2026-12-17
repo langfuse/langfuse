@@ -3,6 +3,7 @@ import {
   agentNameSnapshotScope,
   clearAgentNameSnapshots,
   createNameSnapshotWriter,
+  isNameSnapshotEmpty,
   readNameSnapshot,
 } from "./nameSnapshot";
 
@@ -96,5 +97,20 @@ describe("agent name snapshots", () => {
     ).not.toThrow();
     vi.stubGlobal("localStorage", blockedStorage);
     expect(() => clearAgentNameSnapshots()).not.toThrow();
+  });
+
+  it("remembers a lookup without names for a week, and one with names not at all", () => {
+    createNameSnapshotWriter(localStorage, "empty")([], NOW);
+    createNameSnapshotWriter(localStorage, "named")(["Researcher"], NOW);
+    const day = 24 * 60 * 60_000;
+
+    expect(isNameSnapshotEmpty(localStorage, "empty", NOW + 6 * day)).toBe(
+      true,
+    );
+    expect(isNameSnapshotEmpty(localStorage, "empty", NOW + 7 * day)).toBe(
+      false,
+    );
+    expect(isNameSnapshotEmpty(localStorage, "named", NOW)).toBe(false);
+    expect(isNameSnapshotEmpty(localStorage, "unseen", NOW)).toBe(false);
   });
 });
