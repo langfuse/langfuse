@@ -103,6 +103,22 @@ export const TestSubmitsOnEnter = meta.story({
   },
 });
 
+export const TestImeConfirmEnterDoesNotSubmit = meta.story({
+  name: "(Test) An Enter that confirms an IME composition does not submit",
+  args: {
+    value: "한글",
+  },
+  play: async ({ args, canvasElement }) => {
+    const input = within(canvasElement).getByRole("searchbox");
+    // Safari reports the confirming Enter with isComposing already false.
+    await fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await expect(args.onSubmit).toHaveBeenCalledWith("한글");
+  },
+});
+
 export const TestOpensDropdown = meta.story({
   name: "(Test) Opens Dropdown",
   args: {
