@@ -10,9 +10,9 @@ description: >
 
 Every same-repo PR on `langfuse/langfuse` can get a disposable, full-stack
 Langfuse environment at `https://pr-<N>.preview.langfuse.com`. Adding the
-`preview` label builds a web + worker image; if your GitHub login is on the
-deploy allowlist, Argo CD (run from the private `langfuse/infrastructure` repo)
-deploys it. Pushing updates it; closing the PR tears it down.
+`preview` label builds a web + worker image and Argo CD (run from the private
+`langfuse/infrastructure` repo) deploys it — there is no per-author deploy
+allowlist. Pushing updates it; closing the PR tears it down.
 
 Previews are opt-in: the ApplicationSet caps concurrent environments, so add
 the label only when a live deployment helps verify the change (UI or
@@ -22,16 +22,13 @@ end-to-end flows), not for docs, CI, refactors, or test-covered backend work.
 > put a real credential, API key, or customer data into a preview. Treat every
 > preview as throwaway.
 
-## Access model (two independent gates)
+## Access model
 
-- **Build — any write-access member.** A *same-repo* PR builds a web + worker
-  image once it has the `preview` label. The gate is **write (push) access** —
-  opening or labeling a same-repo PR requires it. **Fork PRs never build or
-  deploy** (a public-repo PR can't mint the cloud credential).
-- **Deploy — a per-author allowlist.** A preview only gets a live URL if the PR
-  **author is on the deploy allowlist** (the `author` selector in the Argo CD
-  ApplicationSet, `langfuse/infrastructure`). Not on it? Your PR still builds,
-  but the URL 404s — add yourself (see [Getting access](#getting-access)).
+- **Build and deploy — any write-access member.** A *same-repo* PR builds a
+  web + worker image and deploys automatically via Argo CD once it has the
+  `preview` label (no per-author allowlist). The gate is **write (push)
+  access** — opening or labeling a same-repo PR requires it. **Fork PRs never
+  build or deploy** (a public-repo PR can't mint the cloud credential).
 
 ## Using a preview
 
@@ -92,16 +89,40 @@ end-to-end flows), not for docs, CI, refactors, or test-covered backend work.
 
 Previews start pre-seeded with the demo project and some synthetic traces, seeded once on first deploy with the newest trace at that moment; on a preview older than a day, widen the time filter to see them.
 
-To add the specific shape you're testing — a very deep trace, a huge session, bulk
-traces for list performance, v4 events, malformed payloads — run the
-deterministic **seed CLI from your local checkout**, pointed at the preview's
-datastores over a `port-forward`. The CLI has no LLM/agent loop; you (or your
-coding agent) pick the scenario — the **`seed-test-data` skill** maps "what I
-need" → the exact command and flags.
+**Wait for the preview build and deployment to be ready before seeding** (confirm `https://pr-<N>.preview.langfuse.com/api/public/health` responds or that the preview pods are Ready; wake the preview first if off-hours). **Never target staging or production clusters or namespaces.**
 
-Needs cluster access (see [Getting access](#getting-access)) and a working
-local `.env` (your normal local-dev setup — it supplies everything except the
-DB connection, which the commands below override).
+Choose the seeding path that matches the scenario:
+
+1. **Public-API seeders (preferred when available — no cluster access needed).**
+   Use public-API scenarios (`agents-mvp-api`, `evaluator-gallery`,
+   `assistant-skills`, and any other `target: "api"` scenario) whenever the
+   data shape can be created through the Langfuse public API. Point
+   `NEXTAUTH_URL` at the preview URL and run directly:
+   ```bash
+   NEXTAUTH_URL="https://pr-<N>.preview.langfuse.com" pnpm run seed -- evaluator-gallery --count 200
+   ```
+2. **Direct DB seeding via `scripts/agents/preview-seed.sh` (Cloud Agents and local).**
+   For scenarios that write directly to ClickHouse or Postgres — deep traces,
+   huge sessions, bulk rows, v4 events, malformed payloads, Postgres-only
+   fixtures — run the helper script from the PR branch checkout:
+   ```bash
+   # Cursor / Grok Build Cloud Agents (uses cursor-cloud-agent AWS profile / CURSOR_AWS_ASSUME_IAM_ROLE_ARN)
+   bash scripts/agents/preview-seed.sh <N> deep-chain --v4
+
+   # Local workstation (override with your preview AWS SSO profile)
+   AWS_PROFILE=preview bash scripts/agents/preview-seed.sh <N> deep-chain --v4
+   ```
+   The script strictly validates `<N>` and enforces `^langfuse-pr-[0-9]+$`,
+   configures a temporary kubeconfig for `langfuse-preview` (`eu-west-1`),
+   reads `langfuse-secrets` without logging secret values, tunnels Postgres and
+   ClickHouse on ephemeral local ports (avoiding conflicts with local Docker
+   Compose ports), runs `pnpm --filter=shared run seed:scenario` with
+   `NEXTAUTH_URL=https://pr-<N>.preview.langfuse.com` and
+   `CLICKHOUSE_USER=default`, and tears down port-forwards on exit.
+
+If you prefer to set up the `kubectl port-forward` tunnels manually from your
+local checkout (needs cluster access — see [Getting access](#getting-access) —
+and a working local `.env`):
 
 ```bash
 NS=langfuse-pr-<N>              # e.g. langfuse-pr-42
@@ -193,7 +214,7 @@ kubectl annotate ns $NS downscaler/force-uptime-                   # undo later 
 | Symptom | Likely cause / fix |
 |---|---|
 | My preview environment is not available | Check for the `preview` label (add it if missing) and inspect the **AWS preview build** workflow. If the PR has merge conflicts, resolve them; GitHub skips the build until then. Other CI checks do not gate the preview build. |
-| 🟢 build comment posted, but the URL 404s | PR author not on the **deploy allowlist** — the image built, nothing deployed. Add yourself (see Getting access). |
+| 🟢 build comment posted, but the URL 404s | Argo CD rollout or ingress still reconciling, or the preview is asleep off-hours — check `kubectl -n langfuse-pr-<N> get pods,ingress`. |
 | URL not ready right after building | Build still finishing (~5 min) or a transient `ImagePullBackOff` — it self-heals. |
 | Unresponsive at night / on a weekend | Asleep off-hours — wake it (above). |
 | Pods `Pending`, never schedule | Cluster at its preview capacity cap — close an old preview. |
@@ -201,12 +222,16 @@ kubectl annotate ns $NS downscaler/force-uptime-                   # undo later 
 
 ## Getting access
 
-- **Deploy access — self-serve.** Add your own GitHub login to the `author`
-  selector in `k8s/preview/bootstrap/applicationset.yaml` (repo
-  `langfuse/infrastructure`), open a PR, and merge to `main`. Argo re-syncs and
-  your labeled PRs deploy — no admin needed.
-- **Cluster access — available to all Langfuse engineers** (only needed to
-  debug with `kubectl`, not to *use* a preview). Set up local access using the
+- **Deploy access.** Any same-repo PR with the `preview` label deploys
+  automatically via Argo CD — no per-author allowlist change is needed.
+- **Cluster access (Cloud Agents).** Cursor / Grok Build Cloud Agents use
+  short-lived AWS STS credentials (`CURSOR_AWS_ASSUME_IAM_ROLE_ARN` / the
+  `cursor-cloud-agent` AWS profile) scoped to `langfuse-preview` in
+  `eu-west-1`. Use `bash scripts/agents/preview-seed.sh <N> <scenario>` for
+  direct DB seeding.
+- **Cluster access (local engineers)** — available to all Langfuse engineers
+  (only needed to debug with `kubectl` or direct-seed locally, not to *use* a
+  preview). Set up local access using the
   `~/.aws/config` profile block from the internal Langfuse tracker document
   *"Connect to AWS instances (Aurora, Redis) from local machine"*.
   1. Open `~/.aws/config` and add the `[sso-session langfuse]` + `[profile preview]`
