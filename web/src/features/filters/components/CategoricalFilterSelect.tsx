@@ -78,10 +78,10 @@ export function CategoricalFilterSelect({
     ? rankFacetOptions(visibleOptionValues, searchQuery, displayByValue)
     : visibleOptionValues;
 
-  // Rows keep their order. An applied value below the cap stays listed after
-  // it, so a filter never hides what it filters on: checked values for
-  // positive filters, unchecked ones for exclusions. While searching,
-  // rankFacetOptions owns the list.
+  // Rows keep their order. Applied values below the cap stay listed after
+  // it, at most MAX_VISIBLE_OPTIONS of them, so a collapsed list still shows
+  // what it filters on: checked values for positive filters, unchecked ones
+  // for exclusions. While searching, rankFacetOptions owns the list.
   const selectedSet = new Set(value);
   const isApplied = (option: string) =>
     operator === "none of" ? !selectedSet.has(option) : selectedSet.has(option);
@@ -239,7 +239,8 @@ export function CategoricalFilterSelect({
         </>
       )}
       {!loading && visibleOptionValues.length === 0 && (
-        // pl-7.5 on top of the outer px-3 = the facet title's left edge.
+        // Same left edge as the option labels: row pl-1 + checkbox slot
+        // size-6 + label pl-0.5.
         <div
           className={cn(
             "text-muted-foreground py-1 pr-2 text-xs",

@@ -500,6 +500,10 @@ describe("CategoricalFacet", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(screen.queryByText("opt-12")).not.toBeInTheDocument();
+
+    // Focusing a row freezes the list as shown, the row below the cap included.
+    fireEvent.focus(screen.getByRole("checkbox", { name: "opt-0" }));
+    expect(screen.getByText("opt-18")).toBeInTheDocument();
   });
 
   it("reveals values in portions — 'more' means more, not all — and collapses back", () => {
@@ -549,7 +553,7 @@ describe("CategoricalFacet", () => {
   it("keeps the 'Show more' cap when every option is reported selected (no-filter default)", () => {
     // useSidebarFilterState returns value === options when no filter is applied
     // (computeSelectedValues). That all-selected default must NOT be treated as
-    // a pinned selection — doing so would render the entire list with no cap.
+    // an applied selection — doing so would list values below the cap.
     const options = Array.from({ length: 20 }, (_, i) => `opt-${i}`);
     render(
       <AccordionPrimitive.Root type="multiple" value={["c"]}>

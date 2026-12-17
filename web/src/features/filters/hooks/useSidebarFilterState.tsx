@@ -199,7 +199,7 @@ export interface CategoricalUIFilter extends BaseUIFilter {
    * Raw stored exclusions of an active "none of" filter, INCLUDING carried
    * exclusions outside the current (time-scoped, top-N-capped) option list
    * that the checked=kept checkbox display cannot show (LFE-10717).
-   * Display-only — lets the facet header summary report the whole filter
+   * Display-only — lets the facet summary report the whole filter
    * instead of just its visible part.
    */
   excludedValues?: string[];
@@ -2162,7 +2162,7 @@ export function useSidebarFilterPresentation(
           },
           onReset: resetCategoricalFilter,
           // The operator is exposed for every checkbox facet so the "none of"
-          // display logic (pinning excluded rows) works on stringOptions too;
+          // display logic (listing excluded rows) works on stringOptions too;
           // the SOME/ALL/NONE toggle itself is gated on onOperatorChange below.
           operator: currentOperator,
           excludedValues:

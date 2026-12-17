@@ -10,44 +10,18 @@ const displayValue = (
 ): string => displayByValue?.get(value) ?? (value === "" ? "(empty)" : value);
 
 /**
- * One-line summary answering "what is selected?" for a facet.
+ * One-line summary of the filter applied on a facet: the single selected
+ * value, "N selected", "not X" / "not N values", a numeric range, the
+ * searched text, or the condition count for keyed facets.
  *
- * The root ambiguity this resolves: for checkbox facets, all-checked means
- * "no filter" (computeSelectedValues reports every option as selected), so
- * the checkbox list alone cannot tell "everything kept on purpose" apart
- * from "not filtered". The summary therefore states it explicitly:
- * - inactive checkbox facets read "All"
- * - active facets read a compact description of the applied filter
- *   (the single selected value, "N selected", "N excluded", a numeric
- *   range, the searched text, or the condition count for keyed facets).
- *
- * Returns null when there is nothing useful to say (e.g. inactive facets of
- * types that have no all-checked ambiguity, or empty option lists).
+ * Returns null for inactive facets.
  */
 export function getFacetSummary(filter: UIFilter): string | null {
   if (filter.type === "categorical") {
     if (filter.conditionCount !== undefined) {
       return `${filter.conditionCount} condition${filter.conditionCount === 1 ? "" : "s"}`;
     }
-    if (!filter.isActive) {
-      // "All" only makes sense once there are several options to keep; while
-      // options are loading, absent, or a lone value the header stays quiet.
-      if (filter.options.length === 0) return null;
-      // An inactive facet can still keep a strict subset: the managed
-      // environment policy applies an implicit `none of [hidden]` default
-      // that never counts as user-authored (isActive stays false, no Clear).
-      // Saying "All" there would contradict the visibly unchecked hidden
-      // environments — describe the kept set instead.
-      if (
-        filter.value.length > 0 &&
-        filter.value.length < filter.options.length
-      ) {
-        return filter.value.length === 1
-          ? displayValue(filter.value[0], filter.displayByValue)
-          : `${filter.value.length} selected`;
-      }
-      return filter.options.length > 1 ? "All" : null;
-    }
+    if (!filter.isActive) return null;
 
     // A column can carry BOTH a checkbox filter and text filters (authorable
     // via URL or the search bar even though the sidebar applies them
