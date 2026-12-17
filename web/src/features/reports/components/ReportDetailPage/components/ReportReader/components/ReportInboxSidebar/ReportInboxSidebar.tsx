@@ -3,9 +3,11 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { reportDocumentHref } from "../../fns/reportDocumentHref";
 import Link from "next/link";
 import { ArrowUpDown } from "@langfuse/icons";
@@ -14,12 +16,12 @@ import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/Dropdo
 import { type RouterOutputs } from "@/src/utils/api";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import { cn } from "@/src/utils/tailwind";
 import { getReportProperties } from "../../fns/getReportProperties";
 
 type Report = RouterOutputs["reports"]["view"];
 type InboxLayout = Extract<Report["layout"], { kind: "inbox" }>;
+type PropertyEntry = ReturnType<typeof getReportProperties>[number];
 
 const DEFAULT_SIDEBAR_WIDTH_PX = 256;
 const MIN_SIDEBAR_WIDTH_PX = 200;
@@ -27,6 +29,8 @@ const MAX_SIDEBAR_WIDTH_PX = 480;
 const MIN_DOCUMENT_WIDTH_PX = 280;
 const KEYBOARD_STEP_PX = 24;
 const SIDEBAR_WIDTH_STORAGE_KEY = "reportInboxSidebarWidthPx";
+const PROPERTY_COLUMN_GAP_PX = 8;
+const MAX_PROPERTY_COLUMN_WIDTH_PX = 160;
 
 const propertyBadgeColors = {
   danger: "error",
@@ -208,6 +212,60 @@ export function ReportInboxSidebar({
         ),
       )
     : documents;
+  const documentRows = sortedDocuments.map((doc) => {
+    const entries = getReportProperties(doc.properties, propertyDisplay);
+    return {
+      doc,
+      entries,
+      byKey: new Map(entries.map((entry) => [entry.key, entry] as const)),
+    };
+  });
+  const presentKeys = new Set(
+    documentRows.flatMap(({ entries }) => entries.map((entry) => entry.key)),
+  );
+  const columnKeys = sortFields
+    .map((field) => field.key)
+    .filter((key) => presentKeys.has(key));
+  const measurementSamples = (() => {
+    const seen = new Set<string>();
+    const samples: Array<{
+      id: string;
+      colIndex: number;
+      entry: PropertyEntry;
+    }> = [];
+    for (const { byKey } of documentRows) {
+      columnKeys.forEach((key, colIndex) => {
+        const entry = byKey.get(key);
+        if (!entry) return;
+        const id = `${colIndex}\u0000${entry.label}\u0000${entry.text ?? ""}\u0000${entry.tone ?? ""}`;
+        if (seen.has(id)) return;
+        seen.add(id);
+        samples.push({ id, colIndex, entry });
+      });
+    }
+    return samples;
+  })();
+  const { measurementRef, overflowBadgeRef, colWidths, visibleColumnCount } =
+    useAlignedPropertyColumns(
+      columnKeys.length,
+      measurementSamples.map((sample) => sample.id).join("\u0001"),
+    );
+  const visibleKeys = columnKeys.slice(0, visibleColumnCount);
+  const hiddenKeys = columnKeys.slice(visibleColumnCount);
+  const hasHiddenColumns = hiddenKeys.length > 0;
+  const rowGridStyle: CSSProperties = {
+    gridTemplateColumns:
+      colWidths.length >= visibleKeys.length && visibleKeys.length > 0
+        ? [
+            ...visibleKeys.map(
+              (_, index) => `minmax(0, ${colWidths[index]}px)`,
+            ),
+            ...(hasHiddenColumns ? ["minmax(max-content, 1fr)"] : []),
+          ].join(" ")
+        : hasHiddenColumns
+          ? "minmax(0, 1fr) auto"
+          : "minmax(0, 1fr)",
+  };
   const sidebarWidthStyle = {
     "--report-inbox-width": `${widthPx}px`,
   } as CSSProperties;
@@ -251,68 +309,101 @@ export function ReportInboxSidebar({
             </DropdownMenu>
           )}
         </div>
-        <ul className="space-y-0.5 p-1.5">
-          {sortedDocuments.map(({ documentId: id, title, properties }) => {
-            const entries = getReportProperties(properties, propertyDisplay);
-            return (
-              <li key={id}>
-                <Link
-                  href={reportDocumentHref(reportPath, id, revision, search)}
-                  aria-current={id === documentId ? "page" : undefined}
-                  className="hover:bg-accent/60 focus-visible:ring-ring aria-[current=page]:bg-accent block w-full rounded-md px-2.5 py-2 text-sm focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+        {columnKeys.length > 0 && (
+          <div
+            aria-hidden="true"
+            inert
+            className="pointer-events-none invisible h-0 overflow-hidden px-4"
+          >
+            <div ref={measurementRef} className="w-full">
+              {measurementSamples.map(({ id, colIndex, entry }) => (
+                <span
+                  key={id}
+                  data-prop-col={colIndex}
+                  className="inline-flex whitespace-nowrap"
                 >
-                  <span className="block truncate" title={title}>
-                    {title}
-                  </span>
-                  {entries.length > 0 && (
-                    <div className="mt-1 min-w-0">
-                      <OverflowList
-                        additionalOverflowCount={0}
-                        spacing="compact"
-                        minVisible={1}
-                        items={entries}
-                        getKey={(entry) => entry.key}
-                        renderItem={(entry, { getItemProps }) => (
-                          <span {...getItemProps()}>
-                            {renderInboxProperty(entry)}
-                          </span>
-                        )}
-                        renderOverflow={({
-                          hiddenItems,
-                          overflowItemCount,
-                        }) => (
-                          <CustomTooltip
-                            content={
-                              <div className="ph-no-capture flex flex-col gap-1">
-                                {hiddenItems.map((entry) => (
-                                  <div key={entry.key}>
-                                    {renderInboxProperty(entry)}
+                  {renderInboxProperty(entry)}
+                </span>
+              ))}
+              <span
+                ref={overflowBadgeRef}
+                className="inline-flex whitespace-nowrap"
+              >
+                <Badge
+                  size="sm"
+                  color="filled"
+                  text={`+${Math.max(1, columnKeys.length - 1)}`}
+                />
+              </span>
+            </div>
+          </div>
+        )}
+        <ul className="space-y-0.5 p-1.5">
+          {documentRows.map(
+            ({ doc: { documentId: id, title }, entries, byKey }) => {
+              const hiddenEntries = hiddenKeys
+                .map((key) => byKey.get(key))
+                .filter((entry): entry is PropertyEntry => entry !== undefined);
+              return (
+                <li key={id}>
+                  <Link
+                    href={reportDocumentHref(reportPath, id, revision, search)}
+                    aria-current={id === documentId ? "page" : undefined}
+                    className="hover:bg-accent/60 focus-visible:ring-ring aria-[current=page]:bg-accent block w-full rounded-md px-2.5 py-2 text-sm focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+                  >
+                    <span className="block truncate" title={title}>
+                      {title}
+                    </span>
+                    {entries.length > 0 && visibleKeys.length > 0 && (
+                      <div
+                        style={rowGridStyle}
+                        className="mt-1 grid min-w-0 items-center gap-2"
+                      >
+                        {visibleKeys.map((key) => {
+                          const entry = byKey.get(key);
+                          return (
+                            <div key={key} className="min-w-0">
+                              {entry ? renderInboxProperty(entry) : null}
+                            </div>
+                          );
+                        })}
+                        {hasHiddenColumns && (
+                          <div className="flex shrink-0 justify-self-end">
+                            {hiddenEntries.length > 0 ? (
+                              <CustomTooltip
+                                content={
+                                  <div className="ph-no-capture flex flex-col gap-1">
+                                    {hiddenEntries.map((entry) => (
+                                      <div key={entry.key}>
+                                        {renderInboxProperty(entry)}
+                                      </div>
+                                    ))}
                                   </div>
-                                ))}
-                              </div>
-                            }
-                          >
-                            {({ getTriggerProps }) => (
-                              <span
-                                {...getTriggerProps()}
-                                className="inline-flex"
+                                }
                               >
-                                <Badge
-                                  size="sm"
-                                  color="filled"
-                                  text={`+${overflowItemCount}`}
-                                />
-                              </span>
-                            )}
-                          </CustomTooltip>
+                                {({ getTriggerProps }) => (
+                                  <span
+                                    {...getTriggerProps()}
+                                    className="inline-flex"
+                                  >
+                                    <Badge
+                                      size="sm"
+                                      color="filled"
+                                      text={`+${hiddenEntries.length}`}
+                                    />
+                                  </span>
+                                )}
+                              </CustomTooltip>
+                            ) : null}
+                          </div>
                         )}
-                      />
-                    </div>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
+                      </div>
+                    )}
+                  </Link>
+                </li>
+              );
+            },
+          )}
         </ul>
       </nav>
       <div
@@ -341,9 +432,111 @@ export function ReportInboxSidebar({
   );
 }
 
-function renderInboxProperty(
-  entry: ReturnType<typeof getReportProperties>[number],
+function useAlignedPropertyColumns(
+  columnCount: number,
+  sampleSignature: string,
 ) {
+  const measurementRef = useRef<HTMLDivElement>(null);
+  const overflowBadgeRef = useRef<HTMLSpanElement>(null);
+  const [layout, setLayout] = useState<{
+    colWidths: number[];
+    visibleColumnCount: number;
+  }>({
+    colWidths: [],
+    visibleColumnCount: 1,
+  });
+
+  useLayoutEffect(() => {
+    const container = measurementRef.current;
+    if (!container || columnCount === 0) return;
+
+    const measure = () => {
+      const availableWidth = container.clientWidth;
+      if (availableWidth <= 0) return;
+
+      const measuredWidths = Array.from({ length: columnCount }, () => 0);
+      const sampleNodes =
+        container.querySelectorAll<HTMLElement>("[data-prop-col]");
+      for (const node of sampleNodes) {
+        const colIndex = Number(node.dataset.propCol);
+        if (
+          !Number.isInteger(colIndex) ||
+          colIndex < 0 ||
+          colIndex >= columnCount
+        ) {
+          continue;
+        }
+        const width = Math.min(
+          Math.ceil(node.offsetWidth),
+          MAX_PROPERTY_COLUMN_WIDTH_PX,
+        );
+        if (width > measuredWidths[colIndex]) {
+          measuredWidths[colIndex] = width;
+        }
+      }
+
+      const overflowBadgeWidth = Math.ceil(
+        overflowBadgeRef.current?.offsetWidth ?? 28,
+      );
+      const totalAllWidth =
+        measuredWidths.reduce((sum, width) => sum + width, 0) +
+        PROPERTY_COLUMN_GAP_PX * Math.max(0, columnCount - 1);
+
+      let visibleColumnCount = columnCount;
+      if (totalAllWidth > availableWidth + 1) {
+        const budget =
+          availableWidth - overflowBadgeWidth - PROPERTY_COLUMN_GAP_PX;
+        let used = 0;
+        let count = 0;
+        for (let index = 0; index < columnCount; index++) {
+          const next =
+            count === 0
+              ? measuredWidths[index]
+              : used + PROPERTY_COLUMN_GAP_PX + measuredWidths[index];
+          if (next <= budget + 1) {
+            used = next;
+            count++;
+          } else {
+            break;
+          }
+        }
+        visibleColumnCount = Math.max(1, count);
+      }
+
+      setLayout((current) => {
+        if (
+          current.visibleColumnCount === visibleColumnCount &&
+          current.colWidths.length === measuredWidths.length &&
+          current.colWidths.every(
+            (width, index) => width === measuredWidths[index],
+          )
+        ) {
+          return current;
+        }
+        return { colWidths: measuredWidths, visibleColumnCount };
+      });
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => flushSync(measure));
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [columnCount, sampleSignature]);
+
+  return {
+    measurementRef,
+    overflowBadgeRef,
+    colWidths: layout.colWidths,
+    visibleColumnCount: Math.min(
+      layout.visibleColumnCount,
+      Math.max(1, columnCount),
+    ),
+  };
+}
+
+function renderInboxProperty(entry: PropertyEntry) {
   return (
     <span className="text-muted-foreground flex max-w-full min-w-0 items-center gap-1 text-xs">
       <span className="shrink-0">{entry.label}:</span>
