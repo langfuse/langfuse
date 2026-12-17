@@ -602,7 +602,7 @@ A pass's guarantee is tested with only that pass applied, so another pass cannot
 - duplicate output names, `new DuplicateOutputNamePlugin()` from `./outputNames`: `outputNames.test.ts`;
 - CTE names, `new CteNamePlugin()` from `./ctes`: the CTE-name rejections in `nodes.test.ts`;
 - schema references, `new SchemaReferencePlugin()` from `./schemaReferences`: `schemaReferences.test.ts`;
-- large groupings, `new LargeGroupingPlugin(false)` from `./largeGroupings`: `largeGroupings.test.ts`, each key slot and each way a key reaches a large column, rejected without the opt-in and accepted with it;
+- large groupings, `new LargeGroupingPlugin(false)` from `./largeGroupings`: `largeGroupings.test.ts`, each key slot and each way a key reaches a large column, rejected; the opt-in is tested through `compileClickhouseQuery` in the same file;
 - ARRAY JOIN, LIMIT BY, WITH FILL and views are builder plugins, not passes: "builder plugins alone" in `composition.test.ts` renders the builder's own tree, `renderPassOutput(query.toOperationNode())`, and checks each clause survives each pass, views attaching where called.
 
 "compiler passes in production" in `extensions.test.ts` holds `compilerPasses` to the passes these suites test, in order, and checks both entry points run each one. Its first test lists the pass classes by hand: a new pass goes into `compilerPasses`, that list and a suite of its own.

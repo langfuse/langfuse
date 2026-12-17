@@ -27,10 +27,9 @@ import { applyPassOnly } from "./__tests__/passHarness";
 
 const db = getClickhouseKysely();
 const events = () => db.selectFrom("events as e");
-const ownerKey = literal("owner");
 
-const check = (query: ClickhouseCompilable, allow = false) =>
-  applyPassOnly(query, new LargeGroupingPlugin(allow));
+const check = (query: ClickhouseCompilable) =>
+  applyPassOnly(query, new LargeGroupingPlugin(false));
 
 /** A select of `e.name as v` UNIONed with `e.input as v`, as relation `u`. */
 const unionWithInput = () =>
@@ -312,10 +311,6 @@ describe("large-grouping pass alone", () => {
     expect(() => check(query())).toThrow(QueryCompileError);
     expect(() => check(query())).toThrow(message);
     expect(() => check(query())).toThrow("allowLargeGroupings: true");
-  });
-
-  it.each(REJECTED)("accepts %s with the opt-in", (_name, _message, query) => {
-    expect(() => check(query(), true)).not.toThrow();
   });
 
   it.each(ALLOWED)("accepts %s", (_name, query) => {
