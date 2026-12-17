@@ -10,14 +10,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
+import type { MemberInviteSurface } from "@/src/features/rbac/types/memberInviteAnalytics";
 import type * as ApiModule from "@/src/utils/api";
 import type { LockState } from "@/src/features/plan-locks/types";
 
-const { invite, captureExceptionMock, trpcErrorToastMock } = vi.hoisted(() => ({
-  invite: vi.fn(),
-  captureExceptionMock: vi.fn(),
-  trpcErrorToastMock: vi.fn(),
-}));
+const { invite, captureExceptionMock, trpcErrorToastMock, successToastMock } =
+  vi.hoisted(() => ({
+    invite: vi.fn(),
+    captureExceptionMock: vi.fn(),
+    trpcErrorToastMock: vi.fn(),
+    successToastMock: vi.fn(),
+  }));
 
 vi.mock("@sentry/nextjs", () => ({
   captureException: captureExceptionMock,
@@ -26,6 +29,10 @@ vi.mock("@sentry/nextjs", () => ({
 
 vi.mock("@/src/utils/trpcErrorToast", () => ({
   trpcErrorToast: trpcErrorToastMock,
+}));
+
+vi.mock("@/src/features/notifications/showSuccessToast", () => ({
+  showSuccessToast: successToastMock,
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -131,7 +138,10 @@ const trpcServerError = (opts: {
     },
   });
 
-function renderInviteDialog(defaultOrgRole?: Role) {
+function renderInviteDialog(
+  defaultOrgRole?: Role,
+  surface: MemberInviteSurface = "members_settings",
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -152,7 +162,7 @@ function renderInviteDialog(defaultOrgRole?: Role) {
             orgId: "org-1",
             project: { id: "project-1", name: "Support assistant" },
           }}
-          surface="members_settings"
+          surface={surface}
           defaultOrgRole={defaultOrgRole}
         >
           {({ openInviteDialog }) => (
@@ -273,9 +283,10 @@ describe("a retry after some addresses failed", () => {
   afterEach(() => {
     cleanup();
     invite.mockReset();
+    successToastMock.mockClear();
   });
 
-  it("retries only the failed addresses and closes on success", async () => {
+  it("retries only the failed addresses and skips the success toast in members settings", async () => {
     invite
       .mockResolvedValueOnce({
         invited: ["ada@example.com"],
@@ -289,7 +300,7 @@ describe("a retry after some addresses failed", () => {
         addedToProject: [],
         failed: [],
       });
-    renderInviteDialog();
+    renderInviteDialog(undefined, "members_settings");
     addAddresses("ada@example.com", "bob@example.com");
 
     sendInvites();
@@ -300,6 +311,40 @@ describe("a retry after some addresses failed", () => {
 
     await vi.waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(successToastMock).not.toHaveBeenCalled();
+    expect(invite).toHaveBeenLastCalledWith(
+      expect.objectContaining({ emails: ["bob@example.com"] }),
+    );
+  });
+
+  it("counts the earlier send's invites in the toast when opened off members settings", async () => {
+    invite
+      .mockResolvedValueOnce({
+        invited: ["ada@example.com"],
+        added: [],
+        addedToProject: [],
+        failed: [{ email: "bob@example.com", reason: "other" }],
+      })
+      .mockResolvedValueOnce({
+        invited: ["bob@example.com"],
+        added: [],
+        addedToProject: [],
+        failed: [],
+      });
+    renderInviteDialog(undefined, "comments");
+    addAddresses("ada@example.com", "bob@example.com");
+
+    sendInvites();
+    expect(
+      await screen.findByText("1 invite sent. 1 wasn't sent."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await vi.waitFor(() =>
+      expect(successToastMock).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "2 invites sent" }),
+      ),
     );
     expect(invite).toHaveBeenLastCalledWith(
       expect.objectContaining({ emails: ["bob@example.com"] }),

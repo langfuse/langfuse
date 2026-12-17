@@ -265,7 +265,7 @@ export function CreateProjectMemberDialog({
     const isRetry = standingOutcome !== undefined;
     const kept =
       standingOutcome?.failed.filter((f) => !isRetryable(f, hasOpenSeat)) ?? [];
-    // Every send from this dialog counts, edited list or not, so the summary covers them all.
+    // Every send from this dialog counts, edited list or not, so the toast covers them all.
     const sentEarlier = outcome?.sent ?? NOTHING_SENT;
     try {
       const submitResult = await inviteMembers({
