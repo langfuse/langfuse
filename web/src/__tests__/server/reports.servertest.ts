@@ -616,7 +616,11 @@ it("shares and unshares reports with project members, enforces RBAC, and deletes
       },
     },
   });
-  await prisma.user.delete({ where: { id: creator.user.id } });
+  const creatorAppCaller = appRouter.createCaller({
+    ...createInnerTRPCContext({ session: creator.session, headers: {} }),
+    prisma,
+  });
+  await creatorAppCaller.userAccount.delete();
   const creatorIndex = userIds.indexOf(creator.user.id);
   if (creatorIndex !== -1) userIds.splice(creatorIndex, 1);
 

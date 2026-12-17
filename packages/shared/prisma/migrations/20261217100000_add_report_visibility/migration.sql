@@ -17,18 +17,3 @@ ALTER TABLE "reports" ADD CONSTRAINT "reports_owner_id_fkey" FOREIGN KEY ("owner
 
 -- AddCheckConstraint
 ALTER TABLE "reports" ADD CONSTRAINT "reports_private_requires_owner_check" CHECK ("visibility" = 'PROJECT' OR "owner_id" IS NOT NULL);
-
--- Delete private reports before deleting their owner so only project-shared reports remain orphaned.
-CREATE FUNCTION delete_private_reports_on_user_delete() RETURNS TRIGGER AS $$
-BEGIN
-  DELETE FROM "reports"
-  WHERE "owner_id" = OLD."id"
-    AND "visibility" = 'PRIVATE';
-  RETURN OLD;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER "reports_delete_private_on_user_delete"
-BEFORE DELETE ON "users"
-FOR EACH ROW
-EXECUTE FUNCTION delete_private_reports_on_user_delete();
