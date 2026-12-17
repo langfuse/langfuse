@@ -407,6 +407,7 @@ const EVENTS_LARGE_VALUE_COLUMNS = [
 const LARGE_VALUE_COLUMNS = {
   events: EVENTS_LARGE_VALUE_COLUMNS,
   events_truncated: EVENTS_LARGE_VALUE_COLUMNS,
+  traces: ["metadata", "input", "output"],
   scores: ["metadata"],
   topics: ["metadata"],
   topic_facet_summaries: ["metadata"],
