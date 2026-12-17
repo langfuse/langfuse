@@ -22,7 +22,7 @@ import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailP
 import { TraceDetailBody } from "@/src/features/traces/components/TraceDetailBody";
 import { TracePresentationProvider } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 
 const SAMPLE_LIST_KEY = "evaluator-samples";
 
