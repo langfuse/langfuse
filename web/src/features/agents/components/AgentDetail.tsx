@@ -81,12 +81,12 @@ export function AgentDetail({
     [filters, rows],
   );
   const picked = agentDrilldownPick(filters);
-  if (
+  const tableScope: AgentScope =
     rows === "observations" &&
     (cardPick === "model" || cardPick === "tool") &&
     picked[cardPick] !== null
-  )
-    scope.selection = "attributed";
+      ? { name, selection: "attributed" }
+      : scope;
   const options = useEventsFilterOptions({
     projectId,
     agentScope: { name },
@@ -201,7 +201,9 @@ export function AgentDetail({
         </div>
         <Button
           text={
-            scope.selection ? "Named observations in Tracing" : "Open Tracing"
+            tableScope.selection
+              ? "Named observations in Tracing"
+              : "Open Tracing"
           }
           variant="outline"
           href={agentRowsHref(projectId, { name }, range, filters, search)}
@@ -211,7 +213,7 @@ export function AgentDetail({
         <ObservationsEventsTable
           key={rows}
           projectId={projectId}
-          agentScope={scope}
+          agentScope={tableScope}
           externalFilterState={listFilters}
           omittedFilter={AGENT_OMITTED_FILTERS}
           externalDateRange={range}
