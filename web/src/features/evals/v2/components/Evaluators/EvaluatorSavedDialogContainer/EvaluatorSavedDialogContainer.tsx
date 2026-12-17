@@ -757,7 +757,7 @@ export function EvaluatorSavedDialogContainer({
         initialEvaluator={{ ...evaluator, initialVariableMapping: null }}
         {...(isTraceTranscript
           ? {
-              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+              requestedTargetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               lockScope: true,
               initialFilter: supportedRuleFilters,
             }

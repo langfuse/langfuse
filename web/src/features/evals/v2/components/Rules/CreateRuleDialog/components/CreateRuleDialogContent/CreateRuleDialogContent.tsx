@@ -47,7 +47,7 @@ export function CreateRuleDialogContent({
   initialDraft,
   initialFilter,
   initialTargetObject,
-  targetObject,
+  requestedTargetObject,
   lockScope,
   evaluatorSearch,
   onCreated,
@@ -61,7 +61,7 @@ export function CreateRuleDialogContent({
   initialDraft: RuleDraft | undefined;
   initialFilter: FilterState | undefined;
   initialTargetObject?: EvalTargetObject;
-  targetObject?:
+  requestedTargetObject?:
     | ObservationEvalTargetObject
     | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   lockScope?: boolean;
@@ -78,13 +78,13 @@ export function CreateRuleDialogContent({
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const observationTargetObject =
-    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+    requestedTargetObject === EvalTargetObject.TRACE_TRANSCRIPT
       ? undefined
-      : targetObject;
+      : requestedTargetObject;
   const [ruleSetupStore] = useState(() => {
     const ruleTargetObject = resolveInitialRuleTarget({
       initialTargetObject,
-      targetObject,
+      requestedTargetObject,
       traceEvalsAvailable,
       sessionEvalsAvailable,
     });
