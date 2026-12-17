@@ -1071,29 +1071,26 @@ pub(crate) fn resolution_rejection(error: &ResolutionError) -> GatewayRejection 
 /// Status, message, error type and error code of a rejection.
 type Classification = (StatusCode, &'static str, &'static str, &'static str);
 
-fn classify_mcp_resolution(error: &ResolutionError) -> Classification {
-    use ResolutionError as R;
-    match error {
-        R::McpNotEnabled => (
-            StatusCode::FORBIDDEN,
-            "MCP gateway is not enabled in this environment",
-            "permission_error",
-            "mcp_not_enabled",
-        ),
-        R::McpServerNotAllowed => (
-            StatusCode::FORBIDDEN,
-            "MCP server is not allowed by your access policy",
-            "permission_error",
-            "mcp_server_not_allowed",
-        ),
-        _ => (
-            StatusCode::NOT_FOUND,
-            "MCP server not found",
-            "invalid_request_error",
-            "mcp_server_not_found",
-        ),
-    }
-}
+const MCP_NOT_ENABLED: Classification = (
+    StatusCode::FORBIDDEN,
+    "MCP gateway is not enabled in this environment",
+    "permission_error",
+    "mcp_not_enabled",
+);
+
+const MCP_SERVER_NOT_ALLOWED: Classification = (
+    StatusCode::FORBIDDEN,
+    "MCP server is not allowed by your access policy",
+    "permission_error",
+    "mcp_server_not_allowed",
+);
+
+const MCP_SERVER_NOT_FOUND: Classification = (
+    StatusCode::NOT_FOUND,
+    "MCP server not found",
+    "invalid_request_error",
+    "mcp_server_not_found",
+);
 
 fn classify_resolution(error: &ResolutionError) -> Classification {
     use ResolutionError as R;
@@ -1142,9 +1139,9 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "invalid_request_error",
             "no_route",
         ),
-        R::McpNotEnabled | R::McpServerNotAllowed | R::McpServerNotFound => {
-            classify_mcp_resolution(error)
-        }
+        R::McpNotEnabled => MCP_NOT_ENABLED,
+        R::McpServerNotAllowed => MCP_SERVER_NOT_ALLOWED,
+        R::McpServerNotFound => MCP_SERVER_NOT_FOUND,
         R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,
         R::GuardrailBlocked(rejection) => (
             rejection.http_status(),

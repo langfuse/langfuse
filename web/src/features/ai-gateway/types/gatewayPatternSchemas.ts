@@ -2,6 +2,9 @@ import { z } from "zod/v4";
 
 import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
 
+const normalizeExcludeSpacing = (pattern: string) =>
+  isGatewayExcludePattern(pattern) ? `-${pattern.slice(1).trim()}` : pattern;
+
 const hasNonEmptyExclude = (pattern: string) =>
   !isGatewayExcludePattern(pattern) || pattern.slice(1).trim().length > 0;
 
@@ -28,7 +31,8 @@ export function createGatewayPatternSchemas(options: {
       options.maxLength,
       `${capitalized} must be at most ${options.maxLength} characters`,
     )
-    .refine(hasNonEmptyExclude, "Exclude pattern cannot be empty");
+    .refine(hasNonEmptyExclude, "Exclude pattern cannot be empty")
+    .transform(normalizeExcludeSpacing);
 
   const formSchema = z
     .array(patternSchema)

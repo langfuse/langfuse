@@ -57,7 +57,7 @@ const GatewayMcpEffectivePolicySchema = GatewayMcpAccessConfigSchema.transform(
     includes: patterns.filter((pattern) => !isGatewayExcludePattern(pattern)),
     excludes: patterns
       .filter(isGatewayExcludePattern)
-      .map((pattern) => pattern.slice(1))
+      .map((pattern) => pattern.slice(1).trim())
       .filter((term) => term.length > 0),
   }),
 );

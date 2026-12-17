@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { describeGatewayModelPattern } from "@/src/features/ai-gateway/fns/describeGatewayModelPattern";
 import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
+import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 
 const models = [
   "openai:gpt-5",
@@ -30,8 +31,9 @@ describe("matchesGatewayPatterns", () => {
     );
   });
 
-  it("ignores case, like the pattern suggestions", () => {
-    expect(allowed(["*GPT-5*", "-OpenAI:*Mini"])).toEqual(["openai:gpt-5"]);
+  it("ignores case and strips whitespace after leading exclude dash", () => {
+    expect(allowed(["*GPT-5*", "- OpenAI:*Mini"])).toEqual(["openai:gpt-5"]);
+    expect(toTypedGatewayPattern("- github:delete_*")).toBe("-github:delete_*");
   });
 
   it("describes what each pattern does", () => {

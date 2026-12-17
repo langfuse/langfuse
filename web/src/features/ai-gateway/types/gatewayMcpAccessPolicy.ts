@@ -6,10 +6,20 @@ import type { GatewayTargetAssignment } from "@/src/features/ai-gateway/types/ga
 export const GatewayMcpAccessConfigSchema = z
   .object({
     patterns: z
-      .array(z.string().trim().toLowerCase())
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .transform((pattern) =>
+            pattern.startsWith("-") ? `-${pattern.slice(1).trim()}` : pattern,
+          ),
+      )
       .default([])
       .transform((patterns) => [
-        ...new Set(patterns.filter((pattern) => pattern.length > 0)),
+        ...new Set(
+          patterns.filter((pattern) => pattern.length > 0 && pattern !== "-"),
+        ),
       ]),
   })
   .strict();

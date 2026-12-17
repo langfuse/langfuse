@@ -111,9 +111,13 @@ export function GatewayPatternsInput({
       return;
     }
     const pattern = option.value;
+    const lowerPattern = pattern.toLowerCase();
+    const alreadySelected = patterns.some(
+      (item) => item.toLowerCase() === lowerPattern,
+    );
     onPatternsChange(
-      patterns.includes(pattern)
-        ? patterns.filter((item) => item !== pattern)
+      alreadySelected
+        ? patterns.filter((item) => item.toLowerCase() !== lowerPattern)
         : [...patterns, pattern],
     );
   };
@@ -183,7 +187,10 @@ function isSuggestionChecked(
   patterns: readonly string[],
   emptyRepresentsAll: boolean,
 ) {
-  if (pattern !== null) return patterns.includes(pattern);
+  if (pattern !== null) {
+    const lowerPattern = pattern.toLowerCase();
+    return patterns.some((item) => item.toLowerCase() === lowerPattern);
+  }
   if (emptyRepresentsAll) return patterns.length === 0;
   return patterns.includes("*");
 }
@@ -192,13 +199,15 @@ function addGatewayPatterns(
   patterns: readonly string[],
   draft: string,
 ): string[] {
-  return [
-    ...new Set([
-      ...patterns,
-      ...draft.split(",").flatMap((text) => {
-        const pattern = toTypedGatewayPattern(text);
-        return pattern === null ? [] : [pattern];
-      }),
-    ]),
-  ];
+  const seen = new Set(patterns.map((pattern) => pattern.toLowerCase()));
+  const next = [...patterns];
+  for (const text of draft.split(",")) {
+    const pattern = toTypedGatewayPattern(text);
+    if (pattern === null) continue;
+    const lower = pattern.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    next.push(pattern);
+  }
+  return next;
 }

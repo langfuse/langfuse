@@ -17,7 +17,8 @@ export function matchesGatewayPatterns(
   );
   const excludes = lowerCasePatterns
     .filter(isGatewayExcludePattern)
-    .map((pattern) => pattern.slice(1));
+    .map((pattern) => pattern.slice(1).trim())
+    .filter((term) => term.length > 0);
   const isIncluded =
     includes.length === 0 ||
     includes.some((pattern) => matchesGatewayGlob(pattern, lowerSlug));
