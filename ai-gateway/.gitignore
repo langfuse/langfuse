@@ -1,1 +1,4 @@
 /target/
+
+# Local credential helper for signing in to the AI gateway with Langfuse OAuth; not distributed.
+/scripts/langfuse-gateway-token.mjs
