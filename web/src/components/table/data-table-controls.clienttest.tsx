@@ -12,6 +12,7 @@ import {
 import {
   useSidebarFilterState,
   type CategoricalUIFilter,
+  type TextFilterEntry,
   type UIFilter,
 } from "@/src/features/filters/hooks/useSidebarFilterState";
 import type { FilterConfig } from "@/src/features/filters/lib/filter-config";
@@ -398,6 +399,36 @@ describe("CategoricalFacet", () => {
 
     expect(screen.getByText("AGENT")).toBeInTheDocument();
     expect(screen.queryByText("No options found")).not.toBeInTheDocument();
+  });
+
+  it("hides the Select/Text tabs on an empty facet, but keeps them for an applied text filter", () => {
+    const emptyFacet = (textFilters: TextFilterEntry[]) => (
+      <AccordionPrimitive.Root type="multiple" value={["name"]}>
+        <CategoricalFacet
+          label="Name"
+          filterKey="name"
+          expanded
+          loading={false}
+          options={[]}
+          counts={new Map()}
+          value={[]}
+          onChange={() => {}}
+          isActive={textFilters.length > 0}
+          isDisabled={false}
+          onReset={() => {}}
+          textFilters={textFilters}
+          onTextFilterAdd={() => {}}
+          onTextFilterRemove={() => {}}
+        />
+      </AccordionPrimitive.Root>
+    );
+    const { rerender } = render(emptyFacet([]), { wrapper: LayerProvider });
+
+    expect(screen.getByText("No options found")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Text" })).not.toBeInTheDocument();
+
+    rerender(emptyFacet([{ operator: "contains", value: "chat" }]));
+    expect(screen.getByRole("tab", { name: "Text" })).toBeInTheDocument();
   });
 
   it("shows Clear for active selected values even when the backend returns no options", () => {
@@ -1032,7 +1063,7 @@ describe("DataTableControls facet ordering", () => {
       </LayerProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Alpha All" }));
+    fireEvent.click(screen.getByRole("button", { name: "Alpha" }));
     const toggled = captureSpy.mock.calls.filter(
       ([event]) => event === "filters:facet_toggled",
     );
@@ -1152,27 +1183,6 @@ describe("DataTableControls facet ordering", () => {
       </LayerProvider>,
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
-  });
-
-  it("shows the 'what is selected' summary in the facet header", () => {
-    render(
-      <LayerProvider>
-        <DataTableControls
-          queryFilter={queryFilter([
-            {
-              ...categoricalFilter("alpha", "Alpha", true),
-              value: ["x", "y"],
-              options: ["x", "y", "z"],
-            },
-            categoricalFilter("beta", "Beta", false),
-          ])}
-        />
-      </LayerProvider>,
-    );
-
-    expect(screen.getByText("2 selected")).toBeInTheDocument();
-    // Inactive checkbox facet reads "All" — all-checked means no filter.
-    expect(screen.getByText("All")).toBeInTheDocument();
   });
 });
 
@@ -1449,8 +1459,8 @@ describe("DataTableControls facet-name search", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByText("Environment")).toBeVisible();
-    // The selection was never touched — its header summary still reads it.
-    expect(screen.getByText("x")).toBeInTheDocument();
+    // The selection was never touched — its header still offers Clear.
+    expect(screen.getByLabelText("Clear User ID filter")).toBeInTheDocument();
   });
 
   it("reaches the no-match state with a filter active, without touching it", () => {
@@ -1483,9 +1493,9 @@ describe("DataTableControls facet-name search", () => {
     expect(mutations).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    // Back in full, selection intact — its header summary still reads it.
+    // Back in full, selection intact — its header still offers Clear.
     expect(screen.getByText("User ID")).toBeVisible();
-    expect(screen.getByText("x")).toBeInTheDocument();
+    expect(screen.getByLabelText("Clear User ID filter")).toBeInTheDocument();
     expect(mutations).toEqual([]);
   });
 

@@ -10,12 +10,12 @@ const displayValue = (
 ): string => displayByValue?.get(value) ?? (value === "" ? "(empty)" : value);
 
 /**
- * One-line header summary answering "what is selected?" for a facet.
+ * One-line summary answering "what is selected?" for a facet.
  *
  * The root ambiguity this resolves: for checkbox facets, all-checked means
  * "no filter" (computeSelectedValues reports every option as selected), so
  * the checkbox list alone cannot tell "everything kept on purpose" apart
- * from "not filtered". The header therefore states it explicitly:
+ * from "not filtered". The summary therefore states it explicitly:
  * - inactive checkbox facets read "All"
  * - active facets read a compact description of the applied filter
  *   (the single selected value, "N selected", "N excluded", a numeric
@@ -124,48 +124,6 @@ export function getFacetSummary(filter: UIFilter): string | null {
   if (!filter.isActive) return null;
   if (filter.value.length === 1) return filter.value[0].key;
   return `${filter.value.length} conditions`;
-}
-
-/**
- * The single option value a categorical facet's summary refers to, or null
- * when the summary is not about exactly one value (counts, text filters,
- * inactive "All", …). Lets the header chip reuse the facet's per-value
- * color coding (renderIcon) — e.g. the Status chip carries the level color.
- * Mirrors getFacetSummary's single-value branches.
- */
-export function getFacetSummaryValue(filter: UIFilter): string | null {
-  if (filter.type !== "categorical") return null;
-  if (filter.conditionCount !== undefined) return null;
-  if (filter.textFilters && filter.textFilters.length > 0) return null;
-
-  if (!filter.isActive) {
-    // inactive strict-subset kept set (managed environments) with one value
-    if (
-      filter.options.length > 0 &&
-      filter.value.length === 1 &&
-      filter.value.length < filter.options.length
-    ) {
-      return filter.value[0];
-    }
-    return null;
-  }
-
-  if (filter.operator === "none of") {
-    const kept = new Set(filter.value);
-    const excluded =
-      filter.excludedValues ??
-      filter.options.filter((option) => !kept.has(option));
-    return excluded.length === 1 ? excluded[0] : null;
-  }
-
-  if (
-    filter.value.length === 1 &&
-    (filter.operator !== undefined ||
-      filter.value.length < filter.options.length)
-  ) {
-    return filter.value[0];
-  }
-  return null;
 }
 
 /** Better of two ranks when either string may not match at all. */

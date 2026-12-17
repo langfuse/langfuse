@@ -238,9 +238,13 @@ export function CategoricalFilterSelect({
         </>
       )}
       {!loading && visibleOptionValues.length === 0 && (
-        // px-2 on top of the outer px-3 = the checkbox rows' inset, so empty
-        // states don't stick to the panel edge.
-        <div className="text-muted-foreground px-2 py-1 text-xs">
+        // pl-7.5 on top of the outer px-3 = the facet title's left edge.
+        <div
+          className={cn(
+            "text-muted-foreground py-1 pr-2 text-xs",
+            compact ? "pl-2" : "pl-7.5",
+          )}
+        >
           {emptyFacetContent(filterKey, tableName)}
         </div>
       )}
@@ -313,9 +317,8 @@ export function CategoricalFilterSelect({
                 rel="noopener noreferrer"
                 className="hover:text-foreground underline"
               >
-                See docs
-              </a>{" "}
-              on how to add environments to your {tableName}.
+                Add environments
+              </a>
             </div>
           ) : null}
         </>
@@ -457,8 +460,6 @@ function emptyFacetContent(filterKey: string, tableName: string): ReactNode {
         to learn how to add sessions to your {tableName}.
       </span>
     );
-  if (filterKey === "name")
-    return <span>No {tableName} names found in the given time range.</span>;
   if (filterKey === "tags")
     return (
       <span>
