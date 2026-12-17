@@ -85,7 +85,7 @@ JS
   while read -r mod names; do echo "export { $names } from \"$S/$mod\";"; done <<'EOF'
 CrashModal/CrashModal CrashModal
 GroupedScoreBadges GroupedScoreBadges
-ItemBadge ItemBadge, ItemTypeIcon
+ItemBadge ItemBadge
 MediaFileCard/MediaFileCard MediaFileCard
 MediaTag/MediaTag MediaTag
 OrganizationDropdownMenu/OrganizationDropdownMenu OrganizationDropdownMenu
