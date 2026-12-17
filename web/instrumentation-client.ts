@@ -80,10 +80,11 @@ Sentry.init({
       return null;
     }
 
-    // Drop httpClient 502/503/504 (ALB/nginx/Cloudflare could not reach the
-    // app). The tRPC seam already breadcrumbs the matching HTML-body parse
-    // failure; this removes the duplicate unhandled HTTP Client Error. HTTP 500
-    // on tRPC/public API is kept. See isNoisyHttpClientGatewayEvent.
+    // Drop httpClient 502/503/504 and Cloudflare origin-error 520–530
+    // (ALB/nginx/Cloudflare could not reach the app). The tRPC seam already
+    // breadcrumbs the matching HTML-body parse failure; this removes the
+    // duplicate unhandled HTTP Client Error. HTTP 500 on tRPC/public API is
+    // kept. See isNoisyHttpClientGatewayEvent.
     if (isNoisyHttpClientGatewayEvent(event)) {
       return null;
     }

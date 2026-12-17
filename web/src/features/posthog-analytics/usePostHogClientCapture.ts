@@ -302,6 +302,8 @@ const events = {
   ],
   playground: [
     "execute_button_click",
+    // Bounded failure metadata only (errorOrigin, errorCategory, optional httpStatus, mode flags) — never error text.
+    "run_failed",
     "save_to_new_prompt_button_click",
     "save_to_prompt_version_button_click",
   ],
@@ -406,6 +408,7 @@ const events = {
   // props carry user content.
   version_update: ["banner_shown", "reload_clicked", "dismissed"],
   notification: ["click_link", "dismiss_notification"],
+  reports: ["export_markdown"],
   // User-visible toast denominator. Metadata only: `path` is a static tRPC
   // procedure, `operation` is a static action id, and `errorId` is the opaque
   // ID shown in the toast. Never send toast text or error payloads.
@@ -505,6 +508,9 @@ const events = {
     "map_refreshed",
     "snapshot_started",
     "map_selected",
+    "facet_update_offer_viewed",
+    "facet_update_dialog_opened",
+    "facet_update_applied",
     "topic_selected",
     "results_view_select",
     "cost_estimate_started",

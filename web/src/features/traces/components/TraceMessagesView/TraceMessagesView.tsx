@@ -169,7 +169,7 @@ function TraceViewTabBar({
     enabled: showSessionNavigation,
   });
   return (
-    <div className="flex shrink-0 items-center border-b px-2">
+    <div className="flex shrink-0 items-center border-b pr-2">
       {/* The list fills its parent, so this wrapper keeps it as wide as its tabs. */}
       <div
         className="shrink-0"

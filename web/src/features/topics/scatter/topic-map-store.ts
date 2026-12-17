@@ -17,7 +17,6 @@ export function createTopicMapStore() {
     hoverToken: 0,
     isFullscreen: false,
     reducedMotion: true,
-    fullscreenError: false,
   }));
 }
 

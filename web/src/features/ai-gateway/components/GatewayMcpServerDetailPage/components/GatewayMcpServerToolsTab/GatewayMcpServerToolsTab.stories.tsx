@@ -80,6 +80,7 @@ const meta = preview.meta({
     error: null,
     isToolsCapabilityDisabled: false,
     canManage: true,
+    accessPoliciesHref: "/organization/org-demo/ai-gateway/mcp?tab=policies",
     isRefreshing: false,
     onRefresh: fn(),
   },
@@ -152,6 +153,7 @@ export const RequiresApiKeyAuthentication = meta.story({
 export const ReadOnlyMember = meta.story({
   args: {
     canManage: false,
+    accessPoliciesHref: undefined,
   },
 });
 

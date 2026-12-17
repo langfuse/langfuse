@@ -20,6 +20,10 @@ import {
   useDashboardQueryScheduler,
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { useAgentAccess } from "./hooks/useAgentAccess";
+import {
+  type AgentDiscovery,
+  useAgentDiscovery,
+} from "./hooks/useAgentDiscovery";
 import { agentNameSnapshotScope } from "./lib/nameSnapshot";
 import { AgentGallery } from "./components/AgentGallery";
 import { AgentDetail } from "./components/AgentDetail";
@@ -60,6 +64,21 @@ export default function AgentsPage() {
       userId={session.data?.user?.id ?? ""}
     />
   );
+}
+
+/** Stands in for a period without bounds, whose names are never read. */
+const NO_PERIOD: AbsoluteTimeRange = { from: new Date(0), to: new Date(0) };
+
+/** A relative selection resolves once per period, shared by every request. */
+function usePeriodRange(period: string, timeRange: TimeRange) {
+  const [resolved, setResolved] = useState(() => ({
+    period,
+    range: toAbsoluteTimeRange(timeRange),
+  }));
+  if (resolved.period === period) return resolved.range;
+  const next = { period, range: toAbsoluteTimeRange(timeRange) };
+  setResolved(next);
+  return next.range;
 }
 
 function AgentsWorkspace({
@@ -107,6 +126,18 @@ function AgentsWorkspace({
     setNavigation(CLEAR_AGENT_SELECTION);
   };
   const rangeToken = rangeToString(timeRange);
+  const period =
+    projectId + ":" + (cards ? "cards" : "list") + ":" + rangeToken;
+  const range = usePeriodRange(period, timeRange);
+  const scope = agentNameSnapshotScope(userId, projectId, rangeToken);
+  const discovery = useAgentDiscovery(projectId, scope, range ?? NO_PERIOD, {
+    enabled: all && range !== null,
+  });
+  // The switcher lays out a list: it waits for the first names and stays away when there are none.
+  const showSwitcher =
+    all &&
+    (discovery.names.length > 0 ||
+      (!discovery.isPending && discovery.failed > 0));
   const preset = DASHBOARD_AGGREGATION_OPTIONS.find(
     (option) => "range" in timeRange && option === timeRange.range,
   );
@@ -124,7 +155,7 @@ function AgentsWorkspace({
         hideTitleRow: name !== undefined,
         breadcrumb,
         titleBadges: <FeatureReleaseStatus status="internal" />,
-        actionButtonsLeft: all ? <AgentViewToggle /> : undefined,
+        actionButtonsLeft: showSwitcher ? <AgentViewToggle /> : undefined,
       }}
     >
       <PageHeaderControlsPortal>
@@ -136,12 +167,13 @@ function AgentsWorkspace({
         />
       </PageHeaderControlsPortal>
       <AgentPeriod
-        key={projectId + ":" + (cards ? "cards" : "list") + ":" + rangeToken}
+        key={period}
         projectId={projectId}
         name={name}
         cards={cards}
-        scope={agentNameSnapshotScope(userId, projectId, rangeToken)}
-        timeRange={timeRange}
+        scope={scope}
+        range={range}
+        discovery={discovery}
         changePeriod={
           canExpandPeriod
             ? () => changeTimeRange({ range: "last30Days" })
@@ -158,7 +190,8 @@ function AgentPeriod({
   name,
   cards,
   scope,
-  timeRange,
+  range,
+  discovery,
   changePeriod,
   onDateRangeChange,
 }: {
@@ -166,18 +199,32 @@ function AgentPeriod({
   name: string | undefined;
   cards: boolean;
   scope: string;
-  timeRange: TimeRange;
+  range: AbsoluteTimeRange | null;
+  /** The list's names, read by the page so its header can follow them. */
+  discovery: AgentDiscovery;
   changePeriod?: () => void;
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
 }) {
-  // A relative selection resolves once per mounted period, shared by every request.
-  const [range] = useState(() => toAbsoluteTimeRange(timeRange));
   const scheduler = useDashboardQueryScheduler({ maxConcurrent: 3 });
   if (!range)
     return (
       <p className="p-3 text-sm">Select a bounded period to view agents.</p>
     );
-  const Gallery = cards ? AgentGallery : AgentSplitView;
+  const list = cards ? (
+    <AgentGallery
+      projectId={projectId}
+      scope={scope}
+      range={range}
+      changePeriod={changePeriod}
+    />
+  ) : (
+    <AgentSplitView
+      projectId={projectId}
+      discovery={discovery}
+      range={range}
+      changePeriod={changePeriod}
+    />
+  );
   return (
     <DashboardQuerySchedulerProvider store={scheduler}>
       {name !== undefined ? (
@@ -192,12 +239,7 @@ function AgentPeriod({
           />
         </div>
       ) : (
-        <Gallery
-          projectId={projectId}
-          scope={scope}
-          range={range}
-          changePeriod={changePeriod}
-        />
+        list
       )}
     </DashboardQuerySchedulerProvider>
   );

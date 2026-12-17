@@ -336,6 +336,8 @@ jobs:
         run: node --test scripts/vitest/ci-reporter.test.mjs
       - name: merge gate tests
         run: node --test scripts/ci/merge-gate.test.mjs
+      - name: notify slack failure action tests
+        run: node --test scripts/ci/notify-slack-failure.test.mjs
       - name: release script tests
         run: bash scripts/release.test.sh
       - name: Load default env
@@ -2004,6 +2006,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2012,6 +2015,7 @@ jobs:
         uses: ./.github/actions/notify-slack-failure
         with:
           message: "❌ CI failed on ${{ github.ref_name }}"
+          severity: ${{ startsWith(github.ref, 'refs/tags/') && 'PROD' || 'CI' }}
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
           ignore-job: all-ci-passed
 
@@ -2468,6 +2472,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2476,4 +2481,5 @@ jobs:
         uses: ./.github/actions/notify-slack-failure
         with:
           message: "❌ Docker release failed on ${{ github.ref_name }}"
+          severity: PROD
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}

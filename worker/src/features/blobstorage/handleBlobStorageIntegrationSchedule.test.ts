@@ -36,6 +36,7 @@ vi.mock("@langfuse/shared/src/server", () => ({
     getInstance: () => ({ addBulk, clean: vi.fn() }),
   },
   QueueJobs: { BlobStorageIntegrationProcessingJob: "job" },
+  BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES: 20,
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   recordDistribution,
   recordIncrement,
@@ -128,6 +129,37 @@ describe("handleBlobStorageIntegrationSchedule", () => {
         job.data.payload.projectId,
     );
     expect(enqueued).toEqual(["due", "never-synced"]);
+  });
+
+  it("enqueues an export due at this run despite a slightly slow clock, but not one due at the next run", async () => {
+    // The 12:00 run reads a clock 30 s behind.
+    vi.setSystemTime(new Date("2026-09-28T11:59:30.000Z"));
+    findMany.mockResolvedValue([
+      {
+        projectId: "due-now",
+        exportFrequency: "hourly",
+        lastSyncAt: new Date("2026-09-28T10:40:00.000Z"),
+        nextSyncAt: new Date("2026-09-28T12:00:00.000Z"),
+        backfill: false,
+        ...withCloudConfig(null),
+      },
+      {
+        projectId: "due-next-run",
+        exportFrequency: "hourly",
+        lastSyncAt: new Date("2026-09-28T11:00:00.000Z"),
+        nextSyncAt: new Date("2026-09-28T12:20:00.000Z"),
+        backfill: false,
+        ...withCloudConfig(null),
+      },
+    ]);
+
+    await handleBlobStorageIntegrationSchedule();
+
+    const enqueued = addBulk.mock.calls[0][0].map(
+      (job: { data: { payload: { projectId: string } } }) =>
+        job.data.payload.projectId,
+    );
+    expect(enqueued).toEqual(["due-now"]);
   });
 
   it("emits staleness even when nothing is due", async () => {

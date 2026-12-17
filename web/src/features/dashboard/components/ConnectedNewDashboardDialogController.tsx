@@ -26,8 +26,8 @@ export function ConnectedNewDashboardDialogController({
         <NewDashboardDialog
           pending={halo.status === "pending"}
           halo={
-            halo.status === "ready"
-              ? { openAssistant: halo.openAssistant, submit: halo.submit }
+            halo.status === "ready" || halo.status === "aiFeaturesOff"
+              ? halo
               : undefined
           }
           templates={dashboardTemplates}

@@ -4,6 +4,7 @@ Show as few toasts as possible. Render errors and confirmations inline where the
 
 - **Missing or forbidden main entity:** Render a full-page `ErrorPage` and silence the query toast with `meta.silentHttpCodes`.
 - **Background or secondary queries:** Fail quietly with `ErrorBanner` (panels, cards, tiles), `InlineErrorState` (table cells, dropdowns), or `"–"`, and silence the toast via `meta.silentAllErrors` or `meta.silentHttpCodes`, including `422` resource limits and failed refetches over stale data.
+- **Global query error seam:** Background refetches that fail while cached data is still on screen (`query.state.data !== undefined`, including loaded infinite queries, `initialData`, and refetched suspense queries) stay silent while still reporting to Sentry; user-initiated infinite pagination (`fetchNextPage`/`fetchPreviousPage`) and `placeholderData`/`keepPreviousData` queries whose placeholder drops on error still toast.
 - **Failed user actions (mutations):** Show the error inline where the action happened (`FormError`, dialog error, or next to the button) using `useMutation({ onError })` to replace the global toast (a per-call `onError` on `mutate`/`mutateAsync` still toasts).
 - **Known permissions:** Disable the control and wrap it in `DisabledActionTooltip` explaining why instead of letting the request fail.
 - **Slow or async jobs:** Show an inline pending state (`Spinner` or a loading button) or optimistic UI, not a success toast.

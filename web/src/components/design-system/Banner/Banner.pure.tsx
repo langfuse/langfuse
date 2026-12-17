@@ -11,6 +11,7 @@ import {
   type IconComponent,
 } from "@langfuse/icons";
 
+import { DisabledActionTooltip } from "../DisabledActionTooltip/DisabledActionTooltip.pure";
 import { Spinner } from "../Spinner/Spinner.pure";
 
 type BannerVariant = "neutral" | "info" | "success" | "warning" | "error";
@@ -75,10 +76,17 @@ export type BannerAction = {
   | {
       onClick: () => void;
       disabled?: boolean;
+      disabledReason?: string;
       isLoading?: boolean;
       href?: never;
     }
-  | { href: string; onClick?: never; disabled?: never; isLoading?: never }
+  | {
+      href: string;
+      onClick?: never;
+      disabled?: never;
+      disabledReason?: never;
+      isLoading?: never;
+    }
 );
 
 type BannerProps = {
@@ -102,18 +110,30 @@ function BannerActionItem({ action }: { action: BannerAction }) {
 
   if (action.href === undefined) {
     const isLoading = Boolean(action.isLoading);
-    return (
+    const isDisabled =
+      Boolean(action.disabled) || isLoading || Boolean(action.disabledReason);
+    const button = (
       <button
         type="button"
         className={actionClassName}
-        disabled={action.disabled || isLoading}
+        disabled={isDisabled}
         aria-busy={isLoading || undefined}
-        onClick={isLoading ? undefined : action.onClick}
+        onClick={isDisabled ? undefined : action.onClick}
       >
         {isLoading ? <Spinner size="xs" /> : icon}
         {action.text}
       </button>
     );
+
+    if (action.disabledReason && !isLoading) {
+      return (
+        <DisabledActionTooltip label={action.disabledReason}>
+          {button}
+        </DisabledActionTooltip>
+      );
+    }
+
+    return button;
   }
 
   const isExternal =

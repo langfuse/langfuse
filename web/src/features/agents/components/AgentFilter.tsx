@@ -5,9 +5,10 @@ import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { rangeToString } from "@/src/utils/date-range-utils";
 import { useCanViewAgents } from "../hooks/useCanViewAgents";
-import { useAgentDiscovery } from "../hooks/useAgentDiscovery";
-import { useAgentNameConfirmation } from "../hooks/useAgentNameConfirmation";
-import { exactAgentOptions, isCappedFacetValue } from "../lib/discovery";
+import {
+  AGENT_NAMES_UNAVAILABLE,
+  useAgentNameLookup,
+} from "../hooks/useAgentNameLookup";
 import { agentNameSnapshotScope } from "../lib/nameSnapshot";
 import { MAX_AGENT_NAME_QUERY_LENGTH } from "../lib/agentLinks";
 
@@ -20,30 +21,18 @@ type AgentFilterProps = {
   onValueChange: (name: string | null) => void;
   requireRun?: boolean;
   onRequireRunChange?: (requireRun: boolean) => void;
-  children?: (controls: {
-    control: ReactNode;
-    observed: Array<{ value: string }>;
-  }) => ReactNode;
   fallback?: ReactNode;
 };
 
 /** Native single-select scope, with the same authorized discovery as the gallery. */
-export function AgentFilter({
-  children,
-  fallback = null,
-  ...props
-}: AgentFilterProps) {
+export function AgentFilter({ fallback = null, ...props }: AgentFilterProps) {
   return (
     <AgentFilterAccess
       projectId={props.projectId}
       rangeToken={props.rangeToken ?? rangeToString(props.dateRange)}
       fallback={fallback}
     >
-      {(scope) => (
-        <AgentFilterOptions key={scope} {...props} scope={scope}>
-          {children}
-        </AgentFilterOptions>
-      )}
+      {(scope) => <AgentFilterOptions key={scope} {...props} scope={scope} />}
     </AgentFilterAccess>
   );
 }
@@ -78,7 +67,6 @@ function AgentFilterOptions({
   requireRun,
   onRequireRunChange,
   scope,
-  children,
 }: Pick<
   AgentFilterProps,
   | "projectId"
@@ -87,56 +75,18 @@ function AgentFilterOptions({
   | "onValueChange"
   | "requireRun"
   | "onRequireRunChange"
-  | "children"
 > & { scope: string }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const discovery = useAgentDiscovery(projectId, scope, dateRange);
   const searchTerm = search.trim().toLocaleLowerCase();
-  const candidates = discovery.names.filter((agent) =>
-    agent.name.toLocaleLowerCase().includes(searchTerm),
-  );
-  const confirmations = useAgentNameConfirmation(
+  const lookup = useAgentNameLookup({
     projectId,
-    (open || children !== undefined) && !discovery.accessDenied
-      ? [
-          ...new Map(
-            discovery.names
-              .filter((agent) => isCappedFacetValue(agent.name))
-              .slice(0, 20)
-              .concat(
-                candidates
-                  .filter((agent) => isCappedFacetValue(agent.name))
-                  .slice(0, 20),
-              )
-              .map((agent) => [agent.name, agent]),
-          ).values(),
-        ]
-      : [],
+    scope,
     dateRange,
-  );
-  const exactNames = exactAgentOptions(discovery.names, confirmations);
-  const confirmationValues = [...confirmations.values()];
-  const lookupLimited =
-    discovery.capped ||
-    confirmationValues.some(
-      (result) => result.status === "success" && result.capped,
-    );
-  const incompleteNames = confirmationValues.some(
-    (result) =>
-      result.status === "error" ||
-      (result.status === "success" && result.partial),
-  );
-  const loadingNames =
-    (discovery.isPending && discovery.names.length === 0) ||
-    (exactNames.length === 0 &&
-      confirmationValues.some((result) => result.status === "loading"));
-  const observed = exactNames
-    .filter(
-      (name) => encodeURIComponent(name).length <= MAX_AGENT_NAME_QUERY_LENGTH,
-    )
-    .map((value) => ({ value }));
-  const options = exactNames
+    confirm: open,
+    searchTerm,
+  });
+  const options = lookup.names
     .filter((name) => name.toLocaleLowerCase().includes(searchTerm))
     .map((name) => {
       const option = { value: name, label: name };
@@ -148,33 +98,22 @@ function AgentFilterOptions({
         };
       return option;
     });
-  const retryNames = () => {
-    if (discovery.failed) discovery.retry();
-    for (const result of confirmationValues)
-      if (
-        result.status === "error" ||
-        (result.status === "success" && result.partial)
-      )
-        result.retry();
-    if (!discovery.failed && !incompleteNames) discovery.refresh();
-  };
   const actionLabel = (() => {
-    if (lookupLimited && (discovery.failed || incompleteNames))
+    if (lookup.limited && lookup.failed)
       return "Retry names · lookup limit reached";
-    if (discovery.failed || incompleteNames) return "Retry unavailable names";
-    if (lookupLimited) return "Refresh names · lookup limit reached";
+    if (lookup.failed) return "Retry unavailable names";
+    if (lookup.limited) return "Refresh names · lookup limit reached";
     return "Refresh agent names";
   })();
   const emptyMessage = (() => {
-    if (discovery.accessDenied) return "Agent names are no longer available.";
-    if (lookupLimited)
+    if (lookup.accessDenied) return AGENT_NAMES_UNAVAILABLE;
+    if (lookup.limited)
       return "Name lookup reached its limit. Narrow the period.";
-    if (discovery.failed || incompleteNames)
-      return "Some agent names could not load.";
+    if (lookup.failed) return "Some agent names could not load.";
     if (searchTerm) return "No matching agents.";
     return "No agents in this period.";
   })();
-  const control = (
+  return (
     <div className="ph-no-capture flex max-w-full flex-wrap items-center gap-2">
       <div className="w-52 max-w-full min-w-0">
         <ControlledSelectInput
@@ -200,17 +139,17 @@ function AgentFilterOptions({
           }}
           openState={{ open, onOpenChange: setOpen }}
           loading={
-            loadingNames ? { message: "Loading agent names…" } : undefined
+            lookup.loading ? { message: "Loading agent names…" } : undefined
           }
-          disabled={discovery.accessDenied}
-          error={discovery.failed > 0 || incompleteNames}
+          disabled={lookup.accessDenied}
+          error={lookup.failed}
           emptyMessage={emptyMessage}
           virtualized={options.length > 40}
           dropdownWidth="wide"
           callToActionOption={{
             label: actionLabel,
             position: "last",
-            onSelect: retryNames,
+            onSelect: lookup.retry,
           }}
         />
       </div>
@@ -219,11 +158,10 @@ function AgentFilterOptions({
           text="Recorded starts"
           variant="outline"
           aria-pressed={requireRun === true}
-          disabled={discovery.accessDenied}
+          disabled={lookup.accessDenied}
           onClick={() => onRequireRunChange(requireRun !== true)}
         />
       )}
     </div>
   );
-  return children ? children({ control, observed }) : control;
 }
