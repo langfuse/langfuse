@@ -419,7 +419,7 @@ fn try_parse_legacy_client_response(
         session_id,
         raw_body: Some(raw_body.clone()),
         params_raw: None,
-        trace_headers: headers.clone(),
+        trace_headers: HeaderMap::new(),
     }))
 }
 
@@ -609,7 +609,16 @@ pub(crate) fn check_request_capabilities(
         let response_id = request.id.as_ref().unwrap_or(&Value::Null);
         return match action {
             DisabledAction::EmptyList(field) => {
-                CapabilityDecision::Synthetic(jsonrpc_result(response_id, &json!({ field: [] })))
+                let result = match request.era {
+                    McpProtocolEra::Modern => json!({
+                        "resultType": "complete",
+                        "ttlMs": 0,
+                        "cacheScope": "private",
+                        field: [],
+                    }),
+                    McpProtocolEra::Legacy => json!({ field: [] }),
+                };
+                CapabilityDecision::Synthetic(jsonrpc_result(response_id, &result))
             }
             DisabledAction::MethodNotFound => CapabilityDecision::Synthetic(jsonrpc_error(
                 response_id,

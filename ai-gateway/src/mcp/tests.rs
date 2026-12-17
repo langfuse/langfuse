@@ -402,7 +402,15 @@ async fn enforces_disabled_server_capabilities_across_discover_list_and_execute(
         &json!({"jsonrpc": "2.0", "id": 2, "method": "prompts/list"}),
     )
     .await;
-    assert_eq!(prompts_list["result"]["prompts"], json!([]));
+    assert_eq!(
+        prompts_list["result"],
+        json!({
+            "resultType": "complete",
+            "ttlMs": 0,
+            "cacheScope": "private",
+            "prompts": [],
+        })
+    );
 
     let resources_read = send_mcp_2026(
         &client,
@@ -2138,6 +2146,57 @@ async fn assert_2025_init_and_raw_sid_rejected(mcp: &McpTestClient) -> String {
     wrapped_sid
 }
 
+fn assert_seen_dual_era_requests(seen_requests: &Mutex<Vec<SeenDualEraRequest>>) {
+    let seen = seen_requests.lock().unwrap();
+    let summary: Vec<_> = seen
+        .iter()
+        .map(|r| {
+            (
+                r.http_method.as_str(),
+                r.proto_header.as_deref(),
+                r.session_id.as_deref(),
+                r.has_mcp_method,
+                r.has_mcp_name,
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            ("POST", None, None, false, false),
+            (
+                "POST",
+                Some("2025-11-25"),
+                Some("sess-2025-1"),
+                false,
+                false,
+            ),
+            (
+                "POST",
+                Some("2025-11-25"),
+                Some("sess-2025-1"),
+                false,
+                false,
+            ),
+            (
+                "POST",
+                Some("2025-11-25"),
+                Some("sess-2025-1"),
+                false,
+                false,
+            ),
+            ("POST", Some("2026-07-28"), None, true, false),
+            (
+                "DELETE",
+                Some("2025-11-25"),
+                Some("sess-2025-1"),
+                false,
+                false,
+            ),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn proxies_2025_11_25_handshake_sessions_delete_capabilities_and_telemetry() {
     let seen_requests: CapturedDualEraRequests = Arc::new(Mutex::new(Vec::new()));
@@ -2219,27 +2278,7 @@ async fn proxies_2025_11_25_handshake_sessions_delete_capabilities_and_telemetry
             .shutdown(Instant::now() + Duration::from_secs(2))
             .await;
     }
-    let seen = seen_requests.lock().unwrap();
-    assert_eq!(seen.len(), 6);
-    assert_eq!(
-        (
-            seen[0].proto_header.as_deref(),
-            seen[0].session_id.as_deref()
-        ),
-        (None, None)
-    );
-    assert_eq!(seen[1].session_id.as_deref(), Some("sess-2025-1"));
-    assert_eq!(
-        (
-            seen[4].proto_header.as_deref(),
-            seen[4].session_id.as_deref()
-        ),
-        (Some("2026-07-28"), None)
-    );
-    assert_eq!(
-        (seen[5].http_method.as_str(), seen[5].session_id.as_deref()),
-        ("DELETE", Some("sess-2025-1"))
-    );
+    assert_seen_dual_era_requests(&seen_requests);
     assert!(uploaded_spans.lock().unwrap().iter().any(|b| {
         b.pointer("/resourceSpans/0/scopeSpans/0/spans")
             .and_then(Value::as_array)

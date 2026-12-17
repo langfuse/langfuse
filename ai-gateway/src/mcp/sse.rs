@@ -283,13 +283,10 @@ impl SseEventFilter {
         if !prefix.is_empty() {
             self.push_decoded(prefix, &mut out)?;
         }
-        if self.line_has_bytes {
-            self.push_event_byte(b'\n')?;
-            self.line_has_bytes = false;
-        }
-        if !self.event_buf.is_empty() {
-            self.flush_event(&mut out)?;
-        }
+        // Per WHATWG EventSource, discard any trailing incomplete event that
+        // lacks a terminating blank line at EOF.
+        self.event_buf.clear();
+        self.line_has_bytes = false;
         Ok(out)
     }
 
@@ -436,4 +433,29 @@ where
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discards_incomplete_trailing_sse_event_at_eof() {
+        let server: McpServerTarget = serde_json::from_value(serde_json::json!({
+            "id": "srv_1",
+            "name": "demo",
+            "url": "https://mcp.example.com",
+            "auth_type": "none",
+        }))
+        .unwrap();
+        let mut filter = SseEventFilter::new(SseResponseFilter {
+            method: "initialize".to_owned(),
+            expected_id: Some(serde_json::json!(1)),
+            server,
+        });
+        let chunk = br#"data: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{}}}"#;
+        assert!(filter.feed(chunk).unwrap().is_empty());
+        assert!(filter.finish().unwrap().is_empty());
+        assert_eq!(filter.session_eligible, None);
+    }
 }

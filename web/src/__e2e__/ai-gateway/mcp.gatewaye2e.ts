@@ -105,16 +105,9 @@ describe("AI gateway MCP end-to-end", () => {
             body: Record<string, unknown>,
             extraHeaders?: Record<string, string>,
           ) =>
-            fetch(endpoint, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${key.secretKey}`,
-                "Content-Type": "application/json",
-                Accept: "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2026-07-28",
-                ...extraHeaders,
-              },
-              body: JSON.stringify(body),
+            postMcpJson(endpoint, key.secretKey, body, {
+              "MCP-Protocol-Version": "2026-07-28",
+              ...extraHeaders,
             });
 
           // 1. Standalone GET SSE streams are rejected with 405 and Allow: POST, DELETE.
@@ -530,19 +523,10 @@ describe("AI gateway MCP end-to-end", () => {
               | "tools/list"
               | "tools/call" = "tools/call",
           ) =>
-            fetch(`${suite.gatewayBaseUrl}/mcp/${serverName}`, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${gatewaySecret}`,
-                "Content-Type": "application/json",
-                Accept: "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2026-07-28",
-                "Mcp-Method": method,
-                ...(method === "tools/call"
-                  ? { "Mcp-Name": "listPrompts" }
-                  : {}),
-              },
-              body: JSON.stringify({
+            postMcpJson(
+              `${suite.gatewayBaseUrl}/mcp/${serverName}`,
+              gatewaySecret,
+              {
                 jsonrpc: "2.0",
                 id,
                 method,
@@ -554,8 +538,15 @@ describe("AI gateway MCP end-to-end", () => {
                         _meta: MCP_2026_META,
                       }
                     : { _meta: MCP_2026_META },
-              }),
-            });
+              },
+              {
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": method,
+                ...(method === "tools/call"
+                  ? { "Mcp-Name": "listPrompts" }
+                  : {}),
+              },
+            );
 
           // 1. Admin/shared mode (Bearer) proxies real server/discover, tools/list, and tools/call for any org member.
           const discoverRes = await postMcp(

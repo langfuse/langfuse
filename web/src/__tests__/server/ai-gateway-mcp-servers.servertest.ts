@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import {
+  buildModernDiscoverResponse,
+  buildModernToolsPageResponse,
+  parseMcpRpcBody,
+} from "@/src/__tests__/server/fixtures/mcpFetch";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
@@ -192,33 +197,11 @@ describe("AI Gateway MCP servers tRPC router", () => {
         if (!ok) {
           return Response.json({ error: "unauthorized" }, { status: 401 });
         }
-        const body =
-          typeof init?.body === "string"
-            ? (JSON.parse(init.body) as { id?: unknown; method?: string })
-            : {};
+        const body = parseMcpRpcBody(init);
         if (body.method === "server/discover") {
-          return Response.json({
-            jsonrpc: "2.0",
-            id: body.id ?? 0,
-            result: {
-              supportedVersions: ["2026-07-28"],
-              capabilities: { tools: {} },
-              serverInfo: { name: "test-mcp", version: "1.0.0" },
-              ttlMs: 0,
-              cacheScope: "private",
-            },
-          });
+          return buildModernDiscoverResponse(body.id);
         }
-        return Response.json({
-          jsonrpc: "2.0",
-          id: body.id ?? 1,
-          result: {
-            resultType: "complete",
-            ttlMs: 0,
-            cacheScope: "private",
-            tools: [],
-          },
-        });
+        return buildModernToolsPageResponse(body.id, []);
       });
 
     try {

@@ -33,9 +33,13 @@ pub(crate) async fn handle_mcp(
         .unwrap_or_default();
     correlation.observation().record_provider("mcp");
 
-    let mut response = if !is_valid_server_name(&server_name)
-        && matches!(*request.method(), Method::POST | Method::DELETE)
-    {
+    let mut response = if !matches!(*request.method(), Method::POST | Method::DELETE) {
+        errors::method_not_allowed_response(
+            &correlation,
+            "POST, DELETE",
+            "MCP gateway only supports POST and DELETE; standalone GET SSE streams are not supported",
+        )
+    } else if !is_valid_server_name(&server_name) {
         correlation
             .observation()
             .record_error(ErrorOrigin::Client, "invalid_server_name");
@@ -49,12 +53,6 @@ pub(crate) async fn handle_mcp(
             })),
         )
             .into_response()
-    } else if !matches!(*request.method(), Method::POST | Method::DELETE) {
-        errors::method_not_allowed_response(
-            &correlation,
-            "POST, DELETE",
-            "MCP gateway only supports POST and DELETE; standalone GET SSE streams are not supported",
-        )
     } else {
         match prepare_mcp_request(&state, request.headers()) {
             Ok((inference, gateway_key)) if *request.method() == Method::DELETE => {

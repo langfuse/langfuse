@@ -39,8 +39,8 @@ use super::{
         MCP_SESSION_ID_HEADER, McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest,
         check_request_capabilities, extract_response_outcome, extract_response_session_id,
         filter_upstream_json_response, is_json_rpc_response_payload, jsonrpc_error,
-        jsonrpc_has_error, needs_capability_response_filtering, parse_mcp_request,
-        validate_delete_headers, validate_http_headers,
+        jsonrpc_has_error, jsonrpc_has_result, needs_capability_response_filtering,
+        parse_mcp_request, validate_delete_headers, validate_http_headers,
     },
     sse::{SseRelayConfig, SseResponseFilter, relay_sse_response},
     telemetry::McpTelemetrySession,
@@ -96,7 +96,37 @@ impl<'a> McpSessionBinding<'a> {
         unwrap_mcp_session_id(self.key, &self.scope(), client_sid)
     }
 
-    fn wrap_from_headers(
+    fn wrap_for_post(
+        &self,
+        headers: &HeaderMap,
+        req: &ParsedMcpRequest,
+        is_success: bool,
+    ) -> Option<HeaderValue> {
+        self.wrap_if_allowed(
+            headers,
+            req.era,
+            is_success,
+            req.method == "initialize",
+            req.session_id.as_deref(),
+        )
+    }
+
+    fn wrap_for_delete(
+        &self,
+        headers: &HeaderMap,
+        verified_sid: &str,
+        is_success: bool,
+    ) -> Option<HeaderValue> {
+        self.wrap_if_allowed(
+            headers,
+            McpProtocolEra::Legacy,
+            is_success,
+            false,
+            Some(verified_sid),
+        )
+    }
+
+    fn wrap_if_allowed(
         &self,
         headers: &HeaderMap,
         era: McpProtocolEra,
@@ -114,6 +144,36 @@ impl<'a> McpSessionBinding<'a> {
         let wrapped = wrap_mcp_session_id(self.key, &self.scope(), raw_sid);
         HeaderValue::from_str(&wrapped).ok()
     }
+}
+
+struct EarlyResponse {
+    status: u16,
+    level: McpObservationLevel,
+    error_message: Option<String>,
+    response: Response,
+}
+
+struct UpstreamRejectCheck<'a> {
+    server: &'a McpServerTarget,
+    request_id: &'a Value,
+    method: &'a str,
+    era: McpProtocolEra,
+    protocol_version: Option<&'static str>,
+    is_notification: bool,
+}
+
+struct DeleteResponseContext<'a> {
+    server: &'a McpServerTarget,
+    session_binding: &'a McpSessionBinding<'a>,
+    parsed: &'a ParsedDeleteRequest,
+    started: Instant,
+    execution_limits: crate::config::ExecutionLimits,
+}
+
+#[derive(Clone, Copy)]
+struct DeliveryBudget {
+    deadline: tokio::time::Instant,
+    stall_timeout: Duration,
 }
 
 fn invalid_session_response(
@@ -138,17 +198,18 @@ enum ProcessedUpstreamBody {
         rpc_is_error: bool,
         rpc_error_message: Option<String>,
         output: Option<Value>,
+        initialize_accepted: bool,
     },
     UnparseableFiltered,
     Raw(Vec<u8>),
 }
 
 impl ProcessedUpstreamBody {
-    fn is_valid_json_result(&self) -> bool {
+    fn is_accepted_initialize_result(&self) -> bool {
         matches!(
             self,
             Self::Json {
-                rpc_is_error: false,
+                initialize_accepted: true,
                 ..
             }
         )
@@ -372,81 +433,74 @@ pub(crate) async fn handle_mcp_delete(
         Err((status, code, message)) => return mcp_http_error(status, code, message, correlation),
     };
 
-    finish_delete_response(
-        upstream_response,
-        resolved.server(),
-        &session_binding,
-        &parsed,
+    let delete_ctx = DeleteResponseContext {
+        server: resolved.server(),
+        session_binding: &session_binding,
+        parsed: &parsed,
         started,
         execution_limits,
-        reservation,
-        correlation,
-    )
-    .await
+    };
+    finish_delete_response(upstream_response, &delete_ctx, reservation, correlation).await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "checks redirect/auth rejection and relays bounded DELETE response"
-)]
 async fn finish_delete_response(
     upstream_response: reqwest::Response,
-    server: &McpServerTarget,
-    session_binding: &McpSessionBinding<'_>,
-    parsed: &ParsedDeleteRequest,
-    started: Instant,
-    execution_limits: crate::config::ExecutionLimits,
+    ctx: &DeleteResponseContext<'_>,
     mut reservation: MemoryReservation,
     correlation: &RequestCorrelation,
 ) -> Response {
     let status = upstream_response.status();
-    if let Some((_, _, _, response)) = check_redirect_or_auth_rejection(
+    if let Some(early) = check_redirect_or_auth_rejection(
         status,
-        server,
-        &Value::Null,
-        "",
-        McpProtocolEra::Legacy,
-        parsed.protocol_version,
-        false,
+        &UpstreamRejectCheck {
+            server: ctx.server,
+            request_id: &Value::Null,
+            method: "",
+            era: McpProtocolEra::Legacy,
+            protocol_version: ctx.parsed.protocol_version,
+            is_notification: false,
+        },
         correlation,
     ) {
-        return response;
+        return early.response;
     }
     let forwarded_headers = ForwardedResponseHeaders::from_upstream(
         upstream_response.headers(),
         status
             .is_success()
-            .then_some(parsed.protocol_version)
+            .then_some(ctx.parsed.protocol_version)
             .flatten(),
-        session_binding.wrap_from_headers(
+        ctx.session_binding.wrap_for_delete(
             upstream_response.headers(),
-            McpProtocolEra::Legacy,
+            &ctx.parsed.session_id,
             status.is_success(),
-            false,
-            Some(&parsed.session_id),
         ),
     );
-    let remaining_budget = execution_limits
-        .max_execution_time
-        .saturating_sub(started.elapsed());
-    let body_bytes =
-        match read_bounded_upstream_body(upstream_response, remaining_budget, &mut reservation)
-            .await
-        {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                let (err_status, code, message) = error.details();
-                return mcp_http_error(err_status, code, message, correlation);
-            }
-        };
+    let body_bytes = match read_bounded_upstream_body(
+        upstream_response,
+        remaining_budget(ctx.started, ctx.execution_limits),
+        &mut reservation,
+    )
+    .await
+    {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let (err_status, code, message) = error.details();
+            return mcp_http_error(err_status, code, message, correlation);
+        }
+    };
     buffered_mcp_response(
         status,
         body_bytes,
         forwarded_headers,
-        delivery_deadline(started, execution_limits),
-        execution_limits.stall_timeout,
+        delivery_deadline(ctx.started, ctx.execution_limits),
+        ctx.execution_limits.stall_timeout,
         reservation,
     )
+}
+
+fn remaining_budget(started: Instant, limits: crate::config::ExecutionLimits) -> Duration {
+    limits.max_execution_time.saturating_sub(started.elapsed())
 }
 
 async fn resolve_mcp_context(
@@ -646,7 +700,7 @@ async fn forward_mcp_request(
         }
     };
 
-    if let Some(early_response) = handle_upstream_short_circuit(
+    if let Some(early) = handle_upstream_short_circuit(
         upstream_response.status(),
         upstream_response.headers(),
         resolved.server(),
@@ -654,9 +708,8 @@ async fn forward_mcp_request(
         &session_binding,
         correlation,
     ) {
-        let (status, level, error_message, response) = early_response;
-        telemetry_session.finish(Some(status), level, error_message, None);
-        return response;
+        telemetry_session.finish(Some(early.status), early.level, early.error_message, None);
+        return early.response;
     }
 
     let is_sse = is_sse_content_type(upstream_response.headers());
@@ -712,12 +765,10 @@ fn build_sse_relay_config(
         });
     SseRelayConfig {
         protocol_version: is_success.then_some(req_info.protocol_version).flatten(),
-        session_id: session_binding.wrap_from_headers(
+        session_id: session_binding.wrap_for_post(
             upstream_response.headers(),
-            req_info.era,
+            req_info,
             is_success,
-            req_info.method == "initialize",
-            req_info.session_id.as_deref(),
         ),
         filter,
         max_execution_time: execution_limits.max_execution_time,
@@ -732,92 +783,79 @@ fn handle_upstream_short_circuit(
     req_info: &ParsedMcpRequest,
     session_binding: &McpSessionBinding<'_>,
     correlation: &RequestCorrelation,
-) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
+) -> Option<EarlyResponse> {
     if let Some(early) = check_redirect_or_auth_rejection(
         status,
-        server,
-        req_info.id.as_ref().unwrap_or(&Value::Null),
-        &req_info.method,
-        req_info.era,
-        req_info.protocol_version,
-        req_info.is_notification(),
+        &UpstreamRejectCheck {
+            server,
+            request_id: req_info.id.as_ref().unwrap_or(&Value::Null),
+            method: &req_info.method,
+            era: req_info.era,
+            protocol_version: req_info.protocol_version,
+            is_notification: req_info.is_notification(),
+        },
         correlation,
     ) {
         return Some(early);
     }
     if req_info.is_notification() && status == StatusCode::ACCEPTED {
-        let session_id = session_binding.wrap_from_headers(
-            upstream_headers,
-            req_info.era,
-            true,
-            false,
-            req_info.session_id.as_deref(),
-        );
-        return Some((
-            StatusCode::ACCEPTED.as_u16(),
-            McpObservationLevel::Default,
-            None,
-            accepted_response(req_info.protocol_version, session_id),
-        ));
+        let session_id = session_binding.wrap_for_post(upstream_headers, req_info, true);
+        return Some(EarlyResponse {
+            status: StatusCode::ACCEPTED.as_u16(),
+            level: McpObservationLevel::Default,
+            error_message: None,
+            response: accepted_response(req_info.protocol_version, session_id),
+        });
     }
     None
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared redirect and upstream 401/403 short-circuit for POST and DELETE"
-)]
 fn check_redirect_or_auth_rejection(
     status: StatusCode,
-    server: &McpServerTarget,
-    request_id: &Value,
-    method: &str,
-    era: McpProtocolEra,
-    protocol_version: Option<&'static str>,
-    is_notification: bool,
+    check: &UpstreamRejectCheck<'_>,
     correlation: &RequestCorrelation,
-) -> Option<(u16, McpObservationLevel, Option<String>, Response)> {
+) -> Option<EarlyResponse> {
     if status.is_redirection() {
         let message = "Configured MCP server URL returned a redirect; configure the final URL";
-        return Some((
-            status.as_u16(),
-            McpObservationLevel::Error,
-            Some(message.to_owned()),
-            mcp_http_error(
+        return Some(EarlyResponse {
+            status: status.as_u16(),
+            level: McpObservationLevel::Error,
+            error_message: Some(message.to_owned()),
+            response: mcp_http_error(
                 StatusCode::BAD_GATEWAY,
                 "upstream_redirect",
                 message,
                 correlation,
             ),
-        ));
+        });
     }
     if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-        && server.auth_type() != McpAuthType::None
+        && check.server.auth_type() != McpAuthType::None
     {
-        let (telemetry_reason, response) = if is_notification {
+        let (telemetry_reason, response) = if check.is_notification {
             (
                 upstream_rejected_reason(status),
-                accepted_response(protocol_version, None),
+                accepted_response(check.protocol_version, None),
             )
         } else {
             upstream_credential_error_response(
                 &UpstreamCredentialContext {
-                    server,
-                    request_id,
-                    method,
-                    era,
-                    protocol_version,
+                    server: check.server,
+                    request_id: check.request_id,
+                    method: check.method,
+                    era: check.era,
+                    protocol_version: check.protocol_version,
                     reason: CredentialErrorReason::UpstreamRejected(status),
                 },
                 correlation,
             )
         };
-        return Some((
-            status.as_u16(),
-            McpObservationLevel::Error,
-            Some(telemetry_reason.to_owned()),
+        return Some(EarlyResponse {
+            status: status.as_u16(),
+            level: McpObservationLevel::Error,
+            error_message: Some(telemetry_reason.to_owned()),
             response,
-        ));
+        });
     }
     None
 }
@@ -895,26 +933,17 @@ async fn handle_buffered_upstream_response(
         is_success
             .then_some(ctx.req_info.protocol_version)
             .flatten(),
-        ctx.session_binding.wrap_from_headers(
-            upstream_response.headers(),
-            ctx.req_info.era,
-            is_success,
-            ctx.req_info.method == "initialize",
-            ctx.req_info.session_id.as_deref(),
-        ),
+        ctx.session_binding
+            .wrap_for_post(upstream_response.headers(), ctx.req_info, is_success),
     );
     if ctx.is_sse {
         forwarded_headers.content_type = Some(HeaderValue::from_static("application/json"));
     }
-    let remaining_budget = ctx
-        .execution_limits
-        .max_execution_time
-        .saturating_sub(telemetry_session.started().elapsed());
     let body_bytes = match read_buffered_payload(
         inference,
         upstream_response,
         ctx.is_sse,
-        remaining_budget,
+        remaining_budget(telemetry_session.started(), ctx.execution_limits),
         &mut reservation,
     )
     .await
@@ -938,6 +967,7 @@ async fn handle_buffered_upstream_response(
     };
     let body_len = body_bytes.len();
     let method_owned = ctx.req_info.method.clone();
+    let expected_id_owned = ctx.req_info.id.clone();
     let server_owned = ctx.server.clone();
     let policy_owned = ctx.tool_policy.clone();
     let (processed, reservation) = match inference
@@ -949,6 +979,7 @@ async fn handle_buffered_upstream_response(
                 let processed = process_buffered_response(
                     body_bytes,
                     &method_owned,
+                    expected_id_owned.as_ref(),
                     &server_owned,
                     &policy_owned,
                     options,
@@ -972,9 +1003,12 @@ async fn handle_buffered_upstream_response(
     };
 
     // Always grant at least `stall_timeout` to deliver an already-complete buffered body.
-    let delivery_deadline = delivery_deadline(telemetry_session.started(), ctx.execution_limits);
+    let budget = DeliveryBudget {
+        deadline: delivery_deadline(telemetry_session.started(), ctx.execution_limits),
+        stall_timeout: ctx.execution_limits.stall_timeout,
+    };
 
-    if ctx.req_info.method == "initialize" && !processed.is_valid_json_result() {
+    if ctx.req_info.method == "initialize" && !processed.is_accepted_initialize_result() {
         forwarded_headers.session_id = None;
     }
 
@@ -984,24 +1018,18 @@ async fn handle_buffered_upstream_response(
         forwarded_headers,
         telemetry_session,
         correlation,
-        delivery_deadline,
-        ctx.execution_limits.stall_timeout,
+        budget,
         reservation,
     )
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "emits telemetry and wraps buffered MCP response body with reservation"
-)]
 fn finalize_buffered_response(
     processed: ProcessedUpstreamBody,
     upstream_status: StatusCode,
     mut forwarded_headers: ForwardedResponseHeaders,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
-    delivery_deadline: tokio::time::Instant,
-    stall_timeout: Duration,
+    budget: DeliveryBudget,
     reservation: MemoryReservation,
 ) -> Response {
     let http_is_error = upstream_status.is_client_error() || upstream_status.is_server_error();
@@ -1011,6 +1039,7 @@ fn finalize_buffered_response(
             rpc_is_error,
             rpc_error_message,
             output,
+            ..
         } => {
             let error_message = rpc_error_message.or_else(|| {
                 http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16()))
@@ -1026,8 +1055,8 @@ fn finalize_buffered_response(
                 upstream_status,
                 bytes,
                 forwarded_headers,
-                delivery_deadline,
-                stall_timeout,
+                budget.deadline,
+                budget.stall_timeout,
                 reservation,
             )
         }
@@ -1062,8 +1091,8 @@ fn finalize_buffered_response(
                 upstream_status,
                 raw_bytes,
                 forwarded_headers,
-                delivery_deadline,
-                stall_timeout,
+                budget.deadline,
+                budget.stall_timeout,
                 reservation,
             )
         }
@@ -1073,6 +1102,7 @@ fn finalize_buffered_response(
 fn process_buffered_response(
     body_bytes: Vec<u8>,
     method: &str,
+    expected_id: Option<&Value>,
     server: &McpServerTarget,
     tool_policy: &McpToolPolicySet,
     options: BufferedResponseOptions,
@@ -1123,6 +1153,10 @@ fn process_buffered_response(
     } else {
         body_bytes
     };
+    let initialize_accepted = method == "initialize"
+        && jsonrpc_has_result(&json_value)
+        && !jsonrpc_has_error(&json_value)
+        && expected_id.is_none_or(|id| json_value.get("id") == Some(id));
     let (rpc_is_error, rpc_error_message, output) = if options.needs_telemetry {
         let (is_error, error_message, output) =
             extract_response_outcome(&mut json_value, options.include_content);
@@ -1138,6 +1172,7 @@ fn process_buffered_response(
         rpc_is_error,
         rpc_error_message,
         output,
+        initialize_accepted,
     }
 }
 

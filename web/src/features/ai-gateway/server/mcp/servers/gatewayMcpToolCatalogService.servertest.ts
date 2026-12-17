@@ -11,11 +11,15 @@ import { encrypt } from "@langfuse/shared/encryption";
 import type { Redis } from "ioredis";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GatewayMcpCredentialService } from "./gatewayMcpCredentialService";
 import {
-  GatewayMcpToolCatalogService,
-  invalidateGatewayMcpToolsCache,
-} from "./gatewayMcpToolCatalogService";
+  buildModernDiscoverResponse,
+  buildModernToolsPageResponse,
+  createModernMcpFetch,
+  parseMcpRpcBody,
+} from "@/src/__tests__/server/fixtures/mcpFetch";
+import { GatewayMcpCredentialService } from "./gatewayMcpCredentialService";
+import { GatewayMcpToolCatalogService } from "./gatewayMcpToolCatalogService";
+import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolsCache";
 
 const BASE_SERVER: {
   id: string;
@@ -106,42 +110,9 @@ function createFakePrisma(
   };
 }
 
-const MODERN_DISCOVER_RESULT = {
-  supportedVersions: ["2026-07-28"],
-  capabilities: { tools: {} },
-  serverInfo: { name: "test-mcp", version: "1.0.0" },
-  ttlMs: 0,
-  cacheScope: "private",
-};
-
-function createModernMcpFetch(
-  handler: (
-    body: {
-      id?: unknown;
-      method?: string;
-      params?: { cursor?: string };
-    },
-    init?: RequestInit,
-  ) => Response | Promise<Response>,
-) {
-  return vi.fn<typeof fetch>(async (_input, init) => {
-    const body =
-      typeof init?.body === "string"
-        ? (JSON.parse(init.body) as {
-            id?: unknown;
-            method?: string;
-            params?: { cursor?: string };
-          })
-        : {};
-    if (body.method === "server/discover") {
-      return Response.json({
-        jsonrpc: "2.0",
-        id: body.id ?? 0,
-        result: MODERN_DISCOVER_RESULT,
-      });
-    }
-    return handler(body, init);
-  });
+function mockPublicDns() {
+  vi.spyOn(dns, "resolve4").mockResolvedValue(["93.184.216.34"]);
+  vi.spyOn(dns, "resolve6").mockRejectedValue(new Error("ENODATA"));
 }
 
 describe("GatewayMcpToolCatalogService", () => {
@@ -360,33 +331,19 @@ describe("GatewayMcpToolCatalogService", () => {
     const { redis, store } = createFakeRedis();
     let callIdx = 0;
     const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
-      const body =
-        typeof init?.body === "string"
-          ? (JSON.parse(init.body) as { id?: unknown; method?: string })
-          : {};
+      const body = parseMcpRpcBody(init);
       if (callIdx === 1) {
         callIdx++;
         return new Response("bad gateway", { status: 502 });
       }
       if (body.method === "server/discover") {
-        return Response.json({
-          jsonrpc: "2.0",
-          id: body.id ?? 0,
-          result: MODERN_DISCOVER_RESULT,
-        });
+        return buildModernDiscoverResponse(body.id);
       }
       const toolName = callIdx === 0 ? "v1_tool" : "v2_tool";
       callIdx++;
-      return Response.json({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: {
-          resultType: "complete",
-          ttlMs: 0,
-          cacheScope: "private",
-          tools: [{ name: toolName, inputSchema: { type: "object" } }],
-        },
-      });
+      return buildModernToolsPageResponse(body.id, [
+        { name: toolName, inputSchema: { type: "object" } },
+      ]);
     });
 
     const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
@@ -482,27 +439,13 @@ describe("GatewayMcpToolCatalogService", () => {
       if (!toolName) {
         return new Response("unauthorized", { status: 401 });
       }
-      const body =
-        typeof init?.body === "string"
-          ? (JSON.parse(init.body) as { id?: unknown; method?: string })
-          : {};
+      const body = parseMcpRpcBody(init);
       if (body.method === "server/discover") {
-        return Response.json({
-          jsonrpc: "2.0",
-          id: body.id ?? 0,
-          result: MODERN_DISCOVER_RESULT,
-        });
+        return buildModernDiscoverResponse(body.id);
       }
-      return Response.json({
-        jsonrpc: "2.0",
-        id: body.id,
-        result: {
-          resultType: "complete",
-          ttlMs: 0,
-          cacheScope: "private",
-          tools: [{ name: toolName, inputSchema: { type: "object" } }],
-        },
-      });
+      return buildModernToolsPageResponse(body.id, [
+        { name: toolName, inputSchema: { type: "object" } },
+      ]);
     });
 
     const service = new GatewayMcpToolCatalogService(prisma, redis, fetchMock);
@@ -736,59 +679,30 @@ describe("GatewayMcpToolCatalogService", () => {
   });
 
   it("sends the deployment langfuse-gateway-hop header on upstream tools/list discovery", async () => {
-    const resolve4Spy = vi
-      .spyOn(dns, "resolve4")
-      .mockResolvedValue(["93.184.216.34"]);
-    const resolve6Spy = vi
-      .spyOn(dns, "resolve6")
-      .mockRejectedValue(new Error("ENODATA"));
+    mockPublicDns();
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (_input, init) => {
-        const body =
-          typeof init?.body === "string"
-            ? (JSON.parse(init.body) as { id?: unknown; method?: string })
-            : {};
-        return Response.json(
-          body.method === "server/discover"
-            ? {
-                jsonrpc: "2.0",
-                id: body.id ?? 0,
-                result: MODERN_DISCOVER_RESULT,
-              }
-            : {
-                jsonrpc: "2.0",
-                id: body.id ?? 1,
-                result: {
-                  resultType: "complete",
-                  ttlMs: 0,
-                  cacheScope: "private",
-                  tools: [],
-                },
-              },
-        );
+        const body = parseMcpRpcBody(init);
+        return body.method === "server/discover"
+          ? buildModernDiscoverResponse(body.id)
+          : buildModernToolsPageResponse(body.id, []);
       });
 
-    try {
-      const { prisma } = createFakePrisma();
-      const { redis } = createFakeRedis();
-      const service = new GatewayMcpToolCatalogService(prisma, redis);
+    const { prisma } = createFakePrisma();
+    const { redis } = createFakeRedis();
+    const service = new GatewayMcpToolCatalogService(prisma, redis);
 
-      await expect(
-        service.listTools({
-          organizationId: "org-1",
-          serverId: "srv-1",
-          forceRefresh: true,
-        }),
-      ).resolves.toMatchObject({ tools: [], error: null });
+    await expect(
+      service.listTools({
+        organizationId: "org-1",
+        serverId: "srv-1",
+        forceRefresh: true,
+      }),
+    ).resolves.toMatchObject({ tools: [], error: null });
 
-      const headers = new Headers(fetchSpy.mock.calls[0]?.[1]?.headers);
-      expect(headers.get("langfuse-gateway-hop")).toMatch(/^[0-9a-f]{16}$/);
-    } finally {
-      fetchSpy.mockRestore();
-      resolve4Spy.mockRestore();
-      resolve6Spy.mockRestore();
-    }
+    const headers = new Headers(fetchSpy.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("langfuse-gateway-hop")).toMatch(/^[0-9a-f]{16}$/);
   });
 
   it("blocks non-admin M2M cold-cache fetches and downgraded non-invoke user-scoped fetches", async () => {
@@ -838,148 +752,286 @@ describe("GatewayMcpToolCatalogService", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
-  it("blocks redirects without following, skips fallback on loop_detected/modern errors, and rejects invalid initialize headers/versions", async () => {
-    const { prisma } = createFakePrisma();
-    const { redis } = createFakeRedis();
-
-    // 1. Default fetch refuses 3xx redirects instead of following them cross-origin.
-    const resolve4Spy = vi
-      .spyOn(dns, "resolve4")
-      .mockResolvedValue(["93.184.216.34"]);
-    const resolve6Spy = vi
-      .spyOn(dns, "resolve6")
-      .mockRejectedValue(new Error("ENODATA"));
+  it("blocks redirects without following and refuses private-IP SSRF in catalog and verifyHeader", async () => {
+    mockPublicDns();
     const redirectFetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(null, {
         status: 302,
         headers: { location: "https://evil.example/steal" },
       }),
     );
-    try {
-      const defaultService = new GatewayMcpToolCatalogService(prisma, redis);
-      const redirectResult = await defaultService.listTools({
-        organizationId: "org-1",
-        serverId: "srv-1",
-        forceRefresh: true,
-      });
-      expect(redirectResult.error).toContain("returned a redirect");
-      expect(redirectFetchSpy).toHaveBeenCalledTimes(1);
-      expect(redirectFetchSpy.mock.calls[0]?.[1]?.redirect).toBe("manual");
 
-      // verifyHeader also refuses redirects and blocks private-IP SSRF directly.
-      const credService = new GatewayMcpCredentialService(prisma);
-      await expect(
-        credService.verifyHeader({
-          url: BASE_SERVER.url,
-          header: { name: "Authorization", value: "Bearer k" },
-        }),
-      ).rejects.toThrow("returned a redirect");
-      await expect(
-        credService.verifyHeader({
-          url: "http://169.254.169.254/latest/meta-data",
-          header: { name: "Authorization", value: "Bearer k" },
-        }),
-      ).rejects.toThrow("blocked or unreachable");
+    const { prisma } = createFakePrisma();
+    const { redis } = createFakeRedis();
+    const defaultService = new GatewayMcpToolCatalogService(prisma, redis);
+    const redirectResult = await defaultService.listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      forceRefresh: true,
+    });
+    expect(redirectResult.error).toContain("returned a redirect");
+    expect(redirectFetchSpy).toHaveBeenCalledTimes(1);
+    expect(redirectFetchSpy.mock.calls[0]?.[1]?.redirect).toBe("manual");
 
-      // verifyHeader accepts prompts-only servers and HTTP 2xx tools/list JSON-RPC
-      // errors, while still rejecting HTTP 401 on tools/list after server/discover.
-      const seenMethods: string[] = [];
-      let toolsListMode: "rpc-error" | "http-401" = "rpc-error";
-      redirectFetchSpy.mockImplementation(async (_url, init) => {
-        const body = JSON.parse(String(init?.body ?? "{}")) as {
-          id?: unknown;
-          method?: string;
-        };
-        seenMethods.push(body.method ?? "");
-        if (body.method === "server/discover") {
-          return Response.json({
-            jsonrpc: "2.0",
-            id: body.id ?? 0,
-            result: {
-              supportedVersions: ["2026-07-28"],
-              capabilities:
-                seenMethods.length === 1 ? { prompts: {} } : { tools: {} },
-              serverInfo: { name: "verify-test", version: "1.0.0" },
-              ttlMs: 0,
-              cacheScope: "private",
-            },
-          });
-        }
-        if (toolsListMode === "http-401") {
-          return Response.json({ error: "unauthorized" }, { status: 401 });
-        }
+    const credService = new GatewayMcpCredentialService(prisma);
+    await expect(
+      credService.verifyHeader({
+        url: BASE_SERVER.url,
+        header: { name: "Authorization", value: "Bearer k" },
+      }),
+    ).rejects.toThrow("returned a redirect");
+    await expect(
+      credService.verifyHeader({
+        url: "http://169.254.169.254/latest/meta-data",
+        header: { name: "Authorization", value: "Bearer k" },
+      }),
+    ).rejects.toThrow("blocked or unreachable");
+  });
+
+  it("handles prompts-only servers, HTTP 403 insufficient_scope, and input_required without auto-fulfill", async () => {
+    const { prisma } = createFakePrisma({
+      ...BASE_SERVER,
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      encryptedCredential: encrypt("shared-secret"),
+    });
+    const { redis } = createFakeRedis();
+
+    // Prompts-only server returns an empty catalog without sending tools/list.
+    const seenMethods: string[] = [];
+    const promptsOnlyFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      const body = parseMcpRpcBody(init);
+      seenMethods.push(body.method ?? "");
+      return buildModernDiscoverResponse(body.id, { prompts: {} });
+    });
+    const promptsOnlyRes = await new GatewayMcpToolCatalogService(
+      prisma,
+      redis,
+      promptsOnlyFetch,
+    ).listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      forceRefresh: true,
+    });
+    expect(promptsOnlyRes.error).toBeNull();
+    expect(promptsOnlyRes.tools).toEqual([]);
+    expect(seenMethods).toEqual(["server/discover"]);
+
+    // HTTP 403 with WWW-Authenticate insufficient_scope preserves HTTP 403 auth classification.
+    const scopeFetch = createModernMcpFetch(
+      () =>
+        new Response(null, {
+          status: 403,
+          headers: {
+            "www-authenticate":
+              'Bearer error="insufficient_scope", scope="tools:read"',
+          },
+        }),
+    );
+    const scopeRes = await new GatewayMcpToolCatalogService(
+      prisma,
+      redis,
+      scopeFetch,
+    ).listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      forceRefresh: true,
+    });
+    expect(scopeRes.error).toContain("HTTP 403");
+
+    // input_required responses fail immediately without automatic continuation rounds.
+    const inputReqFetch = createModernMcpFetch((body) =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: body.id ?? 1,
+        result: {
+          resultType: "input_required",
+          requestState: "opaque-state",
+          inputRequests: {},
+        },
+      }),
+    );
+    const inputReqRes = await new GatewayMcpToolCatalogService(
+      prisma,
+      redis,
+      inputReqFetch,
+    ).listTools({
+      organizationId: "org-1",
+      serverId: "srv-1",
+      forceRefresh: true,
+    });
+    expect(inputReqRes.error).toContain("invalid tools/list response");
+    expect(inputReqFetch).toHaveBeenCalledTimes(2); // server/discover + 1 tools/list
+  });
+
+  it("verifies credentials cleanly across prompts-only probes, RPC errors, HTTP 400/401, and 403 insufficient_scope", async () => {
+    mockPublicDns();
+    const { prisma } = createFakePrisma();
+    const credService = new GatewayMcpCredentialService(prisma);
+
+    const seenMethods: string[] = [];
+    let probeBehavior:
+      | "prompts-ok"
+      | "rpc-not-found"
+      | "rpc-auth-error"
+      | "http-400-rpc"
+      | "http-401"
+      | "http-403-scope" = "prompts-ok";
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = parseMcpRpcBody(init);
+      seenMethods.push(body.method ?? "");
+      if (body.method === "server/discover") {
+        return buildModernDiscoverResponse(
+          body.id,
+          probeBehavior === "prompts-ok" ? { prompts: {} } : { tools: {} },
+        );
+      }
+      if (probeBehavior === "prompts-ok") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id ?? 1,
+          result: {
+            resultType: "complete",
+            ttlMs: 0,
+            cacheScope: "private",
+            prompts: [],
+          },
+        });
+      }
+      if (probeBehavior === "rpc-not-found") {
         return Response.json({
           jsonrpc: "2.0",
           id: body.id ?? 1,
           error: { code: -32601, message: "Method not found" },
         });
-      });
-
-      await expect(
-        credService.verifyHeader({
-          url: BASE_SERVER.url,
-          header: { name: "Authorization", value: "Bearer k" },
-        }),
-      ).resolves.toBeUndefined();
-      expect(seenMethods).toEqual(["server/discover"]);
-
-      await expect(
-        credService.verifyHeader({
-          url: BASE_SERVER.url,
-          header: { name: "Authorization", value: "Bearer k" },
-        }),
-      ).resolves.toBeUndefined();
-      expect(seenMethods).toEqual([
-        "server/discover",
-        "server/discover",
-        "tools/list",
-      ]);
-
-      toolsListMode = "http-401";
-      await expect(
-        credService.verifyHeader({
-          url: BASE_SERVER.url,
-          header: { name: "Authorization", value: "Bearer bad" },
-        }),
-      ).rejects.toThrow("HTTP 401");
-    } finally {
-      redirectFetchSpy.mockRestore();
-      resolve4Spy.mockRestore();
-      resolve6Spy.mockRestore();
-    }
-
-    // 2. loop_detected and modern 2026-07-28 400 errors never trigger initialize fallback.
-    for (const { body, expectedError } of [
-      {
-        body: JSON.stringify({
-          error: { code: "loop_detected", message: "Gateway loop" },
-        }),
-        expectedError: "HTTP 400",
-      },
-      {
-        body: JSON.stringify({
+      }
+      if (probeBehavior === "rpc-auth-error") {
+        return Response.json({
           jsonrpc: "2.0",
-          id: 0,
-          error: { code: -32020, message: "Invalid header metadata" },
-        }),
-        expectedError: "HTTP 400",
-      },
-      {
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 0,
-          error: {
-            code: -32022,
-            message: "Unsupported",
-            data: { supported: ["2026-07-28", "2025-11-25"] },
+          id: body.id ?? 1,
+          error: { code: -32001, message: "Invalid API key" },
+        });
+      }
+      if (probeBehavior === "http-400-rpc") {
+        return Response.json(
+          {
+            jsonrpc: "2.0",
+            id: body.id ?? 1,
+            error: { code: -32602, message: "Bad auth header" },
           },
-        }),
-        expectedError: "HTTP 400",
-      },
-    ]) {
+          { status: 400 },
+        );
+      }
+      if (probeBehavior === "http-403-scope") {
+        return new Response(null, {
+          status: 403,
+          headers: {
+            "www-authenticate":
+              'Bearer error="insufficient_scope", scope="mcp:read"',
+          },
+        });
+      }
+      return Response.json({ error: "unauthorized" }, { status: 401 });
+    });
+
+    await expect(
+      credService.verifyHeader({
+        url: BASE_SERVER.url,
+        header: { name: "Authorization", value: "Bearer k" },
+      }),
+    ).resolves.toBeUndefined();
+    expect(seenMethods).toEqual(["server/discover", "prompts/list"]);
+
+    probeBehavior = "rpc-not-found";
+    await expect(
+      credService.verifyHeader({
+        url: BASE_SERVER.url,
+        header: { name: "Authorization", value: "Bearer k" },
+      }),
+    ).resolves.toBeUndefined();
+
+    probeBehavior = "rpc-auth-error";
+    await expect(
+      credService.verifyHeader({
+        url: BASE_SERVER.url,
+        header: { name: "Authorization", value: "Bearer bad" },
+      }),
+    ).rejects.toThrow("invalid response");
+
+    probeBehavior = "http-400-rpc";
+    await expect(
+      credService.verifyHeader({
+        url: BASE_SERVER.url,
+        header: { name: "Authorization", value: "Bearer bad" },
+      }),
+    ).rejects.toThrow("HTTP 400");
+
+    probeBehavior = "http-401";
+    await expect(
+      credService.verifyHeader({
+        url: BASE_SERVER.url,
+        header: { name: "Authorization", value: "Bearer bad" },
+      }),
+    ).rejects.toThrow("HTTP 401");
+
+    probeBehavior = "http-403-scope";
+    await expect(
+      credService.verifyHeader({
+        url: BASE_SERVER.url,
+        header: { name: "Authorization", value: "Bearer bad" },
+      }),
+    ).rejects.toThrow("HTTP 403");
+  });
+
+  it.each([
+    {
+      name: "loop_detected 400",
+      status: 400,
+      body: JSON.stringify({
+        error: { code: "loop_detected", message: "Gateway loop" },
+      }),
+      expectedError: "HTTP 400",
+    },
+    {
+      name: "modern -32020 metadata 400",
+      status: 400,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 0,
+        error: { code: -32020, message: "Invalid header metadata" },
+      }),
+      expectedError: "HTTP 400",
+    },
+    {
+      name: "self-contradictory -32022 400 listing 2026-07-28",
+      status: 400,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 0,
+        error: {
+          code: -32022,
+          message: "Unsupported",
+          data: { supported: ["2026-07-28", "2025-11-25"] },
+        },
+      }),
+      expectedError: "HTTP 400",
+    },
+    {
+      name: "rate-limited HTTP 429",
+      status: 429,
+      body: JSON.stringify({ error: "Too many requests" }),
+      expectedError: "HTTP 429",
+    },
+  ])(
+    "skips legacy initialize fallback on $name",
+    async ({ status, body, expectedError }) => {
+      const { prisma } = createFakePrisma();
+      const { redis } = createFakeRedis();
       const noFallbackFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
         new Response(body, {
-          status: 400,
+          status,
           headers: { "content-type": "application/json" },
         }),
       );
@@ -995,97 +1047,101 @@ describe("GatewayMcpToolCatalogService", () => {
       });
       expect(res.error).toContain(expectedError);
       expect(noFallbackFetch).toHaveBeenCalledTimes(1);
-    }
+    },
+  );
 
-    // 3. Failed/invalid/downgraded/timed-out initialize responses fail closed and clean up valid sessions.
-    for (const { initResFactory, expectedMethods, expectedError } of [
-      {
-        initResFactory: (id: unknown) =>
-          Response.json(
-            {
-              jsonrpc: "2.0",
-              id,
-              error: { code: -32602, message: "Unsupported protocol version" },
+  it.each([
+    {
+      name: "JSON-RPC error on initialize",
+      initResFactory: (id: unknown) =>
+        Response.json(
+          {
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32602, message: "Unsupported protocol version" },
+          },
+          { headers: { "mcp-session-id": "sess-failed-init" } },
+        ),
+      expectedMethods: ["server/discover", "initialize", "DELETE"],
+      expectedError: "Unsupported protocol version",
+    },
+    {
+      name: "invalid Mcp-Session-Id header",
+      initResFactory: (id: unknown) =>
+        Response.json(
+          {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: "2025-11-25",
+              capabilities: {},
+              serverInfo: { name: "x", version: "1.0.0" },
             },
-            { headers: { "mcp-session-id": "sess-failed-init" } },
-          ),
-        expectedMethods: ["server/discover", "initialize", "DELETE"],
-        expectedError: "Unsupported protocol version",
-      },
-      {
-        initResFactory: (id: unknown) =>
-          Response.json(
-            {
-              jsonrpc: "2.0",
-              id,
-              result: {
-                protocolVersion: "2025-11-25",
-                capabilities: {},
-                serverInfo: { name: "x", version: "1.0.0" },
-              },
+          },
+          { headers: { "mcp-session-id": "sid-1, sid-2" } },
+        ),
+      expectedMethods: ["server/discover", "initialize"],
+      expectedError: "HTTP 400",
+    },
+    {
+      name: "unsupported legacy version 2025-06-18 rejected before notifications/initialized",
+      initResFactory: (id: unknown) =>
+        Response.json(
+          {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              serverInfo: { name: "x", version: "1.0.0" },
             },
-            { headers: { "mcp-session-id": "sid-1, sid-2" } },
-          ),
-        expectedMethods: ["server/discover", "initialize"],
-        expectedError: "HTTP 400",
-      },
-      {
-        initResFactory: (id: unknown) =>
-          Response.json(
-            {
-              jsonrpc: "2.0",
-              id,
-              result: {
-                protocolVersion: "2025-06-18",
-                capabilities: {},
-                serverInfo: { name: "x", version: "1.0.0" },
-              },
+          },
+          { headers: { "mcp-session-id": "sess-old-ver" } },
+        ),
+      expectedMethods: ["server/discover", "initialize", "DELETE"],
+      expectedError: "HTTP 400",
+    },
+    {
+      name: "timed-out initialize stream",
+      initResFactory: () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull() {
+              const err = new Error("timed out");
+              err.name = "TimeoutError";
+              return Promise.reject(err);
             },
-            { headers: { "mcp-session-id": "sess-old-ver" } },
-          ),
-        expectedMethods: [
-          "server/discover",
-          "initialize",
-          "notifications/initialized",
-          "DELETE",
-        ],
-        expectedError: "HTTP 400",
-      },
-      {
-        initResFactory: () =>
-          new Response(
-            new ReadableStream<Uint8Array>({
-              pull() {
-                const err = new Error("timed out");
-                err.name = "TimeoutError";
-                return Promise.reject(err);
-              },
-            }),
-            {
-              status: 200,
-              headers: {
-                "content-type": "application/json",
-                "mcp-session-id": "sess-timeout",
-              },
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "sess-timeout",
             },
-          ),
-        expectedMethods: ["server/discover", "initialize", "DELETE"],
-        expectedError: "Timed out",
-      },
-    ]) {
+          },
+        ),
+      expectedMethods: ["server/discover", "initialize", "DELETE"],
+      expectedError: "Timed out",
+    },
+  ])(
+    "fails closed and cleans up sessions with a live DELETE signal on $name",
+    async ({ initResFactory, expectedMethods, expectedError }) => {
+      const { prisma } = createFakePrisma();
+      const { redis } = createFakeRedis();
       const methods: string[] = [];
+      let deleteSignalAborted: boolean | null = null;
       const badInitFetch = vi.fn<typeof fetch>(async (_input, init) => {
         const httpMethod = init?.method ?? "GET";
-        const parsedBody =
-          typeof init?.body === "string"
-            ? (JSON.parse(init.body) as { id?: unknown; method?: string })
-            : null;
-        methods.push(parsedBody?.method ?? httpMethod);
-        if (httpMethod === "DELETE") return new Response(null, { status: 204 });
-        if (parsedBody?.method === "notifications/initialized") {
+        const parsedBody = parseMcpRpcBody(init);
+        methods.push(parsedBody.method ?? httpMethod);
+        if (httpMethod === "DELETE") {
+          deleteSignalAborted = Boolean(init?.signal?.aborted);
+          return new Response(null, { status: 204 });
+        }
+        if (parsedBody.method === "notifications/initialized") {
           return new Response(null, { status: 202 });
         }
-        if (parsedBody?.method === "initialize") {
+        if (parsedBody.method === "initialize") {
           return initResFactory(parsedBody.id);
         }
         return new Response("Unsupported protocol version", { status: 400 });
@@ -1098,6 +1154,9 @@ describe("GatewayMcpToolCatalogService", () => {
       });
       expect(res.error).toContain(expectedError);
       expect(methods).toEqual(expectedMethods);
-    }
-  });
+      if (expectedMethods.includes("DELETE")) {
+        expect(deleteSignalAborted).toBe(false);
+      }
+    },
+  );
 });
