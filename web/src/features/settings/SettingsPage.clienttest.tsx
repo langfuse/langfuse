@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { PagedSettingsContainer } from "@/src/components/PagedSettingsContainer";
+import { accountSettingsPath } from "@/src/features/settings/accountSettingsPath";
 import { buildSettingsPages } from "@/src/features/settings/SettingsPage";
 
 const router = vi.hoisted(() => ({
@@ -173,5 +174,34 @@ describe("buildSettingsPages", () => {
         .getAllByRole("link", { name: "General" })
         .map((link) => link.getAttribute("href")),
     ).toContain("/organization/org-1/settings");
+  });
+
+  it("keeps the organization in links between account pages", () => {
+    router.asPath = "/account/settings?organizationId=org-1";
+    render(
+      <PagedSettingsContainer
+        pages={buildSettingsPages({
+          scope: "account",
+          organizationId: "org-1",
+          accountPages: [
+            ...accountPages,
+            {
+              title: "Connected applications",
+              slug: "connected-applications",
+              content: "connected applications",
+            },
+          ],
+          organizationPages,
+        })}
+        contentHref={(slug) => accountSettingsPath("org-1", slug)}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Connected applications" }),
+    ).toHaveAttribute(
+      "href",
+      "/account/settings/connected-applications?organizationId=org-1",
+    );
   });
 });
