@@ -362,3 +362,72 @@ it("names a structured-output response and omits the line when no assistant mess
   expect(unanswered.text).not.toContain("response:");
   expect(unanswered.response).toBe("no_assistant_message");
 });
+
+it("counts rendered content that repeats earlier content, by block pair", () => {
+  const question = "Which of our plans includes priority phone support?";
+  const policy = `Refund policy: ${"refunds are possible within 30 days of purchase. ".repeat(6)}`;
+  const message = (
+    id: string,
+    role: "user" | "assistant" | "tool",
+    parts: Transcript["threads"][number]["currentTurn"]["messages"][number]["parts"],
+  ) => ({
+    observationId: id,
+    traceId: "trace",
+    startTime: new Date(`2026-01-01T00:00:0${id}.000Z`),
+    endTime: null,
+    role,
+    source: role === "user" ? ("input" as const) : ("output" as const),
+    parts,
+  });
+  const thread = (
+    messages: Transcript["threads"][number]["currentTurn"]["messages"],
+  ) => ({
+    conversationHistory: [],
+    currentTurn: {
+      nestingLevel: 0,
+      observations: messages.map(({ observationId }) => ({
+        id: observationId,
+        traceId: "trace",
+      })),
+      messages,
+    },
+  });
+  const transcript: Transcript = {
+    threads: [
+      thread([
+        message("1", "user", [{ type: "text", text: question }]),
+        message("2", "assistant", [
+          {
+            type: "tool-call",
+            toolCallId: "call",
+            toolName: "policy",
+            input: {},
+          },
+        ]),
+        message("3", "tool", [
+          {
+            type: "tool-result",
+            toolCallId: "call",
+            toolName: "policy",
+            output: { type: "text", value: policy },
+          },
+        ]),
+        message("4", "assistant", [
+          { type: "text", text: `As the policy says: ${policy} Ok.` },
+        ]),
+      ]),
+      thread([
+        message("5", "user", [{ type: "text", text: question }]),
+        message("6", "assistant", [{ type: "text", text: "Ok." }]),
+      ]),
+    ],
+  };
+
+  const { text, duplicateCharacters } = renderStoredTopicText(transcript, []);
+
+  expect(text).toContain(question);
+  expect(duplicateCharacters).toEqual({
+    "user+user": question.length,
+    "assistant+tool_results": policy.trim().length,
+  });
+});

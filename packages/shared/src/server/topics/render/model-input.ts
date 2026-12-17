@@ -134,7 +134,12 @@ export function renderStoredTopicText(
   transcript: Transcript | null,
   executionIssues: ExecutionIssue[],
   rootIO: RootIO | null = null,
-): { text: string; response: TopicResponse } {
+): {
+  text: string;
+  response: TopicResponse;
+  /** Characters repeating earlier content, by block pair; see `renderTranscript`. */
+  duplicateCharacters: Record<string, number>;
+} {
   const issues = new Map(
     executionIssues.map((issue) => [issue.observationId, issue]),
   );
@@ -203,10 +208,10 @@ export function renderStoredTopicText(
         ...standIns,
       ]
     : standIns;
-  const { text, response } = renderTranscript(
+  const { text, response, stats } = renderTranscript(
     transcript,
     observations,
     UNCAPPED_TOPICS_CONFIG,
   );
-  return { text, response };
+  return { text, response, duplicateCharacters: stats.duplicateCharacters };
 }

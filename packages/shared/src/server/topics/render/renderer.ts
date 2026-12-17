@@ -27,6 +27,11 @@ const transcriptBlockTypes = [
 ] as const;
 
 export type TranscriptBlockType = (typeof transcriptBlockTypes)[number];
+// Shorter blocks (names, "ok") repeat by nature and are not counted.
+const MIN_REPEAT_CHARS = 40;
+// Containment is checked only between long blocks, against the first 200 of them.
+const MIN_CONTAINED_CHARS = 200;
+const MAX_CONTAINED_BLOCKS = 200;
 type BlockCharacters = { raw: number; clipped: number };
 type Line = { text: string; removable: boolean; history?: boolean };
 type PartEvent = {
@@ -148,6 +153,8 @@ export function renderTranscript(
     blockCharacters: Record<TranscriptBlockType, BlockCharacters>;
     historyCharacters: number;
     currentTurnCharacters: number;
+    /** Rendered characters that repeat earlier content, by sorted block pair (e.g. `run_io+user`). */
+    duplicateCharacters: Record<string, number>;
   };
 } {
   const config = transcriptRenderConfigSchema.parse(configInput);
@@ -156,9 +163,45 @@ export function renderTranscript(
     transcriptBlockTypes.map((block) => [block, { raw: 0, clipped: 0 }]),
   ) as Record<TranscriptBlockType, BlockCharacters>;
 
+  // Repeats: exact after whitespace normalization, or a long block inside another long block (bounded).
+  const firstBlock = new Map<string, TranscriptBlockType>();
+  const longBlocks: { content: string; block: TranscriptBlockType }[] = [];
+  const duplicateCharacters: Record<string, number> = {};
+  const trackRepeat = (
+    content: string,
+    characters: number,
+    block: TranscriptBlockType,
+  ) => {
+    if (content.length < MIN_REPEAT_CHARS) return;
+    let match: { block: TranscriptBlockType; characters: number } | undefined;
+    const exact = firstBlock.get(content);
+    if (exact) match = { block: exact, characters };
+    else {
+      firstBlock.set(content, block);
+      if (content.length >= MIN_CONTAINED_CHARS) {
+        const earlier = longBlocks.find(
+          (long) =>
+            long.content.includes(content) || content.includes(long.content),
+        );
+        if (earlier)
+          match = {
+            block: earlier.block,
+            characters: Math.min(characters, earlier.content.length),
+          };
+        if (longBlocks.length < MAX_CONTAINED_BLOCKS)
+          longBlocks.push({ content, block });
+      }
+    }
+    if (!match) return;
+    const pair = [match.block, block].sort().join("+");
+    duplicateCharacters[pair] =
+      (duplicateCharacters[pair] ?? 0) + match.characters;
+  };
+
   const clip = (raw: string, maxChars: number, block: TranscriptBlockType) => {
     let text = redactInlineMedia(raw);
     if (config.collapseWhitespace) text = text.replace(/\s+/g, " ").trim();
+    const content = text.replace(/\s+/g, " ").trim();
     blockCharacters[block].raw += text.length;
     if (text.length > maxChars) {
       blocksCut++;
@@ -169,6 +212,7 @@ export function renderTranscript(
         `${text.slice(0, head)} … [${omitted} chars omitted] … ${tail ? text.slice(-tail) : ""}`.trim();
     }
     blockCharacters[block].clipped += text.length;
+    trackRepeat(content, text.length, block);
     return text;
   };
   const json = (value: unknown) =>
@@ -887,6 +931,7 @@ export function renderTranscript(
       blockCharacters,
       historyCharacters,
       currentTurnCharacters,
+      duplicateCharacters,
     },
   };
 }
