@@ -118,6 +118,12 @@ export function ConnectedDashboardTable() {
     error: dashboardError,
   } = dashboards;
   const tableData = useMemo<AsyncTableData<DashboardTableRow[]>>(() => {
+    if (dashboardData) {
+      return {
+        status: "success",
+        data: safeExtract(dashboardData, "dashboards", []),
+      };
+    }
     if (dashboardStatus === "pending") return { status: "loading" };
     if (dashboardStatus === "error") {
       return { status: "error", error: dashboardError.message };
@@ -181,7 +187,7 @@ export function ConnectedDashboardTable() {
                       </Banner>
                     </div>
                   ) : null}
-                  {dashboardStatus === "error" ? (
+                  {dashboardStatus === "error" && !dashboardData ? (
                     <div className="flex flex-1 items-center justify-center p-8">
                       <InlineErrorState
                         message="Couldn't load dashboards"

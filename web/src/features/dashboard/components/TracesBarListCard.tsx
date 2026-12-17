@@ -8,6 +8,7 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 // Cap on bars fetched and rendered; the top list scrolls within the tile when
 // they don't all fit.
 const MAX_BARS = 20;
@@ -126,11 +127,17 @@ export const TracesBarListCard = ({
         content={(() => {
           if (isLoading || traces.isPending || totalTraces.isPending)
             return { type: "loading", progress: { type: "spinner" } };
-          if (traces.isError || totalTraces.isError)
+          const hasTracesError = traces.isError && !traces.data;
+          const hasTotalError = totalTraces.isError && !totalTraces.data;
+          if (hasTracesError || hasTotalError)
             return {
               type: "error",
               title: "Couldn't load this chart",
-              message: "Please try again.",
+              message: formatDashboardQueryError(
+                hasTracesError
+                  ? (traces.errorCause ?? traces.error)
+                  : (totalTraces.errorCause ?? totalTraces.error),
+              ),
               onRetry: () => setRetryCount((c) => c + 1),
             };
           if (transformedTraces.length === 0)

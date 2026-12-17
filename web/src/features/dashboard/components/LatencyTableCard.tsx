@@ -22,6 +22,7 @@ import {
 } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export type LatencyTableKind = "traces" | "generations" | "observations";
 
@@ -277,11 +278,13 @@ export const LatencyTableCard = ({
         content={(() => {
           if (isLoading || latencies.isPending)
             return { type: "loading", progress: { type: "spinner" } };
-          if (latencies.isError)
+          if (latencies.isError && !latencies.data)
             return {
               type: "error",
               title: "Couldn't load latencies",
-              message: "Please try again.",
+              message: formatDashboardQueryError(
+                latencies.errorCause ?? latencies.error,
+              ),
               onRetry: () => setRetryCount((c) => c + 1),
             };
           if (rows.length === 0) return { type: "empty" };

@@ -19,6 +19,7 @@ import {
 import { scoreChartDataToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { isEmptyChart } from "@/src/features/dashboard/lib/score-analytics-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function CategoricalScoreCard(props: {
   projectId: string;
@@ -110,9 +111,10 @@ export function CategoricalScoreCard(props: {
 
   const points = scoreChartDataToDataPoints(chartData, chartLabels);
   const { shouldWarn, proceed } = useLargeDatasetGuard(points.length, false);
+  const hasFatalError = scores.isError && !scores.data;
   const prepared = useVerticalBarChart({
     data:
-      !scores.isPending && !scores.isError && !shouldWarn
+      !scores.isPending && !hasFatalError && !shouldWarn
         ? points.slice(0, 100)
         : [],
   });
@@ -127,14 +129,14 @@ export function CategoricalScoreCard(props: {
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
-  if (scores.isError)
+  if (hasFatalError)
     return (
       <DataCard
         {...card}
         content={{
           type: "error",
           title: "Couldn't load scores",
-          message: "Please try again.",
+          message: formatDashboardQueryError(scores.errorCause ?? scores.error),
           onRetry: () => setRetryCount((c) => c + 1),
         }}
       />

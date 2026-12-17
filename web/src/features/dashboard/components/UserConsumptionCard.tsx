@@ -13,6 +13,7 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { cn } from "@/src/utils/tailwind";
 
 // Cap on bars fetched and rendered; matches TracesBarListCard. The top list
@@ -196,16 +197,16 @@ export const UserConsumptionCard = ({
         title="User consumption"
         tabs={tabs}
         content={(() => {
-          if (
-            isLoading ||
-            (selectedIndex === 0 ? user.isPending : traces.isPending)
-          )
+          const activeQuery = selectedIndex === 0 ? user : traces;
+          if (isLoading || activeQuery.isPending)
             return { type: "loading", progress: { type: "spinner" } };
-          if (selectedIndex === 0 ? user.isError : traces.isError)
+          if (activeQuery.isError && !activeQuery.data)
             return {
               type: "error",
               title: "Couldn't load user consumption",
-              message: "Please try again.",
+              message: formatDashboardQueryError(
+                activeQuery.errorCause ?? activeQuery.error,
+              ),
               onRetry: () => setRetryCount((c) => c + 1),
             };
           if (isChartDataEmpty(chartData))

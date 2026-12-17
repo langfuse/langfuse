@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import React, { useState } from "react";
+import React from "react";
+import { useForm } from "react-hook-form";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import {
   DialogHeader,
@@ -22,6 +23,11 @@ interface EditDialogDashboardContentProps {
   initialDescription: string;
 }
 
+type EditDashboardFormValues = {
+  name: string;
+  description: string;
+};
+
 export function EditDialogDashboardContent({
   closeDialog,
   projectId,
@@ -29,47 +35,49 @@ export function EditDialogDashboardContent({
   initialName,
   initialDescription,
 }: EditDialogDashboardContentProps) {
-  const [name, setName] = useState(initialName);
-  const [description, setDescription] = useState(initialDescription);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    setError,
+    clearErrors,
+    formState: { errors },
+  } = useForm<EditDashboardFormValues>({
+    defaultValues: {
+      name: initialName,
+      description: initialDescription,
+    },
+  });
   const utils = api.useUtils();
 
   const updateDashboard = api.dashboard.updateDashboardMetadata.useMutation({
     onSuccess: () => {
-      setSubmitError(null);
+      clearErrors("root");
       utils.dashboard.invalidate();
       closeDialog();
     },
     onError: (e) => {
       reportTrpcErrorWithoutToast(e, "dashboards");
-      setSubmitError(
-        formatDashboardActionError(
+      setError("root", {
+        message: formatDashboardActionError(
           e,
           "Couldn't update dashboard. Please try again.",
         ),
-      );
+      });
     },
   });
 
-  const handleSave = () => {
-    if (!name.trim()) {
-      setNameError("Dashboard name is required");
-      return;
-    }
-
-    setNameError(null);
-    setSubmitError(null);
+  const onSubmit = handleSubmit((values) => {
+    clearErrors("root");
     updateDashboard.mutate({
       projectId,
       dashboardId,
-      name: name.trim(),
-      description: description.trim(),
+      name: values.name.trim(),
+      description: values.description.trim(),
     });
-  };
+  });
 
   return (
-    <>
+    <form onSubmit={onSubmit}>
       <DialogHeader>
         <DialogTitle>Edit dashboard</DialogTitle>
       </DialogHeader>
@@ -79,32 +87,31 @@ export function EditDialogDashboardContent({
             <Label htmlFor="name">Name</Label>
             <Input
               id="name"
-              value={name}
-              aria-invalid={Boolean(nameError)}
+              aria-invalid={Boolean(errors.name)}
               aria-describedby={
-                nameError ? "edit-dashboard-name-error" : undefined
+                errors.name ? "edit-dashboard-name-error" : undefined
               }
-              onChange={(e) => {
-                setName(e.target.value);
-                if (nameError && e.target.value.trim()) {
-                  setNameError(null);
-                }
-              }}
               placeholder="Dashboard name"
+              {...register("name", {
+                validate: (value) =>
+                  value.trim().length > 0 || "Dashboard name is required",
+              })}
             />
-            <FormError id="edit-dashboard-name-error" message={nameError} />
+            <FormError
+              id="edit-dashboard-name-error"
+              message={errors.name?.message}
+            />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="description">Description</Label>
             <Textarea
               id="description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
               placeholder="Dashboard description"
               rows={3}
+              {...register("description")}
             />
           </div>
-          <FormError announce message={submitError} />
+          <FormError announce message={errors.root?.message} />
         </div>
       </DialogBody>
       <DialogFooter>
@@ -112,15 +119,11 @@ export function EditDialogDashboardContent({
           <Button onClick={closeDialog} variant="outline" type="button">
             Cancel
           </Button>
-          <Button
-            onClick={handleSave}
-            type="button"
-            loading={updateDashboard.isPending}
-          >
+          <Button type="submit" loading={updateDashboard.isPending}>
             Save changes
           </Button>
         </div>
       </DialogFooter>
-    </>
+    </form>
   );
 }

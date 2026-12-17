@@ -17,6 +17,7 @@ import type { DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { useMemo, useState } from "react";
 
 export const GenerationLatencyCard = ({
@@ -55,10 +56,12 @@ export const GenerationLatencyCard = ({
   const [retryCount, setRetryCount] = useState(0);
   const {
     allModels,
+    hasModelsData,
     selectedModels,
     setSelectedModels,
     isPending: modelsPending,
     isError: modelsError,
+    error: modelsErrorValue,
   } = useModelSelection(
     projectId,
     globalFilterState,
@@ -184,11 +187,17 @@ export const GenerationLatencyCard = ({
             (latencies.isPending && selectedModels.length > 0)
           )
             return { type: "loading", progress: { type: "spinner" } };
-          if (modelsError || latencies.isError)
+          const hasModelsError = modelsError && !hasModelsData;
+          const hasLatenciesError = latencies.isError && !latencies.data;
+          if (hasModelsError || hasLatenciesError)
             return {
               type: "error",
               title: "Couldn't load model latencies",
-              message: "Please try again.",
+              message: formatDashboardQueryError(
+                hasModelsError
+                  ? modelsErrorValue
+                  : (latencies.errorCause ?? latencies.error),
+              ),
               onRetry: () => setRetryCount((c) => c + 1),
             };
           return undefined;

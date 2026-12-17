@@ -1800,7 +1800,7 @@ function DashboardDetailView({
                     {dataHistoryLock && (
                       <DataHistoryNote {...dataHistoryLock} />
                     )}
-                    {addWidgetId && widgetToAdd.isError ? (
+                    {addWidgetId && widgetToAdd.isError && !widgetToAdd.data ? (
                       <div className="mb-3">
                         <Banner
                           variant="error"

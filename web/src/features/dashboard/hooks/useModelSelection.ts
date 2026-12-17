@@ -17,8 +17,10 @@ export const useModelSelection = (
 ) => {
   const {
     data: allModels,
+    hasData,
     isPending,
     isError,
+    error,
   } = useAllModels(
     projectId,
     globalFilterState,
@@ -34,9 +36,11 @@ export const useModelSelection = (
 
   return {
     allModels,
+    hasModelsData: hasData,
     selectedModels,
     setSelectedModels,
     isPending,
     isError,
+    error,
   };
 };

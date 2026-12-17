@@ -20,6 +20,7 @@ import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { useMemo, useState } from "react";
 
 export const ModelUsageCard = ({
@@ -60,10 +61,12 @@ export const ModelUsageCard = ({
   const [retryCount, setRetryCount] = useState(0);
   const {
     allModels,
+    hasModelsData,
     selectedModels,
     setSelectedModels,
     isPending: modelsPending,
     isError: modelsError,
+    error: modelsErrorValue,
   } = useModelSelection(
     projectId,
     userAndEnvFilterState,
@@ -371,15 +374,34 @@ export const ModelUsageCard = ({
     [item.data],
   );
 
+  const hasModelsError = modelsError && !hasModelsData;
+  const activeTabError = (() => {
+    if (hasModelsError) return modelsErrorValue;
+    if (selectedIndex === 1) {
+      return queryCostByType.isError && !queryCostByType.data
+        ? queryCostByType.error
+        : null;
+    }
+    if (selectedIndex === 3) {
+      return queryUsageByType.isError && !queryUsageByType.data
+        ? queryUsageByType.error
+        : null;
+    }
+    return queryResult.isError && !queryResult.data
+      ? (queryResult.errorCause ?? queryResult.error)
+      : null;
+  })();
   const isActiveTabError = (() => {
-    if (modelsError) return true;
-    if (selectedIndex === 1) return queryCostByType.isError;
-    if (selectedIndex === 3) return queryUsageByType.isError;
-    return queryResult.isError;
+    if (hasModelsError) return true;
+    if (selectedIndex === 1)
+      return queryCostByType.isError && !queryCostByType.data;
+    if (selectedIndex === 3)
+      return queryUsageByType.isError && !queryUsageByType.data;
+    return queryResult.isError && !queryResult.data;
   })();
 
   const handleRetry = () => {
-    if (modelsError || (selectedIndex !== 1 && selectedIndex !== 3)) {
+    if (hasModelsError || (selectedIndex !== 1 && selectedIndex !== 3)) {
       setRetryCount((c) => c + 1);
     }
     if (selectedIndex === 1 && queryCostByType.isError) {
@@ -413,7 +435,7 @@ export const ModelUsageCard = ({
             return {
               type: "error",
               title: "Couldn't load model usage",
-              message: "Please try again.",
+              message: formatDashboardQueryError(activeTabError),
               onRetry: handleRetry,
             };
           return undefined;

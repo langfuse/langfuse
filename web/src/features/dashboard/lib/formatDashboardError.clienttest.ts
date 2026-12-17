@@ -1,7 +1,9 @@
 import { TRPCClientError } from "@trpc/client";
+import { RESOURCE_LIMIT_ERROR_MESSAGE } from "@langfuse/shared";
 import { describe, expect, it } from "vitest";
 import {
   formatDashboardActionError,
+  formatDashboardQueryError,
   isTrpcAccessError,
   isTrpcNotFoundError,
 } from "./formatDashboardError";
@@ -90,5 +92,43 @@ describe("formatDashboardError", () => {
         fallback,
       ),
     ).toBe(fallback);
+  });
+
+  it("preserves actionable query guidance for 422 resource limits and hides 5xx internals", () => {
+    expect(
+      formatDashboardQueryError(
+        makeTrpcError(RESOURCE_LIMIT_ERROR_MESSAGE, {
+          code: "UNPROCESSABLE_CONTENT",
+          httpStatus: 422,
+        }),
+      ),
+    ).toBe(RESOURCE_LIMIT_ERROR_MESSAGE);
+
+    expect(formatDashboardQueryError(RESOURCE_LIMIT_ERROR_MESSAGE)).toBe(
+      RESOURCE_LIMIT_ERROR_MESSAGE,
+    );
+
+    const resultSizeMessage =
+      "The query result is too large. Try a shorter date range or add more specific filters.";
+    expect(formatDashboardQueryError(resultSizeMessage)).toBe(
+      resultSizeMessage,
+    );
+
+    expect(
+      formatDashboardQueryError("Clear the Agent filter to view this widget."),
+    ).toBe("Clear the Agent filter to view this widget.");
+
+    expect(
+      formatDashboardQueryError(
+        makeTrpcError("ClickHouse connection refused: 10.0.0.1", {
+          code: "INTERNAL_SERVER_ERROR",
+          httpStatus: 500,
+        }),
+      ),
+    ).toBe("Please try again.");
+
+    expect(formatDashboardQueryError("Internal server error")).toBe(
+      "Please try again.",
+    );
   });
 });

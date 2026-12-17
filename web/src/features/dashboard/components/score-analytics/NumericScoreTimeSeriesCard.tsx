@@ -25,6 +25,7 @@ import {
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function NumericScoreTimeSeriesCard(props: {
   projectId: string;
@@ -122,8 +123,9 @@ export function NumericScoreTimeSeriesCard(props: {
     [extractedScores],
   );
   const { shouldWarn, proceed } = useLargeDatasetGuard(points.length, false);
+  const hasFatalError = scores.isError && !scores.data;
   const prepared = useLineChartTimeSeries({
-    data: !scores.isPending && !scores.isError && !shouldWarn ? points : [],
+    data: !scores.isPending && !hasFatalError && !shouldWarn ? points : [],
     syncId: props.syncId,
     sync: props.sync,
     missingValue: "gap",
@@ -142,14 +144,14 @@ export function NumericScoreTimeSeriesCard(props: {
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
-  if (scores.isError)
+  if (hasFatalError)
     return (
       <DataCard
         {...card}
         content={{
           type: "error",
           title: "Couldn't load scores",
-          message: "Please try again.",
+          message: formatDashboardQueryError(scores.errorCause ?? scores.error),
           onRetry: () => setRetryCount((c) => c + 1),
         }}
       />

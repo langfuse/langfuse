@@ -17,6 +17,7 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function ScoresCard(props: {
   actions?: DataCardActions;
@@ -120,11 +121,13 @@ export function ScoresCard(props: {
         content={(() => {
           if (props.isLoading || scores.isPending)
             return { type: "loading", progress: { type: "spinner" } };
-          if (scores.isError)
+          if (scores.isError && !scores.data)
             return {
               type: "error",
               title: "Couldn't load scores",
-              message: "Please try again.",
+              message: formatDashboardQueryError(
+                scores.errorCause ?? scores.error,
+              ),
               onRetry: () => setRetryCount((c) => c + 1),
             };
           if (isChartDataEmpty(chartData))

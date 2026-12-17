@@ -20,6 +20,7 @@ import {
   isNumericDataType,
 } from "@/src/features/scores/lib/helpers";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 const dropValuesForCategoricalScores = (
   value: number,
@@ -219,15 +220,19 @@ export const ScoresTableCard = ({
               collapse: { collapsed: 5, expanded: 20 },
               progress: { type: "spinner" },
             };
-          if (
-            metrics.isError ||
-            zeroValueScores.isError ||
-            oneValueScores.isError
-          )
+          const missingDataError = (() => {
+            if (metrics.isError && !metrics.data) return metrics.error;
+            if (zeroValueScores.isError && !zeroValueScores.data)
+              return zeroValueScores.error;
+            if (oneValueScores.isError && !oneValueScores.data)
+              return oneValueScores.error;
+            return null;
+          })();
+          if (missingDataError)
             return {
               type: "error",
               title: "Couldn't load scores",
-              message: "Please try again.",
+              message: formatDashboardQueryError(missingDataError),
               onRetry: () => {
                 if (metrics.isError) metrics.refetch();
                 if (zeroValueScores.isError) zeroValueScores.refetch();

@@ -19,8 +19,6 @@ const mocks = vi.hoisted(() => ({
   invalidateList: vi.fn(),
   setDashboardData: vi.fn(),
   reportTrpcErrorWithoutToast: vi.fn(),
-  showSuccessToast: vi.fn(),
-  showErrorToast: vi.fn(),
   createMutationOpts: null as MutationOptions | null,
   cloneMutationOpts: null as MutationOptions | null,
   createMutate: vi.fn(),
@@ -37,14 +35,6 @@ vi.mock("next-auth/react", () => ({
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => mocks.capture,
-}));
-
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: mocks.showSuccessToast,
-}));
-
-vi.mock("@/src/features/notifications/showErrorToast", () => ({
-  showErrorToast: mocks.showErrorToast,
 }));
 
 vi.mock("@/src/utils/api", () => ({
@@ -91,7 +81,7 @@ describe("useNewDashboardActions", () => {
     mocks.cloneMutationOpts = null;
   });
 
-  it("navigates on create success without showing a toast", () => {
+  it("navigates on create success and keeps error cleared", () => {
     const onCreated = vi.fn();
     mocks.createMutate.mockImplementation(
       (_input: unknown, callOpts?: CallOptions) => {
@@ -110,8 +100,6 @@ describe("useNewDashboardActions", () => {
     expect(mocks.push).toHaveBeenCalledWith(
       "/project/proj-1/dashboards/dash-123",
     );
-    expect(mocks.showSuccessToast).not.toHaveBeenCalled();
-    expect(mocks.showErrorToast).not.toHaveBeenCalled();
     expect(result.current.error).toBeNull();
   });
 
@@ -140,8 +128,6 @@ describe("useNewDashboardActions", () => {
       serverError,
       "dashboards",
     );
-    expect(mocks.showErrorToast).not.toHaveBeenCalled();
-    expect(mocks.showSuccessToast).not.toHaveBeenCalled();
 
     act(() => {
       result.current.clearError();
@@ -149,7 +135,7 @@ describe("useNewDashboardActions", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("exposes inline error and avoids toasts when cloning from template fails", () => {
+  it("exposes inline error when cloning from template fails", () => {
     const forbiddenError = TRPCClientError.from({
       error: {
         code: -32003,
@@ -174,6 +160,5 @@ describe("useNewDashboardActions", () => {
       forbiddenError,
       "dashboards",
     );
-    expect(mocks.showErrorToast).not.toHaveBeenCalled();
   });
 });

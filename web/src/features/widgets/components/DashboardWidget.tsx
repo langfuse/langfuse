@@ -105,7 +105,7 @@ export function DashboardWidget(
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
-  if (widget.isError) {
+  if (widget.isError && isTrpcNotFoundError(widget.error)) {
     const canRemove =
       canEdit &&
       !props.readOnly &&
@@ -113,46 +113,45 @@ export function DashboardWidget(
         Boolean(props.onLockedEditAttempt));
     const handleRemove = () => props.onDeleteWidget(props.placement.id);
 
-    if (isTrpcNotFoundError(widget.error)) {
-      return (
-        <WidgetChartCard
-          title="Widget unavailable"
-          content={
-            canRemove
-              ? {
-                  type: "confirmation",
-                  title: "Widget not found",
-                  description:
-                    "This widget was deleted or is no longer available.",
-                  actionLabel: "Remove from dashboard",
-                  onConfirm: handleRemove,
-                }
-              : {
-                  type: "error",
-                  title: "Widget not found",
-                  message: "This widget was deleted or is no longer available.",
-                }
-          }
-          actions={
-            canRemove
-              ? {
-                  menu: [
-                    {
-                      id: "remove",
-                      type: "item",
-                      title: "Remove from dashboard",
-                      icon: TrashIcon,
-                      variant: "destructive",
-                      onClick: handleRemove,
-                    },
-                  ],
-                }
-              : undefined
-          }
-        />
-      );
-    }
-
+    return (
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={
+          canRemove
+            ? {
+                type: "confirmation",
+                title: "Widget not found",
+                description:
+                  "This widget was deleted or is no longer available.",
+                actionLabel: "Remove from dashboard",
+                onConfirm: handleRemove,
+              }
+            : {
+                type: "error",
+                title: "Widget not found",
+                message: "This widget was deleted or is no longer available.",
+              }
+        }
+        actions={
+          canRemove
+            ? {
+                menu: [
+                  {
+                    id: "remove",
+                    type: "item",
+                    title: "Remove from dashboard",
+                    icon: TrashIcon,
+                    variant: "destructive",
+                    onClick: handleRemove,
+                  },
+                ],
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  if (widget.isError && !widget.data) {
     return (
       <WidgetChartCard
         title="Widget unavailable"

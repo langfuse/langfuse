@@ -99,7 +99,7 @@ export function SelectDashboardDialog({
           <div className="mt-4 max-h-[400px] overflow-y-auto">
             {dashboards.isLoading ? (
               <div className="py-8 text-center">Loading dashboards...</div>
-            ) : dashboards.isError ? (
+            ) : dashboards.isError && !dashboards.data ? (
               <div className="flex justify-center py-8">
                 <InlineErrorState
                   message="Couldn't load dashboards"

@@ -1,4 +1,4 @@
-import { expect, userEvent } from "storybook/test";
+import { expect, fn, userEvent } from "storybook/test";
 import preview from "../../../../.storybook/preview";
 import { WidgetChartCard } from "./WidgetChartCard";
 
@@ -93,5 +93,49 @@ export const LargeDataset = meta.story({
       }),
     );
     await expect(canvas.getByTitle("2001")).toBeVisible();
+  },
+});
+
+export const UnavailableWidgetRemoval = meta.story({
+  name: "(Test) Unavailable widget removal",
+  args: {
+    title: "Widget unavailable",
+    content: {
+      type: "confirmation",
+      title: "Widget not found",
+      description: "This widget was deleted or is no longer available.",
+      actionLabel: "Remove from dashboard",
+      onConfirm: fn(),
+    },
+  },
+  play: async ({ args, canvas }) => {
+    const button = canvas.getByRole("button", {
+      name: "Remove from dashboard",
+    });
+    await expect(button).toBeVisible();
+    await userEvent.click(button);
+    if (args.content?.type === "confirmation") {
+      await expect(args.content.onConfirm).toHaveBeenCalledOnce();
+    }
+  },
+});
+
+export const LoadErrorRetry = meta.story({
+  name: "(Test) Load error retry",
+  args: {
+    title: "Widget unavailable",
+    content: {
+      type: "error",
+      title: "Couldn't load widget",
+      message: "Please try again.",
+      onRetry: fn(),
+    },
+  },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByText("Couldn't load widget")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    if (args.content?.type === "error") {
+      await expect(args.content.onRetry).toHaveBeenCalledOnce();
+    }
   },
 });

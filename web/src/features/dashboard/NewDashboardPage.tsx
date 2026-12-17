@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { useRouter } from "next/router";
+import { useForm } from "react-hook-form";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import Page from "@/src/components/layouts/Page";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -11,14 +11,27 @@ import { Label } from "@/src/components/ui/label";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { formatDashboardActionError } from "@/src/features/dashboard/lib/formatDashboardError";
 
+type NewDashboardFormValues = {
+  name: string;
+  description: string;
+};
+
 export default function NewDashboardPage() {
   const router = useRouter();
   const { projectId } = router.query as { projectId: string };
 
-  const [dashboardName, setDashboardName] = useState("New dashboard");
-  const [dashboardDescription, setDashboardDescription] = useState("");
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    setError,
+    clearErrors,
+    formState: { errors },
+  } = useForm<NewDashboardFormValues>({
+    defaultValues: {
+      name: "New dashboard",
+      description: "",
+    },
+  });
 
   const hasCUDAccess = useHasProjectAccess({
     projectId,
@@ -27,42 +40,36 @@ export default function NewDashboardPage() {
 
   const createDashboard = api.dashboard.createDashboard.useMutation({
     onSuccess: (data) => {
-      setSubmitError(null);
+      clearErrors("root");
       router.push(
         `/project/${projectId}/dashboards/${encodeURIComponent(data.id)}`,
       );
     },
     onError: (error) => {
       reportTrpcErrorWithoutToast(error, "dashboards");
-      setSubmitError(
-        formatDashboardActionError(
+      setError("root", {
+        message: formatDashboardActionError(
           error,
           "Couldn't create dashboard. Please try again.",
         ),
-      );
+      });
     },
   });
 
-  const handleCreateDashboard = () => {
-    const trimmedName = dashboardName.trim();
-    if (!trimmedName) {
-      setNameError("Dashboard name is required");
-      return;
-    }
-
-    setNameError(null);
-    setSubmitError(null);
+  const onSubmit = handleSubmit((values) => {
+    if (!hasCUDAccess || createDashboard.isPending) return;
+    clearErrors("root");
     createDashboard.mutate({
       projectId,
-      name: trimmedName,
-      description: dashboardDescription,
+      name: values.name.trim(),
+      description: values.description,
     });
-  };
+  });
 
   const createButton = (
     <Button
       text="Create"
-      onClick={handleCreateDashboard}
+      onClick={onSubmit}
       disabled={createDashboard.isPending || !hasCUDAccess}
       loading={createDashboard.isPending}
     />
@@ -94,47 +101,33 @@ export default function NewDashboardPage() {
         ),
       }}
     >
-      <form
-        className="mx-auto my-8 max-w-xl space-y-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (hasCUDAccess && !createDashboard.isPending) {
-            handleCreateDashboard();
-          }
-        }}
-      >
+      <form className="mx-auto my-8 max-w-xl space-y-6" onSubmit={onSubmit}>
         <div className="space-y-2">
           <Label htmlFor="dashboard-name">Dashboard name</Label>
           <Input
             id="dashboard-name"
-            value={dashboardName}
-            aria-invalid={Boolean(nameError)}
-            aria-describedby={nameError ? "dashboard-name-error" : undefined}
-            onChange={(e) => {
-              setDashboardName(e.target.value);
-              if (nameError && e.target.value.trim()) {
-                setNameError(null);
-              }
-            }}
+            aria-invalid={Boolean(errors.name)}
+            aria-describedby={errors.name ? "dashboard-name-error" : undefined}
             placeholder="Enter dashboard name"
+            {...register("name", {
+              validate: (value) =>
+                value.trim().length > 0 || "Dashboard name is required",
+            })}
           />
-          <FormError id="dashboard-name-error" message={nameError} />
+          <FormError id="dashboard-name-error" message={errors.name?.message} />
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="dashboard-description">Description</Label>
           <Textarea
             id="dashboard-description"
-            value={dashboardDescription}
-            onChange={(e) => {
-              setDashboardDescription(e.target.value);
-            }}
             placeholder="Describe the purpose of this dashboard. Optional, but very helpful."
             rows={4}
+            {...register("description")}
           />
         </div>
 
-        <FormError announce message={submitError} />
+        <FormError announce message={errors.root?.message} />
 
         <div className="text-muted-foreground text-sm">
           <p>

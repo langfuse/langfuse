@@ -14,6 +14,7 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { useMemo, useState } from "react";
 
 export const TracesAndObservationsTimeSeriesCard = ({
@@ -191,8 +192,8 @@ export const TracesAndObservationsTimeSeriesCard = ({
     tabs,
   } = useDashboardCardTabs(data);
   const chartData = item.data;
-  const isActiveTabError =
-    !isV2 && selectedIndex === 0 ? traces.isError : observations.isError;
+  const activeQuery = !isV2 && selectedIndex === 0 ? traces : observations;
+  const isActiveTabError = activeQuery.isError && !activeQuery.data;
 
   return (
     <div className={className}>
@@ -212,7 +213,9 @@ export const TracesAndObservationsTimeSeriesCard = ({
             return {
               type: "error",
               title: "Couldn't load this chart",
-              message: "Please try again.",
+              message: formatDashboardQueryError(
+                activeQuery.errorCause ?? activeQuery.error,
+              ),
               onRetry: () => setRetryCount((c) => c + 1),
             };
           if (

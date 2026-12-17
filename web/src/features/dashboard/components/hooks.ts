@@ -73,8 +73,10 @@ export const useAllModels = (
 
   return {
     data: allModels.data ? extractAllModels(allModels.data) : [],
+    hasData: Boolean(allModels.data),
     isPending: allModels.isPending,
     isError: allModels.isError,
+    error: allModels.errorCause ?? allModels.error,
   };
 };
 

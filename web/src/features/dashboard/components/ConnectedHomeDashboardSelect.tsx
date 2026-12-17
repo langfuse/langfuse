@@ -96,7 +96,9 @@ export function ConnectedHomeDashboardSelect({
       onValueChange={onValueChange}
       currentDashboardName={currentDashboardName}
       emptyMessage={
-        dashboards.isError ? "Couldn't load dashboards" : "No dashboards found"
+        dashboards.isError && !dashboards.data
+          ? "Couldn't load dashboards"
+          : "No dashboards found"
       }
     />
   );
