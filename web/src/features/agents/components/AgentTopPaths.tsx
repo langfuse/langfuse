@@ -213,7 +213,7 @@ export function AgentTopPaths({
     if (paths.length === 0) {
       return (
         <PathsFrame range={range} sampled={sampled}>
-          <NoPaths message="No paths in this period" />
+          <NoPaths message="No paths in the sampled traces" />
         </PathsFrame>
       );
     }
