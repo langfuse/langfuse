@@ -463,9 +463,13 @@ it("keeps the question picker reachable with the mobile header", () => {
   expect(screen.getByRole("combobox", { name: "Topics facet" })).toBeTruthy();
 });
 
-it.each([true, false])(
-  "tracks a visible v2 offer once and the server's applied mode (backfill: %s)",
-  async (backfill) => {
+it.each([
+  { requestedMode: "backfill", backfill: true },
+  { requestedMode: "backfill", backfill: false },
+  { requestedMode: "going_forward", backfill: false },
+])(
+  "tracks a visible v2 offer once, requested $requestedMode and server backfill $backfill",
+  async ({ requestedMode, backfill }) => {
     let intersect: (...ratios: number[]) => void = () => {};
     const observe = vi.fn();
     vi.stubGlobal(
@@ -540,8 +544,11 @@ it.each([true, false])(
       name: "Update Private to v2",
     });
     expect(events()).toHaveLength(2);
+    if (requestedMode === "going_forward") {
+      fireEvent.click(within(dialog).getByText("Going forward"));
+    }
     const submit = within(dialog).getByRole("button", {
-      name: /^Update and backfill/,
+      name: requestedMode === "backfill" ? /^Update and backfill/ : "Update",
     });
     fireEvent.click(submit);
     await within(dialog).findByText("Private failure");
@@ -553,7 +560,11 @@ it.each([true, false])(
       ["topics:facet_update_dialog_opened", props],
       [
         "topics:facet_update_applied",
-        { ...props, mode: backfill ? "backfill" : "going_forward" },
+        {
+          ...props,
+          requestedMode,
+          mode: backfill ? "backfill" : "going_forward",
+        },
       ],
     ]);
   },

@@ -36,11 +36,12 @@ export function useTopicFacetUpdates(projectId: string) {
       facetCount: offered.filter(({ facetId }) => facetIds.includes(facetId))
         .length,
     }),
-    onSuccess: ({ backfill }, _input, context) => {
+    onSuccess: ({ backfill }, { mode: requestedMode }, context) => {
       if (context && context.facetCount > 0) {
         capture("topics:facet_update_applied", {
           targetVersion: TARGET_VERSION,
           facetCount: context.facetCount,
+          requestedMode,
           mode: backfill ? "backfill" : "going_forward",
         });
       }
