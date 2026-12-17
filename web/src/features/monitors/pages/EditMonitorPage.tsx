@@ -10,12 +10,15 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DeleteMonitorDialogController } from "@/src/features/monitors/components/DeleteMonitorDialogController/DeleteMonitorDialogController";
 import { MonitorForm } from "@/src/features/monitors/components/MonitorForm";
 import { MonitorPagePermissions } from "@/src/features/monitors/components/MonitorPagePermissions";
+import { formatMonitorActionError } from "@/src/features/monitors/fns/formatMonitorActionError";
 import { invalidateMonitorQueriesAfterDelete } from "@/src/features/monitors/fns/invalidateMonitorQueriesAfterDelete";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { api, type APIError } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+  type APIError,
+} from "@/src/utils/api";
 import { type Monitor } from "@langfuse/shared/monitors";
 
 /** EditMonitorPage gates the edit-monitor route and defers all data fetching to EditMonitorPageContent so blocked users never trigger the monitor query. */
@@ -35,7 +38,7 @@ function EditMonitorPageRouter() {
 
   const { data, error, isPending } = api.monitors.get.useQuery(
     { projectId, id: monitorId },
-    { enabled: Boolean(monitorId) },
+    { enabled: Boolean(monitorId), meta: { silentHttpCodes: [403, 404] } },
   );
 
   if (isPending) {
@@ -54,26 +57,26 @@ const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
   const router = useRouter();
   const utils = api.useUtils();
   const [liveName, setLiveName] = useState(monitor.name);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const canDelete = useHasProjectAccess({
     projectId: monitor.projectId,
     scope: "alerts:CUD",
   });
   const deleteMonitor = api.monitors.delete.useMutation({
     onSuccess: async () => {
+      setDeleteError(null);
       await invalidateMonitorQueriesAfterDelete(utils.monitors);
-      showSuccessToast({
-        operation: "monitor.delete",
-        title: "Alert deleted",
-        description: `"${monitor.name}" has been deleted.`,
-      });
       await router.replace(`/project/${monitor.projectId}/alerts`);
     },
-    onError: (error) =>
-      showErrorToast(
-        "Failed to delete alert",
-        error.message,
-        classifyTrpcToastError(error, "monitor.delete"),
-      ),
+    onError: (error) => {
+      reportTrpcErrorWithoutToast(error, "monitors");
+      setDeleteError(
+        formatMonitorActionError(
+          error,
+          "Couldn't delete the alert. Try again.",
+        ),
+      );
+    },
   });
 
   return (
@@ -93,11 +96,25 @@ const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
             <DeleteMonitorDialogController
               monitorName={monitor.name}
               deleting={deleteMonitor.isPending}
+              error={deleteError ?? undefined}
+              onAfterDismiss={() => setDeleteError(null)}
               onDelete={async () => {
-                await deleteMonitor.mutateAsync({
-                  projectId: monitor.projectId,
-                  id: monitor.id,
-                });
+                setDeleteError(null);
+                try {
+                  await deleteMonitor.mutateAsync({
+                    projectId: monitor.projectId,
+                    id: monitor.id,
+                  });
+                } catch (error) {
+                  reportNonTrpcError(error, "monitors");
+                  setDeleteError(
+                    formatMonitorActionError(
+                      error,
+                      "Couldn't delete the alert. Try again.",
+                    ),
+                  );
+                  throw error;
+                }
               }}
             >
               {({ openDialog }) => (
@@ -106,7 +123,10 @@ const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
                   variant="destructive"
                   icon={Trash2}
                   text="Delete alert"
-                  onClick={openDialog}
+                  onClick={() => {
+                    setDeleteError(null);
+                    openDialog();
+                  }}
                 />
               )}
             </DeleteMonitorDialogController>
@@ -128,8 +148,23 @@ const GetMonitorErrorPage = ({ error }: { error: APIError }) => {
     );
   }
 
+  if (error?.data?.code == "FORBIDDEN") {
+    return (
+      <ErrorPage
+        title="You don't have access to this alert"
+        message="Ask a project admin if you need access to view or edit alerts."
+      />
+    );
+  }
+
   return (
-    <ErrorPage title="Alert could not be edited" message={error.message} />
+    <ErrorPage
+      title="Couldn't load this alert"
+      message={formatMonitorActionError(
+        error,
+        "Couldn't load this alert. Try again.",
+      )}
+    />
   );
 };
 

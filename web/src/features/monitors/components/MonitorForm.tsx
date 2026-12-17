@@ -1,16 +1,18 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import React, { useMemo, useRef } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { useRouter } from "next/router";
 import { Plus } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
-import { api } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
 import { AIAssistedInput } from "@/src/components/ui/AIAssistedInput";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -50,6 +52,7 @@ import {
   resolveMonitorNameForSave,
   type MonitorNameResolution,
 } from "@/src/features/monitors/fns/resolveMonitorNameForSave";
+import { formatMonitorActionError } from "@/src/features/monitors/fns/formatMonitorActionError";
 import { cn } from "@/src/utils/tailwind";
 
 import {
@@ -220,7 +223,14 @@ export const MonitorForm = ({
     mode: "onChange",
   });
 
-  const suggestName = api.monitors.suggestName.useMutation();
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [titleSuggestionError, setTitleSuggestionError] = useState<
+    string | null
+  >(null);
+
+  const suggestName = api.monitors.suggestName.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "monitors"),
+  });
   const generateNameSuggestion = async (): Promise<string | null> => {
     if (!nameAIAssistanceAvailable) return null;
     return suggestName.mutateAsync({
@@ -228,28 +238,28 @@ export const MonitorForm = ({
       description: namePlaceholderRef.current,
     });
   };
+  const showTitleSuggestionFallback = (shouldFocus = false) => {
+    setTitleSuggestionError("Couldn't suggest a title. Enter one yourself.");
+    if (shouldFocus) {
+      requestAnimationFrame(() => {
+        const titleInput = document.getElementById("monitor-title");
+        titleInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+        titleInput?.focus();
+      });
+    }
+  };
   const requestNameSuggestion = async () => {
+    setTitleSuggestionError(null);
     let generatedName: string | null;
     try {
       generatedName = await generateNameSuggestion();
     } catch (error) {
-      showErrorToast(
-        "Couldn't generate an alert title",
-        "Please enter a title manually.",
-        classifyTrpcToastError(error, "monitor_title.generate"),
-      );
+      reportNonTrpcError(error, "monitors");
+      showTitleSuggestionFallback();
       return;
     }
     if (!generatedName) {
-      showErrorToast(
-        "Couldn't generate an alert title",
-        "Please enter a title manually.",
-        {
-          operation: "monitor_title.generate",
-          errorOrigin: "backend",
-          errorCategory: "internal",
-        },
-      );
+      showTitleSuggestionFallback();
       return;
     }
     form.setValue("name", generatedName, {
@@ -262,48 +272,42 @@ export const MonitorForm = ({
   /** createMutation creates a new monitor and returns to the monitors list on success. */
   const createMutation = api.monitors.create.useMutation({
     onSuccess: async (_data, variables) => {
+      setSubmitError(null);
       await utils.monitors.invalidate();
       capture(
         "monitors:create",
         monitorCreateAnalyticsProperties(analyticsSource, variables),
       );
-      showSuccessToast({
-        operation: "monitor.create",
-        title: "Alert created",
-        description: `"${variables.name}" is now active.`,
-      });
       router.replace(`/project/${projectId}/alerts`);
     },
-    onError: (e) =>
-      showErrorToast(
-        "Failed to create alert",
-        e.message,
-        classifyTrpcToastError(e, "monitor.create"),
-      ),
+    onError: (e) => {
+      reportTrpcErrorWithoutToast(e, "monitors");
+      setSubmitError(
+        formatMonitorActionError(e, "Couldn't create the alert. Try again."),
+      );
+    },
   });
 
   /** updateMutation saves edits to an existing monitor and returns to the monitors list on success. */
   const updateMutation = api.monitors.update.useMutation({
-    onSuccess: async (_data, variables) => {
+    onSuccess: async () => {
+      setSubmitError(null);
       await utils.monitors.invalidate();
-      showSuccessToast({
-        operation: "monitor.update",
-        title: "Alert saved",
-        description: `Your changes to "${variables.name}" have been applied.`,
-      });
       router.replace(`/project/${projectId}/alerts`);
     },
-    onError: (e) =>
-      showErrorToast(
-        "Failed to save alert",
-        e.message,
-        classifyTrpcToastError(e, "monitor.update"),
-      ),
+    onError: (e) => {
+      reportTrpcErrorWithoutToast(e, "monitors");
+      setSubmitError(
+        formatMonitorActionError(e, "Couldn't save the alert. Try again."),
+      );
+    },
   });
 
   /** onSubmit strips unsupported filter rows and dispatches the create or update mutation. */
   const onSubmit = form.handleSubmit(
     async (values) => {
+      setSubmitError(null);
+      setTitleSuggestionError(null);
       let nameResolution: MonitorNameResolution;
       try {
         nameResolution = await resolveMonitorNameForSave({
@@ -313,35 +317,15 @@ export const MonitorForm = ({
           generateName: generateNameSuggestion,
         });
       } catch (error) {
-        showErrorToast(
-          "Couldn't generate an alert title",
-          "Please enter a title manually and try again.",
-          classifyTrpcToastError(error, "monitor_title.generate"),
-        );
+        reportNonTrpcError(error, "monitors");
+        showTitleSuggestionFallback(true);
         return;
       }
-      if (nameResolution.status === "generation-failed") {
-        showErrorToast(
-          "Couldn't generate an alert title",
-          "Please enter a title manually and try again.",
-          {
-            operation: "monitor_title.generate",
-            errorOrigin: "backend",
-            errorCategory: "internal",
-          },
-        );
-        return;
-      }
-      if (nameResolution.status === "validation-failed") {
-        showErrorToast(
-          "Couldn't generate an alert title",
-          "Please enter a title manually and try again.",
-          {
-            operation: isEdit ? "monitor.update" : "monitor.create",
-            errorOrigin: "frontend",
-            errorCategory: "user_input",
-          },
-        );
+      if (
+        nameResolution.status === "generation-failed" ||
+        nameResolution.status === "validation-failed"
+      ) {
+        showTitleSuggestionFallback(true);
         return;
       }
 
@@ -390,7 +374,11 @@ export const MonitorForm = ({
   /** monitorFilterOptions loads the project's existing monitor tags for the tag picker's available-options list. */
   const monitorFilterOptions = api.monitors.getFilterOptions.useQuery(
     { projectId },
-    { staleTime: Infinity, refetchOnWindowFocus: false },
+    {
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      meta: { silentAllErrors: true },
+    },
   );
 
   /** namePlaceholder builds an auto-suggested name from the current view + metric + threshold (e.g. "Sum of Observations Latency is below 100"). */
@@ -731,6 +719,9 @@ export const MonitorForm = ({
                           disabled={!hasAccess}
                           value={field.value ?? ""}
                           onChange={(e) => {
+                            if (titleSuggestionError) {
+                              setTitleSuggestionError(null);
+                            }
                             field.onChange(e);
                             onNameChange?.(e.target.value ?? "");
                           }}
@@ -751,6 +742,11 @@ export const MonitorForm = ({
                           }
                         />
                       </FormControl>
+                      {titleSuggestionError ? (
+                        <FormDescription role="status">
+                          {titleSuggestionError}
+                        </FormDescription>
+                      ) : null}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -817,13 +813,14 @@ export const MonitorForm = ({
                 className="from-background pointer-events-none sticky bottom-0 z-20 -mt-3 h-3 bg-linear-to-t to-transparent"
               />
             </CardContent>
-            <CardFooter className="mt-auto flex-col items-stretch gap-2">
+            <CardFooter className="mt-auto flex-col items-stretch gap-2 pt-4">
               {saveBlockedReason && (
-                <p role="alert" className="text-destructive pt-4 text-xs">
+                <p role="alert" className="text-destructive text-xs">
                   {saveBlockedReason}
                 </p>
               )}
-              <div className="flex w-full items-center justify-end gap-2 pt-4">
+              <FormError message={submitError} announce />
+              <div className="flex w-full items-center justify-end gap-2">
                 {!isEdit && (
                   <ConfirmationDialogController
                     title="Discard this alert?"

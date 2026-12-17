@@ -2,7 +2,6 @@ import { type ReactNode } from "react";
 
 import { type ActionTypes } from "@langfuse/shared";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { WebhookSecretDialog } from "./components/WebhookSecretDialog";
 import {
   ConnectedNewMonitorAutomationDialog,
@@ -101,22 +100,15 @@ function ConnectedNewMonitorAutomationDialogController({
   );
 }
 
-/** announceCreated shows a webhook's once-only secret, or a success toast for every other action. */
+/** announceCreated shows a webhook's once-only secret after creation. */
 function announceCreated(
   automation: CreatedMonitorAutomation,
   showSecret: (secret: CreatedWebhookSecret) => void,
 ) {
-  if (automation.webhookSecret) {
-    showSecret({
-      automationName: automation.name,
-      webhookSecret: automation.webhookSecret,
-    });
-    return;
-  }
-  showSuccessToast({
-    operation: "automation.create",
-    title: "Automation Created",
-    description: `Successfully created automation "${automation.name}".`,
+  if (!automation.webhookSecret) return;
+  showSecret({
+    automationName: automation.name,
+    webhookSecret: automation.webhookSecret,
   });
 }
 
