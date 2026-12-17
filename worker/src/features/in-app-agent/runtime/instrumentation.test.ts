@@ -989,7 +989,11 @@ describe("InAppAgentInstrumentation", () => {
       metadata: {},
       user: { id: "user-1" },
     };
-    const initial = createInAppAgentInstrumentation({ input, tracing });
+    const initial = createInAppAgentInstrumentation({
+      input,
+      tracing,
+      agentName: "Langfuse Halo",
+    });
     expect(initial).toBeDefined();
     initial!.end();
 
@@ -1019,6 +1023,7 @@ describe("InAppAgentInstrumentation", () => {
         runId: continuationRunId,
         runStartedAt: new Date("2026-08-14T10:02:00.456Z"),
       },
+      agentName: "Langfuse Halo",
     });
     expect(continuation).toBeDefined();
     continuation!.end();
@@ -2058,6 +2063,17 @@ describe("InAppAgentInstrumentation", () => {
         endTime: toolBEnd,
       }),
     );
+    expect(
+      mocks.recordObservation.mock.calls.map(([type, body]) => [
+        type,
+        body.agentName,
+      ]),
+    ).toEqual([
+      ["AGENT", "Langfuse Halo"],
+      ["GENERATION", "Langfuse Halo"],
+      ["TOOL", "Langfuse Halo"],
+      ["TOOL", "Langfuse Halo"],
+    ]);
 
     vi.useRealTimers();
   });
@@ -2186,5 +2202,6 @@ function createInstrumentation(
     environment: "prod",
     prompt,
     model: "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    agentName: "Langfuse Halo",
   });
 }

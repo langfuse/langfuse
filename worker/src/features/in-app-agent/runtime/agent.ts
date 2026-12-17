@@ -317,6 +317,7 @@ export async function createAgUiStream(params: {
       ? { ...params.options.langfuseTracing, prompt }
       : undefined,
     model: params.options.model.modelId,
+    agentName: ASSISTANT_TITLE,
   });
   const recordInstrumentation = (
     operation: string,
