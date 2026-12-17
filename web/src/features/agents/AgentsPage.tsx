@@ -24,7 +24,6 @@ import { agentNameSnapshotScope } from "./lib/nameSnapshot";
 import { AgentGallery } from "./components/AgentGallery";
 import { AgentDetail } from "./components/AgentDetail";
 import { AgentSplitView } from "./components/AgentSplitView";
-import { AgentViewToggle } from "./components/AgentViewToggle";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
@@ -78,17 +77,13 @@ function AgentsWorkspace({
     persistAsDefault: false,
   });
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
-  const [listEmpty, setListEmpty] = useState(false);
-  // The card gallery stays reachable for comparison while the list layout is reviewed.
+  // The first card gallery stays reachable with `layout=cards`.
   const query = useRouter().query;
   const cards = query.layout === "cards" && name === undefined;
-  const all = name === undefined && !cards;
   // An agent's page has no heading of its own, so the top bar names the way back.
   const backParams = new URLSearchParams();
-  for (const key of ["dateRange", "view"]) {
-    const value = query[key];
-    if (typeof value === "string") backParams.set(key, value);
-  }
+  if (typeof query.dateRange === "string")
+    backParams.set("dateRange", query.dateRange);
   const breadcrumb =
     name !== undefined
       ? [
@@ -125,7 +120,6 @@ function AgentsWorkspace({
         hideTitleRow: name !== undefined,
         breadcrumb,
         titleBadges: <FeatureReleaseStatus status="internal" />,
-        actionButtonsLeft: all && !listEmpty ? <AgentViewToggle /> : undefined,
       }}
     >
       <PageHeaderControlsPortal>
@@ -149,7 +143,6 @@ function AgentsWorkspace({
             : undefined
         }
         onDateRangeChange={zoomTimeRange}
-        onListEmptyChange={setListEmpty}
       />
     </Page>
   );
@@ -163,7 +156,6 @@ function AgentPeriod({
   timeRange,
   changePeriod,
   onDateRangeChange,
-  onListEmptyChange,
 }: {
   projectId: string;
   name: string | undefined;
@@ -172,7 +164,6 @@ function AgentPeriod({
   timeRange: TimeRange;
   changePeriod?: () => void;
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
-  onListEmptyChange: (empty: boolean) => void;
 }) {
   // A relative selection resolves once per mounted period, shared by every request.
   const [range] = useState(() => toAbsoluteTimeRange(timeRange));
@@ -194,7 +185,6 @@ function AgentPeriod({
       scope={scope}
       range={range}
       changePeriod={changePeriod}
-      onEmptyChange={onListEmptyChange}
     />
   );
   return (
