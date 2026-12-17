@@ -1,9 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ClipboardPen, Clock, Plus, Trash2 } from "@langfuse/icons";
 
-import { Button } from "@/src/components/design-system/Button/Button";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
@@ -63,9 +63,11 @@ type HaloSecondaryNavProps = {
 const NAV_ROW_CLASS =
   "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring flex h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-sm outline-hidden transition-colors focus-visible:ring-2 aria-[current=page]:font-bold";
 
-const NEW_CHAT_BUTTON_CLASS = `${NAV_ROW_CLASS} border-sidebar-border bg-background w-full cursor-pointer border text-left`;
+const NEW_CHAT_BUTTON_CLASS = `${NAV_ROW_CLASS} w-full cursor-pointer text-left`;
 
 const SECTION_HEADING_CLASS = "text-sidebar-foreground/70 text-xs font-bold";
+
+const COLLAPSED_CHAT_COUNT = 10;
 
 export function HaloSecondaryNav({
   chatsSection,
@@ -73,6 +75,23 @@ export function HaloSecondaryNav({
   automationsSection,
   onNavigate,
 }: HaloSecondaryNavProps) {
+  const [isChatListExpanded, setIsChatListExpanded] = useState(false);
+  const loadedChatCount = chatsSection?.conversations.length ?? 0;
+  const hasMoreChats = chatsSection?.hasMore ?? false;
+  const hasHiddenChats = isChatListExpanded
+    ? hasMoreChats && !chatsSection?.isLoadingMore
+    : loadedChatCount > COLLAPSED_CHAT_COUNT || hasMoreChats;
+  const canShowMoreChats =
+    chatsSection !== null && !chatsSection.isAiFeaturesOff && hasHiddenChats;
+
+  const showMoreChats = () => {
+    setIsChatListExpanded(true);
+
+    if (hasMoreChats) {
+      chatsSection?.onLoadMore();
+    }
+  };
+
   const renderChatsList = () => {
     if (!chatsSection) {
       return null;
@@ -108,69 +127,71 @@ export function HaloSecondaryNav({
 
     return (
       <ul className="ph-no-capture flex flex-col gap-0.5">
-        {chatsSection.conversations.map((conversation) => (
-          <li
-            key={conversation.id}
-            className="group relative flex min-w-0 items-center rounded-sm"
-          >
-            {chatsSection.onSelectConversation ? (
-              <button
-                type="button"
-                onClick={() => {
-                  chatsSection.onSelectConversation?.(conversation.id);
-                  onNavigate?.();
-                }}
-                aria-current={conversation.isActive ? "page" : undefined}
-                className={`${NAV_ROW_CLASS} flex-1 cursor-pointer pr-7 text-left`}
-              >
-                <span
-                  className="min-w-0 flex-1 truncate"
-                  title={conversation.title}
+        {chatsSection.conversations
+          .slice(0, isChatListExpanded ? undefined : COLLAPSED_CHAT_COUNT)
+          .map((conversation) => (
+            <li
+              key={conversation.id}
+              className="group relative flex min-w-0 items-center rounded-sm"
+            >
+              {chatsSection.onSelectConversation ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    chatsSection.onSelectConversation?.(conversation.id);
+                    onNavigate?.();
+                  }}
+                  aria-current={conversation.isActive ? "page" : undefined}
+                  className={`${NAV_ROW_CLASS} flex-1 cursor-pointer pr-7 text-left`}
                 >
-                  {conversation.title}
-                </span>
-                {conversation.activityState ? (
-                  <ConversationActivityIndicator
-                    state={conversation.activityState}
-                  />
-                ) : null}
-              </button>
-            ) : (
-              <Link
-                href={conversation.href}
-                onClick={onNavigate}
-                aria-current={conversation.isActive ? "page" : undefined}
-                className={`${NAV_ROW_CLASS} flex-1 pr-7`}
-              >
-                <span
-                  className="min-w-0 flex-1 truncate"
-                  title={conversation.title}
+                  <span
+                    className="min-w-0 flex-1 truncate"
+                    title={conversation.title}
+                  >
+                    {conversation.title}
+                  </span>
+                  {conversation.activityState ? (
+                    <ConversationActivityIndicator
+                      state={conversation.activityState}
+                    />
+                  ) : null}
+                </button>
+              ) : (
+                <Link
+                  href={conversation.href}
+                  onClick={onNavigate}
+                  aria-current={conversation.isActive ? "page" : undefined}
+                  className={`${NAV_ROW_CLASS} flex-1 pr-7`}
                 >
-                  {conversation.title}
-                </span>
-                {conversation.activityState ? (
-                  <ConversationActivityIndicator
-                    state={conversation.activityState}
-                  />
-                ) : null}
-              </Link>
-            )}
-            <div className="absolute right-1 opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100">
-              <IconButton
-                icon={Trash2}
-                size="sm"
-                variant="ghost"
-                label={`Delete ${conversation.title}`}
-                onClick={() => {
-                  chatsSection.onDeleteConversation({
-                    id: conversation.id,
-                    title: conversation.title,
-                  });
-                }}
-              />
-            </div>
-          </li>
-        ))}
+                  <span
+                    className="min-w-0 flex-1 truncate"
+                    title={conversation.title}
+                  >
+                    {conversation.title}
+                  </span>
+                  {conversation.activityState ? (
+                    <ConversationActivityIndicator
+                      state={conversation.activityState}
+                    />
+                  ) : null}
+                </Link>
+              )}
+              <div className="absolute right-1 opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100">
+                <IconButton
+                  icon={Trash2}
+                  size="sm"
+                  variant="ghost"
+                  label={`Delete ${conversation.title}`}
+                  onClick={() => {
+                    chatsSection.onDeleteConversation({
+                      id: conversation.id,
+                      title: conversation.title,
+                    });
+                  }}
+                />
+              </div>
+            </li>
+          ))}
       </ul>
     );
   };
@@ -279,7 +300,7 @@ export function HaloSecondaryNav({
     >
       {chatsSection !== null ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="mb-2 shrink-0 pt-0.5">{renderNewChatAction()}</div>
+          <div className="shrink-0 pb-5">{renderNewChatAction()}</div>
 
           <div className={`${SECTION_HEADING_CLASS} shrink-0 px-2 pt-1 pb-1.5`}>
             Recent chats
@@ -288,16 +309,15 @@ export function HaloSecondaryNav({
           <div className="min-h-0 flex-1 overflow-y-auto pb-2">
             {renderChatsList()}
 
-            {!chatsSection.isAiFeaturesOff && chatsSection.hasMore ? (
-              <div className="pt-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  shouldFill
-                  loading={chatsSection.isLoadingMore}
-                  text="Load more"
-                  onClick={chatsSection.onLoadMore}
-                />
+            {canShowMoreChats ? (
+              <div className="flex h-8 items-center px-2">
+                <button
+                  type="button"
+                  onClick={showMoreChats}
+                  className="text-muted-foreground hover:text-sidebar-foreground focus-visible:ring-sidebar-ring cursor-pointer rounded-sm text-sm outline-hidden hover:underline focus-visible:ring-2"
+                >
+                  Show more
+                </button>
               </div>
             ) : null}
           </div>
