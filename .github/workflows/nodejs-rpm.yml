@@ -9,7 +9,9 @@ name: Build nodejs RPM
 #
 # Pull requests build and verify without publishing. Pushes to main and manual
 # runs publish ghcr.io/langfuse/langfuse-nodejs-rpm; pin the digest from the
-# job summary in both Dockerfiles' NODEJS_RPM_IMAGE.
+# job summary in both Dockerfiles' NODEJS_RPM_IMAGE. Only main publishes TAG
+# itself: runs on other refs publish TAG-<commit>, so an unreviewed branch can
+# never move the tag main uses.
 
 on:
   workflow_dispatch:
@@ -133,14 +135,18 @@ jobs:
             echo "Expected amd64 and arm64 digests, got ${#sources[@]}" >&2
             exit 1
           fi
-          docker buildx imagetools create -t "${IMAGE}:${TAG}" "${sources[@]}"
-          digest="$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest}}' | jq -r .digest)"
+          tag="$TAG"
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            tag="${TAG}-${GITHUB_SHA::12}"
+          fi
+          docker buildx imagetools create -t "${IMAGE}:${tag}" "${sources[@]}"
+          digest="$(docker buildx imagetools inspect "${IMAGE}:${tag}" --format '{{json .Manifest}}' | jq -r .digest)"
           {
             echo "## nodejs RPM image"
             echo
-            echo "Pin in web/Dockerfile and worker/Dockerfile:"
+            echo "Built from \`${GITHUB_SHA}\` on \`${GITHUB_REF}\`. Pin in web/Dockerfile and worker/Dockerfile:"
             echo
             echo '```dockerfile'
-            echo "ARG NODEJS_RPM_IMAGE=${IMAGE}:${TAG}@${digest}"
+            echo "ARG NODEJS_RPM_IMAGE=${IMAGE}:${tag}@${digest}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
