@@ -71,16 +71,23 @@ function formatValidationDescription(description: string): string {
     .join("; ");
 }
 
+function getZodIssues(
+  error: unknown,
+): ReadonlyArray<{ path?: unknown; message?: unknown }> | null {
+  if (error instanceof ZodError) return error.issues;
+  if (
+    error instanceof Error &&
+    error.name === "ZodError" &&
+    "issues" in error &&
+    Array.isArray(error.issues)
+  ) {
+    return error.issues as ReadonlyArray<{ path?: unknown; message?: unknown }>;
+  }
+  return null;
+}
+
 function formatZodErrorIssues(error: unknown): string | null {
-  const issues =
-    error instanceof ZodError
-      ? error.issues
-      : error instanceof Error &&
-          error.name === "ZodError" &&
-          Array.isArray((error as { issues?: unknown }).issues)
-        ? (error as { issues: Array<{ path?: unknown; message?: unknown }> })
-            .issues
-        : null;
+  const issues = getZodIssues(error);
   if (!issues || issues.length === 0) return null;
 
   const lines: string[] = [];
