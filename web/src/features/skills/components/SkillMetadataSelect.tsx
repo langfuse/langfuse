@@ -18,6 +18,7 @@ import { Input } from "@/src/components/ui/input";
 import { PopoverController } from "@/src/components/ui/popover";
 import { cn } from "@/src/utils/tailwind";
 
+/** @internal */
 export const SAVED_CONFIRMATION_MS = 800;
 
 export function SkillLabelsSelect({
