@@ -115,14 +115,7 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
   const closeGroup = () => setOpenGroupId(undefined);
 
   const groups = useProjectGroups(projectId, hasAdminApi && canRead);
-  const setRole = useSetGroupProjectRole(
-    (groupId) =>
-      groups.data?.find((group) => group.id === groupId)?.displayName ??
-      "Group",
-  );
-  const pendingGroupId = setRole.isPending
-    ? (setRole.variables?.groupId ?? null)
-    : null;
+  const setRole = useSetGroupProjectRole();
 
   // A role can be granted or taken away only if you hold all of its permissions.
   const projectRoles = (current: string | null): Role[] => [
@@ -200,13 +193,6 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
           </Banner>
         </div>
       )}
-      {setRole.error && (
-        <div className="mb-4">
-          <Banner variant="error" title="Could not save the group role">
-            {setRole.error.message}
-          </Banner>
-        </div>
-      )}
       {/* Keyed by the address, so a link to another group reopens the dialog. */}
       <DialogController<string>
         key={openGroupId ?? "none"}
@@ -225,13 +211,15 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
               orgRole={group.orgRole}
               projectRole={group.projectRole}
               grantableRoles={projectRoles(group.projectRole)}
-              disabledReason={
-                pendingGroupId === group.id ? "Saving…" : editBlockedReason
-              }
+              disabledReason={editBlockedReason}
               onChange={(role) => {
                 // Project group roles never include AI Gateway.
                 if (role === "AI_GATEWAY") return;
-                setRole.mutate({ projectId, groupId: group.id, role });
+                return setRole.mutateAsync({
+                  projectId,
+                  groupId: group.id,
+                  role,
+                });
               }}
               onDone={() => {
                 closeDialog();

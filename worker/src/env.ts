@@ -48,7 +48,7 @@ const EnvSchema = z.object({
   NEXT_PUBLIC_BASE_PATH: z.string().optional(),
 
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: z
-    .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP"])
+    .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP", "IN"])
     .optional(),
 
   STRIPE_SECRET_KEY: z.string().optional(),

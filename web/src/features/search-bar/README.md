@@ -296,9 +296,9 @@ encode/decode round-trip. The flat URL contract (`FilterState` + `searchQuery`
 On authorized Tracing and Observations pages, `withAgentSearchField` exposes
 `agentName:` (alias `agent:`) and `isAgentRun:true`. `splitAgentSearchFilters`
 validates the single name and separates the selection from ordinary filters.
-The dropdown and search bar share one discovery query set and the same URL
-selection. Both controls send `agentScope` on the request. Clearing the run
-toggle removes `requireRun`. Clearing both controls omits the scope.
+The search bar and the filter sidebar's two agent facets share one name lookup
+and the same URL selection. Both send `agentScope` on the request. Clearing the
+run filter removes `requireRun`. Clearing both omits the scope.
 
 ## Host-provided query presets
 

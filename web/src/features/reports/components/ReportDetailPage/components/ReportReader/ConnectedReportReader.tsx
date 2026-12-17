@@ -12,6 +12,7 @@ import { type AgentTool } from "@/src/features/open-in-agent/types";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
 import { ConnectedReportEntityPeek } from "./components/ConnectedReportEntityPeek/ConnectedReportEntityPeek";
 import { type ReportCtaConfig } from "./components/ReportDocument/components/ReportCtaBanner/ReportCtaBanner";
+import { useReportExport } from "./hooks/useReportExport";
 import { useReportReader } from "./hooks/useReportReader";
 import {
   REPORT_PEEK_STRIP_PARAMS,
@@ -125,6 +126,16 @@ export function ConnectedReportReader({
     };
   })();
 
+  const exportActions = useReportExport({
+    projectId,
+    reportId,
+    revision:
+      revision ?? (state.type === "ready" ? state.report.number : undefined),
+    documentId: state.type === "ready" ? state.document?.id : undefined,
+    layoutKind: state.type === "ready" ? state.report.layout.kind : undefined,
+    readPath,
+  });
+
   const resolvedEntities =
     state.type === "ready" && !view.isPlaceholderData
       ? view.data?.resolvedEntities
@@ -141,6 +152,7 @@ export function ConnectedReportReader({
         resolvedEntities={resolvedEntities}
         onPeekEntity={peek.openPeekEntity}
         cta={cta}
+        exportActions={exportActions}
         state={state}
         renderBlock={(block) =>
           state.type === "ready" && state.document ? (

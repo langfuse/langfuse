@@ -32,11 +32,10 @@ describe("getBedrockReasoningProviderOptions", () => {
   it("sends adaptive thinking with medium effort and summarized display to Claude models", () => {
     // Adaptive thinking is the default for every Claude model, including
     // unrecognized future generations, so no model list needs maintenance.
-    // The config must go through additionalModelRequestFields, not
-    // reasoningConfig — @ai-sdk/amazon-bedrock overwrites
-    // additionalModelRequestFields.thinking when reasoningConfig is set,
-    // which would silently drop the summarized display and blank the
-    // reasoning UI.
+    // Claude on Bedrock runs the Anthropic Messages model, which reads the
+    // canonical "anthropic" options and sends `effort` as
+    // `output_config.effort`. Without "summarized" these models omit the
+    // thinking text and the reasoning UI renders blank blocks.
     for (const modelId of [
       "eu.anthropic.claude-opus-4-8",
       "us.anthropic.claude-sonnet-5",
@@ -44,11 +43,9 @@ describe("getBedrockReasoningProviderOptions", () => {
       "anthropic.claude-sonnet-6-20270101-v1:0",
     ]) {
       expect(getBedrockReasoningProviderOptions(modelId)).toEqual({
-        bedrock: {
-          additionalModelRequestFields: {
-            thinking: { type: "adaptive", display: "summarized" },
-            output_config: { effort: "medium" },
-          },
+        anthropic: {
+          thinking: { type: "adaptive", display: "summarized" },
+          effort: "medium",
         },
       });
     }

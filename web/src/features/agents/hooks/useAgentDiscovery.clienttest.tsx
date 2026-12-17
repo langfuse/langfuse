@@ -278,6 +278,28 @@ describe("agent name revalidation", () => {
     ).toHaveLength(1);
     client.clear();
   });
+  it("starts a new cycle when the scope changes under a mounted owner", async () => {
+    const client = new QueryClient();
+    const next = "user:project:last30Days";
+    createNameSnapshotWriter(localStorage, SCOPE)(["Warm"], Date.now());
+    createNameSnapshotWriter(localStorage, next)(["Other"], Date.now());
+    fetchFacet.mockImplementation(() => new Promise<never>(() => {}));
+
+    const { result, rerender } = renderHook(
+      ({ scope }) => useAgentDiscovery("project", scope, RANGE),
+      {
+        initialProps: { scope: SCOPE },
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    expect(result.current.names.map((agent) => agent.name)).toEqual(["Warm"]);
+
+    rerender({ scope: next });
+    expect(result.current.names.map((agent) => agent.name)).toEqual(["Other"]);
+    client.clear();
+  });
 });
 
 it("keeps a completed trace count visible during slow and failed sibling requests", async () => {

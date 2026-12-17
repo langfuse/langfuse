@@ -201,7 +201,7 @@ describe("isNoisyHttpClientPollEvent", () => {
 });
 
 describe("isNoisyHttpClientGatewayEvent", () => {
-  describe("drops proxy/LB 502/503/504 from httpClientIntegration on app URLs", () => {
+  describe("drops proxy/LB 502/503/504 and Cloudflare 520-530 from httpClientIntegration on app URLs", () => {
     it("drops a tRPC 502 (annotationQueues.byObjectId shape)", () => {
       expect(
         isNoisyHttpClientGatewayEvent(
@@ -248,6 +248,14 @@ describe("isNoisyHttpClientGatewayEvent", () => {
       expect(
         isNoisyHttpClientGatewayEvent(
           httpClientEvent(`${window.location.origin}/api/public/traces`, 502),
+        ),
+      ).toBe(true);
+    });
+
+    it("drops a same-origin Cloudflare 530 on /api/chatCompletion", () => {
+      expect(
+        isNoisyHttpClientGatewayEvent(
+          httpClientEvent(`${window.location.origin}/api/chatCompletion`, 530),
         ),
       ).toBe(true);
     });

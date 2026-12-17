@@ -442,6 +442,17 @@ export type InAppAgentWindowProps = {
   /** Full page rather than docked: the conversation sits in a centered
    * reading column and the main header actions carry their labels. */
   isExpanded: boolean;
+  /** Shows the header bar above the conversation. */
+  showHeader?: boolean;
+  /** Shows the conversation title on the left of the header bar. When false,
+   * `titleActions` moves to the right action cluster alongside layout controls. */
+  showHeaderTitle?: boolean;
+  /** Shows the dock/full-page toggle in the header and enables header double-click toggling. */
+  showLayoutToggle?: boolean;
+  /** Shows the recent-conversations history dropdown in the header. */
+  showConversationHistory?: boolean;
+  /** Shows the "New" conversation button in the header when a conversation is active. */
+  showNewConversationButton?: boolean;
   isConversationInteractionDisabled: boolean;
   /** Distinguishes a loading transcript from an empty conversation. */
   isSelectedConversationHydrating: boolean;
@@ -568,6 +579,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     pageContext,
     selectedConversationId,
     selectedConversationTitle,
+    showConversationHistory = true,
+    showHeader = true,
+    showHeaderTitle = true,
+    showLayoutToggle = true,
+    showNewConversationButton = true,
     titleActions,
   } = props;
   const pageTagId = useId();
@@ -756,141 +772,61 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
       // each supply the frame.
       className="bg-background flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden"
     >
-      <header
-        className={cn(
-          "bg-card flex min-h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
-          // Double-click toggles, so never let it select the title instead.
-          !isHandheld && "select-none",
-        )}
-        onDoubleClick={
-          isHandheld
-            ? undefined
-            : (event) => {
-                // The action cluster owns its own double-clicks.
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest("button")
-                ) {
-                  return;
-                }
-
-                onExpandedChange(!isExpanded);
-              }
-        }
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {conversationTitle ? (
-            <p
-              className="min-w-0 truncate text-base font-bold"
-              title={conversationTitle}
-            >
-              {conversationTitle}
-            </p>
-          ) : (
-            <p className="shrink-0 text-base font-bold">New chat</p>
+      {showHeader ? (
+        <header
+          className={cn(
+            "bg-card flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
+            // Double-click toggles, so never let it select the title instead.
+            !isHandheld && showLayoutToggle && "select-none",
           )}
-          {titleActions ? (
-            <div className="flex shrink-0 items-center">{titleActions}</div>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {hasConversation ? (
-            <Tooltip
-              label="Start new conversation"
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <Button
-                  {...getTriggerProps()}
-                  type="button"
-                  variant="ghost"
-                  size={isExpanded ? "sm" : "icon"}
-                  className={cn(
-                    "shrink-0",
-                    isExpanded ? "h-7 gap-1.5 px-2" : "size-7",
-                  )}
-                  onClick={onNewConversation}
-                  aria-label="Start new conversation"
+          onDoubleClick={
+            isHandheld || !showLayoutToggle
+              ? undefined
+              : (event) => {
+                  // The action cluster owns its own double-clicks.
+                  if (
+                    event.target instanceof Element &&
+                    event.target.closest("button")
+                  ) {
+                    return;
+                  }
+
+                  onExpandedChange(!isExpanded);
+                }
+          }
+        >
+          {showHeaderTitle ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {conversationTitle ? (
+                <p
+                  className="min-w-0 truncate text-base font-bold"
+                  title={conversationTitle}
                 >
-                  <Plus size="base" color="default" />
-                  {isExpanded ? <span>New</span> : null}
-                </Button>
+                  {conversationTitle}
+                </p>
+              ) : (
+                <p className="shrink-0 text-base font-bold">New chat</p>
               )}
-            </Tooltip>
-          ) : null}
-          <ControlledDropdownMenu
-            title="Recent conversations"
-            emptyText="No conversations yet"
-            placement="bottom-end"
-            width="wide"
-            maxHeight={320}
-            activeItemId={activeHistoryItemId}
-            onActiveItemChange={setActiveHistoryItemId}
-            open={isConversationHistoryOpen}
-            onOpenChange={(nextOpen) => {
-              setIsConversationHistoryOpen(nextOpen);
-
-              if (nextOpen) {
-                onOpenConversationHistory();
-              }
-            }}
-            items={conversations.map((conversation) => {
-              const activityState = activityByConversationId.get(
-                conversation.id,
-              )?.state;
-
-              return {
-                type: "item",
-                id: conversation.id,
-                title: conversation.title?.trim() || "Untitled conversation",
-                selected: conversation.id === selectedConversationId,
-                badge: activityState ? (
-                  <ConversationActivityIndicator state={activityState} />
-                ) : undefined,
-                onClick: () => {
-                  onSelectConversation(conversation.id);
-                },
-                secondaryAction: {
-                  icon: Trash2,
-                  ariaLabel: "Delete conversation",
-                  // Deleting cancels the conversation's activity, so activity alone doesn't disable it.
-                  disabled: isConversationInteractionDisabled
-                    ? { reason: "Conversation interactions are unavailable." }
-                    : undefined,
-                  onClick: () => {
-                    onDeleteConversation(conversation);
-                  },
-                },
-              };
-            })}
-            footerItems={
-              hasMoreConversations
-                ? [
-                    {
-                      type: "item",
-                      id: "load-more",
-                      title: isLoadingMoreConversations
-                        ? "Loading..."
-                        : "Load more",
-                      disabled: isLoadingMoreConversations
-                        ? { reason: "Loading more conversations." }
-                        : undefined,
-                      onClick: onLoadMoreConversations,
-                    },
-                  ]
-                : undefined
-            }
-          >
-            {({ getTriggerProps: getMenuTriggerProps }) => (
+              {titleActions ? (
+                <div className="flex shrink-0 items-center">{titleActions}</div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1" />
+          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {!showHeaderTitle && titleActions ? (
+              <div className="flex shrink-0 items-center">{titleActions}</div>
+            ) : null}
+            {showNewConversationButton && hasConversation ? (
               <Tooltip
-                label="Conversation history"
+                label="Start new conversation"
                 delay={100}
                 hoverableContent={false}
               >
                 {({ getTriggerProps }) => (
                   <Button
-                    {...getTriggerProps(getMenuTriggerProps())}
+                    {...getTriggerProps()}
                     type="button"
                     variant="ghost"
                     size={isExpanded ? "sm" : "icon"}
@@ -898,73 +834,168 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                       "shrink-0",
                       isExpanded ? "h-7 gap-1.5 px-2" : "size-7",
                     )}
-                    // Conversations owed a look are counted in the name only.
-                    aria-label={`Conversation history${historyAttentionSuffix}`}
+                    onClick={onNewConversation}
+                    aria-label="Start new conversation"
                   >
-                    <History size="base" color="default" />
-                    {isExpanded ? <span>History</span> : null}
+                    <Plus size="base" color="default" />
+                    {isExpanded ? <span>New</span> : null}
                   </Button>
                 )}
               </Tooltip>
-            )}
-          </ControlledDropdownMenu>
-          {/* Mobile is always full-screen, so there is no layout to switch. */}
-          {!isHandheld ? (
-            <Tooltip
-              label={layoutToggleLabel}
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <Button
-                  {...getTriggerProps()}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label={layoutToggleLabel}
-                  onClick={() => {
-                    onExpandedChange(!isExpanded);
-                  }}
-                >
-                  {isExpanded ? (
-                    <Minimize2 size="base" color="default" />
-                  ) : (
-                    <Maximize2 size="base" color="default" />
-                  )}
-                </Button>
-              )}
-            </Tooltip>
-          ) : null}
-          {props.showCloseButton !== false ? (
-            <Tooltip
-              label={isHandheld ? "Close Halo" : "Minimize Halo"}
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <Button
-                  {...getTriggerProps()}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  // Full-screen has nothing to minimize into, and with no
-                  // drag-to-dismiss this is the only way out.
-                  aria-label={isHandheld ? "Close Halo" : "Minimize Halo"}
-                  onClick={props.onClose}
-                >
-                  {isHandheld ? (
-                    <X size="base" color="default" />
-                  ) : (
-                    <Minus size="base" color="default" />
-                  )}
-                </Button>
-              )}
-            </Tooltip>
-          ) : null}
-        </div>
-      </header>
+            ) : null}
+            {showConversationHistory ? (
+              <ControlledDropdownMenu
+                title="Recent conversations"
+                emptyText="No conversations yet"
+                placement="bottom-end"
+                width="wide"
+                maxHeight={320}
+                activeItemId={activeHistoryItemId}
+                onActiveItemChange={setActiveHistoryItemId}
+                open={isConversationHistoryOpen}
+                onOpenChange={(nextOpen) => {
+                  setIsConversationHistoryOpen(nextOpen);
+
+                  if (nextOpen) {
+                    onOpenConversationHistory();
+                  }
+                }}
+                items={conversations.map((conversation) => {
+                  const activityState = activityByConversationId.get(
+                    conversation.id,
+                  )?.state;
+
+                  return {
+                    type: "item",
+                    id: conversation.id,
+                    title:
+                      conversation.title?.trim() || "Untitled conversation",
+                    selected: conversation.id === selectedConversationId,
+                    badge: activityState ? (
+                      <ConversationActivityIndicator state={activityState} />
+                    ) : undefined,
+                    onClick: () => {
+                      onSelectConversation(conversation.id);
+                    },
+                    secondaryAction: {
+                      icon: Trash2,
+                      ariaLabel: "Delete conversation",
+                      // Deleting cancels the conversation's activity, so activity alone doesn't disable it.
+                      disabled: isConversationInteractionDisabled
+                        ? {
+                            reason:
+                              "Conversation interactions are unavailable.",
+                          }
+                        : undefined,
+                      onClick: () => {
+                        onDeleteConversation(conversation);
+                      },
+                    },
+                  };
+                })}
+                footerItems={
+                  hasMoreConversations
+                    ? [
+                        {
+                          type: "item",
+                          id: "load-more",
+                          title: isLoadingMoreConversations
+                            ? "Loading..."
+                            : "Load more",
+                          disabled: isLoadingMoreConversations
+                            ? { reason: "Loading more conversations." }
+                            : undefined,
+                          onClick: onLoadMoreConversations,
+                        },
+                      ]
+                    : undefined
+                }
+              >
+                {({ getTriggerProps: getMenuTriggerProps }) => (
+                  <Tooltip
+                    label="Conversation history"
+                    delay={100}
+                    hoverableContent={false}
+                  >
+                    {({ getTriggerProps }) => (
+                      <Button
+                        {...getTriggerProps(getMenuTriggerProps())}
+                        type="button"
+                        variant="ghost"
+                        size={isExpanded ? "sm" : "icon"}
+                        className={cn(
+                          "shrink-0",
+                          isExpanded ? "h-7 gap-1.5 px-2" : "size-7",
+                        )}
+                        // Conversations owed a look are counted in the name only.
+                        aria-label={`Conversation history${historyAttentionSuffix}`}
+                      >
+                        <History size="base" color="default" />
+                        {isExpanded ? <span>History</span> : null}
+                      </Button>
+                    )}
+                  </Tooltip>
+                )}
+              </ControlledDropdownMenu>
+            ) : null}
+            {/* Mobile is always full-screen, so there is no layout to switch. */}
+            {!isHandheld && showLayoutToggle ? (
+              <Tooltip
+                label={layoutToggleLabel}
+                delay={100}
+                hoverableContent={false}
+              >
+                {({ getTriggerProps }) => (
+                  <Button
+                    {...getTriggerProps()}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    aria-label={layoutToggleLabel}
+                    onClick={() => {
+                      onExpandedChange(!isExpanded);
+                    }}
+                  >
+                    {isExpanded ? (
+                      <Minimize2 size="base" color="default" />
+                    ) : (
+                      <Maximize2 size="base" color="default" />
+                    )}
+                  </Button>
+                )}
+              </Tooltip>
+            ) : null}
+            {props.showCloseButton !== false ? (
+              <Tooltip
+                label={isHandheld ? "Close Halo" : "Minimize Halo"}
+                delay={100}
+                hoverableContent={false}
+              >
+                {({ getTriggerProps }) => (
+                  <Button
+                    {...getTriggerProps()}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    // Full-screen has nothing to minimize into, and with no
+                    // drag-to-dismiss this is the only way out.
+                    aria-label={isHandheld ? "Close Halo" : "Minimize Halo"}
+                    onClick={props.onClose}
+                  >
+                    {isHandheld ? (
+                      <X size="base" color="default" />
+                    ) : (
+                      <Minus size="base" color="default" />
+                    )}
+                  </Button>
+                )}
+              </Tooltip>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <ConversationScroller
           key={selectedConversationId}

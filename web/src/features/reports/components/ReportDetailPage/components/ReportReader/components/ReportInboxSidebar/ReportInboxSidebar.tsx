@@ -18,7 +18,7 @@ import { type RouterOutputs } from "@/src/utils/api";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { cn } from "@/src/utils/tailwind";
-import { getReportProperties } from "../../fns/getReportProperties";
+import { getReportProperties } from "../../../../../../fns/getReportProperties";
 
 type Report = RouterOutputs["reports"]["view"];
 type InboxLayout = Extract<Report["layout"], { kind: "inbox" }>;

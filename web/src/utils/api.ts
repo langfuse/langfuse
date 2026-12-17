@@ -16,7 +16,12 @@ import {
   type Operation,
   type TRPCLink,
 } from "@trpc/client";
-import { QueryCache } from "@tanstack/react-query";
+import {
+  QueryCache,
+  type Query,
+  type QueryClientConfig,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { createTRPCNext } from "@trpc/next";
 import { type inferRouterInputs, type inferRouterOutputs } from "@trpc/server";
 import { observable } from "@trpc/server/observable";
@@ -514,11 +519,7 @@ const shouldShowToast = (error: unknown): boolean => {
   return true;
 };
 
-const handleTrpcError = (
-  error: unknown,
-  operation: ToastOperation,
-  shouldSilenceError = false,
-) => {
+const reportTrpcClientError = (error: unknown, shouldSilenceError = false) => {
   if (error instanceof TRPCClientError) {
     const httpStatus: number =
       typeof error.data?.httpStatus === "number" ? error.data.httpStatus : 500;
@@ -602,6 +603,14 @@ const handleTrpcError = (
     // For non-TRPC errors, still send to Sentry (coerced to a real Error).
     reportError(error, { area: "trpc" });
   }
+};
+
+const handleTrpcError = (
+  error: unknown,
+  operation: ToastOperation,
+  shouldSilenceError = false,
+) => {
+  reportTrpcClientError(error, shouldSilenceError);
 
   if (!shouldSilenceError && shouldShowToast(error)) {
     trpcErrorToast(error, operation);
@@ -818,6 +827,50 @@ export const shouldRetryResourceQuery = (
 /** APIError is returned by api.*.*.useQuery */
 export type APIError = TRPCClientErrorLike<AppRouter>;
 
+const isBackgroundRefetchWithData = (
+  query: Query<unknown, unknown, unknown, QueryKey>,
+): boolean =>
+  query.state.data !== undefined && !query.state.fetchMeta?.fetchMore;
+
+/** @internal */
+export const createAppQueryClientConfig = (): QueryClientConfig => ({
+  defaultOptions: {
+    queries: {
+      // react query defaults to `online`, but we want to disable it as it caused issues for some users
+      networkMode: "always",
+      retry: shouldRetryQuery,
+    },
+    mutations: {
+      onError: (error) =>
+        handleTrpcError(
+          error,
+          resolveToastOperation(error, undefined, "mutation.execute"),
+        ),
+      // react query defaults to `online`, but we want to disable it as it caused issues for some users
+      networkMode: "always",
+    },
+  },
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      const isSilenced = shouldSilenceError(query.meta ?? {}, error);
+      reportTrpcClientError(error, isSilenced);
+
+      // Keep background refetches quiet while stale cached data is still on screen.
+      if (isSilenced || isBackgroundRefetchWithData(query)) {
+        return;
+      }
+
+      if (shouldShowToast(error)) {
+        trpcErrorToast(
+          error,
+          resolveToastOperation(error, query.meta, "query.execute"),
+        );
+      }
+    },
+  }),
+  mutationCache: createToastOperationMutationCache(),
+});
+
 /** A set of type-safe react-query hooks for your tRPC API. */
 export const api = createTRPCNext<AppRouter>({
   config() {
@@ -867,34 +920,7 @@ export const api = createTRPCNext<AppRouter>({
           }),
         }),
       ],
-      queryClientConfig: {
-        defaultOptions: {
-          queries: {
-            // react query defaults to `online`, but we want to disable it as it caused issues for some users
-            networkMode: "always",
-            retry: shouldRetryQuery,
-          },
-          mutations: {
-            onError: (error) =>
-              handleTrpcError(
-                error,
-                resolveToastOperation(error, undefined, "mutation.execute"),
-              ),
-            // react query defaults to `online`, but we want to disable it as it caused issues for some users
-            networkMode: "always",
-          },
-        },
-        queryCache: new QueryCache({
-          onError: (error, query) => {
-            handleTrpcError(
-              error,
-              resolveToastOperation(error, query.meta, "query.execute"),
-              shouldSilenceError(query.meta ?? {}, error),
-            );
-          },
-        }),
-        mutationCache: createToastOperationMutationCache(),
-      },
+      queryClientConfig: createAppQueryClientConfig(),
     };
   },
   /**
