@@ -474,9 +474,9 @@
        glyph in dark. Deliberately dimmer than --primary in dark so checked
        controls don't outshine content (fills read louder than text).
        --control-track is the switch's off-state track. */
-    --control-fill: 240 5.9% 10%; /* zinc-900 */
+    --control-fill: 240 5.2% 33.9%; /* zinc-600 */
     --control-track: 240 5.9% 90%; /* zinc-200 */
-    /* Unchecked control boundary — quieter than the near-black fill in light,
+    /* Unchecked control boundary — quieter than the dark fill in light,
        a touch above --input in dark so the box still reads on the canvas. */
     --control-border: 240 5% 64.9%; /* zinc-400 */
 
