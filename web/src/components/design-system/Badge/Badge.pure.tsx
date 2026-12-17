@@ -27,6 +27,9 @@ const badgeVariants = cva(
         filled:
           "border-transparent bg-foreground/5 text-foreground-secondary dark:bg-foreground/10",
         inverted: "border-transparent bg-primary text-primary-foreground",
+        /** Grey fill with a hairline: the status look without a state. */
+        neutral:
+          "border-foreground/3 bg-foreground/5 text-foreground-secondary dark:border-foreground/6 dark:bg-foreground/10",
         error:
           "border-red-100 bg-red-50 text-red-800 dark:border-dark-red/5 dark:bg-light-red/40 dark:text-dark-red/90",
         warning:
@@ -137,6 +140,7 @@ type BadgeProps = Omit<BadgeShellProps, "asChild" | "children"> & {
  * - `outline` (default): headers, titles, menus.
  * - `inverted`: use rarely; it pulls a lot of attention. At most one per surface.
  * - `error`, `warning`, `success`, `info`: a state, never decoration.
+ * - `neutral`: a status slot with no state to signal.
  * - Category hues (`violet`, `blue`, `teal`, `green`, `amber`, `pink`): tell
  *   categories apart.
  *
