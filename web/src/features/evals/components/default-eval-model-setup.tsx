@@ -261,7 +261,7 @@ export function DefaultEvalModelSetup({
                     projectId={projectId}
                     isLoading={setup.isUpsertLoading}
                     error={setup.formError ?? undefined}
-                    onAfterDismiss={() => setup.setFormError(null)}
+                    onBeforeOpen={() => setup.setFormError(null)}
                     executeUpsertMutation={setup.executeUpsertMutation}
                   />
                 ) : (
@@ -332,13 +332,13 @@ function UpdateButton({
   projectId,
   isLoading,
   error,
-  onAfterDismiss,
+  onBeforeOpen,
   executeUpsertMutation,
 }: {
   projectId: string;
   isLoading: boolean;
   error?: string;
-  onAfterDismiss: () => void;
+  onBeforeOpen: () => void;
   executeUpsertMutation: () => Promise<void>;
 }) {
   const hasWriteAccess = useHasProjectAccess({
@@ -355,7 +355,6 @@ function UpdateButton({
       variant="default"
       loading={isLoading}
       error={error}
-      onAfterDismiss={onAfterDismiss}
       onConfirm={executeUpsertMutation}
     >
       {({ openDialog }) => (
@@ -363,6 +362,7 @@ function UpdateButton({
           disabled={!hasWriteAccess}
           onClick={(e) => {
             e.stopPropagation();
+            onBeforeOpen();
             openDialog();
           }}
         >

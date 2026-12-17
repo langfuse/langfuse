@@ -34,7 +34,12 @@ export function ControlledFeaturePreviewModal({
     message: string;
   } | null>(null);
   const [pendingToggles, setPendingToggles] = useState<
-    Partial<Record<PreviewFlag, boolean>>
+    Partial<
+      Record<
+        PreviewFlag,
+        { enabled: boolean; inFlight: boolean; revertTo?: boolean }
+      >
+    >
   >({});
   const modalSessionRef = useRef(0);
   const pendingSessionByFlagRef = useRef<Partial<Record<PreviewFlag, number>>>(
@@ -59,20 +64,58 @@ export function ControlledFeaturePreviewModal({
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
-        setToggleError(null);
-        try {
-          await authSession.update();
-        } finally {
-          clearPendingToggle(variables.flag);
+        if (
+          pendingSessionByFlagRef.current[variables.flag] ===
+          modalSessionRef.current
+        ) {
+          setToggleError((current) =>
+            current?.flag === variables.flag ? null : current,
+          );
         }
 
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
           isEnabled: variables.enabled,
         });
+
+        try {
+          await authSession.update();
+          clearPendingToggle(variables.flag);
+        } catch {
+          setPendingToggles((current) => ({
+            ...current,
+            [variables.flag]: {
+              enabled: variables.enabled,
+              inFlight: false,
+            },
+          }));
+          if (
+            pendingSessionByFlagRef.current[variables.flag] ===
+            modalSessionRef.current
+          ) {
+            setToggleError({
+              flag: variables.flag,
+              message:
+                "Saved, but couldn't refresh your session. Reload the page to apply.",
+            });
+          }
+        }
       },
       onError: (error, variables) => {
-        clearPendingToggle(variables.flag);
+        setPendingToggles((current) => {
+          const entry = current[variables.flag];
+          if (!entry) return current;
+          const next = { ...current };
+          if (entry.revertTo !== undefined) {
+            next[variables.flag] = {
+              enabled: entry.revertTo,
+              inFlight: false,
+            };
+          } else {
+            delete next[variables.flag];
+          }
+          return next;
+        });
         const isInlineVisible =
           pendingSessionByFlagRef.current[variables.flag] ===
           modalSessionRef.current;
@@ -92,8 +135,17 @@ export function ControlledFeaturePreviewModal({
     });
 
   const onToggle = (flag: PreviewFlag) => (enabled: boolean) => {
-    setToggleError(null);
-    setPendingToggles((current) => ({ ...current, [flag]: enabled }));
+    setToggleError((current) => (current?.flag === flag ? null : current));
+    setPendingToggles((current) => ({
+      ...current,
+      [flag]: {
+        enabled,
+        inFlight: true,
+        revertTo: current[flag]?.inFlight
+          ? current[flag]?.revertTo
+          : current[flag]?.enabled,
+      },
+    }));
     pendingSessionByFlagRef.current[flag] = modalSessionRef.current;
     setFeaturePreviewEnabled.mutate({ flag, enabled });
   };
@@ -103,15 +155,15 @@ export function ControlledFeaturePreviewModal({
 
   const isAnyToggling =
     setFeaturePreviewEnabled.isPending ||
-    Object.keys(pendingToggles).length > 0;
+    Object.values(pendingToggles).some((entry) => entry?.inFlight);
 
   const isFlagToggling = (flag: PreviewFlag) =>
     (setFeaturePreviewEnabled.isPending &&
       setFeaturePreviewEnabled.variables?.flag === flag) ||
-    flag in pendingToggles;
+    Boolean(pendingToggles[flag]?.inFlight);
 
   const flagEnabled = (flag: PreviewFlag, sessionEnabled: boolean) =>
-    pendingToggles[flag] ?? sessionEnabled;
+    pendingToggles[flag]?.enabled ?? sessionEnabled;
 
   const isModernSessionEnabled =
     isV4 &&
