@@ -1071,7 +1071,7 @@ describe("in-app agent execution", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message Halo" }), {
       target: { value: "Investigate this" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
 
     const stopButton = await screen.findByRole("button", { name: "Stop" });
     expect(queryActivityIndicator()).toBeInTheDocument();
@@ -1092,7 +1092,7 @@ describe("in-app agent execution", () => {
       name: "Message Halo",
     });
     fireEvent.change(textbox, { target: { value: "Start a new analysis" } });
-    const sendButton = screen.getByRole("button", { name: "Ask" });
+    const sendButton = screen.getByRole("button", { name: "Ask Halo (↵)" });
     expect(sendButton).toBeEnabled();
     fireEvent.click(sendButton);
     await waitFor(() => {
@@ -1249,7 +1249,7 @@ describe("in-app agent concurrent conversations", () => {
       name: "Message Halo",
     });
     fireEvent.change(input, { target: { value: "First question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledOnce();
@@ -1321,7 +1321,7 @@ describe("in-app agent concurrent conversations", () => {
       name: "Message Halo",
     });
     fireEvent.change(input, { target: { value: "First question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledOnce();
@@ -1338,7 +1338,7 @@ describe("in-app agent concurrent conversations", () => {
     expect(screen.getByText("First question")).toBeVisible();
 
     fireEvent.change(input, { target: { value: "Retry question" } });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalledTimes(2);

@@ -3,10 +3,20 @@ import { fn } from "storybook/test";
 import preview from "@/.storybook/preview";
 import { GatewayMcpServerSettingsForm } from "./GatewayMcpServerSettingsForm";
 
+const BASE_OAUTH_FORM_FIELDS = {
+  oauthRegistrationMode: "automatic" as const,
+  oauthTokenUrl: "",
+  oauthClientId: "",
+  oauthClientSecret: "",
+  oauthScopes: "",
+};
+
 const meta = preview.meta({
   component: GatewayMcpServerSettingsForm,
   args: {
     gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
+    oauthCallbackUrl:
+      "https://cloud.langfuse.com/api/ai-gateway/mcp/oauth/callback",
     readOnly: false,
     isSubmitting: false,
     errorMessage: null,
@@ -25,6 +35,7 @@ export const Editable = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
     existingServer: {
@@ -44,6 +55,7 @@ export const EditableSharedApiKey = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: ["PROMPTS", "RESOURCES"],
     },
     existingServer: {
@@ -63,12 +75,70 @@ export const EditablePerUserCustomHeader = meta.story({
       authHeaderName: "X-API-Key",
       authHeaderPrefix: "",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
     existingServer: {
       url: "https://mcp.linear.app/mcp",
       authType: "API_KEY_USER",
       hasSharedCredential: false,
+    },
+  },
+});
+
+export const EditableOAuthPreRegistered = meta.story({
+  args: {
+    initialValues: {
+      name: "github",
+      url: "https://api.githubcopilot.com/mcp/",
+      authType: "OAUTH_USER",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
+      oauthRegistrationMode: "static",
+      oauthClientId: "Iv1.1234567890abcdef",
+      oauthScopes: "repo read:user",
+      disabledCapabilities: [],
+    },
+    existingServer: {
+      url: "https://api.githubcopilot.com/mcp/",
+      authType: "OAUTH_USER",
+      hasSharedCredential: false,
+      oauthConfig: {
+        registrationMode: "static",
+        clientId: "Iv1.1234567890abcdef",
+        hasClientSecret: true,
+        scopes: "repo read:user",
+        tokenUrlOverride: null,
+      },
+    },
+  },
+});
+
+export const EditableSharedOAuthM2M = meta.story({
+  args: {
+    initialValues: {
+      ...Editable.input.args!.initialValues,
+      name: "internal-mcp",
+      url: "https://mcp.internal.example.com/mcp",
+      authType: "OAUTH_CLIENT_CREDENTIALS",
+      oauthRegistrationMode: "static",
+      oauthTokenUrl: "https://auth.internal.example.com/oauth/token",
+      oauthClientId: "m2m-client-id",
+      oauthScopes: "mcp:read",
+    },
+    existingServer: {
+      url: "https://mcp.internal.example.com/mcp",
+      authType: "OAUTH_CLIENT_CREDENTIALS",
+      hasSharedCredential: true,
+      oauthConfig: {
+        registrationMode: "static",
+        clientId: "m2m-client-id",
+        hasClientSecret: true,
+        scopes: "mcp:read",
+        tokenUrlOverride: "https://auth.internal.example.com/oauth/token",
+      },
     },
   },
 });
@@ -84,6 +154,7 @@ export const ReadOnlyMember = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: ["RESOURCES"],
     },
     existingServer: {
@@ -104,6 +175,7 @@ export const SavedState = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
   },
@@ -119,6 +191,7 @@ export const WithSaveError = meta.story({
       authHeaderName: "Authorization",
       authHeaderPrefix: "Bearer",
       authHeaderValue: "",
+      ...BASE_OAUTH_FORM_FIELDS,
       disabledCapabilities: [],
     },
   },

@@ -7,7 +7,11 @@ import {
   IN_APP_AGENT_AUTO_MODE_GRANT,
   withInAppAgentToolApproval,
 } from "./mcpPolicy";
-import { IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES } from "../toolPolicies";
+import {
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  isInAppAgentSkillAvailable,
+  toInAppAgentPrefixedMcpToolName,
+} from "../toolPolicies";
 
 describe("createInAppAgentToolPolicy", () => {
   it("allows readers to inspect reports and owners to edit without approval", () => {
@@ -134,4 +138,22 @@ describe("getInAppAgentToolApprovalSource", () => {
       ).toBe(source);
     },
   );
+});
+
+describe("isInAppAgentSkillAvailable", () => {
+  it("gates the reports skill on patchReportDraft availability", () => {
+    expect(isInAppAgentSkillAvailable("langfuse", {})).toBe(true);
+    expect(isInAppAgentSkillAvailable("reports", {})).toBe(false);
+    expect(
+      isInAppAgentSkillAvailable("reports", {
+        [toInAppAgentPrefixedMcpToolName("getReport")]: {},
+        [toInAppAgentPrefixedMcpToolName("validateReport")]: {},
+      }),
+    ).toBe(false);
+    expect(
+      isInAppAgentSkillAvailable("reports", {
+        [toInAppAgentPrefixedMcpToolName("patchReportDraft")]: {},
+      }),
+    ).toBe(true);
+  });
 });

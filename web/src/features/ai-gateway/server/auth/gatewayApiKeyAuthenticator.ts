@@ -34,18 +34,20 @@ import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/provide
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
   type GatewayApiFormat,
   type GatewayMetadata,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
-  gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
-import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
+import { parseAssignedModelAccessPolicies } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
+import { GatewayPolicyService } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
+import { parseAssignedRateLimitPolicies } from "@/src/features/ai-gateway/server/rateLimits/gatewayRateLimitService";
 import {
   GatewayModelRoutingService,
   parseGatewayModelSlug,
@@ -66,14 +68,16 @@ import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/sp
 import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
 import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import {
+  type GatewayVirtualModelConfig,
   type GatewayVirtualModelStepStrategy,
-  GatewayVirtualModelStepsSchema,
+  GatewayVirtualModelStoredStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 type GatewayVirtualModelResolvedTarget = {
   connection: CachedResolveContext["connections"][number];
   providerModel: string;
   weight: number;
+  requestConfig?: GatewayVirtualModelConfig;
 };
 
 export type GatewayVirtualModelResolvedStep = {
@@ -137,7 +141,7 @@ export class GatewayApiKeyAuthenticator {
   private readonly spendLimits: GatewaySpendLimitRepository;
   private readonly team: GatewayTeamRepository;
   private readonly guardrails: GatewayGuardrailService;
-  private readonly modelAccessPolicies: GatewayModelAccessPolicyService;
+  private readonly policies: GatewayPolicyService;
   private readonly cache: GatewayResolveCache;
   private readonly modelRoutingService = new GatewayModelRoutingService();
 
@@ -149,7 +153,7 @@ export class GatewayApiKeyAuthenticator {
     this.spendLimits = new GatewaySpendLimitRepository(prisma);
     this.team = new GatewayTeamRepository(prisma);
     this.guardrails = new GatewayGuardrailService(prisma);
-    this.modelAccessPolicies = new GatewayModelAccessPolicyService(prisma);
+    this.policies = new GatewayPolicyService(prisma);
     this.cache = config.resolveCache ?? new GatewayResolveCache();
   }
 
@@ -249,7 +253,7 @@ export class GatewayApiKeyAuthenticator {
     const isTruncated =
       rows.length > GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION;
     const virtualModels: CachedVirtualModel[] = rows.flatMap((row) => {
-      const steps = GatewayVirtualModelStepsSchema.safeParse(row.steps).data;
+      const steps = parseAndNormalizeVirtualModelSteps(row.steps);
       return steps && steps.length > 0
         ? [{ id: row.id, slug: row.slug, steps }]
         : [];
@@ -268,7 +272,7 @@ export class GatewayApiKeyAuthenticator {
       slug,
     });
     const exactSteps = exact
-      ? GatewayVirtualModelStepsSchema.safeParse(exact.steps).data
+      ? parseAndNormalizeVirtualModelSteps(exact.steps)
       : undefined;
     return exact && exactSteps && exactSteps.length > 0
       ? { id: exact.id, slug: exact.slug, steps: exactSteps }
@@ -533,7 +537,7 @@ export class GatewayApiKeyAuthenticator {
     // runs alongside the permission check rather than after it.
     const [
       guardrails,
-      modelAccessPolicies,
+      assignedPolicies,
       ,
       { groupTotalLimits, winningGroupMemberDefault },
       userGroups,
@@ -543,7 +547,7 @@ export class GatewayApiKeyAuthenticator {
         apiKeyId: row.id,
         userId: row.userId,
       }),
-      this.modelAccessPolicies.resolveForKey({
+      this.policies.resolveAssignedForKey({
         organizationId,
         apiKeyId: row.id,
         userId: row.userId,
@@ -582,7 +586,7 @@ export class GatewayApiKeyAuthenticator {
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,
       ),
-      modelAccessPolicies,
+      modelAccessPolicies: parseAssignedModelAccessPolicies(assignedPolicies),
       // Additive layers: key budget, user budget (explicit USER > winning
       // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
       // the organization budget. Whichever is reached first blocks the request.
@@ -615,6 +619,7 @@ export class GatewayApiKeyAuthenticator {
           .map((limit) => toResolveSpendLimit(limit, "organization")),
       ],
       guardrails,
+      rateLimitPolicies: parseAssignedRateLimitPolicies(assignedPolicies),
       ingestionProjectId: projectIsUsable
         ? (gatewayConfig?.defaultIngestionProjectId ?? null)
         : null,
@@ -737,6 +742,7 @@ function buildVirtualModelRouteSteps(
         connection,
         providerModel: target.model,
         weight: target.weight,
+        ...(target.config ? { requestConfig: target.config } : {}),
       });
     }
     if (targets.length > 0) {
@@ -744,6 +750,24 @@ function buildVirtualModelRouteSteps(
     }
   }
   return steps;
+}
+
+function parseAndNormalizeVirtualModelSteps(
+  raw: unknown,
+): CachedVirtualModel["steps"] | undefined {
+  const steps = GatewayVirtualModelStoredStepsSchema.safeParse(raw).data;
+  if (!steps) return undefined;
+  return steps.map((step) => ({
+    strategy: step.strategy,
+    targets: step.targets.map((target) => ({
+      connectionId: target.connectionId,
+      model: target.model,
+      weight: target.weight,
+      ...(target.config && Object.keys(target.config).length > 0
+        ? { config: target.config }
+        : {}),
+    })),
+  }));
 }
 
 /** assertCanInvokeGateway denies the caller when its roles do not grant gateway:invoke on the organization: a key's stored roles, or the user's roles for a user key and for an OAuth token. */
@@ -846,7 +870,7 @@ function toResolveSpendLimit(
 }
 
 function supportedProviders(apiFormat: GatewayApiFormat): GatewayProvider[] {
-  return gatewayProviders.filter((provider) =>
+  return GATEWAY_PROVIDER_NAMES.filter((provider) =>
     providerSupportsApiFormat(provider, apiFormat),
   ) as GatewayProvider[];
 }

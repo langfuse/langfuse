@@ -138,7 +138,7 @@ export function useLineChartTimeSeries({
         label:
           getPlainTextFromReactNode(config?.[dimension]?.label ?? dimension) ??
           dimension,
-        color: seriesColor(index),
+        color: config?.[dimension]?.color || seriesColor(index),
       })),
     [dimensions, config],
   );

@@ -19,9 +19,10 @@ import {
 } from "@langfuse/shared/src/server";
 import type {
   CreateRuleInput,
-  CreateTraceTranscriptRuleInput,
+  CreateTranscriptRuleInput,
   ListRulesInput,
   RuleAssignmentInput,
+  RuleFilterTarget,
   RuleSelectionInput,
   UpdateRuleInput,
 } from "./ruleTypes";
@@ -33,22 +34,36 @@ export type RulePrisma = PrismaClient | Prisma.TransactionClient;
 
 const MAX_REUSABLE_FILTER_CANDIDATES = 20;
 
-/**
- * Opt-in for trace transcript rules. The gated rule router, the public REST
- * API, and the MCP rule tools set it.
- */
-export type RuleVisibility = { includeTraceTranscriptRules?: boolean };
+/** Per-target opt-ins; transcript rules are hidden by default. */
+export type RuleVisibility = {
+  includeTraceTranscriptRules?: boolean;
+  includeSessionTranscriptRules?: boolean;
+};
+
+export function hiddenRuleTargetObjects(
+  visibility?: RuleVisibility,
+): EvalTargetObject[] {
+  return [
+    ...(visibility?.includeTraceTranscriptRules
+      ? []
+      : [EvalTargetObject.TRACE_TRANSCRIPT]),
+    ...(visibility?.includeSessionTranscriptRules
+      ? []
+      : [EvalTargetObject.SESSION_TRANSCRIPT]),
+  ];
+}
 
 /**
- * FACET (Topics) rules are always excluded; trace transcript rules too, unless
- * the caller opts in through `RuleVisibility`.
+ * FACET (Topics) rules are always excluded; transcript rules too, unless the
+ * caller opts in through `RuleVisibility`.
  */
 export function visibleRuleWhere(visibility?: RuleVisibility) {
+  const hiddenTargetObjects = hiddenRuleTargetObjects(visibility);
   return {
     assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
-    ...(visibility?.includeTraceTranscriptRules
-      ? {}
-      : { targetObject: { not: EvalTargetObject.TRACE_TRANSCRIPT } }),
+    ...(hiddenTargetObjects.length > 0
+      ? { targetObject: { notIn: hiddenTargetObjects } }
+      : {}),
   } satisfies Prisma.EvaluationRuleWhereInput;
 }
 
@@ -381,7 +396,7 @@ export function findRule(params: {
   });
 }
 
-/** The row just written, including a trace transcript target the list hides. */
+/** The row just written, including a transcript target the list hides. */
 export function findWrittenRule(params: {
   prisma: RulePrisma;
   projectId: string;
@@ -401,9 +416,7 @@ export async function findActiveRuleWithMatchingFilterAndSampling(params: {
   projectId: string;
   filter: FilterState;
   sampling: number;
-  targetObject?:
-    | typeof EvalTargetObject.EVENT
-    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+  targetObject?: RuleFilterTarget;
   visibility?: RuleVisibility;
 }) {
   const rules = await params.prisma.evaluationRule.findMany({
@@ -434,7 +447,7 @@ export async function findActiveRuleWithMatchingFilterAndSampling(params: {
 
 export function createRule(params: {
   prisma: RulePrisma;
-  input: CreateRuleInput | CreateTraceTranscriptRuleInput;
+  input: CreateRuleInput | CreateTranscriptRuleInput;
   createdByUserId: string | null;
 }) {
   return params.prisma.evaluationRule.create({
@@ -508,10 +521,10 @@ export function setRuleStatus(params: {
   const status = params.enabled
     ? JobConfigState.ACTIVE
     : JobConfigState.INACTIVE;
-  // The zero-assignment cleanup covers trace transcript rules too; its AND
-  // predicate keeps the FACET exclusion, so Topics rules stay untouched.
+  // The zero-assignment cleanup covers transcript rules too; its AND predicate
+  // keeps the FACET exclusion, so Topics rules stay untouched.
   const visibility = params.unassignedOnly
-    ? { includeTraceTranscriptRules: true }
+    ? { includeTraceTranscriptRules: true, includeSessionTranscriptRules: true }
     : params.visibility;
   return params.prisma.evaluationRule.updateMany({
     where: {

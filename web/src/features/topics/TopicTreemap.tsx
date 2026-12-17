@@ -80,10 +80,8 @@ const PADDING_PX = { large: 24, medium: 24, small: 16, tiny: 0 };
 const NAME_LINE_PX = { large: 28, medium: 20, small: 16, tiny: 16 };
 const NAME_CHAR_PX = { large: 10, medium: 7.6, small: 6.8, tiny: 6.8 };
 const COUNT_PX = { large: 36, medium: 28, small: 20, tiny: 0 };
-/** Share caption: text-xs line height, approximate character width and the gap above it. */
-const SHARE_LINE_PX = 16;
-const SHARE_CHAR_PX = 6;
-const SHARE_GAP_PX = 2;
+/** A medium tile needs this width to fit the trace count beside its share. */
+const MEDIUM_CAPTION_MIN_WIDTH = 176;
 const NAME_CLAMP = [
   "line-clamp-1",
   "line-clamp-2",
@@ -114,12 +112,11 @@ export function tileTier(width: number, height: number): TileTier {
   return "tiny";
 }
 
-/** The name comes first: the count (and share caption) shows only when the full name still fits above it. */
+/** The name comes first: the share row shows only when the full name still fits above it. */
 function tileLabelLayout(
   name: string,
   rect: { width: number; height: number },
   tier: TileTier,
-  caption: string | null,
 ) {
   const contentWidth = rect.width - PADDING_PX[tier];
   const lines = (reserved: number) =>
@@ -128,15 +125,7 @@ function tileLabelLayout(
     );
   const perLine = Math.max(1, Math.floor(contentWidth / NAME_CHAR_PX[tier]));
   const needed = Math.ceil(name.length / perLine);
-  const shareLines = caption
-    ? Math.ceil(
-        caption.length / Math.max(1, Math.floor(contentWidth / SHARE_CHAR_PX)),
-      )
-    : 0;
-  const footer =
-    COUNT_PX[tier] +
-    (shareLines > 0 ? SHARE_GAP_PX + shareLines * SHARE_LINE_PX : 0);
-  const withCount = lines(footer);
+  const withCount = lines(COUNT_PX[tier]);
   const countFits = tier !== "tiny" && needed <= withCount;
   const available = countFits ? withCount : lines(0);
   return {
@@ -153,13 +142,20 @@ function layoutWeights(topics: TopicDisplay[]) {
   const assigned = topics
     .filter((topic) => topic.id !== UNASSIGNED_TOPIC_ID)
     .reduce((sum, topic) => sum + topic.count, 0);
-  return topics.map((topic) => ({
-    topic,
-    count:
-      topic.id === UNASSIGNED_TOPIC_ID
-        ? Math.min(topic.count, Math.max(1, assigned / 9))
-        : topic.count,
-  }));
+  // Largest first, Unassigned last: the squarified layout places tiles in this order.
+  return topics
+    .toSorted(
+      (a, b) =>
+        Number(a.id === UNASSIGNED_TOPIC_ID) -
+          Number(b.id === UNASSIGNED_TOPIC_ID) || b.count - a.count,
+    )
+    .map((topic) => ({
+      topic,
+      count:
+        topic.id === UNASSIGNED_TOPIC_ID
+          ? Math.min(topic.count, Math.max(1, assigned / 9))
+          : topic.count,
+    }));
 }
 
 function TopicTileButton({
@@ -177,13 +173,11 @@ function TopicTileButton({
     onSelect(topic.id);
   }
   const showShare =
-    tier === "large" || (tier === "medium" && topic.id === UNASSIGNED_TOPIC_ID);
-  const { showCount, nameLines } = tileLabelLayout(
-    topic.name,
-    rect,
-    tier,
-    showShare ? caption : null,
-  );
+    tier === "large" ||
+    (tier === "medium" &&
+      (topic.id === UNASSIGNED_TOPIC_ID ||
+        rect.width >= MEDIUM_CAPTION_MIN_WIDTH));
+  const { showCount, nameLines } = tileLabelLayout(topic.name, rect, tier);
   return (
     <button
       {...triggerProps}
@@ -219,11 +213,20 @@ function TopicTileButton({
         </span>
       )}
       {showCount && (
-        <span className="flex flex-col gap-0.5">
-          <span className={cn("font-bold tabular-nums", COUNT_SIZE[tier])}>
+        <span className="flex items-end justify-between gap-2">
+          {showShare && (
+            <span className="line-clamp-2 min-w-0 text-xs opacity-80">
+              {caption}
+            </span>
+          )}
+          <span
+            className={cn(
+              "ml-auto shrink-0 font-bold tabular-nums",
+              COUNT_SIZE[tier],
+            )}
+          >
             {primaryValue}
           </span>
-          {showShare && <span className="text-xs opacity-80">{caption}</span>}
         </span>
       )}
     </button>

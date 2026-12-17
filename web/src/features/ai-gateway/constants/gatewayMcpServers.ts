@@ -14,7 +14,35 @@ export const GATEWAY_MCP_AUTH_TYPES = [
   "NONE",
   "API_KEY_SHARED",
   "API_KEY_USER",
+  "OAUTH_USER",
+  "OAUTH_CLIENT_CREDENTIALS",
 ] as const;
+
+export const GATEWAY_MCP_OAUTH_REGISTRATION_MODES = [
+  "automatic",
+  "static",
+] as const;
+
+export const GATEWAY_MCP_OAUTH_RESOLVED_REGISTRATION_TYPES = [
+  "static",
+  "cimd",
+  "dcr",
+] as const;
+
+export const GATEWAY_MCP_OAUTH_TOKEN_AUTH_METHODS = [
+  "none",
+  "client_secret_basic",
+  "client_secret_post",
+] as const;
+
+export const GATEWAY_MCP_OAUTH_AUTHORIZE_PATH =
+  "/api/ai-gateway/mcp/oauth/authorize";
+
+export const GATEWAY_MCP_OAUTH_CALLBACK_PATH =
+  "/api/ai-gateway/mcp/oauth/callback";
+
+export const GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH =
+  "/api/ai-gateway/mcp/oauth/client-metadata.json";
 
 export const GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME = "Authorization";
 
@@ -25,6 +53,12 @@ export const GATEWAY_MCP_AUTH_HEADER_NAME_MAX_LENGTH = 128;
 export const GATEWAY_MCP_AUTH_HEADER_PREFIX_MAX_LENGTH = 64;
 
 export const GATEWAY_MCP_AUTH_HEADER_VALUE_MAX_LENGTH = 4096;
+
+export const GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH = 512;
+
+export const GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH = 4096;
+
+export const GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH = 2048;
 
 export const GATEWAY_MCP_SERVER_NAME_ERRORS = {
   duplicate: "An MCP server with this name already exists.",

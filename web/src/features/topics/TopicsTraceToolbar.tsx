@@ -101,7 +101,9 @@ export function TopicsTraceToolbar({
           })),
         }}
         onRequestColumns={traceFields?.onRequestColumns}
+        onRetryColumn={traceFields?.onRetryColumn}
         erroredColumns={traceFields?.erroredColumns}
+        retryingColumns={traceFields?.retryingColumns}
         isV4
         inset
         search={{
@@ -118,7 +120,9 @@ export function TopicsTraceToolbar({
 type TopicTraceFieldSuggestions = {
   observed: ObservedOptions | undefined;
   onRequestColumns?: (columns: readonly string[]) => void;
+  onRetryColumn?: (column: string) => void;
   erroredColumns?: ReadonlySet<string>;
+  retryingColumns?: ReadonlySet<string>;
 };
 
 type TopicsTraceToolbarProps = {

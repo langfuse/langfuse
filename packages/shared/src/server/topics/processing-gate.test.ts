@@ -95,6 +95,24 @@ describe("isTopicsProcessingActive", () => {
     expect(mocks.redis.set).toHaveBeenCalledWith(key, "0", "EX", 30);
   });
 
+  it("keeps the last known sampling rate when the lookup fails, and forgets it on invalidation", async () => {
+    await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(1);
+    const lastKnown = "langfuse:topics:processing-active:last-known:project-a";
+    expect(mocks.redis.set).toHaveBeenCalledWith(lastKnown, "1", "EX", 14_400);
+    mocks.redis.get.mockImplementation(async (k: string) =>
+      k === lastKnown ? "1" : null,
+    );
+    mocks.ruleFind.mockRejectedValue(new Error("postgres down"));
+
+    await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(1);
+    expect(mocks.redis.set).toHaveBeenCalledWith(key, "1", "EX", 30);
+
+    // A failed delete of the cached answer must not keep the last known rate.
+    mocks.redis.del.mockRejectedValueOnce(new Error("redis down"));
+    await invalidateTopicsProcessingActive("project-a");
+    expect(mocks.redis.del).toHaveBeenCalledWith(lastKnown);
+  });
+
   it("stops waiting on a hung Postgres lookup after the deadline", async () => {
     vi.useFakeTimers();
     try {

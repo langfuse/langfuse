@@ -8,7 +8,7 @@ import { createPeekHeaderActions } from "@/src/components/ObservabilityEntityDet
 
 const state = vi.hoisted(() => ({
   stacked: false,
-  unifiedViewEnabled: true,
+  sessionTimelineEnabled: true,
   isV4: true,
   push: vi.fn(),
   query: {} as Record<string, string>,
@@ -65,7 +65,8 @@ vi.mock(
   }),
 );
 vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
-  default: () => state.unifiedViewEnabled,
+  default: (flag: string) =>
+    flag === "sessionViewV2Timeline" && state.sessionTimelineEnabled,
 }));
 vi.mock("@/src/features/events/hooks/useReadPath", () => ({
   useReadPath: () => ({ isV4: state.isV4 }),
@@ -139,7 +140,7 @@ vi.mock("@/src/features/sessions/SessionPages", () => ({
 
 beforeEach(() => {
   state.stacked = false;
-  state.unifiedViewEnabled = true;
+  state.sessionTimelineEnabled = true;
   state.isV4 = true;
   state.sessionNotFound = false;
   state.sessionError = false;
@@ -156,13 +157,13 @@ beforeEach(() => {
 });
 
 it.each([
-  { unifiedViewEnabled: false, isV4: true, visible: false },
-  { unifiedViewEnabled: true, isV4: false, visible: false },
-  { unifiedViewEnabled: true, isV4: true, visible: true },
+  { sessionTimelineEnabled: false, isV4: true, visible: false },
+  { sessionTimelineEnabled: true, isV4: false, visible: false },
+  { sessionTimelineEnabled: true, isV4: true, visible: true },
 ])(
-  "gates bookmarked stacked peeks with unifiedViewEnabled=$unifiedViewEnabled and isV4=$isV4",
-  ({ unifiedViewEnabled, isV4, visible }) => {
-    state.unifiedViewEnabled = unifiedViewEnabled;
+  "gates bookmarked stacked peeks with sessionTimelineEnabled=$sessionTimelineEnabled and isV4=$isV4",
+  ({ sessionTimelineEnabled, isV4, visible }) => {
+    state.sessionTimelineEnabled = sessionTimelineEnabled;
     state.isV4 = isV4;
     state.query.sessionPeek = "peek=trace&aggregation=trace";
     render(

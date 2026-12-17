@@ -258,6 +258,94 @@ GROUP BY
 }
 `;
 
+exports[`golden: scores.getScoresForAnalyticsIntegrations > traceAttributesSource=events 1`] = `
+{
+  "params": {
+    "param1": "golden-project",
+    "param2": "2026-01-01 00:00:00.000",
+    "param3": "2026-01-31 23:59:59.000",
+    "param4": 32768,
+    "param5": [
+      "NUMERIC",
+      "BOOLEAN",
+      "CATEGORICAL",
+      "TEXT",
+    ],
+  },
+  "sql": "WITH
+    selected_traces AS
+    (
+        SELECT
+            e.project_id AS project_id,
+            e.trace_id AS id,
+            coalesce(
+                COALESCE(
+                    nullIf(argMaxIf(e.trace_name, e.event_ts, e.trace_name != ''), ''),
+                    nullIf(
+                        argMaxIf(
+                            e.name,
+                            e.event_ts,
+                            (((e.parent_span_id = '') OR (e.is_app_root = true)) AND (e.name != ''))
+                        ),
+                        ''
+                    )
+                ),
+                ''
+            ) AS name,
+            nullIf(argMaxIf(e.session_id, e.event_ts, e.session_id != ''), '') AS session_id,
+            nullIf(argMaxIf(e.user_id, e.event_ts, e.user_id != ''), '') AS user_id,
+            nullIf(argMax(e.release, e.event_ts), '') AS release,
+            arraySort(groupUniqArrayArrayIf(e.tags, notEmpty(e.tags))) AS tags,
+            argMax(
+                e.metadata_values[indexOf(e.metadata_names, '$posthog_session_id')],
+                e.event_ts
+            ) AS posthog_session_id,
+            argMax(
+                e.metadata_values[indexOf(e.metadata_names, '$mixpanel_session_id')],
+                e.event_ts
+            ) AS mixpanel_session_id
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (e.start_time >= ({param2:DateTime64(3)} - toIntervalDay(7)))
+            AND (e.start_time <= {param3:DateTime64(3)})
+            AND (e.is_deleted = 0)
+            AND ((e.parent_span_id = '') OR (e.is_app_root = true))
+        GROUP BY
+            e.project_id,
+            e.trace_id
+    )
+SELECT
+    s.id AS id,
+    s.timestamp AS timestamp,
+    s.name AS name,
+    s.value AS value,
+    substringUTF8(s.string_value, 1, {param4:UInt32}) AS string_value,
+    s.data_type AS data_type,
+    substringUTF8(s.comment, 1, {param4:UInt32}) AS comment,
+    s.environment AS environment,
+    s.trace_id AS score_trace_id,
+    s.session_id AS score_session_id,
+    s.dataset_run_id AS score_dataset_run_id,
+    t.id AS trace_id,
+    t.name AS trace_name,
+    t.session_id AS trace_session_id,
+    t.user_id AS trace_user_id,
+    t.release AS trace_release,
+    t.tags AS trace_tags,
+    mapApply((k, v) -> (k, substringUTF8(v, 1, {param4:UInt32})), s.metadata) AS metadata,
+    t.posthog_session_id AS posthog_session_id,
+    t.mixpanel_session_id AS mixpanel_session_id
+FROM scores AS s
+FINAL
+LEFT JOIN selected_traces AS t ON (s.trace_id = t.id) AND (s.project_id = t.project_id)
+WHERE (s.project_id = {param1:String})
+    AND (s.timestamp >= {param2:DateTime64(3)})
+    AND (s.timestamp < {param3:DateTime64(3)})
+    AND (s.data_type IN ({param5:Array(String)}))
+    AND ((s.trace_id IS NOT NULL) OR (s.session_id IS NOT NULL) OR (s.dataset_run_id IS NOT NULL))",
+}
+`;
+
 exports[`golden: scores.getScoresForExperimentItems > experimentIds set 1`] = `
 {
   "params": {

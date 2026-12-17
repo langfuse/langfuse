@@ -40,6 +40,8 @@ interface TreeNodeWrapperProps {
   // Tree structure data
   metadata: TreeNodeMetadata;
   nodeType: LangfuseItemType; // For the icon badge (e.g., "SPAN", "GENERATION", "TRACE")
+  /** Stands in for the type icon. */
+  icon?: ReactNode;
   hasChildren: boolean;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -143,7 +145,9 @@ export function VirtualizedTreeNodeWrapper(
         <div className="relative flex w-6 shrink-0 flex-col py-1.5">
           <div className="relative z-10 flex h-4 items-center justify-center">
             {loaded ? (
-              <ItemTypeIcon type={loaded.nodeType} size="base" />
+              (loaded.icon ?? (
+                <ItemTypeIcon type={loaded.nodeType} size="base" />
+              ))
             ) : (
               <div className="bg-skeleton size-4 rounded-sm" />
             )}

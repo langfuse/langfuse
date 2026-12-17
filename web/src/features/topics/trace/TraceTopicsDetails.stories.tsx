@@ -8,6 +8,11 @@ type Result = Parameters<typeof traceTopicRows>[0][number];
 const intent = "Investigate webhook delivery failures caused by a TLS error.";
 const sentiment =
   "Neutral: user reported a webhook delivery failure without emotional cues.";
+// Sentiment's default colors.
+const SENTIMENT_COLORS: Record<string, Result["labelColor"]> = {
+  Negative: "pink",
+  Neutral: "blue",
+};
 const result = (
   facet: "intent" | "sentiment",
   ruleName: string,
@@ -20,6 +25,7 @@ const result = (
   ruleName,
   summary: facet === "intent" ? intent : sentiment,
   label,
+  labelColor: (label && SENTIMENT_COLORS[label]) || null,
   outcome: "name" in topic ? "assigned" : topic.outcome,
   topicId: "name" in topic ? topic.name : null,
   topicName: "name" in topic ? topic.name : null,
@@ -68,7 +74,7 @@ export const OneTopicPerQuestion = meta.story({
     );
     const card = within(document.body);
     await expect(await card.findByText(intent)).toBeInTheDocument();
-    await expect(card.getByText("outlier")).toBeInTheDocument();
+    await expect(card.getByText("Unassigned")).toBeInTheDocument();
     await expect(card.queryByText("All traces")).toBeNull();
   },
 });
@@ -208,7 +214,8 @@ export const TwoTopicsInOneQuestion = meta.story({
     await expect(await card.findByText("Retry Exhaustion")).toBeInTheDocument();
     await expect(card.getByText("Billing agent")).toBeInTheDocument();
     await expect(card.queryByText("awaiting map")).toBeNull();
+    await expect(card.queryByText("Awaiting update")).toBeNull();
     await expect(card.getAllByText(intent)).toHaveLength(1);
-    await expect(card.getByText("outlier")).toBeInTheDocument();
+    await expect(card.getByText("Unassigned")).toBeInTheDocument();
   },
 });

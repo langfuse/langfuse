@@ -4,6 +4,7 @@ import {
   resolveBuiltInTopicFacetUpdate,
   sortTopicFacets,
   topicFacetLabels,
+  topicLabelColor,
 } from "./index";
 
 describe("sortTopicFacets", () => {
@@ -121,5 +122,17 @@ describe("resolveBuiltInTopicFacetUpdate", () => {
         catalog,
       ),
     ).toBeNull();
+  });
+});
+
+describe("topicLabelColor", () => {
+  it("gives a label named like an object member no color unless one is picked", () => {
+    const display = {
+      hiddenLabels: [],
+      labelColors: { High: "pink" as const },
+    };
+    expect(topicLabelColor(display, "High")).toBe("pink");
+    expect(topicLabelColor(display, "constructor")).toBeUndefined();
+    expect(topicLabelColor(display, "__proto__")).toBeUndefined();
   });
 });

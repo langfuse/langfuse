@@ -5,7 +5,7 @@ import {
   getGatewaySpendLimitWindowEnd,
   getGatewaySpendLimitWindowStart,
 } from "@/src/features/ai-gateway/fns/gatewaySpendLimitWindow";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 const BUDGET_TITLE_BY_INTERVAL: Record<GatewaySpendBudgetInterval, string> = {
   DAILY: "Daily budget",
@@ -39,7 +39,11 @@ export function GatewayUserBudgetDetails({
       <Progress value={usedPercent} />
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-mono text-sm">
-          {usdFormatter(spentUsd, 2, 2)} spent
+          {formatUsd(spentUsd, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}{" "}
+          spent
         </span>
         <span className="text-muted-foreground text-sm">
           of {formatLimitUsd(limitUsd)}
@@ -69,8 +73,14 @@ function getUsedPercent(spentUsd: number, limitUsd: number) {
 
 function formatLimitUsd(limitUsd: number) {
   return Number.isInteger(limitUsd)
-    ? usdFormatter(limitUsd, 0, 0)
-    : usdFormatter(limitUsd, 2, 2);
+    ? formatUsd(limitUsd, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      })
+    : formatUsd(limitUsd, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
 }
 
 export type GatewayUserBudgetDetailsProps = {

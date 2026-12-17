@@ -49,7 +49,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
-const BASE_URL = (
+export const BASE_URL = (
   process.env.LANGFUSE_AI_GATEWAY_E2E_BASE_URL ?? "http://localhost:3000"
 ).replace(/\/$/, "");
 export const ORGANIZATION_ID =
@@ -1051,7 +1051,7 @@ async function restoreGatewayConfig() {
   }
 }
 
-async function createGatewayAdmin() {
+export async function createGatewayAdmin() {
   const membership = await prisma.organizationMembership.findFirst({
     where: { orgId: ORGANIZATION_ID, role: Role.OWNER },
     select: { userId: true },
@@ -1378,7 +1378,7 @@ function reserveLoopbackPort() {
   });
 }
 
-async function startGatewayProcess(extraEnv?: Record<string, string>) {
+export async function startGatewayProcess(extraEnv?: Record<string, string>) {
   if (!env.LANGFUSE_AI_GATEWAY_SERVICE_KEY) {
     throw new Error(
       "Set LANGFUSE_AI_GATEWAY_SERVICE_KEY before starting the gateway process.",
@@ -1466,7 +1466,7 @@ async function waitForGatewayReady(
 }
 
 function stopGatewayProcess(child: ChildProcess) {
-  if (child.exitCode != null || child.signalCode != null) {
+  if (child.pid == null || child.exitCode != null || child.signalCode != null) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {

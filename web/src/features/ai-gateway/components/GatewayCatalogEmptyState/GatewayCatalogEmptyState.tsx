@@ -9,6 +9,10 @@ import { cva } from "class-variance-authority";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import {
+  GatewayLogoMark,
+  type GatewayLogo,
+} from "@/src/features/ai-gateway/components/GatewayLogoMark/GatewayLogoMark";
+import {
   buildGatewayFeatureRequestUrl,
   type GatewayFeatureRequestKind,
 } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
@@ -26,6 +30,10 @@ const REQUEST_NEW_OPTION_COPY: Record<
   guardrail: {
     hint: "Suggest a guardrail",
     ariaLabel: "Request new guardrail",
+  },
+  mcp: {
+    hint: "Suggest an MCP server",
+    ariaLabel: "Request new MCP server",
   },
 };
 
@@ -70,11 +78,13 @@ type GatewayCatalogEmptyStateOption = {
   id: string;
   title: string;
   hint: string;
-  icon: IconComponent;
   actionLabel?: string;
   /** Makes the card a button that starts creation for this option. */
   onSelect?: () => void;
-};
+} & (
+  | { icon: IconComponent; logo?: never }
+  | { icon?: never; logo: GatewayLogo }
+);
 
 export type GatewayCatalogEmptyStateProps = {
   title: string;
@@ -168,15 +178,23 @@ function ActionButton({ action }: { action: GatewayCatalogEmptyStateAction }) {
   );
 }
 
+function OptionIcon({ option }: { option: GatewayCatalogEmptyStateOption }) {
+  if (option.icon === undefined) {
+    return <GatewayLogoMark logo={option.logo} size="tile" />;
+  }
+  const Icon = option.icon;
+  return <Icon size="lg" />;
+}
+
 function OptionCard({ option }: { option: GatewayCatalogEmptyStateOption }) {
-  const { title, hint, icon: Icon, actionLabel, onSelect } = option;
+  const { title, hint, actionLabel, onSelect } = option;
   const content = (
     <span className="flex min-w-0 flex-1 items-center gap-3.5">
       <span
         aria-hidden="true"
         className="bg-surface-sunken text-foreground flex size-11 shrink-0 items-center justify-center rounded-lg border"
       >
-        <Icon size="lg" />
+        <OptionIcon option={option} />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate text-base font-bold" title={title}>
