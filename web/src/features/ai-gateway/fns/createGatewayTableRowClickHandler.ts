@@ -1,7 +1,7 @@
 import type { MouseEvent } from "react";
 
-const IGNORED_CELL_CONTROL_SELECTOR =
-  "[role='checkbox'], [aria-label='Open actions menu']";
+const CHECKBOX_SELECTOR = "[role='checkbox']";
+const ACTIONS_BUTTON_SELECTOR = "button";
 
 /**
  * Wraps a gateway table's primary row action so clicks in the checkbox or row
@@ -22,5 +22,10 @@ function shouldIgnoreGatewayRowClick(event?: MouseEvent) {
   if (!(event.target instanceof Element)) return false;
   const cell = event.target.closest("td");
   if (!cell) return false;
-  return Boolean(cell.querySelector(IGNORED_CELL_CONTROL_SELECTOR));
+  if (cell.querySelector(CHECKBOX_SELECTOR)) return true;
+  // The design-system Table always appends its actions/primary-action column last.
+  return (
+    cell === cell.parentElement?.lastElementChild &&
+    Boolean(cell.querySelector(ACTIONS_BUTTON_SELECTOR))
+  );
 }
