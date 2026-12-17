@@ -300,6 +300,11 @@ export interface TopicClusteringSettings {
   minSamples: number
   /** Lay out the 2D map on a second thread. Off where the process shares its CPU with ingestion. */
   parallelLayouts?: boolean
+  /**
+   * The previous map's 2D position per row, interleaved x, y; NaN for rows new to this fit.
+   * The 2D layout continues from it instead of starting fresh, so the map stays recognisable.
+   */
+  previousLayout?: Float32Array
 }
 
 /**

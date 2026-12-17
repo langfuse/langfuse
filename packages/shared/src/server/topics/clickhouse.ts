@@ -1411,6 +1411,38 @@ export async function readTopicRunTraceIds(
   return rows.map((row) => row.traceId);
 }
 
+/** Each trace's position on a map, from the map's own fit; later online assignments carry none. */
+export async function readTopicMapCoordinates(
+  projectId: string,
+  facet: TopicFacetRef,
+  runId: string,
+  timeRange: TopicTimeRange,
+): Promise<Map<string, [number, number]>> {
+  const rows = await queryClickhouse<{
+    traceId: string;
+    coordinates: number[];
+  }>({
+    query: `SELECT trace_id AS traceId, coordinates FROM topic_assignments
+      WHERE project_id = {projectId:String} AND ${unitTimeFilterSql}
+        AND facet_id = {facetId:String} AND facet_version = {facetVersion:UInt32}
+        AND clustering_run_id = {runId:String}
+        AND origin = 'initial' AND trace_id != '' AND length(coordinates) = 2
+      ORDER BY created_at DESC
+      LIMIT 1 BY trace_id`,
+    params: {
+      projectId,
+      ...timeRangeParams(timeRange),
+      runId,
+      facetId: facet.facetId,
+      facetVersion: facet.version,
+    },
+    tags: { route: "topics-map-coordinates", projectId },
+  });
+  return new Map(
+    rows.map((row) => [row.traceId, [row.coordinates[0], row.coordinates[1]]]),
+  );
+}
+
 /** Initial membership includes rows with missing coordinates, excluding online assignments. */
 export async function readTopicMapAssignments(
   projectId: string,

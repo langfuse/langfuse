@@ -302,6 +302,27 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
           row.origin === "initial" &&
           inTimeRange(row, timeRange),
       ),
+    readTopicMapCoordinates: async (
+      projectId: string,
+      facet: TopicFacetRef,
+      runId: string,
+      timeRange: TopicTimeRange,
+    ) =>
+      new Map(
+        [...state.assignments.values()]
+          .filter(
+            (row) =>
+              row.projectId === projectId &&
+              row.facetId === facet.facetId &&
+              row.facetVersion === facet.version &&
+              row.runId === runId &&
+              row.origin === "initial" &&
+              row.traceId !== null &&
+              row.coordinates !== null &&
+              inTimeRange(row, timeRange),
+          )
+          .map((row) => [row.traceId!, row.coordinates!]),
+      ),
     saveTopicRun: async (run: TopicRun) => {
       if (!state.runs.has(run.id))
         throw new LangfuseNotFoundError(
@@ -1317,7 +1338,39 @@ describe("Topics execution", () => {
     expect(state.numeric).toHaveBeenLastCalledWith(
       expect.any(Array),
       expect.objectContaining({ minClusterSize: 16 }),
+      undefined,
     );
+  });
+
+  it("continues the previous map's layout: kept traces start at their position, new ones without one", async () => {
+    seedSummaries(100);
+    // Each trace's first position is unique to it, so the refit's input shows whose position each row got.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : 1)),
+      coordinates: vectors.map((vector) => [vector[3], vector[0]]),
+    }));
+    await updateSelection("first");
+    expect(state.numeric.mock.calls[0][2]).toBeUndefined();
+
+    seedSummaries(
+      20,
+      Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+    );
+    await refitContinuing("second");
+
+    expect(state.runs.get("second")!.status).toBe("completed");
+    const [vectors, , previousLayout] = state.numeric.mock.calls.at(-1)!;
+    const kept = previousLayout.flatMap(
+      (point: [number, number] | null, row: number) =>
+        point ? [[point, vectors[row]]] : [],
+    );
+    expect(kept).toHaveLength(100);
+    for (const [point, vector] of kept)
+      expect(point).toEqual([vector[3], vector[0]]);
+    expect(
+      previousLayout.filter((point: unknown) => point === null),
+    ).toHaveLength(20);
   });
 
   it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {

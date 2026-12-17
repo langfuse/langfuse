@@ -26,6 +26,7 @@ import {
   getTopicRuleMap,
   topicAnalysisCohort,
   readTopicMapAssignments,
+  readTopicMapCoordinates,
   getTopicClusteringSummaries,
   getSampledTopicClusteringSummaries,
   type TopicClusteringSummary,
@@ -630,6 +631,15 @@ async function clusterFacet(
       summaries.length,
       scope.embeddingConfig.embeddingDimensions,
     );
+    // A refit continues the previous map's layout, so traces still in the window keep their place.
+    const previousCoordinates = previous
+      ? await readTopicMapCoordinates(
+          scope.projectId,
+          { facetId: facet.facetId, version: facet.version },
+          previous.id,
+          topicTimeRangeSchema.parse(previous.config.timeRange),
+        )
+      : new Map<string, [number, number]>();
     const fit = (
       rows: TopicClusteringSummary[],
       settings: Parameters<typeof runTopicClustering>[1],
@@ -652,6 +662,12 @@ async function clusterFacet(
                 runTopicClustering(
                   rows.map((row) => row.embedding),
                   settings,
+                  previousCoordinates.size > 0
+                    ? rows.map(
+                        (row) =>
+                          previousCoordinates.get(row.traceId ?? "") ?? null,
+                      )
+                    : undefined,
                 ),
               "numerical",
             );
