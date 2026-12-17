@@ -551,7 +551,6 @@ dependencies = [
  "itoa",
  "jiter",
  "jlens-regress",
- "libc",
  "memchr",
  "metrics",
  "metrics-exporter-dogstatsd",
