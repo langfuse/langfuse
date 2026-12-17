@@ -1,0 +1,57 @@
+.dotGridPanel {
+  background-color: hsl(var(--muted));
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    hsl(var(--border-contrast) / 0.7) 1px,
+    transparent 0
+  );
+  background-size: 16px 16px;
+}
+
+.dotGridPanel:hover {
+  background-color: hsl(var(--muted) / 0.75);
+}
+
+:global(.dark) .dotGridPanel {
+  background-color: hsl(var(--surface-sunken));
+}
+
+:global(.dark) .dotGridPanel:hover {
+  background-color: hsl(var(--muted) / 0.65);
+}
+
+.miniBarViolet {
+  background: oklch(0.75 0.14 293 / 0.8);
+}
+
+.miniBarBlue {
+  background: oklch(0.75 0.12 252 / 0.8);
+}
+
+.miniBarAmber {
+  background: oklch(0.78 0.14 70 / 0.8);
+}
+
+:global(.dark) .miniBarViolet {
+  background: color-mix(
+    in oklab,
+    var(--category-violet-highlight) 80%,
+    transparent
+  );
+}
+
+:global(.dark) .miniBarBlue {
+  background: color-mix(
+    in oklab,
+    var(--category-blue-highlight) 80%,
+    transparent
+  );
+}
+
+:global(.dark) .miniBarAmber {
+  background: color-mix(
+    in oklab,
+    var(--category-amber-highlight) 80%,
+    transparent
+  );
+}
