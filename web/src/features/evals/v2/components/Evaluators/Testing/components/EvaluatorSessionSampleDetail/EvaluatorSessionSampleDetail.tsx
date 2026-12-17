@@ -9,7 +9,7 @@ import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorS
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 
 const SESSION_SAMPLE_LIST_KEY = "evaluator-session-samples";
 

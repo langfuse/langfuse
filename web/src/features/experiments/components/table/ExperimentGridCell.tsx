@@ -25,7 +25,7 @@ import {
   getVisibleCellRows,
 } from "@/src/features/experiments/components/table/types";
 import { markerColors } from "@/src/components/design-system/Tag/Tag";
-import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { SquarePen } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
