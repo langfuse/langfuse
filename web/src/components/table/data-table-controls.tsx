@@ -1375,7 +1375,10 @@ function FilterAccordionItem({
                 {help && (
                   <DocPopup description={help.description} href={help.href}>
                     {({ getTriggerProps }) => (
-                      <DocPopupTrigger triggerProps={getTriggerProps()} />
+                      <DocPopupTrigger
+                        as="span"
+                        triggerProps={getTriggerProps()}
+                      />
                     )}
                   </DocPopup>
                 )}
