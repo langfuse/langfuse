@@ -322,7 +322,7 @@ export function OAuthConsentCard({
           <span
             title={
               verified
-                ? "A Langfuse admin verified this client."
+                ? "This is one of Langfuse's own applications."
                 : "Langfuse has not verified who runs this client. Only continue if you started this connection."
             }
           >

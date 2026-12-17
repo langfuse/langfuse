@@ -9,7 +9,6 @@ import {
 } from "@langfuse/shared/src/server";
 import { exportJWK, generateKeyPair } from "jose";
 import Provider, {
-  type ClientMetadata,
   type Configuration,
   errors,
   type KoaContextWithOIDC,
@@ -23,7 +22,7 @@ import {
   isApiScope,
   MCP_SCOPES,
 } from "../scopes";
-import { ALLOWED_SCOPES_METADATA, clientSecretMatches } from "./clients";
+import { ALLOWED_SCOPES_METADATA } from "./clients";
 import {
   ACCESS_TOKEN_PREFIX,
   getGatewayResource,
@@ -71,7 +70,7 @@ function defaultResourceFor(ctx: KoaContextWithOIDC): string | undefined {
     : getMcpResource();
 }
 
-/** allowedScopes lists what a client may be granted: what an admin registered, or for a client known by its metadata document, the MCP scopes. */
+/** allowedScopes lists what a client may be granted: a built-in client's own list, or for a client known by its metadata document, the MCP scopes. */
 function allowedScopes(client: {
   clientIdMetadataDocument?: boolean;
   [key: string]: unknown;
@@ -164,7 +163,7 @@ async function createProvider(): Promise<Provider> {
         }
       },
     },
-    clientAuthMethods: ["none", "client_secret_basic"],
+    clientAuthMethods: ["none"],
     routes: {
       authorization: "/authorize",
       token: "/token",
@@ -245,14 +244,6 @@ async function createProvider(): Promise<Provider> {
 
   const provider = new Provider(getIssuer(), configuration);
   provider.proxy = true;
-  provider.Client.prototype.compareClientSecret = function (
-    this: { clientSecret?: string },
-    actual: string,
-  ) {
-    return this.clientSecret
-      ? clientSecretMatches(actual, this.clientSecret)
-      : false;
-  };
   for (const [Token, prefix] of [
     [provider.AccessToken, ACCESS_TOKEN_PREFIX],
     [provider.RefreshToken, REFRESH_TOKEN_PREFIX],
@@ -304,20 +295,4 @@ export function getOAuthProvider(): Promise<Provider> {
     });
   }
   return providerPromise;
-}
-
-/** clientMetadataError validates client metadata as the provider will load it, returning why it is refused. */
-export async function clientMetadataError(
-  metadata: ClientMetadata,
-): Promise<string | undefined> {
-  const provider = await getOAuthProvider();
-  try {
-    await provider.Client.validate(metadata);
-    return undefined;
-  } catch (error) {
-    return (
-      (error as { error_description?: string }).error_description ??
-      "Invalid client metadata"
-    );
-  }
 }

@@ -273,25 +273,22 @@ enum ApiKeyScope {
 }
 
 enum OAuthClientRegistration {
-  ADMIN // registered through the admin API
   CIMD // client_id is the URL of the client's metadata document
+  BUILT_IN // one of Langfuse's own clients, defined in code
 }
 
-// A tool that may ask a user for access to Langfuse. Instance-wide. A CIMD
-// client gets a row when a user first approves it; its metadata is always read
-// from the document, so the row only anchors its grants.
+// A tool that may ask a user for access to Langfuse. Instance-wide. A client
+// gets a row when a user first approves it; its metadata is always read from
+// its document or, for a built-in client, from code, so the row only anchors
+// its grants.
 model OAuthClient {
   id               String                  @id @default(cuid())
   clientId         String                  @unique @map("client_id")
   registration     OAuthClientRegistration
   name             String
-  // Salted SHA-256 of the secret; confidential ADMIN clients only.
-  clientSecretHash String?                 @map("client_secret_hash")
   redirectUris     String[]                @map("redirect_uris")
   // The most a grant to this client may hold.
   allowedScopes    String[]                @map("allowed_scopes")
-  // Set by an instance admin; the consent page marks the client as verified.
-  isVerified       Boolean                 @default(false) @map("is_verified")
   createdAt        DateTime                @default(now()) @map("created_at")
   updatedAt        DateTime                @default(now()) @updatedAt @map("updated_at")
   grants           OAuthGrant[]

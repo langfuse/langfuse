@@ -19,7 +19,6 @@ import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/aut
 import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
 import { type GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { authenticator } from "@/src/features/apiKey/authenticator";
-import { generateClientCredentials } from "@/src/features/oauth/server/clients";
 import {
   getGatewayResource,
   getIssuer,
@@ -36,8 +35,6 @@ import {
 import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/prismaAdapter";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { authorize } from "@/src/features/rbac/authorize";
-import adminClientRoute from "@/src/pages/api/admin/oauth-clients/[clientId]";
-import adminClientsRoute from "@/src/pages/api/admin/oauth-clients/index";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
@@ -47,9 +44,8 @@ import protectedResourceRoute from "@/src/pages/api/well-known/oauth-protected-r
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
-const { mockGetServerAuthSession, ADMIN_API_KEY } = vi.hoisted(() => ({
+const { mockGetServerAuthSession } = vi.hoisted(() => ({
   mockGetServerAuthSession: vi.fn(),
-  ADMIN_API_KEY: "test-admin-api-key",
 }));
 
 vi.mock("@/src/server/auth", () => ({
@@ -64,7 +60,6 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
     env: {
       ...actual.env,
       LANGFUSE_OAUTH_SERVER_ENABLED: "true",
-      ADMIN_API_KEY,
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       // So role changes and revocation show without waiting for a cache.
@@ -83,25 +78,56 @@ const INTERACTION_STEPS: Record<string, Route> = {
 
 const JSON_ROUTES: Record<string, Route> = {
   "/api/public/mcp": mcpRoute,
-  "/api/admin/oauth-clients": adminClientsRoute,
   "/api/well-known/oauth-protected-resource": protectedResourceRoute,
 };
 
 function jsonRouteFor(
   pathname: string,
 ): { route: Route; query: Record<string, string> } | null {
-  if (pathname in JSON_ROUTES) {
-    return { route: JSON_ROUTES[pathname], query: {} };
-  }
-  const clientId = pathname.match(
-    /^\/api\/admin\/oauth-clients\/([^/]+)$/,
-  )?.[1];
-  return clientId
-    ? {
-        route: adminClientRoute,
-        query: { clientId: decodeURIComponent(clientId) },
-      }
+  return pathname in JSON_ROUTES
+    ? { route: JSON_ROUTES[pathname], query: {} }
     : null;
+}
+
+// Client metadata documents, which the provider fetches with the global fetch;
+// served for https://client.example, everything else passes through.
+const documents = new Map<string, Record<string, unknown>>();
+const realFetch = globalThis.fetch;
+
+beforeAll(() => {
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const document = documents.get(url);
+    if (document) {
+      return Promise.resolve(
+        new Response(JSON.stringify(document), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "cache-control": "max-age=60",
+          },
+        }),
+      );
+    }
+    return realFetch(input, init);
+  });
+});
+
+afterAll(() => {
+  vi.mocked(globalThis.fetch).mockRestore();
+});
+
+/** publishDocument serves a client metadata document at a new URL, which is the client's ID. */
+function publishDocument(metadata: Record<string, unknown> = {}): string {
+  const clientId = `https://client.example/${randomUUID()}/client.json`;
+  documents.set(clientId, {
+    client_id: clientId,
+    client_name: "Example CIMD client",
+    // Like Claude Code's: OAuth-only, so no application_type.
+    redirect_uris: ["http://127.0.0.1/callback"],
+    ...metadata,
+  });
+  return clientId;
 }
 
 // Serves the routes as Next.js would: interaction steps and JSON routes with a
@@ -205,37 +231,21 @@ const postJson = (body: Record<string, unknown>): RequestInit => ({
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
-type TestClient = {
-  clientId: string;
-  clientSecret: string | null;
-  redirectUri: string;
-};
+type TestClient = { clientId: string; redirectUri: string };
 
-/** registerClient registers a client the way the admin API does, public unless asked otherwise. */
-async function registerClient({
-  allowedScopes,
-  confidential = false,
-  name = "Example tool",
-  redirectUri = "http://127.0.0.1/callback",
-}: {
-  allowedScopes: string[];
-  confidential?: boolean;
-  name?: string;
-  redirectUri?: string;
-}): Promise<TestClient> {
-  const { clientId, clientSecret } = generateClientCredentials(confidential);
-  await prisma.oAuthClient.create({
-    data: {
-      clientId,
-      registration: "ADMIN",
-      name,
-      clientSecretHash: clientSecret ? hashOAuthCredential(clientSecret) : null,
-      redirectUris: [redirectUri],
-      allowedScopes,
-    },
-  });
-  return { clientId, clientSecret, redirectUri };
+/** documentClient is an MCP client known by its metadata document. */
+function documentClient(): TestClient {
+  return {
+    clientId: publishDocument(),
+    redirectUri: "http://127.0.0.1/callback",
+  };
 }
+
+/** gatewayClient is the built-in AI gateway helper, on its default port. */
+const gatewayClient: TestClient = {
+  clientId: "langfuse-ai-gateway",
+  redirectUri: "http://127.0.0.1:8976/callback",
+};
 
 /** newMember creates a project in a new organization and a member of it, who is the signed-in user. */
 async function newMember(role: Role = Role.MEMBER) {
@@ -250,22 +260,13 @@ async function newMember(role: Role = Role.MEMBER) {
   return { orgId, projectId, user };
 }
 
-/** tokenClient sends token and revocation requests as the client: with its secret, or its client_id if it has none. */
-function tokenClient({ clientId, clientSecret }: TestClient) {
+/** tokenClient sends token and revocation requests as the public client. */
+function tokenClient({ clientId }: TestClient) {
   const post = (path: string, params: Record<string, string>) =>
     fetch(`${baseUrl}/api/oauth/${path}`, {
       method: "POST",
-      headers: {
-        ...(clientSecret
-          ? {
-              authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
-            }
-          : {}),
-        "content-type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams(
-        clientSecret ? params : { ...params, client_id: clientId },
-      ),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...params, client_id: clientId }),
     });
   return {
     token: (params: Record<string, string>) => post("token", params),
@@ -382,20 +383,18 @@ const initializeMcp = (headers: Record<string, string> = {}) =>
   });
 
 describe("OAuth authorization server", () => {
-  it("issues organization-bound MCP tokens within the client's scopes and the picked access level, stores only their hashes and rotates refresh tokens", async () => {
+  it("issues organization-bound MCP tokens within the resource's scopes and the picked access level, stores only their hashes and rotates refresh tokens", async () => {
     const { orgId, user } = await newMember();
-    const client = await registerClient({
-      allowedScopes: ["traces:read", "traces:write", "prompts:read"],
-    });
+    const client = documentClient();
     const consent = await openConsent(client, {
-      scope: "traces:read traces:write prompts:write",
+      scope: "traces:read traces:write gateway:invoke",
       resource: getMcpResource(),
     });
-    // prompts:write is not allowed for the client, so it is not asked for.
+    // The gateway scope is not for MCP, so it is not asked for.
     expect(consent.view).toEqual({
-      clientName: "Example tool",
+      clientName: "Example CIMD client",
       verified: false,
-      clientHost: null,
+      clientHost: "client.example",
       redirectTarget: "127.0.0.1",
       scopes: ["traces:read", "traces:write"],
     });
@@ -471,9 +470,7 @@ describe("OAuth authorization server", () => {
 
   it("accepts its tokens at MCP only, within their scopes and the user's current role, until the user leaves the organization", async () => {
     const { orgId, projectId, user } = await newMember();
-    const client = await registerClient({
-      allowedScopes: ["traces:read", "traces:write", "prompts:read"],
-    });
+    const client = documentClient();
     const consent = await openConsent(client, {
       scope: "traces:read traces:write",
       resource: getMcpResource(),
@@ -524,14 +521,16 @@ describe("OAuth authorization server", () => {
     ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
   });
 
-  it("issues gateway tokens that the AI gateway resolves as the user and nothing else accepts", async () => {
+  it("issues gateway tokens to the built-in client, unregistered and verified, that the AI gateway resolves as the user and nothing else accepts", async () => {
     const { orgId, user } = await newMember();
-    const client = await registerClient({
-      allowedScopes: ["gateway:invoke", "traces:read"],
-      name: "Gateway tool",
-    });
+    const client = gatewayClient;
     const consent = await openConsent(client, { scope: "gateway:invoke" });
-    expect(consent.view.scopes).toEqual(["gateway:invoke"]);
+    expect(consent.view).toMatchObject({
+      clientName: "Langfuse AI gateway",
+      verified: true,
+      clientHost: null,
+      scopes: ["gateway:invoke"],
+    });
 
     // The user must be in the organization.
     const other = await createOrgProjectAndApiKey();
@@ -554,7 +553,7 @@ describe("OAuth authorization server", () => {
     expect(await resolveAtGateway(tokens.access_token)).toMatchObject({
       organizationId: orgId,
       userId: user.id,
-      apiKeyName: "Gateway tool (OAuth)",
+      apiKeyName: "Langfuse AI gateway (OAuth)",
       keyAllowedModels: null,
     });
     await expect(resolveAtGateway(tokens.refresh_token)).rejects.toMatchObject({
@@ -577,6 +576,12 @@ describe("OAuth authorization server", () => {
         select: { resource: true },
       }),
     ).toEqual({ resource: getGatewayResource() });
+    expect(
+      await prisma.oAuthClient.findUniqueOrThrow({
+        where: { clientId: client.clientId },
+        select: { registration: true },
+      }),
+    ).toEqual({ registration: "BUILT_IN" });
 
     // Revoking the refresh token ends the grant, and with it access tokens.
     await tokenClient(client).revoke(tokens.refresh_token);
@@ -671,7 +676,7 @@ describe("OAuth authorization server", () => {
 
   it("sends signed-out users to sign in, refuses organizations the user is not in, reports a denial and refuses to ask for nothing", async () => {
     await newMember();
-    const client = await registerClient({ allowedScopes: ["traces:read"] });
+    const client = documentClient();
     const { go, uid } = await openConsent(client, { scope: "traces:read" });
 
     mockGetServerAuthSession.mockResolvedValueOnce(null);
@@ -706,14 +711,14 @@ describe("OAuth authorization server", () => {
     expect(denied.searchParams.get("error")).toBe("access_denied");
     expect(denied.searchParams.get("state")).toBe("state-1");
 
-    // Nothing the client may have is asked for: back to it, not to a consent page.
+    // Nothing the client may have for MCP is asked for: back to it, not to a consent page.
     const nothing = browser();
     let response = await nothing(
       `/api/oauth/authorize?${new URLSearchParams({
         client_id: client.clientId,
         redirect_uri: client.redirectUri,
         response_type: "code",
-        scope: "prompts:write",
+        scope: "gateway:invoke",
         resource: getMcpResource(),
         state: "state-1",
         code_challenge: createHash("sha256").update("v").digest("base64url"),
@@ -730,7 +735,7 @@ describe("OAuth authorization server", () => {
 
   it("revokes the tokens issued from an authorization code that comes back", async () => {
     const { orgId } = await newMember();
-    const client = await registerClient({ allowedScopes: ["traces:read"] });
+    const client = documentClient();
     const consent = await openConsent(client, {
       scope: "traces:read",
       resource: getMcpResource(),
@@ -745,93 +750,9 @@ describe("OAuth authorization server", () => {
     ).toMatchObject({ success: false });
   });
 
-  it("registers, lists, verifies and deletes clients through the admin API, ending their connections", async () => {
-    const { orgId } = await newMember();
-    const admin = (path: string, init: RequestInit = {}) =>
-      fetch(`${baseUrl}/api/admin/oauth-clients${path}`, {
-        ...init,
-        headers: {
-          authorization: `Bearer ${ADMIN_API_KEY}`,
-          "content-type": "application/json",
-        },
-      });
-    const create = (body: Record<string, unknown>) =>
-      admin("", { method: "POST", body: JSON.stringify(body) });
-    const redirectUri = "http://127.0.0.1/callback";
-
-    expect(
-      (
-        await create({
-          name: "Bad",
-          redirectUris: [redirectUri],
-          allowedScopes: ["everything:write"],
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (
-        await create({
-          name: "Bad",
-          redirectUris: ["http://tool.example/callback"],
-          allowedScopes: ["traces:read"],
-        })
-      ).status,
-    ).toBe(400);
-
-    const created = await create({
-      name: "Admin tool",
-      redirectUris: [redirectUri],
-      allowedScopes: ["traces:read"],
-    });
-    expect(created.status).toBe(201);
-    const registered = await created.json();
-    expect(registered).toMatchObject({
-      registration: "ADMIN",
-      confidential: false,
-      clientSecret: null,
-    });
-    const listed = await (await admin("")).json();
-    expect(JSON.stringify(listed)).not.toContain("client_secret_hash");
-
-    expect(
-      (
-        await admin(`/${registered.clientId}`, {
-          method: "PATCH",
-          body: JSON.stringify({ verified: true }),
-        })
-      ).status,
-    ).toBe(200);
-    const client = {
-      clientId: registered.clientId,
-      clientSecret: null,
-      redirectUri,
-    };
-    const consent = await openConsent(client, {
-      scope: "traces:read",
-      resource: getMcpResource(),
-    });
-    expect(consent.view.verified).toBe(true);
-    const { tokens } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "read",
-    });
-
-    expect(
-      (await admin(`/${registered.clientId}`, { method: "DELETE" })).status,
-    ).toBe(200);
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false });
-    expect(
-      await prisma.oAuthClient.count({
-        where: { clientId: registered.clientId },
-      }),
-    ).toBe(0);
-  });
-
   it("lists only the user's own connections and lets only them disconnect one", async () => {
     const { orgId, projectId, user } = await newMember();
-    const client = await registerClient({ allowedScopes: ["traces:read"] });
+    const client = documentClient();
     const consent = await openConsent(client, {
       scope: "traces:read",
       resource: getMcpResource(),
@@ -867,7 +788,8 @@ describe("OAuth authorization server", () => {
     expect(mine.connections).toHaveLength(1);
     const [connection] = mine.connections;
     expect(connection).toMatchObject({
-      clientName: "Example tool",
+      clientName: "Example CIMD client",
+      verified: false,
       access: "read",
       organization: { id: orgId },
     });
@@ -886,47 +808,6 @@ describe("OAuth authorization server", () => {
   });
 
   describe("clients identified by a metadata document URL", () => {
-    const documents = new Map<string, Record<string, unknown>>();
-    const realFetch = globalThis.fetch;
-
-    beforeAll(() => {
-      // The provider fetches documents with the global fetch; serve them for
-      // https://client.example and pass everything else through.
-      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-        const url = String(input instanceof Request ? input.url : input);
-        const document = documents.get(url);
-        if (document) {
-          return Promise.resolve(
-            new Response(JSON.stringify(document), {
-              status: 200,
-              headers: {
-                "content-type": "application/json",
-                "cache-control": "max-age=60",
-              },
-            }),
-          );
-        }
-        return realFetch(input, init);
-      });
-    });
-
-    afterAll(() => {
-      vi.mocked(globalThis.fetch).mockRestore();
-    });
-
-    /** publishDocument serves a client metadata document at a new URL, which is the client's ID. */
-    function publishDocument(metadata: Record<string, unknown> = {}): string {
-      const clientId = `https://client.example/${randomUUID()}/client.json`;
-      documents.set(clientId, {
-        client_id: clientId,
-        client_name: "Example CIMD client",
-        // Like Claude Code's: OAuth-only, so no application_type.
-        redirect_uris: ["http://127.0.0.1/callback"],
-        ...metadata,
-      });
-      return clientId;
-    }
-
     /** authorizeError starts an authorization for a client and returns the error page, as invalid clients are not redirected. */
     async function authorizeError(clientId: string, redirectUri: string) {
       const response = await fetch(
@@ -952,7 +833,6 @@ describe("OAuth authorization server", () => {
       });
       const client = {
         clientId,
-        clientSecret: null,
         // Loopback callbacks may use any port.
         redirectUri: "http://127.0.0.1:53682/callback",
       };
