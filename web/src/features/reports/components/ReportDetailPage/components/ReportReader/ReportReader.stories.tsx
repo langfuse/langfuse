@@ -1,5 +1,5 @@
 import { ReportBlock as ReportBlockView } from "./components/ReportBlock/ReportBlock";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import { type ReportBlock } from "@/src/features/reports/schema";
 import { ReportReader } from "./ReportReader";
@@ -10,11 +10,31 @@ const meta = preview.meta({
 });
 
 const issueRows = [
-  ["SUP-184 · Slow answers after policy lookup rollout", "Mitigated", "P1"],
-  ["SUP-191 · Duplicate refund confirmations", "In progress", "P2"],
-  ["SUP-197 · Outdated EEA returns window", "In review", "P2"],
-  ["SUP-203 · Escalation loses the previous order", "Open", "P3"],
+  [
+    "SUP-184 · Slow answers after policy lookup rollout",
+    "Mitigated",
+    "P1",
+    "Answer quality",
+    "32",
+  ],
+  [
+    "SUP-191 · Duplicate refund confirmations",
+    "In progress",
+    "P2",
+    "Refunds",
+    "14",
+  ],
+  ["SUP-197 · Outdated EEA returns window", "In review", "P2", "Returns", "19"],
+  [
+    "SUP-203 · Escalation loses the previous order",
+    "Open",
+    "P3",
+    "Escalations",
+    "8",
+  ],
 ] as const;
+
+const onPeekEntity = fn();
 
 export const IssueTracker = meta.story({
   render: () => {
@@ -72,15 +92,43 @@ export const IssueTracker = meta.story({
         },
       ],
     });
+    const link = (href: string, label = href) => ({
+      type: "text" as const,
+      text: label,
+      marks: [{ type: "link" as const, attrs: { href } }],
+    });
     const issueBlocks = [
       {
         id: "slow-answer-report",
         schema: "text@1",
         props: {},
         content: [
-          paragraph(
-            "Customers waited several seconds for their first answer or saw the chat time out. During the 18 Nov rollout, 118 of 326 production requests exceeded 2.5 s, including 19 timeouts. The impact was concentrated in refund and returns questions that call the policy service.",
-          ),
+          {
+            type: "paragraph" as const,
+            content: [
+              {
+                type: "text" as const,
+                text: "Customers waited several seconds for their first answer or saw the chat time out. During the 18 Nov rollout, 118 of 326 production requests exceeded 2.5 s, including 19 timeouts in ",
+              },
+              link("/project/project-1/traces/trace-slow-01"),
+              { type: "text" as const, text: " during " },
+              link(
+                "/project/project-1/traces/trace-slow-01?observation=obs-policy-01",
+              ),
+              { type: "text" as const, text: " across session " },
+              link("/project/project-1/sessions/sess-eu-8841"),
+              {
+                type: "text" as const,
+                text: ". The impact was concentrated in refund and returns questions served by ",
+              },
+              link("/project/project-1/prompts/support%2Frefund-v2"),
+              { type: "text" as const, text: " using " },
+              link("/project/project-1/skills/refund-triage"),
+              { type: "text" as const, text: " — see also " },
+              link("doc:issue-1"),
+              { type: "text" as const, text: "." },
+            ],
+          },
         ],
       },
       chart,
@@ -103,14 +151,28 @@ export const IssueTracker = meta.story({
         },
       },
     ] satisfies ReportBlock[];
-    const documents = issueRows.map(([title, Status, Priority], index) => ({
-      documentId: index === 0 ? "main" : `issue-${index}`,
-      title,
-      properties: { Status, Priority },
-    }));
+    const documents = issueRows.map(
+      ([title, Status, Priority, Area, Traces], index) => ({
+        documentId: index === 0 ? "main" : `issue-${index}`,
+        title,
+        properties: { Status, Priority, Area, Traces },
+      }),
+    );
     return (
       <ReportReader
         reportPath="/project/project-1/reports/support-issues"
+        linkContext={{
+          projectId: "project-1",
+          reportId: "support-issues",
+        }}
+        resolvedEntities={{
+          traces: { "trace-slow-01": "support-refund-chat" },
+          observations: {
+            "obs-policy-01": { name: "policy_lookup", type: "TOOL" },
+          },
+          skills: { "refund-triage": "Refund Triage" },
+        }}
+        onPeekEntity={onPeekEntity}
         state={{
           type: "ready",
           history: [
@@ -152,6 +214,8 @@ export const IssueTracker = meta.story({
                     { value: "P3", tone: "neutral" },
                   ],
                 },
+                { key: "Area", label: "Area" },
+                { key: "Traces", label: "Traces" },
               ],
             },
             documents,
@@ -161,6 +225,11 @@ export const IssueTracker = meta.story({
             title: issueRows[0][0],
             jsonl: issueBlocks.map((block) => JSON.stringify(block)).join("\n"),
           },
+        }}
+        exportActions={{
+          status: "idle",
+          onDownloadMarkdown: () => {},
+          onCopyMarkdown: () => {},
         }}
         renderBlock={(block) =>
           block.schema === "table@1" && !("source" in block.props) ? (
@@ -308,6 +377,11 @@ export const ToolLoopRootCause = meta.story({
             .map((block) => JSON.stringify(block))
             .join("\n"),
         },
+      }}
+      exportActions={{
+        status: "idle",
+        onDownloadMarkdown: () => {},
+        onCopyMarkdown: () => {},
       }}
       renderBlock={(block) =>
         block.schema === "table@1" && !("source" in block.props) ? (
@@ -469,5 +543,138 @@ export const RevisionDocumentLinks = meta.story({
     await expect(
       body.getByRole("link", { name: /Revision 1/ }),
     ).toHaveAttribute("href", "/report?revision=1");
+  },
+});
+
+const onTestPeekEntity = fn();
+
+export const EntityPillsAndSidebarOverflow = meta.story({
+  name: "(Test) Entity pills trigger peek and sidebar overflows to +N",
+  render: () => {
+    const blocks = [
+      {
+        id: "links",
+        schema: "text@1",
+        props: {},
+        content: [
+          {
+            type: "paragraph" as const,
+            content: [
+              { type: "text" as const, text: "See " },
+              {
+                type: "text" as const,
+                text: "trace",
+                marks: [
+                  {
+                    type: "link" as const,
+                    attrs: { href: "/project/proj-1/traces/trace-1" },
+                  },
+                ],
+              },
+              { type: "text" as const, text: " and " },
+              {
+                type: "text" as const,
+                text: "follow-up",
+                marks: [
+                  { type: "link" as const, attrs: { href: "doc:doc-2" } },
+                ],
+              },
+              { type: "text" as const, text: "." },
+            ],
+          },
+        ],
+      },
+    ] satisfies ReportBlock[];
+    return (
+      <ReportReader
+        reportPath="/project/proj-1/reports/rep-1"
+        linkContext={{ projectId: "proj-1", reportId: "rep-1" }}
+        resolvedEntities={{
+          traces: { "trace-1": "checkout-workflow" },
+          observations: {},
+          skills: {},
+        }}
+        onPeekEntity={onTestPeekEntity}
+        state={{
+          type: "ready",
+          history: [],
+          report: {
+            title: "Incident summary",
+            number: 1,
+            layout: {
+              kind: "inbox",
+              documents: ["main", "doc-2"],
+              propertyDisplay: [
+                {
+                  key: "Status",
+                  label: "Status",
+                  options: [{ value: "Mitigated", tone: "success" }],
+                },
+                {
+                  key: "Priority",
+                  label: "Priority",
+                  options: [{ value: "P1", tone: "danger" }],
+                },
+                { key: "Area", label: "Area" },
+                { key: "Traces", label: "Traces" },
+              ],
+            },
+            documents: [
+              {
+                documentId: "main",
+                title: "Checkout latency spike",
+                properties: {
+                  Status: "Mitigated",
+                  Priority: "P1",
+                  Area: "Answer quality",
+                  Traces: "32",
+                },
+              },
+              {
+                documentId: "doc-2",
+                title: "Duplicate refund confirmations",
+                properties: {
+                  Status: "Mitigated",
+                  Priority: "P1",
+                  Area: "Refunds",
+                  Traces: "14",
+                },
+              },
+            ],
+          },
+          document: {
+            id: "main",
+            title: "Checkout latency spike",
+            jsonl: blocks.map((block) => JSON.stringify(block)).join("\n"),
+          },
+        }}
+        renderBlock={() => null}
+      />
+    );
+  },
+  play: async ({ canvas }) => {
+    const tracePill = canvas.getByRole("link", { name: "checkout-workflow" });
+    await expect(tracePill).toHaveAttribute(
+      "href",
+      "/project/proj-1/traces/trace-1",
+    );
+    await userEvent.click(tracePill);
+    await expect(onTestPeekEntity).toHaveBeenCalledWith({
+      kind: "trace",
+      traceId: "trace-1",
+      href: "/project/proj-1/traces/trace-1",
+    });
+
+    const docPill = canvas.getByRole("link", {
+      name: "Duplicate refund confirmations",
+    });
+    await expect(docPill).toHaveAttribute(
+      "href",
+      "/project/proj-1/reports/rep-1/doc-2",
+    );
+
+    await waitFor(() => {
+      expect(canvas.getAllByText(/^\+\d+$/).length).toBeGreaterThan(0);
+    });
   },
 });

@@ -9,7 +9,8 @@ description: Author, edit, and validate Langfuse reports (`getReport`, `getRepor
 
 - **Patch incrementally:** Never generate a full report in one call. Create the shell (title, layout, initial skeletons), then populate in small `patchReportDraft` calls (one doc or a few blocks each), passing each returned `revision` as `baseRevision`.
 - **Current state only:** Readers see only docs in the layout. Never mention deleted, hidden, renamed, or historical pages, earlier drafts, or editing provenance (no `"split from ..."`, `"merged from ..."`). After splitting, merging, renaming, or deleting a doc, update references, counts, and labels in remaining docs.
-- **Clean up & validate:** Delete unreachable (hidden) docs or add them to `layout.documentIds`, run `validateReport` after the final patch, and share the `url` from `patchReportDraft` verbatim.
+- **Clean up & validate:** Delete unreachable (hidden) docs or add them to `layout.documentIds`, and run `validateReport` after the final patch.
+- **Keep the final message concise:** The chat UI automatically renders a link card for the report, so do not repeat the report URL as a standalone link. Keep your final reply brief — give a short summary without restating content already visible in the report.
 
 ## Workflow
 

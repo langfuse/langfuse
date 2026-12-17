@@ -1,4 +1,5 @@
-import { History } from "@langfuse/icons";
+import { Check, Copy, Download, History } from "@langfuse/icons";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
@@ -8,11 +9,15 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
-import { ReportDocument } from "./components/ReportDocument/ReportDocument";
+import {
+  ReportDocument,
+  type ReportPeekTarget,
+} from "./components/ReportDocument/ReportDocument";
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { getReportProperties } from "./fns/getReportProperties";
+import { getReportProperties } from "../../../../fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
+import { type ReportLinkContext } from "@langfuse/shared";
 
 const propertyBadgeColors = {
   danger: "error",
@@ -38,6 +43,53 @@ type ReaderState =
       document?: { id: string; title: string; jsonl: string };
     };
 
+type ReportExportStatus = "idle" | "downloading" | "copying" | "copied";
+
+const DOWNLOAD_MARKDOWN_TITLES = {
+  idle: "Download Markdown",
+  downloading: "Downloading Markdown…",
+  copying: "Download Markdown",
+  copied: "Download Markdown",
+} satisfies Record<ReportExportStatus, string>;
+
+const COPY_MARKDOWN_TITLES = {
+  idle: "Copy as Markdown",
+  downloading: "Copy as Markdown",
+  copying: "Copying Markdown…",
+  copied: "Copied as Markdown",
+} satisfies Record<ReportExportStatus, string>;
+
+type ReportExportActions = {
+  status: ReportExportStatus;
+  onDownloadMarkdown: () => void;
+  onCopyMarkdown: () => void;
+};
+
+const NO_VISIBLE_DOCUMENTS_REASON = "No visible documents to export.";
+
+function getDownloadDisabled(state: ReaderState, isExportBusy: boolean) {
+  if (state.type === "ready" && state.report.documents.length === 0) {
+    return { reason: NO_VISIBLE_DOCUMENTS_REASON };
+  }
+  if (isExportBusy) {
+    return { reason: "Preparing Markdown export." };
+  }
+  return undefined;
+}
+
+function getCopyDisabled(state: ReaderState, isExportBusy: boolean) {
+  if (state.type === "ready" && state.report.documents.length === 0) {
+    return { reason: NO_VISIBLE_DOCUMENTS_REASON };
+  }
+  if (state.type === "ready" && !state.document) {
+    return { reason: "No document selected." };
+  }
+  if (isExportBusy) {
+    return { reason: "Preparing Markdown." };
+  }
+  return undefined;
+}
+
 export function ReportReader({
   reportPath,
   revision,
@@ -45,6 +97,10 @@ export function ReportReader({
   renderBlock,
   reportsPath,
   search,
+  exportActions,
+  linkContext,
+  resolvedEntities,
+  onPeekEntity,
 }: {
   reportPath: string;
   revision?: number;
@@ -52,20 +108,69 @@ export function ReportReader({
   renderBlock: ComponentProps<typeof ReportDocument>["renderBlock"];
   reportsPath?: string;
   search?: string;
+  exportActions?: ReportExportActions;
+  linkContext?: ReportLinkContext;
+  resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
+  onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
-  const headerActions = state.type === "ready" && state.history.length > 0 && (
-    <Sheet>
-      <SheetTrigger asChild>
-        <IconButton icon={History} label="Revision history" />
-      </SheetTrigger>
-      <ReportRevisionHistorySheet
-        reportPath={reportPath}
-        search={search}
-        revision={revision}
-        history={state.history}
-        documentId={state.pendingDocumentId ?? state.document?.id}
-      />
-    </Sheet>
+  const isExportBusy =
+    exportActions?.status === "downloading" ||
+    exportActions?.status === "copying";
+  const downloadDisabled = getDownloadDisabled(state, isExportBusy);
+  const copyDisabled = getCopyDisabled(state, isExportBusy);
+  const hasHeaderActions =
+    state.type === "ready" &&
+    (Boolean(exportActions) || state.history.length > 0);
+  const headerActions = hasHeaderActions && (
+    <div className="flex items-center gap-1">
+      {exportActions && (
+        <DropdownMenu
+          ariaLabel="Export report"
+          placement="bottom-end"
+          noCapture
+          items={[
+            {
+              type: "item",
+              id: "download-markdown",
+              title: DOWNLOAD_MARKDOWN_TITLES[exportActions.status],
+              icon: Download,
+              disabled: downloadDisabled,
+              onClick: exportActions.onDownloadMarkdown,
+            },
+            {
+              type: "item",
+              id: "copy-markdown",
+              title: COPY_MARKDOWN_TITLES[exportActions.status],
+              icon: exportActions.status === "copied" ? Check : Copy,
+              disabled: copyDisabled,
+              onClick: exportActions.onCopyMarkdown,
+            },
+          ]}
+        >
+          {({ getTriggerProps }) => (
+            <IconButton
+              icon={Download}
+              label="Export report"
+              {...getTriggerProps()}
+            />
+          )}
+        </DropdownMenu>
+      )}
+      {state.history.length > 0 && (
+        <Sheet>
+          <SheetTrigger asChild>
+            <IconButton icon={History} label="Revision history" />
+          </SheetTrigger>
+          <ReportRevisionHistorySheet
+            reportPath={reportPath}
+            search={search}
+            revision={revision}
+            history={state.history}
+            documentId={state.pendingDocumentId ?? state.document?.id}
+          />
+        </Sheet>
+      )}
+    </div>
   );
 
   const title = state.type === "ready" ? state.report.title : "Report";
@@ -86,6 +191,15 @@ export function ReportReader({
         )?.properties
       : undefined;
   const properties = getReportProperties(documentProperties, propertyDisplay);
+  const documentTitles: Record<string, string> =
+    state.type === "ready"
+      ? Object.fromEntries(
+          state.report.documents.map(({ documentId, title: docTitle }) => [
+            documentId,
+            docTitle,
+          ]),
+        )
+      : {};
   const content = (
     <>
       {state.type === "loading" && (
@@ -168,6 +282,15 @@ export function ReportReader({
                     key={`${state.report.number}:${state.document.id}`}
                     jsonl={state.document.jsonl}
                     renderBlock={renderBlock}
+                    links={{
+                      context: linkContext,
+                      reportPath,
+                      revision,
+                      search,
+                      documentTitles,
+                      resolvedEntities,
+                      onPeekEntity,
+                    }}
                   />
                 </div>
               </article>

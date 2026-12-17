@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { renderClickhouseExpression } from "../../../server/query-ast/compile";
 import { eventsIsRootObservation } from "../../../server/repositories/events-selects";
 import {
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
 } from "../../../server/repositories/__tests__/goldenHarness";
 import { isNgramSubstringTarget } from "../../../server/queries/clickhouse-sql/fts";
@@ -211,10 +211,6 @@ describe("v2 traces registry", () => {
   });
 });
 
-const describeWithClickhouse = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
 /**
  * In one `clickhouse local` run: the names of the functions ClickHouse
  * resolves case-insensitively, and the parse tree of each
@@ -254,7 +250,7 @@ function normalizeTree(tree: string, caseInsensitive: Set<string>) {
     .replace(new RegExp(`^(\\s*Identifier )${LEGACY_ALIAS}\\.`, "gm"), "$1e.");
 }
 
-describeWithClickhouse("v2 traces registry SQL", () => {
+describeGolden("v2 traces registry SQL", { needs: "local" }, () => {
   // Legacy string and registry SQL differ in spelling, so the check compares
   // ClickHouse's parse trees after `normalizeTree` instead of the text.
   // One `clickhouse local` run for all cases: each start takes seconds on the CI binary.

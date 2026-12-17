@@ -45,7 +45,10 @@ export type GatewayMcpServerDialogControllerProps = {
   organizationId: string;
   gatewayBaseUrl?: string;
   oauthCallbackUrl?: string;
-  children: (control: { openDialog: () => void }) => ReactNode;
+  children: (control: {
+    openDialog: () => void;
+    openTemplateDialog: (template: GatewayMcpServerTemplate) => void;
+  }) => ReactNode;
 };
 
 /** Manages the multi-step "Add MCP server" dialog (gallery -> optional JSON import -> form). */
@@ -91,10 +94,10 @@ export function GatewayMcpServerDialogController({
   };
 
   return (
-    <DialogController
+    <DialogController<GatewayMcpServerTemplate | null>
       onBeforeClose={() => !createMutation.isPending}
       onDismiss={resetMutationOnDismiss}
-      renderDialog={({ closeDialog }) => {
+      renderDialog={({ state, closeDialog }) => {
         const handleSubmit = async (values: GatewayMcpServerFormValues) => {
           if (createMutation.isPending) return;
           try {
@@ -118,6 +121,7 @@ export function GatewayMcpServerDialogController({
 
         return (
           <McpServerDialogContent
+            initialTemplate={state}
             gatewayBaseUrl={resolvedGatewayBaseUrl}
             oauthCallbackUrl={resolvedOAuthCallbackUrl}
             langfuseMcpUrl={resolvedLangfuseMcpUrl}
@@ -133,12 +137,22 @@ export function GatewayMcpServerDialogController({
         );
       }}
     >
-      {({ openDialog }) => children({ openDialog })}
+      {({ openDialog }) => {
+        const openGalleryDialog = () => openDialog(null);
+        const openTemplateDialog = (template: GatewayMcpServerTemplate) =>
+          openDialog(template);
+
+        return children({
+          openDialog: openGalleryDialog,
+          openTemplateDialog,
+        });
+      }}
     </DialogController>
   );
 }
 
 type McpServerDialogContentProps = {
+  initialTemplate: GatewayMcpServerTemplate | null;
   gatewayBaseUrl: string;
   oauthCallbackUrl?: string;
   langfuseMcpUrl?: string;
@@ -149,6 +163,7 @@ type McpServerDialogContentProps = {
 };
 
 function McpServerDialogContent({
+  initialTemplate,
   gatewayBaseUrl,
   oauthCallbackUrl,
   langfuseMcpUrl,
@@ -158,7 +173,11 @@ function McpServerDialogContent({
   onSubmit,
 }: McpServerDialogContentProps) {
   const formId = useId();
-  const [step, setStep] = useState<DialogStep>({ kind: "gallery" });
+  const [step, setStep] = useState<DialogStep>(() =>
+    initialTemplate
+      ? { kind: "template", template: initialTemplate }
+      : { kind: "gallery" },
+  );
   const [activeTab, setActiveTab] =
     useState<GatewayMcpServerTemplateGalleryTab>("all");
   const [search, setSearch] = useState("");
@@ -171,7 +190,11 @@ function McpServerDialogContent({
     requiresSharedApiKey,
     requiresOAuthClientSecret,
   } = useGatewayMcpServerForm({
-    initialValues: DEFAULT_FORM_VALUES,
+    initialValues: initialTemplate
+      ? toGatewayMcpServerTemplateFormValues(initialTemplate, {
+          langfuseMcpUrl,
+        })
+      : DEFAULT_FORM_VALUES,
     gatewayBaseUrl,
   });
 

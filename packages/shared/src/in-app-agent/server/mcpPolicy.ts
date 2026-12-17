@@ -47,7 +47,7 @@ export const IN_APP_AGENT_CURSOR_PAGINATED_MCP_TOOL_NAMES =
 
 /** Tools a batch may not call: UI-only results and approval-bound inputs. */
 export const IN_APP_AGENT_BATCH_EXCLUDED_MCP_TOOL_NAMES =
-  new Set<InAppAgentLangfuseMcpToolName>(["renderWidget"]);
+  new Set<InAppAgentLangfuseMcpToolName>(["renderWidget", "patchReportDraft"]);
 
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES =
   new Set<InAppAgentLangfuseMcpToolName>(

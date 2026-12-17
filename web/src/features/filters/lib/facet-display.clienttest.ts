@@ -37,25 +37,12 @@ function categorical(
 }
 
 describe("getFacetSummary", () => {
-  it("reads 'All' for an inactive checkbox facet with options (all-checked = no filter)", () => {
+  it("stays quiet for an inactive checkbox facet, whatever it keeps checked", () => {
+    expect(getFacetSummary(categorical({}))).toBeNull();
     expect(
       getFacetSummary(categorical({ options: ["a", "b"], value: ["a", "b"] })),
-    ).toBe("All");
-  });
-
-  it("stays quiet for an inactive facet without options", () => {
-    expect(getFacetSummary(categorical({}))).toBeNull();
-  });
-
-  it("describes the kept subset of an inactive facet under an implicit default (managed environments)", () => {
-    expect(
-      getFacetSummary(
-        categorical({
-          options: ["default", "sdk-experiment", "langfuse-evaluation"],
-          value: ["default"],
-        }),
-      ),
-    ).toBe("default");
+    ).toBeNull();
+    // Managed environments keep a strict subset without an authored filter.
     expect(
       getFacetSummary(
         categorical({
@@ -63,7 +50,7 @@ describe("getFacetSummary", () => {
           value: ["default", "dev"],
         }),
       ),
-    ).toBe("2 selected");
+    ).toBeNull();
   });
 
   it("names a single selected value, honoring display labels", () => {
@@ -112,14 +99,6 @@ describe("getFacetSummary", () => {
         }),
       ),
     ).toBe("not 2 values");
-  });
-
-  it("stays quiet on single-option facets instead of a meaningless 'All'", () => {
-    expect(
-      getFacetSummary(
-        categorical({ options: ["default"], value: ["default"] }),
-      ),
-    ).toBeNull();
   });
 
   it("reports both checkbox and text parts when a column carries both", () => {

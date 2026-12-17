@@ -132,6 +132,8 @@ export const applicationToastOperations = [
   "remote_experiment.delete",
   "remote_experiment.trigger",
   "remote_experiment.update",
+  "report.copy",
+  "report.export",
   "saved_view.apply",
   "saved_view.default_clear",
   "saved_view.default_set",

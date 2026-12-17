@@ -10,8 +10,6 @@ export const Default = meta.story({
   args: {
     label: "Environment",
     children: <span className="min-w-0 truncate">Environment</span>,
-    summary: "All",
-    summaryIcon: null,
     isActive: false,
     isDisabled: false,
     onReset: fn(),
@@ -23,8 +21,6 @@ export const WithSelection = meta.story({
   args: {
     label: "Environment",
     children: <span className="min-w-0 truncate">Environment</span>,
-    summary: "production",
-    summaryIcon: null,
     isActive: true,
     isDisabled: false,
     onReset: fn(),
@@ -37,8 +33,6 @@ export const TestHeaderHeight = meta.story({
   args: {
     label: "Environment",
     children: <span className="min-w-0 truncate">Environment</span>,
-    summary: "All",
-    summaryIcon: null,
     isActive: false,
     isDisabled: false,
     onReset: fn(),
@@ -52,7 +46,6 @@ export const TestHeaderHeight = meta.story({
           <FacetHeader
             {...args}
             isActive={selected}
-            summary={selected ? "production" : "All"}
             onReset={() => setSelected(false)}
           />
         </div>

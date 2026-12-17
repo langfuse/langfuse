@@ -88,6 +88,12 @@ packageExtensions:
   "vite-tsconfig-paths@6.1.1":
     dependencies:
       typescript: npm:@typescript/typescript6@^6.0.2
+  # Our next-auth patch requires https-proxy-agent, which next-auth does not
+  # declare. Undeclared, it resolves through pnpm's hidden hoist, which can pick
+  # the ESM-only 8.x line that this require() cannot load.
+  next-auth:
+    dependencies:
+      https-proxy-agent: ^7.0.6
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true

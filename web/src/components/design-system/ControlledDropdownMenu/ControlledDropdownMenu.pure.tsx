@@ -201,7 +201,8 @@ type DropdownMenuItemAction =
   | {
       href?: never;
       linkTarget?: never;
-      onClick: () => void;
+      /** Return `false` to keep the menu open after activation. */
+      onClick: () => unknown;
       onAfterNavigate?: never;
     };
 
@@ -943,8 +944,9 @@ function DropdownMenuNode({
               inset: item.type === "entity" ? "tile" : "default",
             })}
             onClick={() => {
-              tree?.events.emit("click");
-              item.onClick?.();
+              if (item.onClick?.() !== false) {
+                tree?.events.emit("click");
+              }
             }}
           >
             {itemContent}

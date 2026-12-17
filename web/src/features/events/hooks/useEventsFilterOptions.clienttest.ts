@@ -250,7 +250,6 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       { refiningFilter: [LEVEL_ERROR] },
       { startTimeFilter: [{ ...START_TIME, value: new Date("2026-02-01") }] },
       { refiningFilter: [{ ...START_TIME, value: new Date("2026-02-01") }] },
-      { projectId: "another-project" },
       { isRootObservation: true },
     ]) {
       rerender({ ...initial, ...change });
@@ -258,6 +257,17 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       expect(result.current.isApproxTotalCountLoading).toBe(true);
       expect(result.current.approxTotalCountIsPartialScope).toBe(false);
       expect(result.current.filterOptions.environment).toEqual(environment);
+    }
+
+    for (const change of [
+      { agentScope: { name: "Researcher" } },
+      { projectId: "another-project" },
+    ]) {
+      rerender({ ...initial, ...change });
+      expect(result.current.approxTotalCount).toBeNull();
+      expect(result.current.isApproxTotalCountLoading).toBe(true);
+      expect(result.current.approxTotalCountIsPartialScope).toBe(false);
+      expect(result.current.filterOptions.environment).toBeUndefined();
     }
 
     const finalProps = { ...initial, isRootObservation: true, lazy: false };
@@ -302,6 +312,8 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
 
     expect(result.current.filterOptions.environment).toEqual(environment);
     expect(result.current.loadingColumns?.has("environment")).toBe(false);
+    rerender({ ...initial, agentScope: { requireRun: true } });
+    expect(result.current.filterOptions.environment).toBeUndefined();
   });
 
   it("never fills a facet from another surface's cached options", () => {
