@@ -94,11 +94,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
   const reader: NativeAgentReader = {
     list: async (_projectId, filter, limit, _signal, agentScope) => {
       paginationZod.limit.parse(limit);
-      if (filter.some((value) => value.column === "traceId")) {
-        expect(agentScopeSchema.parse(agentScope)).toEqual({
-          requireRun: true,
-        });
-      }
+      expect(agentScopeSchema.parse(agentScope)).toEqual({ requireRun: true });
       expect(
         filter.some((value) =>
           ["agentName", "requireAgentRun"].includes(value.column),
@@ -230,110 +226,6 @@ it("reports each inspected trace's entry agents and caller and callee pairs, wit
         { name: "Reviewer", runs: 1 },
       ],
       pairs: [{ from: "Router", to: "Writer", runs: 2 }],
-    },
-  ]);
-});
-
-it("samples named-only traces once and never turns co-occurrence or conflicting aliases into handoffs", async () => {
-  const startTime = new Date("2026-12-05T00:00:00Z");
-  const [agent, langchain, genAi] = AGENT_NAME_KEYS;
-  const labels: Record<string, Record<string, string>> = {
-    past: { [agent]: "Assistant" },
-    assistant: { [genAi]: "Assistant", [agent]: "Assistant" },
-    child: { [langchain]: "Assistant" },
-    other: { [agent]: "Other" },
-    conflict: { [agent]: "Assistant", [langchain]: "Other" },
-  };
-  const trace = (traceId: string, extra: string[] = []) => [
-    {
-      traceId,
-      id: "root",
-      parentObservationId: null,
-      type: "AGENT",
-      startTime,
-    },
-    {
-      traceId,
-      id: "assistant",
-      parentObservationId: "root",
-      type: "AGENT",
-      startTime,
-    },
-    ...["child", ...extra].map((id) => ({
-      traceId,
-      id,
-      parentObservationId: "assistant",
-      type: "GENERATION",
-      startTime: new Date(startTime.getTime() + 1),
-    })),
-  ];
-  const rows = [
-    ...trace("single"),
-    {
-      traceId: "single",
-      id: "past",
-      parentObservationId: null,
-      startTime: new Date(startTime.getTime() - 1),
-      type: "AGENT",
-    },
-    ...trace("multiple", ["other"]),
-    ...trace("ambiguous", ["conflict"]),
-    ...trace("versions"),
-  ];
-  const reader: NativeAgentReader = {
-    list: async (_projectId, filter, _limit, _signal, scope) => ({
-      observations: scope?.requireRun
-        ? rows.filter(
-            (row) =>
-              row.id === "past" &&
-              filter.some(
-                (f) => f.column === "traceId" && f.value === row.traceId,
-              ),
-          )
-        : rows.filter((row) =>
-            filter.some(
-              (f) =>
-                f.type === "stringObject" &&
-                f.operator === "is set" &&
-                labels[row.id]?.[f.key],
-            ),
-          ),
-      hasMore: false,
-    }),
-    trace: async (_projectId, traceId) => ({
-      observations: rows.filter((row) => row.traceId === traceId),
-      cutoffObservationsAfterMaxCount: false,
-    }),
-    metadata: async (_projectId, observations) =>
-      observations.flatMap(({ id, traceId }) => {
-        const row = { id, traceId: traceId!, metadata: labels[id] ?? {} };
-        if (traceId === "versions" && id === "child") {
-          return [row, { ...row, metadata: labels.other }];
-        }
-        return [row, row];
-      }),
-  };
-  const sample = await readRecentAgentCalls(
-    reader,
-    "project",
-    {
-      from: startTime,
-      to: new Date(startTime.getTime() + 5),
-    },
-    new AbortController().signal,
-  );
-  expect(sample.inspectedTraceCount).toBe(3);
-  expect(sample.skippedTraceCount).toBe(1);
-  expect(sample.calls).toEqual([]);
-  expect(sample.traces.flatMap((trace) => trace.entries)).toEqual([
-    { name: "Assistant", runs: 1 },
-  ]);
-  expect(topAgentPaths(sample.traces, 7)).toMatchObject([
-    {
-      agents: ["Assistant"],
-      inferred: 1,
-      traces: 1,
-      example: { traceId: "single", observationId: "assistant" },
     },
   ]);
 });

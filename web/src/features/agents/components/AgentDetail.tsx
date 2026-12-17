@@ -197,16 +197,14 @@ export function AgentDetail({
         </div>
         <Button
           text={
-            scope.selection === "attributed"
-              ? "All named observations"
-              : "Open Tracing"
+            scope.selection ? "Named observations in Tracing" : "Open Tracing"
           }
           variant="outline"
           href={agentRowsHref(
             projectId,
-            scope,
+            { name },
             range,
-            scope.selection === "attributed" ? dashboardFilters : listFilters,
+            scope.selection ? dashboardFilters : filters,
             search,
           )}
         />

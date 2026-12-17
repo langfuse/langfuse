@@ -413,67 +413,6 @@ describe("public Agents preview seed", () => {
         .map((row) => [row.id, row.start_time]),
     ).toEqual(baseline.observations.map((row) => [row.id, row.start_time]));
   });
-  it("showcases inferred, mixed and repeated runs in the default demo", () => {
-    const { observations, traces, events, summary } = buildAgentsMvpFixture(
-      context,
-      { ...params, showcase: true },
-      Date.parse("2026-12-10T00:00:00Z"),
-    );
-    const sessionId = summary.sessionIds[0];
-    const turns = traces.filter((row) => row.session_id === sessionId);
-    expect(turns.length).toBeGreaterThan(1);
-    expect(new Set(turns.map((row) => row.user_id)).size).toBe(1);
-    expect(
-      events.some(
-        (row) =>
-          row.session_id === sessionId &&
-          row.prompt_name &&
-          row.type === "GENERATION",
-      ),
-    ).toBe(true);
-    expect(summary.counts.scores).toBe(traces.length);
-    const runCounts = (agent: string) => {
-      const byTrace = new Map<string, number>();
-      for (const row of observations) {
-        if (!row.trace_id || !Object.values(row.metadata ?? {}).includes(agent))
-          continue;
-        const recorded =
-          row.metadata?.["attributes.openinference.span.kind"] === "AGENT";
-        byTrace.set(
-          row.trace_id,
-          (byTrace.get(row.trace_id) ?? 0) + Number(recorded),
-        );
-      }
-      return new Set(byTrace.values());
-    };
-    expect(runCounts("Help center")).toEqual(new Set([0]));
-    expect(runCounts("Support triage")).toEqual(new Set([0, 1]));
-    expect(runCounts("Knowledge search").has(2)).toBe(true);
-
-    const latest = observations.filter((row) =>
-      row.trace_id?.endsWith("-d0-demo-activity-1"),
-    );
-    const boundary = latest.find(
-      (row) =>
-        row.type === "AGENT" &&
-        Object.values(row.metadata ?? {}).includes("Help center"),
-    );
-    expect(boundary).toBeDefined();
-    const step = latest.find(
-      (row) =>
-        row.parent_observation_id === boundary?.id && row.type === "SPAN",
-    );
-    const calls = latest.filter(
-      (row) => row.parent_observation_id === step?.id,
-    );
-    expect(new Set(calls.map((row) => row.type))).toEqual(
-      new Set(["GENERATION", "TOOL"]),
-    );
-    expect(
-      calls.flatMap((row) => Object.values(row.metadata ?? {})),
-    ).not.toContain("Help center");
-  });
-
   it("adds recent deterministic handoffs and conservative negative controls without changing the baseline", () => {
     const anchor = Date.parse("2026-12-10T00:00:00Z");
     const baseline = buildAgentsMvpFixture(context, params, anchor);

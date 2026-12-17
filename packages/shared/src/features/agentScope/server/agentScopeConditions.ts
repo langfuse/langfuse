@@ -12,6 +12,8 @@ import type { PredicateOr } from "../../../query-ast/predicate";
 import {
   array,
   arrayDistinct,
+  arrayConcat,
+  has,
   arrayJoinElements,
   argMax,
   groupArrayIf,
@@ -193,8 +195,23 @@ function selectedKeys(
   // background merges finish. Carry the winning version into the outer read.
   const version = eb.ref("e.event_ts");
   const latest = (condition: Condition) => argMax(condition, version);
+  // Match candidates using the metadata indexes, then check every version
+  // of those spans. A newer event can remove a name or execution marker.
+  const span = tuple(
+    eb.ref("e.trace_id"),
+    eb.ref("e.start_time"),
+    eb.ref("e.span_id"),
+  );
+  const candidates = source.where(named);
+  const marker = lowerEventsPredicate(eb, agentRunMarkerPredicate);
+  const eligible =
+    selection === "recorded" ? candidates.where(marker) : candidates;
   const events = source
-    .where("e.trace_id", "in", source.where(named).select("e.trace_id"))
+    .where(
+      selection === "attributed"
+        ? eb("e.trace_id", "in", candidates.select("e.trace_id"))
+        : eb(span, "in", eligible.select(span.as("span_key"))),
+    )
     .groupBy(["e.trace_id", "e.start_time", "e.span_id"])
     .having(eb(argMax(eb.ref("e.is_deleted"), version), "=", literal(0)));
   const key = tuple(
@@ -234,51 +251,57 @@ function selectedKeys(
       });
   }
 
-  // A named agent may own an unlabeled call directly or through one
-  // unlabeled step. Never cross another identity or an agent boundary.
-  const id = tuple(eb.ref("e.trace_id"), eb.ref("e.span_id"));
-  const parent = tuple(eb.ref("e.trace_id"), eb.ref("e.parent_span_id"));
-  const roots = events
-    .having(
-      latest(
-        eb.and([
-          identified,
-          eb.or([recorded, eb("e.type", "=", literal("AGENT"))]),
-        ]),
-      ),
-    )
-    .where("e.span_id", "!=", literal(""))
-    .select(id.as("id"));
+  // Resolve both parent hops within each trace. Keep the candidate rows
+  // in one grouped read instead of repeating a subquery for every hop.
+  const validId = eb("e.span_id", "!=", literal(""));
   const unnamed = eb(names, "=", literal(0));
-  const steps = events
-    .where("e.span_id", "!=", literal(""))
-    .having(
-      latest(
-        eb.and([
-          unnamed,
-          eb("e.type", "=", literal("SPAN")),
-          eb.not(lowerEventsPredicate(eb, agentRunMarkerPredicate)),
-          eb(parent, "in", roots),
-        ]),
-      ),
-    )
-    .select(id.as("id"));
-  return events
-    .having(
-      latest(
-        eb.and([
-          eb("e.type", "in", ["GENERATION", "TOOL"]),
-          eb.or([
-            identified,
-            eb.and([
-              unnamed,
-              eb.or([eb(parent, "in", roots), eb(parent, "in", steps)]),
-            ]),
-          ]),
-        ]),
-      ),
-    )
-    .select(key.as("event_key"));
+  const call = eb("e.type", "in", ["GENERATION", "TOOL"]);
+  const observations = events.select([
+    "e.trace_id",
+    "e.span_id",
+    key.as("versioned_key"),
+    argMax(eb.ref("e.parent_span_id"), version).as("parent"),
+    latest(
+      eb.and([
+        validId,
+        identified,
+        eb.or([recorded, eb("e.type", "=", literal("AGENT"))]),
+      ]),
+    ).as("root"),
+    latest(
+      eb.and([
+        validId,
+        unnamed,
+        eb("e.type", "=", literal("SPAN")),
+        eb.not(marker),
+      ]),
+    ).as("step"),
+    latest(eb.and([call, identified])).as("named_call"),
+    latest(eb.and([call, unnamed])).as("unnamed_call"),
+  ]);
+  return getClickhouseKysely()
+    .selectFrom(observations.as("o"))
+    .groupBy("o.trace_id")
+    .select((b) => {
+      const id = b.ref("o.span_id");
+      const parent = b.ref("o.parent");
+      const key = b.ref("o.versioned_key");
+      const roots = groupArrayIf(id, b.ref("o.root"));
+      const step = b.ref("o.step");
+      const steps = arrayFilter(
+        (_, parentId) => has(roots, parentId),
+        [groupArrayIf(id, step), groupArrayIf(parent, step)],
+      );
+      const owners = arrayConcat(roots, steps);
+      const indirect = b.ref("o.unnamed_call");
+      const children = arrayFilter(
+        (_, parentId) => has(owners, parentId),
+        [groupArrayIf(key, indirect), groupArrayIf(parent, indirect)],
+      );
+      return arrayJoinElements(
+        arrayConcat(groupArrayIf(key, b.ref("o.named_call")), children),
+      ).as("event_key");
+    });
 }
 
 /** The legacy events host compiles key sets separately from its row predicate. */
@@ -288,10 +311,11 @@ export function agentEventSelection(scope: AgentScope | undefined) {
     return { extraEventsConditions: agentScopeConditions(scope) };
   const eb = eventsExpressionBuilder();
   return {
-    eventKeys: (bounds: StartTimeBounds) =>
-      selectedKeys(name, selection, bounds),
-    inferredCondition:
-      selection === "runs" ? eb.not(agentRunCondition(eb)) : undefined,
+    eventKeys: {
+      key: eventKey(eb),
+      query: (bounds: StartTimeBounds) => selectedKeys(name, selection, bounds),
+    },
+    rowFlag: selection === "runs" ? eb.not(agentRunCondition(eb)) : undefined,
   };
 }
 

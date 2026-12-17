@@ -31,7 +31,7 @@ export type FullObservationsWithScores = Array<
 
 // Events-specific types that include userId and sessionId
 export type FullEventsObservation = AdditionalObservationFields &
-  EventsObservation & { isInferred?: boolean };
+  EventsObservation;
 
 export type FullEventsObservations = Array<FullEventsObservation>;
 

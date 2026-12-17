@@ -47,6 +47,7 @@ import type { StartTimeBounds } from "./events-row-selection";
 import {
   compileClickhouseQuery,
   renderClickhouseExpression,
+  renderClickhouseSelections,
   type ClickhouseCompilable,
 } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
@@ -367,8 +368,13 @@ type ObservationToolCounts = {
 export type EventsToolData = "full" | "counts" | "none";
 
 type EventsObservationQuery = ObservationTableQuery & {
-  eventKeys?: (bounds: StartTimeBounds) => ClickhouseCompilable;
-  inferredCondition?: Condition;
+  /** Match an expression over e against a project-scoped, one-column query. */
+  eventKeys?: {
+    key: Expression<unknown>;
+    query: (bounds: StartTimeBounds) => ClickhouseCompilable;
+  };
+  /** Optional per-row boolean expression over e, available to the caller. */
+  rowFlag?: Condition;
   extraEventsConditions?: readonly Condition[];
 };
 
@@ -774,20 +780,22 @@ export const getObservationsCountsFromEventsTable = async (
   };
 };
 
+type FlaggedObservation = FullEventsObservation & { rowFlag?: boolean };
+
 export async function getObservationsWithModelDataFromEventsTable(
   opts: EventsObservationListQuery & {
     ioSizeCap: NonNullable<ObservationTableQuery["ioSizeCap"]>;
   },
-): Promise<Array<FullEventsObservation & ObservationIOSizeFields>>;
+): Promise<Array<FlaggedObservation & ObservationIOSizeFields>>;
 export async function getObservationsWithModelDataFromEventsTable(
   opts: EventsObservationListQuery,
-): Promise<FullEventsObservations>;
+): Promise<FlaggedObservation[]>;
 export async function getObservationsWithModelDataFromEventsTable(
   opts: EventsObservationListQuery,
-): Promise<FullEventsObservations> {
+): Promise<FlaggedObservation[]> {
   const observationRecords = await getObservationsFromEventsTableInternal<
     EventsObservationQueryResult &
-      Partial<IOSizeCapRowFields> & { is_inferred?: number }
+      Partial<IOSizeCapRowFields> & { row_flag?: number }
   >({
     ...opts,
     select: "rows",
@@ -804,7 +812,7 @@ export async function getObservationsWithModelDataFromEventsTable(
 
   const enriched = await enrichObservationsWithTraceFields(withModelData);
 
-  if (!opts.ioSizeCap && !opts.inferredCondition) return enriched;
+  if (!opts.ioSizeCap && !opts.rowFlag) return enriched;
 
   // Zip the size fields back on BY ROW ORDER: both enrichers above are 1:1
   // order-preserving maps over the records (a documented contract on each).
@@ -818,8 +826,8 @@ export async function getObservationsWithModelDataFromEventsTable(
   }
   return enriched.map((observation, index) => {
     const record = observationRecords[index];
-    const row = opts.inferredCondition
-      ? { ...observation, isInferred: Boolean(Number(record.is_inferred)) }
+    const row = opts.rowFlag
+      ? { ...observation, rowFlag: Boolean(Number(record.row_flag)) }
       : observation;
     if (!opts.ioSizeCap) return row;
     const { inlineChars } = opts.ioSizeCap;
@@ -1085,21 +1093,31 @@ async function getObservationsFromEventsTableInternal<T>(
   for (const condition of topicConditions)
     queryBuilder.whereRaw(condition.query, condition.params);
 
+  // The WHERE compiler accepts relation-free conditions only. Compile both
+  // operands of IN through the AST, scoping the subquery independently.
+  let keyCondition:
+    | { query: string; params: Record<string, unknown> }
+    | undefined;
   if (opts.eventKeys) {
     const keys = compileClickhouseQuery(
-      opts.eventKeys(rowConditions.startTime),
+      opts.eventKeys.query(rowConditions.startTime),
       projectId,
       "event_keys_",
     );
-    queryBuilder.whereRaw(
-      `(e.trace_id,e.start_time,e.span_id,e.event_ts) IN (${keys.sql})`,
-      keys.params,
-    );
+    keyCondition = {
+      query: `${renderClickhouseExpression(opts.eventKeys.key)} IN (${keys.sql})`,
+      params: keys.params,
+    };
+    queryBuilder.where(keyCondition);
   }
-  if (opts.select === "rows" && opts.inferredCondition) {
-    queryBuilder.selectRaw(
-      `${renderClickhouseExpression(opts.inferredCondition)} AS is_inferred`,
+  if (opts.select === "rows" && opts.rowFlag) {
+    const flag = opts.rowFlag;
+    const fields = renderClickhouseSelections(
+      getClickhouseKysely()
+        .selectFrom("events as e")
+        .select((eb) => eb.parens(flag).as("row_flag")),
     );
+    queryBuilder.forceFullTable().selectRaw(fields.row_flag);
   }
 
   if (opts.select === "count") {
@@ -1171,6 +1189,7 @@ async function getObservationsFromEventsTableInternal<T>(
       .where(rowConditionClause(rowConditions.events))
       .where(rowConditionClause(rowConditions.search));
 
+    if (keyCondition) qualifyingObsBuilder.where(keyCondition);
     queryBuilder.withCTE(
       "qualifying_obs",
       qualifyingObsBuilder.buildWithParams(),

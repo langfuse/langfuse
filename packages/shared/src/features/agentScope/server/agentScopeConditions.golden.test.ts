@@ -17,10 +17,15 @@ import {
   describeGolden,
   executeClickhouseLocal,
   normalizeCapturedQueries,
+  queueQueryResult,
   resetCaptures,
   substituteNamedParams,
 } from "../../../server/repositories/__tests__/goldenHarness";
-import { agentScopeConditions } from "./agentScopeConditions";
+import { getObservationsCountFromEventsTable } from "../../../server/repositories/events";
+import {
+  agentEventSelection,
+  agentScopeConditions,
+} from "./agentScopeConditions";
 
 // Record the exec seam instead of hitting ClickHouse.
 vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
@@ -335,6 +340,45 @@ describeGolden("agent scope dashboard", { needs: "local" }, () => {
       ),
     );
     expect(result).toBe("1\n1\n1");
+
+    // Both traces have an earlier observation that is not a Researcher run.
+    // Rank the selected keys first, including the trace without a recorded start.
+    resetCaptures();
+    queueQueryResult([{ count: "0" }]);
+    await getObservationsCountFromEventsTable({
+      projectId: PROJECT_ID,
+      ...agentEventSelection(scope),
+      filter: [
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: ">=",
+          value: new Date(DASHBOARD_QUERY.fromTimestamp),
+        },
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: "<=",
+          value: new Date(DASHBOARD_QUERY.toTimestamp),
+        },
+        {
+          type: "positionInTrace",
+          column: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ],
+    });
+    const [count] = capturedQueries;
+    expect(
+      executeClickhouseLocal(
+        substituteNamedParams(
+          `WITH fixture AS (${source}), events_core AS (SELECT * FROM fixture), events_full AS (SELECT * FROM fixture) SELECT * FROM (${typedPlaceholders(count.query)})`,
+          count.params ?? {},
+        ),
+      ),
+    ).toBe("2");
+    resetCaptures();
   });
 
   it("includes calls through a step but stops at a nested execution marker", async () => {

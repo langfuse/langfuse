@@ -82,7 +82,6 @@ function PathsCard({
                     {before.length > 0
                       ? "via " + before.join(" → ")
                       : "Single agent"}
-                    {path.inferred > 0 && " · " + path.inferred + " inferred"}
                   </span>
                 </span>
                 <Link
