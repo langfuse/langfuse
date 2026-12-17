@@ -6,9 +6,11 @@ import type {
 export const GATEWAY_MCP_PROTOCOL_VERSION = "2026-07-28";
 
 export const GATEWAY_MCP_AUTH_LABELS: Record<GatewayMcpAuthType, string> = {
-  NONE: "Public",
+  NONE: "None",
   API_KEY_SHARED: "Shared API key",
   API_KEY_USER: "Per-user API key",
+  OAUTH_USER: "Per-user OAuth",
+  OAUTH_CLIENT_CREDENTIALS: "Shared OAuth",
 };
 
 export const GATEWAY_MCP_CAPABILITY_LABELS: Record<

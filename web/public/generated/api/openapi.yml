@@ -3040,9 +3040,13 @@ paths:
 
         - `totalTokens` - Sum of all tokens consumed
 
-        - `outputTokensPerSecond` - Output tokens per second
+        - `inputTokensPerSecond` - Input tokens per second (start to end)
 
-        - `tokensPerSecond` - Total tokens per second
+        - `outputTokensPerSecond` - Output tokens per second (first token to
+        end)
+
+        - `tokensPerSecond` - Total tokens (input + output) per second (start to
+        end)
 
         - `inputCost` - Input cost (USD)
 
@@ -17440,6 +17444,10 @@ components:
         `row_limit` applies to total-value charts and pivot tables.
         `bins` applies to histograms.
         `defaultSort` applies to pivot tables.
+        `thresholds` applies to number tiles. Each entry is a chart threshold:
+        a raw metric value, an operator, a Tailwind palette colour, and an
+        optional label. A strict operator leaves an equal value in the less
+        severe band. Missing measurements stay neutral.
       properties:
         type:
           $ref: '#/components/schemas/unstableDashboardWidgetChartType'
@@ -17455,8 +17463,45 @@ components:
         defaultSort:
           $ref: '#/components/schemas/unstableDashboardWidgetDefaultSort'
           nullable: true
+        thresholds:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardWidgetChartThreshold'
+          nullable: true
       required:
         - type
+    unstableDashboardWidgetChartThreshold:
+      title: unstableDashboardWidgetChartThreshold
+      type: object
+      description: |-
+        The same threshold line charts draw. Number tiles use it to colour the
+        value: warning is typically amber and critical is red.
+      properties:
+        value:
+          type: number
+          format: double
+        operator:
+          $ref: '#/components/schemas/unstableDashboardWidgetThresholdOperator'
+        color:
+          type: string
+          description: Tailwind palette family, such as amber or red.
+        label:
+          type: string
+          nullable: true
+      required:
+        - value
+        - operator
+        - color
+    unstableDashboardWidgetThresholdOperator:
+      title: unstableDashboardWidgetThresholdOperator
+      type: string
+      enum:
+        - GT
+        - GTE
+        - LT
+        - LTE
+        - EQ
+        - NEQ
     unstableDashboardWidgetDefaultSort:
       title: unstableDashboardWidgetDefaultSort
       type: object
@@ -17495,6 +17540,11 @@ components:
           nullable: true
         defaultSort:
           $ref: '#/components/schemas/unstableDashboardWidgetDefaultSort'
+          nullable: true
+        thresholds:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardWidgetChartThreshold'
           nullable: true
     unstableCreateDashboardWidgetRequest:
       title: unstableCreateDashboardWidgetRequest

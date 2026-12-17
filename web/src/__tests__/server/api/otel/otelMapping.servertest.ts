@@ -3826,6 +3826,16 @@ describe("OTel Resource Span Mapping", () => {
         },
       ],
       [
+        "should keep a span whose events attribute is not a JSON array",
+        {
+          entity: "observation",
+          otelAttributeKey: "events",
+          otelAttributeValue: { stringValue: "{}" },
+          entityAttributeKey: "name",
+          entityAttributeValue: "openai.chat.completions",
+        },
+      ],
+      [
         "should map model to model",
         {
           entity: "observation",

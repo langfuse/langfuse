@@ -898,7 +898,7 @@ describe("stable evaluators public API", () => {
 
     const traceRule = await new RuleService(prisma, async () => undefined, {
       includeTraceTranscriptRules: true,
-    }).createTraceTranscriptRule(
+    }).createTranscriptRule(
       {
         projectId,
         name: "trace rule inheriting threads",

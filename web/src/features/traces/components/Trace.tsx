@@ -333,13 +333,12 @@ function TraceWithSelection({
   const { selectedNodeId } = useSelection();
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const [aggregation] = useQueryParam("aggregation", StringParam);
   const { isSessionScope: scopeToSession } = resolveTraceScope({
-    unifiedTraceSessionViewEnabled,
+    sessionTimelineEnabled,
     isV4,
     isProjectMember,
     sessionId: trace.sessionId,
@@ -575,15 +574,14 @@ function TraceContent({
       shallow: true,
     });
   };
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const { isV4 } = useReadPath();
   // The embedded eval panel decides its own gate and asks for the transcript.
   const showMessagesTab =
     presentation === "messages" ||
-    (!isEmbedded && isV4 && unifiedTraceSessionViewEnabled);
+    (!isEmbedded && isV4 && sessionTimelineEnabled);
   const activeView = traceTab({
     showMessagesTab,
     traceView,

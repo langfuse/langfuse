@@ -1,4 +1,3 @@
-/* eslint-disable react/no-unstable-nested-components */
 import { clsx } from "clsx";
 // eslint-disable-next-line no-restricted-imports -- Preserve precedence when merging caller-supplied column classes.
 import { twMerge } from "tailwind-merge";
@@ -27,6 +26,7 @@ import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
 const INTERACTIVE_ROW_CLICK_SELECTOR =
   "a, button, input, select, textarea, summary, [role='button'], [role='link'], [data-row-click-ignore]";
+const ACTIONS_COLUMN_ID = "__actions";
 
 const LOADING_TEXT_LENGTHS = [14, 10, 12, 16] as const;
 
@@ -112,11 +112,11 @@ export function Table<TData extends object>({
   topBorder = true,
   headerTone,
 }: TableProps<TData>) {
+  const hasPrimaryAction = Boolean(primaryAction);
+  const hasActions = Boolean(actions);
   const tableColumns = useMemo<ColumnDef<TData>[]>(() => {
-    if (!actions && !primaryAction) return columns;
+    if (!hasActions && !hasPrimaryAction) return columns;
 
-    const hasPrimaryAction = Boolean(primaryAction);
-    const hasActions = Boolean(actions);
     const actionsColumnSize = (() => {
       if (hasPrimaryAction && hasActions) return 136;
       if (hasPrimaryAction) return 112;
@@ -129,7 +129,7 @@ export function Table<TData extends object>({
     return [
       ...columns,
       {
-        id: "__actions",
+        id: ACTIONS_COLUMN_ID,
         header: "",
         size: actionsColumnSize,
         enableResizing: false,
@@ -143,25 +143,6 @@ export function Table<TData extends object>({
           "sticky right-0 z-1 bg-inherit text-right group-data-overflow-end/table:shadow-[inset_1px_0_0_var(--color-border)]",
           hideColumnBelowMd && "md:hidden",
         ),
-        cell: ({ row }) => {
-          const primary = primaryAction?.(row.original) ?? null;
-          const items = actions ? actions(row.original) : null;
-
-          return (
-            <div
-              className="ml-auto flex items-center justify-end gap-1"
-              onClick={(event) => event.stopPropagation()}
-            >
-              {primary ? <TablePrimaryActionButton action={primary} /> : null}
-              {items !== null ? (
-                <TableRowOverflowMenu
-                  items={items}
-                  actionsDisabledReason={actionsDisabledReason}
-                />
-              ) : null}
-            </div>
-          );
-        },
         loadingCell: (
           <TableActionsLoadingCell
             hasPrimaryAction={hasPrimaryAction}
@@ -170,13 +151,7 @@ export function Table<TData extends object>({
         ),
       },
     ];
-  }, [
-    actions,
-    actionsDisabledReason,
-    actionsVisibility,
-    columns,
-    primaryAction,
-  ]);
+  }, [actionsVisibility, columns, hasActions, hasPrimaryAction]);
   const table = useReactTable({
     enableColumnResizing,
     data: data.status === "success" ? data.data : NO_ROWS,
@@ -468,7 +443,16 @@ export function Table<TData extends object>({
                               rowHeight === "l" && "h-60",
                             )}
                           >
-                            {flexRender(column.cell, cell.getContext())}
+                            {cell.column.id === ACTIONS_COLUMN_ID ? (
+                              <TableRowActionsCell
+                                row={row.original}
+                                actions={actions}
+                                primaryAction={primaryAction}
+                                actionsDisabledReason={actionsDisabledReason}
+                              />
+                            ) : (
+                              flexRender(column.cell, cell.getContext())
+                            )}
                           </div>
                         </td>
                       );
@@ -490,6 +474,36 @@ export function Table<TData extends object>({
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+function TableRowActionsCell<TData>({
+  row,
+  actions,
+  primaryAction,
+  actionsDisabledReason,
+}: {
+  row: TData;
+  actions?: TableProps<TData>["actions"];
+  primaryAction?: TableProps<TData>["primaryAction"];
+  actionsDisabledReason?: string;
+}) {
+  const primary = primaryAction?.(row) ?? null;
+  const items = actions ? actions(row) : null;
+
+  return (
+    <div
+      className="flex w-full items-center justify-end gap-1"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {primary ? <TablePrimaryActionButton action={primary} /> : null}
+      {items !== null ? (
+        <TableRowOverflowMenu
+          items={items}
+          actionsDisabledReason={actionsDisabledReason}
+        />
+      ) : null}
     </div>
   );
 }

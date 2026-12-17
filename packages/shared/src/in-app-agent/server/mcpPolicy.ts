@@ -3,8 +3,12 @@ import { z } from "zod";
 
 import type { ProjectScope } from "../../features/rbac/projectAccessRights";
 import { hasProjectAccessByRole } from "../../features/rbac/projectAccessRights";
-import { Role } from "../../db";
+import type { Role } from "../../db";
 import { IN_APP_AGENT_PRODUCT_URL_TOOL_NAME } from "../constants";
+import {
+  getInAppAgentBatchStepToolNames,
+  isInAppAgentBatchToolName,
+} from "../batch";
 import {
   buildInAppAgentToolApprovalEvent,
   type InAppAgentApprovalMode,
@@ -13,20 +17,37 @@ import {
 import type { AgUiCustomEvent, AgUiEvent } from "../schema";
 import {
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX,
   isInAppAgentAutoModeTool,
+  toInAppAgentPrefixedMcpToolName,
   type InAppAgentLangfuseMcpToolName,
   type InAppAgentMcpToolPolicy,
 } from "../toolPolicies";
 
 export type InAppAgentUserAccess = {
-  projectRole?: Role;
-  // Topics visibility from canViewTopics (`topics:read`).
-  topicsAvailable?: boolean;
+  projectRole: Role;
 };
 
 /** Durable grants retain the MCP surface prefix to avoid cross-surface collisions. */
 export type InAppAgentPrefixedLangfuseMcpToolName =
-  `langfuse_${InAppAgentLangfuseMcpToolName}`;
+  `${typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX}${InAppAgentLangfuseMcpToolName}`;
+
+/**
+ * List tools that page with `cursor` in and `meta.cursor` out. The batch tool
+ * only follows pagination for these.
+ */
+export const IN_APP_AGENT_CURSOR_PAGINATED_MCP_TOOL_NAMES =
+  new Set<InAppAgentLangfuseMcpToolName>([
+    "listObservations",
+    "listScores",
+    "listPrompts",
+    "listExperiments",
+    "listExperimentItems",
+  ]);
+
+/** Tools a batch may not call: UI-only results and approval-bound inputs. */
+export const IN_APP_AGENT_BATCH_EXCLUDED_MCP_TOOL_NAMES =
+  new Set<InAppAgentLangfuseMcpToolName>(["renderWidget", "patchReportDraft"]);
 
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES =
   new Set<InAppAgentLangfuseMcpToolName>(
@@ -102,11 +123,13 @@ export function canCallWithoutWriteApproval(name: string): boolean {
 export function getInAppAgentRegistryToolName(
   toolName: string | undefined,
 ): InAppAgentLangfuseMcpToolName | undefined {
-  if (!toolName?.startsWith("langfuse_")) {
+  if (!toolName?.startsWith(IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX)) {
     return undefined;
   }
 
-  const registryToolName = toolName.slice("langfuse_".length);
+  const registryToolName = toolName.slice(
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX.length,
+  );
 
   return isMcpToolName(registryToolName) ? registryToolName : undefined;
 }
@@ -116,14 +139,17 @@ export function getInAppAgentPrefixedToolName(
 ): InAppAgentPrefixedLangfuseMcpToolName | undefined {
   const registryToolName = getInAppAgentRegistryToolName(toolName);
 
-  return registryToolName ? `langfuse_${registryToolName}` : undefined;
+  return registryToolName
+    ? toInAppAgentPrefixedMcpToolName(registryToolName)
+    : undefined;
 }
 
 function isInAppAgentLangfuseMcpToolAvailable(params: {
   toolName: InAppAgentLangfuseMcpToolName;
   userAccess?: InAppAgentUserAccess;
 }): boolean {
-  if (!params.userAccess) {
+  const role = params.userAccess?.projectRole;
+  if (!role) {
     return false;
   }
 
@@ -133,15 +159,8 @@ function isInAppAgentLangfuseMcpToolAvailable(params: {
     return false;
   }
 
-  if (
-    policy.scope === "topics:read" &&
-    params.userAccess.topicsAvailable !== true
-  ) {
-    return false;
-  }
-
   return hasProjectAccessByRole({
-    role: params.userAccess.projectRole ?? Role.MEMBER,
+    role,
     scope: policy.scope,
   });
 }
@@ -225,13 +244,15 @@ export function createInAppAgentToolPolicy(params: {
 
 export function getInAppAgentMcpAllowedToolNames(
   policy: InAppAgentToolPolicy,
-  oneOffToolName?: InAppAgentLangfuseMcpToolName,
+  oneOffToolNames: Iterable<InAppAgentLangfuseMcpToolName> = [],
 ): InAppAgentLangfuseMcpToolName[] {
   const allowed = new Set<InAppAgentLangfuseMcpToolName>();
 
   // Keep the current approval first for legacy web pods that accept one tool.
-  if (oneOffToolName && policy.available.has(oneOffToolName)) {
-    allowed.add(oneOffToolName);
+  for (const oneOffToolName of oneOffToolNames) {
+    if (policy.available.has(oneOffToolName)) {
+      allowed.add(oneOffToolName);
+    }
   }
 
   for (const toolName of policy.autoApproved) {
@@ -241,6 +262,32 @@ export function getInAppAgentMcpAllowedToolNames(
   }
 
   return [...allowed];
+}
+
+/**
+ * MCP tools a human approval covers: the approved tool itself, or every step
+ * tool of an approved batch.
+ */
+export function getInAppAgentApprovedMcpToolNames(
+  approvalRequest: { toolName?: string; args?: unknown } | undefined,
+): InAppAgentLangfuseMcpToolName[] {
+  if (!approvalRequest) {
+    return [];
+  }
+
+  const toolNames = isInAppAgentBatchToolName(approvalRequest.toolName)
+    ? getInAppAgentBatchStepToolNames(approvalRequest.args)
+    : [approvalRequest.toolName];
+
+  return toolNames.flatMap((toolName) => {
+    const registryToolName = getInAppAgentRegistryToolName(
+      toolName === undefined ||
+        toolName.startsWith(IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX)
+        ? toolName
+        : `${IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX}${toolName}`,
+    );
+    return registryToolName ? [registryToolName] : [];
+  });
 }
 
 export function filterInAppAgentAvailableLangfuseMcpTools<TTool>(params: {

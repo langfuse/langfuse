@@ -38,11 +38,12 @@ describe("Topics MCP tools", () => {
   });
 
   it("auto-approves read-only tools for the in-app agent when the user can view Topics", () => {
-    const viewer = { projectRole: "VIEWER" } as const;
     const withTopics = createInAppAgentToolPolicy({
-      userAccess: { ...viewer, topicsAvailable: true },
+      userAccess: { projectRole: "VIEWER" },
     });
-    const withoutTopics = createInAppAgentToolPolicy({ userAccess: viewer });
+    const withoutTopics = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "NONE" },
+    });
     for (const { definition } of topicsFeature.tools) {
       expect(definition.annotations?.readOnlyHint).toBe(true);
       expect(IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[definition.name]).toEqual({

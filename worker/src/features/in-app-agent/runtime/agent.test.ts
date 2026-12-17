@@ -15,7 +15,7 @@ import {
 import { createInAppAgentToolPolicy } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
 import { patchMastraToolErrors, type createAgUiStream } from "./agent";
-import { InAppAgentSkillSource } from "./skill-source";
+import { InAppAgentSkillSource } from "./skills/skill-source";
 import {
   createSkillTools,
   Workspace,
@@ -453,6 +453,26 @@ const createPatchedChunkProcessor = () => {
 };
 
 describe("patchMastraToolErrors", () => {
+  it("reports exhausted tool-input retries as a run error", () => {
+    const { forwardedChunks, onError, processor } =
+      createPatchedChunkProcessor();
+    const reason = "I couldn't complete the tool call after retrying.";
+    expect(
+      processor.handleChunk({
+        type: "finish",
+        payload: {
+          output: {
+            steps: [
+              { tripwire: { processorId: "halo-tool-input-retry", reason } },
+            ],
+          },
+        },
+      }),
+    ).toBe(true);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(new Error(reason));
+    expect(forwardedChunks).toEqual([]);
+  });
+
   it("converts tool-error chunks to tool-result error chunks", () => {
     const { forwardedChunks, onError, processor } =
       createPatchedChunkProcessor();
@@ -647,6 +667,67 @@ describe("createAgUiStream", () => {
     expect(tools).not.toHaveProperty("skill");
     expect(tools).not.toHaveProperty("skill_read");
     expect(tools).not.toHaveProperty("skill_search");
+  });
+
+  it("exposes the internal reports skill only when report authoring is available", async () => {
+    await initializeBasicTracedAgent("skills-without-reports");
+    const withoutReportTools =
+      await getLastAgentConfig()?.workspace?.skills?.list();
+    expect(withoutReportTools?.map(({ name }) => name)).toEqual(["langfuse"]);
+
+    vi.mocked(MCPClient).mockImplementationOnce(function () {
+      return {
+        listTools: vi.fn().mockResolvedValue({}),
+        listToolsetsWithErrors: vi.fn().mockResolvedValue({
+          toolsets: {
+            langfuse: {
+              getReport: { server: "langfuse" },
+              getReportDocument: { server: "langfuse" },
+              validateReport: { server: "langfuse" },
+            },
+            langfuseDocs: {},
+          },
+          errors: {},
+        }),
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      } as unknown as MCPClient;
+    });
+
+    await initializeBasicTracedAgent("skills-with-readonly-reports");
+    const withReadOnlyReportTools =
+      await getLastAgentConfig()?.workspace?.skills?.list();
+    expect(withReadOnlyReportTools?.map(({ name }) => name)).toEqual([
+      "langfuse",
+    ]);
+
+    vi.mocked(MCPClient).mockImplementationOnce(function () {
+      return {
+        listTools: vi.fn().mockResolvedValue({}),
+        listToolsetsWithErrors: vi.fn().mockResolvedValue({
+          toolsets: {
+            langfuse: {
+              getReport: { server: "langfuse" },
+              patchReportDraft: { server: "langfuse" },
+            },
+            langfuseDocs: {},
+          },
+          errors: {},
+        }),
+        disconnect: vi.fn().mockResolvedValue(undefined),
+      } as unknown as MCPClient;
+    });
+
+    await initializeBasicTracedAgent("skills-with-reports");
+    const skills = getLastAgentConfig()?.workspace?.skills;
+    const withReportTools = await skills?.list();
+    expect(withReportTools?.map(({ name }) => name).sort()).toEqual([
+      "langfuse",
+      "reports",
+    ]);
+    expect(await skills?.get("/skills/reports/SKILL.md")).toMatchObject({
+      name: "reports",
+      instructions: expect.stringContaining("patchReportDraft"),
+    });
   });
 
   it("uses the shared Bedrock default-credential auth", async () => {

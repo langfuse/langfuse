@@ -1,0 +1,89 @@
+/* Brand icon colors for single-color Simple Icons marks on light/dark surfaces. */
+.linear {
+  color: #5e6ad2;
+}
+:global(.dark) .linear {
+  color: #7a86f5;
+}
+
+.slack {
+  color: #4a154b;
+}
+:global(.dark) .slack {
+  color: #e01e5a;
+}
+
+.sentry {
+  color: #6c5fc7;
+}
+:global(.dark) .sentry {
+  color: #9e8cfc;
+}
+
+.stripe {
+  color: #635bff;
+}
+:global(.dark) .stripe {
+  color: #8079ff;
+}
+
+.cloudflare {
+  color: #f38020;
+}
+
+.clerk {
+  color: #6c47ff;
+}
+:global(.dark) .clerk {
+  color: #8b6eff;
+}
+
+.prisma {
+  color: #5a67d8;
+}
+:global(.dark) .prisma {
+  color: #7f9cf5;
+}
+
+.hubspot {
+  color: #ff7a59;
+}
+
+.asana {
+  color: #f06a6a;
+}
+
+.paypal {
+  color: #003087;
+}
+:global(.dark) .paypal {
+  color: #009cde;
+}
+
+.intercom {
+  color: #286efa;
+}
+:global(.dark) .intercom {
+  color: #5b92ff;
+}
+
+.box {
+  color: #0061d5;
+}
+:global(.dark) .box {
+  color: #4d94ff;
+}
+
+.netlify {
+  color: #00ad9f;
+}
+:global(.dark) .netlify {
+  color: #20c6b7;
+}
+
+.upstash {
+  color: #00b884;
+}
+:global(.dark) .upstash {
+  color: #00e9a3;
+}

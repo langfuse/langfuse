@@ -13,11 +13,12 @@ import {
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { requireGroupsEntitlementIfAssigned } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
+import { createGatewayPolicyBulkTargetInput } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
 import {
   GatewayModelAccessPolicyAssignmentsInputSchema,
-  GatewayModelAccessPolicyPatternsSchema,
   GatewayReasoningLevelSchema,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import { GatewayModelPatternsRequiredIncludeSchema } from "@/src/features/ai-gateway/types/gatewayModelPatternsSchema";
 import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
@@ -38,19 +39,9 @@ const policyNameSchema = z
   .min(1, "Policies need a name")
   .max(GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH);
 
-const bulkTargetInput = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("ids"),
-    ids: z
-      .array(z.string().min(1))
-      .min(1)
-      .max(GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE),
-  }),
-  z.object({
-    type: z.literal("matching"),
-    searchQuery: z.string().trim().optional(),
-  }),
-]);
+const bulkTargetInput = createGatewayPolicyBulkTargetInput(
+  GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
+);
 
 export const gatewayModelAccessPolicyRouter = createTRPCRouter({
   list: protectedOrganizationProcedure
@@ -137,7 +128,7 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
     .input(
       organizationInput.extend({
         name: policyNameSchema,
-        allowedModels: GatewayModelAccessPolicyPatternsSchema,
+        allowedModels: GatewayModelPatternsRequiredIncludeSchema,
         onlyPricedModels: z.boolean().default(false),
         allowFastMode: z.boolean().default(true),
         maxReasoningLevel: GatewayReasoningLevelSchema.nullable().default(null),
@@ -167,7 +158,7 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
     .input(
       policyIdInput.extend({
         name: policyNameSchema,
-        allowedModels: GatewayModelAccessPolicyPatternsSchema,
+        allowedModels: GatewayModelPatternsRequiredIncludeSchema,
         onlyPricedModels: z.boolean().default(false),
         allowFastMode: z.boolean().optional(),
         maxReasoningLevel: GatewayReasoningLevelSchema.nullable().optional(),

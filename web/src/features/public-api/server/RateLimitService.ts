@@ -411,6 +411,14 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 30, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 100, durationInSec: 60 };
         case "ai-gateway-request-bytes":
@@ -489,8 +497,8 @@ const getPlanBasedRateLimitConfig = (
         case "public-api-v2-metrics":
           return {
             resource,
-            points: 100,
-            durationInSec: 3600, // 100 requests per hour
+            points: 200,
+            durationInSec: 3600, // 200 requests per hour
           };
         case "public-api-daily-metrics-legacy":
           return {
@@ -523,6 +531,14 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 60, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 500, durationInSec: 60 };
         case "ai-gateway-request-bytes":
@@ -597,8 +613,8 @@ const getPlanBasedRateLimitConfig = (
         case "public-api-v2-metrics":
           return {
             resource,
-            points: 500,
-            durationInSec: 3600, // 500 requests per hour
+            points: 1000,
+            durationInSec: 3600, // 1000 requests per hour
           };
         case "public-api-daily-metrics-legacy":
           return {
@@ -630,6 +646,14 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 120, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 10_000, durationInSec: 60 };
         case "ai-gateway-request-bytes":

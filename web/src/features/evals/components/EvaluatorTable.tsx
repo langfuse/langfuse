@@ -51,7 +51,7 @@ import { useRouter } from "next/router";
 import { DeleteEvalConfigButton } from "@/src/components/deleteButton";
 import { MaintainerTooltip } from "@/src/features/evals/components/MaintainerTooltip";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
@@ -232,7 +232,11 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       header: "Total Cost (7d)",
       enableSorting: false,
       size: 120,
-      formatter: (value) => usdFormatter(value, 2, 4),
+      formatter: (value) =>
+        formatUsd(value, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 4,
+        }),
       getValue: (value, { row }) => {
         if (row.original.isCostLoading) return { type: "loading" };
         if (value === null || value === undefined) return undefined;

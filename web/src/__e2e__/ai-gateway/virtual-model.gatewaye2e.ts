@@ -1,15 +1,10 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
   type Server,
   type ServerResponse,
 } from "node:http";
-import { createServer as createNetServer } from "node:net";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { encrypt } from "@langfuse/shared/encryption";
 import {
@@ -17,34 +12,29 @@ import {
   GatewayIngestionMode,
   GatewayProvider,
   prisma,
-  Role,
 } from "@langfuse/shared/src/db";
 import {
   getObservationByIdFromEventsTable,
   getObservationsForTraceFromEventsTable,
 } from "@langfuse/shared/src/server";
 import Redis from "ioredis";
-import type { Session } from "next-auth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import waitForExpect from "wait-for-expect";
 
-import { assertLocalTestTarget } from "./gatewayE2eHarness";
+import {
+  assertLocalTestTarget,
+  BASE_URL,
+  createGatewayAdmin,
+  ORGANIZATION_ID,
+  POLL_INTERVAL_MS,
+  startGatewayProcess,
+  TEST_TIMEOUT_MS,
+} from "./gatewayE2eHarness";
 
-import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { env } from "@/src/env.mjs";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
-import { appRouter } from "@/src/server/api/root";
-import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
-const BASE_URL = (
-  process.env.LANGFUSE_AI_GATEWAY_E2E_BASE_URL ?? "http://localhost:3000"
-).replace(/\/$/, "");
-const ORGANIZATION_ID =
-  process.env.LANGFUSE_AI_GATEWAY_E2E_ORGANIZATION_ID ?? "seed-org-id";
 const DEFAULT_PROJECT_ID = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
-const TEST_TIMEOUT_MS = 120_000;
-const POLL_INTERVAL_MS = 200;
 
 type MockUpstreamBehavior = {
   failModels: Set<string>;
@@ -158,148 +148,6 @@ function startMockOpenAiServer(behavior: MockUpstreamBehavior): Promise<{
   });
 }
 
-function resolveGatewayBinary() {
-  const override = process.env.LANGFUSE_AI_GATEWAY_BIN;
-  if (override && existsSync(override)) return override;
-  const root = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../../../..",
-  );
-  const binaryName =
-    process.platform === "win32" ? "ai-gateway.exe" : "ai-gateway";
-  for (const profile of ["release", "debug"]) {
-    const candidate = path.join(
-      root,
-      "ai-gateway",
-      "target",
-      profile,
-      binaryName,
-    );
-    if (existsSync(candidate)) return candidate;
-  }
-  throw new Error(
-    "Build the AI gateway before this suite (`pnpm --filter ai-gateway build:dev`) or set LANGFUSE_AI_GATEWAY_BIN.",
-  );
-}
-
-function reserveLoopbackPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createNetServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        server.close();
-        reject(new Error("Could not reserve loopback port"));
-        return;
-      }
-      const { port } = address;
-      server.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
-
-async function startLocalGateway(): Promise<{
-  url: string;
-  stop: () => Promise<void>;
-}> {
-  if (!env.LANGFUSE_AI_GATEWAY_SERVICE_KEY) {
-    throw new Error("Set LANGFUSE_AI_GATEWAY_SERVICE_KEY in .env");
-  }
-  const binary = resolveGatewayBinary();
-  const port = await reserveLoopbackPort();
-  const logs: string[] = [];
-  const child: ChildProcess = spawn(binary, [], {
-    env: {
-      ...process.env,
-      LANGFUSE_AI_GATEWAY_WEB_URL: BASE_URL,
-      LANGFUSE_AI_GATEWAY_SERVICE_KEY: env.LANGFUSE_AI_GATEWAY_SERVICE_KEY,
-      LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS: `127.0.0.1:${port}`,
-      LANGFUSE_AI_GATEWAY_AUTO_INCREMENT_LISTEN_PORT: "false",
-      LANGFUSE_AI_GATEWAY_CONNECTION_DRAIN_TIMEOUT_SECONDS: "5",
-      LANGFUSE_AI_GATEWAY_TELEMETRY_BATCH_LINGER_MS: "10",
-      LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS: "127.0.0.1",
-      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "",
-      LANGFUSE_LOG_FORMAT: "json",
-      LANGFUSE_LOG_LEVEL: "info",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stdout?.setEncoding("utf8");
-  child.stderr?.setEncoding("utf8");
-  child.stdout?.on("data", (chunk: string) => logs.push(chunk));
-  child.stderr?.on("data", (chunk: string) => logs.push(chunk));
-
-  const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(
-        `AI gateway exited with ${child.exitCode}\n${logs.join("")}`,
-      );
-    }
-    try {
-      const res = await fetch(`${url}/ready`);
-      if (res.ok) {
-        return {
-          url,
-          stop: async () => {
-            if (child.exitCode !== null) return;
-            child.kill("SIGTERM");
-            await new Promise<void>((resolve) => {
-              child.once("exit", () => resolve());
-              setTimeout(() => {
-                child.kill("SIGKILL");
-                resolve();
-              }, 5_000);
-            });
-          },
-        };
-      }
-    } catch {
-      // keep waiting
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  child.kill("SIGKILL");
-  throw new Error(`AI gateway failed to become ready\n${logs.join("")}`);
-}
-
-async function createGatewayAdmin() {
-  const membership = await prisma.organizationMembership.findFirstOrThrow({
-    where: { orgId: ORGANIZATION_ID, role: Role.OWNER },
-    select: { userId: true },
-  });
-  const [organization, user] = await Promise.all([
-    prisma.organization.findUniqueOrThrow({
-      where: { id: ORGANIZATION_ID },
-      select: { id: true, name: true },
-    }),
-    prisma.user.findUniqueOrThrow({
-      where: { id: membership.userId },
-      select: { id: true, name: true, email: true },
-    }),
-  ]);
-  const session: Session = createSession({
-    user: {
-      id: user.id,
-      name: user.name,
-      featureFlags: testFeatureFlags({ templateFlag: false }),
-    },
-    organizations: [
-      {
-        id: organization.id,
-        role: Role.OWNER,
-        name: organization.name,
-        plan: "oss",
-        aiTelemetryEnabled: true,
-      },
-    ],
-  });
-  const ctx = createInnerTRPCContext({ session, headers: {} });
-  return appRouter.createCaller({ ...ctx, prisma });
-}
-
 function createWebRedis() {
   return new Redis({
     host: process.env.REDIS_HOST ?? "127.0.0.1",
@@ -330,8 +178,8 @@ describe("AI Gateway Virtual Models E2E", () => {
     receivedModels: [],
   };
   let mockServer: Awaited<ReturnType<typeof startMockOpenAiServer>>;
-  let gateway: Awaited<ReturnType<typeof startLocalGateway>>;
-  let adminCaller: Awaited<ReturnType<typeof createGatewayAdmin>>;
+  let gateway: Awaited<ReturnType<typeof startGatewayProcess>>;
+  let adminCaller: Awaited<ReturnType<typeof createGatewayAdmin>>["caller"];
   let projectId: string;
   let connectionSnapshots: Array<{
     id: string;
@@ -405,7 +253,7 @@ describe("AI Gateway Virtual Models E2E", () => {
     });
 
     mockServer = await startMockOpenAiServer(upstreamBehavior);
-    adminCaller = await createGatewayAdmin();
+    adminCaller = (await createGatewayAdmin()).caller;
 
     const suffix = randomBytes(3).toString("hex");
     const [connA, connB] = await Promise.all([
@@ -524,7 +372,10 @@ describe("AI Gateway Virtual Models E2E", () => {
     virtualModelId = created.id;
 
     await invalidateGatewayResolveCacheForOrganization(ORGANIZATION_ID);
-    gateway = await startLocalGateway();
+    gateway = await startGatewayProcess({
+      LANGFUSE_LLM_CONNECTION_WHITELISTED_IPS: "127.0.0.1",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "",
+    });
   }, TEST_TIMEOUT_MS);
 
   afterAll(async () => {
@@ -536,8 +387,8 @@ describe("AI Gateway Virtual Models E2E", () => {
       } finally {
         try {
           if (createdPolicyIds.length > 0) {
-            await prisma.gatewayModelAccessPolicy.deleteMany({
-              where: { id: { in: createdPolicyIds } },
+            await prisma.gatewayPolicy.deleteMany({
+              where: { id: { in: createdPolicyIds }, type: "MODEL_ACCESS" },
             });
           }
           if (createdKeyIds.length > 0) {

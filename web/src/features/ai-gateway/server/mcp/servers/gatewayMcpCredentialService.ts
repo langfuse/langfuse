@@ -5,14 +5,11 @@ import {
 } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
-import {
-  createSecureLlmFetch,
-  LLMValidationError,
-  logger,
-} from "@langfuse/shared/src/server";
+import { LLMValidationError, logger } from "@langfuse/shared/src/server";
 import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { GATEWAY_MCP_PROTOCOL_VERSION } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import { invalidateGatewayMcpUserCredentialCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   GatewayMcpAuthHeaderValueSchema,
@@ -20,6 +17,7 @@ import {
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
 import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
 
@@ -42,11 +40,12 @@ export async function postGatewayMcpToolsListRequest(params: {
 }): Promise<Response> {
   const fetchFn =
     params.customFetchFn ??
-    createSecureLlmFetch({
+    getGatewayFetch({
+      baseURL: params.url,
+      extraHeaders: params.authHeader
+        ? { [params.authHeader.name]: params.authHeader.value }
+        : {},
       logContext: params.logContext,
-      additionalSensitiveHeaders: params.authHeader
-        ? [params.authHeader.name]
-        : undefined,
     });
 
   return fetchFn(params.url, {
@@ -83,9 +82,11 @@ export async function postGatewayMcpToolsListRequest(params: {
 
 export class GatewayMcpCredentialService {
   private readonly repo: GatewayMcpServerRepository;
+  private readonly oauthService: GatewayMcpOAuthService;
 
   constructor(prisma: PrismaClient) {
     this.repo = new GatewayMcpServerRepository(prisma);
+    this.oauthService = new GatewayMcpOAuthService(prisma);
   }
 
   encryptCredential(secretValue: string): string {
@@ -170,6 +171,14 @@ export class GatewayMcpCredentialService {
     }
     const trimmedSecret = rawSecret.trim();
     if (!trimmedSecret) return null;
+    if (trimmedSecret.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmedSecret) as { kind?: unknown };
+        if (parsed && parsed.kind === "oauth_token") return null;
+      } catch {
+        // Plain API key that happens to begin with `{`.
+      }
+    }
     return {
       name: params.headerName,
       value: formatHeaderValue(params.headerPrefix, trimmedSecret),
@@ -271,7 +280,10 @@ export class GatewayMcpCredentialService {
     if (!server) {
       throw new LangfuseNotFoundError("MCP server not found");
     }
-    if (server.authType !== "API_KEY_USER") {
+    if (
+      server.authType !== "API_KEY_USER" &&
+      server.authType !== "OAUTH_USER"
+    ) {
       return { credentials: [], totalCount: 0 };
     }
     const { credentials, totalCount } = await this.repo.listUserCredentials({
@@ -292,6 +304,7 @@ export class GatewayMcpCredentialService {
           image: row.user.image,
         },
         displaySecretKey: row.displaySecretKey,
+        expiresAt: row.expiresAt,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       })),
@@ -322,7 +335,7 @@ export class GatewayMcpCredentialService {
     action: "delete" | "revoke";
     session: OrgAuthedContext["session"];
   }): Promise<number> {
-    const server = await this.repo.findById({
+    const server = await this.repo.findByIdWithCredentials({
       organizationId: params.organizationId,
       id: params.serverId,
     });
@@ -336,6 +349,16 @@ export class GatewayMcpCredentialService {
       serverId: server.id,
       userIds: uniqueUserIds,
     });
+
+    if (server.authType === "OAUTH_USER" && deletedRows.length > 0) {
+      this.oauthService.scheduleRemovedOAuthRevocation({
+        oauthConfig: server.oauthConfig,
+        encryptedCredential: server.encryptedCredential,
+        userEncryptedCredentials: deletedRows.map(
+          (row) => row.encryptedCredential,
+        ),
+      });
+    }
 
     await invalidateUserCredentialCaches(
       params.organizationId,

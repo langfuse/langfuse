@@ -10,6 +10,8 @@ mod mcp;
 pub mod observability;
 mod policy_limits;
 pub mod providers;
+mod rate_limits;
+mod redis_store;
 pub mod resolution;
 pub mod server;
 mod spend;

@@ -2,7 +2,6 @@ import type {
   TopicFacetOutputDefinition,
   TopicFacetOutputConfig,
 } from "./index";
-import { topicFacetLabels } from "./facet-labels";
 
 export type BuiltInTopicFacetVersion = {
   version: number;
@@ -93,7 +92,8 @@ Examples:
       {
         version: 2,
         changes: [
-          "Filter results by sentiment category: Negative, Positive, Mixed or Neutral.",
+          "Filter results by sentiment category: Negative, Positive or Neutral.",
+          "Calm dissatisfaction counts as Negative too, such as a correction, a repeated request or a nudge after a missing answer.",
           "Topics are found within each category, so smaller groups such as negative feedback stay visible.",
           "Neutral traces are hidden by default, so the view opens on the reactions that need attention.",
         ],
@@ -104,17 +104,16 @@ Examples:
               {
                 value: "Negative",
                 description:
-                  "Dissatisfied with the assistant, even calmly: says it is wrong, corrects it, repeats a request.",
+                  "Dissatisfied with the assistant, even calmly and without complaint words: says it is wrong or did not work, corrects or redirects it, repeats, tightens or nudges a request after no answer.",
               },
               {
                 value: "Positive",
                 description: "Approves the result or thanks the assistant.",
               },
-              { value: "Mixed", description: "Both of the above matter." },
               {
                 value: "Neutral",
                 description:
-                  "Requests, answers and questions without a reaction to the assistant.",
+                  "Requests, answers to the assistant's questions, clarifications and questions without a reaction to the assistant, including a first message.",
               },
             ],
             shouldAllowMultipleMatches: false,
@@ -122,33 +121,41 @@ Examples:
         },
         outputConfig: {
           clustering: { mode: "per_label" },
-          display: { hiddenLabels: ["Neutral"] },
+          display: {
+            hiddenLabels: ["Neutral"],
+            labelColors: {
+              Negative: "pink",
+              Positive: "green",
+              Neutral: "blue",
+            },
+          },
         },
         prompt: `Describe how the end user felt about the responses they got, from an assistant, agent or application, and how they expressed it. Do not describe what the conversation was about.
 
-Choose the label from Negative, Positive, Mixed, Neutral, and write summary in the format: "user <expression> <target>." without repeating the label prefix in summary.
+Choose the label from Negative, Positive, Neutral, and write summary in the format: "user <expression> <target>." without repeating the label prefix in summary.
 
 Decide the label in this order, looking at what the end user wrote in this run, above all their last message:
-1. Negative if the user shows dissatisfaction with the assistant, even calmly or in a few words: says its answer or fix is wrong or did not work ("still failing", "it gives a compile error", "not this"), corrects or overrides what it did ("no, I meant …", "do not do that"), repeats or tightens an earlier instruction, objects to how it answered ("too long, just say yes or no"), asks why it did something unexpected, or shows frustration, distrust, or giving up.
-2. Positive if the user approves the result ("perfect", "cool", "looks good", "good work"), shows relief or warmth, or thanks the assistant in a message that is mainly thanks ("thanks", "thank you and good night"). Approval stays Positive when a new request follows.
-3. Mixed if both 1 and 2 hold and both matter.
-4. Otherwise Neutral: requests, first instructions even when terse or strict, answers to the assistant's questions, factual questions, and a "thanks" that only opens the next request ("Thanks. Next, …").
+1. Negative if the user shows dissatisfaction with the assistant, even calmly or in a few words. Judge what the message does in reply to the assistant's previous turn, not its tone: no complaint words are needed. Negative when the user says its answer or fix is wrong or did not work ("still failing", "it gives a compile error", "not this"), reports that a step it suggested did not work or did not show what it said ("I opened it and see no results"), corrects, redirects or overrides what it did or how it understood the request ("no, I meant …", "do not do that", "switch it to …"), repeats or tightens an earlier request, asks for a shorter or more direct answer than it gave ("just say yes or no", "only the number"), challenges whether its answer is right ("are you sure …?"), asks it to redo the work differently, asks why it did something unexpected, or shows frustration, distrust, or giving up.
+   A bare nudge ("?", "so?", "continue", "then?", "give me the answer") is Negative only when the assistant's previous turn shows no answer or stopped midway; after a turn that answered, it is Neutral.
+2. Positive if the user approves the result ("perfect", "cool", "looks good", "good work"), shows relief or warmth, or thanks the assistant in a message that is mainly thanks ("thanks", "thank you and good night"). Approval stays Positive when a new request follows. Do not infer Positive from a finished task, a successful tool result or the assistant saying it succeeded; a smiley or a warm sign-off can count.
+3. Otherwise Neutral: requests, first instructions even when terse or strict, answers to the assistant's questions (choosing an option, or clarifying or narrowing what the assistant asked about), factual questions, greetings, a "thanks" that only opens the next request ("Thanks. Next, …"), and a first message with no earlier assistant response to react to.
 
-- Only text the end user wrote counts as a signal. Assistant, tool, and system text shows what the user reacts to.
-- A calm report of a problem the assistant did not cause, such as a bug the user brings in or a personal hardship, is not negative by itself.
-- Expression, pick the closest. Negative: reported that … failed, corrected, repeated an instruction after, objected to, complained about, questioned, gave up on. Positive: approved, praised, thanked the assistant for, was relieved by. Mixed: one Positive and one Negative expression joined by "but".
-- Target, pick the closest: a wrong or unsupported answer, a fix or action that did not work, an ignored instruction, an unwanted action, the answer's length or format, slow or repeated attempts, the result, the help overall.
-- Never name the task's subject, domain, product, code, files, data, people, or the user's circumstances. Those belong to other facets.
+- Only text the end user wrote counts as a signal. Assistant, tool, and system text shows what the user reacts to. When earlier user turns appear again inside later inputs, count each once and judge from the latest exchange.
+- A calm report of a problem the assistant did not cause, such as a bug the user brings in, a product or setup issue the assistant did not suggest, or a personal hardship, is not negative by itself.
+- Expression, pick the closest. Negative: reported that … failed, corrected, redirected, repeated an instruction after, asked to redo, objected to, complained about, questioned, gave up on. Positive: approved, praised, thanked the assistant for, was relieved by. When the user both approves and corrects, choose Negative and name the correction.
+- Target, pick the closest: a wrong or unsupported answer, a fix or suggested step that did not work, an ignored instruction, an unwanted action, a misunderstood request, the answer's length or directness, a missing or unfinished answer, slow or repeated attempts, the result, the help overall.
+- Never name the task's subject, domain, product, code, files, data, people, or the user's circumstances, and do not describe the artifact beyond the target above. Those belong to other facets.
 - For Neutral, name only the kind of message (a procedural request, an answer to a question, a factual question), not its subject, so that neutral runs read alike.
 
 Status: not_applicable when the run has no end-user text, as in automated pipelines. insufficient_input when user text exists but is unreadable.
 
 Examples (label -> summary):
-- Negative -> user reported that a fix failed again.
+- Negative -> user reported that a suggested step did not work.
 - Negative -> user objected to an unwanted action.
 - Negative -> user repeated an instruction the assistant ignored.
+- Negative -> user asked for a shorter, more direct answer.
+- Negative -> user nudged after a missing answer.
 - Positive -> user approved the result.
-- Mixed -> user praised the result but corrected a wrong answer.
 - Neutral -> user gave a procedural request.`,
       },
     ],
@@ -240,7 +247,17 @@ Examples:
         },
         outputConfig: {
           clustering: { mode: "per_label" },
-          display: { hiddenLabels: ["Completed"] },
+          display: {
+            hiddenLabels: ["Completed"],
+            labelColors: {
+              "Not supported": "violet",
+              Partial: "amber",
+              "Needs input": "blue",
+              Unconfirmed: "teal",
+              Completed: "green",
+              "Not completed": "pink",
+            },
+          },
         },
         prompt: `Describe where this run ended: what was delivered or done, and whether the transcript confirms it.
 
@@ -316,15 +333,13 @@ Examples:
   },
 ];
 
-// Versions with labels stay unreleased for a project until facet labels are on for it.
-const isReleased = (version: BuiltInTopicFacetVersion, labels: boolean) =>
-  version.released !== false && (labels || !version.outputDefinition?.labels);
+const isReleased = (version: BuiltInTopicFacetVersion) =>
+  version.released !== false;
 
 /** The newest released version, as new projects get it and updates offer it. */
 export const latestReleasedBuiltInTopicFacetVersion = (
   facet: BuiltInTopicFacet,
-  labels = topicFacetLabels.enabled,
-) => facet.versions.filter((version) => isReleased(version, labels)).at(-1)!;
+) => facet.versions.filter(isReleased).at(-1)!;
 
 /** The newest released version of each built-in facet, as new projects get it. */
 export const DEFAULT_TOPIC_FACETS = BUILT_IN_TOPIC_FACETS.map((facet) => ({
@@ -347,11 +362,10 @@ export type TopicFacetUpdate = {
 export function resolveBuiltInTopicFacetUpdate(
   facet: { id: string; name: string; version: number },
   catalog: BuiltInTopicFacet[] = BUILT_IN_TOPIC_FACETS,
-  labels = topicFacetLabels.enabled,
 ): TopicFacetUpdate | null {
   const entry = catalog.find(({ name }) => name === facet.name);
   if (!entry) return null;
-  const latest = latestReleasedBuiltInTopicFacetVersion(entry, labels);
+  const latest = latestReleasedBuiltInTopicFacetVersion(entry);
   if (facet.version >= latest.version) return null;
   return {
     facetId: facet.id,
@@ -363,7 +377,7 @@ export function resolveBuiltInTopicFacetUpdate(
         (version) =>
           version.version > facet.version &&
           version.version <= latest.version &&
-          isReleased(version, labels),
+          isReleased(version),
       )
       .flatMap(({ changes }) => changes),
   };

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { facetLabelsEnabled } from "./facet-labels";
 import { liveOpenRunWhere } from "./open-runs";
 import { prisma } from "../../db";
 import { LangfuseConflictError } from "../../errors/ConflictError";
@@ -166,11 +165,11 @@ export async function listTopicFacetUpdates(
   return rows.flatMap((row) => {
     const version = row.versions[0];
     if (!version) return [];
-    const update = resolveBuiltInTopicFacetUpdate(
-      { id: row.id, name: row.name, version: version.version },
-      undefined,
-      facetLabelsEnabled(projectId),
-    );
+    const update = resolveBuiltInTopicFacetUpdate({
+      id: row.id,
+      name: row.name,
+      version: version.version,
+    });
     return update ? [update] : [];
   });
 }
@@ -200,17 +199,14 @@ export async function createBuiltInTopicFacetVersions(
         orderBy: { version: "desc" },
       });
       if (
-        !resolveBuiltInTopicFacetUpdate(
-          { id: facetId, name: facet.name, version: last?.version ?? 0 },
-          undefined,
-          facetLabelsEnabled(projectId),
-        )
+        !resolveBuiltInTopicFacetUpdate({
+          id: facetId,
+          name: facet.name,
+          version: last?.version ?? 0,
+        })
       )
         throw new InvalidRequestError(`${facet.name} is already up to date.`);
-      const latest = latestReleasedBuiltInTopicFacetVersion(
-        entry,
-        facetLabelsEnabled(projectId),
-      );
+      const latest = latestReleasedBuiltInTopicFacetVersion(entry);
       // Numbered like the catalog, so a version compares across projects.
       const version = latest.version;
       await tx.evaluatorVersion.create({
@@ -269,6 +265,87 @@ export async function applyTopicFacetUpdates({
     await createBuiltInTopicFacetVersions(projectId, ids);
     return { backfill: false };
   }
+  await startTopicFacetBackfill({
+    projectId,
+    facetIds: ids,
+    rules,
+    backfillTraces,
+    now,
+    // Enqueued before the versions commit, so a failed enqueue rolls them back and the update can be retried.
+    commit: (record) =>
+      createBuiltInTopicFacetVersions(projectId, ids, async (refs) => {
+        record.facets = refs;
+        await writeTopicFacetBackfill(record);
+        await enqueueTopicFacetBackfill(projectId, record.id);
+      }),
+  });
+  return { backfill: true };
+}
+
+/** Summarizes recent traces of the given live maps with a custom facet's current version, then refits them. */
+export async function backfillTopicFacet({
+  projectId,
+  facetId,
+  ruleIds,
+  backfillTraces = 1000,
+  now = new Date(),
+  attach,
+}: {
+  projectId: string;
+  facetId: string;
+  ruleIds: string[];
+  backfillTraces?: (typeof TOPIC_FACET_BACKFILL_TRACE_OPTIONS)[number];
+  now?: Date;
+  /** Adds the facet to the maps once the backfill slot is claimed, so a refused backfill changes nothing. */
+  attach?: () => Promise<void>;
+}): Promise<void> {
+  const facet = await prisma.evaluator.findFirst({
+    where: { id: facetId, projectId, type: "FACET" },
+    include: { versions: { orderBy: { version: "desc" }, take: 1 } },
+  });
+  const version = facet?.versions[0]?.version;
+  if (!facet || version === undefined)
+    throw new InvalidRequestError("Facet not found in this project.");
+  const rules = (await listTopicRules(projectId, { activeOnly: true }))
+    .filter((rule) => ruleIds.includes(rule.id))
+    .map((rule) =>
+      rule.facetIds.includes(facetId)
+        ? rule
+        : { ...rule, facetIds: [...rule.facetIds, facetId] },
+    );
+  // Paused maps are not backfilled.
+  if (rules.length === 0) return attach?.();
+  await startTopicFacetBackfill({
+    projectId,
+    facetIds: [facetId],
+    rules,
+    backfillTraces,
+    now,
+    commit: async (record) => {
+      await attach?.();
+      record.facets = [{ facetId, version }];
+      await writeTopicFacetBackfill(record);
+      await enqueueTopicFacetBackfill(projectId, record.id);
+    },
+  });
+}
+
+/** Claims the project's one backfill slot for these maps and hands the record to `commit`; a failed commit releases it. */
+async function startTopicFacetBackfill({
+  projectId,
+  facetIds: ids,
+  rules,
+  backfillTraces,
+  now,
+  commit,
+}: {
+  projectId: string;
+  facetIds: string[];
+  rules: Awaited<ReturnType<typeof listTopicRules>>;
+  backfillTraces: number;
+  now: Date;
+  commit: (record: TopicFacetBackfillRecord) => Promise<unknown>;
+}) {
   const models = (await getEnabledTopicsModels([projectId])).get(projectId);
   if (!models)
     throw new InvalidRequestError(
@@ -334,15 +411,9 @@ export async function applyTopicFacetUpdates({
   );
   if (claimed !== 1) throw new LangfuseConflictError(running);
   try {
-    // Enqueued before the versions commit, so a failed enqueue rolls them back and the update can be retried.
-    await createBuiltInTopicFacetVersions(projectId, ids, async (refs) => {
-      record.facets = refs;
-      await writeTopicFacetBackfill(record);
-      await enqueueTopicFacetBackfill(projectId, record.id);
-    });
+    await commit(record);
   } catch (error) {
     await redis.eval(RELEASE_SCRIPT, 1, backfillKey(projectId), record.id);
     throw error;
   }
-  return { backfill: true };
 }

@@ -7,6 +7,18 @@ export function formatBillingDate(date: Date): string {
   });
 }
 
+/** A billing date with its time of day and the viewer's time zone: "December 26, 2026 at 3:00 PM GMT+1". */
+export function formatBillingDateTime(date: Date): string {
+  return date.toLocaleString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+}
+
 /** A billing period, naming the year once when both ends share it. */
 export function formatBillingPeriod(start: Date, end: Date): string {
   const isSameYear = start.getFullYear() === end.getFullYear();

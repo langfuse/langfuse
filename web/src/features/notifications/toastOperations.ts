@@ -82,6 +82,7 @@ export const applicationToastOperations = [
   "external_media_storage.test",
   "filter_ai.generate",
   "gateway_configuration.save",
+  "gateway_feedback.submit",
   "gateway_model_access.save",
   "group.create",
   "group_members.update",

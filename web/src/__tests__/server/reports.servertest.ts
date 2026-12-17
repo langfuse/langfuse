@@ -1,36 +1,17 @@
 import { InvalidRequestError, LangfuseConflictError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
-  createApiKey,
   createOrgProjectAndApiKey,
+  createTrace,
+  createTracesCh,
 } from "@langfuse/shared/src/server";
-import {
-  OrganizationId,
-  ProjectId,
-  SystemRoleId,
-  UserId,
-} from "@langfuse/shared/rbac";
-import { createOrgMembership } from "@langfuse/shared/memberships";
 import { randomUUID } from "crypto";
 import { TRPCError } from "@trpc/server";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
 import { afterEach, expect, it } from "vitest";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import { authenticator } from "@/src/features/apiKey/authenticator";
-import {
-  canCallTool,
-  getEnabledTool,
-  getEnabledTools,
-  MCP_TOOLS,
-} from "@/src/features/mcp/server/tools";
-import {
-  type AuthorizedServerContext,
-  type ServerContext,
-} from "@/src/features/mcp/types";
-import { handleGetReport } from "@/src/features/mcp/server/reports/tools/getReport";
-import { handleGetReportDocument } from "@/src/features/mcp/server/reports/tools/getReportDocument";
-import { handlePatchReportDraft } from "@/src/features/mcp/server/reports/tools/patchReportDraft";
 import { MAX_REPORT_NESTING } from "@/src/features/reports/schema";
+import { EMPTY_RESOLVED_REPORT_ENTITY_LINKS } from "@/src/features/reports/server/services/reportEntityLinksService";
 import {
   readLatestDraft,
   saveDraft,
@@ -49,7 +30,7 @@ afterEach(async () => {
 });
 
 async function prepare() {
-  const { org, project, auth, publicKey } = await createOrgProjectAndApiKey();
+  const { org, project } = await createOrgProjectAndApiKey();
   orgIds.push(org.id);
   const user = await prisma.user.create({
     data: { email: `report-${randomUUID()}@langfuse.com` },
@@ -84,9 +65,6 @@ async function prepare() {
     session,
     user,
     projectId: project.id,
-    orgId: org.id,
-    auth,
-    publicKey,
   };
 }
 
@@ -395,206 +373,7 @@ it("accepts unchanged titles but rejects renames and base revisions on new repor
       baseRevision: revision,
       draft,
     }),
-  ).resolves.toEqual({ reportId, revision: revision + 1 });
-});
-
-it("advertises inbox display settings and requires report read access for the MCP reader", () => {
-  const get = MCP_TOOLS.find(
-    ({ definition }) => definition.name === "getReport",
-  );
-  const save = MCP_TOOLS.find(
-    ({ definition }) => definition.name === "patchReportDraft",
-  );
-  expect(get?.definition.action).toBe("reports:read");
-  expect(save?.definition.inputSchema).toMatchObject({
-    properties: {
-      layout: { properties: { propertyDisplay: { type: "array" } } },
-    },
-  });
-});
-
-it("applies MCP block edits in batches without losing hidden documents or inbox display settings", async () => {
-  const { caller, projectId, orgId, user } = await prepare();
-  await createOrgMembership(prisma, {
-    userId: user.id,
-    orgId,
-    role: "OWNER",
-  });
-  const key = await createApiKey(prisma, {
-    tenant: OrganizationId(orgId),
-    scope: ProjectId(projectId),
-    role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
-    createdBy: UserId(user.id),
-    isInAppAgentKey: true,
-  });
-  const authenticated = await authenticator.authenticate({
-    headers: {
-      authorization: `Basic ${Buffer.from(`${key.publicKey}:${key.secretKey}`).toString("base64")}`,
-    },
-    allowInAppAgentKey: true,
-  });
-  if (!authenticated.success) throw authenticated.error;
-  const context: AuthorizedServerContext = {
-    projectId,
-    orgId,
-    apiKeyId: key.id,
-    publicKey: key.publicKey,
-    plan: "oss",
-    rateLimitOverrides: [],
-    accessAuditLogEnabled: false,
-    inAppAgent: {
-      permissions: "tool-allowlist",
-      allowedToolNames: ["patchReportDraft"],
-    },
-    auth: authenticated.context,
-  };
-  await expect(getEnabledTool("getReport", context)).resolves.toBeUndefined();
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { featureFlags: { push: "reports" } },
-  });
-  expect(
-    (await getEnabledTools(context)).map(({ definition }) => definition.name),
-  ).toContain("getReport");
-  const display = [{ key: "status", label: "Status" }];
-  const created = await handlePatchReportDraft(
-    {
-      title: "Inbox",
-      layout: {
-        kind: "inbox",
-        documentIds: ["main"],
-        propertyDisplay: display,
-      },
-      documents: [
-        { op: "upsert", documentId: "main", title: "Report" },
-        { op: "upsert", documentId: "hidden", title: "Hidden" },
-      ],
-    },
-    context,
-  );
-  const { reportId } = created as { reportId: string };
-  const snapshot = await handleGetReport({ reportId }, context);
-  expect(snapshot).toMatchObject({
-    title: "Inbox",
-    layout: { kind: "inbox", documentIds: ["main"], propertyDisplay: display },
-    documents: [{ documentId: "hidden" }, { documentId: "main" }],
-  });
-  expect(snapshot).toHaveProperty("documents", [
-    { documentId: "hidden", title: "Hidden" },
-    { documentId: "main", title: "Report" },
-  ]);
-  const { revision } = snapshot as { revision: number };
-  const firstBlock = {
-    id: "first",
-    schema: "text@1",
-    props: {},
-    content: [
-      { type: "paragraph", content: [{ type: "text", text: "First" }] },
-    ],
-  };
-  const secondBlock = {
-    id: "second",
-    schema: "text@1",
-    props: {},
-    content: [
-      { type: "paragraph", content: [{ type: "text", text: "Second" }] },
-    ],
-  };
-  const first = await handlePatchReportDraft(
-    {
-      reportId,
-      baseRevision: revision,
-      documents: [
-        {
-          op: "upsert",
-          documentId: "main",
-          blocks: [{ op: "upsert", block: firstBlock }],
-        },
-      ],
-    },
-    context,
-  );
-  expect(first).toMatchObject({ revision: revision + 1 });
-  const secondPatch = {
-    reportId,
-    baseRevision: revision + 1,
-    documents: [
-      {
-        op: "upsert" as const,
-        documentId: "main",
-        blocks: [{ op: "upsert" as const, block: secondBlock }],
-      },
-    ],
-  };
-  await handlePatchReportDraft(secondPatch, context);
-  const documentRef = {
-    reportId,
-    documentId: "main",
-    revision: revision + 2,
-  };
-  await expect(
-    handleGetReportDocument({ ...documentRef, limit: 1 }, context),
-  ).resolves.toMatchObject({
-    revision: revision + 2,
-    items: [{ line: 1, block: firstBlock }],
-    endLine: 2,
-    nextStartLine: 2,
-  });
-  await expect(
-    handleGetReportDocument(
-      { ...documentRef, startLine: 2, endLine: 2 },
-      context,
-    ),
-  ).resolves.toMatchObject({
-    items: [{ line: 2, block: secondBlock }],
-    nextStartLine: null,
-  });
-  await expect(
-    handleGetReportDocument(
-      { ...documentRef, afterBlockId: firstBlock.id },
-      context,
-    ),
-  ).resolves.toMatchObject({ items: [{ line: 2, block: secondBlock }] });
-  await expect(
-    handleGetReportDocument(
-      { ...documentRef, beforeBlockId: secondBlock.id },
-      context,
-    ),
-  ).resolves.toMatchObject({ items: [{ line: 1, block: firstBlock }] });
-  await expect(
-    handleGetReportDocument(
-      { ...documentRef, revision: revision + 1, blockId: firstBlock.id },
-      context,
-    ),
-  ).resolves.toMatchObject({
-    revision: revision + 1,
-    totalLines: 1,
-    line: 1,
-    block: firstBlock,
-  });
-  await expect(
-    handleGetReportDocument(
-      { ...documentRef, blockId: firstBlock.id, startLine: 1 },
-      context,
-    ),
-  ).rejects.toThrow(
-    "Choose properties, a block ID, a line range, or block boundaries.",
-  );
-  await expect(handlePatchReportDraft(secondPatch, context)).rejects.toThrow(
-    "The report has changed.",
-  );
-  const storedDraft = await caller.draft({ projectId, reportId });
-  expect(storedDraft).toMatchObject({
-    layout: { kind: "inbox", documents: ["main"], propertyDisplay: display },
-    documents: [{ documentId: "hidden", jsonl: "" }, { documentId: "main" }],
-  });
-  const main = storedDraft.documents.find(
-    ({ documentId }) => documentId === "main",
-  );
-  expect(main?.jsonl.split("\n").map((line) => JSON.parse(line))).toEqual([
-    firstBlock,
-    secondBlock,
-  ]);
+  ).resolves.toEqual({ reportId, revision: revision + 1, title: "Report" });
 });
 
 it("classifies deeply nested document properties as invalid input", async () => {
@@ -679,67 +458,184 @@ it("opens an empty Inbox without exposing hidden documents and fails validation"
   });
 });
 
-it("hides report tools from ordinary project credentials", async () => {
-  const { projectId, orgId, auth, publicKey } = await prepare();
-  const authenticated = await authenticator.authenticate({
-    headers: { authorization: auth },
+it("validates cross-document links and rejects dangling document references", async () => {
+  const { caller, projectId, save } = await prepare();
+  const makeLinkDoc = (documentId: string, title: string, hrefs: string[]) => ({
+    documentId,
+    title,
+    properties: {},
+    jsonl: JSON.stringify({
+      id: "links",
+      schema: "text@1",
+      props: {},
+      content: [
+        {
+          type: "paragraph",
+          content: hrefs.map((href, index) => ({
+            type: "text",
+            text: `link-${index}`,
+            marks: [{ type: "link", attrs: { href } }],
+          })),
+        },
+      ],
+    }),
   });
-  if (!authenticated.success) throw authenticated.error;
-  const apiKey = await prisma.apiKey.findUniqueOrThrow({
-    where: { publicKey },
-  });
-  const context = {
+
+  const { reportId, revision } = await save({
     projectId,
-    orgId,
-    apiKeyId: apiKey.id,
-    publicKey: apiKey.publicKey,
-    plan: "oss" as const,
-    rateLimitOverrides: [],
-    accessAuditLogEnabled: false,
-    auth: authenticated.context,
-  };
-  const listedTools = (await getEnabledTools(context)).map(
-    ({ definition }) => definition.name,
-  );
-  for (const name of [
-    "getReport",
-    "getReportDocument",
-    "patchReportDraft",
-    "validateReport",
-  ]) {
-    expect(listedTools).not.toContain(name);
-    await expect(getEnabledTool(name, context)).resolves.toBeUndefined();
-  }
+    title: "Cross-linked inbox",
+    draft: {
+      layout: { kind: "inbox", documents: ["doc-a", "doc-b"] },
+      documents: [
+        makeLinkDoc("doc-a", "Doc A", ["doc:doc-b", "./doc-b#section"]),
+        makeLinkDoc("doc-b", "Doc B", ["doc:doc-a"]),
+      ],
+    },
+  });
+  const ref = { projectId, reportId };
+  await expect(caller.validate(ref)).resolves.toEqual({ revision });
+
+  const withFullUrl = await save({
+    ...ref,
+    baseRevision: revision,
+    draft: {
+      layout: { kind: "inbox", documents: ["doc-a", "doc-b"] },
+      documents: [
+        makeLinkDoc("doc-a", "Doc A", [
+          `/project/${projectId}/reports/${reportId}/doc-b`,
+        ]),
+        makeLinkDoc("doc-b", "Doc B", ["doc:doc-a"]),
+      ],
+    },
+  });
+  await expect(caller.validate(ref)).resolves.toEqual({
+    revision: withFullUrl.revision,
+  });
+
+  await save({
+    ...ref,
+    baseRevision: withFullUrl.revision,
+    draft: {
+      layout: { kind: "inbox", documents: ["doc-a", "doc-b"] },
+      documents: [
+        makeLinkDoc("doc-a", "Doc A", ["doc:missing-doc"]),
+        makeLinkDoc("doc-b", "Doc B", ["doc:doc-a"]),
+      ],
+    },
+  });
+  await expect(caller.validate(ref)).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
 });
 
-it("requires an MCP tool grant to edit a report", () => {
-  const tool = MCP_TOOLS.find(
-    ({ definition }) => definition.name === "patchReportDraft",
-  );
-  if (!tool) throw new Error("Report editing tool is missing");
-  const context: ServerContext = {
-    projectId: "project",
-    orgId: "organization",
-    apiKeyId: "agent-key",
-    publicKey: "public-key",
-    plan: "oss",
-    rateLimitOverrides: [],
-    accessAuditLogEnabled: false,
-    auth: {
-      principal: {
-        kind: "user",
-        user: { id: "user", name: null, email: null },
-        organizations: [],
+it("withholds resolved trace and skill names in view without traces:read and skills:read", async () => {
+  const { caller, projectId, save, session, user } = await prepare();
+  const traceId = `trace-${randomUUID()}`;
+  const skillName = `triage-skill-${randomUUID().slice(0, 8)}`;
+
+  await createTracesCh([
+    createTrace({
+      id: traceId,
+      project_id: projectId,
+      name: "Refund escalation trace",
+    }),
+  ]);
+  const skill = await prisma.skill.create({
+    data: {
+      projectId,
+      createdBy: user.id,
+      name: skillName,
+      description: "Triage workflow",
+      version: 1,
+    },
+  });
+
+  const { reportId } = await save({
+    projectId,
+    title: "RBAC entity links",
+    draft: {
+      layout: { kind: "default" },
+      documents: [
+        {
+          documentId: "main",
+          title: "Main",
+          properties: {},
+          jsonl: JSON.stringify({
+            id: "links",
+            schema: "text@1",
+            props: {},
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  {
+                    type: "text",
+                    text: "trace",
+                    marks: [
+                      {
+                        type: "link",
+                        attrs: {
+                          href: `/project/${projectId}/traces/${traceId}`,
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    type: "text",
+                    text: "skill",
+                    marks: [
+                      {
+                        type: "link",
+                        attrs: {
+                          href: `/project/${projectId}/skills/${skill.id}`,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      ],
+    },
+  });
+
+  const fullView = await caller.view({
+    projectId,
+    reportId,
+    readPath: "v3",
+  });
+  expect(fullView.resolvedEntities).toEqual({
+    traces: { [traceId]: "Refund escalation trace" },
+    observations: {},
+    skills: { [skill.id]: skillName, [skillName]: skillName },
+  });
+
+  const restricted = appRouter.createCaller({
+    ...createInnerTRPCContext({
+      session: {
+        ...session,
+        policies: session.policies.map((policies) =>
+          policies.map((policy) => ({
+            ...policy,
+            actions: policy.actions.filter(
+              (action) => action !== "traces:read" && action !== "skills:read",
+            ),
+          })),
+        ),
       },
-      policies: [],
-    },
-    inAppAgent: {
-      permissions: "tool-allowlist",
-      allowedToolNames: ["patchReportDraft"],
-    },
-  };
-  expect(canCallTool(tool, context)).toBe(true);
-  expect(
-    canCallTool(tool, { ...context, inAppAgent: { permissions: "read" } }),
-  ).toBe(false);
+      headers: {},
+    }),
+    prisma,
+  }).reports;
+
+  const restrictedView = await restricted.view({
+    projectId,
+    reportId,
+    readPath: "v3",
+  });
+  expect(restrictedView.resolvedEntities).toEqual(
+    EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
+  );
 });

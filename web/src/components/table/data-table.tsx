@@ -16,7 +16,7 @@ import React, {
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import { DataTablePagination } from "@/src/components/table/DataTablePagination";
 import { shouldIgnoreRowClickTarget } from "@/src/components/table/shouldIgnoreRowClickTarget";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 import {
   type CustomHeights,
   type RowHeight,
@@ -215,6 +215,8 @@ function fixedTableColumnWidth(
   return 150;
 }
 
+const PINNED_SURFACE = "var(--surface-context, hsl(var(--background)))";
+
 // These are the important styles to make sticky column pinning work!
 const getCommonPinningStyles = <TData,>(
   column: Column<TData>,
@@ -229,29 +231,35 @@ const getCommonPinningStyles = <TData,>(
     position: isPinned ? "sticky" : "relative",
     width: column.getSize(),
     zIndex: isPinned ? 10 : 0,
-    backgroundColor: isPinned
-      ? "var(--surface-context, hsl(var(--background)))"
-      : undefined,
     // Repeated outer shadows paint through the stable scrollbar gutter even
     // when a table cell clips its contents. Only the outermost right-pinned
     // column owns them, so adjacent pinned columns retain their normal offsets.
     boxShadow: coversRightScrollbarGutter
       ? [
-          "16px 0 0 hsl(var(--background))",
-          "32px 0 0 hsl(var(--background))",
-          "48px 0 0 hsl(var(--background))",
+          `16px 0 0 ${PINNED_SURFACE}`,
+          `32px 0 0 ${PINNED_SURFACE}`,
+          `48px 0 0 ${PINNED_SURFACE}`,
         ].join(", ")
       : undefined,
   };
 };
 
 // Get additional CSS classes for pinned columns
-const getPinningClasses = <TData,>(column: Column<TData>): string => {
+const getPinningClasses = <TData,>(
+  column: Column<TData>,
+  { followRowHighlight = false }: { followRowHighlight?: boolean } = {},
+): string => {
   const isPinned = column.getIsPinned();
   const isLastLeftPinnedColumn =
     isPinned === "left" && column.getIsLastColumn("left");
 
-  return cn(isLastLeftPinnedColumn && "border-r border-border");
+  return cn(
+    isPinned && "bg-surface",
+    isPinned &&
+      followRowHighlight &&
+      "transition-colors group-hover/row:bg-accent group-data-[row-highlighted=true]/row:bg-accent",
+    isLastLeftPinnedColumn && "border-r border-border",
+  );
 };
 
 const getCellPaddingClassName = (padding: DataTableCellPadding) => {
@@ -1042,9 +1050,15 @@ function TableRowComponent<TData>({
     highlightAllRows,
   );
 
+  const isRowHighlighted =
+    (Boolean(selectedRowId) && selectedRowId === row.id) ||
+    rowIsSelected ||
+    shouldHighlightAllRows;
+
   return (
     <TableRow
       data-row-index={row.index}
+      data-row-highlighted={isRowHighlighted ? "true" : undefined}
       aria-selected={rowIsSelected || shouldHighlightAllRows || undefined}
       onClick={(e) => {
         // A cell's overlay (hover card, popover) renders through a portal, so
@@ -1061,12 +1075,9 @@ function TableRowComponent<TData>({
         }
       }}
       className={cn(
-        "hover:bg-accent",
+        "group/row hover:bg-accent",
         !!onRowClick ? "cursor-pointer" : "cursor-default",
-        selectedRowId && selectedRowId === row.id
-          ? "bg-accent dark:bg-accent"
-          : undefined,
-        (rowIsSelected || shouldHighlightAllRows) && "bg-accent dark:bg-accent",
+        isRowHighlighted && "bg-accent dark:bg-accent",
         getRowClassName?.(row.original),
       )}
     >
@@ -1833,7 +1844,7 @@ function TableDataRow<TData>({
           rowResizeEnabled && "relative",
           getCellPaddingClassName(columnDef.cellPadding ?? cellPadding),
           isSmallRowHeight && "whitespace-nowrap",
-          getPinningClasses(cell.column),
+          getPinningClasses(cell.column, { followRowHighlight: true }),
           getCellBackgroundClassName(columnDef.cellBackground),
           columnDef.cellClassName,
           columnDef.sensitive && "ph-no-capture",

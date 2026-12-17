@@ -14,6 +14,7 @@ const PURE_TRUSTED_IMPORTS = [
   "tailwind-merge",
   "class-variance-authority",
   "react-hook-form",
+  "react-responsive",
   "@floating-ui/react",
   "prism-react-renderer",
   "@radix-ui/react-accordion",
@@ -327,6 +328,24 @@ export default defineConfig({
           {
             allow: [
               { kind: "function", max: 1, name: ["matchesFilename"] },
+              "type",
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["src/fns/formatting/**/*"],
+      rules: {
+        "@repo/export-rules": [
+          "error",
+          {
+            allow: [
+              {
+                kind: "function",
+                max: 1,
+                name: ["^format[A-Z]", "matchesFilename"],
+              },
               "type",
             ],
           },

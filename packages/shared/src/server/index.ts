@@ -70,6 +70,7 @@ export * from "./evals/classifyEvaluatorLlmError";
 export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
 export * from "./evals/traceEvalsProcessingGate";
+export * from "./evals/sessionEvalsConfig";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
 export * from "./utils/traceId";
@@ -340,7 +341,7 @@ export { scoreDomainToV3 } from "./repositories/scores";
 export { listScoresV3ForPublicApi } from "./repositories/scores";
 export { checkTraceExistsAndGetTimestamp } from "./repositories/traces";
 export { upsertTrace } from "./repositories/traces";
-export { getTracesByIds } from "./repositories/traces";
+export { getTracesByIds, getTraceNamesByIds } from "./repositories/traces";
 export { getTracesBySessionId } from "./repositories/traces";
 export { readProjectHasTracesFlag } from "./repositories/traces";
 export { persistProjectHasTracesFlag } from "./repositories/traces";
@@ -475,7 +476,10 @@ export { getEventsForBlobStorageExportRaw } from "./repositories/events";
 export { getEventsForBlobStorageExportParquet } from "./repositories/events";
 export { getEventsForAnalyticsIntegrations } from "./repositories/events";
 export { hasAnySessionFromEventsTable } from "./repositories/events";
-export { getTraceMetadataByIdsFromEvents } from "./repositories/events";
+export {
+  getObservationMetadataByIdsFromEvents,
+  getTraceMetadataByIdsFromEvents,
+} from "./repositories/events";
 export { getAvgCostByEvaluatorIds } from "./repositories/events";
 export { getTotalCostByRule } from "./repositories/events";
 export { getTotalCostByEvaluatorIds } from "./repositories/events";

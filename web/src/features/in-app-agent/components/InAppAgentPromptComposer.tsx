@@ -8,6 +8,7 @@ import type {
   InAppAgentEntryPoint,
   useInAppAiAgent,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
 import {
   IN_APP_AGENT_REQUEST_MAX_LENGTH,
   useNewConversationRequest,
@@ -74,7 +75,7 @@ export function InAppAgentPromptComposer({
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
-      !event.nativeEvent.isComposing
+      !commitsImeComposition(event.nativeEvent)
     ) {
       event.preventDefault();
       event.currentTarget.form?.requestSubmit();

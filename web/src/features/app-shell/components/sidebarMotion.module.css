@@ -10,9 +10,13 @@
   --sidebar-label-offset: -6px;
 }
 
+/* The rail grows by the navigation's space-taking scrollbar, if any, so the
+   icon column keeps its full width beside it. */
 .surface,
 .gutter {
-  inline-size: var(--sidebar-collapsed-width);
+  inline-size: calc(
+    var(--sidebar-collapsed-width) + var(--sidebar-scrollbar-inline-size, 0px)
+  );
 }
 
 .surface {

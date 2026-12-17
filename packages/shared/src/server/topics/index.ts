@@ -11,6 +11,7 @@ export * from "./model-config";
 export * from "./setup";
 export * from "./trace-input";
 export * from "./trace-selection";
+export { selectTopicTracePreview } from "../repositories/topic-trace-preview";
 export * from "./slices";
 export * from "./rule-setup";
 export * from "./rule-refresh";
@@ -24,4 +25,3 @@ export {
   renderStoredTopicText,
   TOPICS_TEXT_VERSION,
 } from "./render/model-input";
-export * from "./facet-labels";

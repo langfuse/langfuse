@@ -603,10 +603,21 @@ export const observationsView = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    // Tokens-per-second durations are milliseconds converted to seconds;
+    // date_diff('second') counts crossed second boundaries and would drop or
+    // distort sub-second generations. A zero or negative duration is NULL.
+    inputTokensPerSecond: {
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(observations.start_time), @@AGG1@@(observations.end_time)), 0), 0) / 1000)`,
+      aggs: { agg1: "any" },
+      alias: "inputTokensPerSecond",
+      type: "decimal",
+      description:
+        "Input tokens per second between observation start time and end time.",
+      unit: "tokens/s",
+      defaultAggregation: "avg",
+    },
     outputTokensPerSecond: {
-      // Millisecond duration converted to seconds; date_diff('second') counts crossed
-      // second boundaries and would drop or distort sub-second generations.
-      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(date_diff('millisecond', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0) / 1000)`,
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0), 0) / 1000)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -616,12 +627,12 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(date_diff('millisecond', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0) / 1000)",
+      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(greatest(date_diff('millisecond', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0), 0) / 1000)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
       description:
-        "Average number of tokens consumed per second by the observation.",
+        "Total tokens (input + output) per second between observation start time and end time.",
       unit: "tokens/s",
       defaultAggregation: "avg",
     },
@@ -1702,8 +1713,18 @@ export const eventsObservationsView = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    inputTokensPerSecond: {
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(events_observations.start_time), @@AGG1@@(events_observations.end_time)), 0), 0) / 1000)`,
+      aggs: { agg1: "any" },
+      alias: "inputTokensPerSecond",
+      type: "decimal",
+      description:
+        "Input tokens per second between observation start time and end time.",
+      unit: "tokens/s",
+      defaultAggregation: "avg",
+    },
     outputTokensPerSecond: {
-      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(date_diff('millisecond', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0) / 1000)`,
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0), 0) / 1000)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -1713,12 +1734,12 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(date_diff('millisecond', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0) / 1000)",
+      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(greatest(date_diff('millisecond', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0), 0) / 1000)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
       description:
-        "Average number of tokens consumed per second by the observation.",
+        "Total tokens (input + output) per second between observation start time and end time.",
       unit: "tokens/s",
       defaultAggregation: "avg",
     },

@@ -2,7 +2,8 @@
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
@@ -156,7 +157,7 @@ export const UserConsumptionCard = ({
     {
       tabTitle: "Token cost",
       data: transformedCost,
-      totalMetric: costFormatter(totalCost),
+      totalMetric: formatUsd(totalCost, { style: "adaptive" }),
       metricDescription: "Total cost",
       chartMetricLabel: "USD",
       chartUnit: "USD",
@@ -165,8 +166,8 @@ export const UserConsumptionCard = ({
       tabTitle: "Count of Traces",
       data: transformedNumberOfTraces,
       totalMetric: totalTraces
-        ? compactNumberFormatter(totalTraces)
-        : compactNumberFormatter(0),
+        ? formatNumber(totalTraces, { notation: "compact" })
+        : formatNumber(0, { notation: "compact" }),
       metricDescription: "Total traces",
       chartMetricLabel: "Traces",
       chartUnit: "traces",

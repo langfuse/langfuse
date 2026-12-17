@@ -38,6 +38,7 @@ import {
   typedValue,
   uniqCombined,
   uniqCombinedIf,
+  withoutDedup,
 } from "../query-ast/extensions";
 import {
   type ClickHouseDatabase,
@@ -113,6 +114,7 @@ export type TopicSummaryRow = {
   timestamp: Date;
   state: TopicSummaryState;
   summary: string;
+  labels: string[];
   summaryTruncated: boolean;
   createdAt: Date;
 };
@@ -231,7 +233,7 @@ function currentResultsSql(
   return `
   summaries AS (
     SELECT trace_id, facet_id, facet_version, unit_start_time, created_at AS summary_created_at,
-      processing_state, summary, trace_name, environment
+      processing_state, summary, labels, trace_name, environment
     FROM topic_facet_summaries
     WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${summaryScopeSql}
       AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
@@ -257,7 +259,7 @@ function currentResultsSql(
   ),
   current AS (
     SELECT trace_id, facet_id, facet_version, unit_start_time, summary_created_at,
-      processing_state, summary, trace_name, environment,
+      processing_state, summary, labels, trace_name, environment,
       processing_state = 'complete' AND a_trace_id != ''
         AND a_facet_version = facet_version AND a_unit_start_time = unit_start_time
         AND a_summary_processed_at = summary_created_at AS matched,
@@ -723,6 +725,7 @@ export async function listCurrentTopicSummaries(
     environment: string;
     state: TopicSummaryState;
     summary_text: string;
+    labels?: string[];
     summary_truncated: number;
     summary_created_at: string;
     topic_status?: string;
@@ -736,6 +739,7 @@ export async function listCurrentTopicSummaries(
       toString(processing_state) AS state,
       {truncate:Bool} AND lengthUTF8(summary) > {previewLength:UInt32} AS summary_truncated,
       if({truncate:Bool}, leftUTF8(summary, {previewLength:UInt32}), summary) AS summary_text,
+      labels,
       summary_created_at${assignmentSelect}`,
     extraParams: {
       truncate: input.truncateSummaries,
@@ -752,6 +756,7 @@ export async function listCurrentTopicSummaries(
       timestamp: parseClickhouseUTCDateTimeFormat(row.unit_start_time),
       state: row.state,
       summary: row.summary_text,
+      labels: row.labels ?? [],
       summaryTruncated: Boolean(Number(row.summary_truncated)),
       createdAt: parseClickhouseUTCDateTimeFormat(row.summary_created_at),
       ...(input.includeAssignment
@@ -902,6 +907,12 @@ function inScopedRule(
       "in",
       eb
         .selectFrom("topic_assignments as a")
+        .$call(
+          withoutDedup(
+            ["topic_assignments"],
+            "IN membership: any stored version of the assignment answers it",
+          ),
+        )
         .select(["a.facet_id", "a.unit_hash", "a.rule_id"])
         .$call(countScope(assignmentScopeColumns, window, facetIds))
         .where("a.clustering_run_id", "in", runIds)
@@ -959,6 +970,12 @@ function summaryCountsQuery(args: {
   ) => eb("s.processing_state", "=", literal(value));
   return getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "approximate distinct-unit counts that do not resolve a re-summarized unit to its current version",
+      ),
+    )
     .$if(scope !== undefined, (qb) =>
       qb.$call(
         arrayJoin(() => ({
@@ -1034,6 +1051,12 @@ function assignmentCountsQuery(args: {
   return (
     getClickhouseKysely()
       .selectFrom("topic_assignments as a")
+      .$call(
+        withoutDedup(
+          ["topic_assignments"],
+          "approximate distinct-unit counts that do not resolve a re-summarized unit to its current version",
+        ),
+      )
       .select((eb) => [
         "a.facet_id as facet_id",
         "a.clustering_run_id as clustering_run_id",
