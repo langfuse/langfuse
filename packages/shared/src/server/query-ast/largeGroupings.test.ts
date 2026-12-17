@@ -12,8 +12,10 @@ import {
   aliasRef,
   anyValue,
   arrayJoin,
+  arrayElement,
   arrayMap,
   firstMetadataValue,
+  indexOf,
   lengthUTF8,
   limitBy,
   mapFromArrays,
@@ -246,6 +248,22 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
             eb.ref("e.metadata_names"),
             eb.ref("e.metadata_values"),
             literal(AI_GATEWAY_KEY_ID_METADATA_KEY),
+          ),
+        ),
+  ],
+  [
+    "a short key's position into another large array (not a metadata lookup)",
+    "GROUP BY key reads e.experiment_metadata_values",
+    () =>
+      events()
+        .select("e.trace_id")
+        .groupBy((eb) =>
+          arrayElement(
+            eb.ref("e.experiment_metadata_values"),
+            indexOf(
+              eb.ref("e.metadata_names"),
+              literal(AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY),
+            ),
           ),
         ),
   ],
