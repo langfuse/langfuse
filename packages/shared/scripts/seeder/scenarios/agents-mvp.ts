@@ -1602,7 +1602,7 @@ export const buildAgentsMvpFixture = (
       ...(showcase
         ? [
             `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=Support%20triage`,
-            `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=Help%20center&tab=observations`,
+            `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=Help%20center`,
             sessionLink(ctx, sessionIds[0]),
             traceLink(
               ctx,

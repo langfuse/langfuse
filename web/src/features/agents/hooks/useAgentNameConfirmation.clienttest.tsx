@@ -15,7 +15,7 @@ vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({
       client: {
-        events: { listCursor: { query: list }, batchIO: { query: metadata } },
+        events: { all: { query: list }, batchIO: { query: metadata } },
       },
     }),
   },
