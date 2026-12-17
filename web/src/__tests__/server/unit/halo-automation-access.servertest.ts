@@ -253,6 +253,7 @@ it("blocks creation and manual runs when organization AI is disabled while allow
         projectId,
         pausedAt: new Date(),
         triggers: [],
+        notificationDestinations: [],
       }),
       update,
     },
@@ -286,6 +287,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
     pausedAt: new Date(),
     scheduleCursor: new Date(),
     triggers: [],
+    notificationDestinations: [],
   };
   const findFirst = vi.fn(({ where }: { where: { createdByUserId: string } }) =>
     Promise.resolve(
