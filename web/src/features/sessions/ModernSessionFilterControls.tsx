@@ -95,9 +95,13 @@ export function ModernSessionFilterControls({
     applyViewState: viewControllers.applyViewState,
     onError: (error, action) => {
       if (action === "create") {
-        setSaveViewError(formatActionError(error, "save view"));
+        setSaveViewError(
+          formatActionError(error, "Couldn't save view. Try again."),
+        );
       } else if (action === "update") {
-        setUpdateViewError(formatActionError(error, "update view"));
+        setUpdateViewError(
+          formatActionError(error, "Couldn't update view. Try again."),
+        );
       }
     },
   });

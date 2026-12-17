@@ -61,7 +61,7 @@ export function ModernSessionFilterDialogContent({
             onChange={setFilters}
           />
         </ScopedPopoverLayer>
-        {error ? <FormError message={error} /> : null}
+        <FormError message={error ?? null} announce />
       </DialogBody>
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>
