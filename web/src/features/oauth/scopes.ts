@@ -227,20 +227,10 @@ export function describeScope(scope: string): string {
   return isApiScope(scope) ? API_SCOPES[scope].description : scope;
 }
 
-/** AccessLevel is what the user picks at consent: read only keeps the read scopes of what the client asked for. */
-type AccessLevel = "read" | "write";
-
 const isWriteScope = (scope: string) => scope.endsWith(":write");
 
 export function offersWriteAccess(scopes: string[]): boolean {
   return scopes.some(isWriteScope);
-}
-
-export function scopesForAccessLevel(
-  scopes: string[],
-  level: AccessLevel,
-): string[] {
-  return level === "write" ? scopes : scopes.filter((s) => !isWriteScope(s));
 }
 
 /** PermissionLevel is what the user picks for one group of scopes at consent. "allow" is for a scope without read and write variants, like the gateway's. */
@@ -297,14 +287,6 @@ export function groupScopes(scopes: string[]): PermissionGroup[] {
     return index < 0 ? order.length : index;
   };
   return [...groups.values()].sort((a, b) => rank(a) - rank(b));
-}
-
-/** levelsOf lists the levels a group offers, from least to most access. */
-export function levelsOf(group: PermissionGroup): PermissionLevel[] {
-  return [
-    "none",
-    ...(["read", "write", "allow"] as const).filter((l) => group.scopes[l]),
-  ];
 }
 
 /** presetLevel picks a group's level for a "set all" choice: the closest one the group offers, never more than asked. */

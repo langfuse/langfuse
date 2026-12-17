@@ -29,7 +29,9 @@ import {
 } from "@/src/features/oauth/server/config";
 import {
   GATEWAY_SCOPE,
-  scopesForAccessLevel,
+  groupScopes,
+  presetLevel,
+  scopesForLevels,
 } from "@/src/features/oauth/scopes";
 import { REFRESH_RETRY_GRACE_MS } from "@/src/features/oauth/server/prismaAdapter";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
@@ -304,6 +306,15 @@ async function openConsent(
   return { go, uid, view, verifier };
 }
 
+/** scopesForPreset is what the consent page grants when the user sets every resource to one level. */
+const scopesForPreset = (scopes: string[], preset: "read" | "write") => {
+  const groups = groupScopes(scopes);
+  return scopesForLevels(
+    groups,
+    Object.fromEntries(groups.map((g) => [g.key, presetLevel(g, preset)])),
+  );
+};
+
 /** approve answers the consent and exchanges the code, as the client. */
 async function approve(
   client: TestClient,
@@ -317,7 +328,7 @@ async function approve(
       postJson({
         approve: true,
         organizationId: decision.organizationId,
-        scopes: scopesForAccessLevel(view.scopes, decision.access),
+        scopes: scopesForPreset(view.scopes, decision.access),
       }),
     )
   ).json();
