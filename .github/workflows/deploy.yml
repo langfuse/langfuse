@@ -26,6 +26,7 @@ on:
           - prod-us
           - prod-hipaa
           - prod-jp
+          - prod-in
         required: true
       ref:
         description: "Branch, tag, or SHA to deploy — keep 'Use workflow from' on main and enter your branch here (blank = main; non-main on prod-* needs Repo Admin)"
