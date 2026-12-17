@@ -4215,6 +4215,46 @@ export const getTraceMetadataByIdsFromEvents = async (props: {
   });
 };
 
+export const getObservationMetadataByIdsFromEvents = async (props: {
+  projectId: string;
+  observations: Array<{ id: string; traceId: string }>;
+  clickhouseConfigs?: ClickHouseClientConfigOptions;
+}) => {
+  if (props.observations.length === 0) return [];
+
+  const observationIds = Array.from(
+    new Set(props.observations.map((observation) => observation.id)),
+  );
+  const traceIds = Array.from(
+    new Set(props.observations.map((observation) => observation.traceId)),
+  );
+
+  const db = getClickhouseKysely();
+
+  const builder = db
+    .selectFrom("events as e")
+    .select([
+      "e.span_id as id",
+      "e.trace_id as trace_id",
+      "e.name as name",
+      "e.type as type",
+    ])
+    .where("e.span_id", "in", observationIds)
+    .where("e.trace_id", "in", traceIds)
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [eb.ref("e.span_id"), eb.ref("e.trace_id")],
+      }),
+    );
+
+  return queryClickhouseAst(builder, {
+    projectId: props.projectId,
+    clickhouseConfigs: props.clickhouseConfigs,
+    preferredClickhouseService: "EventsReadOnly",
+  });
+};
+
 const evalExecutionIdentifierColumn = (identifier: "evaluator" | "rule") =>
   identifier === "evaluator" ? "e.evaluator_id" : "e.evaluation_rule_id";
 
