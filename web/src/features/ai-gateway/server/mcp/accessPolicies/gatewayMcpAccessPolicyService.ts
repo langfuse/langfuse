@@ -52,10 +52,20 @@ const MCP_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayMcpAccessConfig> = {
   parseConfig: (raw) => GatewayMcpAccessConfigSchema.parse(raw),
 };
 
+const GatewayMcpEffectivePolicySchema = GatewayMcpAccessConfigSchema.transform(
+  ({ patterns }) => ({
+    includes: patterns.filter((pattern) => !isGatewayExcludePattern(pattern)),
+    excludes: patterns
+      .filter(isGatewayExcludePattern)
+      .map((pattern) => pattern.slice(1))
+      .filter((term) => term.length > 0),
+  }),
+);
+
 /**
  * Extracts effective `MCP_ACCESS` policies from a unified assigned-policy query
- * result and splits patterns into lowercased `includes`/`excludes` once on cache
- * miss so `/mcp/resolve` cache hits do zero pattern normalization.
+ * result and splits patterns into lowercased `includes`/`excludes` via Zod once
+ * on cache miss so `/mcp/resolve` cache hits do zero pattern normalization.
  */
 export function parseAssignedMcpAccessPolicies(
   assigned: readonly GatewayAssignedPolicyRecord[],
@@ -63,22 +73,8 @@ export function parseAssignedMcpAccessPolicies(
   return parseAssignedAccessPolicies(
     assigned,
     "MCP_ACCESS",
-    GatewayMcpAccessConfigSchema,
-  ).map(splitPolicyPatterns);
-}
-
-function splitPolicyPatterns(config: GatewayMcpAccessConfig) {
-  const includes: string[] = [];
-  const excludes: string[] = [];
-  for (const pattern of config.patterns) {
-    if (isGatewayExcludePattern(pattern)) {
-      const term = pattern.slice(1);
-      if (term.length > 0) excludes.push(term);
-    } else {
-      includes.push(pattern);
-    }
-  }
-  return { includes, excludes };
+    GatewayMcpEffectivePolicySchema,
+  );
 }
 
 export class GatewayMcpAccessPolicyService {
