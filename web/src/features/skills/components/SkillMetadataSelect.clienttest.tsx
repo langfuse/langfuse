@@ -8,6 +8,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
+  SAVED_CONFIRMATION_MS,
   SkillLabelsSelect,
   SkillTagsSelect,
 } from "@/src/features/skills/components/SkillMetadataSelect";
@@ -48,9 +49,48 @@ describe("SkillMetadataSelect inline feedback", () => {
     expect(screen.getByRole("button", { name: "Saved" })).toBeDisabled();
 
     act(() => {
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(SAVED_CONFIRMATION_MS);
     });
     expect(screen.queryByRole("button", { name: "Saved" })).toBeNull();
+  });
+
+  it("blocks Escape dismissal while saving labels so a late failure stays visible", async () => {
+    let rejectSave!: (error: Error) => void;
+    const onSave = vi.fn(
+      () =>
+        new Promise<boolean>((_resolve, reject) => {
+          rejectSave = reject;
+        }),
+    );
+
+    render(
+      <SkillLabelsSelect
+        value={[]}
+        options={["production"]}
+        disabled={false}
+        isSaving={false}
+        showOnlyOnHover={false}
+        onSave={onSave}
+      />,
+      { wrapper: LayerProvider },
+    );
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Labels" }));
+    fireEvent.click(screen.getByRole("button", { name: "production" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save and promote to production" }),
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await act(async () => {
+      rejectSave(new Error("Couldn't update the labels. Try again."));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't update the labels. Try again.",
+    );
   });
 
   it("keeps the popover open and shows an inline error when saving labels fails", async () => {

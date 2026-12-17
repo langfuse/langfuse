@@ -8,7 +8,7 @@ import {
 } from "@langfuse/icons";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { useMediaQuery } from "react-responsive";
 
 import { ConnectedDeleteMonitorDialogController } from "./DeleteMonitorDialogController/ConnectedDeleteMonitorDialogController";
@@ -22,7 +22,6 @@ import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { Button } from "@/src/components/ui/button";
 import { getMonitorFilterConfig } from "@/src/features/filters/config/monitors-config";
 import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
-import { formatMonitorActionError } from "@/src/features/monitors/fns/formatMonitorActionError";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { default as TagList } from "@/src/features/tag/components/TagList";
@@ -34,6 +33,7 @@ import {
   type RouterInputs,
   type RouterOutputs,
 } from "@/src/utils/api";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 import { cn } from "@/src/utils/tailwind";
 import { type FilterState, TableViewPresetTableName } from "@langfuse/shared";
 import {
@@ -68,6 +68,71 @@ type MonitorRow = RouterOutputs["monitors"]["all"]["monitors"][number];
 
 /** MonitorsOrderBy is the order-by argument accepted by the `monitors.all` tRPC query. */
 type MonitorsOrderBy = RouterInputs["monitors"]["all"]["orderBy"];
+
+type MonitorsTableCellContextValue = {
+  statusErrors: Record<string, string>;
+  isStatusPending: boolean;
+  onToggleStatus: (monitor: MonitorRow) => void;
+};
+
+const MonitorsTableCellContext = createContext<MonitorsTableCellContextValue>({
+  statusErrors: {},
+  isStatusPending: false,
+  onToggleStatus: () => {},
+});
+
+function MonitorNameCell({ monitor }: { monitor: MonitorRow }) {
+  const { statusErrors } = useContext(MonitorsTableCellContext);
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 whitespace-normal">
+      <span
+        className={cn(
+          "text-sm font-bold",
+          monitor.severity === "PAUSED" && "opacity-50",
+        )}
+      >
+        {monitor.name}
+      </span>
+      <FormError message={statusErrors[monitor.id]} announce />
+    </div>
+  );
+}
+
+function MonitorActionsCell({
+  monitor,
+  projectId,
+  hasCUDAccess,
+  collapsed,
+}: {
+  monitor: MonitorRow;
+  projectId: string;
+  hasCUDAccess: boolean;
+  collapsed: boolean;
+}) {
+  const { isStatusPending, onToggleStatus } = useContext(
+    MonitorsTableCellContext,
+  );
+  return (
+    <ConnectedDeleteMonitorDialogController
+      itemId={monitor.id}
+      monitorName={monitor.name}
+      projectId={projectId}
+    >
+      {({ openDialog, disabledReason }) => (
+        <MonitorRowActions
+          monitor={monitor}
+          projectId={projectId}
+          hasCUDAccess={hasCUDAccess}
+          collapsed={collapsed}
+          isStatusPending={isStatusPending}
+          onToggleStatus={() => onToggleStatus(monitor)}
+          onDelete={openDialog}
+          deleteDisabledReason={disabledReason}
+        />
+      )}
+    </ConnectedDeleteMonitorDialogController>
+  );
+}
 
 /** MonitorsTable renders the project's monitors as a sortable, filterable, paginated table with row navigation to the edit page. */
 export function MonitorsTable() {
@@ -105,7 +170,7 @@ export function MonitorsTable() {
           : "Couldn't resume the alert. Try again.";
       setStatusErrors((prev) => ({
         ...prev,
-        [variables.id]: formatMonitorActionError(error, fallback),
+        [variables.id]: formatInlineActionError(error, fallback),
       }));
     },
   });
@@ -194,8 +259,16 @@ export function MonitorsTable() {
     },
   );
 
-  const statusMutateRef = useRef(statusMutation.mutate);
-  statusMutateRef.current = statusMutation.mutate;
+  const { mutate: mutateStatus, isPending: isStatusPending } = statusMutation;
+  const tableCellContext = useMemo<MonitorsTableCellContextValue>(
+    () => ({
+      statusErrors,
+      isStatusPending,
+      onToggleStatus: (monitor) =>
+        mutateStatus(buildStatusToggleUpdate(monitor)),
+    }),
+    [isStatusPending, mutateStatus, statusErrors],
+  );
 
   /** columns is the DataTable column schema, conditionally including Tags on viewports wider than a phone. */
   const columns: LangfuseColumnDef<MonitorRow>[] = useMemo(
@@ -223,19 +296,7 @@ export function MonitorsTable() {
         enableSorting: true,
         enableResizing: false,
         isFlexWidth: true,
-        cell: ({ row }) => (
-          <div className="flex min-w-0 flex-col gap-0.5 whitespace-normal">
-            <span
-              className={cn(
-                "text-sm font-bold",
-                row.original.severity === "PAUSED" && "opacity-50",
-              )}
-            >
-              {row.original.name}
-            </span>
-            <FormError message={statusErrors[row.original.id]} announce />
-          </div>
-        ),
+        cell: ({ row }) => <MonitorNameCell monitor={row.original} />,
       },
       ...(isWiderThanPhone
         ? [
@@ -275,36 +336,16 @@ export function MonitorsTable() {
         minSize: 120,
         maxSize: 120,
         cell: ({ row }) => (
-          <ConnectedDeleteMonitorDialogController
-            itemId={row.original.id}
-            monitorName={row.original.name}
+          <MonitorActionsCell
+            monitor={row.original}
             projectId={projectId}
-          >
-            {({ openDialog, disabledReason }) => (
-              <MonitorRowActions
-                monitor={row.original}
-                projectId={projectId}
-                hasCUDAccess={hasCUDAccess}
-                collapsed={!isWiderThanPhone}
-                isStatusPending={statusMutation.isPending}
-                onToggleStatus={() =>
-                  statusMutateRef.current(buildStatusToggleUpdate(row.original))
-                }
-                onDelete={openDialog}
-                deleteDisabledReason={disabledReason}
-              />
-            )}
-          </ConnectedDeleteMonitorDialogController>
+            hasCUDAccess={hasCUDAccess}
+            collapsed={!isWiderThanPhone}
+          />
         ),
       },
     ],
-    [
-      hasCUDAccess,
-      isWiderThanPhone,
-      projectId,
-      statusErrors,
-      statusMutation.isPending,
-    ],
+    [hasCUDAccess, isWiderThanPhone, projectId],
   );
 
   const [columnVisibility, setColumnVisibility] =
@@ -389,44 +430,46 @@ export function MonitorsTable() {
           queryFilter={queryFilter}
         />
         <div className="flex flex-1 flex-col overflow-hidden">
-          <DataTable
-            tableName="monitors"
-            columns={columns}
-            data={
-              monitors.isLoading || isViewLoading
-                ? { isLoading: true, isError: false }
-                : monitors.isError
-                  ? {
-                      isLoading: false,
-                      isError: true,
-                      error: monitors.error.message,
-                    }
-                  : {
-                      isLoading: false,
-                      isError: false,
-                      data: monitors.data?.monitors ?? [],
-                    }
-            }
-            orderBy={orderByState}
-            setOrderBy={(next) => {
-              viewControllers.handleUserStateChange(orderByState, next);
-              setOrderByState(next);
-            }}
-            columnOrder={columnOrder}
-            onColumnOrderChange={handleColumnOrderChange}
-            columnVisibility={columnVisibility}
-            onColumnVisibilityChange={handleColumnVisibilityChange}
-            pagination={{
-              totalCount: monitors.data?.totalCount ?? null,
-              onChange: setPaginationState,
-              state: paginationState,
-            }}
-            onRowClick={(row) => {
-              router.push(monitorHref(projectId, row.id));
-            }}
-            getRowClassName={() => "group/monitor-row"}
-            cellPadding="comfortable"
-          />
+          <MonitorsTableCellContext.Provider value={tableCellContext}>
+            <DataTable
+              tableName="monitors"
+              columns={columns}
+              data={
+                monitors.isLoading || isViewLoading
+                  ? { isLoading: true, isError: false }
+                  : monitors.isError
+                    ? {
+                        isLoading: false,
+                        isError: true,
+                        error: monitors.error.message,
+                      }
+                    : {
+                        isLoading: false,
+                        isError: false,
+                        data: monitors.data?.monitors ?? [],
+                      }
+              }
+              orderBy={orderByState}
+              setOrderBy={(next) => {
+                viewControllers.handleUserStateChange(orderByState, next);
+                setOrderByState(next);
+              }}
+              columnOrder={columnOrder}
+              onColumnOrderChange={handleColumnOrderChange}
+              columnVisibility={columnVisibility}
+              onColumnVisibilityChange={handleColumnVisibilityChange}
+              pagination={{
+                totalCount: monitors.data?.totalCount ?? null,
+                onChange: setPaginationState,
+                state: paginationState,
+              }}
+              onRowClick={(row) => {
+                router.push(monitorHref(projectId, row.id));
+              }}
+              getRowClassName={() => "group/monitor-row"}
+              cellPadding="comfortable"
+            />
+          </MonitorsTableCellContext.Provider>
         </div>
       </SearchableTableFilterLayout>
     </div>

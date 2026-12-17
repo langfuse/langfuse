@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 
 import { type ActionTypes } from "@langfuse/shared";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { WebhookSecretDialog } from "./components/WebhookSecretDialog";
 import {
   ConnectedNewMonitorAutomationDialog,
@@ -88,7 +89,7 @@ function ConnectedNewMonitorAutomationDialogController({
           onCreated={(automation) => {
             closeDialog();
             onCreated?.(automation.automationId);
-            announceCreated(automation, openSecretDialog);
+            announceCreated(automation, openSecretDialog, Boolean(onCreated));
           }}
         />
       )}
@@ -100,15 +101,28 @@ function ConnectedNewMonitorAutomationDialogController({
   );
 }
 
-/** announceCreated shows a webhook's once-only secret after creation. */
+/**
+ * announceCreated shows a webhook's once-only secret after creation. When the
+ * caller does not render the created automation on screen (e.g. onboarding),
+ * it keeps a short success toast so non-webhook channels still confirm creation.
+ */
 function announceCreated(
   automation: CreatedMonitorAutomation,
   showSecret: (secret: CreatedWebhookSecret) => void,
+  hasVisibleOutcome: boolean,
 ) {
-  if (!automation.webhookSecret) return;
-  showSecret({
-    automationName: automation.name,
-    webhookSecret: automation.webhookSecret,
+  if (automation.webhookSecret) {
+    showSecret({
+      automationName: automation.name,
+      webhookSecret: automation.webhookSecret,
+    });
+    return;
+  }
+  if (hasVisibleOutcome) return;
+  showSuccessToast({
+    operation: "automation.create",
+    title: "Automation created",
+    description: `"${automation.name}" is ready for your alerts.`,
   });
 }
 

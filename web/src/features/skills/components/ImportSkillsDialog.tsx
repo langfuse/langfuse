@@ -24,7 +24,7 @@ import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseE
 import { CliSkillImportInstructions } from "./CliSkillImportInstructions";
 import type { ComparedSkill, SkillImportDiscovery } from "./skillImportTypes";
 import { compareImportedSkills } from "../utils/compare-imported-skills";
-import { formatSkillActionError } from "../utils/formatSkillActionError";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 
 type ImportResult =
   | { status: "success"; version: number }
@@ -179,7 +179,7 @@ export function ImportSkillsDialog({
             ...current,
             [skill.path]: {
               status: "error",
-              message: formatSkillActionError(
+              message: formatInlineActionError(
                 error,
                 "Couldn't import this skill. Try again.",
               ),

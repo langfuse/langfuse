@@ -10,7 +10,6 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DeleteMonitorDialogController } from "@/src/features/monitors/components/DeleteMonitorDialogController/DeleteMonitorDialogController";
 import { MonitorForm } from "@/src/features/monitors/components/MonitorForm";
 import { MonitorPagePermissions } from "@/src/features/monitors/components/MonitorPagePermissions";
-import { formatMonitorActionError } from "@/src/features/monitors/fns/formatMonitorActionError";
 import { invalidateMonitorQueriesAfterDelete } from "@/src/features/monitors/fns/invalidateMonitorQueriesAfterDelete";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
@@ -19,6 +18,7 @@ import {
   reportTrpcErrorWithoutToast,
   type APIError,
 } from "@/src/utils/api";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 import { type Monitor } from "@langfuse/shared/monitors";
 
 /** EditMonitorPage gates the edit-monitor route and defers all data fetching to EditMonitorPageContent so blocked users never trigger the monitor query. */
@@ -57,27 +57,25 @@ const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
   const router = useRouter();
   const utils = api.useUtils();
   const [liveName, setLiveName] = useState(monitor.name);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const canDelete = useHasProjectAccess({
     projectId: monitor.projectId,
     scope: "alerts:CUD",
   });
   const deleteMonitor = api.monitors.delete.useMutation({
     onSuccess: async () => {
-      setDeleteError(null);
       await invalidateMonitorQueriesAfterDelete(utils.monitors);
       await router.replace(`/project/${monitor.projectId}/alerts`);
     },
     onError: (error) => {
       reportTrpcErrorWithoutToast(error, "monitors");
-      setDeleteError(
-        formatMonitorActionError(
-          error,
-          "Couldn't delete the alert. Try again.",
-        ),
-      );
     },
   });
+  const deleteError = deleteMonitor.error
+    ? formatInlineActionError(
+        deleteMonitor.error,
+        "Couldn't delete the alert. Try again.",
+      )
+    : undefined;
 
   return (
     <Page
@@ -96,10 +94,9 @@ const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
             <DeleteMonitorDialogController
               monitorName={monitor.name}
               deleting={deleteMonitor.isPending}
-              error={deleteError ?? undefined}
-              onAfterDismiss={() => setDeleteError(null)}
+              error={deleteError}
+              onAfterDismiss={() => deleteMonitor.reset()}
               onDelete={async () => {
-                setDeleteError(null);
                 try {
                   await deleteMonitor.mutateAsync({
                     projectId: monitor.projectId,
@@ -107,12 +104,6 @@ const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
                   });
                 } catch (error) {
                   reportNonTrpcError(error, "monitors");
-                  setDeleteError(
-                    formatMonitorActionError(
-                      error,
-                      "Couldn't delete the alert. Try again.",
-                    ),
-                  );
                   throw error;
                 }
               }}
@@ -124,7 +115,7 @@ const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
                   icon={Trash2}
                   text="Delete alert"
                   onClick={() => {
-                    setDeleteError(null);
+                    deleteMonitor.reset();
                     openDialog();
                   }}
                 />
@@ -160,7 +151,7 @@ const GetMonitorErrorPage = ({ error }: { error: APIError }) => {
   return (
     <ErrorPage
       title="Couldn't load this alert"
-      message={formatMonitorActionError(
+      message={formatInlineActionError(
         error,
         "Couldn't load this alert. Try again.",
       )}

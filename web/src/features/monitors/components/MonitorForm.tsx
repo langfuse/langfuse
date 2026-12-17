@@ -5,6 +5,7 @@ import { useRouter } from "next/router";
 import { Plus } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -52,7 +53,7 @@ import {
   resolveMonitorNameForSave,
   type MonitorNameResolution,
 } from "@/src/features/monitors/fns/resolveMonitorNameForSave";
-import { formatMonitorActionError } from "@/src/features/monitors/fns/formatMonitorActionError";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 import { cn } from "@/src/utils/tailwind";
 
 import {
@@ -223,7 +224,6 @@ export const MonitorForm = ({
     mode: "onChange",
   });
 
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const [titleSuggestionError, setTitleSuggestionError] = useState<
     string | null
   >(null);
@@ -272,7 +272,6 @@ export const MonitorForm = ({
   /** createMutation creates a new monitor and returns to the monitors list on success. */
   const createMutation = api.monitors.create.useMutation({
     onSuccess: async (_data, variables) => {
-      setSubmitError(null);
       await utils.monitors.invalidate();
       capture(
         "monitors:create",
@@ -282,31 +281,42 @@ export const MonitorForm = ({
     },
     onError: (e) => {
       reportTrpcErrorWithoutToast(e, "monitors");
-      setSubmitError(
-        formatMonitorActionError(e, "Couldn't create the alert. Try again."),
-      );
     },
   });
 
   /** updateMutation saves edits to an existing monitor and returns to the monitors list on success. */
   const updateMutation = api.monitors.update.useMutation({
     onSuccess: async () => {
-      setSubmitError(null);
       await utils.monitors.invalidate();
       router.replace(`/project/${projectId}/alerts`);
     },
     onError: (e) => {
       reportTrpcErrorWithoutToast(e, "monitors");
-      setSubmitError(
-        formatMonitorActionError(e, "Couldn't save the alert. Try again."),
-      );
     },
   });
+
+  const submitError = isEdit
+    ? updateMutation.error
+      ? formatInlineActionError(
+          updateMutation.error,
+          "Couldn't save the alert. Try again.",
+        )
+      : null
+    : createMutation.error
+      ? formatInlineActionError(
+          createMutation.error,
+          "Couldn't create the alert. Try again.",
+        )
+      : null;
 
   /** onSubmit strips unsupported filter rows and dispatches the create or update mutation. */
   const onSubmit = form.handleSubmit(
     async (values) => {
-      setSubmitError(null);
+      if (isEdit) {
+        updateMutation.reset();
+      } else {
+        createMutation.reset();
+      }
       setTitleSuggestionError(null);
       let nameResolution: MonitorNameResolution;
       try {
@@ -781,6 +791,15 @@ export const MonitorForm = ({
                           }
                         />
                       </FormControl>
+                      {monitorFilterOptions.isError ? (
+                        <InlineErrorState
+                          message="Couldn't load existing tags"
+                          onRetry={() => {
+                            monitorFilterOptions.refetch();
+                          }}
+                          isRetrying={monitorFilterOptions.isFetching}
+                        />
+                      ) : null}
                       <FormMessage />
                     </FormItem>
                   )}

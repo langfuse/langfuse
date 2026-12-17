@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   cleanup,
   fireEvent,
@@ -18,21 +19,17 @@ import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 const {
   routerReplace,
   suggestNameMutateAsync,
-  updateMutate,
-  createMutate,
-  capturedMutationOptions,
+  updateBehavior,
+  filterOptionsState,
+  filterOptionsRefetch,
+  reportTrpcErrorWithoutToast,
 } = vi.hoisted(() => ({
   routerReplace: vi.fn(),
   suggestNameMutateAsync: vi.fn(),
-  updateMutate: vi.fn(),
-  createMutate: vi.fn(),
-  capturedMutationOptions: {} as Record<
-    string,
-    {
-      onSuccess?: (data: unknown, variables: unknown) => void;
-      onError?: (error: unknown) => void;
-    }
-  >,
+  updateBehavior: { nextError: null as Error | null },
+  filterOptionsState: { isError: false },
+  filterOptionsRefetch: vi.fn(),
+  reportTrpcErrorWithoutToast: vi.fn(),
 }));
 
 vi.mock("next/router", () => ({
@@ -76,41 +73,53 @@ vi.mock("@/src/utils/api", () => ({
     (error as { data?: { code?: string } } | undefined)?.data?.code,
   isNetworkConnectivityError: () => false,
   reportNonTrpcError: vi.fn(),
-  reportTrpcErrorWithoutToast: vi.fn(),
+  reportTrpcErrorWithoutToast,
   api: {
     useUtils: () => ({
       monitors: { invalidate: vi.fn() },
     }),
     monitors: {
       suggestName: {
+        useMutation: () => ({
+          mutateAsync: suggestNameMutateAsync,
+          isPending: false,
+          error: null,
+          reset: vi.fn(),
+        }),
+      },
+      create: {
+        useMutation: () => ({
+          mutate: vi.fn(),
+          isPending: false,
+          error: null,
+          reset: vi.fn(),
+        }),
+      },
+      update: {
         useMutation: (options?: { onError?: (error: unknown) => void }) => {
-          capturedMutationOptions.suggestName = options ?? {};
+          const [error, setError] = useState<Error | null>(null);
           return {
-            mutateAsync: suggestNameMutateAsync,
+            error,
             isPending: false,
+            reset: () => setError(null),
+            mutate: () => {
+              if (updateBehavior.nextError) {
+                const err = updateBehavior.nextError;
+                setError(err);
+                options?.onError?.(err);
+              }
+            },
           };
         },
       },
-      create: {
-        useMutation: (options?: {
-          onSuccess?: (data: unknown, variables: unknown) => void;
-          onError?: (error: unknown) => void;
-        }) => {
-          capturedMutationOptions.create = options ?? {};
-          return { mutate: createMutate, isPending: false };
-        },
-      },
-      update: {
-        useMutation: (options?: {
-          onSuccess?: (data: unknown, variables: unknown) => void;
-          onError?: (error: unknown) => void;
-        }) => {
-          capturedMutationOptions.update = options ?? {};
-          return { mutate: updateMutate, isPending: false };
-        },
-      },
       getFilterOptions: {
-        useQuery: () => ({ data: { tags: [] }, isPending: false }),
+        useQuery: () => ({
+          data: filterOptionsState.isError ? undefined : { tags: [] },
+          isPending: false,
+          isError: filterOptionsState.isError,
+          isFetching: false,
+          refetch: filterOptionsRefetch,
+        }),
       },
     },
   },
@@ -150,9 +159,8 @@ const monitorFixture: Monitor = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  for (const key of Object.keys(capturedMutationOptions)) {
-    delete capturedMutationOptions[key];
-  }
+  updateBehavior.nextError = null;
+  filterOptionsState.isError = false;
 });
 
 afterEach(cleanup);
@@ -183,13 +191,10 @@ describe("MonitorForm inline feedback", () => {
   });
 
   it("shows an inline FormError in plain words when saving an alert fails", async () => {
-    updateMutate.mockImplementationOnce(() => {
-      capturedMutationOptions.update?.onError?.(
-        Object.assign(new Error("Internal server error"), {
-          data: { code: "INTERNAL_SERVER_ERROR" },
-        }),
-      );
+    const serverError = Object.assign(new Error("Internal server error"), {
+      data: { code: "INTERNAL_SERVER_ERROR" },
     });
+    updateBehavior.nextError = serverError;
 
     render(<MonitorForm projectId="project-1" monitor={monitorFixture} />, {
       wrapper: LayerProvider,
@@ -202,5 +207,23 @@ describe("MonitorForm inline feedback", () => {
         "Couldn't save the alert. Try again.",
       ),
     );
+    expect(reportTrpcErrorWithoutToast).toHaveBeenCalledWith(
+      serverError,
+      "monitors",
+    );
+  });
+
+  it("shows InlineErrorState with Retry when loading existing tags fails", () => {
+    filterOptionsState.isError = true;
+
+    render(<MonitorForm projectId="project-1" monitor={monitorFixture} />, {
+      wrapper: LayerProvider,
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Couldn't load existing tags",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(filterOptionsRefetch).toHaveBeenCalledTimes(1);
   });
 });

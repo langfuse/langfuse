@@ -18,7 +18,7 @@ import { Input } from "@/src/components/ui/input";
 import { PopoverController } from "@/src/components/ui/popover";
 import { cn } from "@/src/utils/tailwind";
 
-const SAVED_CONFIRMATION_MS = 800;
+export const SAVED_CONFIRMATION_MS = 800;
 
 export function SkillLabelsSelect({
   value,
@@ -39,9 +39,11 @@ export function SkillLabelsSelect({
   const editableLabels = value.filter((label) => label !== SKILL_LATEST_LABEL);
   const [pendingLabels, setPendingLabels] = useState(editableLabels);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listId = useId();
+  const isBusy = isSaving || isSubmitting;
 
   const clearSavedTimer = () => {
     if (savedTimerRef.current !== null) {
@@ -110,9 +112,11 @@ export function SkillLabelsSelect({
   };
 
   const saveLabels = async (closePopover: () => void) => {
+    if (isBusy) return;
     clearSavedTimer();
     setIsSaved(false);
     setSaveError(null);
+    setIsSubmitting(true);
     try {
       const saved = await onSave(pendingLabels);
       if (!saved) return;
@@ -128,6 +132,8 @@ export function SkillLabelsSelect({
           ? error.message
           : "Couldn't update the labels. Try again.",
       );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -137,6 +143,7 @@ export function SkillLabelsSelect({
       contentClassName="ph-no-capture w-80 p-3"
       disabled={disabled}
       modal={false}
+      onBeforeClose={() => !isBusy}
       onOpenChange={handleOpenChange}
       renderContent={({ closePopover }) => (
         <>
@@ -197,10 +204,12 @@ export function SkillLabelsSelect({
                   ? "destructive"
                   : "default"
               }
-              loading={isSaving}
-              disabled={isSaving || isSaved || !labelsChanged}
+              loading={isBusy}
+              disabled={isBusy || isSaved || !labelsChanged}
               className="w-full"
-              onClick={() => saveLabels(closePopover)}
+              onClick={() => {
+                saveLabels(closePopover);
+              }}
             >
               {isSaved ? (
                 <Check size="base" __rawClassName="mr-1.5" aria-hidden />
@@ -264,9 +273,11 @@ export function SkillTagsSelect({
   const [search, setSearch] = useState("");
   const [pendingTags, setPendingTags] = useState(value);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listId = useId();
+  const isBusy = isSaving || isSubmitting;
 
   const clearSavedTimer = () => {
     if (savedTimerRef.current !== null) {
@@ -318,9 +329,11 @@ export function SkillTagsSelect({
   };
 
   const saveTags = async (closePopover: () => void) => {
+    if (isBusy) return;
     clearSavedTimer();
     setIsSaved(false);
     setSaveError(null);
+    setIsSubmitting(true);
     try {
       const saved = await onSave(pendingTags);
       if (!saved) return;
@@ -336,6 +349,8 @@ export function SkillTagsSelect({
           ? error.message
           : "Couldn't update the tags. Try again.",
       );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -345,6 +360,7 @@ export function SkillTagsSelect({
       contentClassName="ph-no-capture w-72 p-3"
       disabled={disabled}
       modal={false}
+      onBeforeClose={() => !isBusy}
       onOpenChange={handleOpenChange}
       renderContent={({ closePopover }) => (
         <>
@@ -403,10 +419,12 @@ export function SkillTagsSelect({
             <FormError message={saveError} announce />
             <Button
               type="button"
-              loading={isSaving}
-              disabled={isSaving || isSaved || !tagsChanged}
+              loading={isBusy}
+              disabled={isBusy || isSaved || !tagsChanged}
               className="w-full"
-              onClick={() => saveTags(closePopover)}
+              onClick={() => {
+                saveTags(closePopover);
+              }}
             >
               {isSaved ? (
                 <Check size="base" __rawClassName="mr-1.5" aria-hidden />

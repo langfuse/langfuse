@@ -23,10 +23,10 @@ const OPAQUE_TRPC_CODES = new Set([
 ]);
 
 /**
- * Formats an alert action failure for inline display, substituting plain copy
- * when the error is a server/transport failure or carries only a raw title.
+ * Formats an action failure for inline display, substituting plain copy when
+ * the error is a server/transport failure or carries only a raw status title.
  */
-export function formatMonitorActionError(
+export function formatInlineActionError(
   error: unknown,
   fallback: string,
 ): string {

@@ -1,6 +1,5 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode } from "react";
 import { DeleteMonitorDialogController } from "./DeleteMonitorDialogController";
-import { formatMonitorActionError } from "@/src/features/monitors/fns/formatMonitorActionError";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
@@ -8,6 +7,7 @@ import {
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 
 export function ConnectedDeleteMonitorDialogController({
   itemId,
@@ -25,46 +25,37 @@ export function ConnectedDeleteMonitorDialogController({
 }) {
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const hasAccess = useHasProjectAccess({ projectId, scope: "alerts:CUD" });
   const disabledReason = hasAccess
     ? undefined
     : "You don't have permission to delete this alert.";
   const monitorMutation = api.monitors.delete.useMutation({
     onSuccess: () => {
-      setDeleteError(null);
       utils.monitors.invalidate();
     },
     onError: (error) => {
       reportTrpcErrorWithoutToast(error, "monitors");
-      setDeleteError(
-        formatMonitorActionError(
-          error,
-          "Couldn't delete the alert. Try again.",
-        ),
-      );
     },
   });
+  const deleteError = monitorMutation.error
+    ? formatInlineActionError(
+        monitorMutation.error,
+        "Couldn't delete the alert. Try again.",
+      )
+    : undefined;
 
   return (
     <DeleteMonitorDialogController
       monitorName={monitorName}
       disabled={!hasAccess}
       deleting={monitorMutation.isPending || monitorMutation.isSuccess}
-      error={deleteError ?? undefined}
-      onAfterDismiss={() => setDeleteError(null)}
+      error={deleteError}
+      onAfterDismiss={() => monitorMutation.reset()}
       onDelete={async () => {
-        setDeleteError(null);
         try {
           await monitorMutation.mutateAsync({ id: itemId, projectId });
         } catch (error) {
           reportNonTrpcError(error, "monitors");
-          setDeleteError(
-            formatMonitorActionError(
-              error,
-              "Couldn't delete the alert. Try again.",
-            ),
-          );
           throw error;
         }
         capture("monitors:delete_monitor_button_click", {
@@ -77,7 +68,7 @@ export function ConnectedDeleteMonitorDialogController({
           disabledReason,
           openDialog: () => {
             if (!hasAccess) return;
-            setDeleteError(null);
+            monitorMutation.reset();
             capture("monitors:delete_form_open", {
               source: "table-single-row",
             });

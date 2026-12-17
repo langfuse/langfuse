@@ -79,7 +79,7 @@ import {
   parseSkillFrontmatterMetadata,
   SKILL_NAME_RULES,
 } from "@/src/features/skills/utils/parseSkillFrontmatterMetadata";
-import { formatSkillActionError } from "@/src/features/skills/utils/formatSkillActionError";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 import {
   api,
   reportNonTrpcError,
@@ -300,7 +300,7 @@ export function SkillEditor({
     } catch (error) {
       reportNonTrpcError(error, "skills");
       setSaveError(
-        formatSkillActionError(
+        formatInlineActionError(
           error,
           createNew
             ? "Couldn't create the skill. Try again."
@@ -344,7 +344,10 @@ export function SkillEditor({
     } catch (error) {
       reportNonTrpcError(error, "skills");
       throw new Error(
-        formatSkillActionError(error, "Couldn't update the labels. Try again."),
+        formatInlineActionError(
+          error,
+          "Couldn't update the labels. Try again.",
+        ),
       );
     }
   };
@@ -371,7 +374,7 @@ export function SkillEditor({
     } catch (error) {
       reportNonTrpcError(error, "skills");
       throw new Error(
-        formatSkillActionError(error, "Couldn't update the tags. Try again."),
+        formatInlineActionError(error, "Couldn't update the tags. Try again."),
       );
     }
   };
@@ -589,6 +592,7 @@ export function SkillEditor({
       | { kind: "discard" }
       | { kind: "install" }
     >
+      onBeforeClose={() => !isSaving}
       onDismiss={() => setSaveError(null)}
       renderDialog={({ state, closeDialog }) => {
         if (state.kind === "install") {
