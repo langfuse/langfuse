@@ -14,7 +14,7 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 export const TracesAndObservationsTimeSeriesCard = ({
   actions,
@@ -49,6 +49,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
   };
 }) => {
   const isV2 = metricsVersion === "v2";
+  const [retryCount, setRetryCount] = useState(0);
 
   const tracesQuery = dashboardQuery(metricsVersion, "traces", {
     dimensions: [],
@@ -75,6 +76,8 @@ export const TracesAndObservationsTimeSeriesCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:traces-time-series"}:traces`,
       enabled: !isLoading && !isV2,
     },
@@ -128,6 +131,8 @@ export const TracesAndObservationsTimeSeriesCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:traces-time-series"}:observations`,
       enabled: !isLoading,
     },
@@ -197,6 +202,13 @@ export const TracesAndObservationsTimeSeriesCard = ({
             (!isV2 && traces.isPending)
           )
             return { type: "loading", progress: { type: "spinner" } };
+          if (observations.isError || (!isV2 && traces.isError))
+            return {
+              type: "error",
+              title: "Couldn't load this chart",
+              message: "Please try again.",
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (
             isChartDataEmpty(chartData) ||
             chartData.every(

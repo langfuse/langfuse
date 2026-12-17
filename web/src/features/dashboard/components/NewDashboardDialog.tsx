@@ -2,6 +2,7 @@ import { Plus } from "@langfuse/icons";
 import { type ComponentProps } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { ListCard } from "@/src/features/dashboard-blocks/ListCard";
 import { InAppAgentDashboardComposer } from "@/src/features/in-app-agent/components/InAppAgentDashboardComposer";
 
@@ -20,6 +21,7 @@ export function NewDashboardDialog({
   halo,
   templates,
   disabled,
+  error,
   onHaloSubmitted,
   onSelectTemplate,
   onCreateBlank,
@@ -35,6 +37,8 @@ export function NewDashboardDialog({
   templates: { id: string; name: string }[];
   /** True while a dashboard is being created. */
   disabled: boolean;
+  /** Inline error shown when creating a dashboard fails. */
+  error?: string | null;
   onHaloSubmitted: () => void;
   onSelectTemplate: (id: string) => void;
   onCreateBlank: () => void;
@@ -83,6 +87,7 @@ export function NewDashboardDialog({
                 />
               </div>
             </section>
+            <FormError announce message={error} />
           </div>
         )}
       </Dialog.Body>

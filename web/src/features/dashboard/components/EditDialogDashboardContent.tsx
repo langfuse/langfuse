@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import React, { useState } from "react";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import {
   DialogHeader,
   DialogTitle,
@@ -11,8 +11,8 @@ import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { formatDashboardActionError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 interface EditDialogDashboardContentProps {
   closeDialog: () => void;
@@ -31,32 +31,35 @@ export function EditDialogDashboardContent({
 }: EditDialogDashboardContentProps) {
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState(initialDescription);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const utils = api.useUtils();
 
   const updateDashboard = api.dashboard.updateDashboardMetadata.useMutation({
     onSuccess: () => {
+      setSubmitError(null);
       utils.dashboard.invalidate();
       closeDialog();
     },
     onError: (e) => {
-      showErrorToast(
-        "Failed to update dashboard",
-        e.message,
-        classifyTrpcToastError(e, "dashboard.update"),
+      reportTrpcErrorWithoutToast(e, "dashboards");
+      setSubmitError(
+        formatDashboardActionError(
+          e,
+          "Couldn't update dashboard. Please try again.",
+        ),
       );
     },
   });
 
   const handleSave = () => {
     if (!name.trim()) {
-      showErrorToast("Validation error", "Dashboard name is required", {
-        operation: "dashboard.update",
-        errorOrigin: "frontend",
-        errorCategory: "user_input",
-      });
+      setNameError("Dashboard name is required");
       return;
     }
 
+    setNameError(null);
+    setSubmitError(null);
     updateDashboard.mutate({
       projectId,
       dashboardId,
@@ -68,7 +71,7 @@ export function EditDialogDashboardContent({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Edit Dashboard</DialogTitle>
+        <DialogTitle>Edit dashboard</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <div className="grid gap-4 py-4">
@@ -77,9 +80,19 @@ export function EditDialogDashboardContent({
             <Input
               id="name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              aria-invalid={Boolean(nameError)}
+              aria-describedby={
+                nameError ? "edit-dashboard-name-error" : undefined
+              }
+              onChange={(e) => {
+                setName(e.target.value);
+                if (nameError && e.target.value.trim()) {
+                  setNameError(null);
+                }
+              }}
               placeholder="Dashboard name"
             />
+            <FormError id="edit-dashboard-name-error" message={nameError} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="description">Description</Label>
@@ -91,6 +104,7 @@ export function EditDialogDashboardContent({
               rows={3}
             />
           </div>
+          <FormError announce message={submitError} />
         </div>
       </DialogBody>
       <DialogFooter>
@@ -103,7 +117,7 @@ export function EditDialogDashboardContent({
             type="button"
             loading={updateDashboard.isPending}
           >
-            Save Changes
+            Save changes
           </Button>
         </div>
       </DialogFooter>

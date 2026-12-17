@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type ScoreDataTypeType, type FilterState } from "@langfuse/shared";
 import {
@@ -52,6 +52,8 @@ export function ScoresCard(props: {
     orderBy: null,
   });
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const scores = useScheduledDashboardExecuteQuery(
     {
       projectId: props.projectId,
@@ -64,6 +66,8 @@ export function ScoresCard(props: {
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${props.schedulerId ?? "home:chart-scores"}:scores`,
       enabled: !props.isLoading,
     },
@@ -116,6 +120,13 @@ export function ScoresCard(props: {
         content={(() => {
           if (props.isLoading || scores.isPending)
             return { type: "loading", progress: { type: "spinner" } };
+          if (scores.isError)
+            return {
+              type: "error",
+              title: "Couldn't load scores",
+              message: "Please try again.",
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (isChartDataEmpty(chartData))
             return {
               type: "empty",

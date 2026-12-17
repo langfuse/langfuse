@@ -4,7 +4,10 @@ import { FilterInput } from "@/src/components/design-system/fields/FilterInput/F
 import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
 import { useRouter } from "next/router";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
+import { formatDashboardActionError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
@@ -60,8 +63,6 @@ import {
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import Link from "next/link";
 import { LockIcon, PencilIcon } from "@langfuse/icons";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Button } from "@/src/components/ui/button";
@@ -226,7 +227,11 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   // curated row does not exist yet (e.g. worker has not run against this DB).
   const homeDashboard = api.dashboard.getHomeDashboard.useQuery(
     { projectId },
-    { enabled: Boolean(projectId), retry: false },
+    {
+      enabled: Boolean(projectId),
+      retry: false,
+      meta: { silentAllErrors: true },
+    },
   );
   const appliedDefaultId =
     homeDashboard.data?.homeDashboardId ?? LANGFUSE_HOME_DASHBOARD_ID;
@@ -245,7 +250,11 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   );
   const peekQuery = api.dashboard.getDashboard.useQuery(
     { projectId, dashboardId: peekId ?? "" },
-    { enabled: Boolean(projectId) && Boolean(peekId), retry: false },
+    {
+      enabled: Boolean(projectId) && Boolean(peekId),
+      retry: false,
+      meta: { silentAllErrors: true },
+    },
   );
 
   const displayedDashboard = peekId
@@ -272,17 +281,22 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     scope: "apiKeys:CUD",
   });
 
+  const [setHomeError, setSetHomeError] = useState<string | null>(null);
+
   // Silent on success: the "Set default" button disappearing is the feedback.
   const setHomeDashboard = api.dashboard.setHomeDashboard.useMutation({
     onSuccess: () => {
+      setSetHomeError(null);
       utils.dashboard.getHomeDashboard.invalidate();
       setPeekId(null);
     },
     onError: (e) => {
-      showErrorToast(
-        "Failed to set the default Home dashboard",
-        e.message,
-        classifyTrpcToastError(e, "dashboard_home.update"),
+      reportTrpcErrorWithoutToast(e, "dashboards");
+      setSetHomeError(
+        formatDashboardActionError(
+          e,
+          "Couldn't set the default home dashboard. Please try again.",
+        ),
       );
     },
   });
@@ -352,6 +366,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   });
 
   const handleDashboardChange = (id: string) => {
+    setSetHomeError(null);
     capture("dashboard:home_dashboard_peeked", {
       dashboard_id: id,
       is_default: id === appliedDefaultId,
@@ -360,6 +375,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   };
 
   const handleSetDefaultDashboard = () => {
+    setSetHomeError(null);
     capture("dashboard:home_dashboard_set_default", {
       dashboard_id: dashboardId,
       source: "home_selector",
@@ -587,6 +603,13 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           />
         </PageHeaderControlsPortal>
         {dataHistoryLock && <DataHistoryNote {...dataHistoryLock} />}
+        {setHomeError ? (
+          <div className="mb-3">
+            <Banner variant="error" onDismiss={() => setSetHomeError(null)}>
+              {setHomeError}
+            </Banner>
+          </div>
+        ) : null}
         <DashboardBlocksProvider
           key={`${projectId}:${dashboardId}`}
           projectId={projectId}
@@ -607,29 +630,51 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
             return { status: "ready" };
           })()}
         >
-          {!isDashboardDataReady || isResolvingDashboard ? (
-            <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-              <div className="bg-skeleton h-full w-full rounded-md" />
-            </div>
-          ) : (
-            <DashboardWidgetsGrid
-              dashboardName={dashboardName}
-              gridProps={{
-                widgets: definition.widgets,
-                onChange: () => undefined,
-                canEdit: false,
-                dashboardId,
-                projectId,
-                readPath,
-                dateRange: absoluteTimeRange,
-                filterState: gridFilterState,
-                onDeleteWidget: () => undefined,
-                dashboardOwner,
-                getWidgetSchedulerId,
-                readOnly: true,
-              }}
-            />
-          )}
+          {(() => {
+            if (!isDashboardDataReady || isResolvingDashboard) {
+              return (
+                <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+                  <div className="bg-skeleton h-full w-full rounded-md" />
+                </div>
+              );
+            }
+            if (activeDashboardQuery.isError && !activeDashboardQuery.data) {
+              return (
+                <div className="flex h-64 items-center justify-center">
+                  <InlineErrorState
+                    message={
+                      peekId
+                        ? "Couldn't load this dashboard"
+                        : "Couldn't load your home dashboard"
+                    }
+                    onRetry={() => {
+                      activeDashboardQuery.refetch();
+                    }}
+                    isRetrying={activeDashboardQuery.isFetching}
+                  />
+                </div>
+              );
+            }
+            return (
+              <DashboardWidgetsGrid
+                dashboardName={dashboardName}
+                gridProps={{
+                  widgets: definition.widgets,
+                  onChange: () => undefined,
+                  canEdit: false,
+                  dashboardId,
+                  projectId,
+                  readPath,
+                  dateRange: absoluteTimeRange,
+                  filterState: gridFilterState,
+                  onDeleteWidget: () => undefined,
+                  dashboardOwner,
+                  getWidgetSchedulerId,
+                  readOnly: true,
+                }}
+              />
+            );
+          })()}
         </DashboardBlocksProvider>
       </Page>
     </DashboardQuerySchedulerProvider>

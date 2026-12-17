@@ -91,6 +91,7 @@ export const ScoresTableCard = ({
       version: metricsVersion,
     },
     {
+      meta: { silentAllErrors: true },
       trpc: {
         context: {
           skipBatch: true,
@@ -136,6 +137,7 @@ export const ScoresTableCard = ({
         version: metricsVersion,
       },
       {
+        meta: { silentAllErrors: true },
         trpc: {
           context: {
             skipBatch: true,
@@ -216,6 +218,21 @@ export const ScoresTableCard = ({
               columns,
               collapse: { collapsed: 5, expanded: 20 },
               progress: { type: "spinner" },
+            };
+          if (
+            metrics.isError ||
+            zeroValueScores.isError ||
+            oneValueScores.isError
+          )
+            return {
+              type: "error",
+              title: "Couldn't load scores",
+              message: "Please try again.",
+              onRetry: () => {
+                if (metrics.isError) metrics.refetch();
+                if (zeroValueScores.isError) zeroValueScores.refetch();
+                if (oneValueScores.isError) oneValueScores.refetch();
+              },
             };
           if (data.length === 0)
             return {

@@ -14,6 +14,7 @@ export type TimeSeriesChartDataPoint = {
 type UseAllModelsOptions = {
   enabled?: boolean;
   queryId: string;
+  refreshKey?: number;
 };
 
 const extractAllModels = (
@@ -63,6 +64,8 @@ export const useAllModels = (
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: options?.refreshKey,
       enabled: options?.enabled ?? true,
       queryId: `${options?.queryId ?? "dashboard:all-models"}:models`,
     },
@@ -71,6 +74,7 @@ export const useAllModels = (
   return {
     data: allModels.data ? extractAllModels(allModels.data) : [],
     isPending: allModels.isPending,
+    isError: allModels.isError,
   };
 };
 

@@ -1,7 +1,8 @@
 import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@/src/utils/api";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
+import { isTrpcNotFoundError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   resolveWidgetRenderVersion,
@@ -91,7 +92,11 @@ export function DashboardWidget(
   });
   const widget = api.dashboardWidgets.get.useQuery(
     { projectId: props.projectId, widgetId: props.placement.widgetId },
-    { enabled: Boolean(props.projectId) },
+    {
+      enabled: Boolean(props.projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
   if (widget.isPending)
     return (
@@ -100,6 +105,68 @@ export function DashboardWidget(
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
+  if (widget.isError) {
+    const canRemove =
+      canEdit &&
+      !props.readOnly &&
+      (props.dashboardOwner === "PROJECT" ||
+        Boolean(props.onLockedEditAttempt));
+    const handleRemove = () => props.onDeleteWidget(props.placement.id);
+
+    if (isTrpcNotFoundError(widget.error)) {
+      return (
+        <WidgetChartCard
+          title="Widget unavailable"
+          content={
+            canRemove
+              ? {
+                  type: "confirmation",
+                  title: "Widget not found",
+                  description:
+                    "This widget was deleted or is no longer available.",
+                  actionLabel: "Remove from dashboard",
+                  onConfirm: handleRemove,
+                }
+              : {
+                  type: "error",
+                  title: "Widget not found",
+                  message: "This widget was deleted or is no longer available.",
+                }
+          }
+          actions={
+            canRemove
+              ? {
+                  menu: [
+                    {
+                      id: "remove",
+                      type: "item",
+                      title: "Remove from dashboard",
+                      icon: TrashIcon,
+                      variant: "destructive",
+                      onClick: handleRemove,
+                    },
+                  ],
+                }
+              : undefined
+          }
+        />
+      );
+    }
+
+    return (
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={{
+          type: "error",
+          title: "Couldn't load widget",
+          message: "Please try again.",
+          onRetry: () => {
+            widget.refetch();
+          },
+        }}
+      />
+    );
+  }
   if (widget.data?.invalid)
     return (
       <InvalidWidgetCard
@@ -189,6 +256,8 @@ function ClassicDashboardWidget({
     },
     {
       enabled: Boolean(projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
       select: (widget) => (widget.invalid ? null : widget),
     },
   );

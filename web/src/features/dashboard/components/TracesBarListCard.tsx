@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
@@ -36,6 +37,7 @@ export const TracesBarListCard = ({
   const isV2 = metricsVersion === "v2";
   const traceNameField = isV2 ? "traceName" : "name";
   const countField = isV2 ? "uniq_traceId" : "count_count";
+  const [retryCount, setRetryCount] = useState(0);
 
   // Total traces query using executeQuery
   const totalTracesQuery = traceViewQuery({
@@ -62,6 +64,8 @@ export const TracesBarListCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:traces"}:total`,
       enabled: !isLoading,
     },
@@ -94,6 +98,8 @@ export const TracesBarListCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:traces"}:grouped`,
       enabled: !isLoading,
     },
@@ -120,6 +126,13 @@ export const TracesBarListCard = ({
         content={(() => {
           if (isLoading || traces.isPending || totalTraces.isPending)
             return { type: "loading", progress: { type: "spinner" } };
+          if (traces.isError || totalTraces.isError)
+            return {
+              type: "error",
+              title: "Couldn't load this chart",
+              message: "Please try again.",
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (transformedTraces.length === 0)
             return {
               type: "empty",

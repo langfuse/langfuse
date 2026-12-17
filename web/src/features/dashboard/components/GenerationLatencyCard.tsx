@@ -17,7 +17,7 @@ import type { DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 export const GenerationLatencyCard = ({
   actions,
@@ -52,11 +52,13 @@ export const GenerationLatencyCard = ({
     onActiveKeyChange: (key: string | undefined) => void;
   };
 }) => {
+  const [retryCount, setRetryCount] = useState(0);
   const {
     allModels,
     selectedModels,
     setSelectedModels,
     isPending: modelsPending,
+    isError: modelsError,
   } = useModelSelection(
     projectId,
     globalFilterState,
@@ -66,6 +68,7 @@ export const GenerationLatencyCard = ({
     {
       enabled: !isLoading,
       queryId: `${schedulerId ?? "home:generation-latency"}:all-models`,
+      refreshKey: retryCount,
     },
   );
   const hasModelSelection = selectedModels.length > 0 && allModels.length > 0;
@@ -112,6 +115,8 @@ export const GenerationLatencyCard = ({
     },
     {
       enabled: isLatencyEnabled,
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       trpc: {
         context: {
           skipBatch: true,
@@ -172,13 +177,22 @@ export const GenerationLatencyCard = ({
         title="Model latencies"
         description="Latencies (seconds) per LLM generation"
         tabs={tabs}
-        content={
-          isLoading ||
-          modelsPending ||
-          (latencies.isPending && selectedModels.length > 0)
-            ? { type: "loading", progress: { type: "spinner" } }
-            : undefined
-        }
+        content={(() => {
+          if (
+            isLoading ||
+            modelsPending ||
+            (latencies.isPending && selectedModels.length > 0)
+          )
+            return { type: "loading", progress: { type: "spinner" } };
+          if (modelsError || latencies.isError)
+            return {
+              type: "error",
+              title: "Couldn't load model latencies",
+              message: "Please try again.",
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
+          return undefined;
+        })()}
         controls={[
           {
             type: "multiselect",

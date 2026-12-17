@@ -56,6 +56,7 @@ export function NumericScoreHistogramCard(props: {
       ...(version === "v1" ? { limit: 10000 } : {}),
     },
     {
+      meta: { silentAllErrors: true },
       trpc: {
         context: {
           skipBatch: true,
@@ -91,7 +92,14 @@ export function NumericScoreHistogramCard(props: {
     return (
       <DataCard
         {...card}
-        content={{ type: "error", message: histogram.error.message }}
+        content={{
+          type: "error",
+          title: "Couldn't load score histogram",
+          message: "Please try again.",
+          onRetry: () => {
+            histogram.refetch();
+          },
+        }}
       />
     );
   if (chartData.length === 0)

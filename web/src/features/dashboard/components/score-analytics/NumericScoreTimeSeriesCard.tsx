@@ -12,7 +12,7 @@ import {
   type DashboardDateRangeAggregationOption,
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
@@ -80,6 +80,8 @@ export function NumericScoreTimeSeriesCard(props: {
     orderBy: null,
   });
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const scores = useScheduledDashboardExecuteQuery(
     {
       projectId: props.projectId,
@@ -92,6 +94,8 @@ export function NumericScoreTimeSeriesCard(props: {
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${props.schedulerId ?? "home:score-analytics"}:numeric:${props.source}:${props.name}`,
     },
   );
@@ -144,7 +148,9 @@ export function NumericScoreTimeSeriesCard(props: {
         {...card}
         content={{
           type: "error",
-          message: scores.error ?? "Failed to load scores",
+          title: "Couldn't load scores",
+          message: "Please try again.",
+          onRetry: () => setRetryCount((c) => c + 1),
         }}
       />
     );

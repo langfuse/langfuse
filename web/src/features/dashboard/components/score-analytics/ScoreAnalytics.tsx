@@ -62,6 +62,7 @@ export function ScoreAnalytics(props: {
     },
     {
       enabled: !props.isLoading,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -176,7 +177,11 @@ export function ScoreAnalytics(props: {
               <VisualizationFrame
                 content={{
                   type: "error",
-                  message: scoreKeysAndProps.error.message,
+                  title: "Couldn't load score analytics",
+                  message: "Please try again.",
+                  onRetry: () => {
+                    scoreKeysAndProps.refetch();
+                  },
                 }}
               />
             )}

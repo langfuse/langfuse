@@ -10,6 +10,7 @@ import {
   DialogBody,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { Table } from "@/src/components/design-system/table/Table";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
@@ -72,6 +73,7 @@ export function SelectDashboardDialog({
     },
     {
       enabled: Boolean(projectId) && open,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -98,8 +100,14 @@ export function SelectDashboardDialog({
             {dashboards.isLoading ? (
               <div className="py-8 text-center">Loading dashboards...</div>
             ) : dashboards.isError ? (
-              <div className="text-destructive py-8 text-center">
-                Error: {dashboards.error.message}
+              <div className="flex justify-center py-8">
+                <InlineErrorState
+                  message="Couldn't load dashboards"
+                  onRetry={() => {
+                    dashboards.refetch();
+                  }}
+                  isRetrying={dashboards.isFetching}
+                />
               </div>
             ) : dashboards.data?.dashboards.length === 0 ? (
               <div className="text-muted-foreground py-8 text-center">

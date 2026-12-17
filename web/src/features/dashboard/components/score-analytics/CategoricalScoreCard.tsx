@@ -4,7 +4,7 @@ import {
   type DashboardDateRangeAggregationOption,
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { DashboardCategoricalScoreAdapter } from "@/src/features/scores/adapters/index";
 import type { ScoreData } from "@/src/features/scores/types";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
@@ -73,6 +73,8 @@ export function CategoricalScoreCard(props: {
     },
   );
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const scores = useScheduledDashboardExecuteQuery(
     {
       projectId: props.projectId,
@@ -85,6 +87,8 @@ export function CategoricalScoreCard(props: {
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${props.schedulerId ?? "home:score-analytics"}:categorical:${props.scoreData.source}:${props.scoreData.name}:${props.agg ?? "aggregate"}`,
     },
   );
@@ -129,7 +133,9 @@ export function CategoricalScoreCard(props: {
         {...card}
         content={{
           type: "error",
-          message: scores.error ?? "Failed to load scores",
+          title: "Couldn't load scores",
+          message: "Please try again.",
+          onRetry: () => setRetryCount((c) => c + 1),
         }}
       />
     );

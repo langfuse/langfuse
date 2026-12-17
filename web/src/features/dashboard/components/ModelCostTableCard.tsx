@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   DataCard,
   type DataCardActions,
@@ -55,6 +56,8 @@ export const ModelCostTableCard = ({
     chartConfig: { type: "table", row_limit: 20 },
   });
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const metrics = useScheduledDashboardExecuteQuery(
     {
       projectId,
@@ -67,6 +70,8 @@ export const ModelCostTableCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:model-costs"}:metrics`,
       enabled: !isLoading,
     },
@@ -131,6 +136,13 @@ export const ModelCostTableCard = ({
                   columns,
                   collapse: { collapsed: 5, expanded: 20 },
                   progress: { type: "spinner" },
+                };
+              if (metrics.isError)
+                return {
+                  type: "error",
+                  title: "Couldn't load model costs",
+                  message: "Please try again.",
+                  onRetry: () => setRetryCount((c) => c + 1),
                 };
               if (metricsData.length === 0) return { type: "empty" };
               return {

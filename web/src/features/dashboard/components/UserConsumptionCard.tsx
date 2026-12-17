@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-style-props */
+import { useState } from "react";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
@@ -66,6 +67,8 @@ export const UserConsumptionCard = ({
     },
   });
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const user = useScheduledDashboardExecuteQuery(
     {
       projectId,
@@ -78,6 +81,8 @@ export const UserConsumptionCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:users"}:cost`,
       enabled: !isLoading,
     },
@@ -114,6 +119,8 @@ export const UserConsumptionCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:users"}:traces`,
       enabled: !isLoading,
     },
@@ -194,6 +201,13 @@ export const UserConsumptionCard = ({
             (selectedIndex === 0 ? user.isPending : traces.isPending)
           )
             return { type: "loading", progress: { type: "spinner" } };
+          if (selectedIndex === 0 ? user.isError : traces.isError)
+            return {
+              type: "error",
+              title: "Couldn't load user consumption",
+              message: "Please try again.",
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (isChartDataEmpty(chartData))
             return {
               type: "empty",
