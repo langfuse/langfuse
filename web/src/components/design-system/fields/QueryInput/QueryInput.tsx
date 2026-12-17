@@ -2117,7 +2117,13 @@ function QueryInputAction({
   return (
     <div
       // A press here leaves focus in the editor, as the enabled button does.
-      onMouseDown={(event) => event.preventDefault()}
+      // Presses inside a portal the caller renders bubble here too; those keep
+      // their default.
+      onMouseDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) {
+          event.preventDefault();
+        }
+      }}
       className={clsx(
         "absolute right-2 z-20 flex",
         size === "large" ? "top-1.25" : "top-0.75",
