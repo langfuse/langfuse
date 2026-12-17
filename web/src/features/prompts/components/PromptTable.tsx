@@ -46,7 +46,6 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 
 import { PROMPTS_FIELD_REGISTRY } from "@/src/features/prompts/constants/promptsSearchRegistry";
-import { getPromptObservationCountCell } from "@/src/features/prompts/fns/getPromptObservationCountCell";
 import { usePromptMetrics } from "@/src/features/prompts/hooks/usePromptMetrics";
 
 type PromptTableRow = {
@@ -338,13 +337,31 @@ export function PromptTable() {
       header: "Number of Observations (7d)",
       size: 170,
       hideBelowMd: true,
-      getCell: (numberOfObservations, { row }) =>
-        getPromptObservationCountCell({
-          projectId,
-          row: row.original,
-          numberOfObservations,
-          metricsStatus: promptMetrics.status,
-        }),
+      getCell: (numberOfObservations, { row }) => {
+        if (row.original.type === "folder") return undefined;
+        if (promptMetrics.isError) {
+          return {
+            type: "text",
+            value: "–",
+            tooltip: "Couldn't load observation count",
+          };
+        }
+        if (!promptMetrics.isSuccess) {
+          return { type: "loading", skeleton: "half-width" };
+        }
+
+        const promptPath = row.original.fullPath;
+        const filter = encodeURIComponent(
+          `promptName;stringOptions;;any of;${promptPath}`,
+        );
+        return {
+          type: "link",
+          props: {
+            path: `/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`,
+            value: numberOfObservations?.toLocaleString() ?? "",
+          },
+        };
+      },
     }),
     {
       accessorKey: "tags",

@@ -8,7 +8,6 @@ import {
 import { type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getPromptObservationCountCell } from "@/src/features/prompts/fns/getPromptObservationCountCell";
 import { usePromptMetrics } from "@/src/features/prompts/hooks/usePromptMetrics";
 
 let metricsQueryFn: (input: unknown) => Promise<unknown> = () =>
@@ -43,7 +42,7 @@ afterEach(() => {
 });
 
 describe("usePromptMetrics", () => {
-  it("silences global error toasts and shows a fallback dash cell when metrics fail", async () => {
+  it("silences global error toasts and enters error state when prompts.metrics fails", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -53,7 +52,6 @@ describe("usePromptMetrics", () => {
         rejectMetrics = reject;
       });
 
-    const row = { type: "text" as const, fullPath: "summary-prompt" };
     const { result, unmount } = renderHook(
       () =>
         usePromptMetrics({
@@ -68,14 +66,8 @@ describe("usePromptMetrics", () => {
       },
     );
 
-    expect(
-      getPromptObservationCountCell({
-        projectId: "project-1",
-        row,
-        numberOfObservations: undefined,
-        metricsStatus: result.current.status,
-      }),
-    ).toEqual({ type: "loading", skeleton: "half-width" });
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isError).toBe(false);
 
     rejectMetrics(
       Object.assign(new Error("Internal server error"), {
@@ -86,48 +78,12 @@ describe("usePromptMetrics", () => {
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
     });
+    expect(result.current.isLoading).toBe(false);
 
     const metricsQuery = client.getQueryCache().findAll({
       queryKey: ["prompts.metrics"],
     })[0];
     expect(metricsQuery?.meta).toMatchObject({ silentAllErrors: true });
-
-    expect(
-      getPromptObservationCountCell({
-        projectId: "project-1",
-        row,
-        numberOfObservations: undefined,
-        metricsStatus: result.current.status,
-      }),
-    ).toEqual({
-      type: "text",
-      value: "–",
-      tooltip: "Couldn't load observation count",
-    });
-
-    expect(
-      getPromptObservationCountCell({
-        projectId: "project-1",
-        row,
-        numberOfObservations: 42,
-        metricsStatus: "success",
-      }),
-    ).toEqual({
-      type: "link",
-      props: {
-        path: "/project/project-1/observations?filter=promptName%3BstringOptions%3B%3Bany%20of%3Bsummary-prompt",
-        value: "42",
-      },
-    });
-
-    expect(
-      getPromptObservationCountCell({
-        projectId: "project-1",
-        row: { type: "folder", fullPath: "folder-a" },
-        numberOfObservations: undefined,
-        metricsStatus: "error",
-      }),
-    ).toBeUndefined();
 
     unmount();
     client.clear();
