@@ -4,7 +4,6 @@ import { getPromptByName } from "@/src/features/prompts/server/actions/getPrompt
 import { createPromptForApi } from "@/src/features/prompts/server/prompt-api-service";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
-import { telemetry } from "@/src/features/telemetry";
 import {
   GetPromptSchema,
   LangfuseNotFoundError,
@@ -22,8 +21,6 @@ export default withMiddlewares({
     isAdminApiKeyAuthAllowed: false,
     rateLimitResource: "prompts",
     fn: async ({ query, auth }) => {
-      await telemetry();
-
       const prompt = await getPromptByName({
         promptName: query.name,
         projectId: auth.scope.projectId,
@@ -48,8 +45,6 @@ export default withMiddlewares({
     isAdminApiKeyAuthAllowed: false,
     rateLimitResource: "prompts",
     fn: async ({ body, auth, ctx }) => {
-      await telemetry();
-
       const { isActive, ...input } = body;
       const prompt = await createPromptForApi({
         context: auth.scope,
