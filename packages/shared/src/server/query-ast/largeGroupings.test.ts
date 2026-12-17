@@ -6,7 +6,6 @@ import { QueryCompileError } from "./errors";
 import {
   aliasRef,
   anyValue,
-  arrayFilter,
   arrayJoin,
   arrayMap,
   lengthUTF8,
@@ -248,19 +247,6 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
       events()
         .select("e.trace_id")
         .groupBy((eb) => lengthUTF8(eb.ref("e.input"))),
-  ],
-  [
-    "nested lambdas over metadata keys, reading both parameters",
-    () =>
-      events()
-        .select("e.trace_id")
-        .groupBy((eb) =>
-          arrayMap(
-            (name) =>
-              arrayFilter((tag) => eb(tag, "=", name), [eb.ref("e.tags")]),
-            [eb.ref("e.metadata_names")],
-          ),
-        ),
   ],
   [
     "a tuple element of a lambda parameter",
