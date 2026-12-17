@@ -11,7 +11,8 @@ import type { UseBillingInformationResult } from "./useBillingInformation";
 /**
  * What a move to ClickHouse billing means for the customer: while it is
  * scheduled, when it happens and that billing changes wait until then; once
- * it happened, when, and where earlier invoices are.
+ * it happened, when, and where earlier invoices are. Dates and times are in
+ * UTC so both notices name the same day for every viewer.
  */
 export const BillingMigrationNotice = ({
   migration,
@@ -29,11 +30,20 @@ export const BillingMigrationNotice = ({
       <div className="mt-6 mb-4">
         <Banner
           variant="neutral"
-          title={`Your billing moved to ClickHouse on ${formatBillingDate(migration.startDate)}`}
+          title={`Your billing moved from Langfuse GmbH to ClickHouse, Inc. on ${formatBillingDate(migration.startDate, { timeZone: "UTC" })}`}
           actions={actions}
         >
-          ClickHouse, Inc. bills your plan once per calendar month. Earlier
-          invoices came from Langfuse GmbH. Contact support for a copy.
+          <div className="space-y-1">
+            <p>
+              Your {planLabel} plan, prices, projects and data did not change.
+              ClickHouse, Inc. bills your plan once per calendar month, and its
+              invoices appear on this page.
+            </p>
+            <p>
+              Invoices from Langfuse GmbH, including the final one from the
+              move, no longer appear here. Contact support for copies.
+            </p>
+          </div>
         </Banner>
       </div>
     );
@@ -43,23 +53,20 @@ export const BillingMigrationNotice = ({
     <div className="mt-6 mb-4">
       <Banner
         variant="info"
-        title={`Your billing moves to ClickHouse on ${formatBillingDateTime(migration.startDate)}`}
+        title={`Your billing moves from Langfuse GmbH to ClickHouse, Inc. on ${formatBillingDateTime(migration.startDate)}`}
         actions={actions}
       >
         <div className="space-y-1">
-          <p>
-            Only the company that bills you changes. Your {planLabel} plan,
-            prices, projects and data stay the same, and until then nothing
-            changes.
-          </p>
+          <p>Your {planLabel} plan, prices, projects and data stay the same.</p>
           <p>
             At that time, Langfuse GmbH sends a final invoice for any usage
-            above what your plan includes. ClickHouse, Inc. continues your plan
-            and bills it once per calendar month.
+            above what your plan includes. After the move, ClickHouse, Inc.
+            bills your plan once per calendar month.
           </p>
           <p>
             Until the move, plan changes, cancellations and payment or address
-            updates are paused. Contact support if you need one.
+            updates are paused. If one of these can&apos;t wait, contact
+            support.
           </p>
         </div>
       </Banner>
