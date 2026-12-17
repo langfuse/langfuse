@@ -446,8 +446,12 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
             }
 
             if (response.length === 0) {
-              throw new Error(
+              throw new PlaygroundRunError(
                 "The model returned no output. Check the model settings, API key, or token limit, then retry.",
+                {
+                  errorOrigin: "backend",
+                  errorCategory: "empty_stream",
+                },
               );
             }
           } else {
@@ -490,6 +494,18 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
           isStructuredOutput: Boolean(structuredOutputSchema),
         });
       } catch (err) {
+        const errorAnalytics = getPlaygroundRunErrorAnalytics(err);
+        capture("playground:run_failed", {
+          errorOrigin: errorAnalytics.errorOrigin,
+          errorCategory: errorAnalytics.errorCategory,
+          ...(errorAnalytics.httpStatus !== undefined
+            ? { httpStatus: errorAnalytics.httpStatus }
+            : {}),
+          modelAdapter: modelParams.adapter.value,
+          isStreaming: shouldStream,
+          toolCount: tools.length,
+          isStructuredOutput: Boolean(structuredOutputSchema),
+        });
         setOutputError(formatPlaygroundRunError(err));
       } finally {
         setIsStreaming(false);
@@ -784,6 +800,59 @@ function getStoredStreamingPreference(): boolean {
   return defaultStreaming;
 }
 
+type PlaygroundRunErrorOrigin = "frontend" | "backend" | "network";
+type PlaygroundRunErrorCategory =
+  | "user_input"
+  | "permission"
+  | "rate_limit"
+  | "transient"
+  | "empty_stream"
+  | "internal";
+
+type PlaygroundRunErrorAnalytics = {
+  errorOrigin: PlaygroundRunErrorOrigin;
+  errorCategory: PlaygroundRunErrorCategory;
+  httpStatus?: number;
+};
+
+class PlaygroundRunError extends Error {
+  readonly errorOrigin: PlaygroundRunErrorOrigin;
+  readonly errorCategory: PlaygroundRunErrorCategory;
+  readonly httpStatus?: number;
+
+  constructor(message: string, analytics: PlaygroundRunErrorAnalytics) {
+    super(message);
+    this.name = "PlaygroundRunError";
+    this.errorOrigin = analytics.errorOrigin;
+    this.errorCategory = analytics.errorCategory;
+    this.httpStatus = analytics.httpStatus;
+  }
+}
+
+function getHttpErrorCategory(status: number): PlaygroundRunErrorCategory {
+  if (status === 401 || status === 403) return "permission";
+  if (status === 429) return "rate_limit";
+  if (status === 400 || status === 422) return "user_input";
+  if (status === 502 || status === 503 || status === 504) return "transient";
+  return "internal";
+}
+
+function getPlaygroundRunErrorAnalytics(
+  err: unknown,
+): PlaygroundRunErrorAnalytics {
+  if (err instanceof PlaygroundRunError) {
+    return {
+      errorOrigin: err.errorOrigin,
+      errorCategory: err.errorCategory,
+      ...(err.httpStatus !== undefined ? { httpStatus: err.httpStatus } : {}),
+    };
+  }
+  if (err instanceof TypeError) {
+    return { errorOrigin: "network", errorCategory: "transient" };
+  }
+  return { errorOrigin: "backend", errorCategory: "internal" };
+}
+
 function formatPlaygroundRunError(err: unknown): string {
   if (err instanceof Error && err.message.trim().length > 0) {
     return err.message;
@@ -826,13 +895,18 @@ async function fetchChatCompletion(
       },
     );
   } catch {
-    throw new Error(
+    throw new PlaygroundRunError(
       "Couldn't reach the server. Check your connection and try again.",
+      { errorOrigin: "network", errorCategory: "transient" },
     );
   }
 
   if (!result.ok) {
-    throw new Error(await readChatCompletionErrorMessage(result));
+    throw new PlaygroundRunError(await readChatCompletionErrorMessage(result), {
+      errorOrigin: "backend",
+      errorCategory: getHttpErrorCategory(result.status),
+      httpStatus: result.status,
+    });
   }
 
   return result;
@@ -977,10 +1051,11 @@ function getFinalMessages(
 ): ChatMessageWithIdNoPlaceholders[] {
   const missingVariables = promptVariables.filter((v) => !v.value && v.isUsed);
   if (missingVariables.length > 0) {
-    throw new Error(
+    throw new PlaygroundRunError(
       `Set a value for these variables before running: ${missingVariables
         .map((v) => v.name)
         .join(", ")}.`,
+      { errorOrigin: "frontend", errorCategory: "user_input" },
     );
   }
 
@@ -988,10 +1063,11 @@ function getFinalMessages(
     (p) => p.value.length === 0 && p.isUsed,
   );
   if (missingPlaceholders.length > 0) {
-    throw new Error(
+    throw new PlaygroundRunError(
       `Set values for these message placeholders before running: ${missingPlaceholders
         .map((p) => p.name)
         .join(", ")}.`,
+      { errorOrigin: "frontend", errorCategory: "user_input" },
     );
   }
 

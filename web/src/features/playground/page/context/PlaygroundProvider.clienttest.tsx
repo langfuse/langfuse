@@ -120,6 +120,16 @@ describe("PlaygroundProvider inline run errors", () => {
 
     expect(windowA.current.outputError).toBe("Incorrect API key provided");
     expect(windowB.current.outputError).toBeNull();
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    expect(mockCapture).toHaveBeenCalledWith("playground:run_failed", {
+      errorOrigin: "backend",
+      errorCategory: "permission",
+      httpStatus: 401,
+      modelAdapter: LLMAdapter.OpenAI,
+      isStreaming: false,
+      toolCount: 0,
+      isStructuredOutput: false,
+    });
 
     await act(async () => {
       await windowA.current.handleSubmit(false);
@@ -175,6 +185,15 @@ describe("PlaygroundProvider inline run errors", () => {
     expect(result.current.outputError).toBe(
       "The model returned no output. Check the model settings, API key, or token limit, then retry.",
     );
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    expect(mockCapture).toHaveBeenCalledWith("playground:run_failed", {
+      errorOrigin: "backend",
+      errorCategory: "empty_stream",
+      modelAdapter: LLMAdapter.OpenAI,
+      isStreaming: true,
+      toolCount: 0,
+      isStructuredOutput: false,
+    });
 
     await act(async () => {
       await result.current.handleSubmit(true);
