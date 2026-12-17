@@ -4,7 +4,15 @@ import { eventsSearchRegistry } from "../config/eventsSearchRegistry";
 import { withKeyedFieldOptions } from "@/src/features/search-bar/lib/fields";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
-import { AgentSearchBarRow } from "@/src/features/agents/components/AgentSearchBarRow";
+import {
+  AgentSearchBarRow,
+  type AgentNamesState,
+} from "@/src/features/agents/components/AgentSearchBarRow";
+import {
+  AGENT_NAME_FACET,
+  AGENT_RUN_FACET,
+  buildAgentSidebarFilters,
+} from "@/src/features/agents/lib/agentSidebarFacets";
 import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
 import {
   agentChartSearchFieldReason,
@@ -335,6 +343,8 @@ export type EventsTableProps = {
 // Build the start-time filters for an absolute date range (lower bound
 // always, upper bound when present). Shared by the live table-rows range and the
 // tick-decoupled facet-options range.
+const NO_AGENT_NAMES: AgentNamesState = { names: [], loading: false };
+
 const toStartTimeFilterState = (range?: TableDateRange): TimeFilter[] =>
   range
     ? [
@@ -883,6 +893,22 @@ export default function ObservationsEventsTable({
   // the bar); the sidebar and time/refresh controls stay.
   const searchBarMode = showSearchBar && !externalFilterState;
   const agentSearchEnabled = canViewAgents && Boolean(onAgentScopeChange);
+  // The search bar row owns agent-name discovery, so the sidebar facets
+  // exist only where that row does.
+  const agentSidebarEnabled = agentSearchEnabled && searchBarMode;
+  const [agentNames, setAgentNames] = useState<AgentNamesState>(NO_AGENT_NAMES);
+  const reportAgentNames = useCallback(
+    (next: AgentNamesState) =>
+      setAgentNames((previous) =>
+        previous.loading === next.loading && isEqual(previous.names, next.names)
+          ? previous
+          : next,
+      ),
+    [],
+  );
+  const [collapsedAgentFacets, setCollapsedAgentFacets] = useState<string[]>(
+    [],
+  );
   const searchRegistry = useMemo(() => {
     const base = eventsSearchRegistry(
       [
@@ -1115,7 +1141,11 @@ export default function ObservationsEventsTable({
   // presence check), so the sidebar can never show a filter as applied that the
   // chart query left out.
   const chartBlockedColumnReason = useCallback(
-    (column: string) => chartFacetExclusionReason(filterState, column),
+    (column: string) =>
+      // The agent scope travels on the request, so the chart honours it.
+      column === AGENT_NAME_FACET || column === AGENT_RUN_FACET
+        ? null
+        : chartFacetExclusionReason(filterState, column),
     [filterState],
   );
 
@@ -2224,7 +2254,61 @@ export default function ObservationsEventsTable({
       (queryFilter.explicitFilterState ?? []).map((filter) => filter.column),
     ).size +
     (searchQuery && searchQuery.trim().length > 0 ? 1 : 0) +
-    (agentSearchEnabled && effectiveAgentScope ? 1 : 0);
+    (agentSearchEnabled && effectiveAgentScope?.name ? 1 : 0) +
+    (agentSearchEnabled && effectiveAgentScope?.requireRun ? 1 : 0);
+
+  // The sidebar shows the URL-owned agent scope as two facets of its own;
+  // the ordinary FilterState never carries them.
+  const activeAgentFacets = [
+    ...(effectiveAgentScope?.name ? [AGENT_NAME_FACET] : []),
+    ...(effectiveAgentScope?.requireRun ? [AGENT_RUN_FACET] : []),
+  ];
+  const sidebarExpanded = [
+    ...queryFilter.expanded,
+    // A facet holding a value opens until the user collapses it.
+    ...activeAgentFacets.filter(
+      (column) =>
+        !queryFilter.expanded.includes(column) &&
+        !collapsedAgentFacets.includes(column),
+    ),
+  ];
+  // The agent facets follow Type in the catalog order.
+  const typeFacetIndex = queryFilter.filters.findIndex(
+    (filter) => filter.column === "type",
+  );
+  const agentFacetsAt =
+    typeFacetIndex === -1 ? queryFilter.filters.length : typeFacetIndex + 1;
+  const sidebarQueryFilter =
+    agentSidebarEnabled && onAgentScopeChange
+      ? {
+          ...queryFilter,
+          filters: [
+            ...queryFilter.filters.slice(0, agentFacetsAt),
+            ...buildAgentSidebarFilters({
+              scope: effectiveAgentScope,
+              names: agentNames.names,
+              loading: agentNames.loading,
+              expanded: sidebarExpanded,
+              onScopeChange: onAgentScopeChange,
+            }),
+            ...queryFilter.filters.slice(agentFacetsAt),
+          ],
+          expanded: sidebarExpanded,
+          onExpandedChange: (next: string[]) => {
+            setCollapsedAgentFacets(
+              [AGENT_NAME_FACET, AGENT_RUN_FACET].filter(
+                (column) => !next.includes(column),
+              ),
+            );
+            queryFilter.onExpandedChange(next);
+          },
+          isFiltered: queryFilter.isFiltered || Boolean(effectiveAgentScope),
+          clearAll: () => {
+            queryFilter.clearAll();
+            onAgentScopeChange(undefined);
+          },
+        }
+      : queryFilter;
 
   const noResultsMessage = useMemo(() => {
     if (effectiveAgentScope?.requireRun === true)
@@ -2272,7 +2356,7 @@ export default function ObservationsEventsTable({
                       rangeToken={rangeToString(timeRange)}
                       agentScope={effectiveAgentScope}
                       onAgentScopeChange={onAgentScopeChange}
-                      dropdownPlacement="inline"
+                      onAgentNames={reportAgentNames}
                       size={showControlsInPageHeader ? "large" : "default"}
                       key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                       registry={searchRegistry}
@@ -2380,7 +2464,7 @@ export default function ObservationsEventsTable({
                 showFilterSidebar && (
                   <DataTableControls
                     key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
-                    queryFilter={queryFilter}
+                    queryFilter={sidebarQueryFilter}
                     filterWithAI={sidebarAiFiltersEnabled}
                     blockedColumnReason={
                       chartActive ? chartBlockedColumnReason : undefined
@@ -2426,11 +2510,7 @@ export default function ObservationsEventsTable({
                     rangeToken={rangeToString(timeRange)}
                     agentScope={effectiveAgentScope}
                     onAgentScopeChange={onAgentScopeChange}
-                    dropdownPlacement={
-                      showControlsInPageHeader && showToolbar
-                        ? "header"
-                        : "none"
-                    }
+                    onAgentNames={reportAgentNames}
                     size={showControlsInPageHeader ? "large" : "default"}
                     key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                     registry={searchRegistry}
@@ -2684,7 +2764,7 @@ export default function ObservationsEventsTable({
           {showFilterSidebar && !isMobile && (
             <DataTableControls
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
-              queryFilter={queryFilter}
+              queryFilter={sidebarQueryFilter}
               filterWithAI={sidebarAiFiltersEnabled}
               // In chart mode, block filters the chart can't apply — active or
               // not — dimmed + hover reason, matching the search bar.

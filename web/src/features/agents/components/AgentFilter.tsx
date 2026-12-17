@@ -23,6 +23,7 @@ type AgentFilterProps = {
   children?: (controls: {
     control: ReactNode;
     observed: Array<{ value: string }>;
+    loading: boolean;
   }) => ReactNode;
   fallback?: ReactNode;
 };
@@ -225,5 +226,7 @@ function AgentFilterOptions({
       )}
     </div>
   );
-  return children ? children({ control, observed }) : control;
+  return children
+    ? children({ control, observed, loading: loadingNames })
+    : control;
 }

@@ -1,9 +1,15 @@
-import { useCallback, type ComponentProps } from "react";
+import {
+  useCallback,
+  useEffect,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { type AbsoluteTimeRange, type AgentScope } from "@langfuse/shared";
-import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
 import { agentScopeFromSelection } from "../lib/agentScope";
 import { AgentFilter } from "./AgentFilter";
+
+export type AgentNamesState = { names: string[]; loading: boolean };
 
 type AgentSearchBarRowProps = ComponentProps<typeof EventsSearchBarRow> & {
   agentEnabled: boolean;
@@ -11,17 +17,18 @@ type AgentSearchBarRowProps = ComponentProps<typeof EventsSearchBarRow> & {
   rangeToken: string;
   agentScope?: AgentScope;
   onAgentScopeChange?: (scope: AgentScope | undefined) => void;
-  dropdownPlacement: "inline" | "header" | "none";
+  /** Receives the exact names so the filter sidebar offers the same ones. */
+  onAgentNames?: (state: AgentNamesState) => void;
 };
 
-/** Search suggestions and the native dropdown share one authorized name owner. */
+/** Search suggestions and the sidebar facet share one authorized name owner. */
 export function AgentSearchBarRow({
   agentEnabled,
   dateRange,
   rangeToken,
   agentScope,
   onAgentScopeChange,
-  dropdownPlacement,
+  onAgentNames,
   observed,
   onRequestColumns,
   ...props
@@ -60,19 +67,37 @@ export function AgentSearchBarRow({
       }
       fallback={fallback}
     >
-      {({ control, observed: agentOptions }) => (
-        <>
-          {dropdownPlacement === "header" && (
-            <PageHeaderControlsPortal>{control}</PageHeaderControlsPortal>
-          )}
-          {dropdownPlacement === "inline" && control}
+      {({ observed: agentOptions, loading }) => (
+        <AgentNamesReporter
+          names={agentOptions}
+          loading={loading}
+          onChange={onAgentNames}
+        >
           <EventsSearchBarRow
             {...props}
             observed={{ ...observed, agentName: agentOptions }}
             onRequestColumns={requestColumns}
           />
-        </>
+        </AgentNamesReporter>
       )}
     </AgentFilter>
   );
+}
+
+/** The receiver keeps its previous state when nothing changed. */
+function AgentNamesReporter({
+  names,
+  loading,
+  onChange,
+  children,
+}: {
+  names: Array<{ value: string }>;
+  loading: boolean;
+  onChange?: (state: AgentNamesState) => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    onChange?.({ names: names.map((option) => option.value), loading });
+  }, [names, loading, onChange]);
+  return children;
 }

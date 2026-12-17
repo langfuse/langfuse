@@ -471,20 +471,137 @@ function QueryInputLocked({
   size: React.ComponentProps<typeof QueryInputEditor>["size"];
   onMouseDown?: React.MouseEventHandler<HTMLDivElement>;
 }) {
+  const blockRef = React.useRef<HTMLDivElement>(null);
+  const allRef = React.useRef<HTMLDivElement>(null);
+  const firstRef = React.useRef<HTMLDivElement>(null);
+  const [shown, setShown] = React.useState<"all" | "first" | "count">("all");
+  const [first, ...rest] = locked.tokens;
+  const canShorten = first !== undefined && rest.length > 0;
+  // The tokens stay on one line. When the row cannot hold them beside the
+  // query's minimum width they shorten: the first token and a count of the
+  // rest, then a count of all.
+  React.useLayoutEffect(() => {
+    const block = blockRef.current;
+    const all = allRef.current;
+    const firstAndCount = firstRef.current;
+    const row = block?.parentElement;
+    if (
+      !canShorten ||
+      !block ||
+      !all ||
+      !firstAndCount ||
+      !row ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const observer = new ResizeObserver(() => {
+      const rowStyle = getComputedStyle(row);
+      const query = block.nextElementSibling;
+      const room =
+        row.clientWidth -
+        px(rowStyle.paddingLeft) -
+        px(rowStyle.paddingRight) -
+        px(rowStyle.columnGap) -
+        px(getComputedStyle(block).paddingRight) -
+        (query ? px(getComputedStyle(query).minWidth) : 0);
+      if (all.offsetWidth <= room) setShown("all");
+      else if (firstAndCount.offsetWidth <= room) setShown("first");
+      else setShown("count");
+    });
+    observer.observe(row);
+    observer.observe(all);
+    observer.observe(firstAndCount);
+    return () => observer.disconnect();
+  }, [canShorten]);
+
+  const allTokens = (
+    <QueryTokens
+      value={locked.value}
+      tokens={locked.tokens}
+      highlightedTokenId={null}
+    />
+  );
+  // Wrapped so the chip stays inline inside the flex row.
+  const firstToken = first !== undefined && (
+    <span>
+      <QueryTokens
+        value={locked.value.slice(0, first.to)}
+        tokens={[first]}
+        highlightedTokenId={null}
+      />
+    </span>
+  );
+  const countToken = (text: string) => (
+    <QueryTokens
+      value={text}
+      tokens={[
+        {
+          id: "locked-count",
+          from: 0,
+          to: text.length,
+          raw: text,
+          editable: false,
+          error: null,
+          explanation: null,
+          inactiveReason: null,
+          kind: "filter",
+          groups: [{ noWrap: true, parts: [{ text, tone: "muted" }] }],
+        },
+      ]}
+      highlightedTokenId={null}
+    />
+  );
+  const hidden = shown === "first" ? rest : locked.tokens;
+  const hiddenText = hidden.map((token) => token.raw).join("\n");
   return (
     <div
+      ref={blockRef}
       className="relative min-w-0 self-stretch pr-2"
       onMouseDown={onMouseDown}
     >
       <QueryInputText>
         <div data-testid="search-bar-locked" className="ph-no-capture">
-          <QueryTokens
-            value={locked.value}
-            tokens={locked.tokens}
-            highlightedTokenId={null}
-          />
+          {shown === "all" || !canShorten ? (
+            allTokens
+          ) : (
+            <span className="flex items-baseline gap-1 whitespace-nowrap">
+              {shown === "first" && firstToken}
+              <Tooltip label={hiddenText}>
+                {({ getTriggerProps }) => (
+                  <span {...getTriggerProps()}>
+                    {countToken(
+                      shown === "first"
+                        ? `+${rest.length}`
+                        : `${locked.tokens.length} filters`,
+                    )}
+                  </span>
+                )}
+              </Tooltip>
+              <span className="sr-only">{hiddenText}</span>
+            </span>
+          )}
         </div>
       </QueryInputText>
+      {canShorten && (
+        // Unwrapped copies that give the width each form needs.
+        <div
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden"
+        >
+          <QueryInputText>
+            <div className="ph-no-capture">
+              <div ref={allRef} className="w-max">
+                {allTokens}
+              </div>
+              <div ref={firstRef} className="flex w-max items-baseline gap-1">
+                {firstToken}
+                <span>{countToken(`+${rest.length}`)}</span>
+              </div>
+            </div>
+          </QueryInputText>
+        </div>
+      )}
       {/* Runs border to border: the negative inset spans the surface's padding. */}
       <span
         aria-hidden="true"
@@ -524,7 +641,10 @@ function QueryInputEditor({
   diagnostics: readonly { message: string }[];
   tokens: readonly QueryToken[];
   /** Tokens shown before the query. They are not part of it and cannot be edited or removed. */
-  locked?: { value: string; tokens: readonly QueryToken[] };
+  locked?: {
+    value: string;
+    tokens: readonly QueryToken[];
+  };
   placeholder: string;
   action?: { label: string; title: string; onClick: () => void };
   /** Invoked before completion callbacks; it need not update React state synchronously. */
