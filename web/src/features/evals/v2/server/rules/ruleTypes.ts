@@ -161,11 +161,7 @@ export const ExperimentDatasetRulesSchema = z.object({
 });
 
 const RuleFilterTargetSchema = z
-  .enum([
-    EvalTargetObject.EVENT,
-    EvalTargetObject.TRACE_TRANSCRIPT,
-    EvalTargetObject.SESSION_TRANSCRIPT,
-  ])
+  .enum([EvalTargetObject.EVENT, ...TRANSCRIPT_TARGET_OBJECTS])
   .optional();
 
 export const SuggestRuleNameSchema = z.object({
