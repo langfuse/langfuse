@@ -1,9 +1,10 @@
 import { SendHorizontal } from "@langfuse/icons";
+import { HaloMark } from "@langfuse/icons/brand";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
-import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 
 /** A Halo prompt field that cannot be used: org AI features are off. Sends nothing. */
 export function InAppAgentAiFeaturesOffComposer({
@@ -20,16 +21,15 @@ export function InAppAgentAiFeaturesOffComposer({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="bg-muted/50 flex h-10 cursor-not-allowed items-center gap-2 rounded-xl border pr-1 pl-3 opacity-60">
-        <span className="text-muted-foreground flex shrink-0">
-          <HaloIcon variant="field" />
-        </span>
-        <input
-          disabled
-          aria-label={label}
-          placeholder={label}
-          className="placeholder:text-muted-foreground min-w-0 flex-1 cursor-not-allowed border-0 bg-transparent px-0 text-sm shadow-none outline-hidden"
-        />
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <Input
+            disabled
+            aria-label={label}
+            placeholder={label}
+            prefix={{ icon: HaloMark, appearance: "inline" }}
+          />
+        </div>
         <IconButton
           variant="plain"
           icon={SendHorizontal}
