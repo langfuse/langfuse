@@ -44,17 +44,17 @@ export function buildCodexInstructions(
         ].join("\n"),
       },
       {
-        title: "Start Codex",
-        description: "Each turn appears in Langfuse as one trace.",
-        language: "sh",
-        code: "codex",
-      },
-      {
         title: "Restart the Codex daemon",
         description:
           "If Codex was already running, restart its daemon from a terminal with LANGFUSE_GATEWAY_KEY exported so it picks up the new key.",
         language: "sh",
         code: "codex app-server daemon restart",
+      },
+      {
+        title: "Start Codex",
+        description: "Each turn appears in Langfuse as one trace.",
+        language: "sh",
+        code: "codex",
       },
     ],
   };
