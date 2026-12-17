@@ -396,11 +396,13 @@ const EVENTS_LARGE_VALUE_COLUMNS = [
 
 /**
  * Columns whose values are unbounded in number and length: metadata values
- * and payloads. `largeGroupings.ts` rejects a GROUP BY, DISTINCT, LIMIT BY or
- * PARTITION BY key that carries one of them, unless the compile opts in.
- * Keyed by logical relation, each entry limited to that relation's modeled
- * columns. Metadata keys (`metadata_names`) and tool names stay off: they are
- * short and few.
+ * and payloads.
+ * - `largeGroupings.ts` rejects a GROUP BY, DISTINCT, LIMIT BY or PARTITION
+ *   BY key that carries one of them, unless the compile opts in.
+ * - Keyed by logical relation; each entry lists only that relation's modeled
+ *   columns.
+ * - Metadata keys (`metadata_names`) and tool names stay off: they are short
+ *   and few.
  */
 const LARGE_VALUE_COLUMNS = {
   events: EVENTS_LARGE_VALUE_COLUMNS,

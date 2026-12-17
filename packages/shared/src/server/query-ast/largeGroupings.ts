@@ -15,12 +15,18 @@
  *     group by arrayJoin(e.metadata_names)                          -- allowed: keys
  *     group by toBool(s.metadata['evaluator_test'] = 'true')        -- allowed: a boolean
  *
- * A key resolves as ClickHouse resolves it: a lambda parameter, then a
- * select-list or ARRAY JOIN alias of its select, then a column of one of the
- * select's relations, then the same in the enclosing selects. A column of a
- * FROM subquery, a CTE or a UNION is the select-list item at its position in
- * every branch; through a `*` or `t.*`, the column of the one relation it
- * expands to. A name that resolves to nothing, or to two relations, throws
+ * A key resolves as ClickHouse resolves it, first match wins:
+ * 1. a lambda parameter;
+ * 2. a select-list or ARRAY JOIN alias of its select;
+ * 3. a column of one of the select's relations;
+ * 4. steps 2 and 3 in each enclosing select, innermost first.
+ *
+ * A relation column resolves further:
+ * - of a FROM subquery, a CTE or a UNION: the select-list item at its
+ *   position, in every branch;
+ * - through a `*` or `t.*`: the column of the one relation it expands to.
+ *
+ * A name that resolves to nothing, or to two relations, throws
  * `QueryCompileError`.
  *
  * Whether a resolved key carries a large value fails closed: every node
