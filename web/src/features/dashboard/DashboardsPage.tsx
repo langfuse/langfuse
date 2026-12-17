@@ -1,6 +1,7 @@
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
 import { ConnectedDashboardTable } from "@/src/features/dashboard/components/DashboardTable/ConnectedDashboardTable";
+import { ConnectedNewDashboardDialogController } from "@/src/features/dashboard/components/ConnectedNewDashboardDialogController";
 import { ActionButton } from "@/src/components/ActionButton";
 import { PlusIcon } from "@langfuse/icons";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -18,31 +19,37 @@ export default function DashboardsPage() {
   });
 
   return (
-    <Page
-      headerProps={{
-        title: "Dashboards",
-        help: {
-          description: "Manage and create dashboards for your project.",
-          href: "https://langfuse.com/docs/metrics/features/custom-dashboards",
-        },
-        tabsProps: {
-          tabs: getDashboardTabs(projectId),
-          activeTab: DASHBOARD_TABS.DASHBOARDS,
-        },
-        actionButtonsRight: (
-          <ActionButton
-            icon={<PlusIcon size="base" color="default" aria-hidden="true" />}
-            hasAccess={hasCUDAccess}
-            href={`/project/${projectId}/dashboards/new`}
-            trackingEventName="dashboard:new_dashboard_form_open"
-            variant="default"
-          >
-            New dashboard
-          </ActionButton>
-        ),
-      }}
-    >
-      <ConnectedDashboardTable />
-    </Page>
+    <ConnectedNewDashboardDialogController projectId={projectId}>
+      {({ openDialog }) => (
+        <Page
+          headerProps={{
+            title: "Dashboards",
+            help: {
+              description: "Manage and create dashboards for your project.",
+              href: "https://langfuse.com/docs/metrics/features/custom-dashboards",
+            },
+            tabsProps: {
+              tabs: getDashboardTabs(projectId),
+              activeTab: DASHBOARD_TABS.DASHBOARDS,
+            },
+            actionButtonsRight: (
+              <ActionButton
+                icon={
+                  <PlusIcon size="base" color="default" aria-hidden="true" />
+                }
+                hasAccess={hasCUDAccess}
+                onClick={() => openDialog()}
+                trackingEventName="dashboard:new_dashboard_form_open"
+                variant="default"
+              >
+                New dashboard
+              </ActionButton>
+            ),
+          }}
+        >
+          <ConnectedDashboardTable />
+        </Page>
+      )}
+    </ConnectedNewDashboardDialogController>
   );
 }

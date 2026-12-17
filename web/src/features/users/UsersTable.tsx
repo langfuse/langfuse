@@ -43,7 +43,8 @@ import { useTableViewFilterChange } from "@/src/components/table/table-view-pres
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import {
   DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -69,10 +70,11 @@ type RowData = {
 
 export function UsersTable({
   isV4,
-  showControlsInPageHeader = false,
+  showControlsInPageHeader,
 }: {
   isV4: boolean;
-  showControlsInPageHeader?: boolean;
+  /** false while the page hides the table, so its controls don't show in the page header before it */
+  showControlsInPageHeader: boolean;
 }) {
   const router = useRouter();
   const projectId = router.query.projectId as string;
@@ -236,6 +238,8 @@ export function UsersTable({
     filterOptions: v4FacetOptions,
     isFilterOptionsPending: isV4FacetOptionsPending,
     erroredColumns,
+    retryingColumns,
+    retryColumn,
     loadingColumns,
     requestColumns,
   } = useEventsFilterOptions({
@@ -244,6 +248,7 @@ export function UsersTable({
     refiningFilter: filterCore.filterState,
     lazy: true,
     enabled: isV4,
+    silence422: true,
   });
 
   const isSidebarFilterLoading = isV4
@@ -258,6 +263,9 @@ export function UsersTable({
     {
       loading: isSidebarFilterLoading,
       loadingColumns,
+      erroredColumns,
+      retryingColumns,
+      onRetryColumn: retryColumn,
       isV4,
     },
   );
@@ -425,7 +433,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The earliest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -435,7 +443,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The latest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -552,16 +560,22 @@ export function UsersTable({
       data: userRowData.rows?.map((t) => ({
         userId: t.id,
         environment: t.environment ?? undefined,
-        totalTraces: compactNumberFormatter(Number(t.traceCount)),
+        totalTraces: formatNumber(Number(t.traceCount), {
+          notation: "compact",
+        }),
         firstEvent: t.firstTrace?.toLocaleString() ?? "No event yet",
         lastEvent: t.lastTrace?.toLocaleString() ?? "No event yet",
-        totalEvents: compactNumberFormatter(
+        totalEvents: formatNumber(
           isV4
             ? Number(t.totalObservations ?? 0)
             : Number(t.totalTraces ?? 0) + Number(t.totalObservations ?? 0),
+          { notation: "compact" },
         ),
-        totalTokens: compactNumberFormatter(t.totalTokens ?? 0),
-        totalCost: usdFormatter(t.sumCalculatedTotalCost ?? 0, 2, 2),
+        totalTokens: formatNumber(t.totalTokens ?? 0, { notation: "compact" }),
+        totalCost: formatUsd(t.sumCalculatedTotalCost ?? 0, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }),
       })),
     } as const;
   })();
@@ -578,17 +592,23 @@ export function UsersTable({
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
-              size={showControlsInPageHeader ? "large" : "default"}
+              spacing="page"
+              size="large"
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={isV4}
               filterState={queryFilter.searchBarFilterState}
+              managedEnvironmentPolicy={
+                queryFilter.managedEnvironmentPolicyConfig
+              }
               setFilterState={setFiltersWrapper}
               search={{ query: searchQuery, setQuery: handleSearchChange }}
               projectId={projectId}
               tableName={usersFilterConfig.tableName}
               observed={observedOptions}
               erroredColumns={erroredColumns}
+              retryingColumns={retryingColumns}
               onRequestColumns={requestColumns}
+              onRetryColumn={retryColumn}
               registry={
                 isV4 ? USERS_FIELD_REGISTRY : LEGACY_USERS_FIELD_REGISTRY
               }
@@ -596,13 +616,12 @@ export function UsersTable({
           }
           toolbar={
             <DataTableToolbar
+              className="px-3"
               tableName={usersFilterConfig.tableName}
               isV4={isV4}
               rowClassName="my-1"
               filterState={queryFilter.explicitFilterState}
               columns={columns}
-              timeRange={showControlsInPageHeader ? undefined : timeRange}
-              setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
               currentSearchQuery={searchQuery ?? ""}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
 import { DataTable } from "@/src/components/table/data-table";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
@@ -9,7 +10,7 @@ import { formatIntervalSeconds } from "@/src/utils/dates";
 import { useQueryParams, withDefault, NumberParam } from "use-query-params";
 import { type RouterOutput } from "@/src/utils/types";
 import { useEffect, useMemo, useState } from "react";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
@@ -28,19 +29,11 @@ import {
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { Columns3, Trash } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { type RowSelectionState } from "@tanstack/react-table";
-import Link from "next/link";
 import { joinTableCoreAndMetrics } from "@/src/components/table/utils/joinTableCoreAndMetrics";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   RESOURCE_METRICS,
   transformAggregatedRunMetricsToChartData,
@@ -68,7 +61,7 @@ import {
   ResizableHandle,
 } from "@/src/components/ui/resizable";
 import useSessionStorage from "@/src/components/useSessionStorage";
-import { VisualizationFrame } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 
@@ -124,34 +117,39 @@ const DatasetRunTableMultiSelectAction = ({
       }}
     >
       {({ openDialog }) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <DropdownMenu
+          disabled={selectedRunIds.length < 1}
+          items={[
+            {
+              type: "item",
+              id: "compare",
+              title: "Compare",
+              icon: Columns3,
+              href: `/project/${projectId}/datasets/${datasetId}/compare?${new URLSearchParams(
+                selectedRunIds.map((id) => ["runs", id]),
+              ).toString()}`,
+            },
+            {
+              type: "item",
+              id: "delete",
+              title: "Delete",
+              icon: Trash,
+              variant: "destructive",
+              onClick: openDialog,
+            },
+          ]}
+        >
+          {({ getTriggerProps }) => (
             <Button
+              {...getTriggerProps({
+                onClick: () => capture("dataset_run:compare_view_click"),
+              })}
               disabled={selectedRunIds.length < 1}
-              onClick={() => capture("dataset_run:compare_view_click")}
             >
               Actions ({selectedRunIds.length} selected)
               <DropdownIndicator nudge />
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent key="dropdown-menu-content">
-            <Link
-              key="compare"
-              href={{
-                pathname: `/project/${projectId}/datasets/${datasetId}/compare`,
-                query: { runs: selectedRunIds },
-              }}
-            >
-              <DropdownMenuItem>
-                <Columns3 size="base" color="default" __rawClassName="mr-2" />
-                <span>Compare</span>
-              </DropdownMenuItem>
-            </Link>
-            <DropdownMenuItem key="delete" onClick={openDialog}>
-              <Trash size="base" color="default" __rawClassName="mr-2" />
-              <span>Delete</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
+          )}
         </DropdownMenu>
       )}
     </ConfirmationDialogController>
@@ -443,7 +441,7 @@ function DatasetRunsTableInternal(
       header: "Trace Cost (avg)",
       size: 130,
       enableHiding: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) =>
         value === null || value === undefined || runsMetrics.isPending
           ? { type: "loading" }
@@ -454,7 +452,7 @@ function DatasetRunsTableInternal(
       header: "Trace Cost (sum)",
       size: 130,
       enableHiding: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) =>
         value === null || value === undefined || runsMetrics.isPending
           ? { type: "loading" }
@@ -468,7 +466,7 @@ function DatasetRunsTableInternal(
       defaultHidden: true,
       cell: () => {
         return isRunScoreColumnLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: runScoreColumns,
@@ -480,7 +478,9 @@ function DatasetRunsTableInternal(
       enableHiding: true,
       defaultHidden: true,
       cell: () => {
-        return isColumnLoading ? <Skeleton className="h-3 w-1/2" /> : null;
+        return isColumnLoading ? (
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
+        ) : null;
       },
       columns: scoreColumns,
     },
@@ -503,19 +503,24 @@ function DatasetRunsTableInternal(
       accessorFn: (row) => row.id,
       header: "Actions",
       size: 70,
-      renderMenu: (id) =>
-        id ? (
-          <>
-            <DropdownMenuLabel>Actions</DropdownMenuLabel>
-            <DropdownMenuItem
-              disabled={!hasDeleteAccess}
-              onSelect={() => props.openDeleteDatasetRunDialog(id)}
-            >
-              <Trash size="base" color="default" __rawClassName="mr-2" />
-              Delete
-            </DropdownMenuItem>
-          </>
-        ) : null,
+      menuTitle: "Actions",
+      getMenuItems: (id) =>
+        id
+          ? [
+              {
+                type: "item",
+                id: "delete",
+                title: "Delete",
+                icon: Trash,
+                disabled: hasDeleteAccess
+                  ? undefined
+                  : {
+                      reason: "You do not have permission to delete this run.",
+                    },
+                onClick: () => props.openDeleteDatasetRunDialog(id),
+              },
+            ]
+          : [],
     }),
   ];
 

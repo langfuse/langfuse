@@ -58,7 +58,7 @@ export function countJsonRows(data: unknown): number {
       count += 1;
       const obj = node as Record<string, unknown>;
       for (const key in obj) {
-        if (Object.prototype.hasOwnProperty.call(obj, key)) {
+        if (Object.hasOwn(obj, key)) {
           stack.push(obj[key]);
         }
       }
@@ -81,6 +81,7 @@ export function countJsonRows(data: unknown): number {
  *
  * @example
  * exceedsRowThreshold(largeObject, 2500) // true if >2500 rows
+ * @internal
  */
 export function exceedsRowThreshold(data: unknown, threshold: number): boolean {
   return countJsonRows(data) > threshold;

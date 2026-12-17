@@ -37,10 +37,11 @@ model: claude-opus-5-5
 
 engine:
   id: claude
-  version: "2.1.280"
+  version: "2.1.345"
   max-turns: 180
   env:
-    ANTHROPIC_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+    ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic
+    ANTHROPIC_API_KEY: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
     NODE_USE_ENV_PROXY: "1"
 
 timeout-minutes: 90
@@ -94,6 +95,7 @@ network:
     - security.alpinelinux.org
     - pkgs.alpinelinux.org
     - hub.docker.com
+    - gateway.cloud.langfuse.com
   hosted-web:
     allowed:
       - github.com
@@ -248,6 +250,9 @@ steps:
         "$ALERTS_PATH" >> "$GITHUB_STEP_SUMMARY"
 
 safe-outputs:
+  github-app:
+    client-id: ${{ vars.PR_AUTOMATION_APP_CLIENT_ID }}
+    private-key: ${{ secrets.PR_AUTOMATION_APP_PRIVATE_KEY }}
   # Keep inline: GitHub forbids env here after compilation.
   staged: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'live' }}
   report-failure-as-issue: false
@@ -336,8 +341,6 @@ safe-outputs:
         - "/packages/native/Cargo.lock"
     max-patch-files: 30
     if-no-changes: ignore
-    # Trigger CI with a maintainer token after the bot creates the PR.
-    github-token-for-extra-empty-commit: ${{ secrets.GH_ACCESS_TOKEN }}
   noop:
     report-as-issue: false
 ---

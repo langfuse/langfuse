@@ -30,11 +30,13 @@ export default function Header({ ...props }: HeaderProps) {
   return <BaseHeader {...props} level="h3" />;
 }
 
-export function SubHeader({ ...props }: HeaderProps) {
+export function SubHeader({
+  ...props
+}: Pick<HeaderProps, "title" | "status" | "className">) {
   return <BaseHeader {...props} level="h4" />;
 }
 
-export function SubHeaderLabel({ ...props }: HeaderProps) {
+export function SubHeaderLabel({ ...props }: Pick<HeaderProps, "title">) {
   return <BaseHeader {...props} level="h5" />;
 }
 

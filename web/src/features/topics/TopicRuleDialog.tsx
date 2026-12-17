@@ -7,6 +7,7 @@ import {
 } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
 import { TOPIC_SETUP_BACKFILL_DAYS } from "./topic-setup-flow";
+import { TopicCostEstimate } from "./TopicCostEstimate";
 import { useTopicTraceFilter } from "./useTopicTraceFilter";
 import { TopicRuleDialogView } from "./TopicRuleDialogView";
 
@@ -24,11 +25,14 @@ export function TopicRuleDialog({
   facets,
   rule,
   closeDialog,
+  onCreateFacet,
 }: {
   projectId: string;
   facets: TopicFacet[];
   rule: TopicRule;
   closeDialog: () => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
 }) {
   const form = useForm<TopicRuleForm>({
     defaultValues: {
@@ -47,6 +51,8 @@ export function TopicRuleDialog({
     filters: filter,
     onFiltersChange: (next) => form.setValue("filter", next),
   });
+  const topicsOff =
+    api.topics.modelSettings.useQuery({ projectId }).data?.enabled === false;
   const utils = api.useUtils();
   const setEnabled = api.topics.setRuleEnabled.useMutation({
     onSuccess: () => utils.topics.maps.invalidate({ projectId }),
@@ -99,11 +105,24 @@ export function TopicRuleDialog({
       filterError={filterError}
       facetIds={facetIds}
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
+      onCreateFacet={onCreateFacet}
       paused={paused}
       onPausedChange={(next) => form.setValue("paused", next)}
+      topicsOff={topicsOff}
       samplingPercent={samplingPercent}
       onSamplingPercentChange={(next) => form.setValue("samplingPercent", next)}
       dailyTraces={dailyTraces}
+      costEstimateField={
+        <TopicCostEstimate
+          projectId={projectId}
+          filter={filter}
+          facetIds={filterError ? [] : facetIds}
+          samplingPercent={samplingPercent}
+          dailyTraces={dailyTraces}
+          backfillTraces={null}
+          source="edit_map"
+        />
+      }
       canSave={
         name.trim().length > 0 && traceFilter.ready && facetIds.length > 0
       }

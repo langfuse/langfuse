@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import Image from "next/image";
 import { useState } from "react";
 
@@ -57,11 +58,11 @@ export type PreviewState = {
 // Previews may include separate light/dark illustrations.
 const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
   {
-    flag: "langfuseTopics",
+    flag: "sessionTranscriptEvals",
     description:
-      "Discover common topics across traces, with summaries and an interactive topic map.",
+      "Evaluate a whole session from its conversation transcript instead of a single trace or observation.",
     details:
-      "Choose traces and facets, run the topic pipeline, and explore the resulting clusters and trace summaries.",
+      "Set an evaluation rule to session scope, map evaluator variables to the session's messages, and test it on sample sessions. Rules run once a session has been idle.",
     feedbackUrl: "https://github.com/orgs/langfuse/discussions",
   },
   {
@@ -78,10 +79,11 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
     },
   },
   {
-    flag: "unifiedTraceSessionView",
-    description: "Explore traces and their full session in one unified view.",
+    flag: "reports",
+    description:
+      "Show Reports in the project sidebar and enable Halo report tools.",
     details:
-      "Switch between Trace and Session scope without leaving the trace UI. Requires the events-backed read path and a trace belonging to a session.",
+      "Requires Internal view. Halo can read, edit, and validate your reports where you have permission.",
   },
 ];
 
@@ -165,8 +167,10 @@ export function FeaturePreviewModal({
             {selected && selectedState ? (
               <>
                 {selectedState.warningReason ? (
-                  <div className="mb-4 rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800 dark:text-yellow-200">
-                    {selectedState.warningReason}
+                  <div className="mb-4">
+                    <Banner variant="warning">
+                      {selectedState.warningReason}
+                    </Banner>
                   </div>
                 ) : null}
 

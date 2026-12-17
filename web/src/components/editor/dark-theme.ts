@@ -28,7 +28,7 @@ const darkThemeStyle: CreateThemeOptions["styles"] = [
   { tag: [t.operator, t.operatorKeyword], color: "#bb9af7" },
   { tag: [t.url, t.escape, t.regexp, t.link], color: "#b4f9f8" },
   { tag: [t.meta, t.comment], color: "#444b6a" },
-  { tag: t.heading, fontWeight: "bold", color: "#89ddff" },
+  { tag: t.heading, fontWeight: "var(--font-weight-bold)", color: "#89ddff" },
   { tag: [t.atom, t.bool], color: "#c0caf5" },
   { tag: t.strikethrough, textDecoration: "line-through" },
 ];

@@ -1,8 +1,7 @@
 export {
   classifyCustomerFault,
-  isCustomerFaultError,
   type CustomerFaultReason,
-} from "../integrations/customerFaultClassification";
+} from "@langfuse/shared/src/server";
 
 // Counter for integrations auto-disabled after a terminal customer fault, tagged
 // by `reason`. Lets a rollout regression (a classifier bug mass-disabling

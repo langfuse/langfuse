@@ -1,6 +1,5 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { type GetServerSidePropsContext } from "next";
-import { isTopicsProjectEnabled } from "@langfuse/shared/topics/server";
 import {
   getServerSession,
   type NextAuthOptions,
@@ -17,7 +16,7 @@ import {
 import {
   parseFlags,
   parseFlagsWithOrganizationDefaults,
-} from "@/src/features/feature-flags/server/parseFlags";
+} from "@/src/features/feature-flags/utils";
 import {
   isGatewayDeployedOnInstance,
   isGatewayEnabledForOrganization,
@@ -81,7 +80,8 @@ import {
   verifyTurnstileToken,
 } from "@/src/features/auth/server/verifyTurnstile";
 import { z } from "zod";
-import { CloudConfigSchema, projectRoleAccessRights } from "@langfuse/shared";
+import { CloudConfigSchema } from "@langfuse/shared";
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import {
   CustomSSOProvider,
   GitHubEnterpriseProvider,
@@ -90,27 +90,31 @@ import {
   sendResetPasswordVerificationRequest,
   instrumentAsync,
   logger,
-  resolveProjectRole,
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
   isForceV3ExperienceProject,
-} from "@langfuse/shared/src/server";
-import {
+  isSessionEvalsProjectEnabled,
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
-} from "@/src/features/entitlements/server/getPlan";
+} from "@langfuse/shared/src/server";
+import { isPublicSharingDisabledByInstance } from "@/src/ee/features/public-sharing/server/publicSharing";
 import { getSSOBlockedDomains } from "@/src/features/auth-credentials/server/signupApiHandler";
 import {
   type EmailCodeRequest,
   normalizeEmailIdentifier,
 } from "@/src/features/auth-credentials/lib/credentialsServerUtils";
-import { createSupportEmailHash } from "@/src/features/support-chat/createSupportEmailHash";
 import {
   canToggleV4,
+  hasV4CutoffExemptProject,
   isV4UpgradeUiAvailable,
 } from "@/src/features/events/lib/v4Rollout";
 import { canCreateOrganizations } from "@/src/features/organizations/server/canCreateOrganizations";
 import { isSignupOnboardingEnabled } from "@/src/features/onboarding/server/onboardingService";
+import {
+  ContextResolver,
+  type SessionCredential,
+} from "@/src/features/auth/policy/contextResolver";
+import { authorize } from "@/src/features/rbac/authorize";
 
 const staticProviders: Provider[] = [
   CredentialsProvider({
@@ -874,6 +878,13 @@ export async function getAuthOptions(
           const loginAt = await getSessionLoginAt(token.email!);
           token.loginAt = loginAt.getTime();
         }
+        // The session callback serves the avatar from the database, so the
+        // token never needs it. Providers can supply the image as a base64
+        // data URL (Azure AD embeds the Microsoft Graph photo), which can grow
+        // the chunked session cookies past the request-header limits of
+        // proxies and WAFs in front of Langfuse, so they reject every request
+        // from that browser.
+        delete token.picture;
         return token;
       },
       async session({ session, token }): Promise<Session> {
@@ -905,7 +916,6 @@ export async function getAuthOptions(
                   name: true,
                   email: true,
                   image: true,
-                  emailVerified: true,
                   password: true,
                   createdAt: true,
                   featureFlags: true,
@@ -955,19 +965,19 @@ export async function getAuthOptions(
           // - legacy: the events tables are not written, so the preview cannot
           //   read — keep it off and hide the toggle.
           // - dual: both table sets are written, so the preview is optional. On
-          //   Cloud we keep the date-based rollout (new orgs are auto-enabled
-          //   and locked on at signup/org-creation, older orgs may toggle).
-          //   Self-hosted dual deployments are opt-in, but only once they have
-          //   also set LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN=true —
-          //   otherwise feature paths still gated on that flag would silently
-          //   fall back to legacy tables while the core UI reads events.
+          //   Cloud only users with access to a cutoff-exempt project keep the
+          //   toggle and migration UI. Self-hosted dual deployments are opt-in,
+          //   but only once they have also set
+          //   LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN=true — otherwise
+          //   feature paths still gated on that flag would silently fall back
+          //   to legacy tables while the core UI reads events.
           const v4WriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
           const isLangfuseCloud = Boolean(
             env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
           );
-          // In dual mode the preview is available on Cloud (governed by the
-          // rollout below) or on self-hosted deployments that opted into the
-          // preview read path via ALLOW_PREVIEW_OPT_IN.
+          // In dual mode the preview is available on Cloud or on self-hosted
+          // deployments that opted into the preview read path via
+          // ALLOW_PREVIEW_OPT_IN.
           const dualPreviewAvailable =
             isLangfuseCloud ||
             env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true";
@@ -976,18 +986,103 @@ export async function getAuthOptions(
             (v4WriteMode === "dual" &&
               dualPreviewAvailable &&
               dbUser?.v4BetaEnabled === true);
-          // The migration/upgrade UI is a separate question from the preview
-          // read path above: it guides users through work that is still
-          // pending, so it does not require the user to have opted into v4
-          // reads first — the migration panel is where that opt-in is offered.
-          const v4UpgradeUiAvailable = isV4UpgradeUiAvailable({
+          const { principal, policies } = await getAuthorizationContext(
+            dbUser,
+            organizationMemberships,
+          );
+          const organizations =
+            dbUser !== null
+              ? organizationMemberships.map((orgMembership) => {
+                  const parsedCloudConfig = CloudConfigSchema.safeParse(
+                    orgMembership.organization.cloudConfig,
+                  );
+                  return {
+                    id: orgMembership.organization.id,
+                    name: orgMembership.organization.name,
+                    supportAccess: "supportAccess" in orgMembership,
+                    metadata:
+                      (orgMembership.organization.metadata as Record<
+                        string,
+                        unknown
+                      >) ?? {},
+                    aiFeaturesEnabled:
+                      orgMembership.organization.aiFeaturesEnabled,
+                    aiTelemetryEnabled:
+                      orgMembership.organization.aiTelemetryEnabled,
+                    accessAuditLogEnabled:
+                      orgMembership.organization.accessAuditLogEnabled,
+                    publicSharingDisabled:
+                      orgMembership.organization.publicSharingDisabled,
+                    featureFlags: parseFlagsWithOrganizationDefaults(
+                      dbUser.featureFlags,
+                      orgMembership.organization.featureFlagOrgDefaults,
+                      {
+                        v4BetaEnabled,
+                        aiGatewayEnabled: isGatewayEnabledForOrganization(
+                          orgMembership.organization.id,
+                        ),
+                      },
+                    ),
+                    cloudConfig: parsedCloudConfig.data,
+                    projects: orgMembership.organization.projects
+                      // Only include projects the user can read
+                      .filter(
+                        (project) =>
+                          authorize(
+                            { policies },
+                            OrganizationId(orgMembership.organization.id),
+                            "project:read",
+                            ProjectId(project.id),
+                          ).success,
+                      )
+                      .map((project) => {
+                        return {
+                          id: project.id,
+                          name: project.name,
+                          retentionDays: project.retentionDays,
+                          hasTraces: project.hasTraces,
+                          scoreEditsDisabled: shouldSkipScoresDedup(project.id),
+                          forceV3Experience: isForceV3ExperienceProject(
+                            project.id,
+                          ),
+                          sessionEvalsEnabled: isSessionEvalsProjectEnabled(
+                            project.id,
+                          ),
+                          deletedAt: project.deletedAt,
+                          metadata:
+                            (project.metadata as Record<string, unknown>) ?? {},
+                          createdAt: project.createdAt.toISOString(),
+                        };
+                      }),
+
+                    // Enables features/entitlements based on the plan of the organization, either cloud or EE version when self-hosting
+                    // If you edit this line, you risk executing code that is not MIT licensed (contained in /ee folders, see LICENSE)
+                    plan: getOrganizationPlanServerSide(parsedCloudConfig.data),
+                  };
+                })
+              : [];
+          const hasExemptProject = hasV4CutoffExemptProject(
+            organizations.flatMap((org) =>
+              org.projects.map((project) => project.id),
+            ),
+            env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
+          );
+          const v4RolloutContext = {
             isLangfuseCloud,
             v4WriteMode,
             dualPreviewAvailable,
-          });
+            hasExemptProject,
+          };
+          // The migration/upgrade UI is a separate question from the preview
+          // read path above: it guides users through work that is still
+          // pending, so it does not require the user to have opted into v4
+          // reads first — the panel is where that opt-in is offered.
+          const v4UpgradeUiAvailable = isV4UpgradeUiAvailable(v4RolloutContext);
 
           return {
             ...session,
+            principal,
+            policies,
             environment: {
               enableExperimentalFeatures:
                 env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
@@ -999,12 +1094,14 @@ export async function getAuthOptions(
               selfHostedInstancePlan: getSelfHostedInstancePlanServerSide(),
               v4WriteMode,
               apiKeyProjectRoleSelectionEnabled:
-                env.API_AUTH_MIGRATION === "enforce" &&
                 env.API_KEY_PROJECT_ROLES_ENABLE === "true",
               apiKeyOrgRoleSelectionEnabled:
-                env.API_AUTH_MIGRATION === "enforce" &&
                 env.API_KEY_ORG_ROLES_ENABLE === "true",
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
+              batchExportsDisabledByInstance:
+                env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false",
+              publicSharingDisabledByInstance:
+                isPublicSharingDisabledByInstance(),
             },
             user:
               dbUser !== null
@@ -1013,114 +1110,14 @@ export async function getAuthOptions(
                     id: dbUser.id,
                     name: dbUser.name,
                     email: dbUser.email,
-                    emailSupportHash: dbUser.email
-                      ? createSupportEmailHash(dbUser.email)
-                      : undefined,
                     image: dbUser.image,
                     v4BetaEnabled,
                     v4UpgradeUiAvailable,
-                    canToggleV4:
-                      v4WriteMode === "dual" && dualPreviewAvailable
-                        ? isLangfuseCloud
-                          ? canToggleV4({
-                              userCreatedAt: dbUser.createdAt,
-                              organizations: dbUser.organizationMemberships.map(
-                                (orgMembership) => ({
-                                  id: orgMembership.organization.id,
-                                  createdAt:
-                                    orgMembership.organization.createdAt,
-                                }),
-                              ),
-                              excludedOrganizationIds:
-                                env.NEXT_PUBLIC_DEMO_ORG_ID
-                                  ? [env.NEXT_PUBLIC_DEMO_ORG_ID]
-                                  : [],
-                            })
-                          : true
-                        : false,
+                    canToggleV4: canToggleV4(v4RolloutContext),
                     canCreateOrganizations: canCreateOrganizations(
                       dbUser.email,
                     ),
-                    organizations: organizationMemberships.map(
-                      (orgMembership) => {
-                        const parsedCloudConfig = CloudConfigSchema.safeParse(
-                          orgMembership.organization.cloudConfig,
-                        );
-                        return {
-                          id: orgMembership.organization.id,
-                          name: orgMembership.organization.name,
-                          role: orgMembership.role,
-                          supportAccess: "supportAccess" in orgMembership,
-                          metadata:
-                            (orgMembership.organization.metadata as Record<
-                              string,
-                              unknown
-                            >) ?? {},
-                          aiFeaturesEnabled:
-                            orgMembership.organization.aiFeaturesEnabled,
-                          aiTelemetryEnabled:
-                            orgMembership.organization.aiTelemetryEnabled,
-                          accessAuditLogEnabled:
-                            orgMembership.organization.accessAuditLogEnabled,
-                          featureFlags: parseFlagsWithOrganizationDefaults(
-                            dbUser.featureFlags,
-                            orgMembership.organization.featureFlagOrgDefaults,
-                            {
-                              v4BetaEnabled,
-                              aiGatewayEnabled: isGatewayEnabledForOrganization(
-                                orgMembership.organization.id,
-                              ),
-                            },
-                          ),
-                          cloudConfig: parsedCloudConfig.data,
-                          projects: orgMembership.organization.projects
-                            .map((project) => {
-                              const projectRole = resolveProjectRole({
-                                projectId: project.id,
-                                projectMemberships:
-                                  orgMembership.ProjectMemberships,
-                                orgMembershipRole: orgMembership.role,
-                              });
-                              return {
-                                id: project.id,
-                                name: project.name,
-                                role: projectRole,
-                                retentionDays: project.retentionDays,
-                                hasTraces: project.hasTraces,
-                                topicsEnabled: isTopicsProjectEnabled(
-                                  project.id,
-                                ),
-                                scoreEditsDisabled: shouldSkipScoresDedup(
-                                  project.id,
-                                ),
-                                forceV3Experience: isForceV3ExperienceProject(
-                                  project.id,
-                                ),
-                                deletedAt: project.deletedAt,
-                                metadata:
-                                  (project.metadata as Record<
-                                    string,
-                                    unknown
-                                  >) ?? {},
-                                createdAt: project.createdAt.toISOString(),
-                              };
-                            })
-                            // Only include projects where the user has the required role
-                            .filter((project) =>
-                              projectRoleAccessRights[project.role].includes(
-                                "project:read",
-                              ),
-                            ),
-
-                          // Enables features/entitlements based on the plan of the organization, either cloud or EE version when self-hosting
-                          // If you edit this line, you risk executing code that is not MIT licensed (contained in /ee folders, see LICENSE)
-                          plan: getOrganizationPlanServerSide(
-                            parsedCloudConfig.data,
-                          ),
-                        };
-                      },
-                    ),
-                    emailVerified: dbUser.emailVerified?.toISOString(),
+                    organizations,
                     featureFlags: parseFlags(dbUser.featureFlags, {
                       v4BetaEnabled,
                     }),
@@ -1409,3 +1406,17 @@ const sanitizeServerSessionCallbackUrl = (
     },
   );
 };
+
+/** getAuthorizationContext resolves a session user's principal and policies */
+async function getAuthorizationContext(
+  user: Omit<SessionCredential["user"], "organizationMemberships"> | null,
+  organizationMemberships: SessionCredential["user"]["organizationMemberships"],
+): Promise<Pick<Session, "principal" | "policies">> {
+  if (!user) return { policies: [] };
+  const resolved = await new ContextResolver().resolve({
+    authorization: "session",
+    user: { ...user, organizationMemberships },
+  });
+  if (!resolved.success) throw resolved.error;
+  return resolved.context;
+}

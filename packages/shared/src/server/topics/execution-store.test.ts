@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createTopicExecution,
-  readTopicExecutionSummary,
+  deleteTopicAnalysis,
+  readTopicExecution,
   listTopicExecutions,
   writeTopicExecution,
 } from "./execution-store";
@@ -23,12 +24,28 @@ vi.mock("../../db", () => {
       data.forEach((row) => state.rows.set(String(row.id), row));
       return { count: data.length };
     },
+    deleteMany: async ({ where }: { where: Record<string, unknown> }) => {
+      let count = 0;
+      for (const [id, row] of state.rows.entries()) {
+        if (matches(row, where)) {
+          state.rows.delete(id);
+          count += 1;
+        }
+      }
+      return { count };
+    },
   };
   const batchAction = {
     findFirst: async ({ where }: { where: Record<string, unknown> }) =>
       [...state.batches.values()].find((row) => matches(row, where)) ?? null,
     findMany: async ({ where }: { where: Record<string, unknown> }) =>
       [...state.batches.values()].filter((row) => matches(row, where)),
+    delete: async ({ where }: { where: { id: string; projectId: string } }) => {
+      const row = state.batches.get(where.id)!;
+      if (row.projectId !== where.projectId) throw new Error("Scope mismatch");
+      state.batches.delete(where.id);
+      return row;
+    },
     create: async ({ data }: { data: Record<string, unknown> }) => {
       if (state.batches.has(String(data.id)))
         throw new Error("Duplicate execution");
@@ -96,6 +113,7 @@ const input: TopicExecutionInput = {
     embeddingDimensions: 1024,
   },
   exploratory: false,
+  analysis: { label: "Weekly review", filter: [], seed: "seed" },
 };
 beforeEach(() => {
   state.rows.clear();
@@ -129,11 +147,12 @@ describe("Topics execution store application contract", () => {
               from: request.timeRange.from.toISOString(),
               to: request.timeRange.to.toISOString(),
             },
+            analysis: true,
           },
         })),
       );
       expect(await listTopicExecutions(input.projectId)).toHaveLength(1);
-      const summary = (await readTopicExecutionSummary(input.projectId, a.id))!;
+      const summary = (await readTopicExecution(input.projectId, a.id))!;
       expect(summary.input).toMatchObject({ timeRange: request.timeRange });
       expect([...state.batches.values()][0]).toMatchObject({
         config: {
@@ -145,7 +164,7 @@ describe("Topics execution store application contract", () => {
           },
         },
       });
-      expect(await readTopicExecutionSummary("project-b", a.id)).toBeNull();
+      expect(await readTopicExecution("project-b", a.id)).toBeNull();
       expect(await listTopicExecutions("project-b")).toEqual([]);
       await expect(
         writeTopicExecution({ ...summary, projectId: "project-b" }),
@@ -171,10 +190,7 @@ describe("Topics execution store application contract", () => {
 
   it("rejects changes to the execution facets", async () => {
     const created = await createTopicExecution(input, undefined, "user-a");
-    const progress = (await readTopicExecutionSummary(
-      input.projectId,
-      created.id,
-    ))!;
+    const progress = (await readTopicExecution(input.projectId, created.id))!;
     const newer = {
       ...progress,
       status: "running" as const,
@@ -197,10 +213,7 @@ describe("Topics execution store application contract", () => {
 
   it("writes update progress without modifying completed or pending clustering runs", async () => {
     const created = await createTopicExecution(input, undefined, "user-a");
-    const progress = (await readTopicExecutionSummary(
-      input.projectId,
-      created.id,
-    ))!;
+    const progress = (await readTopicExecution(input.projectId, created.id))!;
     const first = state.rows.get(progress.facets[0].runId!)!;
     state.rows.set(String(first.id), {
       ...first,
@@ -224,12 +237,12 @@ describe("Topics execution store application contract", () => {
       failedCount: 1,
       log: "Provider unavailable",
     });
-    expect(
-      await readTopicExecutionSummary(input.projectId, created.id),
-    ).toMatchObject({
-      status: "failed",
-      facets: progress.facets,
-    });
+    expect(await readTopicExecution(input.projectId, created.id)).toMatchObject(
+      {
+        status: "failed",
+        facets: progress.facets,
+      },
+    );
   });
 
   it("requires the requesting user", async () => {
@@ -238,5 +251,23 @@ describe("Topics execution store application contract", () => {
     );
     expect(state.batches.size).toBe(0);
     expect(state.rows.size).toBe(0);
+  });
+
+  it("deletes a snapshot execution and its clustering runs", async () => {
+    const snapshot = await createTopicExecution(
+      {
+        ...input,
+        requestId: "req-snapshot",
+        analysis: { label: "Refund complaints", filter: [], seed: "seed" },
+      },
+      "hash-snapshot",
+      "user-1",
+    );
+    const deleted = await deleteTopicAnalysis(input.projectId, snapshot.id);
+    expect(deleted).toEqual({ id: snapshot.id, label: "Refund complaints" });
+    expect(state.batches.has(snapshot.id)).toBe(false);
+    expect(
+      [...state.rows.values()].some((row) => row.batchActionId === snapshot.id),
+    ).toBe(false);
   });
 });

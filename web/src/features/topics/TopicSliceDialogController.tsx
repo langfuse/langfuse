@@ -2,15 +2,18 @@ import { type ReactNode } from "react";
 import type { TopicFacet, TopicRule } from "@langfuse/shared/topics";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { NewMapDialog } from "./NewMapDialog";
+import { TopicFacetUpdateDialog } from "./TopicFacetUpdateDialog";
 import { SnapshotDialog } from "./SnapshotDialog";
 import { TopicRefreshMapDialog } from "./TopicRefreshMapDialog";
 import { TopicRuleDialog } from "./TopicRuleDialog";
+import { type TopicRuleMap } from "./topic-maps";
 
 export type TopicSliceDialog =
   | { kind: "map" }
   | { kind: "snapshot" }
   | { kind: "rule"; rule: TopicRule }
-  | { kind: "refresh"; rule: TopicRule };
+  | { kind: "refresh"; rule: TopicRuleMap }
+  | { kind: "facet-update" };
 
 /**
  * Owns the New map, New snapshot, Edit map and Refresh map dialogs, which open
@@ -22,6 +25,7 @@ export function TopicSliceDialogController({
   mapDisabledReason,
   onAnalysisStarted,
   onRuleCreated,
+  onCreateFacet,
   children,
 }: {
   projectId: string;
@@ -30,6 +34,8 @@ export function TopicSliceDialogController({
   mapDisabledReason?: string;
   onAnalysisStarted: (executionId: string) => void;
   onRuleCreated: (ruleId: string) => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
   children: (control: {
     openSliceDialog: (dialog: TopicSliceDialog) => void;
   }) => ReactNode;
@@ -37,6 +43,13 @@ export function TopicSliceDialogController({
   return (
     <DialogController<TopicSliceDialog>
       renderDialog={({ state, closeDialog }) => {
+        if (state.kind === "facet-update")
+          return (
+            <TopicFacetUpdateDialog
+              projectId={projectId}
+              closeDialog={closeDialog}
+            />
+          );
         if (state.kind === "map")
           return (
             <NewMapDialog
@@ -44,6 +57,7 @@ export function TopicSliceDialogController({
               facets={facets}
               disabledReason={mapDisabledReason}
               onCreated={onRuleCreated}
+              onCreateFacet={onCreateFacet}
               closeDialog={closeDialog}
             />
           );
@@ -53,6 +67,7 @@ export function TopicSliceDialogController({
               projectId={projectId}
               facets={facets}
               onStarted={onAnalysisStarted}
+              onCreateFacet={onCreateFacet}
               closeDialog={closeDialog}
             />
           );
@@ -69,6 +84,7 @@ export function TopicSliceDialogController({
             projectId={projectId}
             facets={facets}
             rule={state.rule}
+            onCreateFacet={onCreateFacet}
             closeDialog={closeDialog}
           />
         );

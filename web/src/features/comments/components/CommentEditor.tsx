@@ -144,7 +144,7 @@ export const CommentEditor = forwardRef<
   return (
     <div
       data-disabled={disabled || undefined}
-      className="border-input focus-within:ring-ring ph-no-capture min-w-0 rounded-md border px-3 py-2 text-sm focus-within:ring-1 data-disabled:opacity-50"
+      className="border-input ph-no-capture focus-within:border-foreground/40 focus-within:ring-foreground/10 min-w-0 rounded-md border px-3 py-2 text-sm focus-within:ring-3 data-disabled:opacity-50"
     >
       <CodeMirror
         ref={editorRef}

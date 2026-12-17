@@ -11,28 +11,41 @@ import {
 } from "@langfuse/shared";
 import {
   getDistinctScoreNames,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   ObservationRecordReadType,
   EventsObservationRecordReadType,
-  StringFilter,
-  FilterList,
-  createFilterFromFilterState,
   observationsTableUiColumnDefinitions,
   eventsTableUiColumnDefinitions,
   enrichObservationWithModelData,
   createModelCache,
-  clickhouseSearchCondition,
   convertObservation,
   convertEventsObservation,
   shouldSkipObservationsFinal,
-  EventsQueryBuilder,
-  eventSearchCondition,
-  eventsScoresAggregation,
-  eventsTracesScoresAggregation,
-  toLevelAgnosticScoreFilter,
-  scoreBooleansAggregation,
   type PreferredClickhouseService,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  createFilterFromFilterState,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  clickhouseSearchCondition,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  EventsQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  eventSearchCondition,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  eventsScoresAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  eventsTracesScoresAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  toLevelAgnosticScoreFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  scoreBooleansAggregation,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {
@@ -519,6 +532,7 @@ const getObservationStreamFromEvents = async (
     searchType,
   });
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsQuery = new EventsQueryBuilder({ projectId })
     .selectFieldSet("base")
     .selectIO(false) // Full I/O, no truncation

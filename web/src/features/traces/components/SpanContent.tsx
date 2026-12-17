@@ -22,10 +22,10 @@ import { type TreeNode } from "../types/treeNode";
 import { GroupedScoreBadges } from "@/src/components/GroupedScoreBadges";
 import { ObservationLevelBadge } from "@/src/features/traces/components/ObservationLevelBadge";
 import { CommentCountIcon } from "@/src/features/comments/CommentCountIcon";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/utils/tailwind";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { usdFormatter, numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   isEmphasizedShare,
   type MetricEmphasisContext,
@@ -42,6 +42,8 @@ interface SpanContentProps {
   node: TreeNode;
   emphasis?: MetricEmphasisContext;
   commentCount?: number;
+  /** The observation an embedder tests on. */
+  isSelectedObservation?: boolean;
   onSelect?: () => void;
   onHover?: () => void;
   className?: string;
@@ -61,10 +63,10 @@ function SpanContentLoading() {
     <div className={rootClassName}>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex h-5 items-center">
-          <Skeleton className="h-3.5 w-32" />
+          <div className="bg-skeleton h-3.5 w-32 rounded-md" />
         </div>
         <div className="flex h-4 items-center">
-          <Skeleton className="h-3 w-10" />
+          <div className="bg-skeleton h-3 w-10 rounded-md" />
         </div>
       </div>
     </div>
@@ -75,6 +77,7 @@ function LoadedSpanContent({
   node,
   emphasis,
   commentCount,
+  isSelectedObservation = false,
   onSelect,
   onHover,
   className,
@@ -140,16 +143,22 @@ function LoadedSpanContent({
       // No row-level title: it would pop a native tooltip from ANYWHERE in the
       // row — stacking on the score chips' own titles and the ScoreTag level
       // tooltip. The truncating name span below carries its own title.
-      className={cn(rootClassName, className)}
+      className={cn(rootClassName, !onSelect && "cursor-default", className)}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {/* Name and badges row */}
         <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-          <span className="shrink truncate text-sm" title={nodeDisplayName}>
+          <span
+            className="min-w-0 shrink truncate text-sm"
+            title={nodeDisplayName}
+          >
             {nodeDisplayName}
           </span>
 
           <div className="flex items-center gap-x-2">
+            {isSelectedObservation ? (
+              <span className="sr-only">Will be evaluated</span>
+            ) : null}
             {/* Comment count */}
             {showComments &&
               commentCount !== undefined &&
@@ -194,7 +203,11 @@ function LoadedSpanContent({
                 title="Total tokens"
                 className="text-muted-foreground text-xs"
               >
-                {numberFormatter(tokenTotal, 0)} tokens
+                {formatNumber(tokenTotal, {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+                })}{" "}
+                tokens
               </span>
             ) : null}
 
@@ -206,7 +219,7 @@ function LoadedSpanContent({
                   emphasizeCost ? "text-foreground" : "text-muted-foreground",
                 )}
               >
-                {usdFormatter(ownCost)}
+                {formatUsd(ownCost)}
               </span>
             ) : null}
 

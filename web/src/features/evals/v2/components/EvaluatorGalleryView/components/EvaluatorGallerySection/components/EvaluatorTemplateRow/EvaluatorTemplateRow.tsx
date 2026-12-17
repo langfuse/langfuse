@@ -1,5 +1,5 @@
 import { EvaluatorGalleryMethodBadge } from "@/src/features/evals/v2/components/EvaluatorGalleryMethodBadge/EvaluatorGalleryMethodBadge";
-import { getGalleryTemplatePresentation } from "@/src/features/evals/v2/fns/templateGallery/galleryTemplatePresentation";
+import { getGalleryTemplatePresentation } from "@/src/features/evals/v2/fns/templateGallery/getGalleryTemplatePresentation";
 import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGallery";
 
 export function EvaluatorTemplateRow({

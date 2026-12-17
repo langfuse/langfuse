@@ -17,7 +17,6 @@ import { EvaluatorSelector } from "./EvaluatorSelector";
 import { EvalTemplateForm } from "./EvalTemplateForm";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { Card } from "@/src/components/ui/card";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   EvalTemplateSourceCodeLanguage,
   EvalTemplateType,
@@ -164,7 +163,7 @@ export function SelectEvaluatorList({ projectId }: SelectEvaluatorListProps) {
           <Card className="grid max-h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] overflow-y-auto p-3">
             <div className="flex min-h-0 flex-col overflow-hidden">
               {templates.isLoading ? (
-                <Skeleton className="h-full w-full" />
+                <div className="bg-skeleton h-full w-full rounded-md" />
               ) : templates.isError ? (
                 <div className="text-destructive py-8 text-center">
                   Error: {templates.error.message}
@@ -176,9 +175,9 @@ export function SelectEvaluatorList({ projectId }: SelectEvaluatorListProps) {
               ) : (
                 <div className="flex-1 overflow-hidden">
                   <EvaluatorSelector
+                    showMissingProviderWarning={false}
                     projectId={projectId}
                     evalTemplates={templates.data?.templates || []}
-                    showMissingProviderWarning={false}
                     onTemplateSelect={(templateId) =>
                       handleTemplateSelect(templateId)
                     }
@@ -361,7 +360,6 @@ function CreateLlmEvaluatorWizard({
         <InlineDefaultEvalModelSetup
           projectId={projectId}
           onSuccess={onProviderConfigured}
-          submitLabel="Save and continue"
         />
       </DialogBody>
       <div className={cn(activeStep !== "define" && "hidden")}>

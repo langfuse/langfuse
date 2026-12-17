@@ -35,7 +35,7 @@ import {
   clickhouseFormatAvailable,
   normalizeCapturedQueries,
   resetCaptures,
-} from "../../repositories/goldenHarness";
+} from "../../repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse. The factory is hoisted
 // above imports, so it pulls the harness in via dynamic import; the captured
@@ -44,7 +44,7 @@ vi.mock("../../repositories/clickhouse", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../repositories/clickhouse")>();
   const { buildClickhouseMock } =
-    await import("../../repositories/goldenHarness.js");
+    await import("../../repositories/__tests__/goldenHarness.js");
   return buildClickhouseMock(actual);
 });
 
@@ -53,6 +53,7 @@ import {
   getEventsFilterOptionsForColumns,
   getEventsFilterOptionValuesPage,
 } from "../../repositories/events";
+import { agentScopeConditions } from "../../../features/agentScope/server/agentScopeConditions";
 import type { FilterState } from "../../../types";
 
 const FIXED_PROJECT_ID = "golden-project";
@@ -62,9 +63,11 @@ const FIXED_TO_TIMESTAMP = new Date("2026-01-01T00:30:00.000Z");
 
 // One column of each kind so the snapshot exercises every aggregate branch:
 // scalar (userId), labeledScalar (experimentId), array (traceTags), and
-// boolean (isRootObservation).
+// boolean (isRootObservation). traceName is a second scalar: its expression
+// and includeWhen are the trace-name fallback over the root observation.
 const COLUMNS: readonly EventFilterOptionColumn[] = [
   "userId",
+  "traceName",
   "experimentId",
   "traceTags",
   "isRootObservation",
@@ -170,6 +173,17 @@ describeWithClickhouse("golden: events filter options, filtered", () => {
     await getEventsFilterOptionsForColumns({
       projectId: FIXED_PROJECT_ID,
       filter: [...NATIVE_FILTER, ...OBSERVATION_SCORE_FILTER],
+      columns: COLUMNS,
+    });
+
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getEventsFilterOptionsForColumns filter=native agentScope=set", async () => {
+    await getEventsFilterOptionsForColumns({
+      projectId: FIXED_PROJECT_ID,
+      extraEventsConditions: agentScopeConditions({ name: "Researcher" }),
+      filter: NATIVE_FILTER,
       columns: COLUMNS,
     });
 

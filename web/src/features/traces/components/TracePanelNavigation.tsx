@@ -20,24 +20,33 @@
 import { StringParam, useQueryParam } from "use-query-params";
 import { useSearch } from "@/src/features/traces/contexts/SearchProvider";
 import { useTraceGraphData } from "@/src/features/traces/contexts/TraceGraphDataProvider";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { TraceTree } from "./TraceTree";
 import { TraceSearchList } from "./TraceSearchList";
-import { TraceTimelineCompact } from "./TraceTimelineDense/TraceTimelineCompact";
+import { TraceTimeline } from "./TraceTimeline/TraceTimeline";
 import { TraceGraphView } from "./TraceGraphView/TraceGraphView";
 import { useMemo } from "react";
 
 export function TracePanelNavigation() {
   const { searchQuery } = useSearch();
-  const { isGraphViewAvailable, isLoading: isGraphLoading } =
-    useTraceGraphData();
-  const [viewMode] = useQueryParam("view", StringParam);
+  const {
+    isGraphViewAvailable,
+    isLoading: isGraphLoading,
+    agentGraphData,
+  } = useTraceGraphData();
+  const [viewParam] = useQueryParam("view", StringParam);
+  // Embeds have no view switch, so they show the tree whatever the URL says.
+  const { isEmbedded } = useTracePresentation();
+  const viewMode = isEmbedded ? null : viewParam;
 
   const hasQuery = searchQuery.trim().length > 0;
   const isTimelineView = viewMode === "timeline";
   // Availability is false while the graph query loads, so hold the view until it
-  // resolves. Stale ?view=graph then falls back to tree.
+  // resolves. Stale ?view=graph then falls back to tree. TraceGraphView mounts
+  // only once data is present; loading UI lives here.
   const isGraphView =
-    viewMode === "graph" && (isGraphViewAvailable || isGraphLoading);
+    viewMode === "graph" &&
+    (isGraphLoading || (isGraphViewAvailable && agentGraphData.length > 0));
 
   // Memoize to prevent recreation when deps haven't changed
   const content = useMemo(() => {
@@ -50,16 +59,19 @@ export function TracePanelNavigation() {
     // The Tree still hands a query to the flat list; highlighting it is its own
     // change.
     if (isGraphView) {
-      return <TraceGraphView />;
+      if (isGraphLoading) {
+        return <TraceGraphView variant="loading" />;
+      }
+      return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
     }
     if (isTimelineView) {
-      return <TraceTimelineCompact />;
+      return <TraceTimeline />;
     }
     if (hasQuery) {
       return <TraceSearchList />;
     }
     return <TraceTree />;
-  }, [hasQuery, isGraphView, isTimelineView]);
+  }, [agentGraphData, hasQuery, isGraphLoading, isGraphView, isTimelineView]);
 
   return content;
 }

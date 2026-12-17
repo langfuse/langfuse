@@ -1,5 +1,5 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { Button } from "@/src/components/ui/button";
+import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import {
   type ToastErrorAnalytics,
   getToastErrorProperties,
@@ -7,7 +7,7 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
 import { useV4MigrationPanel } from "@/src/features/v4-migration/V4MigrationPanelProvider";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { AlertTriangle, Check, Copy, X } from "@langfuse/icons";
 import { useRef } from "react";
 
@@ -23,6 +23,23 @@ interface ErrorNotificationProps {
   analytics: ToastErrorAnalytics;
 }
 
+const formatReportIssueMessage = (details: {
+  error: string;
+  description: string;
+  path?: string;
+  traceId?: string;
+}) => {
+  const lines = [
+    "I received the following error:",
+    "",
+    `Error: ${details.error}`,
+  ];
+  if (details.description) lines.push(`Description: ${details.description}`);
+  if (details.path) lines.push(`Path: ${details.path}`);
+  if (details.traceId) lines.push(`Error ID: ${details.traceId}`);
+  return `${lines.join("\n")}\n\n`;
+};
+
 export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
   error,
   description,
@@ -36,6 +53,7 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
 }) => {
   const { setOpen } = useSupportDrawer();
   const { setOpen: setMigrationPanelOpen } = useV4MigrationPanel();
+  const { setLayoutMode: setAiAgentLayoutMode } = useInAppAiAgent();
   const capture = usePostHogClientCapture();
   const { copy, isCopied } = useCopyToClipboard();
   const didCaptureShown = useRef(false);
@@ -111,6 +129,8 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
               capture("toast:report_issue", {
                 ...interactionProperties,
               });
+              // The full-page assistant covers the support drawer.
+              setAiAgentLayoutMode("dock-right");
               setMigrationPanelOpen(false);
               setOpen(true, {
                 message: formatReportIssueMessage({
@@ -148,21 +168,4 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
       </button>
     </div>
   );
-};
-
-const formatReportIssueMessage = (details: {
-  error: string;
-  description: string;
-  path?: string;
-  traceId?: string;
-}) => {
-  const lines = [
-    "I received the following error:",
-    "",
-    `Error: ${details.error}`,
-  ];
-  if (details.description) lines.push(`Description: ${details.description}`);
-  if (details.path) lines.push(`Path: ${details.path}`);
-  if (details.traceId) lines.push(`Error ID: ${details.traceId}`);
-  return `${lines.join("\n")}\n\n`;
 };

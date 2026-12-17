@@ -15,7 +15,6 @@ import {
   DataTableControlsProvider,
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
@@ -90,6 +89,7 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
+import { useKeyedRetry } from "@/src/features/filters/hooks/useKeyedRetry";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
   ScoreTag,
@@ -190,6 +190,16 @@ function ScoreTraceTags({
   );
 }
 
+const SCORES_FILTER_OPTION_COLUMNS: ReadonlySet<string> = new Set([
+  "name",
+  "booleanValue",
+  "stringValue",
+  "traceName",
+  "userId",
+  "tags",
+]);
+const EMPTY_COLUMN_SET: ReadonlySet<string> = new Set();
+
 export default function ScoresTable({
   projectId,
   userId,
@@ -221,8 +231,7 @@ export default function ScoresTable({
   const { isV4 } = useReadPath();
   // In v4beta, scores must exclusively use events-backed endpoints (no traces-table route).
   const useEventsBackedScores = isV4;
-  // Same derivation `WidgetForm.tsx`/`ChartScores` use (`activeVersion`/
-  // `metricsVersion`) — the chart/outlier strip must read the same version
+  // The chart/outlier strip must read the same version
   // as the table's own data, or a non-beta project's trace/observation
   // breakdown would run against the events-backed view and come back empty.
   const chartViewVersion: ViewVersion = isV4 ? "v2" : "v1";
@@ -427,6 +436,9 @@ export default function ScoresTable({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     staleTime: Infinity,
+    meta: {
+      silentHttpCodes: [422],
+    },
   } as const;
 
   const filterOptionsV3 = api.scores.filterOptions.useQuery(
@@ -448,6 +460,43 @@ export default function ScoresTable({
   const filterOptions = useEventsBackedScores
     ? filterOptionsV4
     : filterOptionsV3;
+
+  const filterOptionsQueryKey = useMemo(
+    () =>
+      JSON.stringify({
+        useEventsBackedScores,
+        projectId,
+        timestampFilter: filterOptionsTimestampInput.timestampFilter,
+      }),
+    [
+      useEventsBackedScores,
+      projectId,
+      filterOptionsTimestampInput.timestampFilter,
+    ],
+  );
+  const {
+    isRetrying: isFilterOptionsUserRetrying,
+    retry: refetchFilterOptions,
+  } = useKeyedRetry(
+    filterOptionsQueryKey,
+    filterOptions.refetch,
+    filterOptions.isFetching,
+  );
+  const retryFilterOptions = useCallback(
+    (column: string) => {
+      if (!SCORES_FILTER_OPTION_COLUMNS.has(column)) return;
+      refetchFilterOptions();
+    },
+    [refetchFilterOptions],
+  );
+  const filterOptionErroredColumns =
+    filterOptions.isError && !filterOptions.data
+      ? SCORES_FILTER_OPTION_COLUMNS
+      : EMPTY_COLUMN_SET;
+  const filterOptionRetryingColumns =
+    !filterOptions.data && isFilterOptionsUserRetrying
+      ? SCORES_FILTER_OPTION_COLUMNS
+      : EMPTY_COLUMN_SET;
 
   const newFilterOptions = React.useMemo(
     () => ({
@@ -483,7 +532,8 @@ export default function ScoresTable({
   );
 
   const isSidebarFilterLoading =
-    filterOptions.isPending || environmentFilterOptions.isPending;
+    (filterOptions.isPending && !isFilterOptionsUserRetrying) ||
+    environmentFilterOptions.isPending;
 
   const { viewControllersRef, onExplicitFilterStateChange } =
     useTableViewFilterChange();
@@ -493,6 +543,9 @@ export default function ScoresTable({
       onExplicitFilterStateChange,
       isV4,
       loading: isSidebarFilterLoading,
+      erroredColumns: filterOptionErroredColumns,
+      retryingColumns: filterOptionRetryingColumns,
+      onRetryColumn: retryFilterOptions,
       implicitDefaultConfig: showAllEnvironments
         ? undefined
         : DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -520,7 +573,10 @@ export default function ScoresTable({
     };
   }, [
     disableUrlPersistence,
+    filterOptionErroredColumns,
+    filterOptionRetryingColumns,
     onExplicitFilterStateChange,
+    retryFilterOptions,
     isV4,
     isSidebarFilterLoading,
     peekContext,
@@ -734,10 +790,10 @@ export default function ScoresTable({
       size: 250,
       enableHiding: true,
       defaultHidden: true,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         if (isV4 && !scoreMetrics.data) {
-          return <Skeleton className="h-4 w-1/2" />;
+          return <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
         }
         const traceTags: string[] | undefined = row.getValue("traceTags");
         return (
@@ -929,15 +985,11 @@ export default function ScoresTable({
       defaultHidden: true,
       size: 150,
       variant: "avatar",
-      emptyValue: "",
       getUser: (author) => {
-        if (!author) return undefined;
+        if (!author?.userId) return undefined;
 
-        const { userId, name, image } = author;
-        return {
-          type: "user",
-          user: { id: userId, name, image },
-        };
+        const { name, image } = author;
+        return { type: "user", user: { name, image } };
       },
     }),
     createLinkTableColumn<ScoresTableRow>({
@@ -1181,9 +1233,13 @@ export default function ScoresTable({
       projectId={projectId}
       filterConfig={scoresFilterConfig}
       filterState={queryFilter.searchBarFilterState}
+      managedEnvironmentPolicy={queryFilter.managedEnvironmentPolicyConfig}
       setFilterState={setFiltersWrapper}
       filterOptions={newFilterOptions}
       isLoading={isSidebarFilterLoading}
+      erroredColumns={filterOptionErroredColumns}
+      retryingColumns={filterOptionRetryingColumns}
+      onRetryColumn={retryFilterOptions}
       inset={insetToolbar}
     />
   );
@@ -1205,7 +1261,8 @@ export default function ScoresTable({
           search={insetToolbar ? null : scoresSearchBar}
           toolbar={
             <DataTableToolbar
-              className={insetToolbar ? "px-4 py-2" : undefined}
+              className={insetToolbar ? "px-4 py-2" : "px-3"}
+              rowClassName={insetToolbar ? undefined : "mt-1 mb-4"}
               tableName={TableViewPresetTableName.Scores}
               leadingControls={
                 insetToolbar ? (

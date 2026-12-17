@@ -60,10 +60,8 @@ import { ObservationDetailViewHeader } from "@/src/features/traces/components/Ob
 import { TraceLogView } from "../TraceLogView/TraceLogView";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { TRACE_VIEW_CONFIG } from "@/src/features/traces/constants/traceViewConfig";
-import {
-  aggregateTraceMetrics,
-  getDescendantIds,
-} from "@/src/features/traces/fns/traceAggregation";
+import { aggregateTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
+import { getDescendantIds } from "@/src/features/traces/fns/getDescendantIds";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useSession } from "next-auth/react";
 import { ObservationPreview } from "./ObservationPreview";

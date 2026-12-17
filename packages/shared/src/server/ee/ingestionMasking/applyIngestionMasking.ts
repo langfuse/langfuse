@@ -197,7 +197,7 @@ export async function applyIngestionMasking<T>(
     // Don't retry if this was the last attempt
     if (attempt <= config.maxRetries) {
       // Small delay before retry (exponential backoff capped at 1 second)
-      const delay = Math.min(100 * Math.pow(2, attempt - 1), 1000);
+      const delay = Math.min(100 * 2 ** (attempt - 1), 1000);
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }

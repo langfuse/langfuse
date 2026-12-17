@@ -1,5 +1,5 @@
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
-import type { McpFeatureModule } from "../registry";
+import type { McpFeatureModule } from "../tools";
 import {
   handleSubmitFeedback,
   submitFeedbackTool,
@@ -7,6 +7,7 @@ import {
 
 export const feedbackFeature = {
   name: "feedback",
+  toolset: "platform",
   description:
     "Submit feedback about Langfuse skills, MCP tools, CLI, docs, or API",
   tools: [

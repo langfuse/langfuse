@@ -83,6 +83,15 @@ describe("explainSegment", () => {
     expect(explain("latency:=2")).toBe("Latency is 2 seconds.");
   });
 
+  it("reads metadata equality on an unquoted number as numeric, on a quoted one as text", () => {
+    expect(explain("metadata.attempt:=2")).toBe(
+      'Metadata "attempt" equals 2 (number).',
+    );
+    expect(explain('metadata.attempt:="2"')).toBe(
+      'Metadata "attempt" is exactly "2".',
+    );
+  });
+
   it("reads a negated comparison as its flipped operator, like the lowering", () => {
     // Comparisons and booleans invert (INVERTED_COMPARISON / !value) instead of
     // hiding, so the copy must too.
@@ -112,7 +121,7 @@ describe("explainSegment", () => {
     );
     expect(explain("totalCost:>0.5")).toBe("Total cost is above $0.5.");
     // The label already says "per second" — don't spell the unit out twice.
-    expect(explain("tps:>=50")).toBe("Tokens per second is 50 or more.");
+    expect(explain("tps:>=50")).toBe("Output tokens per second is 50 or more.");
     expect(explain("refund policy")).toBe(
       'Full-text search for "refund policy" — matches ids, names, input & output.',
     );

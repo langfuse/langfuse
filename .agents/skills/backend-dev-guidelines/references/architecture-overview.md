@@ -347,7 +347,6 @@ import {
   instrumentAsync,
   traceException,
   redis,
-  clickhouseClient,
   StorageService,
   generateLLMText,
   filterToPrisma,

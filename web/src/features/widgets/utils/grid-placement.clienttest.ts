@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { pushDownForInsertion } from "./grid-placement";
+import { compactAfterRemoval, pushDownForInsertion } from "./grid-placement";
 
 const tile = (id: string, x: number, y: number, x_size = 6, y_size = 6) => ({
   id,
@@ -65,5 +65,24 @@ describe("pushDownForInsertion", () => {
     });
 
     expect(result.find((w) => w.id === "narrow")?.y).toBe(6);
+  });
+});
+
+describe("compactAfterRemoval", () => {
+  it("closes the removed tile's gap around a remaining neighbor without changing the source layout", () => {
+    const remaining = [
+      tile("neighbor", 6, 0),
+      tile("below-left", 0, 6),
+      tile("below-right", 6, 6),
+      tile("section", 0, 12, 12, 2),
+    ];
+    const original = structuredClone(remaining);
+    expect(compactAfterRemoval(remaining)).toEqual([
+      tile("neighbor", 6, 0),
+      tile("below-left", 0, 0),
+      tile("below-right", 6, 6),
+      tile("section", 0, 12, 12, 2),
+    ]);
+    expect(remaining).toEqual(original);
   });
 });

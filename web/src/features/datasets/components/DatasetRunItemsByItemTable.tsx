@@ -4,7 +4,7 @@ import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { api } from "@/src/utils/api";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { useQueryParams, withDefault, NumberParam } from "use-query-params";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
@@ -22,12 +22,9 @@ import { useScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { convertRunItemToItemsByItemUiTableRow } from "@/src/features/datasets/lib/convertRunItemDataToUiTableRow";
-import {
-  DatasetItemIOCell,
-  TraceObservationIOCell,
-} from "@/src/features/datasets/components/DatasetIOCells";
+import { DatasetItemIOCell } from "@/src/features/datasets/components/DatasetItemIOCell";
+import { TraceObservationIOCell } from "@/src/features/datasets/components/TraceObservationIOCell";
 import { type DatasetRunItemByItemRowData } from "@/src/features/datasets/lib/types";
 
 export function DatasetRunItemsByItemTable(props: {
@@ -202,7 +199,7 @@ export function DatasetRunItemsByItemTable(props: {
       header: "Cost",
       size: 60,
       enableHiding: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
     }),
     {
       accessorKey: "scores",
@@ -211,7 +208,9 @@ export function DatasetRunItemsByItemTable(props: {
       enableHiding: true,
       defaultHidden: true,
       cell: () => {
-        return isColumnLoading ? <Skeleton className="h-3 w-1/2" /> : null;
+        return isColumnLoading ? (
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
+        ) : null;
       },
       columns: scoreColumns,
     },

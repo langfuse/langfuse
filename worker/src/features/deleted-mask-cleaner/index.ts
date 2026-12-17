@@ -1,6 +1,8 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   recordGauge,
   recordIncrement,
@@ -22,6 +24,7 @@ import {
 
 export * from "./helpers";
 
+/** @internal */
 export const DELETED_MASK_CLEANER_LOCK_KEY =
   "langfuse:clickhouse-deleted-mask-cleaner";
 

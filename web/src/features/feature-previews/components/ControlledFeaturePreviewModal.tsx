@@ -6,7 +6,9 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
+import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { belongsToSessionEvalsProject } from "@/src/features/evals/sessionEvalsAccess";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
@@ -26,13 +28,14 @@ export function ControlledFeaturePreviewModal({
   onOpenChange,
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
-  const internalViewEnabled = useInternalFeaturesEnabled();
   const { isV4 } = useReadPath();
+  const internalViewEnabled = useInternalFeaturesEnabled();
   const capture = usePostHogClientCapture();
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
         await authSession.update();
+
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
           isEnabled: variables.enabled,
@@ -55,46 +58,37 @@ export function ControlledFeaturePreviewModal({
   const onToggle = (flag: PreviewFlag) => (enabled: boolean) =>
     setFeaturePreviewEnabled.mutate({ flag, enabled });
 
-  const isTopicsEnabled =
-    internalViewEnabled ||
-    authSession.data?.user?.featureFlags.langfuseTopics === true;
-
   const isModernSessionEnabled =
     isV4 &&
     (authSession.data?.user?.featureFlags.sessionViewV2 === true ||
       authSession.data?.environment.enableExperimentalFeatures === true);
 
+  const sessionEvalsWarningReason = internalViewEnabled
+    ? "Session evals are enabled by Internal view. Switching to External view hides them unless they have been enabled for you separately."
+    : undefined;
+
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
-    ...(internalViewEnabled ||
-    authSession.data?.user?.featureFlags.unifiedTraceSessionView === true
+    reports: isInternalViewEnabled(authSession.data)
       ? {
-          unifiedTraceSessionView: {
-            enabled:
-              isV4 &&
-              authSession.data?.user?.featureFlags.unifiedTraceSessionView ===
-                true,
-            disabled: !isV4,
-            warningReason: !isV4
-              ? `Unified Trace and Session View requires ${V4_PREVIEW_LABEL}.`
-              : undefined,
-            onToggle: onToggle("unifiedTraceSessionView"),
-            isToggling: setFeaturePreviewEnabled.isPending,
-          },
+          enabled: authSession.data?.user?.featureFlags.reports === true,
+          onToggle: onToggle("reports"),
+          isToggling:
+            setFeaturePreviewEnabled.isPending &&
+            setFeaturePreviewEnabled.variables?.flag === "reports",
         }
-      : {}),
-    ...(isTopicsEnabled
+      : undefined,
+    sessionTranscriptEvals: belongsToSessionEvalsProject(authSession.data?.user)
       ? {
-          langfuseTopics: {
-            enabled: isTopicsEnabled,
-            disabled: internalViewEnabled,
-            warningReason: internalViewEnabled
-              ? "Topics is enabled by Internal view. Switching to External view hides it unless it has been enabled for you separately."
-              : undefined,
-            onToggle: onToggle("langfuseTopics"),
-            isToggling: setFeaturePreviewEnabled.isPending,
-          },
+          enabled:
+            internalViewEnabled ||
+            authSession.data?.user?.featureFlags.sessionTranscriptEvals ===
+              true,
+          disabled: internalViewEnabled,
+          warningReason: sessionEvalsWarningReason,
+          onToggle: onToggle("sessionTranscriptEvals"),
+          isToggling: setFeaturePreviewEnabled.isPending,
         }
-      : {}),
+      : undefined,
     sessionViewV2: {
       enabled: isModernSessionEnabled,
       disabled:

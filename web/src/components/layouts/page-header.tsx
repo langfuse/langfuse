@@ -9,15 +9,15 @@ import BreadcrumbComponent from "@/src/components/layouts/breadcrumb";
 import { PageHeaderControlsSlotTarget } from "@/src/components/layouts/page-header-controls-slot";
 import { InAppAiAgentButton } from "@/src/components/nav/InAppAiAgentButton";
 import { TopbarBrand } from "@/src/components/nav/TopbarBrand";
-import { useHasAppSidebar } from "@/src/components/nav/SidebarPresenceProvider";
+import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { SidebarTrigger } from "@/src/components/ui/sidebar";
 import {
   PageTabs,
   type PageTabsProps,
 } from "@/src/components/layouts/PageTabs";
 import { cn } from "@/src/utils/tailwind";
-import { type ReactNode } from "react";
+import { readingColumnClassName } from "./reading-column";
+import { type ComponentProps, type ReactNode } from "react";
 import {
   APP_SHELL_CHROME_ROW_CLASS,
   APP_SHELL_CHROME_ROW_TEST_ID,
@@ -28,6 +28,8 @@ const containerLayoutClassName =
 
 export type PageHeaderProps = {
   title: string;
+  /** Desktop only: the title renames in place. `title` is the saved name. */
+  rename?: ComponentProps<typeof EntityTitle>["rename"];
   breadcrumb?: { name: string; href?: string }[];
   actionButtonsLeft?: React.ReactNode; // Right-side actions (buttons, etc.)
   actionButtonsRight?: React.ReactNode; // Right-side actions (buttons, etc.)
@@ -52,6 +54,7 @@ export type PageHeaderProps = {
   itemType?: LangfuseItemType;
   /** Replaces the entity icon immediately before the title. */
   titleTabs?: EntityTitleTabsProps;
+  titleLayout?: "full" | "reading";
   container?: boolean;
   tabsProps?: PageTabsProps;
   className?: string;
@@ -69,6 +72,7 @@ export type PageHeaderProps = {
 
 const PageHeader = ({
   title,
+  rename,
   itemType,
   titleTabs,
   actionButtonsLeft,
@@ -77,6 +81,7 @@ const PageHeader = ({
   breadcrumb,
   help,
   titleTooltip,
+  titleLayout = "full",
   tabsProps,
   container = false,
   className,
@@ -87,13 +92,14 @@ const PageHeader = ({
   breadcrumbBadges,
   hideTitleRow = false,
 }: PageHeaderProps) => {
-  const hasAppSidebar = useHasAppSidebar();
+  const appNavigation = useAppNavigation();
   const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
-  // The sidebar trigger + brand mark only make sense where a real AppSidebar
+  // The sidebar control + brand mark only make sense where a real sidebar
   // exists to toggle/mirror. On the sidebar-less MinimalLayout (public/shared
   // trace and session views) show the page's own leadingControl instead — no
   // hamburger opening an empty sheet, no orphaned brand mark.
-  const showSidebarChrome = showSidebarTrigger && hasAppSidebar;
+  const SidebarControl =
+    showSidebarTrigger && appNavigation ? appNavigation.SidebarControl : null;
   return (
     <div
       className={cn([
@@ -123,10 +129,11 @@ const PageHeader = ({
             )}
           >
             <div className="flex min-h-[43px] min-w-0 flex-wrap items-center gap-2">
-              {showSidebarChrome ? (
+              {SidebarControl ? (
                 <>
-                  {/* Above the breadcrumb trigger, whose box reaches under it. */}
-                  <SidebarTrigger className="relative z-10" />
+                  <div className="relative z-10 flex items-center">
+                    <SidebarControl />
+                  </div>
                   {/* Brand the app in the top bar while the sidebar (which
                       owns the logo) is off-canvas below `md`. Hidden on
                       desktop where the sidebar logo is visible. */}
@@ -158,7 +165,9 @@ const PageHeader = ({
             className={cn(
               "flex w-full flex-wrap items-center justify-between gap-1 px-4 md:flex-nowrap",
               divider ? "min-h-11 py-1" : "min-h-0 pt-3 pb-0",
-              container && containerLayoutClassName,
+              titleLayout === "reading"
+                ? readingColumnClassName
+                : container && containerLayoutClassName,
             )}
           >
             {/* Left side content */}
@@ -174,6 +183,7 @@ const PageHeader = ({
                     as="h2"
                     type={titleTabs ? undefined : itemType}
                     title={title}
+                    rename={rename}
                     tooltip={titleTooltip}
                     help={help}
                     data-testid="page-header-title"

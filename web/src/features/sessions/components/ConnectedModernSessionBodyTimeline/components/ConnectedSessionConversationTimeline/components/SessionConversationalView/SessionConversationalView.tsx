@@ -10,7 +10,10 @@ import {
   SessionConversationSidebar,
   type SessionConversationSidebarTrace,
 } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationSidebar/SessionConversationSidebar";
-import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { type SessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
 import { getSessionTranscriptRows } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptRows";
 import { getSessionToolStatus } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/getSessionToolStatus";
@@ -27,7 +30,7 @@ export function SessionConversationalView(
           ComponentProps<typeof SessionConversationSidebar>,
           { state: "loaded" }
         >,
-        "traces" | "activeTraceId"
+        "traces" | "activeTraceId" | "sidebarToggle"
       > & {
         searchQuery: string;
         isSearchPending: boolean;
@@ -36,13 +39,16 @@ export function SessionConversationalView(
     customization?: ComponentProps<
       typeof SessionConversationSidebar
     >["customization"];
-    traces: readonly (ComponentProps<
-      typeof SessionConversationTimeline
-    >["traces"][number] & { trace: EventSessionTrace })[];
+    traces: readonly (SessionConversationTimelineTraceItem & {
+      trace: EventSessionTrace;
+    })[];
     controller: SessionConversationTimelineController;
+    initialTraceId?: string;
+    sidebarMode: "fixed" | "collapsible";
   },
 ) {
   const { customization } = props;
+  const sidebarPlacedRef = useRef(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const [collapsedTraceIds, setCollapsedTraceIds] = useState<Set<string>>(
     new Set(),
@@ -94,7 +100,7 @@ export function SessionConversationalView(
           range.setStart(node, offsets[index] ?? index);
           range.setEnd(
             node,
-            offsets.length
+            offsets.length > 0
               ? offsets[index + query.length - 1]! + 1
               : index + query.length,
           );
@@ -203,21 +209,6 @@ export function SessionConversationalView(
             ];
           });
       })();
-      const matchesTraceName =
-        props.searchQuery.length > 0 &&
-        (item.trace.name ?? "")
-          .toLowerCase()
-          .includes(props.searchQuery.toLowerCase());
-      const matchingRows =
-        props.searchQuery && !matchesTraceName && transcriptRows
-          ? transcriptRows.filter((row) =>
-              `${row.role} ${row.label}`
-                .toLowerCase()
-                .includes(props.searchQuery.toLowerCase()),
-            )
-          : transcriptRows;
-      if (props.searchQuery && !matchesTraceName && matchingRows?.length === 0)
-        continue;
       const threadVisibility =
         item.state.type === "transcript"
           ? getSessionTranscriptThreads(item.state.result.transcript)
@@ -236,7 +227,7 @@ export function SessionConversationalView(
                 props.traces[item.traceIndex - 1]!.trace,
                 item.trace,
               ),
-        transcriptRows: matchingRows,
+        transcriptRows,
         emptyTranscriptReason:
           transcriptRows?.length === 0 ? emptyTranscriptReason : undefined,
         threadCount: threadVisibility?.visibleThreads.length,
@@ -250,7 +241,11 @@ export function SessionConversationalView(
       : {
           ...props,
           traces: sidebarTraces,
-          activeTraceId: props.controller.activeItemId ?? undefined,
+          initialTraceId: props.initialTraceId,
+          activeTraceId:
+            !props.controller.entrySettled && props.initialTraceId
+              ? props.initialTraceId
+              : (props.controller.activeItemId ?? undefined),
           onSelect: (...args: Parameters<typeof props.onSelect>) => {
             const item = timelineItems[args[0]];
             if (item) {
@@ -266,18 +261,27 @@ export function SessionConversationalView(
         };
   return (
     <SessionViewLayout
+      sidebarMode={props.sidebarMode}
       search={props.state === "loaded" ? props.search : ""}
       isLoading={props.state === "loading"}
-      renderSidebar={(onNavigate) =>
+      renderSidebar={(onNavigate, sidebarToggle) =>
         sidebarProps.state === "loading" ? (
           <SessionConversationSidebar
             state="loading"
             customization={customization}
+            sidebarToggle={sidebarToggle}
           />
         ) : (
           <SessionConversationSidebar
             {...sidebarProps}
+            initialTraceId={
+              sidebarPlacedRef.current ? undefined : props.initialTraceId
+            }
+            onInitialPlacement={() => {
+              sidebarPlacedRef.current = true;
+            }}
             customization={customization}
+            sidebarToggle={sidebarToggle}
             onSelect={(...args) => {
               sidebarProps.onSelect(...args);
               onNavigate();
@@ -291,10 +295,24 @@ export function SessionConversationalView(
         className="bg-card dark:bg-background relative h-full min-h-0 min-w-0"
       >
         <style>{`::highlight(${highlightName}) { background-color: ${searchQuery ? "hsl(var(--find-match-background))" : "transparent"}; color: ${searchQuery ? "hsl(var(--foreground))" : "inherit"}; }`}</style>
-        <SessionConversationTimeline
-          traces={timelineItems}
-          controller={props.controller}
-        />
+        <div
+          className={
+            props.controller.entrySettled
+              ? "h-full min-h-0"
+              : "invisible h-full min-h-0"
+          }
+        >
+          <SessionConversationTimeline
+            variant="ready"
+            traces={timelineItems}
+            controller={props.controller}
+          />
+        </div>
+        {props.controller.entrySettled ? null : (
+          <div className="absolute inset-0 overflow-auto">
+            <SessionConversationTimeline variant="loading" />
+          </div>
+        )}
       </div>
     </SessionViewLayout>
   );

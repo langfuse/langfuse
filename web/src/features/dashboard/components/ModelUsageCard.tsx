@@ -1,11 +1,12 @@
-/* eslint-disable @repo/no-style-props */
+import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import {
   extractTimeSeriesData,
   fillMissingValuesAndTransform,
 } from "@/src/features/dashboard/components/hooks";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
-import { costFormatter, compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { api } from "@/src/utils/api";
 import {
   type DashboardDateRangeAggregationOption,
@@ -13,7 +14,7 @@ import {
 } from "@/src/utils/date-range-utils";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import { useModelSelection } from "@/src/features/dashboard/hooks/useModelSelection";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
@@ -23,7 +24,8 @@ import { useMemo } from "react";
 
 export const ModelUsageCard = ({
   actions,
-  className,
+  actionsForSelection,
+  fillHeight = false,
   projectId,
   globalFilterState,
   agg,
@@ -37,7 +39,9 @@ export const ModelUsageCard = ({
   sync,
 }: {
   actions?: DataCardActions;
-  className?: string;
+  actionsForSelection?: PresetSelectionActions;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   agg: DashboardDateRangeAggregationOption;
@@ -72,8 +76,7 @@ export const ModelUsageCard = ({
   const hasModelSelection = selectedModels.length > 0 && allModels.length > 0;
   const isModelUsageEnabled = !isLoading && hasModelSelection;
 
-  const modelUsageQuery: QueryType = {
-    view: "observations",
+  const modelUsageQuery = dashboardQuery(metricsVersion, "observations", {
     dimensions: [{ field: "providedModelName" }],
     metrics: [
       { measure: "totalCost", aggregation: "sum" },
@@ -101,7 +104,7 @@ export const ModelUsageCard = ({
     fromTimestamp: fromTimestamp.toISOString(),
     toTimestamp: toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const queryResult = useScheduledDashboardExecuteQuery(
     {
@@ -316,7 +319,7 @@ export const ModelUsageCard = ({
     {
       tabTitle: "Cost by model",
       data: costByModel,
-      totalMetric: costFormatter(totalCost),
+      totalMetric: formatUsd(totalCost, { style: "adaptive" }),
       metricDescription: `Cost`,
       chartMetricLabel: "USD",
       chartUnit: "USD",
@@ -324,7 +327,7 @@ export const ModelUsageCard = ({
     {
       tabTitle: "Cost by type",
       data: costByType,
-      totalMetric: costFormatter(totalCost),
+      totalMetric: formatUsd(totalCost, { style: "adaptive" }),
       metricDescription: `Cost`,
       chartMetricLabel: "USD",
       chartUnit: "USD",
@@ -333,8 +336,8 @@ export const ModelUsageCard = ({
       tabTitle: "Usage by model",
       data: unitsByModel,
       totalMetric: totalTokens
-        ? compactNumberFormatter(totalTokens)
-        : compactNumberFormatter(0),
+        ? formatNumber(totalTokens, { notation: "compact" })
+        : formatNumber(0, { notation: "compact" }),
       metricDescription: `Units`,
       chartMetricLabel: "Tokens",
       chartUnit: "tokens",
@@ -343,8 +346,8 @@ export const ModelUsageCard = ({
       tabTitle: "Usage by type",
       data: unitsByType,
       totalMetric: totalTokens
-        ? compactNumberFormatter(totalTokens)
-        : compactNumberFormatter(0),
+        ? formatNumber(totalTokens, { notation: "compact" })
+        : formatNumber(0, { notation: "compact" }),
       metricDescription: `Units`,
       chartMetricLabel: "Tokens",
       chartUnit: "tokens",
@@ -358,10 +361,15 @@ export const ModelUsageCard = ({
   );
 
   return (
-    <div className={className}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
-        actions={actions}
+        actions={
+          actionsForSelection?.({
+            models: selectedModels,
+            activeTab: tabs.value,
+          }) ?? actions
+        }
         title="Model Usage"
         tabs={tabs}
         content={

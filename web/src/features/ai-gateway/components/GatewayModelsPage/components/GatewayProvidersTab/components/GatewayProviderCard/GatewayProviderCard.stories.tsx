@@ -69,3 +69,14 @@ export const CredentialRejected = meta.story({
 export const LoadingModels = meta.story({
   args: { modelCount: "loading" as const },
 });
+
+export const WithUnpricedModels = meta.story({
+  args: {
+    status: "ENABLED" as const,
+    credential: "sk-pro...15oA",
+    modelCount: { enabled: 18, total: 18 },
+    unpricedModelCount: 5,
+    unpricedModelsHref:
+      "/organization/org-story/ai-gateway/models?tab=models&price=unpriced",
+  },
+});

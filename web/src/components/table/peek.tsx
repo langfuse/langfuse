@@ -16,6 +16,7 @@ import { urlSearchParamsToQuery } from "@/src/utils/navigation";
 import { PeekTableStateProvider } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 import { PeekHeader } from "@/src/components/table/peek/PeekHeader";
 import { usePeekPanelState } from "@/src/components/table/peek/usePeekPanelState";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 import { shouldIgnoreOutsideInteraction } from "@/src/utils/outside-interaction";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
@@ -86,6 +87,7 @@ type TablePeekViewProps = Pick<
   titleTabs?: React.ComponentProps<typeof PeekHeader>["titleTabs"];
   defaultWidthTarget?: HTMLElement | null;
   widthStorageKey?: string;
+  maxWidthPx?: number;
   /**
    * Item-specific header actions (star / publish / delete …), shared with the
    * full detail page so the peek and the page expose the same controls.
@@ -141,6 +143,7 @@ const TOAST_LAYER: LayerName = "toast";
  * All checks run against the pointer event's `target`, not
  * `document.activeElement` — `onPointerDownOutside` fires on pointer-down,
  * before focus has moved to the clicked element.
+ * @internal
  */
 export const shouldKeepPeekOpenOnOutsideInteraction = (
   target: EventTarget | null,
@@ -197,7 +200,9 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
   // replace (not push) so toggling expand/collapse doesn't spam history.
   const setExpanded = useCallback(
     (expanded: boolean) => {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(
+        new URL(router.asPath, window.location.origin).search,
+      );
       const currentlyExpanded =
         params.get(PEEK_VIEW_PARAM) === PEEK_VIEW_EXPANDED;
       // No-op when the flag already matches: skip the redundant shallow
@@ -246,6 +251,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     ),
   });
   const ignoredSelectors = props.peekEventOptions?.ignoredSelectors ?? [];
+  const pageArea = usePageArea();
 
   // Gate the first render on mount so we never paint the desktop sheet before
   // `useIsHandheld` resolves (which would flash the wrong shell on a mobile
@@ -263,6 +269,8 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     preventDefault: () => void;
   }) => {
     if (
+      (typeof router.query.sessionPeek === "string" &&
+        document.querySelector("[data-session-trace-peek]") !== null) ||
       shouldKeepPeekOpenOnOutsideInteraction(event.target, ignoredSelectors)
     ) {
       event.preventDefault();
@@ -273,6 +281,14 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
     // Open is driven by row clicks / detail-page navigation; we only react to
     // close requests (Escape, swipe-down, click-outside, the close button).
     if (open) return;
+    // Hidden with the page, there is nothing on screen to dismiss.
+    if (pageArea.isHidden) return;
+    // A stale URL parameter alone must not block dismissal.
+    if (
+      typeof router.query.sessionPeek === "string" &&
+      document.querySelector("[data-session-trace-peek]") !== null
+    )
+      return;
     props.closePeek();
   };
 
@@ -344,6 +360,12 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
               but give portaled child dialogs the same non-modal host as desktop. */}
           <Sheet open={!!itemId} onOpenChange={handleOpenChange} modal={false}>
             <DrawerContent
+              data-peek-content=""
+              style={
+                props.maxWidthPx !== undefined
+                  ? { maxWidth: props.maxWidthPx, marginLeft: "auto" }
+                  : undefined
+              }
               portalLayer="modal"
               size="full"
               className="min-h-screen-with-banner top-[calc(var(--banner-offset)+10px)] bottom-0 gap-0 p-0"
@@ -367,7 +389,12 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
             <SheetPrimitive.Content
               aria-describedby={undefined}
               data-peek-content=""
-              style={panel.panelStyle}
+              style={{
+                ...panel.panelStyle,
+                ...(props.maxWidthPx !== undefined
+                  ? { maxWidth: props.maxWidthPx, minWidth: 0 }
+                  : {}),
+              }}
               onPointerDownOutside={preventDismissOnKeptOpen}
               onInteractOutside={preventDismissOnKeptOpen}
               // Never close because focus moved out (e.g. into a portaled
@@ -387,6 +414,9 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                 "shadow-[-12px_0_32px_-16px_hsl(var(--foreground)/0.3)] dark:shadow-[-12px_0_32px_-16px_hsl(var(--background)/0.3)]",
                 "data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=closed]:duration-100 data-[state=open]:duration-100",
                 "has-[[data-peek-layout=review-navigation]]:min-w-[min(1120px,var(--peek-max-width))] has-[[data-peek-layout=review]]:min-w-[min(800px,var(--peek-max-width))]",
+                // The panel portals out of the page, so it hides with it
+                // explicitly.
+                pageArea.isHidden && "hidden",
                 panel.isResizing && "select-none",
               )}
             >

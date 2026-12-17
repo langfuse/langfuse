@@ -12,6 +12,17 @@ pub(crate) fn authorization(service_key: &str, credential: &str, timestamp: u64)
     format!("HMAC timestamp={timestamp},signature={signature}")
 }
 
+/// Non-reversible 64-bit deployment token carried in `langfuse-gateway-hop`.
+/// Both Web and `ai-gateway` derive this from the shared service key so self-loops
+/// reject on hop 1 while chains across distinct deployments remain allowed.
+pub(crate) fn hop_token(service_key: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"langfuse-gateway-hop-v1\n");
+    hasher.update(service_key.as_bytes());
+    let digest = hasher.finalize();
+    lowercase_hex(digest.get(..8).unwrap_or(&digest))
+}
+
 fn lowercase_hex(bytes: &[u8]) -> String {
     let mut encoded = String::with_capacity(bytes.len() * 2);
     for byte in bytes {

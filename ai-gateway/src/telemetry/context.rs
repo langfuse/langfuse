@@ -109,7 +109,20 @@ const AGENT_HEADERS: [&str; 13] = [
     "x-parent-session-id",
 ];
 
-#[derive(Serialize)]
+/// Extracts the caller's session ID using the same header, baggage, and agent
+/// precedence as Langfuse generation telemetry, including body `client_metadata`.
+pub(crate) fn session_id_from_request(
+    headers: &HeaderMap,
+    client_metadata: Option<&Map<String, Value>>,
+) -> Option<String> {
+    GenerationContext::from_request(headers, client_metadata)
+        .attributes
+        .get("session.id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+#[derive(Clone, Serialize)]
 pub(super) struct GenerationContext {
     pub trace_id: String,
     pub observation_id: String,
@@ -121,6 +134,12 @@ pub(super) struct GenerationContext {
 }
 
 impl GenerationContext {
+    pub(super) fn with_new_observation_id(&self) -> Self {
+        let ids = RandomIdGenerator::default();
+        let mut next = self.clone();
+        next.observation_id = ids.new_span_id().to_string();
+        next
+    }
     #[cfg(test)]
     pub(super) fn from_headers(headers: &HeaderMap) -> Self {
         Self::from_request(headers, None)
@@ -502,7 +521,9 @@ fn agent_trace_id(name: &str, session_id: Option<&str>, turn_id: &str) -> String
     hasher.update(turn_id.as_bytes());
     let digest = hasher.finalize();
     let mut trace_id = [0; 16];
-    trace_id.copy_from_slice(&digest[..16]);
+    for (dst, &src) in trace_id.iter_mut().zip(digest.iter()) {
+        *dst = src;
+    }
     if trace_id.iter().all(|byte| *byte == 0) {
         trace_id[15] = 1;
     }

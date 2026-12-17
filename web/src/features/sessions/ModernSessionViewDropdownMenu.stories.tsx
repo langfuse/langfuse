@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";

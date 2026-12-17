@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-null-render, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
@@ -34,7 +34,6 @@ import { getExistingEvaluators } from "@/src/features/experiments/hooks/useExper
 import { useExperimentV2EvaluatorSelection } from "@/src/features/experiments/hooks/useExperimentV2EvaluatorSelection";
 import { getFinalModelParams } from "@/src/utils/getFinalModelParams";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   CreateExperimentData,
   type CreateExperiment,
@@ -60,24 +59,6 @@ import {
   PROMPT_TOOL_STRUCTURED_OUTPUT_CONFLICT_MESSAGE,
   PromptType,
 } from "@langfuse/shared";
-
-const LegacyExperimentNameValidation = ({
-  projectId,
-  datasetId,
-  form,
-}: {
-  projectId: string;
-  datasetId: string;
-  form: UseFormReturn<any>;
-}) => {
-  useExperimentNameValidation({
-    projectId,
-    datasetId,
-    form,
-  });
-
-  return null;
-};
 
 export const MultiStepExperimentForm = ({
   projectId,
@@ -176,6 +157,13 @@ export const MultiStepExperimentForm = ({
 
   const datasetId = form.watch("datasetId");
   const datasetVersion = form.watch("datasetVersion") as Date | undefined;
+
+  useExperimentNameValidation({
+    projectId,
+    datasetId,
+    form,
+    enabled: enableLegacyNameValidation,
+  });
 
   // Reset dataset version when dataset changes
   useEffect(() => {
@@ -507,7 +495,7 @@ export const MultiStepExperimentForm = ({
         ? v2EvaluatorSelection.isPending
         : !!datasetId && !evaluators.data))
   ) {
-    return <Skeleton className="min-h-[70dvh] w-full" />;
+    return <div className="bg-skeleton min-h-[70dvh] w-full rounded-md" />;
   }
 
   // Prepare grouped props
@@ -603,13 +591,6 @@ export const MultiStepExperimentForm = ({
           to learn more.
         </DialogDescription>
       </DialogHeader>
-      {enableLegacyNameValidation && (
-        <LegacyExperimentNameValidation
-          projectId={projectId}
-          datasetId={datasetId}
-          form={form}
-        />
-      )}
       <Form {...form}>
         <form className="space-y-6" onSubmit={form.handleSubmit(onSubmit)}>
           <DialogBody>

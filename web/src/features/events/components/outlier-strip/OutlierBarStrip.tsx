@@ -75,8 +75,6 @@ export type OutlierBarStripProps = {
    * readable while outliers still dominate.
    */
   scale?: "linear" | "sqrt";
-  /** 1px baseline tick where observations exist but carry no metric data. */
-  showActivityTicks?: boolean;
   /** Sparse time labels under the gridline ticks. */
   showTimeLabels?: boolean;
   onSelectBucket?: (
@@ -106,7 +104,6 @@ export function OutlierBarStrip({
   // readable under 10-40x outliers; 50px height tuned 2026-07-28.
   heightPx = 50,
   scale = "sqrt",
-  showActivityTicks = true,
   showTimeLabels = true,
   onSelectBucket,
   onPreviewPinned,
@@ -249,7 +246,7 @@ export function OutlierBarStrip({
           if (bin.value === null) {
             // Observations without metric data get a subtle activity tick so the
             // strip never reads "nothing happened" when data is merely absent.
-            return showActivityTicks && bin.count > 0 ? (
+            return bin.count > 0 ? (
               <rect
                 key={i}
                 x={i * slotPx}
@@ -323,7 +320,6 @@ export function OutlierBarStrip({
     metric,
     scale,
     hasData,
-    showActivityTicks,
     showTimeLabels,
   ]);
 

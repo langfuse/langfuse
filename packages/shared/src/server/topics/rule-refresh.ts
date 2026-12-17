@@ -4,9 +4,12 @@ import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseConflictError } from "../../errors/ConflictError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { TooManyRequestsError } from "../../errors/TooManyRequestsError";
-import { TOPICS_MAX_SELECTION_RANGE_MS } from "../../topics";
+import {
+  TOPIC_RULE_REFRESH_COOLDOWN_MS,
+  TOPICS_MAX_SELECTION_RANGE_MS,
+} from "../../topics";
 import { redis } from "../redis/redis";
-import { getEnabledTopicsModels } from "./model-config";
+import { getTopicsModels } from "./model-config";
 import {
   createTopicRun,
   getTopicRule,
@@ -15,8 +18,8 @@ import {
 } from "./postgres";
 import { enqueueTopicRuleRefit } from "./queue";
 import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
-
-export const TOPIC_RULE_REFRESH_COOLDOWN_MS = 15 * 60_000;
+import { liveOpenRunWhere, staleOpenRunWhere } from "./open-runs";
+import { isTopicRuleInFacetBackfill } from "./facet-updates";
 
 export type TopicRuleRefreshStatus = {
   /** When the next manual refresh may start; null when it may start now. */
@@ -29,18 +32,25 @@ export type TopicRuleRefreshStatus = {
 const cooldownKey = (projectId: string, ruleId: string) =>
   `topics:rule-refresh:{${projectId}}:${ruleId}`;
 
+export async function clearTopicRuleRefreshCooldown(
+  projectId: string,
+  ruleId: string,
+): Promise<void> {
+  await redis?.del(cooldownKey(projectId, ruleId));
+}
+
 /** The refresh status of each rule, in order; setup's fits are not refreshes. */
 export async function getTopicRuleRefreshStatuses(
   projectId: string,
   ruleIds: string[],
 ): Promise<TopicRuleRefreshStatus[]> {
-  if (!ruleIds.length) return [];
+  if (ruleIds.length === 0) return [];
   const [open, cooldowns, setups] = await Promise.all([
     prisma.topicClusteringRun.findMany({
       where: {
         projectId,
         ruleId: { in: ruleIds },
-        status: { in: ["pending", "running"] },
+        ...liveOpenRunWhere(new Date()),
       },
       distinct: ["ruleId"],
       select: { ruleId: true },
@@ -87,16 +97,38 @@ export async function startTopicRuleRefresh({
   const rule = await getTopicRule(projectId, ruleId);
   if (!rule) throw new LangfuseNotFoundError("Topic rule not found.");
   if (rule.enabled === false)
-    throw new InvalidRequestError("Turn on live updates to refresh this map.");
-  const models = (await getEnabledTopicsModels([projectId])).get(projectId);
+    throw new LangfuseConflictError(
+      "Turn on live updates to refresh this map.",
+    );
+  const models = await getTopicsModels(projectId);
   if (!models)
-    throw new InvalidRequestError(
-      "Turn on automatic processing to refresh this map.",
+    throw new LangfuseConflictError(
+      "Choose Topics models before refreshing this map.",
+    );
+  if (models.blockedAt)
+    throw new LangfuseConflictError(
+      "Topics processing is blocked. Check the project's model connections.",
     );
   if (isTopicRuleSetupActive(await readTopicRuleSetup(projectId, ruleId)))
     throw new LangfuseConflictError(
       "This map's first topics are still being built.",
     );
+  if (await isTopicRuleInFacetBackfill(projectId, ruleId))
+    throw new LangfuseConflictError(
+      "This map is being updated to new facet versions.",
+    );
+  await prisma.topicClusteringRun.updateMany({
+    where: {
+      projectId,
+      ruleId,
+      ...staleOpenRunWhere(now),
+    },
+    data: {
+      status: "failed",
+      error: "Interrupted; replaced by a manual refresh.",
+      finishedAt: now,
+    },
+  });
   const openRuns = await prisma.topicClusteringRun.count({
     where: { projectId, ruleId, status: { in: ["pending", "running"] } },
   });
@@ -114,7 +146,7 @@ export async function startTopicRuleRefresh({
       ? [{ facetId: facet.id, facetVersion: version }]
       : [];
   });
-  if (!facets.length)
+  if (facets.length === 0)
     throw new InvalidRequestError("This map has no questions to refresh.");
   const runs = facets.map((facet) => ({
     ...facet,
@@ -135,7 +167,7 @@ export async function startTopicRuleRefresh({
   );
   if (claimed !== "OK")
     throw new TooManyRequestsError(
-      "This map was refreshed less than 15 minutes ago.",
+      `This map was refreshed less than ${TOPIC_RULE_REFRESH_COOLDOWN_MS / 60_000} minutes ago.`,
     );
   try {
     for (const run of runs) {
@@ -154,6 +186,8 @@ export async function startTopicRuleRefresh({
           },
           // Lets the fit fall back to small-sample mode instead of skipping.
           refresh: true,
+          // Nightly fits and backfills can also use the small-sample fallback.
+          manualRefresh: true,
           // A provisional map still awaits seeded summaries; the next nightly refit must include them.
           ...((current?.config as Record<string, unknown> | undefined)
             ?.provisional === true && { provisional: true }),

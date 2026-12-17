@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
 import {
   topicsAutomaticProcessingSchema,
@@ -46,7 +47,7 @@ export async function saveTopicsSetup(
     ? rules.find((rule) => rule.id === setup.ruleId)
     : undefined;
   if (setup.ruleId && !existing)
-    throw new InvalidRequestError("Topic rule not found in this project.");
+    throw new LangfuseNotFoundError("Topic rule not found in this project.");
   const sendsRuleFields =
     setup.facets !== undefined ||
     setup.customFacetIds !== undefined ||
@@ -144,8 +145,9 @@ async function writeModelsAndReadiness<T>(
 
 /**
  * Turns automatic processing of new traces on or off. Turning it on requires all
- * three stored models and re-tests them after a pause; either direction clears
- * a pause.
+ * three stored models and re-tests them before clearing a provider block.
+ * It needs the saved setup, not a rule: a project whose maps were all
+ * deleted turns it on before creating the next map.
  * Sampling is written only to the rule named by `ruleId`.
  */
 export async function setTopicsAutomaticProcessing(
@@ -163,13 +165,13 @@ export async function setTopicsAutomaticProcessing(
     prisma.topicConfig.findUnique({ where: { projectId } }),
     listTopicRules(projectId),
   ]);
-  if (!config || !rules.length)
+  if (!config)
     throw new InvalidRequestError(
       "Save the Topics setup in Configure Topics first.",
     );
   const rule = ruleId ? rules.find((item) => item.id === ruleId) : undefined;
   if (ruleId && !rule)
-    throw new InvalidRequestError("Topic rule not found in this project.");
+    throw new LangfuseNotFoundError("Topic rule not found in this project.");
   if (enabled) await checkStoredTopicsModels(config);
 
   await prisma.$transaction(async (tx) => {
@@ -177,9 +179,9 @@ export async function setTopicsAutomaticProcessing(
       where: { projectId },
       data: {
         enabled,
-        blockedAt: null,
-        blockReason: null,
+        // "Keep off" dismisses the notice without authorizing paid work.
         blockMessage: null,
+        ...(enabled ? { blockedAt: null, blockReason: null } : {}),
         updatedBy: userId,
       },
     });

@@ -1,31 +1,21 @@
-import { useStore } from "zustand";
-
 import { TestRunButton } from "@/src/features/evals/v2/components/Evaluators/Testing/components/TestRunButton/TestRunButton";
 import { useEvaluatorTestAvailability } from "@/src/features/evals/v2/hooks/useEvaluatorTestAvailability";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 export function TestRunCard({
   projectId,
-  store,
-  hasValidModel,
   onRunTest,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
-  hasValidModel: boolean;
   onRunTest: () => void;
 }) {
-  const selectedSampleLabel = useStore(store, (state) => {
+  const selectedSampleLabel = useEvaluatorSetupStore((state) => {
     const observation = state.selectedObservation;
     return observation
       ? (observation.name ?? observation.traceName ?? observation.id)
       : null;
   });
-  const disabledReason = useEvaluatorTestAvailability({
-    projectId,
-    store,
-    hasValidModel,
-  });
+  const disabledReason = useEvaluatorTestAvailability(projectId);
 
   return (
     <div className="bg-card text-card-foreground flex min-h-40 flex-col items-center justify-center gap-3 rounded-md border p-6 text-center">

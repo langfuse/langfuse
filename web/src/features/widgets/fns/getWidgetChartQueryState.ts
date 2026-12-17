@@ -1,6 +1,6 @@
 import { RESOURCE_LIMIT_ERROR_MESSAGE } from "@langfuse/shared";
 import { type useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { type Visualization } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 
 export function getWidgetChartQueryState({
   isPending,

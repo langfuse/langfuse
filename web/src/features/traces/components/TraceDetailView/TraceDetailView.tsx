@@ -7,7 +7,6 @@ import { type ObservationReturnTypeWithMetadata } from "@/src/server/api/routers
 import { type WithStringifiedMetadata } from "@/src/utils/clientSideDomainTypes";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useCallback, useMemo, useState } from "react";
 import { cn } from "@/src/utils/tailwind";
 import { IO_STICKY_HEADERS_CLASS } from "@/src/features/traces/constants/ioSectionClasses";
@@ -93,10 +92,10 @@ function TraceDetailViewLoading() {
           <div className="flex min-h-0 w-full flex-1 flex-col gap-6 overflow-auto px-4 pt-4 pb-4">
             {LOADING_SECTIONS.map((section) => (
               <div key={section} className="space-y-2">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-3 w-full" />
-                <Skeleton className="h-3 w-11/12" />
-                <Skeleton className="h-3 w-2/3" />
+                <div className="bg-skeleton h-4 w-20 rounded-md" />
+                <div className="bg-skeleton h-3 w-full rounded-md" />
+                <div className="bg-skeleton h-3 w-11/12 rounded-md" />
+                <div className="bg-skeleton h-3 w-2/3 rounded-md" />
               </div>
             ))}
           </div>
