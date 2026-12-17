@@ -1,14 +1,7 @@
-/* oxlint-disable default-param-last -- baseline before rule enablement */
 import {
   formatLocalIsoDate,
   type Accuracy,
 } from "@/src/fns/formatting/formatLocalIsoDate.pure";
-
-export const setBeginningOfDay = (date: Date) => {
-  const newDate = new Date(date);
-  newDate.setHours(0, 0, 0, 0);
-  return newDate;
-};
 
 export const setEndOfDay = (date: Date) => {
   const newDate = new Date(date);
