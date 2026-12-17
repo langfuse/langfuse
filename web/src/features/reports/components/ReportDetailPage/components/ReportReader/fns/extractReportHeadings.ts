@@ -16,6 +16,12 @@ export type ExtractedReportHeadings = {
   headingIdsByPath: ReadonlyMap<string, string>;
 };
 
+type RawHeading = {
+  path: string;
+  text: string;
+  level: ReportHeading["level"];
+};
+
 function extractInlineText(nodes: ReportTextNode[] | undefined): string {
   if (!nodes) return "";
   let result = "";
@@ -44,30 +50,19 @@ function createHeadingSlug(text: string, fallbackIndex: number): string {
 function collectHeadingsFromNodes(
   nodes: ReportTextNode[],
   pathPrefix: string,
-  headings: ReportHeading[],
-  headingIdsByPath: Map<string, string>,
-  usedIds: Set<string>,
-) {
+): RawHeading[] {
+  const results: RawHeading[] = [];
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index];
     const nodePath = `${pathPrefix}.${index}`;
     if (node.type === "heading") {
       const text = extractInlineText(node.content);
       if (!text) continue;
-      const baseId = `report-heading-${createHeadingSlug(text, headings.length + 1)}`;
-      let id = baseId;
-      let suffix = 2;
-      while (usedIds.has(id)) {
-        id = `${baseId}-${suffix}`;
-        suffix += 1;
-      }
-      usedIds.add(id);
-      headings.push({
-        id,
+      results.push({
+        path: nodePath,
         text,
         level: node.attrs.level as ReportHeading["level"],
       });
-      headingIdsByPath.set(nodePath, id);
       continue;
     }
     if (
@@ -76,26 +71,18 @@ function collectHeadingsFromNodes(
       node.type === "ordered_list" ||
       node.type === "list_item"
     ) {
-      collectHeadingsFromNodes(
-        node.content,
-        nodePath,
-        headings,
-        headingIdsByPath,
-        usedIds,
-      );
+      results.push(...collectHeadingsFromNodes(node.content, nodePath));
     }
   }
+  return results;
 }
 
 function collectHeadingsFromBlock(
   value: unknown,
   blockPath: string,
   depth: number,
-  headings: ReportHeading[],
-  headingIdsByPath: Map<string, string>,
-  usedIds: Set<string>,
-) {
-  if (depth > MAX_REPORT_NESTING) return;
+): RawHeading[] {
+  if (depth > MAX_REPORT_NESTING) return [];
   const rowChildren =
     typeof value === "object" &&
     value !== null &&
@@ -110,48 +97,43 @@ function collectHeadingsFromBlock(
       : undefined;
 
   if (rowChildren) {
-    for (let index = 0; index < rowChildren.length; index++) {
-      collectHeadingsFromBlock(
-        rowChildren[index],
-        `${blockPath}.${index}`,
-        depth + 1,
-        headings,
-        headingIdsByPath,
-        usedIds,
-      );
-    }
-    return;
+    return rowChildren.flatMap((child, index) =>
+      collectHeadingsFromBlock(child, `${blockPath}.${index}`, depth + 1),
+    );
   }
 
   const parsed = StoredReportBlockSchema.safeParse(value);
-  if (!parsed.success || parsed.data.schema !== "text@1") return;
+  if (!parsed.success || parsed.data.schema !== "text@1") return [];
 
-  collectHeadingsFromNodes(
-    parsed.data.content,
-    blockPath,
-    headings,
-    headingIdsByPath,
-    usedIds,
-  );
+  return collectHeadingsFromNodes(parsed.data.content, blockPath);
 }
 
 export function extractReportHeadings(jsonl: string): ExtractedReportHeadings {
+  const rawHeadings = jsonl.split("\n").flatMap((line, index) => {
+    const decoded = decodeReportBlockLine(line);
+    if (decoded.kind !== "decoded") return [];
+    return collectHeadingsFromBlock(decoded.value, String(index), 0);
+  });
+
   const headings: ReportHeading[] = [];
   const headingIdsByPath = new Map<string, string>();
   const usedIds = new Set<string>();
 
-  const lines = jsonl.split("\n");
-  for (let index = 0; index < lines.length; index++) {
-    const decoded = decodeReportBlockLine(lines[index]);
-    if (decoded.kind !== "decoded") continue;
-    collectHeadingsFromBlock(
-      decoded.value,
-      String(index),
-      0,
-      headings,
-      headingIdsByPath,
-      usedIds,
-    );
+  for (const rawHeading of rawHeadings) {
+    const baseId = `report-heading-${createHeadingSlug(rawHeading.text, headings.length + 1)}`;
+    let id = baseId;
+    let suffix = 2;
+    while (usedIds.has(id)) {
+      id = `${baseId}-${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(id);
+    headings.push({
+      id,
+      text: rawHeading.text,
+      level: rawHeading.level,
+    });
+    headingIdsByPath.set(rawHeading.path, id);
   }
 
   return { headings, headingIdsByPath };
