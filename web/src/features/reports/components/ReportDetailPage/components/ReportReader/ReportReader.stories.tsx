@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ReportBlock as ReportBlockView } from "./components/ReportBlock/ReportBlock";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
@@ -127,6 +128,7 @@ export const IssueTracker = meta.story({
           ],
           report: {
             title: "Support issue tracker",
+            visibility: "PROJECT",
             number: 2,
             layout: {
               kind: "inbox",
@@ -297,6 +299,7 @@ export const ToolLoopRootCause = meta.story({
         ],
         report: {
           title: "Tool loop investigation",
+          visibility: "PRIVATE",
           number: 1,
           layout: { kind: "default" },
           documents: [],
@@ -351,6 +354,7 @@ export const SortReplayPrivacy = meta.story({
           history: [],
           report: {
             title: "Private report title sentinel",
+            visibility: "PRIVATE",
             number: 1,
             layout: {
               kind: "inbox",
@@ -446,6 +450,7 @@ export const RevisionDocumentLinks = meta.story({
         ],
         report: {
           title: "Report",
+          visibility: "PRIVATE",
           number: 3,
           layout: { kind: "inbox", documents: ["issue"] },
           documents: [{ documentId: "issue", title: "Issue", properties: {} }],
@@ -469,5 +474,57 @@ export const RevisionDocumentLinks = meta.story({
     await expect(
       body.getByRole("link", { name: /Revision 1/ }),
     ).toHaveAttribute("href", "/report?revision=1");
+  },
+});
+
+export const ShareConfirmation = meta.story({
+  name: "(Test) Share dialog shows warning before sharing with project",
+  render: () => {
+    const [visibility, setVisibility] = useState<"PRIVATE" | "PROJECT">(
+      "PRIVATE",
+    );
+    return (
+      <ReportReader
+        reportPath="/report"
+        state={{
+          type: "ready",
+          history: [],
+          report: {
+            title: "Incident review",
+            visibility,
+            number: 1,
+            layout: { kind: "default" },
+            documents: [],
+          },
+          document: { id: "main", title: "Incident review", jsonl: "" },
+        }}
+        share={{
+          mode: "owner",
+          visibility,
+          canShare: true,
+          isPending: false,
+          onShare: async () => {
+            setVisibility("PROJECT");
+          },
+          onUnshare: async () => {
+            setVisibility("PRIVATE");
+          },
+        }}
+        renderBlock={() => null}
+      />
+    );
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Share" }));
+    const body = within(document.body);
+    await expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(body.getByRole("radio", { name: /Project/ }));
+    await expect(
+      body.getByText(/visible to project members with report access/i),
+    ).toBeVisible();
+    await userEvent.click(
+      body.getByRole("button", { name: "Share with project" }),
+    );
+    await waitFor(() => expect(canvas.getByText("Project")).toBeVisible());
   },
 });
