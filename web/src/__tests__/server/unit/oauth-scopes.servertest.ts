@@ -2,10 +2,8 @@ import {
   API_SCOPE_NAMES,
   apiScopeActions,
   groupScopes,
-  levelsOf,
   MCP_SCOPES,
   presetLevel,
-  scopesForAccessLevel,
   scopesForLevels,
 } from "@/src/features/oauth/scopes";
 
@@ -19,8 +17,12 @@ describe("OAuth scopes", () => {
           action !== "project:read",
       ),
     ).toEqual([]);
+    const groups = groupScopes(MCP_SCOPES);
+    const allRead = Object.fromEntries(
+      groups.map((g) => [g.key, presetLevel(g, "read")]),
+    );
     expect(
-      scopesForAccessLevel(MCP_SCOPES, "read").every((scope) =>
+      scopesForLevels(groups, allRead).every((scope) =>
         scope.endsWith(":read"),
       ),
     ).toBe(true);
@@ -41,10 +43,13 @@ describe("OAuth scopes", () => {
       "gateway",
     ]);
     const byKey = Object.fromEntries(groups.map((g) => [g.key, g]));
-    expect(levelsOf(byKey.prompts!)).toEqual(["none", "read", "write"]);
-    expect(levelsOf(byKey.traces!)).toEqual(["none", "read"]);
-    expect(levelsOf(byKey.skills!)).toEqual(["none", "write"]);
-    expect(levelsOf(byKey.gateway!)).toEqual(["none", "allow"]);
+    expect(byKey.prompts!.scopes).toEqual({
+      read: "prompts:read",
+      write: "prompts:write",
+    });
+    expect(byKey.traces!.scopes).toEqual({ read: "traces:read" });
+    expect(byKey.skills!.scopes).toEqual({ write: "skills:write" });
+    expect(byKey.gateway!.scopes).toEqual({ allow: "gateway:invoke" });
     // "Read" for all never grants a write.
     expect(presetLevel(byKey.skills!, "read")).toBe("none");
     expect(presetLevel(byKey.traces!, "write")).toBe("read");
@@ -64,7 +69,7 @@ describe("OAuth scopes", () => {
       groups.map((g) => [g.key, presetLevel(g, "read")]),
     );
     expect(scopesForLevels(groups, allRead).sort()).toEqual(
-      scopesForAccessLevel(MCP_SCOPES, "read").sort(),
+      MCP_SCOPES.filter((scope) => !scope.endsWith(":write")).sort(),
     );
   });
 });
