@@ -187,6 +187,10 @@ export const MonitorForm = ({
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   /** isEdit is true when the form is bound to an existing monitor. */
   const isEdit = Boolean(monitor);
   /** hasAccess gates write controls behind the alerts:CUD RBAC scope. */
@@ -738,7 +742,7 @@ export const MonitorForm = ({
                           fieldName="title"
                           aiAssistance={
                             !nameAIAssistanceAvailable
-                              ? { state: "unavailable" }
+                              ? unavailableAIAssistance
                               : suggestName.isPending
                                 ? { state: "generating" }
                                 : {
