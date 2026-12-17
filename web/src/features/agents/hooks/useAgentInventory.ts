@@ -1,9 +1,6 @@
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { mergeExpandedAgentNames, type AgentName } from "../lib/discovery";
-import {
-  useAgentDiscovery,
-  type AgentDiscoveryOptions,
-} from "./useAgentDiscovery";
+import { type AgentDiscovery } from "./useAgentDiscovery";
 import { useAgentNameConfirmation } from "./useAgentNameConfirmation";
 
 export type ListedAgent = AgentName & { confirmed?: true };
@@ -11,13 +8,11 @@ export type ListedAgent = AgentName & { confirmed?: true };
 /** Discovered names, with capped facet values swapped for the full stored names once confirmed. */
 export function useAgentInventory(
   projectId: string,
-  scope: string,
+  discovery: AgentDiscovery,
   range: AbsoluteTimeRange,
   search: string,
   shown: number,
-  options: AgentDiscoveryOptions = {},
 ) {
-  const discovery = useAgentDiscovery(projectId, scope, range, options);
   const term = search.toLocaleLowerCase();
   const matches = (agent: AgentName) =>
     agent.name.toLocaleLowerCase().includes(term);
@@ -32,7 +27,7 @@ export function useAgentInventory(
   );
   const confirmations = useAgentNameConfirmation(
     projectId,
-    discovery.accessDenied || options.enabled === false ? [] : candidates,
+    discovery.accessDenied ? [] : candidates,
     range,
   );
   const all = mergeExpandedAgentNames(
@@ -45,7 +40,6 @@ export function useAgentInventory(
   );
   const results = Array.from(confirmations.values());
   return {
-    discovery,
     all,
     matching: all.filter(matches),
     confirmations,

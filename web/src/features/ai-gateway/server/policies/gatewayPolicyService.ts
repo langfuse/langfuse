@@ -8,6 +8,7 @@ import {
   Prisma,
   type PrismaClient,
 } from "@langfuse/shared/src/db";
+import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod/v4";
 
 import {
@@ -89,10 +90,50 @@ export type GatewayPolicyTypeSpec<TConfig extends Prisma.InputJsonValue> = {
 };
 
 /**
+ * Selects the active access policies for a given `type` (specific GROUP/USER/
+ * API_KEY policies replace ORGANIZATION; multiple matching specific policies
+ * union) and parses each config with `schema`, skipping malformed rows
+ * defensively without falling back to the org-wide default.
+ */
+export function parseAssignedAccessPolicies<TConfig>(
+  assigned: readonly GatewayAssignedPolicyRecord[],
+  type: GatewayPolicyType,
+  schema: {
+    safeParse: (
+      raw: unknown,
+    ) =>
+      | { success: true; data: TConfig }
+      | { success: false; error: { message: string } };
+  },
+): TConfig[] {
+  const matchingType = assigned.filter((policy) => policy.type === type);
+  const specific = matchingType.filter((policy) => !policy.isOrgWide);
+  const active =
+    specific.length > 0
+      ? specific
+      : matchingType.filter((policy) => policy.isOrgWide);
+
+  const result: TConfig[] = [];
+  for (const policy of active) {
+    const parsed = schema.safeParse(policy.config);
+    if (!parsed.success) {
+      logger.warn("Skipping gateway access policy with invalid config", {
+        policyId: policy.id,
+        type,
+        error: parsed.error.message,
+      });
+      continue;
+    }
+    result.push(parsed.data);
+  }
+  return result;
+}
+
+/**
  * Shared storage, assignment validation, optimistic locking, bulk-operation,
  * cache-invalidation, audit-logging, and `/resolve` lookup engine for unified
  * stateless `GatewayPolicy` types (`MODEL_ACCESS`, `MODEL_RATE_LIMIT`, and
- * future `MCP_ACCESS`).
+ * `MCP_ACCESS`).
  */
 export class GatewayPolicyService {
   private readonly repository: GatewayPolicyRepository;
@@ -172,6 +213,37 @@ export class GatewayPolicyService {
     });
   }
 
+  async ensureDefaultPolicy<TConfig extends Prisma.InputJsonValue>(
+    tx: Prisma.TransactionClient,
+    spec: GatewayPolicyTypeSpec<TConfig>,
+    params: {
+      organizationId: string;
+      existingResourceCount: number;
+      name: string;
+      config: TConfig;
+      userId: string;
+    },
+  ): Promise<boolean> {
+    if (params.existingResourceCount > 0) return false;
+    const repo = new GatewayPolicyRepository(tx);
+    await repo.lockOrganizationForPolicyType(params.organizationId, spec.type);
+    const existingCount = await repo.countByOrganization({
+      organizationId: params.organizationId,
+      type: spec.type,
+    });
+    if (existingCount > 0) return false;
+
+    await repo.create({
+      organizationId: params.organizationId,
+      type: spec.type,
+      name: params.name,
+      config: spec.parseConfig(params.config),
+      assignments: [{ scope: "ORGANIZATION" }],
+      createdBy: params.userId,
+    });
+    return true;
+  }
+
   async list<TConfig extends Prisma.InputJsonValue>(
     spec: GatewayPolicyTypeSpec<TConfig>,
     params: {
@@ -182,17 +254,26 @@ export class GatewayPolicyService {
       viewer: { canManageGateway: boolean; userId: string };
     },
   ) {
-    const page = await this.repository.listPage({
-      organizationId: params.organizationId,
-      type: spec.type,
-      searchQuery: params.searchQuery,
-      page: params.page,
-      limit: params.limit,
-    });
+    const [page, defaultPolicyId] = await Promise.all([
+      this.repository.listPage({
+        organizationId: params.organizationId,
+        type: spec.type,
+        searchQuery: params.searchQuery,
+        page: params.page,
+        limit: params.limit,
+      }),
+      spec.singleDefaultPolicy
+        ? this.repository.findDefaultPolicyId({
+            organizationId: params.organizationId,
+            type: spec.type,
+          })
+        : Promise.resolve(null),
+    ]);
     return {
       policies: page.rows.map((row) => toPolicyRow(row, spec, params.viewer)),
       totalCount: page.totalCount,
       organizationCount: page.organizationCount,
+      defaultPolicyId,
     };
   }
 
@@ -558,10 +639,17 @@ export class GatewayPolicyService {
         const isDefaultPolicyViolation =
           spec.singleDefaultPolicy &&
           (error.meta?.modelName === "GatewayPolicyAssignment" ||
-            target.some((entry) => entry.includes("org_model_access_key")) ||
+            target.some(
+              (entry) =>
+                entry.includes("org_model_access_key") ||
+                entry.includes("org_mcp_access_key"),
+            ) ||
             (target.length === 1 && target[0] === "organization_id") ||
             error.message.includes(
               "gateway_policy_assignments_org_model_access_key",
+            ) ||
+            error.message.includes(
+              "gateway_policy_assignments_org_mcp_access_key",
             ));
         if (isDefaultPolicyViolation) {
           throw new LangfuseConflictError(

@@ -6,7 +6,10 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
-import { agentTimeFilter } from "../hooks/useAgentDiscovery";
+import {
+  type AgentDiscovery,
+  agentTimeFilter,
+} from "../hooks/useAgentDiscovery";
 import {
   useAgentInventory,
   type ListedAgent,
@@ -34,19 +37,25 @@ function nameLookupMessage(partial: boolean, limited: boolean) {
 /** All agents as cards under a search box; a card opens the agent. */
 export function AgentGallery({
   projectId,
-  scope,
+  discovery,
   range,
   changePeriod,
 }: {
   projectId: string;
-  scope: string;
+  discovery: AgentDiscovery;
   range: AbsoluteTimeRange;
   changePeriod?: () => void;
 }) {
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(PAGE_SIZE);
-  const inventory = useAgentInventory(projectId, scope, range, search, shown);
-  const { discovery, confirmations } = inventory;
+  const inventory = useAgentInventory(
+    projectId,
+    discovery,
+    range,
+    search,
+    shown,
+  );
+  const { confirmations } = inventory;
 
   const confirmationRow = (agent: ListedAgent) => {
     if (isCappedFacetValue(agent.name) && !agent.confirmed) {
@@ -254,7 +263,7 @@ export function AgentGallery({
           </p>
         )}
         {more > 0 && (
-          <div className="flex justify-center">
+          <div className="flex">
             <Button
               text={"Show more (" + more + ")"}
               variant="outline"
