@@ -3,7 +3,6 @@ import { z } from "zod/v4";
 
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { canGatewayPatternsMatchServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/canGatewayPatternsMatchServer";
-import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -185,7 +184,7 @@ export class GatewayMcpResolveService {
 
     const { server } = resolvedServer;
     const matchingToolPolicies = context.mcpAccessPolicies.filter((policy) =>
-      canGatewayPatternsMatchServer(policy.patterns, server.name),
+      canGatewayPatternsMatchServer(policy, server.name),
     );
     if (matchingToolPolicies.length === 0) {
       throw new GatewayControlPlaneError(
@@ -219,7 +218,11 @@ export class GatewayMcpResolveService {
             >,
         ),
       },
-      tool_policies: matchingToolPolicies.map(toWireToolPolicy),
+      tool_policies: matchingToolPolicies.map((policy) => ({
+        includes: policy.includes,
+        excludes: policy.excludes,
+        read_only_only: policy.readOnlyOnly,
+      })),
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,
@@ -412,29 +415,6 @@ export class GatewayMcpResolveService {
     });
     return encryptedCredential;
   }
-}
-
-function toWireToolPolicy(policy: {
-  patterns: readonly string[];
-  readOnlyOnly: boolean;
-}): z.infer<typeof GatewayMcpToolPolicyWireSchema> {
-  const includes: string[] = [];
-  const excludes: string[] = [];
-  for (const raw of policy.patterns) {
-    const normalized = raw.trim().toLowerCase();
-    if (normalized.length === 0) continue;
-    if (isGatewayExcludePattern(normalized)) {
-      const term = normalized.slice(1);
-      if (term.length > 0) excludes.push(term);
-    } else {
-      includes.push(normalized);
-    }
-  }
-  return {
-    includes,
-    excludes,
-    read_only_only: policy.readOnlyOnly,
-  };
 }
 
 function buildSetupUrl(

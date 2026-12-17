@@ -119,11 +119,14 @@ export const CachedResolveContext = z.object({
     .nullable(),
   /**
    * Required, so entries cached before MCP access policies existed are
-   * refetched instead of bypassing MCP access enforcement.
+   * refetched instead of bypassing MCP access enforcement. Patterns are
+   * pre-split into lowercased `includes`/`excludes` on cache miss so
+   * `/mcp/resolve` cache hits do zero pattern normalization.
    */
   mcpAccessPolicies: z.array(
     z.object({
-      patterns: z.array(z.string()),
+      includes: z.array(z.string()),
+      excludes: z.array(z.string()),
       readOnlyOnly: z.boolean(),
     }),
   ),

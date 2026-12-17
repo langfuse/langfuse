@@ -8,6 +8,7 @@ import {
   GATEWAY_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
+import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
 import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
@@ -51,15 +52,33 @@ const MCP_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayMcpAccessConfig> = {
   parseConfig: (raw) => GatewayMcpAccessConfigSchema.parse(raw),
 };
 
-/** Extracts effective `MCP_ACCESS` policies from a unified assigned-policy query result. */
+/**
+ * Extracts effective `MCP_ACCESS` policies from a unified assigned-policy query
+ * result and splits patterns into lowercased `includes`/`excludes` once on cache
+ * miss so `/mcp/resolve` cache hits do zero pattern normalization.
+ */
 export function parseAssignedMcpAccessPolicies(
   assigned: readonly GatewayAssignedPolicyRecord[],
-): GatewayMcpAccessConfig[] {
+): Array<{ includes: string[]; excludes: string[]; readOnlyOnly: boolean }> {
   return parseAssignedAccessPolicies(
     assigned,
     "MCP_ACCESS",
     GatewayMcpAccessConfigSchema,
-  );
+  ).map(splitPolicyPatterns);
+}
+
+function splitPolicyPatterns(config: GatewayMcpAccessConfig) {
+  const includes: string[] = [];
+  const excludes: string[] = [];
+  for (const pattern of config.patterns) {
+    if (isGatewayExcludePattern(pattern)) {
+      const term = pattern.slice(1);
+      if (term.length > 0) excludes.push(term);
+    } else {
+      includes.push(pattern);
+    }
+  }
+  return { includes, excludes, readOnlyOnly: config.readOnlyOnly };
 }
 
 export class GatewayMcpAccessPolicyService {

@@ -16,5 +16,8 @@ const mcpToolPatternSchemas = createGatewayPatternSchemas({
 export const GatewayMcpToolPatternsRequiredIncludeFormSchema =
   mcpToolPatternSchemas.requiredIncludeFormSchema;
 
+/** Normalizes patterns (trim + lowercase + dedupe) on write so `/mcp/resolve` and the gateway skip string normalization on the hot path. */
 export const GatewayMcpToolPatternsRequiredIncludeSchema =
-  mcpToolPatternSchemas.requiredIncludeServerSchema;
+  mcpToolPatternSchemas.requiredIncludeFormSchema.transform((patterns) => [
+    ...new Set(patterns.map((pattern) => pattern.toLowerCase())),
+  ]);

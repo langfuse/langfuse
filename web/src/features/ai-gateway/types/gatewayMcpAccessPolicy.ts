@@ -6,7 +6,12 @@ import type { GatewayTargetAssignment } from "@/src/features/ai-gateway/types/ga
 /** Stored `config` JSONB shape for `GatewayPolicy` rows with `type = MCP_ACCESS`. */
 export const GatewayMcpAccessConfigSchema = z
   .object({
-    patterns: z.array(z.string()).default([]),
+    patterns: z
+      .array(z.string().trim().toLowerCase())
+      .default([])
+      .transform((patterns) => [
+        ...new Set(patterns.filter((pattern) => pattern.length > 0)),
+      ]),
     readOnlyOnly: z.boolean().default(false),
   })
   .strict();

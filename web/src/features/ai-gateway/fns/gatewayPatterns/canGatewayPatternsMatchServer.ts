@@ -1,34 +1,24 @@
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
-import { isGatewayExcludePattern } from "./isGatewayExcludePattern";
 
 /**
- * Whether a single policy's `patterns` can possibly allow at least one tool on
- * `serverName` (i.e. has a matching include and no exclude covering the entire server).
+ * Whether a pre-normalized (lowercased, split) policy can allow at least one
+ * tool on `serverName` (has a matching include and no exclude covering the entire server).
  */
 export function canGatewayPatternsMatchServer(
-  patterns: readonly string[],
+  policy: { includes: readonly string[]; excludes: readonly string[] },
   serverName: string,
 ): boolean {
   const lowerServerName = serverName.toLowerCase();
-  let hasMatchingInclude = false;
-
-  for (const rawPattern of patterns) {
-    if (rawPattern.length === 0) continue;
-    const lower = rawPattern.toLowerCase();
-    if (isGatewayExcludePattern(lower)) {
-      const term = lower.slice(1);
-      if (excludePatternCoversEntireServer(term, lowerServerName)) {
-        return false;
-      }
-    } else if (
-      !hasMatchingInclude &&
-      includePatternCanMatchServer(lower, lowerServerName)
-    ) {
-      hasMatchingInclude = true;
-    }
+  if (
+    policy.excludes.some((term) =>
+      excludePatternCoversEntireServer(term, lowerServerName),
+    )
+  ) {
+    return false;
   }
-
-  return hasMatchingInclude;
+  return policy.includes.some((pattern) =>
+    includePatternCanMatchServer(pattern, lowerServerName),
+  );
 }
 
 function isAllWildcards(value: string): boolean {

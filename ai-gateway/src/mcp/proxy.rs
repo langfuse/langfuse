@@ -180,7 +180,7 @@ pub(crate) async fn handle_mcp_post(
 
     correlation.record_mcp_resolution(&resolved);
 
-    let (mut parsed, decision, mut reservation) = match evaluate_capabilities_on_cpu(
+    let (mut parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
         inference,
         parsed,
         resolved.server(),
@@ -204,7 +204,6 @@ pub(crate) async fn handle_mcp_post(
         &parts.headers,
         &resolved,
         &mut parsed,
-        &mut reservation,
         correlation,
     )
     .await
@@ -252,7 +251,6 @@ async fn check_tool_policy_and_credentials(
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     parsed: &mut ParsedMcpRequest,
-    reservation: &mut MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Option<Response> {
     let verdict = evaluate_tool_call_policy(parsed, resolved);
@@ -285,15 +283,7 @@ async fn check_tool_policy_and_credentials(
             true,
         ));
     };
-    match verify_tool_is_read_only(
-        inference,
-        incoming_headers,
-        resolved,
-        tool_name,
-        reservation,
-    )
-    .await
-    {
+    match verify_tool_is_read_only(inference, incoming_headers, resolved, tool_name).await {
         Ok(true) => None,
         Ok(false) => Some(tool_not_allowed_response(
             inference,
@@ -420,7 +410,6 @@ async fn verify_tool_is_read_only(
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     tool_name: &str,
-    reservation: &mut MemoryReservation,
 ) -> Result<bool, AnnotationDiscoveryError> {
     let cache_key = tool_annotation_cache_key(resolved);
     if let Some(is_read_only) = inference
@@ -445,7 +434,6 @@ async fn verify_tool_is_read_only(
         resolved.server(),
         upstream_url,
         timeout,
-        reservation,
     )
     .await?;
     let is_read_only = discovered.get(tool_name).copied().unwrap_or(false);
@@ -461,7 +449,6 @@ async fn fetch_upstream_tool_annotations(
     server: &McpServerTarget,
     upstream_url: Url,
     timeout: Duration,
-    reservation: &mut MemoryReservation,
 ) -> Result<(HashMap<String, bool>, bool), AnnotationDiscoveryError> {
     let mut tools = HashMap::new();
     let mut seen_cursors = HashSet::new();
@@ -527,25 +514,12 @@ async fn fetch_upstream_tool_annotations(
                 message: "Upstream MCP server failed to list tools for read-only verification",
             });
         }
-        let is_sse = is_sse_content_type(response.headers());
-        let read_remaining = timeout.saturating_sub(started.elapsed());
-        let payload_bytes = read_bounded_upstream_body(response, read_remaining, reservation)
-            .await
-            .map_err(|error| {
-                let (status, code, message) = error.details();
-                AnnotationDiscoveryError::Gateway {
-                    status,
-                    code,
-                    message,
-                }
-            })?;
-        let discovered = extract_tools_list_from_payload(&payload_bytes, is_sse).ok_or(
-            AnnotationDiscoveryError::Gateway {
-                status: StatusCode::BAD_GATEWAY,
-                code: "invalid_upstream_response",
-                message: "Upstream MCP tools/list response could not be parsed",
-            },
-        )?;
+        let discovered = read_and_parse_discovery_page(
+            inference,
+            response,
+            timeout.saturating_sub(started.elapsed()),
+        )
+        .await?;
         for (name, is_read_only) in discovered.tools {
             if tools.len() >= MAX_ANNOTATION_DISCOVERY_TOOLS {
                 return Ok((tools, false));
@@ -563,6 +537,57 @@ async fn fetch_upstream_tool_annotations(
     }
 
     Ok((tools, complete))
+}
+
+async fn read_and_parse_discovery_page(
+    inference: &InferenceService,
+    response: reqwest::Response,
+    remaining: Duration,
+) -> Result<super::protocol::DiscoveredToolsPage, AnnotationDiscoveryError> {
+    let is_sse = is_sse_content_type(response.headers());
+    // Scope the memory reservation to this single page so permits are released as soon as the page buffer drops.
+    let mut page_reservation =
+        inference
+            .try_reserve_memory("mcp_tool_discovery")
+            .map_err(|_| AnnotationDiscoveryError::Gateway {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: "capacity",
+                message: "Gateway is at capacity",
+            })?;
+    let payload_bytes = read_bounded_upstream_body(response, remaining, &mut page_reservation)
+        .await
+        .map_err(|error| {
+            let (status, code, message) = error.details();
+            AnnotationDiscoveryError::Gateway {
+                status,
+                code,
+                message,
+            }
+        })?;
+    let payload_len = payload_bytes.len();
+    let parsed = inference
+        .run_cpu(
+            CpuJob::ParseRequest,
+            CpuClass::Standard,
+            payload_len,
+            move || {
+                let page = extract_tools_list_from_payload(&payload_bytes, is_sse);
+                drop(payload_bytes);
+                drop(page_reservation);
+                page
+            },
+        )
+        .await
+        .map_err(|_| AnnotationDiscoveryError::Gateway {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "capacity",
+            message: "Gateway is at capacity",
+        })?;
+    parsed.ok_or(AnnotationDiscoveryError::Gateway {
+        status: StatusCode::BAD_GATEWAY,
+        code: "invalid_upstream_response",
+        message: "Upstream MCP tools/list response could not be parsed",
+    })
 }
 
 fn missing_credential_response(

@@ -170,18 +170,20 @@ impl McpToolAnnotationCache {
         complete: bool,
     ) {
         let now = Instant::now();
-        let expires_at = now + TOOL_ANNOTATION_CACHE_TTL;
-        let next_tools = if complete {
-            tools.into_iter().collect()
-        } else {
-            let mut merged = self
-                .entries
-                .get(&key)
-                .filter(|existing| existing.expires_at > now)
-                .map(|existing| existing.tools.clone())
-                .unwrap_or_default();
+        let (next_tools, expires_at) = if complete {
+            (tools.into_iter().collect(), now + TOOL_ANNOTATION_CACHE_TTL)
+        } else if let Some(existing) = self
+            .entries
+            .get(&key)
+            .filter(|existing| existing.expires_at > now)
+        {
+            // Preserve the original expiry so partial page merges cannot extend
+            // stale annotations from earlier pages indefinitely.
+            let mut merged = existing.tools.clone();
             merged.extend(tools);
-            merged
+            (merged, existing.expires_at)
+        } else {
+            (tools.into_iter().collect(), now + TOOL_ANNOTATION_CACHE_TTL)
         };
         self.entries.insert(
             key,
