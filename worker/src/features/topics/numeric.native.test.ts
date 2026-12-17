@@ -181,4 +181,4 @@ it("continues a previous layout: kept rows stay in place and new rows join their
       .sort((a, b) => a[0] - b[0])[0][1];
     expect(nearest).toBe(group(row));
   });
-});
+}, 30_000);

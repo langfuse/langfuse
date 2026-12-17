@@ -26,7 +26,6 @@ import {
   getTopicRuleMap,
   topicAnalysisCohort,
   readTopicMapAssignments,
-  readTopicMapCoordinates,
   getTopicClusteringSummaries,
   getSampledTopicClusteringSummaries,
   type TopicClusteringSummary,
@@ -632,14 +631,31 @@ async function clusterFacet(
       scope.embeddingConfig.embeddingDimensions,
     );
     // A refit continues the previous map's layout, so traces still in the window keep their place.
-    const previousCoordinates = previous
-      ? await readTopicMapCoordinates(
-          scope.projectId,
-          { facetId: facet.facetId, version: facet.version },
-          previous.id,
-          topicTimeRangeSchema.parse(previous.config.timeRange),
-        )
-      : new Map<string, [number, number]>();
+    const previousCoordinates = new Map(
+      previous
+        ? (
+            await readTopicMapAssignments(
+              scope.projectId,
+              { facetId: facet.facetId, version: facet.version },
+              previous.id,
+              topicTimeRangeSchema.parse(previous.config.timeRange),
+            )
+          ).flatMap((row) =>
+            row.traceId !== null && row.coordinates
+              ? [[row.traceId, row.coordinates] as const]
+              : [],
+          )
+        : [],
+    );
+    // Below a single-topic partition's size the previous positions may be its placeholder disc, not a layout.
+    const previousLayout = (rows: TopicClusteringSummary[]) => {
+      const layout = rows.map(
+        (row) => previousCoordinates.get(row.traceId ?? "") ?? null,
+      );
+      return layout.filter(Boolean).length >= SINGLE_TOPIC_PARTITION_SIZE
+        ? layout
+        : undefined;
+    };
     const fit = (
       rows: TopicClusteringSummary[],
       settings: Parameters<typeof runTopicClustering>[1],
@@ -662,12 +678,7 @@ async function clusterFacet(
                 runTopicClustering(
                   rows.map((row) => row.embedding),
                   settings,
-                  previousCoordinates.size > 0
-                    ? rows.map(
-                        (row) =>
-                          previousCoordinates.get(row.traceId ?? "") ?? null,
-                      )
-                    : undefined,
+                  previousLayout(rows),
                 ),
               "numerical",
             );
