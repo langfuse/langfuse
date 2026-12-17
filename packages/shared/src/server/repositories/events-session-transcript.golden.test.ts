@@ -77,12 +77,11 @@ describeGolden(
           start_time: "2026-01-01 11:59:59.000000",
         }),
         structureRow({
-          id: "generation",
+          id: "tool",
           parent_span_id: "root",
-          type: "GENERATION",
-          name: "llm",
-          start_time: "2026-01-01 12:00:00.123456",
-          event_ts: "2026-01-01 12:00:01.000000",
+          type: "TOOL",
+          name: "search",
+          start_time: "2026-01-01 12:00:00.000000",
         }),
         structureRow({
           id: "generation",
@@ -93,13 +92,6 @@ describeGolden(
           level: "ERROR",
           status_message: "rate limited",
           event_ts: "2026-01-01 12:00:02.000000",
-        }),
-        structureRow({
-          id: "tool",
-          parent_span_id: "root",
-          type: "TOOL",
-          name: "search",
-          start_time: "2026-01-01 12:00:00.000000",
         }),
         structureRow({
           id: "step",
@@ -226,6 +218,32 @@ describeGolden(
 
       expect(result).toEqual({ unavailableReason: "too_large" });
       expect(capturedQueries).toHaveLength(1);
+    });
+
+    // Rows arrive in start order, so a read cut at the row cap that reaches
+    // past the session's first day holds all of that day.
+    it("keeps a session whose read passes the row cap only after its first day", async () => {
+      const { maxObservations } = SESSION_TRANSCRIPT_LIMITS;
+      queueQueryResult([
+        ...Array.from({ length: maxObservations }, (_, index) =>
+          structureRow({
+            id: `span-${index}`,
+            start_time: "2026-01-01 12:00:00.000000",
+          }),
+        ),
+        structureRow({ id: "late", start_time: "2026-01-02 12:00:00.000000" }),
+      ]);
+
+      const result = await getSessionTranscriptObservations({
+        projectId: FIXED_PROJECT_ID,
+        sessionId: FIXED_SESSION_ID,
+        timestamp: FIXED_TIMESTAMP,
+      });
+
+      expect(result.unavailableReason).toBeNull();
+      expect(
+        result.unavailableReason === null && result.observations,
+      ).toHaveLength(maxObservations);
     });
   },
 );

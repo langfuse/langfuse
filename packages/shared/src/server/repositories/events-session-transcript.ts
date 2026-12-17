@@ -4,7 +4,12 @@ import type {
 } from "../../domain/observations";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { literal, literalInt, metadataMap } from "../query-ast/extensions";
+import {
+  limitBy,
+  literal,
+  literalInt,
+  metadataMap,
+} from "../query-ast/extensions";
 import type { WireRow } from "../query-ast/wireRow";
 import type { TranscriptObservation } from "../transcript/types";
 import { parseMetadataCHRecordToDomain } from "../utils/metadata_conversion";
@@ -59,6 +64,16 @@ const structureQuery = (sessionId: string, timestamp: Date) =>
     .where("e.session_id", "=", sessionId)
     .where("e.start_time", ">=", new Date(timestamp.getTime() - DAY_MS))
     .where("e.start_time", "<", new Date(timestamp.getTime() + DAY_MS))
+    // One version per observation, as the session page counts them, and in
+    // start order, so rows past the limit start after every row returned.
+    .orderBy("e.start_time", "asc")
+    .orderBy("e.event_ts", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [eb.ref("e.span_id"), eb.ref("e.trace_id")],
+      }),
+    )
     .limit(literalInt(SESSION_TRANSCRIPT_LIMITS.maxObservations + 1));
 
 // No ORDER BY or LIMIT BY: either makes ClickHouse buffer the whole payload.
@@ -218,19 +233,15 @@ export async function getSessionTranscriptObservations(props: {
       preferredClickhouseService: "EventsReadOnly",
     },
   );
-  // The read stops one row past the cap, so a full read is incomplete.
-  if (structureRows.length > SESSION_TRANSCRIPT_LIMITS.maxObservations)
-    return { unavailableReason: "too_many_observations" };
-
-  const latest = [...latestVersions(structureRows).values()].map((row) => ({
+  const parsed = structureRows.map((row) => ({
     ...row,
     startMs: parseClickhouseUTCDateTimeFormat(row.start_time).getTime(),
   }));
-  const sessionStartMs = latest.reduce(
+  const sessionStartMs = parsed.reduce(
     (min, row) => Math.min(min, row.startMs),
     Infinity,
   );
-  const rows = latest
+  const rows = parsed
     .filter((row) => row.startMs < sessionStartMs + DAY_MS)
     // The `start_time` string keeps the microseconds a parsed date drops.
     .sort(
@@ -239,6 +250,10 @@ export async function getSessionTranscriptObservations(props: {
         compareStrings(a.trace_id, b.trace_id) ||
         compareStrings(a.id, b.id),
     );
+  // The read stops one row past the cap, in start order: the session's first
+  // day is complete unless every row read falls in it.
+  if (rows.length > SESSION_TRANSCRIPT_LIMITS.maxObservations)
+    return { unavailableReason: "too_many_observations" };
   const eventBytes = rows.reduce((sum, row) => sum + row.event_bytes, 0);
   if (eventBytes > SESSION_TRANSCRIPT_LIMITS.maxEventBytes)
     return { unavailableReason: "too_large" };

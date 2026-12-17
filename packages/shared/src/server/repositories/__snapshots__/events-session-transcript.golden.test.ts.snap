@@ -30,6 +30,12 @@ WHERE (e.project_id = {param1:String})
     AND (e.session_id = {param2:String})
     AND (e.start_time >= {param3:DateTime64(6)})
     AND (e.start_time < {param4:DateTime64(6)})
+ORDER BY
+    e.start_time ASC,
+    e.event_ts DESC
+LIMIT 1 BY
+    e.span_id,
+    e.trace_id
 LIMIT 20001",
   },
   {
