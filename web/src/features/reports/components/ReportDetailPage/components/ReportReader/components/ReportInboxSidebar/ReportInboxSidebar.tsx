@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
 import { reportDocumentHref } from "../../fns/reportDocumentHref";
@@ -47,25 +48,46 @@ function clampSidebarWidth(widthPx: number, maxWidthPx: number) {
   );
 }
 
+const sidebarWidthListeners = new Set<() => void>();
+let fallbackSidebarWidthPx: number | null = null;
+
+function subscribeSidebarWidth(listener: () => void) {
+  sidebarWidthListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SIDEBAR_WIDTH_STORAGE_KEY) {
+      listener();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    sidebarWidthListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 function readStoredSidebarWidth() {
   if (typeof window === "undefined") return DEFAULT_SIDEBAR_WIDTH_PX;
   try {
     const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
-    if (!raw) return DEFAULT_SIDEBAR_WIDTH_PX;
+    if (!raw) return fallbackSidebarWidthPx ?? DEFAULT_SIDEBAR_WIDTH_PX;
     const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) return DEFAULT_SIDEBAR_WIDTH_PX;
+    if (!Number.isFinite(parsed)) {
+      return fallbackSidebarWidthPx ?? DEFAULT_SIDEBAR_WIDTH_PX;
+    }
     return clampSidebarWidth(parsed, MAX_SIDEBAR_WIDTH_PX);
   } catch {
-    return DEFAULT_SIDEBAR_WIDTH_PX;
+    return fallbackSidebarWidthPx ?? DEFAULT_SIDEBAR_WIDTH_PX;
   }
 }
 
 function writeStoredSidebarWidth(widthPx: number) {
   try {
     window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(widthPx));
+    fallbackSidebarWidthPx = null;
   } catch {
-    // Ignore storage quota or private browsing errors.
+    fallbackSidebarWidthPx = widthPx;
   }
+  sidebarWidthListeners.forEach((listener) => listener());
 }
 
 export function ReportInboxSidebar({
@@ -84,8 +106,14 @@ export function ReportInboxSidebar({
   search?: string;
 }) {
   const [sort, setSort] = useState("");
-  const [widthPx, setWidthPx] = useState(readStoredSidebarWidth);
-  const [isResizing, setIsResizing] = useState(false);
+  const storedWidthPx = useSyncExternalStore(
+    subscribeSidebarWidth,
+    readStoredSidebarWidth,
+    () => DEFAULT_SIDEBAR_WIDTH_PX,
+  );
+  const [dragWidthPx, setDragWidthPx] = useState<number | null>(null);
+  const widthPx = dragWidthPx ?? storedWidthPx;
+  const isResizing = dragWidthPx !== null;
   const containerRef = useRef<HTMLDivElement>(null);
   const stopResizeRef = useRef<(() => void) | null>(null);
 
@@ -122,7 +150,7 @@ export function ReportInboxSidebar({
       document.body.style.removeProperty("user-select");
       document.body.style.removeProperty("cursor");
       stopResizeRef.current = null;
-      setIsResizing(false);
+      setDragWidthPx(null);
     };
 
     const onPointerMove = (moveEvent: PointerEvent) => {
@@ -130,17 +158,16 @@ export function ReportInboxSidebar({
         startWidth + (moveEvent.clientX - startX),
         maxWidthPx,
       );
-      setWidthPx(currentWidth);
+      setDragWidthPx(currentWidth);
     };
 
     const onPointerUp = () => {
-      cleanup();
       writeStoredSidebarWidth(currentWidth);
+      cleanup();
     };
 
     const onPointerCancel = () => {
       cleanup();
-      setWidthPx(startWidth);
     };
 
     window.addEventListener("pointermove", onPointerMove, {
@@ -155,33 +182,33 @@ export function ReportInboxSidebar({
     document.body.style.userSelect = "none";
     document.body.style.cursor = "ew-resize";
     stopResizeRef.current = cleanup;
-    setIsResizing(true);
+    setDragWidthPx(startWidth);
   };
 
   const handleResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const maxWidthPx = getMaxWidthPx();
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      const next = clampSidebarWidth(widthPx - KEYBOARD_STEP_PX, maxWidthPx);
-      setWidthPx(next);
-      writeStoredSidebarWidth(next);
+      writeStoredSidebarWidth(
+        clampSidebarWidth(widthPx - KEYBOARD_STEP_PX, maxWidthPx),
+      );
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      const next = clampSidebarWidth(widthPx + KEYBOARD_STEP_PX, maxWidthPx);
-      setWidthPx(next);
-      writeStoredSidebarWidth(next);
+      writeStoredSidebarWidth(
+        clampSidebarWidth(widthPx + KEYBOARD_STEP_PX, maxWidthPx),
+      );
     } else if (event.key === "Home") {
       event.preventDefault();
-      const next = clampSidebarWidth(DEFAULT_SIDEBAR_WIDTH_PX, maxWidthPx);
-      setWidthPx(next);
-      writeStoredSidebarWidth(next);
+      writeStoredSidebarWidth(
+        clampSidebarWidth(DEFAULT_SIDEBAR_WIDTH_PX, maxWidthPx),
+      );
     }
   };
 
   const handleResizeDoubleClick = () => {
-    const next = clampSidebarWidth(DEFAULT_SIDEBAR_WIDTH_PX, getMaxWidthPx());
-    setWidthPx(next);
-    writeStoredSidebarWidth(next);
+    writeStoredSidebarWidth(
+      clampSidebarWidth(DEFAULT_SIDEBAR_WIDTH_PX, getMaxWidthPx()),
+    );
   };
 
   const propertyDisplay = layout.propertyDisplay;
