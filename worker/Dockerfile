@@ -65,6 +65,7 @@ RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
 # fontconfig and google-droid-sans-fonts give sharp/librsvg sans-serif glyphs
 # when rasterizing report chart and table SVGs to PNG for Slack notifications.
 RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
+    --setopt=reposdir=/etc/yum.repos.d \
     --setopt=module_platform_id=platform:el9 \
     --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
     --disableexcludes=all \
