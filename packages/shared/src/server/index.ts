@@ -503,6 +503,10 @@ export {
   getTopicCostEstimateEventStream,
   type EventsDispatchEventRow,
 } from "./repositories/events-dispatch";
+export {
+  getSessionTranscriptObservations,
+  SESSION_TRANSCRIPT_LIMITS,
+} from "./repositories/events-session-transcript";
 export { type TableCount } from "./repositories/types";
 export { type DateTrunc } from "./repositories/dashboards";
 export { getScoreAggregate } from "./repositories/dashboards";

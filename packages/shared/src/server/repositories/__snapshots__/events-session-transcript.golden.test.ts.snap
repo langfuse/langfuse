@@ -1,0 +1,59 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden: events-session-transcript.getSessionTranscriptObservations > reads the structure, then generation and tool payloads 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-session",
+      "param3": "2025-12-31 12:00:00.000",
+      "param4": "2026-01-02 12:00:00.000",
+    },
+    "route": "sessionTranscript.structure",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.parent_span_id AS parent_span_id,
+    e.is_app_root AS is_app_root,
+    e.type AS type,
+    e.name AS name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.trace_name AS trace_name,
+    e.event_bytes AS event_bytes,
+    e.event_ts AS event_ts
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.session_id = {param2:String})
+    AND (e.start_time >= {param3:DateTime64(6)})
+    AND (e.start_time < {param4:DateTime64(6)})
+LIMIT 20001",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-session",
+      "param3": "2026-01-01 12:00:00.000",
+      "param4": "2026-01-01 12:00:00.124",
+    },
+    "route": "sessionTranscript.payload",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.event_ts AS event_ts,
+    e.input AS input,
+    e.output AS output,
+    mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) AS metadata
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.session_id = {param2:String})
+    AND (e.start_time >= {param3:DateTime64(6)})
+    AND (e.start_time < {param4:DateTime64(6)})
+    AND (e.type IN ('GENERATION', 'TOOL'))",
+  },
+]
+`;
