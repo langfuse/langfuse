@@ -1,22 +1,23 @@
 import { isRecord } from "@langfuse/shared/in-app-agent/server/toolErrors";
 
 /**
- * Replays provider-executed tool calls (Anthropic tool search, and any other
- * provider tool in the request) from earlier runs the way the provider
+ * Replays Anthropic tool search calls from earlier runs the way the provider
  * produced them.
  *
  * Halo rebuilds history from stored AG-UI events, which have no notion of a
  * provider-executed call: such a call comes back as a client tool call with a
  * text result in a `tool` message. The provider then sends a plain
- * `tool_use`/`tool_result` instead of its server tool blocks, so for tool
- * search the references found earlier are not expanded again.
+ * `tool_use`/`tool_result` instead of its server tool blocks, so the
+ * references found earlier are not expanded again.
  *
  * A tool call is provider-executed when its name is a provider tool of this
  * request. Each such call is marked `providerExecuted`, and its result moves
  * into the assistant message right after the call with the structured value
  * parsed back from the stored JSON, which is how the model returned them
- * within the run. Calls already marked, and results that do not parse, are
- * left as they are.
+ * within the run. Only tool search results are restored: a list of tool
+ * references, or a tool search error. References to tools this request no
+ * longer offers are dropped, because the provider rejects them. Calls already
+ * marked, and results of any other shape, are left as they are.
  */
 export function restoreProviderExecutedToolCalls<T>(options: T): T {
   if (
@@ -39,6 +40,11 @@ export function restoreProviderExecutedToolCalls<T>(options: T): T {
   if (providerToolNames.size === 0) {
     return options;
   }
+  const toolNames = new Set(
+    options.tools.flatMap((tool: unknown) =>
+      isRecord(tool) && typeof tool.name === "string" ? [tool.name] : [],
+    ),
+  );
 
   const results = new Map<string, Record<string, unknown>>();
   for (const message of options.prompt) {
@@ -52,7 +58,7 @@ export function restoreProviderExecutedToolCalls<T>(options: T): T {
       ) {
         continue;
       }
-      const output = toProviderToolOutput(part.output);
+      const output = toToolSearchOutput(part.output, toolNames);
       if (output) {
         results.set(part.toolCallId, {
           type: "tool-result",
@@ -132,28 +138,51 @@ function asParts(content: unknown): Record<string, unknown>[] {
 }
 
 // Stored results are the JSON the provider returned, read back as text.
-function toProviderToolOutput(output: unknown) {
+function toToolSearchOutput(output: unknown, toolNames: ReadonlySet<string>) {
   if (!isRecord(output)) {
     return undefined;
   }
 
+  const isError = output.type === "error-json" || output.type === "error-text";
+  let value: unknown;
   if (output.type === "json" || output.type === "error-json") {
-    return output;
+    value = output.value;
+  } else if (
+    (output.type === "text" || output.type === "error-text") &&
+    typeof output.value === "string"
+  ) {
+    try {
+      value = JSON.parse(output.value) as unknown;
+    } catch {
+      return undefined;
+    }
+  } else {
+    return undefined;
   }
 
   if (
-    (output.type !== "text" && output.type !== "error-text") ||
-    typeof output.value !== "string"
+    isError ||
+    (isRecord(value) && value.type === "tool_search_tool_result_error")
   ) {
+    return { type: isError ? "error-json" : "json", value };
+  }
+
+  if (!Array.isArray(value) || !value.every(isToolReference)) {
     return undefined;
   }
 
-  try {
-    return {
-      type: output.type === "text" ? "json" : "error-json",
-      value: JSON.parse(output.value) as unknown,
-    };
-  } catch {
-    return undefined;
-  }
+  return {
+    type: "json",
+    value: value.filter((reference) => toolNames.has(reference.toolName)),
+  };
+}
+
+function isToolReference(
+  value: unknown,
+): value is { type: "tool_reference"; toolName: string } {
+  return (
+    isRecord(value) &&
+    value.type === "tool_reference" &&
+    typeof value.toolName === "string"
+  );
 }

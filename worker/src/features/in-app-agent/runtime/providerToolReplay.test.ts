@@ -6,6 +6,8 @@ describe("restoreProviderExecutedToolCalls", () => {
   it("replays a stored provider tool call and result as a provider-executed pair", () => {
     const toolReferences = [
       { type: "tool_reference", toolName: "langfuse_listTraces" },
+      // A tool that a later run no longer offers.
+      { type: "tool_reference", toolName: "langfuse_removedTool" },
     ];
     // What @ag-ui/mastra and Mastra build from the stored AG-UI events of an
     // earlier run: the provider tool looks like a client call with a text result.
@@ -27,6 +29,12 @@ describe("restoreProviderExecutedToolCalls", () => {
             toolName: "langfuse_listTraces",
             input: {},
           },
+          {
+            type: "tool-call",
+            toolCallId: "srvtoolu_3",
+            toolName: "toolSearch",
+            input: { query: "datasets" },
+          },
         ],
       },
       {
@@ -45,6 +53,17 @@ describe("restoreProviderExecutedToolCalls", () => {
             toolName: "langfuse_listTraces",
             output: { type: "text", value: '{"data":[]}' },
             input: {},
+          },
+          // A failed call stored as an error marker, not a search result.
+          {
+            type: "tool-result",
+            toolCallId: "srvtoolu_3",
+            toolName: "toolSearch",
+            output: {
+              type: "text",
+              value: '{"error":true,"message":"failed"}',
+            },
+            input: { query: "datasets" },
           },
         ],
       },
@@ -81,7 +100,7 @@ describe("restoreProviderExecutedToolCalls", () => {
             type: "tool-result",
             toolCallId: "srvtoolu_1",
             toolName: "toolSearch",
-            output: { type: "json", value: toolReferences },
+            output: { type: "json", value: [toolReferences[0]] },
           },
           {
             type: "tool-call",
@@ -89,9 +108,13 @@ describe("restoreProviderExecutedToolCalls", () => {
             toolName: "langfuse_listTraces",
             input: {},
           },
+          replayedPrompt[1].content[3],
         ],
       },
-      { role: "tool", content: [replayedPrompt[2].content[1]] },
+      {
+        role: "tool",
+        content: [replayedPrompt[2].content[1], replayedPrompt[2].content[2]],
+      },
     ]);
   });
 });
