@@ -1,24 +1,11 @@
-import {
-  type Prisma,
-  type prisma,
-  type ReportVersion,
-} from "@langfuse/shared/src/db";
+import { type prisma, type ReportVersion } from "@langfuse/shared/src/db";
 import { LangfuseConflictError, LangfuseNotFoundError } from "@langfuse/shared";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import { findReportBlock } from "../../fns/findReportBlock";
 import { visibleDocuments } from "../../fns/visibleDocuments";
 import { ReportLayoutSchema, StoredReportBlockSchema } from "../../schema";
+import { readableReportWhere } from "../fns/readableReportWhere";
 import { readRevisionDocuments } from "./reportDocuments";
-
-export function readableReportWhere(
-  projectId: string,
-  viewerId: string,
-): Prisma.ReportWhereInput {
-  return {
-    projectId,
-    OR: [{ visibility: "PROJECT" }, { ownerId: viewerId }],
-  };
-}
 
 type ReportViewRef = {
   projectId: string;

@@ -24,7 +24,7 @@ import {
 } from "../../schema";
 import { readLatestDraft, saveDraft } from "./reportService";
 import { readRevisionDocuments } from "./reportDocuments";
-import { readableReportWhere } from "./reportReadService";
+import { readableReportWhere } from "../fns/readableReportWhere";
 
 type ReportOwner = { projectId: string; ownerId: string };
 type ReportViewer = { projectId: string; viewerId: string };

@@ -36,7 +36,7 @@ import {
 } from "../../schema";
 import { getReportAppOrigin } from "./reportEntityLinksService";
 import { readRevisionDocuments } from "./reportDocuments";
-import { readableReportWhere } from "./reportReadService";
+import { readableReportWhere } from "../fns/readableReportWhere";
 
 type Draft = z.output<typeof ReportDraftSchema>;
 type ReportOwner = { projectId: string; ownerId: string };

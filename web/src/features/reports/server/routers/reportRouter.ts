@@ -38,8 +38,8 @@ import {
   resolveReportEntityLinks,
 } from "../services/reportEntityLinksService";
 
+import { readableReportWhere } from "../fns/readableReportWhere";
 import {
-  readableReportWhere,
   readReport,
   readReportBlock,
   readReportHistory,
