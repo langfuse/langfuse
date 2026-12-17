@@ -199,7 +199,7 @@ fn is_all_wildcards(value: &str) -> bool {
 }
 
 /// Case-sensitive glob matcher supporting `*` wildcards (callers lowercase both inputs).
-pub(crate) fn matches_glob(pattern: &str, value: &str) -> bool {
+fn matches_glob(pattern: &str, value: &str) -> bool {
     let mut parts = pattern.split('*');
     let Some(first) = parts.next() else {
         return false;
@@ -207,24 +207,16 @@ pub(crate) fn matches_glob(pattern: &str, value: &str) -> bool {
     let Some(last) = parts.next_back() else {
         return pattern == value;
     };
-    if value.len() < first.len().saturating_add(last.len())
-        || !value.starts_with(first)
-        || !value.ends_with(last)
-    {
+    let Some(mut rest) = value.strip_prefix(first).and_then(|s| s.strip_suffix(last)) else {
         return false;
-    }
-    let mut position = first.len();
-    let end = value.len() - last.len();
-    for part in parts {
-        let Some(slice) = value.get(position..end) else {
+    };
+    parts.all(|part| {
+        let Some((_, after)) = rest.split_once(part) else {
             return false;
         };
-        let Some(offset) = slice.find(part) else {
-            return false;
-        };
-        position += offset + part.len();
-    }
-    true
+        rest = after;
+        true
+    })
 }
 
 #[cfg(test)]
