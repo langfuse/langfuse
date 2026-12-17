@@ -210,20 +210,22 @@ export function AgentDetail({
         />
       </div>
       <div className="grid flex-1 grid-cols-1">
-        <ObservationsEventsTable
-          key={rows}
-          projectId={projectId}
-          agentScope={scope}
-          externalFilterState={listFilters}
-          omittedFilter={AGENT_OMITTED_FILTERS}
-          externalDateRange={range}
-          onDateRangeChange={onDateRangeChange}
-          defaultPageSize={PAGE_SIZE}
-          showSearchBar={false}
-          showToolbar={false}
-          showFilterSidebar={false}
-          showAllEnvironments
-        />
+        {(tab || !dashboard.resolvingRows) && (
+          <ObservationsEventsTable
+            key={rows}
+            projectId={projectId}
+            agentScope={scope}
+            externalFilterState={listFilters}
+            omittedFilter={AGENT_OMITTED_FILTERS}
+            externalDateRange={range}
+            onDateRangeChange={onDateRangeChange}
+            defaultPageSize={PAGE_SIZE}
+            showSearchBar={false}
+            showToolbar={false}
+            showFilterSidebar={false}
+            showAllEnvironments
+          />
+        )}
       </div>
     </AgentDetailSplit>
   );

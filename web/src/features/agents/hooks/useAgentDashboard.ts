@@ -229,6 +229,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     stats,
     showTraceActivity,
     noRecordedRuns: summary.data?.total === 0,
+    resolvingRows: summary.isPending,
     /** The Runs change against the period before, as text; null when it cannot be told. */
     runsChange: change,
     runs: {

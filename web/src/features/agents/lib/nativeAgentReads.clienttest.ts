@@ -95,6 +95,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
   };
   const reader: NativeAgentReader = {
     list: async (_projectId, filter, limit, _signal, agentScope) => {
+      if (!agentScope) return { observations: [], hasMore: false };
       paginationZod.limit.parse(limit);
       if (filter.some((value) => value.column === "traceId")) {
         expect(agentScopeSchema.parse(agentScope)).toEqual({

@@ -259,6 +259,7 @@ export function agentExample(now: Date) {
     ],
     showTraceActivity: false,
     noRecordedRuns: false,
+    resolvingRows: false,
     runsChange: null,
     runs: {
       totals: days.map((day, index) => ({

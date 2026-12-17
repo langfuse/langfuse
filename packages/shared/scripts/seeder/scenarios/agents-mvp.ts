@@ -1718,30 +1718,31 @@ const run = async (
       ctx.projectId === "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a"
     ) {
       const projectId = ctx.projectId;
-      const queue = await prisma.annotationQueue.findUnique({
+      // The development reset seeds traces before the Postgres examples configure scoring.
+      const queue = await prisma.annotationQueue.upsert({
         where: { projectId_name: { projectId, name: "Default" } },
+        create: { projectId, name: "Default", description: "Default queue" },
+        update: {},
         select: { id: true },
       });
-      if (queue) {
-        const failed = traces
-          .filter((trace) => trace.tags?.includes("timeout"))
-          .slice(0, 8);
-        const items = failed.map((trace) => ({
-          id: `${projectId}-${trace.id}-review`,
-          projectId,
-          queueId: queue.id,
-          objectType: "TRACE" as const,
-          objectId: trace.id,
-        }));
-        if (items.length > 0) {
-          await prisma.annotationQueueItem.createMany({
-            data: items,
-            skipDuplicates: true,
-          });
-          summary.links.push(
-            `${ctx.baseUrl}/project/${projectId}/annotation-queues/${queue.id}/items/${items[0].id}`,
-          );
-        }
+      const failed = traces
+        .filter((trace) => trace.tags?.includes("timeout"))
+        .slice(0, 8);
+      const items = failed.map((trace) => ({
+        id: `${projectId}-${trace.id}-review`,
+        projectId,
+        queueId: queue.id,
+        objectType: "TRACE" as const,
+        objectId: trace.id,
+      }));
+      if (items.length > 0) {
+        await prisma.annotationQueueItem.createMany({
+          data: items,
+          skipDuplicates: true,
+        });
+        summary.links.push(
+          `${ctx.baseUrl}/project/${projectId}/annotation-queues/${queue.id}/items/${items[0].id}`,
+        );
       }
     }
   }

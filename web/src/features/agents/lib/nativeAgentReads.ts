@@ -370,18 +370,35 @@ async function readCallSample(
   externalSignal: AbortSignal,
 ) {
   const started = Date.now();
-  // Share two bounded reads across aliases. A trace with many labeled
+  // Keep recorded handoffs visible even if newer, named-only traces fill a page.
+  const recordedPage = await reader.list(
+    projectId,
+    agentReadTimeFilters(range),
+    AGENT_CALL_SAMPLE.candidates / 2,
+    signal,
+    { requireRun: true },
+  );
+  const recordedIds = new Set(
+    recordedPage.observations.flatMap((row) =>
+      row.traceId ? [row.traceId] : [],
+    ),
+  );
+  // Share the remaining budget across aliases. A trace with many labeled
   // spans can fill the first page, so exclude seen traces from the refill.
   const latest = new Map<string, number>();
   let keys: readonly AgentNameKey[] = AGENT_NAME_KEYS;
-  for (let round = 0; round < 2; round++) {
+  for (
+    let round = 0;
+    round < 2 && recordedIds.size < AGENT_CALL_SAMPLE.traces;
+    round++
+  ) {
     const filter = agentReadTimeFilters(range);
-    if (latest.size > 0) {
+    if (recordedIds.size + latest.size > 0) {
       filter.push({
         type: "stringOptions",
         column: "traceId",
         operator: "none of",
-        value: [...latest.keys()],
+        value: [...recordedIds, ...latest.keys()],
       });
     }
     const pages = await Promise.all(
@@ -398,14 +415,14 @@ async function readCallSample(
               value: "",
             },
           ],
-          Math.floor(AGENT_CALL_SAMPLE.candidates / 2 / keys.length),
+          Math.floor(AGENT_CALL_SAMPLE.candidates / 4 / keys.length),
           signal,
         ),
       ),
     );
     for (const page of pages) {
       for (const { traceId, startTime } of page.observations) {
-        if (traceId)
+        if (traceId && !recordedIds.has(traceId))
           latest.set(
             traceId,
             Math.max(latest.get(traceId) ?? -Infinity, startTime.getTime()),
@@ -415,15 +432,16 @@ async function readCallSample(
     keys = keys.filter((_, index) => pages[index].hasMore);
     if (
       keys.length === 0 ||
-      latest.size >= AGENT_CALL_SAMPLE.traces ||
+      recordedIds.size + latest.size >= AGENT_CALL_SAMPLE.traces ||
       signal.aborted
     )
       break;
   }
-  const selected = [...latest]
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, AGENT_CALL_SAMPLE.traces)
-    .map(([traceId]) => traceId);
+  const candidates = [
+    ...recordedIds,
+    ...[...latest].sort(([, a], [, b]) => b - a).map(([traceId]) => traceId),
+  ];
+  const selected = candidates.slice(0, AGENT_CALL_SAMPLE.traces);
   let skippedTraceCount = 0;
   let bytes = 0;
   const calls = new Map<string, AgentCall>();
@@ -627,7 +645,10 @@ async function readCallSample(
     traces,
     inspectedTraceCount: traces.length,
     skippedTraceCount,
-    capped: keys.length > 0 || latest.size > selected.length,
+    capped:
+      recordedPage.hasMore ||
+      keys.length > 0 ||
+      candidates.length > selected.length,
     budget: AGENT_CALL_SAMPLE,
   };
 }
