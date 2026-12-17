@@ -159,7 +159,6 @@ model Organization {
   gatewaySpendLimits                  GatewaySpendLimit[]
   gatewayGuardrails                   GatewayGuardrail[]
   gatewayGuardrailAssignments         GatewayGuardrailAssignment[]
-  gatewayModelAccessPolicies          GatewayModelAccessPolicy[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @ignore
   gatewayVirtualModels                GatewayVirtualModel[]
   organizationLlmApiKeys              LlmApiKeys[]                         @relation("OrganizationLlmApiKeys")
