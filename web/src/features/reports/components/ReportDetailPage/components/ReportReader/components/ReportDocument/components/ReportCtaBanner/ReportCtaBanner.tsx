@@ -53,7 +53,7 @@ function CodingAgentCtaActions({
         prompt={resolvedPrompt}
         isCopied={isCopied}
         rememberedTool={codingAgent.rememberedTool}
-        primaryAction="openIn"
+        primaryAction="agent"
         onCopy={() => {
           copy(resolvedPrompt).catch(() => undefined);
         }}

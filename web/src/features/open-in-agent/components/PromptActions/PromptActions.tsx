@@ -10,7 +10,7 @@ type PromptActionsProps = {
   rememberedTool: AgentTool | null;
   onCopy: () => void;
   onOpenIn: (tool: AgentTool, href: string) => void;
-  primaryAction?: "copy" | "openIn";
+  primaryAction?: "copy" | "agent";
 };
 
 /** A prompt's actions: Open in beside Copy. */
@@ -22,7 +22,7 @@ export function PromptActions({
   onOpenIn,
   primaryAction = "copy",
 }: PromptActionsProps) {
-  const isOpenInPrimary = primaryAction === "openIn";
+  const isAgentPrimary = primaryAction === "agent";
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -30,12 +30,12 @@ export function PromptActions({
         prompt={prompt}
         rememberedTool={rememberedTool}
         onOpenIn={onOpenIn}
-        variant={isOpenInPrimary ? "primary" : "secondary"}
+        variant={isAgentPrimary ? "primary" : "secondary"}
       />
       <Button
         text={isCopied ? "Copied" : "Copy prompt"}
         icon={isCopied ? Check : Copy}
-        variant={isOpenInPrimary ? "outline" : "primary"}
+        variant={isAgentPrimary ? "outline" : "primary"}
         size="sm"
         onClick={onCopy}
       />
