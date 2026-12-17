@@ -2004,9 +2004,14 @@ function QueryInputEditor({
             autocomplete navigation. Hidden while the error icon occupies the
             corner. bg-background keeps it legible; onMouseDown preventDefault so a
             click doesn't blur the editor first. */}
-          {action !== undefined && !showGlobalDiagnostics && (
-            <QueryInputAction action={action} size={size} />
-          )}
+          {action !== undefined &&
+            (!showGlobalDiagnostics || "renderDisabled" in action) && (
+              <QueryInputAction
+                action={action}
+                size={size}
+                hidden={showGlobalDiagnostics}
+              />
+            )}
           {/* Bar-local overlay stacking ladder: token text (base) < remove-X
             (z-20). The autocomplete and token tooltip both render through app
             overlay layers so they escape clipped table, panel, and dialog
@@ -2081,9 +2086,15 @@ function QueryInputEditor({
 function QueryInputAction({
   action,
   size,
+  hidden,
 }: {
   action: NonNullable<React.ComponentProps<typeof QueryInputEditor>["action"]>;
   size: React.ComponentProps<typeof QueryInputEditor>["size"];
+  /**
+   * The error icon has the corner. A disabled action stays mounted, since what
+   * the caller rendered around it may own an open dialog.
+   */
+  hidden: boolean;
 }) {
   const onClick = "onClick" in action ? action.onClick : undefined;
   const button = (
@@ -2125,7 +2136,8 @@ function QueryInputAction({
         }
       }}
       className={clsx(
-        "absolute right-2 z-20 flex",
+        "absolute right-2 z-20",
+        hidden ? "hidden" : "flex",
         size === "large" ? "top-1.25" : "top-0.75",
       )}
     >
