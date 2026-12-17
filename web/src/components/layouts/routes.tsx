@@ -29,6 +29,7 @@ import {
   Plug,
   ShieldCheck,
 } from "@langfuse/icons";
+import { HaloMark } from "@langfuse/icons/brand";
 import { useRouter } from "next/router";
 import { type ReactNode } from "react";
 import { type Session } from "next-auth";
@@ -98,6 +99,7 @@ export type Route = {
       | NonNullable<Session["user"]>["organizations"][number]
       | undefined;
     projectId: string | undefined;
+    canViewHalo: boolean;
     canViewTopics: boolean;
     canViewAgents: boolean;
     visibleGatewayPages: Record<GatewayPageSlug, boolean>;
@@ -200,6 +202,18 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Halo",
+    label: <FeatureReleaseStatus status="internal" />,
+    href: "/project/[projectId]/halo",
+    isActive: matchesPathname([
+      "/project/[projectId]/halo",
+      "/project/[projectId]/reports",
+    ]),
+    icon: HaloMark,
+    show: ({ canViewHalo }) => canViewHalo,
+    section: RouteSection.Main,
+  },
+  {
     title: "Dashboards",
     href: `/project/[projectId]/dashboards`,
     isActive: matchesPathname([
@@ -208,15 +222,6 @@ export const ROUTES: Route[] = [
     ]),
     icon: LayoutDashboard,
     productModule: "dashboards",
-    section: RouteSection.Main,
-  },
-  {
-    title: "Reports",
-    featureFlag: "reports",
-    label: <FeatureReleaseStatus status="internal" />,
-    href: "/project/[projectId]/reports",
-    icon: ClipboardPen,
-    projectRbacScopes: ["reports:read"],
     section: RouteSection.Main,
   },
   {

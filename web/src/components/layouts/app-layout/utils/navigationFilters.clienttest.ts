@@ -346,3 +346,133 @@ it.each([
     );
   },
 );
+
+it.each([
+  {
+    label: "chat access only",
+    inAppAgentEnabled: true,
+    entitlements: ["in-app-agent"] as const,
+    internalFeaturesEnabled: false,
+    reportsFlag: false,
+    role: "VIEWER" as Role,
+    visible: false,
+  },
+  {
+    label: "reports access only",
+    inAppAgentEnabled: false,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: true,
+    role: "VIEWER" as Role,
+    visible: true,
+  },
+  {
+    label: "automations access only",
+    inAppAgentEnabled: true,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: false,
+    role: "MEMBER" as Role,
+    visible: true,
+  },
+  {
+    label: "no Halo sub-section access",
+    inAppAgentEnabled: false,
+    entitlements: [] as const,
+    internalFeaturesEnabled: false,
+    reportsFlag: false,
+    role: "VIEWER" as Role,
+    visible: false,
+  },
+  {
+    label: "internal enabled without reports flag or in-app agent enabled",
+    inAppAgentEnabled: false,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: false,
+    role: "VIEWER" as Role,
+    visible: false,
+  },
+  {
+    label: "internal enabled with NONE role lacking RBAC read scopes",
+    inAppAgentEnabled: true,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: true,
+    role: "NONE" as Role,
+    visible: false,
+  },
+])(
+  "shows the top-level Halo sidebar entry for $label: $visible",
+  ({
+    inAppAgentEnabled,
+    entitlements,
+    internalFeaturesEnabled,
+    reportsFlag,
+    role,
+    visible,
+  }) => {
+    const haloRoute = ROUTES.find((route) => route.title === "Halo")!;
+
+    const session = createSession({
+      user: { featureFlags: testFeatureFlags({ reports: reportsFlag }) },
+      organizations: [
+        {
+          id: "org-1",
+          role,
+          projects: [{ id: "project-1" }],
+        },
+      ],
+      environment: { inAppAgentEnabled },
+    });
+    const organization = session.user.organizations[0]!;
+    const context: NavigationFilterContext = {
+      routerProjectId: "project-1",
+      routerOrganizationId: undefined,
+      session,
+      enableExperimentalFeatures: false,
+      internalFeaturesEnabled,
+      entitlements: [...entitlements],
+      uiCustomization: null,
+      isLangfuseCloud: true,
+      hasActiveCloudIncident: false,
+      forceV3Experience: false,
+    };
+
+    expect(applyNavigationFilters([haloRoute], context, organization)).toEqual(
+      visible ? [haloRoute] : [],
+    );
+  },
+);
+
+it("matches Halo active state across chat, reports, and automations routes", () => {
+  const haloRoute = ROUTES.find((route) => route.title === "Halo")!;
+
+  expect(
+    haloRoute.isActive?.("/project/[projectId]/halo", "/project/p1/halo"),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.(
+      "/project/[projectId]/halo/chats/[conversationId]",
+      "/project/p1/halo/chats/c1",
+    ),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.(
+      "/project/[projectId]/halo/automations",
+      "/project/p1/halo/automations",
+    ),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.("/project/[projectId]/reports", "/project/p1/reports"),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.(
+      "/project/[projectId]/reports/[reportId]/[[...documentPath]]",
+      "/project/p1/reports/r1",
+    ),
+  ).toBe(true);
+  expect(
+    haloRoute.isActive?.("/project/[projectId]/traces", "/project/p1/traces"),
+  ).toBe(false);
+});
