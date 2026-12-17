@@ -1,17 +1,11 @@
 import { useState } from "react";
-import {
-  ChevronDown,
-  ChevronUp,
-  Sparkles,
-  TerminalIcon,
-} from "@langfuse/icons";
+import { ChevronDown, ChevronUp, Sparkles } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { PromptActions } from "@/src/features/open-in-agent/components/PromptActions/PromptActions";
 import type { AgentTool } from "@/src/features/open-in-agent/types";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
-import { assertUnreachable } from "@/src/utils/types";
 import { type ReportBlock } from "@/src/features/reports/schema";
 import {
   buildReportCtaPrompt,
@@ -128,33 +122,16 @@ export function ReportCtaBanner({
     context: promptContext,
   });
 
-  const eyebrow = (() => {
-    if (action.kind === "halo") {
-      return { icon: Sparkles, label: "Continue in Halo" };
-    }
-    if (action.kind === "coding_agent") {
-      return { icon: TerminalIcon, label: "Continue in coding agent" };
-    }
-    return assertUnreachable(action);
-  })();
-  const EyebrowIcon = eyebrow.icon;
-
   const copyBlock = (
-    <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs leading-none">
-        <EyebrowIcon size="sm" color="inherit" aria-hidden />
-        <span>{eyebrow.label}</span>
-      </span>
-      <div className="flex flex-col gap-1">
-        <p className="text-foreground text-base leading-snug font-bold">
-          {title}
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <p className="text-foreground text-base leading-snug font-bold">
+        {title}
+      </p>
+      {description ? (
+        <p className="text-muted-foreground text-sm leading-relaxed">
+          {description}
         </p>
-        {description ? (
-          <p className="text-muted-foreground text-sm leading-relaxed">
-            {description}
-          </p>
-        ) : null}
-      </div>
+      ) : null}
     </div>
   );
 
@@ -185,7 +162,7 @@ export function ReportCtaBanner({
         }}
       />
       {isPreviewOpen ? (
-        <div className="mt-3.5">
+        <div className="text-muted-foreground mt-3.5">
           <CodeSection
             variant="outline"
             content={resolvedPrompt}

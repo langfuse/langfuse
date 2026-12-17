@@ -719,7 +719,7 @@ export const CtaBanners = meta.story({
         props: {
           title: "Update the refund prompt to confirm missing order IDs",
           description:
-            "Draft a new version of support/refund-v2 and attach a regression evaluator.",
+            "Draft support/refund-v2 and add a regression evaluator.",
           action: {
             kind: "halo",
             label: "Edit prompt with Halo",
@@ -733,8 +733,7 @@ export const CtaBanners = meta.story({
         schema: "cta@1",
         props: {
           title: "Treat not_found as terminal in the lookup_order tool adapter",
-          description:
-            "Hand this prompt to your coding agent to update the retry classifier and add a replay test.",
+          description: "Update the retry classifier and add a replay test.",
           action: {
             kind: "coding_agent",
             prompt:
