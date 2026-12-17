@@ -1,79 +1,36 @@
-import { useEffect, useId, useRef } from "react";
-import { useTheme } from "next-themes";
+import { useId, useRef } from "react";
+import { useHeadTurn } from "../hooks/useHeadTurn";
 import { AGENT_EYE, agentEyeMatrices, agentFace } from "../marks/agentAvatars";
+
+const MODES = [
+  { mode: "light", shown: "dark:hidden" },
+  { mode: "dark", shown: "hidden dark:block" },
+] as const;
 
 /** The avatar drawn in place: its head turns to face you while the link around it is hovered or focused. */
 export function AgentAvatarTurning({ name }: { name: string }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const { resolvedTheme } = useTheme();
   const face = agentFace(name);
-  const [base, centre, edge] =
-    face[resolvedTheme === "dark" ? "dark" : "light"];
-  const [homeX, homeY] = face.disc;
-  const [glowX, glowY] = face.glow;
   const svg = useRef<SVGSVGElement>(null);
-
-  useEffect(() => {
-    const node = svg.current;
-    if (!node) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const target: Element = node.closest("a") ?? node;
-    const disc = node.querySelector("[data-disc]");
-    const gradient = node.querySelector("radialGradient");
-    const eyes = node.querySelectorAll("[data-eye]");
-    let x = homeX;
-    let y = homeY;
-    let toX = homeX;
-    let toY = homeY;
-    let frame = 0;
-    const step = () => {
-      const settled = Math.abs(toX - x) + Math.abs(toY - y) < 0.05;
-      x = settled ? toX : x + (toX - x) * 0.24;
-      y = settled ? toY : y + (toY - y) * 0.24;
-      disc?.setAttribute("cx", x.toFixed(2));
-      disc?.setAttribute("cy", y.toFixed(2));
-      gradient?.setAttribute("cx", (x + glowX - homeX).toFixed(2));
-      gradient?.setAttribute("cy", (y + glowY - homeY).toFixed(2));
-      const matrices = agentEyeMatrices([x, y]);
-      eyes.forEach((eye, index) =>
-        eye.setAttribute("transform", "matrix(" + matrices[index] + ")"),
-      );
-      frame = settled ? 0 : requestAnimationFrame(step);
-    };
-    const aim = (nextX: number, nextY: number) => {
-      toX = nextX;
-      toY = nextY;
-      if (!frame) frame = requestAnimationFrame(step);
-    };
-    const face = () => aim(128, 122);
-    const away = () => aim(homeX, homeY);
-    target.addEventListener("pointerenter", face);
-    target.addEventListener("pointerleave", away);
-    target.addEventListener("focusin", face);
-    target.addEventListener("focusout", away);
-    return () => {
-      target.removeEventListener("pointerenter", face);
-      target.removeEventListener("pointerleave", away);
-      target.removeEventListener("focusin", face);
-      target.removeEventListener("focusout", away);
-      cancelAnimationFrame(frame);
-    };
-  }, [homeX, homeY, glowX, glowY]);
+  useHeadTurn(svg, face.disc, face.glow);
 
   return (
     <svg ref={svg} viewBox="0 0 256 256" className="size-full" aria-hidden>
       <defs>
-        <radialGradient
-          id={id + "d"}
-          gradientUnits="userSpaceOnUse"
-          cx={glowX}
-          cy={glowY}
-          r="128.8"
-        >
-          <stop offset="0" stopColor={centre} />
-          <stop offset="0.8" stopColor={edge} />
-          <stop offset="1" stopColor={edge} />
-        </radialGradient>
+        {MODES.map(({ mode }) => (
+          <radialGradient
+            key={mode}
+            id={id + mode}
+            gradientUnits="userSpaceOnUse"
+            cx={face.glow[0]}
+            cy={face.glow[1]}
+            r="128.8"
+          >
+            <stop offset="0" stopColor={face[mode][1]} />
+            <stop offset="0.8" stopColor={face[mode][2]} />
+            <stop offset="1" stopColor={face[mode][2]} />
+          </radialGradient>
+        ))}
         <filter
           id={id + "b"}
           filterUnits="userSpaceOnUse"
@@ -122,15 +79,19 @@ export function AgentAvatarTurning({ name }: { name: string }) {
       </defs>
       <g clipPath={"url(#" + id + "c)"}>
         <g filter={"url(#" + id + "f)"}>
-          <rect width="256" height="256" fill={base} />
-          <circle
-            data-disc
-            cx={homeX}
-            cy={homeY}
-            r="112"
-            fill={"url(#" + id + "d)"}
-            filter={"url(#" + id + "b)"}
-          />
+          {MODES.map(({ mode, shown }) => (
+            <g key={mode} className={shown}>
+              <rect width="256" height="256" fill={face[mode][0]} />
+              <circle
+                data-disc
+                cx={face.disc[0]}
+                cy={face.disc[1]}
+                r="112"
+                fill={"url(#" + id + mode + ")"}
+                filter={"url(#" + id + "b)"}
+              />
+            </g>
+          ))}
         </g>
         {agentEyeMatrices(face.disc).map((matrix, index) => (
           <ellipse
