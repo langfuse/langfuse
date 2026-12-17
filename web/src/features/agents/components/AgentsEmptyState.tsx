@@ -18,11 +18,11 @@ const SETUP_PROMPT_ID = "agents-setup";
 const DOCS_HREF =
   "https://langfuse.com/docs/observability/features/metadata#propagated-metadata";
 
-/** A filled agent page, shown under the empty state: set on a panel and faded out, so it reads as a sample. */
+/** A filled agent page, shown under the empty state: set on a panel that runs to the bottom edge and faded out, so it reads as a sample. */
 function ExampleAgent() {
   return (
-    <div className="mx-auto w-full max-w-6xl pb-6">
-      <div className="bg-muted flex flex-col gap-3 rounded-xl p-4">
+    <div className="mx-auto mt-auto w-full max-w-6xl">
+      <div className="bg-muted flex flex-col gap-3 rounded-t-xl px-4 pt-4">
         <Badge text="EXAMPLE" color="filled" />
         <div className="relative">
           <div className="max-h-192 overflow-hidden rounded-lg border">

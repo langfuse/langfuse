@@ -192,7 +192,7 @@ export function AgentSplitView({
   // A project last seen without agents skips the placeholder for the cards.
   if (noNames && (discovery.knownEmpty || !loadingAgents))
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-3">
         {!loadingAgents && (
           <AgentsEmptyState
             emptyPeriod={observed.data?.totalCount === 0}
