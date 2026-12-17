@@ -17,9 +17,11 @@ import { type ReportCtaConfig } from "./components/ReportDocument/components/Rep
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { getReportProperties } from "../../../../fns/getReportProperties";
-import { reportDocumentHref } from "./fns/reportDocumentHref";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
-import { type ReportLinkContext } from "@langfuse/shared";
+import {
+  buildReportDocumentUrl,
+  type ReportLinkContext,
+} from "@langfuse/shared";
 
 const propertyBadgeColors = {
   danger: "error",
@@ -295,18 +297,13 @@ export function ReportReader({
                       reportTitle: state.report.title,
                       documentId: state.document.id,
                       revision: revision ?? state.report.number,
-                      reportUrl: (() => {
-                        const docHref = reportDocumentHref(
-                          reportPath,
-                          state.document.id,
-                          revision,
-                          undefined,
-                        );
-                        if (!linkContext?.origin) return docHref;
-                        const basePath =
-                          linkContext.basePath?.replace(/\/+$/, "") ?? "";
-                        return `${linkContext.origin}${basePath}${docHref}`;
-                      })(),
+                      reportUrl: buildReportDocumentUrl({
+                        reportPath,
+                        documentId: state.document.id,
+                        revision,
+                        origin: linkContext?.origin,
+                        basePath: linkContext?.basePath,
+                      }),
                     }}
                     links={{
                       context: linkContext,
