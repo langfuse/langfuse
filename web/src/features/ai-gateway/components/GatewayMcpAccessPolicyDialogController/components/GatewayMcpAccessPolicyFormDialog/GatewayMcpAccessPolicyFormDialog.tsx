@@ -34,12 +34,14 @@ import {
   GATEWAY_DEFAULT_EVERYONE_LABEL,
   GATEWAY_TARGET_MAX_ASSIGNMENTS,
 } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
-import { compileGatewayPatternMatcher } from "@/src/features/ai-gateway/fns/gatewayPatterns/compileGatewayPatternMatcher";
 import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
 import {
-  getGatewayMcpToolPatternSuggestions,
-  type GatewayMcpToolPatternSuggestion,
-} from "@/src/features/ai-gateway/fns/getGatewayMcpToolPatternSuggestions";
+  getGatewayPatternSuggestions,
+  type GatewayPatternCatalog,
+  type GatewayPatternSuggestion,
+} from "@/src/features/ai-gateway/fns/gatewayPatterns/getGatewayPatternSuggestions";
+import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import type { GatewayMcpAccessCatalog } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import { GatewayMcpToolPatternsRequiredIncludeFormSchema } from "@/src/features/ai-gateway/types/gatewayMcpToolPatternsSchema";
 import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
@@ -94,20 +96,41 @@ export function GatewayMcpAccessPolicyFormDialog({
   const patterns = form.watch("patterns");
   const resolvedCatalog = catalog ?? EMPTY_CATALOG;
 
+  const patternCatalog = useMemo<GatewayPatternCatalog>(
+    () => ({
+      sources: resolvedCatalog.servers.map((server) => ({
+        name: server.name,
+        isCatalogUnknown: server.toolsUnavailable,
+      })),
+      items: resolvedCatalog.servers.flatMap((server) =>
+        server.tools.map((toolName) => ({
+          slug: `${server.name}:${toolName}`,
+          name: toolName,
+          meta: undefined,
+        })),
+      ),
+    }),
+    [resolvedCatalog.servers],
+  );
+
   const getSuggestions = useCallback(
     (query: string): GatewayPatternSuggestionOption[] =>
-      getGatewayMcpToolPatternSuggestions(query, resolvedCatalog, patterns).map(
-        (suggestion) => ({
-          pattern: suggestion.pattern,
-          icon: toMcpSuggestionIcon(suggestion),
-        }),
-      ),
-    [resolvedCatalog, patterns],
+      getGatewayPatternSuggestions(query, patternCatalog, patterns, {
+        allSearchText: "all tools",
+        allowAllWhenNonEmpty: true,
+        maxEmptyExamples: 3,
+      }).map((suggestion) => ({
+        pattern: suggestion.pattern,
+        icon: toMcpSuggestionIcon(suggestion),
+      })),
+    [patternCatalog, patterns],
   );
 
   const previewItems = useMemo<AllowedGatewayPreviewItem[] | undefined>(() => {
     if (!catalog) return undefined;
-    const matcher = compileGatewayPatternMatcher(patterns);
+    const hasInclude = patterns.some(
+      (pattern) => !isGatewayExcludePattern(pattern),
+    );
     return catalog.servers.flatMap((server) =>
       server.tools.map((toolName) => {
         const slug = `${server.name}:${toolName}`;
@@ -115,7 +138,7 @@ export function GatewayMcpAccessPolicyFormDialog({
           slug,
           primaryLabel: toolName,
           secondaryLabel: server.name,
-          allowed: matcher !== null && matcher(slug.toLowerCase()),
+          allowed: hasInclude && matchesGatewayPatterns(patterns, slug),
         };
       }),
     );
@@ -267,15 +290,17 @@ function describeMcpToolPattern(pattern: string): string {
 }
 
 function toMcpSuggestionIcon(
-  suggestion: GatewayMcpToolPatternSuggestion,
+  suggestion: GatewayPatternSuggestion,
 ): IconComponent {
   switch (suggestion.kind) {
-    case "all-tools":
+    case "all":
       return LayoutGrid;
-    case "server":
+    case "source":
       return Plug;
-    case "tool":
+    case "item":
       return Wrench;
+    case "virtual":
+    case "pattern":
     case "typed-pattern":
       return Hash;
   }

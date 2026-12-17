@@ -6,8 +6,8 @@ import {
   type AsyncAutocompleteNotice,
   type AsyncAutocompleteOption,
 } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { addGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/addGatewayPatterns";
 import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
+import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 
 const ALL_ITEMS_VALUE = "__all_gateway_items__";
 
@@ -186,4 +186,19 @@ function isSuggestionChecked(
   if (pattern !== null) return patterns.includes(pattern);
   if (emptyRepresentsAll) return patterns.length === 0;
   return patterns.includes("*");
+}
+
+function addGatewayPatterns(
+  patterns: readonly string[],
+  draft: string,
+): string[] {
+  return [
+    ...new Set([
+      ...patterns,
+      ...draft.split(",").flatMap((text) => {
+        const pattern = toTypedGatewayPattern(text);
+        return pattern === null ? [] : [pattern];
+      }),
+    ]),
+  ];
 }
