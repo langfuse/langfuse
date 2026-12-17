@@ -104,9 +104,11 @@ const NON_CARRYING_OPERATORS: ReadonlySet<string> = new Set([
 
 /**
  * Functions and aggregates whose result cannot hold their argument's value:
- * a boolean, a count, a length, a position, a hash, or map keys. Every other
+ * a boolean, a count, a length, a position, or a hash. Every other
  * call carries its arguments, so a new pass-through helper (`lowerUTF8`,
- * `substring`) is rejected until it is listed here or is not one.
+ * `substring`) is rejected until it is listed here or is not one. `mapKeys`
+ * is not here: the keys of a map column are short ({@link carriedRead}), but
+ * the keys of a map built from values are those values.
  */
 const NON_CARRYING_CALLS: ReadonlySet<string> = new Set([
   "length",
@@ -117,7 +119,6 @@ const NON_CARRYING_CALLS: ReadonlySet<string> = new Set([
   "hasAny",
   "hasAll",
   "mapContains",
-  "mapKeys",
   "indexOf",
   "countEqual",
   "position",
@@ -370,6 +371,13 @@ function carriedRead(
   }
   if (FunctionNode.is(node)) {
     if (NON_CARRYING_CALLS.has(node.func)) return undefined;
+    if (
+      node.func === "mapKeys" &&
+      node.arguments.length === 1 &&
+      isTableColumn(node.arguments[0], resolution)
+    ) {
+      return undefined;
+    }
     return firstCarried(node.arguments, resolution);
   }
   if (AggregateFunctionNode.is(node)) {
@@ -449,19 +457,47 @@ function resolveQualified(
   column: string,
   resolution: Resolution,
 ): LargeRead | undefined {
-  for (
-    let scope: Scope | undefined = resolution.scope;
-    scope;
-    scope = scope.parent
-  ) {
-    const relation = selectRelations(scope.select).find(
+  const found = qualifiedRelation(qualifier, resolution.scope);
+  if (!found) throw unresolved(`${qualifier}.${column}`);
+  return relationColumn(found.relation, column, {
+    ...resolution,
+    scope: found.scope,
+  });
+}
+
+/** The FROM/JOIN item named `qualifier` in the innermost select of `scope` that has one, with that select's scope. */
+function qualifiedRelation(
+  qualifier: string,
+  scope: Scope,
+): { relation: Relation; scope: Scope } | undefined {
+  for (let s: Scope | undefined = scope; s; s = s.parent) {
+    const relation = selectRelations(s.select).find(
       (candidate) => relationName(candidate) === qualifier,
     );
-    if (relation) {
-      return relationColumn(relation, column, { ...resolution, scope });
-    }
+    if (relation) return { relation, scope: s };
   }
-  throw unresolved(`${qualifier}.${column}`);
+  return undefined;
+}
+
+/**
+ * Whether `node` is `q.column` of a registry table: `q` names a FROM/JOIN
+ * table, not a CTE, subquery or lambda parameter. An unqualified name is
+ * not, whatever it resolves to.
+ */
+function isTableColumn(node: OperationNode, resolution: Resolution): boolean {
+  const reference = isRawReference(node) ? node.parameters[0] : node;
+  const qualifier = ReferenceNode.is(reference)
+    ? reference.table?.table.identifier.name
+    : undefined;
+  if (qualifier === undefined || resolution.lambdaParams.has(qualifier)) {
+    return false;
+  }
+  const found = qualifiedRelation(qualifier, resolution.scope);
+  return (
+    found !== undefined &&
+    found.relation.table !== undefined &&
+    !relationOutput(found.relation, found.scope)
+  );
 }
 
 /**

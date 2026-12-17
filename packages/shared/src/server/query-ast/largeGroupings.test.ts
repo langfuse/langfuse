@@ -13,6 +13,7 @@ import {
   firstMetadataValue,
   lengthUTF8,
   limitBy,
+  mapFromArrays,
   literal,
   lowerUTF8,
   mapKeys,
@@ -206,6 +207,21 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
       events()
         .select("e.trace_id")
         .groupBy((eb) => mapValues(eb.ref("e.tool_definitions"))),
+  ],
+  [
+    "the keys of a map built from metadata values (mapKeys over a non-column)",
+    "GROUP BY key reads e.metadata_values",
+    () =>
+      events()
+        .select("e.trace_id")
+        .groupBy((eb) =>
+          mapKeys(
+            mapFromArrays(
+              eb.ref("e.metadata_values"),
+              eb.ref("e.metadata_names"),
+            ),
+          ),
+        ),
   ],
   [
     "a pass-through function not on the non-carrying list",
