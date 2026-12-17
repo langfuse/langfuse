@@ -18,6 +18,7 @@ import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { useIsGroupsUiEnabled } from "@/src/features/groups/hooks/useIsGroupsUiEnabled";
 import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
@@ -262,7 +263,7 @@ export function ConnectedMembersSettingsTable({
       setErrors((current) =>
         new Map(current).set(
           errorKey,
-          error instanceof Error ? error.message : fallbackErrorMessage,
+          formatActionError(error, fallbackErrorMessage),
         ),
       );
       reportNonTrpcError(error, "members");
@@ -355,7 +356,10 @@ export function ConnectedMembersSettingsTable({
         <div className="flex flex-col gap-4">
           {deleteMember.error && (
             <Banner variant="error" onDismiss={deleteMember.reset}>
-              {deleteMember.error.message}
+              {formatActionError(
+                deleteMember.error,
+                "Couldn't remove member. Try again.",
+              )}
             </Banner>
           )}
           <MembersSettingsTable

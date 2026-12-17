@@ -21,6 +21,7 @@ import { SCIM_MANAGED_LABEL } from "@/src/features/groups/groupSource";
 import { RoleField } from "@/src/features/rbac/components/RoleField";
 import { RolePermissionsLink } from "@/src/features/rbac/components/RolePermissionsLink";
 import { roleName } from "@/src/features/rbac/components/roleDisplay";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { reportNonTrpcError } from "@/src/utils/api";
 
 export type GroupRoleDialogProps = {
@@ -92,6 +93,7 @@ export function GroupRoleDialog({
   return (
     <Dialog
       noCapture
+      requireExplicitClose={isSaving}
       icon={onProject ? House : Building}
       title={onProject ? "Project access" : "Organization access"}
       description={`${groupName} · ${memberCountLabel(memberCount)}`}
@@ -112,9 +114,10 @@ export function GroupRoleDialog({
               onDone();
             } catch (error) {
               setSaveError(
-                error instanceof Error
-                  ? error.message
-                  : "Couldn't save group role. Try again.",
+                formatActionError(
+                  error,
+                  "Couldn't save group role. Try again.",
+                ),
               );
               reportNonTrpcError(error, "groups");
             } finally {

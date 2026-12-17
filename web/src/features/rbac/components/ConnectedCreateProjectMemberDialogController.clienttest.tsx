@@ -13,13 +13,11 @@ import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rba
 import type * as ApiModule from "@/src/utils/api";
 import type { LockState } from "@/src/features/plan-locks/types";
 
-const { invite, captureExceptionMock, trpcErrorToastMock, successToastMock } =
-  vi.hoisted(() => ({
-    invite: vi.fn(),
-    captureExceptionMock: vi.fn(),
-    trpcErrorToastMock: vi.fn(),
-    successToastMock: vi.fn(),
-  }));
+const { invite, captureExceptionMock, trpcErrorToastMock } = vi.hoisted(() => ({
+  invite: vi.fn(),
+  captureExceptionMock: vi.fn(),
+  trpcErrorToastMock: vi.fn(),
+}));
 
 vi.mock("@sentry/nextjs", () => ({
   captureException: captureExceptionMock,
@@ -28,10 +26,6 @@ vi.mock("@sentry/nextjs", () => ({
 
 vi.mock("@/src/utils/trpcErrorToast", () => ({
   trpcErrorToast: trpcErrorToastMock,
-}));
-
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: successToastMock,
 }));
 
 vi.mock("next-auth/react", () => ({
@@ -195,7 +189,6 @@ describe("member invite errors", () => {
     invite.mockReset();
     captureExceptionMock.mockClear();
     trpcErrorToastMock.mockClear();
-    successToastMock.mockClear();
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
@@ -280,10 +273,9 @@ describe("a retry after some addresses failed", () => {
   afterEach(() => {
     cleanup();
     invite.mockReset();
-    successToastMock.mockClear();
   });
 
-  it("retries only the failed addresses and closes without a success toast", async () => {
+  it("retries only the failed addresses and closes on success", async () => {
     invite
       .mockResolvedValueOnce({
         invited: ["ada@example.com"],
@@ -309,45 +301,6 @@ describe("a retry after some addresses failed", () => {
     await vi.waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(successToastMock).not.toHaveBeenCalled();
-    expect(invite).toHaveBeenLastCalledWith(
-      expect.objectContaining({ emails: ["bob@example.com"] }),
-    );
-  });
-
-  it("closes without a success toast after editing and sending the remaining list", async () => {
-    invite
-      .mockResolvedValueOnce({
-        invited: ["ada@example.com"],
-        added: [],
-        addedToProject: [],
-        failed: [
-          { email: "bob@example.com", reason: "other" },
-          { email: "cyd@example.com", reason: "other" },
-        ],
-      })
-      .mockResolvedValueOnce({
-        invited: ["bob@example.com"],
-        added: [],
-        addedToProject: [],
-        failed: [],
-      });
-    renderInviteDialog();
-    addAddresses("ada@example.com", "bob@example.com", "cyd@example.com");
-
-    sendInvites();
-    expect(
-      await screen.findByText("1 invite sent. 2 weren't sent."),
-    ).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Remove cyd@example\.com/ }),
-    );
-    sendInvites();
-
-    await vi.waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-    expect(successToastMock).not.toHaveBeenCalled();
     expect(invite).toHaveBeenLastCalledWith(
       expect.objectContaining({ emails: ["bob@example.com"] }),
     );

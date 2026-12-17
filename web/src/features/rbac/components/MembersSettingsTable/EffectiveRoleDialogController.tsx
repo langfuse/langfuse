@@ -25,6 +25,7 @@ import {
 import { RoleField } from "@/src/features/rbac/components/RoleField";
 import { RolePermissionsLink } from "@/src/features/rbac/components/RolePermissionsLink";
 import { roleName } from "@/src/features/rbac/components/roleDisplay";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { byPermissionCount } from "@/src/features/rbac/utils/byPermissionCount";
 import { reportNonTrpcError } from "@/src/utils/api";
 import { type MemberGroupRole } from "./MembersSettingsTable";
@@ -409,6 +410,7 @@ function RoleDialog({
   return (
     <Dialog
       noCapture
+      requireExplicitClose={isSaving}
       icon={onProject ? House : Building}
       title={onProject ? "Project access" : "Organization access"}
       description={[member.email ?? displayName, projectName]
@@ -432,9 +434,7 @@ function RoleDialog({
               }
             } catch (error) {
               setSaveError(
-                error instanceof Error
-                  ? error.message
-                  : "Couldn't save role. Try again.",
+                formatActionError(error, "Couldn't save role. Try again."),
               );
               reportNonTrpcError(error, "members");
             } finally {
