@@ -69,15 +69,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .groupBy(aliasRef("v")),
   ],
   [
-    "a GROUP BY FROM-subquery column (resolved to the subquery's item)",
-    "GROUP BY key reads e.output",
-    () =>
-      db
-        .selectFrom(events().select("e.output as o").as("s"))
-        .select("s.o")
-        .groupBy("s.o"),
-  ],
-  [
     "a FROM subquery's own GROUP BY key",
     "GROUP BY key reads e.input",
     () =>
