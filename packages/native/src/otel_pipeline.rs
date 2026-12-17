@@ -518,7 +518,7 @@ impl RustOtelBatch {
         trace_activity_ids: Option<Vec<String>>,
     ) -> AsyncTask<OwnedTask<FinalizedOtelBatch>> {
         let evaluation = self.evaluation_request(evaluation_filter_columns);
-        self.run(None, move |state| {
+        self.run(Some("finalize"), move |state| {
             rows::finalize_inner(state, overflow, evaluation, trace_activity_ids)
         })
     }
