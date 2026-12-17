@@ -38,4 +38,35 @@ describe("HaloSecondaryNav", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(12);
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
+
+  it("reveals the active chat when it sits past the initial ten rows", () => {
+    render(
+      <HaloSecondaryNav
+        chatsSection={{
+          newChatHref: "/project/proj-1/halo",
+          isAiFeaturesOff: false,
+          isLoading: false,
+          conversations: conversations.map((conversation, index) => ({
+            ...conversation,
+            isActive: index === 11,
+          })),
+          hasMore: false,
+          isLoadingMore: false,
+          onLoadMore: vi.fn(),
+          onDeleteConversation: vi.fn(),
+          onEnableAiFeatures: vi.fn(),
+          onSelectNewChat: vi.fn(),
+          onSelectConversation: vi.fn(),
+        }}
+        reportsSection={null}
+        automationsSection={null}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Chat 12" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
 });

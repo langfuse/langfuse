@@ -77,8 +77,14 @@ export function HaloSecondaryNav({
 }: HaloSecondaryNavProps) {
   const [isChatListExpanded, setIsChatListExpanded] = useState(false);
   const loadedChatCount = chatsSection?.conversations.length ?? 0;
+  const activeConversationIndex =
+    chatsSection?.conversations.findIndex(
+      (conversation) => conversation.isActive,
+    ) ?? -1;
+  const effectiveChatListExpanded =
+    isChatListExpanded || activeConversationIndex >= COLLAPSED_CHAT_COUNT;
   const hasMoreChats = chatsSection?.hasMore ?? false;
-  const hasHiddenChats = isChatListExpanded
+  const hasHiddenChats = effectiveChatListExpanded
     ? hasMoreChats && !chatsSection?.isLoadingMore
     : loadedChatCount > COLLAPSED_CHAT_COUNT || hasMoreChats;
   const canShowMoreChats =
@@ -128,7 +134,10 @@ export function HaloSecondaryNav({
     return (
       <ul className="ph-no-capture flex flex-col gap-0.5">
         {chatsSection.conversations
-          .slice(0, isChatListExpanded ? undefined : COLLAPSED_CHAT_COUNT)
+          .slice(
+            0,
+            effectiveChatListExpanded ? undefined : COLLAPSED_CHAT_COUNT,
+          )
           .map((conversation) => (
             <li
               key={conversation.id}
