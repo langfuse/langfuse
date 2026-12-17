@@ -300,7 +300,7 @@ type AccountSettingsPage = {
 export function useAccountSettingsPages(): AccountSettingsPage[] {
   const { data: session } = useSession();
   const userEmail = session?.user?.email ?? "";
-  const oauthEnabled = session?.environment.oauthServerEnabled === true;
+  const oauthEnabled = session?.environment?.oauthServerEnabled === true;
 
   return getAccountSettingsPages({ userEmail, oauthEnabled });
 }
