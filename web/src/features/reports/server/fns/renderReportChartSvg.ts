@@ -620,7 +620,18 @@ function buildCategoryEntries(
     ordered.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   }
   const rowLimit = ctx.config.display.rowLimit;
-  const limited = rowLimit !== undefined ? ordered.slice(0, rowLimit) : ordered;
+  const limited =
+    rowLimit === undefined
+      ? ordered
+      : (() => {
+          const countByQuery = new Map<string, number>();
+          return ordered.filter((row) => {
+            const count = countByQuery.get(row.queryId) ?? 0;
+            if (count >= rowLimit) return false;
+            countByQuery.set(row.queryId, count + 1);
+            return true;
+          });
+        })();
   if (limited.length === 0 || limited.length > MAX_SVG_CATEGORY_ENTRIES) {
     return null;
   }
