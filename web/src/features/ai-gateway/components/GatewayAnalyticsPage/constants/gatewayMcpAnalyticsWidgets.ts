@@ -24,9 +24,16 @@ const MCP_ERROR_FILTER: QueryFilter = {
 
 const MCP_SUCCEEDED_FILTER: QueryFilter = {
   column: "level",
-  type: "stringOptions",
-  operator: "none of",
-  value: ["ERROR"],
+  type: "string",
+  operator: "=",
+  value: "DEFAULT",
+};
+
+const MCP_CANCELLED_FILTER: QueryFilter = {
+  column: "level",
+  type: "string",
+  operator: "=",
+  value: "WARNING",
 };
 
 const MCP_TOOL_CALL_FILTER: QueryFilter = {
@@ -128,7 +135,7 @@ export const GATEWAY_MCP_ANALYTICS_WIDGETS: readonly GatewayMcpAnalyticsWidget[]
       size: "full",
       config: {
         title: "MCP calls over time",
-        description: "Succeeded and failed MCP calls over time",
+        description: "Succeeded, cancelled, and failed MCP calls over time",
         queries: [
           {
             id: "succeeded",
@@ -137,6 +144,14 @@ export const GATEWAY_MCP_ANALYTICS_WIDGETS: readonly GatewayMcpAnalyticsWidget[]
             dimensions: [],
             metrics: [{ id: "count", measure: "count", aggregation: "count" }],
             filters: [MCP_OBSERVATION_FILTER, MCP_SUCCEEDED_FILTER],
+          },
+          {
+            id: "cancelled",
+            label: "Cancelled",
+            view: "observations",
+            dimensions: [],
+            metrics: [{ id: "count", measure: "count", aggregation: "count" }],
+            filters: [MCP_OBSERVATION_FILTER, MCP_CANCELLED_FILTER],
           },
           {
             id: "errors",
@@ -198,7 +213,10 @@ export const GATEWAY_MCP_ANALYTICS_WIDGETS: readonly GatewayMcpAnalyticsWidget[]
             id: "tools",
             label: "MCP tools",
             view: "observations",
-            dimensions: [{ field: "name" }],
+            dimensions: [
+              { field: "aiGatewayMcpServerName" },
+              { field: "name" },
+            ],
             metrics: [
               {
                 id: "calls",

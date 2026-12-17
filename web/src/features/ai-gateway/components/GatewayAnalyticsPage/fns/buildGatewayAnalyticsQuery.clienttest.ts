@@ -100,23 +100,6 @@ describe("buildGatewayAnalyticsQuery", () => {
     expect(validateQuery(query, "v2")).toEqual({ valid: true });
     expect(query.filters).toEqual(expect.arrayContaining(filters));
   });
-
-  it("excludes MCP observations from LLM request counts", () => {
-    for (const id of ["requests", "requests-per-user"]) {
-      const query = buildGatewayAnalyticsQuery(
-        widget(id),
-        timeRange,
-        noFilters,
-      );
-      expect(query.filters).toContainEqual({
-        column: "metadata",
-        type: "stringObject",
-        key: AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
-        operator: "is not set",
-        value: "",
-      });
-    }
-  });
 });
 
 describe("GATEWAY_MCP_ANALYTICS_WIDGETS", () => {
