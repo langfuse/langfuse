@@ -5,6 +5,8 @@ import { type RouterOutputs } from "@/src/utils/api";
 import {
   Fragment,
   createElement,
+  useEffect,
+  useRef,
   type MouseEvent,
   type ReactNode,
 } from "react";
@@ -283,18 +285,9 @@ function renderText(
       return <p>{children}</p>;
     case "heading": {
       const headingId = headingIdsByPath.get(nodePath);
-      const scrollToHeading = headingId
-        ? (element: HTMLElement | null) => {
-            if (window.location.hash === `#${headingId}`) {
-              element?.scrollIntoView();
-            }
-          }
-        : undefined;
       return createElement(
         `h${node.attrs.level}`,
-        headingId
-          ? { id: headingId, ref: scrollToHeading, className: "scroll-mt-6" }
-          : {},
+        headingId ? { id: headingId, className: "scroll-mt-6" } : {},
         children,
       );
     }
@@ -336,8 +329,30 @@ export function ReportDocument({
   links: ReportDocumentLinksConfig;
   headingIdsByPath: ReadonlyMap<string, string>;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (!hash || !rootRef.current) return;
+    let targetId = hash;
+    try {
+      targetId = decodeURIComponent(hash);
+    } catch {
+      // Keep raw hash when percent-encoding is malformed.
+    }
+    const target = Array.from(
+      rootRef.current.querySelectorAll<HTMLElement>(
+        "h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]",
+      ),
+    ).find((element) => element.id === targetId);
+    target?.scrollIntoView();
+  }, []);
+
   return (
-    <div className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6 [&>section+[data-heading-start]]:mt-4">
+    <div
+      ref={rootRef}
+      className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6 [&>section+[data-heading-start]]:mt-4"
+    >
       {jsonl.split("\n").map((line, index) => {
         const decoded = decodeReportBlockLine(line);
         if (decoded.kind === "empty") return null;
