@@ -7,10 +7,21 @@ import { z } from "zod";
  * their AND. `{}` restricts nothing; an unknown key is rejected, never
  * dropped into `{}`. A client with no agent selected omits `agentScope`.
  */
-export const agentScopeSchema = z.strictObject({
-  name: z.string().min(1).optional(),
-  requireRun: z.boolean().optional(),
-});
+export const agentScopeSchema = z
+  .strictObject({
+    name: z.string().min(1).optional(),
+    requireRun: z.boolean().optional(),
+    // Derived subsets used by the Agents page only. Tracing's positive
+    // requireRun filter always means a recorded execution.
+    selection: z.enum(["runs", "recorded", "attributed"]).optional(),
+  })
+  .refine(
+    (scope) => !scope.selection || (Boolean(scope.name) && !scope.requireRun),
+    {
+      message:
+        "Derived rows require one agent name and no recorded-only filter.",
+    },
+  );
 
 export type AgentScope = z.infer<typeof agentScopeSchema>;
 

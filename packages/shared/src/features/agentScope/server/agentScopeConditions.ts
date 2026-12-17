@@ -4,11 +4,22 @@
  * server edge and hand the result to the query layer as generic extra
  * conditions, so the query layer never sees an agent scope.
  */
+import { getClickhouseKysely } from "../../../server/query-ast/dialect";
+import type { StartTimeBounds } from "../../../server/repositories/events-row-selection";
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import type { AgentScope } from "../agentScope";
 import type { PredicateOr } from "../../../query-ast/predicate";
 import {
   array,
   arrayDistinct,
+  arrayConcat,
+  has,
+  arrayJoinElements,
+  argMax,
+  groupArrayIf,
+  ifElse,
+  tuple,
+  utcDateTime,
   arrayFilter,
   arrayLength,
   arrayMap,
@@ -83,6 +94,28 @@ const agentRunMarkerPredicate: PredicateOr = {
   })),
 };
 
+function nameCount(eb: EventsExpressionBuilder) {
+  const keys = array(...AGENT_SCOPE_METADATA_KEYS.map((key) => literal(key)));
+  return arrayLength(
+    arrayDistinct(
+      arrayFilter(
+        (name) => eb(name, "!=", literal("")),
+        [
+          arrayMap(
+            (key) =>
+              firstMetadataValue(
+                eb.ref("e.metadata_names"),
+                eb.ref("e.metadata_values"),
+                key,
+              ),
+            [keys],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 /**
  * A verified agent run: exactly one distinct non-empty name across
  * {@link AGENT_SCOPE_METADATA_KEYS}, and either a gen_ai `invoke_agent`
@@ -106,16 +139,8 @@ const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
     marker: (typeof AGENT_RUN_MARKERS)[keyof typeof AGENT_RUN_MARKERS],
   ) => eb(valueOf(literal(marker.key)), "=", literal(marker.value));
   const empty = literal("");
-  const names = arrayFilter(
-    (name) => eb(name, "!=", empty),
-    [
-      arrayMap(valueOf, [
-        array(...AGENT_SCOPE_METADATA_KEYS.map((key) => literal(key))),
-      ]),
-    ],
-  );
   return eb.and([
-    eb(arrayLength(arrayDistinct(names)), "=", literal(1)),
+    eb(nameCount(eb), "=", literal(1)),
     eb.or([
       eb.and([
         marked(AGENT_RUN_MARKERS.genAi),
@@ -133,6 +158,167 @@ const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
   ]);
 };
 
+function eventKey(eb: EventsExpressionBuilder) {
+  return tuple(
+    eb.ref("e.trace_id"),
+    eb.ref("e.start_time"),
+    eb.ref("e.span_id"),
+    eb.ref("e.event_ts"),
+  );
+}
+
+// Select keys independently of display filters. Hiding a recorded start
+// must never promote a different matching row to an inferred run.
+function selectedKeys(
+  name: string,
+  selection: NonNullable<AgentScope["selection"]>,
+  { from, to }: StartTimeBounds,
+) {
+  if (
+    from === undefined ||
+    to === undefined ||
+    !Number.isFinite(from) ||
+    !Number.isFinite(to)
+  ) {
+    throw new InvalidRequestError(
+      "Agent selections require a bounded time range.",
+    );
+  }
+  const eb = eventsExpressionBuilder();
+  const named = lowerEventsPredicate(eb, agentScopePredicate(name));
+  const source = getClickhouseKysely()
+    .selectFrom("events as e")
+    .where("e.start_time", ">=", utcDateTime(new Date(from)))
+    .where("e.start_time", "<=", utcDateTime(new Date(to)))
+    .where("e.trace_id", "!=", literal(""));
+  // A trace can still have multiple versions of an observation until
+  // background merges finish. Carry the winning version into the outer read.
+  const version = eb.ref("e.event_ts");
+  const latest = (condition: Condition) => argMax(condition, version);
+  // Match candidates using the metadata indexes, then check every version
+  // of those spans. A newer event can remove a name or execution marker.
+  const span = tuple(
+    eb.ref("e.trace_id"),
+    eb.ref("e.start_time"),
+    eb.ref("e.span_id"),
+  );
+  const candidates = source.where(named);
+  const marker = lowerEventsPredicate(eb, agentRunMarkerPredicate);
+  const eligible =
+    selection === "recorded" ? candidates.where(marker) : candidates;
+  const events = source
+    .where(
+      selection === "attributed"
+        ? eb("e.trace_id", "in", candidates.select("e.trace_id"))
+        : eb(span, "in", eligible.select(span.as("span_key"))),
+    )
+    .groupBy(["e.trace_id", "e.start_time", "e.span_id"])
+    .having(eb(argMax(eb.ref("e.is_deleted"), version), "=", literal(0)));
+  const key = tuple(
+    eb.ref("e.trace_id"),
+    eb.ref("e.start_time"),
+    eb.ref("e.span_id"),
+    eb.fn.max("e.event_ts"),
+  );
+  const recorded = agentRunCondition(eb);
+  const names = nameCount(eb);
+  const identified = eb.and([named, eb(names, "=", literal(1))]);
+  if (selection === "recorded") {
+    return events
+      .having(latest(eb.and([identified, recorded])))
+      .select(key.as("event_key"));
+  }
+  if (selection === "runs") {
+    const observations = events
+      .having(latest(identified))
+      .select([
+        "e.trace_id",
+        key.as("versioned_key"),
+        latest(recorded).as("recorded"),
+      ]);
+    return getClickhouseKysely()
+      .selectFrom(observations.as("o"))
+      .groupBy("o.trace_id")
+      .select((b) => {
+        const starts = groupArrayIf(
+          b.ref("o.versioned_key"),
+          b.ref("o.recorded"),
+        );
+        const first = b.fn.min("o.versioned_key");
+        return arrayJoinElements(
+          ifElse(b(arrayLength(starts), ">", literal(0)), starts, array(first)),
+        ).as("event_key");
+      });
+  }
+
+  // Resolve both parent hops within each trace. Keep the candidate rows
+  // in one grouped read instead of repeating a subquery for every hop.
+  const validId = eb("e.span_id", "!=", literal(""));
+  const unnamed = eb(names, "=", literal(0));
+  const call = eb("e.type", "in", ["GENERATION", "TOOL"]);
+  const observations = events.select([
+    "e.trace_id",
+    "e.span_id",
+    key.as("versioned_key"),
+    argMax(eb.ref("e.parent_span_id"), version).as("parent"),
+    latest(
+      eb.and([
+        validId,
+        identified,
+        eb.or([recorded, eb("e.type", "=", literal("AGENT"))]),
+      ]),
+    ).as("root"),
+    latest(
+      eb.and([
+        validId,
+        unnamed,
+        eb("e.type", "=", literal("SPAN")),
+        eb.not(marker),
+      ]),
+    ).as("step"),
+    latest(eb.and([call, identified])).as("named_call"),
+    latest(eb.and([call, unnamed])).as("unnamed_call"),
+  ]);
+  return getClickhouseKysely()
+    .selectFrom(observations.as("o"))
+    .groupBy("o.trace_id")
+    .select((b) => {
+      const id = b.ref("o.span_id");
+      const parent = b.ref("o.parent");
+      const key = b.ref("o.versioned_key");
+      const roots = groupArrayIf(id, b.ref("o.root"));
+      const step = b.ref("o.step");
+      const steps = arrayFilter(
+        (_, parentId) => has(roots, parentId),
+        [groupArrayIf(id, step), groupArrayIf(parent, step)],
+      );
+      const owners = arrayConcat(roots, steps);
+      const indirect = b.ref("o.unnamed_call");
+      const children = arrayFilter(
+        (_, parentId) => has(owners, parentId),
+        [groupArrayIf(key, indirect), groupArrayIf(parent, indirect)],
+      );
+      return arrayJoinElements(
+        arrayConcat(groupArrayIf(key, b.ref("o.named_call")), children),
+      ).as("event_key");
+    });
+}
+
+/** The legacy events host compiles key sets separately from its row predicate. */
+export function agentEventSelection(scope: AgentScope | undefined) {
+  const { name, selection } = scope ?? {};
+  if (!selection || !name)
+    return { extraEventsConditions: agentScopeConditions(scope) };
+  const eb = eventsExpressionBuilder();
+  return {
+    eventKeys: {
+      key: eventKey(eb),
+      query: (bounds: StartTimeBounds) => selectedKeys(name, selection, bounds),
+    },
+    rowFlag: selection === "runs" ? eb.not(agentRunCondition(eb)) : undefined,
+  };
+}
+
 /**
  * `scope` as row conditions over `e`, for the hosts' `extraEventsConditions`,
  * ANDed:
@@ -145,8 +331,25 @@ const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
  */
 export function agentScopeConditions(
   scope: AgentScope | undefined,
+  range?: { fromTimestamp: string; toTimestamp: string },
 ): Condition[] {
   const eb = eventsExpressionBuilder();
+  if (scope?.selection) {
+    if (!scope.name || !range)
+      throw new InvalidRequestError(
+        "Agent selections require a name and a time range.",
+      );
+    return [
+      eb(
+        eventKey(eb),
+        "in",
+        selectedKeys(scope.name, scope.selection, {
+          from: Date.parse(range.fromTimestamp),
+          to: Date.parse(range.toTimestamp),
+        }),
+      ),
+    ];
+  }
   const conditions: Condition[] = [];
   if (scope?.name !== undefined) {
     conditions.push(lowerEventsPredicate(eb, agentScopePredicate(scope.name)));

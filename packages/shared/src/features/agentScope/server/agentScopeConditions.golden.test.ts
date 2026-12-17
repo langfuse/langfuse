@@ -17,10 +17,15 @@ import {
   describeGolden,
   executeClickhouseLocal,
   normalizeCapturedQueries,
+  queueQueryResult,
   resetCaptures,
   substituteNamedParams,
 } from "../../../server/repositories/__tests__/goldenHarness";
-import { agentScopeConditions } from "./agentScopeConditions";
+import { getObservationsCountFromEventsTable } from "../../../server/repositories/events";
+import {
+  agentEventSelection,
+  agentScopeConditions,
+} from "./agentScopeConditions";
 
 // Record the exec seam instead of hitting ClickHouse.
 vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
@@ -303,6 +308,115 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
 });
 
 describeGolden("agent scope dashboard", { needs: "local" }, () => {
+  it("counts repeated starts and one named-only trace before bucketing", async () => {
+    const source = `SELECT '${PROJECT_ID}' AS project_id, observation.1 AS trace_id,
+      observation.2 AS span_id, observation.6 AS event_ts, 0 AS is_deleted, materialize(['attributes.agent.name','attributes.gen_ai.operation.name','attributes.openinference.span.kind']) AS metadata_names,
+      [observation.3, observation.4, ''] AS metadata_values, 'pydantic-ai' AS scope_name,
+      toDateTime64('2025-01-01 01:00:00', 3, 'UTC') + toIntervalHour(observation.5) AS start_time
+      FROM (SELECT arrayJoin([
+        ('mixed', 'a', 'Researcher', 'chat', 0, 2),
+        ('mixed', 'b', 'Researcher', 'invoke_agent', 1, 2),
+        ('mixed', 'c', 'Researcher', 'invoke_agent', 2, 2),
+        ('other', 'd', 'Reviewer', 'invoke_agent', 0, 2),
+        ('other', 'e', 'Researcher', 'chat', 0, 1),
+        ('other', 'e', 'Researcher', 'chat', 0, 2),
+        ('other', 'f', 'Researcher', 'chat', 1, 2),
+        ('', 'g', 'Researcher', 'chat', 1, 2)
+      ]) AS observation)`;
+    const scope = agentScopeSchema.parse({
+      name: "Researcher",
+      selection: "runs",
+    });
+    const { query, parameters } = await new QueryBuilder(undefined, "v2").build(
+      { ...DASHBOARD_QUERY, timeDimension: { granularity: "hour" } },
+      PROJECT_ID,
+      true,
+      agentScopeConditions(scope, DASHBOARD_QUERY),
+    );
+    const result = executeClickhouseLocal(
+      substituteNamedParams(
+        `WITH fixture AS (${source}), events_core AS (SELECT * FROM fixture), events_full AS (SELECT * FROM fixture) SELECT count_count FROM (${typedPlaceholders(query)}) WHERE count_count > 0 ORDER BY time_dimension`,
+        parameters,
+      ),
+    );
+    expect(result).toBe("1\n1\n1");
+
+    // Both traces have an earlier observation that is not a Researcher run.
+    // Rank the selected keys first, including the trace without a recorded start.
+    resetCaptures();
+    queueQueryResult([{ count: "0" }]);
+    await getObservationsCountFromEventsTable({
+      projectId: PROJECT_ID,
+      ...agentEventSelection(scope),
+      filter: [
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: ">=",
+          value: new Date(DASHBOARD_QUERY.fromTimestamp),
+        },
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: "<=",
+          value: new Date(DASHBOARD_QUERY.toTimestamp),
+        },
+        {
+          type: "positionInTrace",
+          column: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ],
+    });
+    const [count] = capturedQueries;
+    expect(
+      executeClickhouseLocal(
+        substituteNamedParams(
+          `WITH fixture AS (${source}), events_core AS (SELECT * FROM fixture), events_full AS (SELECT * FROM fixture) SELECT * FROM (${typedPlaceholders(count.query)})`,
+          count.params ?? {},
+        ),
+      ),
+    ).toBe("2");
+    resetCaptures();
+  });
+
+  it("includes calls through a step but stops at a nested execution marker", async () => {
+    const source = `SELECT '${PROJECT_ID}' AS project_id, 'one-trace' AS trace_id,
+      observation.1 AS span_id, observation.2 AS parent_span_id, observation.3 AS type,
+      1 AS event_ts, 0 AS is_deleted, 'pydantic-ai' AS scope_name,
+      materialize(['attributes.agent.name','attributes.gen_ai.operation.name']) AS metadata_names,
+      [observation.4, observation.5] AS metadata_values,
+      toDateTime64('2025-01-01 01:00:00', 3, 'UTC') AS start_time
+      FROM (SELECT arrayJoin([
+        ('root', '', 'AGENT', 'Researcher', ''),
+        ('step', 'root', 'SPAN', '', ''),
+        ('generation', 'step', 'GENERATION', '', ''),
+        ('tool', 'root', 'TOOL', '', ''),
+        ('nested', 'root', 'SPAN', '', 'invoke_agent'),
+        ('nested-call', 'nested', 'GENERATION', '', ''),
+        ('sibling', '', 'TOOL', '', ''),
+        ('other', 'root', 'TOOL', 'Reviewer', '')
+      ]) AS observation)`;
+    const { query, parameters } = await new QueryBuilder(undefined, "v2").build(
+      DASHBOARD_QUERY,
+      PROJECT_ID,
+      true,
+      agentScopeConditions(
+        { name: "Researcher", selection: "attributed" },
+        DASHBOARD_QUERY,
+      ),
+    );
+    expect(
+      executeClickhouseLocal(
+        substituteNamedParams(
+          `WITH fixture AS (${source}), events_core AS (SELECT * FROM fixture), events_full AS (SELECT * FROM fixture) ${typedPlaceholders(query)}`,
+          parameters,
+        ),
+      ),
+    ).toBe("2");
+  });
+
   it("applies the scope before either dashboard aggregation plan", async () => {
     const source = `SELECT '${PROJECT_ID}' AS project_id, 'one-trace' AS trace_id,
       observation.1 AS span_id, observation.2 AS metadata_names, observation.3 AS metadata_values, observation.4 AS scope_name,
