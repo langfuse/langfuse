@@ -25,8 +25,12 @@ import {
   assertSafeOAuthEndpointUrl,
   defaultStoredOAuthConfig,
 } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
+import { GatewayMcpAccessPolicyService } from "@/src/features/ai-gateway/server/mcp/accessPolicies/gatewayMcpAccessPolicyService";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
-import { invalidateGatewayMcpServerCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import {
+  invalidateGatewayMcpServerCache,
+  invalidateGatewayResolveCacheForOrganization,
+} from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   GatewayMcpAuthHeaderNameSchema,
   GatewayMcpAuthHeaderPrefixSchema,
@@ -73,12 +77,14 @@ export class GatewayMcpServerService {
   private readonly configService: GatewayConfigService;
   private readonly credentialService: GatewayMcpCredentialService;
   private readonly oauthService: GatewayMcpOAuthService;
+  private readonly mcpAccessPolicies: GatewayMcpAccessPolicyService;
 
-  constructor(prisma: PrismaClient) {
+  constructor(private readonly prisma: PrismaClient) {
     this.repo = new GatewayMcpServerRepository(prisma);
     this.configService = new GatewayConfigService(prisma);
     this.credentialService = new GatewayMcpCredentialService(prisma);
     this.oauthService = new GatewayMcpOAuthService(prisma);
+    this.mcpAccessPolicies = new GatewayMcpAccessPolicyService(prisma);
   }
 
   private getGatewayBaseUrl(): string {
@@ -232,29 +238,45 @@ export class GatewayMcpServerService {
       });
     }
 
-    const existingCount = await this.repo.countByOrganization(
-      params.organizationId,
-    );
-    if (existingCount >= GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION) {
-      throw new InvalidRequestError(
-        `Organizations can have at most ${GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION} MCP servers`,
-      );
-    }
-
     let created: GatewayMcpServerRecord;
+    let seededDefaultPolicy = false;
     try {
-      created = await this.repo.create({
-        organizationId: params.organizationId,
-        name: normalizedName,
-        url: normalizedUrl,
-        authType: authConfig.authType,
-        authHeaderName: authConfig.authHeaderName,
-        authHeaderPrefix: authConfig.authHeaderPrefix,
-        oauthConfig: authConfig.oauthConfig,
-        encryptedCredential: authConfig.encryptedCredential ?? null,
-        disabledCapabilities,
-        createdBy: params.session.user.id,
+      const result = await this.prisma.$transaction(async (tx) => {
+        const existingCount = await this.repo.countByOrganization(
+          params.organizationId,
+          tx,
+        );
+        if (existingCount >= GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION) {
+          throw new InvalidRequestError(
+            `Organizations can have at most ${GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION} MCP servers`,
+          );
+        }
+
+        const record = await this.repo.create(
+          {
+            organizationId: params.organizationId,
+            name: normalizedName,
+            url: normalizedUrl,
+            authType: authConfig.authType,
+            authHeaderName: authConfig.authHeaderName,
+            authHeaderPrefix: authConfig.authHeaderPrefix,
+            oauthConfig: authConfig.oauthConfig,
+            encryptedCredential: authConfig.encryptedCredential ?? null,
+            disabledCapabilities,
+            createdBy: params.session.user.id,
+          },
+          tx,
+        );
+        const seeded =
+          await this.mcpAccessPolicies.ensureDefaultPolicyForNewServer(tx, {
+            organizationId: params.organizationId,
+            existingServerCount: existingCount,
+            userId: params.session.user.id,
+          });
+        return { record, seeded };
       });
+      created = result.record;
+      seededDefaultPolicy = result.seeded;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
@@ -262,8 +284,11 @@ export class GatewayMcpServerService {
       throw error;
     }
 
-    await invalidateGatewayMcpServerCache(params.organizationId, [
-      created.name,
+    await Promise.all([
+      invalidateGatewayMcpServerCache(params.organizationId, [created.name]),
+      seededDefaultPolicy
+        ? invalidateGatewayResolveCacheForOrganization(params.organizationId)
+        : Promise.resolve(),
     ]);
     await auditLog({
       session: params.session,

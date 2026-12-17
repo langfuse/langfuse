@@ -9,6 +9,7 @@ import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/
 export function buildGatewayMcpTabs(
   organizationId: string,
   activeTab: GatewayMcpTab,
+  canManageGateway: boolean,
 ): PageTabsProps {
   const href = buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.mcp);
   return {
@@ -21,6 +22,16 @@ export function buildGatewayMcpTabs(
         href,
         querySelector: () => ({ tab: GATEWAY_MCP_TABS.virtualServers }),
       },
+      ...(canManageGateway
+        ? [
+            {
+              value: GATEWAY_MCP_TABS.policies,
+              label: "Access policies",
+              href,
+              querySelector: () => ({ tab: GATEWAY_MCP_TABS.policies }),
+            },
+          ]
+        : []),
     ],
   };
 }

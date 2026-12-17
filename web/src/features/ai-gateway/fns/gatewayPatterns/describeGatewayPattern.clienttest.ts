@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  describeGatewayModelPattern,
-  matchesGatewayModelPatterns,
-} from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
+import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
+
+const describeModelPattern = (pattern: string) =>
+  describeGatewayPattern(pattern, {
+    itemPlural: "models",
+    sourceSingular: "connection",
+    supportVirtualModels: true,
+  });
 
 const models = [
   "openai:gpt-5",
@@ -14,9 +20,9 @@ const models = [
 ];
 
 const allowed = (patterns: string[] | null) =>
-  models.filter((model) => matchesGatewayModelPatterns(patterns, model));
+  models.filter((model) => matchesGatewayPatterns(patterns, model));
 
-describe("matchesGatewayModelPatterns", () => {
+describe("matchesGatewayPatterns", () => {
   it("allows the union of includes minus excludes on the full connection:model slug", () => {
     expect(allowed(null)).toEqual(models);
     expect(allowed(["openai:gpt-5"])).toEqual(["openai:gpt-5"]);
@@ -32,8 +38,16 @@ describe("matchesGatewayModelPatterns", () => {
     );
   });
 
-  it("ignores case, like the pattern suggestions", () => {
-    expect(allowed(["*GPT-5*", "-OpenAI:*Mini"])).toEqual(["openai:gpt-5"]);
+  it("ignores case, strips whitespace after leading exclude dash, and describes colonless globs accurately", () => {
+    expect(allowed(["*GPT-5*", "- OpenAI:*Mini"])).toEqual(["openai:gpt-5"]);
+    expect(toTypedGatewayPattern("- github:delete_*")).toBe("-github:delete_*");
+    expect(toTypedGatewayPattern("openai*")).toBe("openai*");
+    expect(describeModelPattern("-*:gpt-*")).toBe(
+      "Exclude models matching gpt-* from any connection",
+    );
+    expect(describeModelPattern("-openai*")).toBe(
+      "Exclude models whose connection:name slug matches openai*",
+    );
   });
 
   it("describes what each pattern does", () => {
@@ -45,7 +59,7 @@ describe("matchesGatewayModelPatterns", () => {
         "*mini*",
         "open*:o3",
         "*",
-      ].map(describeGatewayModelPattern),
+      ].map(describeModelPattern),
     ).toEqual([
       "Exclude all models from the openai connection",
       "Include gpt-5 from the openai connection",

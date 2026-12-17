@@ -7,7 +7,6 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 import { useSidebarFilterStateCore } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { getObservationEventsFilterConfig } from "@/src/features/events/config/filter-config";
-import { eventsSearchRegistry } from "@/src/features/events/config/eventsSearchRegistry";
 import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFilterOptions";
 import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
 import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
@@ -25,21 +24,17 @@ import { agentRowsHref } from "../lib/agentLinks";
 import {
   projectAgentSearchFilters,
   splitAgentSearchFilters,
-  withAgentSearchField,
 } from "../lib/agentSearch";
+import {
+  AGENT_SCOPE_REGISTRY,
+  AGENT_SEARCH_REGISTRY,
+} from "../lib/agentSearchRegistry";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
 } from "../lib/agentNavigation";
 
 const FILTER_CONFIG = getObservationEventsFilterConfig(["topics"]);
-const SEARCH_REGISTRY = {
-  ...eventsSearchRegistry(["topics"]),
-  aiFilterPrompt: false,
-  searchPlaceholder: "Search",
-};
-/** Knows the scope fields, so the scope can be drawn; the editable query cannot type them. */
-const SCOPE_REGISTRY = withAgentSearchField(SEARCH_REGISTRY);
 const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
 const PAGE_SIZE = 20;
 
@@ -103,7 +98,10 @@ export function AgentDetail({
   // The scope is shown in the bar, locked.
   const scopeQuery = useMemo(
     () =>
-      lockedQuery(projectAgentSearchFilters([], name, false), SCOPE_REGISTRY),
+      lockedQuery(
+        projectAgentSearchFilters([], name, false),
+        AGENT_SCOPE_REGISTRY,
+      ),
     [name],
   );
   // A changed list starts at its first page with no row open.
@@ -160,7 +158,7 @@ export function AgentDetail({
           <TableSearchBar
             projectId={projectId}
             tableName="observations-events"
-            registry={SEARCH_REGISTRY}
+            registry={AGENT_SEARCH_REGISTRY}
             filterState={shownFilters}
             setFilterState={(next) => {
               const ordinary = splitAgentSearchFilters(next, false).filters;
