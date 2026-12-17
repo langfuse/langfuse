@@ -49,7 +49,7 @@ const TARGET_LABELS: Record<EvalTargetObjectType, string> = {
   [EvalTargetObject.DATASET]: "legacy dataset",
 };
 
-const getFilterDefinitionForTarget = (
+export const getFilterDefinitionForTarget = (
   targetObject: EvalTargetObjectType,
 ): EvalFilterDefinition => {
   switch (targetObject) {

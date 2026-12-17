@@ -1,4 +1,4 @@
-import { EvalTargetObject } from "@langfuse/shared";
+import { TRANSCRIPT_TARGET_OBJECTS } from "@langfuse/shared";
 import { describe, expect, it } from "vitest";
 
 import { resolveInitialRuleFilters } from "./resolveInitialRuleFilters";
@@ -28,21 +28,20 @@ describe("resolveInitialRuleFilters", () => {
     expect(resolveInitialRuleFilters(filters)).toBe(filters);
   });
 
-  it("keeps a trace filter and starts trace rules unfiltered", () => {
-    const filters = [
-      {
-        column: "traceName",
-        type: "string" as const,
-        operator: "=" as const,
-        value: "support-chat",
-      },
-    ];
+  it.each(TRANSCRIPT_TARGET_OBJECTS)(
+    "keeps a %s filter and starts those rules unfiltered",
+    (targetObject) => {
+      const filters = [
+        {
+          column: "traceName",
+          type: "string" as const,
+          operator: "=" as const,
+          value: "support-chat",
+        },
+      ];
 
-    expect(
-      resolveInitialRuleFilters(filters, EvalTargetObject.TRACE_TRANSCRIPT),
-    ).toBe(filters);
-    expect(
-      resolveInitialRuleFilters(undefined, EvalTargetObject.TRACE_TRANSCRIPT),
-    ).toEqual([]);
-  });
+      expect(resolveInitialRuleFilters(filters, targetObject)).toBe(filters);
+      expect(resolveInitialRuleFilters(undefined, targetObject)).toEqual([]);
+    },
+  );
 });

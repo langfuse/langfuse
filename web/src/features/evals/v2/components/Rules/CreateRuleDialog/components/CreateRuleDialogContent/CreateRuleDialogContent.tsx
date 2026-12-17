@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import {
   EvalTargetObject,
+  isTranscriptTargetObject,
   type FilterState,
   type ObservationEvalTargetObject,
 } from "@langfuse/shared";
@@ -86,8 +87,7 @@ export function CreateRuleDialogContent({
         : (observationTargetObject ?? EvalTargetObject.EVENT);
     const defaultFilterFor = (target: EvalTargetObject): FilterState =>
       resolveInitialRuleFilters(
-        target === EvalTargetObject.TRACE_TRANSCRIPT &&
-          ruleTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT
+        isTranscriptTargetObject(target) && target !== ruleTargetObject
           ? undefined
           : initialFilter,
         target,
@@ -122,8 +122,6 @@ export function CreateRuleDialogContent({
     ruleSetupStore,
     (state) => state.targetObject,
   );
-  const isTraceTranscript =
-    currentTargetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   useTargetMismatchCapture({
     store: ruleSetupStore,
     surface: "create_rule",
@@ -142,10 +140,9 @@ export function CreateRuleDialogContent({
       projectId,
       filter: state.filter,
       sampling: state.sampling,
-      targetObject:
-        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-          ? EvalTargetObject.TRACE_TRANSCRIPT
-          : EvalTargetObject.EVENT,
+      targetObject: isTranscriptTargetObject(state.targetObject)
+        ? state.targetObject
+        : EvalTargetObject.EVENT,
     });
     const name = suggested?.trim() || null;
     if (name) state.actions.setName(name);
@@ -158,26 +155,35 @@ export function CreateRuleDialogContent({
     api.evalsV2.rules.createTraceTranscriptRule.useMutation({
       onError: (error) => trpcErrorToast(error, "evaluator_rule.create"),
     });
+  const createSessionTranscriptRule =
+    api.evalsV2.rules.createSessionTranscriptRule.useMutation({
+      onError: (error) => trpcErrorToast(error, "evaluator_rule.create"),
+    });
 
   const create = async () => {
     const draft = ruleSetupStore.getState();
+    const ruleInput = {
+      projectId,
+      name: draft.name.trim(),
+      filter: draft.filter,
+      sampling: draft.sampling,
+      enabled: true,
+    };
     if (draft.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
       await createTraceTranscriptRule.mutateAsync({
-        projectId,
-        name: draft.name.trim(),
+        ...ruleInput,
         targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
-        filter: draft.filter,
-        sampling: draft.sampling,
-        enabled: true,
+        evaluatorAssignments: traceTranscriptAssignments(draft.assignments),
+      });
+    } else if (draft.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+      await createSessionTranscriptRule.mutateAsync({
+        ...ruleInput,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
         evaluatorAssignments: traceTranscriptAssignments(draft.assignments),
       });
     } else {
       await createRule.mutateAsync({
-        projectId,
-        name: draft.name.trim(),
-        filter: draft.filter,
-        sampling: draft.sampling,
-        enabled: true,
+        ...ruleInput,
         ...(observationTargetObject
           ? { targetObject: observationTargetObject }
           : {}),
@@ -234,9 +240,11 @@ export function CreateRuleDialogContent({
           <DialogHeader>
             <DialogTitle>New rule</DialogTitle>
             <DialogDescription>
-              {isTraceTranscript
+              {currentTargetObject === EvalTargetObject.TRACE_TRANSCRIPT
                 ? "Select which traces should trigger this evaluator."
-                : "Select which incoming tracing data should trigger evaluators."}
+                : currentTargetObject === EvalTargetObject.SESSION_TRANSCRIPT
+                  ? "Select which sessions should trigger this evaluator."
+                  : "Select which incoming tracing data should trigger evaluators."}
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
@@ -278,7 +286,9 @@ export function CreateRuleDialogContent({
           </DialogBody>
           <RuleDialogFooter
             mutationPending={
-              createRule.isPending || createTraceTranscriptRule.isPending
+              createRule.isPending ||
+              createTraceTranscriptRule.isPending ||
+              createSessionTranscriptRule.isPending
             }
             nameGenerationPending={suggestName.isPending}
             isEditing={false}
