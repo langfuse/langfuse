@@ -16,7 +16,6 @@ import {
   ArrowDown,
   ChevronRight,
   History,
-  ListEnd,
   Maximize2,
   Minimize2,
   Minus,
@@ -62,7 +61,6 @@ import {
   InAppAgentQueuedMessages,
   type InAppAgentQueuedMessage,
 } from "./InAppAgentQueuedMessages";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
@@ -610,8 +608,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const isComposerDisabled = isConversationInteractionDisabled;
   const isSubmitDisabled =
     isComposerDisabled || isRateLimited || isAssistantTurnInProgress;
-  // While a turn runs, sending queues the message behind it instead.
-  const isQueueing =
+  // While a turn runs, ⌘/Ctrl+Enter or the queue button lines a message up
+  // behind it; plain Enter stays blocked.
+  const canQueue =
     messageQueue !== undefined &&
     selectedConversationId !== undefined &&
     isAssistantTurnInProgress &&
@@ -706,16 +705,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         }
       })
       .catch(() => undefined);
-  };
-
-  const editQueuedMessage = (message: InAppAgentQueuedMessage) => {
-    messageQueue?.onRemove(message.id);
-    setInput((currentInput) =>
-      currentInput.trim()
-        ? `${message.content}\n\n${currentInput}`
-        : message.content,
-    );
-    inputRef.current?.focus();
   };
 
   const submitInput = (content: string, options?: InAppAgentSubmitOptions) => {
@@ -1164,7 +1153,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               <InAppAgentQueuedMessages
                 messages={messageQueue.messages}
                 isPaused={!isAssistantTurnInProgress}
-                onEdit={editQueuedMessage}
                 onRemove={messageQueue.onRemove}
               />
             </div>
@@ -1183,11 +1171,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             }}
             onSubmit={(event) => {
               event.preventDefault();
-              if (isQueueing) {
-                queueInput(input);
-              } else {
-                submitInput(input);
-              }
+              submitInput(input);
             }}
           >
             <div className="relative w-full">
@@ -1211,6 +1195,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 }}
                 onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
                   if (
+                    canQueue &&
+                    event.key === "Enter" &&
+                    (event.metaKey || event.ctrlKey)
+                  ) {
+                    event.preventDefault();
+                    queueInput(input);
+                    return;
+                  }
+                  if (
                     event.key === "Enter" &&
                     !event.shiftKey &&
                     !commitsImeComposition(event.nativeEvent)
@@ -1222,9 +1215,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 disabled={isComposerDisabled}
                 aria-label="Message Halo"
                 aria-describedby={pageContext.tag ? pageTagId : undefined}
-                placeholder={
-                  isQueueing ? "Queue a follow-up for Halo" : placeholder
-                }
+                placeholder={placeholder}
                 rows={2}
                 className="placeholder:text-foreground-tertiary block max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent p-0 text-base leading-normal shadow-none ring-0 outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
               />
@@ -1257,13 +1248,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     onModeChange={onApprovalModeChange}
                   />
                 ) : null}
-                {canStopRun && isQueueing && input.trim() ? (
-                  <IconButton
+                {canStopRun && canQueue && input.trim() ? (
+                  <DsButton
                     key="queue"
-                    type="submit"
-                    icon={ListEnd}
-                    label="Queue message (↵)"
+                    text="Queue"
                     variant="secondary"
+                    shortcut={{ keys: ["Mod", "Enter"] }}
+                    onClick={() => {
+                      queueInput(input);
+                    }}
                   />
                 ) : null}
                 {/* Keyed apart: a Stop click must not land on the submit button. */}
@@ -1282,9 +1275,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   <InAppAgentAskButton
                     key="ask"
                     type="submit"
-                    disabled={
-                      (isSubmitDisabled && !isQueueing) || !input.trim()
-                    }
+                    disabled={isSubmitDisabled || !input.trim()}
                   />
                 )}
               </div>

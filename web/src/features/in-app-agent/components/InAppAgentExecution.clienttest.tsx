@@ -1176,7 +1176,7 @@ describe("in-app agent execution", () => {
     await screen.findByRole("button", { name: "Stop" });
 
     fireEvent.change(textbox, { target: { value: "Then check token usage" } });
-    fireEvent.click(screen.getByRole("button", { name: "Queue message (↵)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Queue" }));
     await screen.findByText("Then check token usage");
     expect(providerMocks.startRun).toHaveBeenCalledTimes(1);
 
