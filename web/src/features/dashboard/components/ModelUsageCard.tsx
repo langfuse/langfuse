@@ -401,7 +401,11 @@ export const ModelUsageCard = ({
   })();
 
   const handleRetry = () => {
-    if (hasModelsError || (selectedIndex !== 1 && selectedIndex !== 3)) {
+    if (
+      hasModelsError ||
+      (queryResult.isError && !queryResult.data) ||
+      (selectedIndex !== 1 && selectedIndex !== 3)
+    ) {
       setRetryCount((c) => c + 1);
     }
     if (selectedIndex === 1 && queryCostByType.isError) {
@@ -457,10 +461,14 @@ export const ModelUsageCard = ({
             selectAllLabel: "Select All",
           },
         ]}
-        metric={{
-          value: item.totalMetric,
-          description: item.metricDescription,
-        }}
+        metric={
+          queryResult.isError && !queryResult.data
+            ? undefined
+            : {
+                value: item.totalMetric,
+                description: item.metricDescription,
+              }
+        }
         data={chartData}
         label={item.chartMetricLabel}
         unit={item.chartUnit}
