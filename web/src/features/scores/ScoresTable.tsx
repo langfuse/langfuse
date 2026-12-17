@@ -1201,6 +1201,10 @@ export default function ScoresTable({
       enrichedScores?.filter((score) => !pendingDeletedScoreIds.has(score.id)),
     [enrichedScores, pendingDeletedScoreIds],
   );
+  const hiddenOnCurrentPage =
+    (enrichedScores?.length ?? 0) - (visibleScores?.length ?? 0);
+  const visibleTotalCount =
+    totalCount !== null ? Math.max(0, totalCount - hiddenOnCurrentPage) : null;
 
   const visibleSelectedScoreIds = useMemo(
     () =>
@@ -1211,7 +1215,7 @@ export default function ScoresTable({
   );
 
   const selectedScoreCount = selectAll
-    ? totalCount
+    ? visibleTotalCount
     : visibleSelectedScoreIds.length;
 
   if (
@@ -1348,7 +1352,7 @@ export default function ScoresTable({
                 setSelectAll,
                 selectedRowIds: visibleSelectedScoreIds,
                 setRowSelection: setSelectedRows,
-                totalCount,
+                totalCount: visibleTotalCount,
                 ...paginationState,
               }}
               hideMobileFilterControls
@@ -1421,17 +1425,25 @@ export default function ScoresTable({
                 tableName="scores"
                 columns={columns}
                 noResultsMessage={
-                  <div className="flex flex-col items-center">
-                    <span>No scores found.</span>
-                    <a
-                      href="https://langfuse.com/faq/all/what-are-scores"
-                      className="text-primary pointer-events-auto italic underline"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      What are scores?
-                    </a>
-                  </div>
+                  hiddenOnCurrentPage > 0 ? (
+                    <div className="flex flex-col items-center">
+                      <span>
+                        Selected scores on this page are queued for deletion.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center">
+                      <span>No scores found.</span>
+                      <a
+                        href="https://langfuse.com/faq/all/what-are-scores"
+                        className="text-primary pointer-events-auto italic underline"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        What are scores?
+                      </a>
+                    </div>
+                  )
                 }
                 data={
                   scores.isPending || isViewLoading
@@ -1449,7 +1461,7 @@ export default function ScoresTable({
                         }
                 }
                 pagination={{
-                  totalCount,
+                  totalCount: visibleTotalCount,
                   onChange: setPaginationState,
                   state: paginationState,
                 }}

@@ -57,7 +57,14 @@ import {
   buildCurrentPageSavedViewPermalink,
   tableViewPresetPermalinkUsesCurrentPath,
 } from "@langfuse/shared";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
@@ -194,24 +201,38 @@ function buildSystemFilterPresetState(
   };
 }
 
+const TableViewPresetsDrawerGenerationContext = createContext(0);
+
 export function TableViewPresetsDrawerRoot({
   tableName,
   onOpenChange,
+  children,
   ...props
 }: TableViewPresetsDrawerRootProps) {
   const capture = usePostHogClientCapture();
+  const [drawerGeneration, setDrawerGeneration] = useState(0);
 
   return (
-    <Drawer
-      {...props}
-      forceDirection="responsive-left"
-      onOpenChange={(open) => {
-        onOpenChange?.(open);
-        capture(open ? "saved_views:drawer_open" : "saved_views:drawer_close", {
-          tableName,
-        });
-      }}
-    />
+    <TableViewPresetsDrawerGenerationContext.Provider value={drawerGeneration}>
+      <Drawer
+        {...props}
+        forceDirection="responsive-left"
+        onOpenChange={(open) => {
+          if (!open) {
+            setDrawerGeneration((generation) => generation + 1);
+          }
+          onOpenChange?.(open);
+          capture(
+            open ? "saved_views:drawer_open" : "saved_views:drawer_close",
+            {
+              tableName,
+            },
+          );
+        }}
+      >
+        {children}
+      </Drawer>
+    </TableViewPresetsDrawerGenerationContext.Provider>
   );
 }
 
@@ -301,7 +322,22 @@ function TableViewPresetsDrawerContentBody({
 }: TableViewPresetsDrawerContentProps &
   ReturnType<typeof useTableViewPresetsDrawerData>) {
   const [searchQuery, setSearchQueryLocal] = useState("");
-  const [drawerError, setDrawerError] = useState<string | null>(null);
+  const drawerGeneration = useContext(TableViewPresetsDrawerGenerationContext);
+  const [drawerErrorState, setDrawerErrorState] = useState<{
+    message: string;
+    generation: number;
+  } | null>(null);
+  const drawerError =
+    drawerErrorState && drawerErrorState.generation === drawerGeneration
+      ? drawerErrorState.message
+      : null;
+  const setDrawerError = useCallback(
+    (message: string | null) =>
+      setDrawerErrorState(
+        message ? { message, generation: drawerGeneration } : null,
+      ),
+    [drawerGeneration],
+  );
   const [createError, setCreateError] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [copiedViewId, setCopiedViewId] = useState<string | null>(null);
@@ -445,7 +481,7 @@ function TableViewPresetsDrawerContentBody({
         viewId: preset.id,
       });
     },
-    [capture, tableName, handleSetViewId, applyViewState],
+    [capture, tableName, handleSetViewId, applyViewState, setDrawerError],
   );
 
   const handleCreateView = async (createdView: { name: string }) => {

@@ -387,7 +387,10 @@ const RegenerateWebhookSecretButton = ({
             <Button
               type="button"
               variant="outline"
-              onClick={() => setShowConfirmPopover(false)}
+              onClick={() => {
+                setRegenerateError(null);
+                setShowConfirmPopover(false);
+              }}
               disabled={regenerateSecretMutation.isPending}
             >
               Cancel
