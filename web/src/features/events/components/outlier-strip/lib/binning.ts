@@ -1,5 +1,6 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import { format } from "date-fns";
+import isEqual from "lodash/isEqual";
 import { type MeasureName } from "@langfuse/shared/query";
 
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
@@ -599,6 +600,7 @@ export function prepareOutlierYTicks(params: {
  * placeholder backstop in the container.
  */
 export const canReuseOutlierPlaceholder = (
-  prev: { granularity: string },
-  next: { granularity: string },
-): boolean => prev.granularity === next.granularity;
+  prev: { granularity: string; scope?: unknown },
+  next: { granularity: string; scope?: unknown },
+): boolean =>
+  prev.granularity === next.granularity && isEqual(prev.scope, next.scope);

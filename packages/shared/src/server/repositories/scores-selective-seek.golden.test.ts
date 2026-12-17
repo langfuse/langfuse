@@ -219,6 +219,8 @@ describeWithFormat("scores selective-seek: emitted SQL", () => {
       expect(q.query).toContain("JOIN traces e");
       expect(q.query).toContain("s.id AS id");
       expect(q.query).toContain("s.name AS name");
+      // Pins the traces CTE select/where and the traceName filter expression.
+      expect(normalizeCapturedQueries([q])).toMatchSnapshot();
     });
   });
 });

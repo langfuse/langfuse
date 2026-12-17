@@ -1328,6 +1328,16 @@ describe("Topics execution", () => {
     },
   );
 
+  it("raises the minimum topic size with the number of fitted summaries", async () => {
+    seedSummaries(16_000);
+    await updateSelection("large");
+
+    expect(state.numeric).toHaveBeenLastCalledWith(
+      expect.any(Array),
+      expect.objectContaining({ minClusterSize: 16 }),
+    );
+  });
+
   it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {
     sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS = ["project"];
     try {
