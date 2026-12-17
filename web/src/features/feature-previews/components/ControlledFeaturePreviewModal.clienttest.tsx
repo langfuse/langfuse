@@ -5,7 +5,16 @@ import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 
 import { ControlledFeaturePreviewModal } from "./ControlledFeaturePreviewModal";
 
-const mocks = vi.hoisted(() => ({ mutate: vi.fn(), isV4: true }));
+const mocks = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  reportTrpcErrorWithoutToast: vi.fn(),
+  mutationOptions: undefined as
+    | {
+        onError?: (error: Error, variables: { flag: string }) => void;
+      }
+    | undefined,
+  isV4: true,
+}));
 
 vi.mock("next-auth/react", () => ({ useSession: vi.fn() }));
 vi.mock("@/src/features/events/hooks/useReadPath", () => ({
@@ -20,10 +29,15 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
 }));
 vi.mock("@/src/utils/api", () => ({
+  getTrpcErrorCode: () => undefined,
+  reportTrpcErrorWithoutToast: mocks.reportTrpcErrorWithoutToast,
   api: {
     userAccount: {
       setFeaturePreviewEnabled: {
-        useMutation: () => ({ mutate: mocks.mutate, isPending: false }),
+        useMutation: (options?: typeof mocks.mutationOptions) => {
+          mocks.mutationOptions = options;
+          return { mutate: mocks.mutate, isPending: false };
+        },
       },
     },
   },
@@ -70,5 +84,42 @@ describe("ControlledFeaturePreviewModal", () => {
       expect(toggle).not.toBeChecked();
       expect(toggle).toBeDisabled();
     }
+  });
+
+  it("shows an inline error next to the toggle when updating a preview fails", () => {
+    mocks.mutate.mockImplementation((variables: { flag: string }) => {
+      mocks.mutationOptions?.onError?.(
+        new Error("Could not update setting"),
+        variables,
+      );
+    });
+    vi.mocked(useSession).mockReturnValue({
+      data: createSession({
+        user: {
+          featureFlags: testFeatureFlags({
+            sessionViewV2: false,
+            sessionViewV2Timeline: false,
+          }),
+        },
+        environment: { enableExperimentalFeatures: false },
+      }),
+      status: "authenticated",
+      update: vi.fn(),
+    });
+    render(<ControlledFeaturePreviewModal open onOpenChange={vi.fn()} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Redesigned Session View/ }),
+    );
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Toggle Redesigned Session View" }),
+    );
+
+    expect(
+      screen
+        .getAllByRole("alert")
+        .some((node) => node.textContent?.includes("Could not update setting")),
+    ).toBe(true);
+    expect(mocks.reportTrpcErrorWithoutToast).toHaveBeenCalledOnce();
   });
 });

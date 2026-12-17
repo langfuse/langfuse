@@ -1,16 +1,14 @@
 /* eslint-disable no-nested-ternary */
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
-import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
 import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { belongsToSessionEvalsProject } from "@/src/features/evals/sessionEvalsAccess";
-import { api } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 import {
   FeaturePreviewModal,
@@ -31,32 +29,40 @@ export function ControlledFeaturePreviewModal({
   const { isV4 } = useReadPath();
   const internalViewEnabled = useInternalFeaturesEnabled();
   const capture = usePostHogClientCapture();
+  const [toggleError, setToggleError] = useState<{
+    flag: PreviewFlag;
+    message: string;
+  } | null>(null);
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
+        setToggleError(null);
         await authSession.update();
 
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
           isEnabled: variables.enabled,
         });
-        showSuccessToast({
-          operation: "user_feature_preview.update",
-          title: "Feature preview updated",
-          description: `${featurePreviewLabels[variables.flag]} preview has been ${variables.enabled ? "enabled" : "disabled"}.`,
-        });
       },
-      onError: (error) => {
-        showErrorToast(
-          "Failed to update feature preview",
-          error.message,
-          classifyTrpcToastError(error, "user_feature_preview.update"),
-        );
+      onError: (error, variables) => {
+        reportTrpcErrorWithoutToast(error, "feature_previews");
+        setToggleError({
+          flag: variables.flag,
+          message: formatActionError(
+            error,
+            "Couldn't update feature preview. Try again.",
+          ),
+        });
       },
     });
 
-  const onToggle = (flag: PreviewFlag) => (enabled: boolean) =>
+  const onToggle = (flag: PreviewFlag) => (enabled: boolean) => {
+    setToggleError(null);
     setFeaturePreviewEnabled.mutate({ flag, enabled });
+  };
+
+  const errorFor = (flag: PreviewFlag) =>
+    toggleError?.flag === flag ? toggleError.message : undefined;
 
   const isModernSessionEnabled =
     isV4 &&
@@ -71,6 +77,7 @@ export function ControlledFeaturePreviewModal({
     reports: isInternalViewEnabled(authSession.data)
       ? {
           enabled: authSession.data?.user?.featureFlags.reports === true,
+          error: errorFor("reports"),
           onToggle: onToggle("reports"),
           isToggling:
             setFeaturePreviewEnabled.isPending &&
@@ -85,6 +92,7 @@ export function ControlledFeaturePreviewModal({
               true,
           disabled: internalViewEnabled,
           warningReason: sessionEvalsWarningReason,
+          error: errorFor("sessionTranscriptEvals"),
           onToggle: onToggle("sessionTranscriptEvals"),
           isToggling: setFeaturePreviewEnabled.isPending,
         }
@@ -99,6 +107,7 @@ export function ControlledFeaturePreviewModal({
         : authSession.data?.environment.enableExperimentalFeatures === true
           ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
           : undefined,
+      error: errorFor("sessionViewV2"),
       onToggle: onToggle("sessionViewV2"),
       isToggling: setFeaturePreviewEnabled.isPending,
     },
@@ -117,6 +126,7 @@ export function ControlledFeaturePreviewModal({
           : authSession.data?.environment.enableExperimentalFeatures === true
             ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
             : undefined,
+      error: errorFor("sessionViewV2Timeline"),
       onToggle: onToggle("sessionViewV2Timeline"),
       isToggling: setFeaturePreviewEnabled.isPending,
     },
@@ -125,7 +135,12 @@ export function ControlledFeaturePreviewModal({
   return (
     <FeaturePreviewModal
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          setToggleError(null);
+        }
+        onOpenChange(nextOpen);
+      }}
       state={state}
     />
   );
