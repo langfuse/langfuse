@@ -98,6 +98,19 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .groupBy("s.o"),
   ],
   [
+    "a FROM subquery's own GROUP BY key",
+    "GROUP BY key reads e.input",
+    () =>
+      db
+        .selectFrom(
+          events()
+            .select((eb) => eb.fn.count("e.span_id").as("n"))
+            .groupBy("e.input")
+            .as("s"),
+        )
+        .select("s.n"),
+  ],
+  [
     "a GROUP BY subquery column that an aggregate passes through (any)",
     "GROUP BY key reads e.input",
     () =>
