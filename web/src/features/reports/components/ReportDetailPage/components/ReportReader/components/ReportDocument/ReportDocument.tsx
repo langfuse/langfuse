@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Card } from "@/src/components/design-system/Card/Card";
+import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import { assertUnreachable } from "@/src/utils/types";
 import {
   StoredReportBlockSchema,
@@ -264,7 +265,11 @@ function renderText(
             return <em>{text}</em>;
           }
           if (mark.type === "code") {
-            return <code>{text}</code>;
+            return (
+              <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-[0.85em]">
+                {text}
+              </code>
+            );
           }
           return assertUnreachable(mark.type);
         }, node.text) ?? node.text
@@ -273,12 +278,18 @@ function renderText(
       return <p>{children}</p>;
     case "heading":
       return createElement(`h${node.attrs.level}`, {}, children);
-    case "code_block":
+    case "code_block": {
+      const codeContent = node.content?.map(({ text }) => text).join("") ?? "";
       return (
-        <pre>
-          <code>{children}</code>
-        </pre>
+        <div className="my-4 first:mt-0 last:mb-0">
+          <CodeSection
+            content={codeContent}
+            shouldWrapLines={false}
+            isCopyable={codeContent.length > 0}
+          />
+        </div>
       );
+    }
     case "horizontal_rule":
       return <hr />;
     case "hard_break":
@@ -426,7 +437,7 @@ function DocumentBlockContent({
 }) {
   if (block.schema === "text@1") {
     return (
-      <div className="prose prose-sm dark:prose-invert prose-headings:mb-2 prose-headings:font-bold prose-h1:text-xl prose-h2:text-xl prose-h3:text-lg prose-li:my-1 prose-li:[&>p]:my-1 max-w-none [&>:is(h1,h2,h3,h4,h5,h6)+p]:mt-2 [&>:not(:first-child):is(h1,h2,h3,h4,h5,h6)]:mt-8">
+      <div className="prose prose-sm dark:prose-invert prose-headings:mb-2 prose-headings:font-bold prose-h1:text-xl prose-h2:text-xl prose-h3:text-lg prose-li:my-1 prose-li:[&>p]:my-1 prose-code:font-normal prose-code:text-foreground prose-code:before:content-none prose-code:after:content-none max-w-none [&>:is(h1,h2,h3,h4,h5,h6)+p]:mt-2 [&>:not(:first-child):is(h1,h2,h3,h4,h5,h6)]:mt-8">
         {block.content.map((node, index) => (
           <Fragment key={index}>{renderText(node, links)}</Fragment>
         ))}
