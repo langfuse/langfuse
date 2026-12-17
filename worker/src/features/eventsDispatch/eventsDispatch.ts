@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import pLimit from "p-limit";
 import type { z } from "zod";
 import {
-  assembleTranscriptContext,
+  assembleTranscriptInputs,
   createTraceTranscriptStorage,
   getCurrentSpan,
   getEventsDispatchEventStream,
@@ -166,17 +166,16 @@ function dispatchTrace(
         const traceTimestamp = new Date(
           Math.min(...observations.map((row) => row.startTime.getTime())),
         );
-        const context = assembleTranscriptContext(
+        const inputs = assembleTranscriptInputs(
           orderObservations(observations),
         );
-        dispatched = context
+        dispatched = inputs.transcript
           ? jobs
           : jobs.filter(({ consumer }) => consumer.enqueueWhenTranscriptNull);
         if (dispatched.length === 0)
           return finish({ outcome: "skipped", reason: "no_transcript" });
         stored = await inputStorage.put(reference, {
-          transcript: context?.transcript ?? null,
-          executionIssues: context?.executionIssues ?? [],
+          ...inputs,
           traceContext: {
             sessionId: newestSessionId(observations),
             traceTimestamp: traceTimestamp.toISOString(),

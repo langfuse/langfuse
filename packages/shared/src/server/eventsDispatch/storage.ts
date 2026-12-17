@@ -6,6 +6,7 @@ import {
   safeBlobFilenameStem,
   safeBlobKeySegment,
 } from "../services/safeBlobKeySegment";
+import type { RootIO } from "../transcript/context";
 import type { ExecutionIssue, Transcript } from "../transcript/types";
 import { createW3CTraceId } from "../utils/traceId";
 import {
@@ -27,6 +28,8 @@ export type TraceTranscriptData = {
   transcript: Transcript | null;
   /** Empty when there is no transcript. */
   executionIssues: ExecutionIssue[];
+  /** The root's I/O; set only when `transcript` is null. */
+  rootIO?: RootIO | null;
   traceContext: TraceTranscriptV1["traceContext"];
 };
 
@@ -92,6 +95,7 @@ let storage: StorageService | undefined;
 export function serializeTraceTranscriptInputs({
   transcript,
   executionIssues,
+  rootIO,
   traceContext,
 }: TraceTranscriptData): {
   json: string;
@@ -102,6 +106,8 @@ export function serializeTraceTranscriptInputs({
     schemaVersion: 1,
     transcript: transcript === null ? null : toStoredTranscriptV1(transcript),
     executionIssues: toStoredExecutionIssuesV1(executionIssues),
+    // Only written when present, so envelopes with a transcript stay unchanged.
+    ...(rootIO ? { rootIO } : {}),
     traceContext,
   };
   const json = JSON.stringify(inputs);
@@ -149,6 +155,7 @@ async function readStored(key: string): Promise<TraceTranscriptData> {
         ? null
         : fromStoredTranscriptV1(inputs.transcript),
     executionIssues: fromStoredExecutionIssuesV1(inputs.executionIssues),
+    ...(inputs.rootIO ? { rootIO: inputs.rootIO } : {}),
     traceContext: inputs.traceContext,
   };
 }

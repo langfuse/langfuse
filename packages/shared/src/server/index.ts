@@ -887,7 +887,12 @@ export const getTracesIdentifierForSession =
 export * from "./entitlements/getPlan";
 
 export { isDnsCompatibleBucketName } from "./outbound-url/validation";
-export { assembleTranscriptContext } from "./transcript/context";
+export {
+  assembleTranscriptContext,
+  assembleTranscriptInputs,
+  type RootIO,
+  type TranscriptInputs,
+} from "./transcript/context";
 export { isExecutionIssue } from "./transcript/context";
 export type { ExecutionIssue } from "./transcript/types";
 export type { TranscriptContext } from "./transcript/types";

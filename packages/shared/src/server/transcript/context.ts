@@ -1,7 +1,9 @@
 import type { OrderedObservation } from "./ordering";
 import { assembleTranscript } from "./transcript";
+import type { JsonValue } from "../../utils/normalized-io/types";
 import type {
   ExecutionIssue,
+  Transcript,
   TranscriptContext,
   TranscriptObservation,
   TranscriptOptions,
@@ -62,5 +64,51 @@ export function assembleTranscriptContext(
   return {
     transcript,
     executionIssues: collectExecutionIssues(orderedObservations),
+  };
+}
+
+/** The trace root's I/O; stored only when no transcript can be assembled. */
+export type RootIO = { input: JsonValue | null; output: JsonValue | null };
+
+/** What events dispatch stores per trace. */
+export type TranscriptInputs = {
+  transcript: Transcript | null;
+  executionIssues: ExecutionIssue[];
+  rootIO: RootIO | null;
+};
+
+const presentValue = (value: unknown): JsonValue | null =>
+  value === undefined ||
+  value === null ||
+  value === "" ||
+  (typeof value === "object" && Object.keys(value).length === 0)
+    ? null
+    : (value as JsonValue);
+
+/** The root the Topics renderer picks: no parent, or a parent outside the trace. */
+function collectRootIO(observations: OrderedObservation[]): RootIO | null {
+  const ids = new Set(observations.map(({ id }) => id));
+  const root = observations.find(
+    ({ parentObservationId }) =>
+      !parentObservationId || !ids.has(parentObservationId),
+  );
+  const input = presentValue(root?.input);
+  const output = presentValue(root?.output);
+  return input === null && output === null ? null : { input, output };
+}
+
+/**
+ * The transcript context plus, when no transcript assembles, the root's I/O.
+ * Some applications record the conversation only on the root span while their
+ * generations carry tool definitions alone; the root I/O stands in for them.
+ */
+export function assembleTranscriptInputs(
+  orderedObservations: OrderedObservation[],
+): TranscriptInputs {
+  const context = assembleTranscriptContext(orderedObservations);
+  return {
+    transcript: context?.transcript ?? null,
+    executionIssues: context?.executionIssues ?? [],
+    rootIO: context ? null : collectRootIO(orderedObservations),
   };
 }

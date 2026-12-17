@@ -70,6 +70,12 @@ Topics renders the transcript in its own module, [`server/topics/render`](../top
 and returns `{ transcript, executionIssues }`, or `null` when there is no
 transcript. `Transcript` stays purely conversational.
 
+`assembleTranscriptInputs(orderedObservations)` is what events dispatch stores:
+the same context, plus the root observation's I/O (`rootIO`) only when no
+transcript assembles. Some applications record the conversation only on the
+root span while their generations carry tool definitions alone; the stored
+input has no observations, so Topics renders that root I/O in their place.
+
 An execution issue is an ERROR observation, or a WARNING observation with a
 status message (`isExecutionIssue`). Issues are collected from all supplied
 observations, including ones that contribute no messages, in observation order.
