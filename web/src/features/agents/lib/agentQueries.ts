@@ -168,7 +168,7 @@ export function agentQuery(
 }
 
 /** The start of every interval `activityValues` counts, in the same order. */
-export function activityTimes(range: AbsoluteTimeRange): number[] {
+function activityTimes(range: AbsoluteTimeRange): number[] {
   const interval = agentActivityInterval(range).milliseconds;
   const times: number[] = [];
   for (

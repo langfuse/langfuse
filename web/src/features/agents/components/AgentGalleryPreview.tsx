@@ -1,19 +1,32 @@
-import { type PointerEvent, useId, useMemo } from "react";
+import { useId } from "react";
 import Link from "next/link";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
-import { ChartMarkTooltip } from "@/src/components/design-system/charts/ChartMarkTooltip/ChartMarkTooltip";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { prepareTimeAxis } from "@/src/features/widgets/chart-library/prepareTimeAxis";
+import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
+import { formatDistanceToNow } from "date-fns";
+import { Card } from "@/src/components/design-system/Card/Card";
 import {
-  activityTimes,
   activityValues,
   agentCostText,
+  AGENT_RUN_RECIPES,
+  type AgentRecipe,
   agentQuery,
 } from "../lib/agentQueries";
+import { useAgentLastRun } from "../hooks/useAgentLastRun";
 import { useNearViewport } from "../hooks/useNearViewport";
 import { type AgentListMeasure } from "../hooks/useAgentListCounts";
 import { AgentAvatar } from "./AgentAvatar";
+import { AgentMarkTile } from "./AgentMarkTile";
 
+type GalleryLook = "soft-lighter" | "side" | "plus";
+const LINE_HEIGHTS = {
+  lg: "h-16",
+  md: "h-12",
+  sm: "h-10",
+  xs: "h-8",
+  off: "hidden",
+} as const;
+type LineHeight = keyof typeof LINE_HEIGHTS;
 type GalleryItem = { name: string; count: string; href: string };
 type GalleryScope = {
   projectId: string;
@@ -113,88 +126,57 @@ function smoothed(values: number[] | null) {
   return { points, line };
 }
 
-/** Inside a trend drawing: the chart tooltip, hover line and dot for the interval under the pointer. */
-function TrendHover({
-  points,
+const FAINT_SIZES = {
+  wide: "h-8 w-full",
+  inline: "h-6 w-32 shrink-0",
+  mini: "h-6 w-20 shrink-0",
+};
+
+/** The smoothed line alone: one pixel, at reduced strength. */
+function FaintTrend({
   values,
-  scope,
-}: {
-  points: { x: number; y: number }[];
-  values: number[];
-  scope: GalleryScope;
+  size,
+}: TrendValues & {
+  size: keyof typeof FAINT_SIZES;
 }) {
-  const { times, formatTooltip } = useMemo(() => {
-    const times = activityTimes(scope.range);
-    return { times, formatTooltip: prepareTimeAxis(times).formatTooltip };
-  }, [scope.range]);
+  const { points, line } = smoothed(values);
   return (
-    <ChartMarkTooltip>
-      {({ activeIndex, hideTooltip, getMarkProps }) => {
-        const active =
-          activeIndex === undefined ? undefined : points[activeIndex];
-        const track = (event: PointerEvent<SVGRectElement>) => {
-          const bounds = event.currentTarget.getBoundingClientRect();
-          const index = Math.min(
-            points.length - 1,
-            Math.max(
-              0,
-              Math.round(
-                ((event.clientX - bounds.left) / bounds.width) *
-                  (points.length - 1),
-              ),
-            ),
-          );
-          const point = points[index];
-          const time = times[index];
-          if (!point) return;
-          getMarkProps({
-            index,
-            heading: time !== undefined ? formatTooltip(time) : undefined,
-            point,
-            label: scope.measure === "runs" ? "Runs" : "Traces",
-            value: (values[index] ?? 0).toLocaleString(),
-          }).onPointerMove(event);
-        };
-        return (
-          <>
-            {active && (
-              <g className="text-foreground" pointerEvents="none">
-                <line
-                  x1={active.x}
-                  x2={active.x}
-                  y1={0}
-                  y2={32}
-                  stroke="currentColor"
-                  strokeOpacity={0.35}
-                  strokeDasharray="3 3"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <path
-                  d={"M" + active.x + "," + active.y + " h0.01"}
-                  stroke="currentColor"
-                  strokeWidth={6}
-                  strokeLinecap="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </g>
-            )}
-            <rect
-              width={100}
-              height={32}
-              fill="transparent"
-              onPointerEnter={track}
-              onPointerMove={track}
-              onPointerLeave={hideTooltip}
-            />
-          </>
-        );
-      }}
-    </ChartMarkTooltip>
+    <svg
+      viewBox="0 0 100 32"
+      preserveAspectRatio="none"
+      aria-hidden
+      className={"text-muted-foreground/40 block " + FAINT_SIZES[size]}
+    >
+      {points.length > 1 && (
+        <path
+          d={line}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+    </svg>
   );
 }
 
-/** A smoothed grey line over an area that fades out below it. */
-function LineTrend({ values, scope }: TrendValues & { scope: GalleryScope }) {
+const LINE_TONES = {
+  base: "text-muted-foreground",
+  light: "text-muted-foreground/60",
+  lighter: "text-muted-foreground/40",
+};
+
+/** A smoothed grey line over an area that fades out below it; a lighter tone softens both. */
+function LineTrend({
+  values,
+  tone,
+  height,
+}: TrendValues & {
+  tone: keyof typeof LINE_TONES;
+  height: LineHeight;
+}) {
   const id = "agent-trend-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const { points, line } = smoothed(values);
   return (
@@ -202,7 +184,7 @@ function LineTrend({ values, scope }: TrendValues & { scope: GalleryScope }) {
       viewBox="0 0 100 32"
       preserveAspectRatio="none"
       aria-hidden
-      className="text-muted-foreground/40 block h-8 w-full"
+      className={LINE_TONES[tone] + " block w-full " + LINE_HEIGHTS[height]}
     >
       <defs>
         <linearGradient id={id + "-fill"} x1={0} y1={0} x2={0} y2={1}>
@@ -237,9 +219,6 @@ function LineTrend({ values, scope }: TrendValues & { scope: GalleryScope }) {
             vectorEffect="non-scaling-stroke"
           />
         </g>
-      )}
-      {values && points.length > 1 && (
-        <TrendHover points={points} values={values} scope={scope} />
       )}
     </svg>
   );
@@ -276,20 +255,162 @@ function SoftItem({ item, scope }: ItemProps) {
             <Metrics item={item} scope={scope} cost={cost} />
           </span>
         </span>
-        <LineTrend values={trend.values} scope={scope} />
+        <LineTrend tone="lighter" values={trend.values} height="xs" />
       </Link>
     </div>
   );
 }
 
-/** One card per agent: avatar, name, count, cost and trend. A card opens the agent. */
-export function AgentCards({
-  items,
-  scope,
-}: {
+type GalleryProps = {
+  look: GalleryLook;
   items: GalleryItem[];
   scope: GalleryScope;
-}) {
+};
+type PointAt = (name: string | null) => void;
+function CompactItem({
+  item,
+  scope,
+  onPoint,
+}: ItemProps & { onPoint?: PointAt }) {
+  const trend = useAgentTrend(scope, item.name);
+  const cost = useAgentCost(scope, item.name, trend.visible);
+  return (
+    <div ref={trend.ref} role="listitem">
+      <Link
+        href={item.href}
+        prefetch={false}
+        onPointerEnter={onPoint && (() => onPoint(item.name))}
+        onPointerLeave={onPoint && (() => onPoint(null))}
+        onFocus={() => onPoint?.(item.name)}
+        onBlur={() => onPoint?.(null)}
+        className={LINK + "flex items-center gap-3 " + "-mx-2 p-2"}
+      >
+        <AgentAvatar name={item.name} size={36} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-sm font-bold" title={item.name}>
+            {item.name}
+          </span>
+          <Metrics item={item} scope={scope} cost={cost} />
+        </span>
+        <FaintTrend values={trend.values} size="mini" />
+      </Link>
+    </div>
+  );
+}
+/** One recipe's rows for an agent, read through the dashboard scheduler. */
+function useAgentRows(scope: GalleryScope, name: string, kind: AgentRecipe) {
+  const query = useScheduledDashboardExecuteQuery(
+    {
+      projectId: scope.projectId,
+      agentScope: AGENT_RUN_RECIPES.has(kind)
+        ? { name, requireRun: true }
+        : { name },
+      version: "v2",
+      query: agentQuery(scope.range, kind),
+    },
+    {
+      queryId: "agents:plus:" + kind + ":" + name,
+      retry: 1,
+      useSSE: true,
+    },
+  );
+  return query.data;
+}
+
+/** Fixed cells, so each number starts at the same place in every row. */
+const PLUS_CELLS = {
+  count: "w-20 shrink-0",
+  cost: "w-16 shrink-0",
+  latency: "w-20 shrink-0",
+};
+
+/** The numbers under an agent's name in the table; mounted once the row is near the viewport. */
+function PlusNumbers({ item, scope }: ItemProps) {
+  const cost = useAgentCost(scope, item.name, true);
+  const latency = useAgentRows(scope, item.name, "latency");
+  const lastRun = useAgentLastRun(scope.projectId, item.name, scope.range);
+  const p95 = latency?.[0]?.p95_latency;
+  return (
+    <>
+      <span className={PLUS_CELLS.cost}>{cost}</span>
+      <span className={PLUS_CELLS.latency}>
+        {p95 !== null && p95 !== undefined
+          ? "p95 " + formatLatency(Number(p95))
+          : null}
+      </span>
+      {lastRun && (
+        <span>
+          Last run {formatDistanceToNow(new Date(lastRun), { addSuffix: true })}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** One agent as a row that opens it: name, numbers, trend. */
+function PlusRow({ item, scope }: ItemProps) {
+  const trend = useAgentTrend(scope, item.name);
+  return (
+    <li>
+      <Link
+        href={item.href}
+        prefetch={false}
+        className="ph-no-capture group/row hover:bg-muted/50 focus-visible:inset-ring-foreground/40 flex items-center gap-6 px-4 py-4 focus-visible:inset-ring focus-visible:outline-hidden"
+      >
+        <div ref={trend.ref} className="flex min-w-0 flex-1 items-center gap-3">
+          <AgentMarkTile name={item.name} size="xl" kind="avatar" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span
+              className="truncate text-base font-bold underline-offset-2 group-hover/row:underline"
+              title={item.name}
+            >
+              {item.name}
+            </span>
+            <p className="text-muted-foreground flex flex-wrap gap-x-2 gap-y-1 text-xs tabular-nums">
+              <span className={PLUS_CELLS.count}>
+                {item.count} {scope.measure}
+              </span>
+              {trend.visible && <PlusNumbers item={item} scope={scope} />}
+            </p>
+          </div>
+        </div>
+        <div className="w-48 shrink-0">
+          <LineTrend values={trend.values} tone="light" height="sm" />
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+export function AgentGalleryPreview({
+  look,
+  items,
+  scope,
+  onPoint,
+}: GalleryProps & { onPoint?: PointAt }) {
+  if (look === "plus")
+    return (
+      <Card>
+        <ul className="flex flex-col divide-y">
+          {items.map((item) => (
+            <PlusRow key={item.name} item={item} scope={scope} />
+          ))}
+        </ul>
+      </Card>
+    );
+  if (look === "side")
+    return (
+      <div role="list" className="flex flex-col gap-2">
+        {items.map((item) => (
+          <CompactItem
+            key={item.name}
+            item={item}
+            scope={scope}
+            onPoint={onPoint}
+          />
+        ))}
+      </div>
+    );
   return (
     <div className="@container">
       <div
