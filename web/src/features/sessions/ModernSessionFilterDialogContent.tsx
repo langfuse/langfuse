@@ -47,6 +47,7 @@ export function ModernSessionFilterDialogContent({
   onApplyFilters,
 }: ModernSessionFilterDialogContentProps) {
   const [filters, setFilters] = useState(initialFilters);
+  const isUpdating = viewActions.type === "update" && viewActions.isUpdating;
 
   return (
     <DialogContent size="lg">
@@ -64,12 +65,13 @@ export function ModernSessionFilterDialogContent({
         <FormError message={error ?? null} announce />
       </DialogBody>
       <DialogFooter>
-        <Button variant="outline" onClick={onCancel}>
+        <Button variant="outline" disabled={isUpdating} onClick={onCancel}>
           Cancel
         </Button>
         {viewActions.type !== "none" ? (
           <Button
             variant="outline"
+            disabled={isUpdating}
             onClick={() => viewActions.onCreate(filters)}
           >
             Save as new view
@@ -84,7 +86,9 @@ export function ModernSessionFilterDialogContent({
             Update &quot;{viewActions.viewName}&quot;
           </Button>
         ) : null}
-        <Button onClick={() => onApplyFilters(filters)}>Apply filters</Button>
+        <Button disabled={isUpdating} onClick={() => onApplyFilters(filters)}>
+          Apply filters
+        </Button>
       </DialogFooter>
     </DialogContent>
   );
