@@ -2,7 +2,7 @@
 
 The web and worker images install Red Hat's `nodejs:26` RPMs from UBI to use the system OpenSSL FIPS provider.
 
-Red Hat's newest `nodejs:26` build, `26.15.0-1`, lacks the `JSON.parse` memory corruption fix (CVE-2026-143945) that Node 26.15.1 ships, so `build.sh` rebuilds Red Hat's signed source RPM with that fix. Steps 1 to 3 below are done; step 4 waits for the published image digest.
+Red Hat's newest `nodejs:26` build, `26.15.0-1`, lacks the `JSON.parse` memory corruption fix (CVE-2026-143945) that Node 26.15.1 ships, so `build.sh` rebuilds Red Hat's signed source RPM with that fix, and the web and worker images install the result (steps 1 to 4 below).
 
 | File                                          | Role                                                                                                              |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
