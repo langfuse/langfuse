@@ -35,6 +35,7 @@ export function usePrefetchObservation({
         {
           ...sendAsPostOption,
           staleTime: 5 * 60 * 1000, // 5 minutes
+          meta: { silentAllErrors: true },
         },
       );
     } else {
@@ -48,6 +49,7 @@ export function usePrefetchObservation({
         },
         {
           staleTime: 5 * 60 * 1000, // 5 minutes
+          meta: { silentAllErrors: true },
         },
       );
     }

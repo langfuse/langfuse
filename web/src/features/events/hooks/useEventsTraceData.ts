@@ -23,6 +23,14 @@ import {
   toDomainArrayWithStringifiedMetadata,
 } from "@/src/utils/clientSideDomainTypes";
 import { partition } from "lodash";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
+
+export interface RootIOStatus {
+  isError: boolean;
+  isTooLarge: boolean;
+  isRetrying: boolean;
+  refetch: () => void;
+}
 
 interface UseEventsTraceDataProps {
   projectId: string;
@@ -52,6 +60,7 @@ interface UseEventsTraceDataResult {
   truncatedAtObservations: number | undefined;
   /** `data` is the previously loaded trace, kept on screen while this one loads. */
   isPlaceholderData: boolean;
+  rootIOStatus: RootIOStatus;
   refetch: () => void;
 }
 
@@ -142,6 +151,7 @@ export function useEventsTraceData(
         !!eventsQuery.data &&
         !eventsQuery.isPlaceholderData,
       staleTime: 60 * 1000,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -218,10 +228,46 @@ export function useEventsTraceData(
 
   const { refetch: refetchEvents } = eventsQuery;
   const { refetch: refetchScores } = scoresQuery;
+  const { refetch: refetchRootIOQuery } = rootIOQuery;
+  const refetchRootIO = useCallback(() => {
+    refetchRootIOQuery?.();
+  }, [refetchRootIOQuery]);
   const refetch = useCallback(() => {
     refetchEvents();
     refetchScores();
-  }, [refetchEvents, refetchScores]);
+    refetchRootIO();
+  }, [refetchEvents, refetchScores, refetchRootIO]);
+
+  const rootIOKey = primaryObservation
+    ? `${traceId}:${primaryObservation.id}`
+    : null;
+  const rawRootIOError = Boolean(rootIOQuery.isError && !rootIOQuery.data?.[0]);
+  const isRootIOFetching = Boolean(rootIOQuery.isFetching);
+  // Hold the error across an in-place retry: TanStack Query v5 resets an errored
+  // query with no data back to `pending` (`isError: false`) while refetching.
+  const latchedRootIOErrorKey = useLatched(
+    rawRootIOError ? rootIOKey : null,
+    isRootIOFetching,
+  );
+  const isRetryingRootIO = Boolean(
+    isRootIOFetching &&
+    rootIOKey !== null &&
+    latchedRootIOErrorKey === rootIOKey,
+  );
+  const isRootIOError = rawRootIOError || isRetryingRootIO;
+  const isRootIOTooLarge = Boolean(
+    rawRootIOError &&
+    isTooLargeQueryError(rootIOQuery.error, { requireSizeMessage: true }),
+  );
+  const rootIOStatus = useMemo<RootIOStatus>(
+    () => ({
+      isError: isRootIOError,
+      isTooLarge: isRootIOTooLarge,
+      isRetrying: isRetryingRootIO,
+      refetch: refetchRootIO,
+    }),
+    [isRootIOError, isRootIOTooLarge, isRetryingRootIO, refetchRootIO],
+  );
 
   return {
     data: shown.data,
@@ -231,6 +277,7 @@ export function useEventsTraceData(
     error: eventsQuery.error,
     truncatedAtObservations: shown.truncatedAtObservations,
     isPlaceholderData,
+    rootIOStatus,
     refetch,
   };
 }

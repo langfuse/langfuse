@@ -148,6 +148,8 @@ export type EntityDetailHeaderAction = {
   | {
       type: "button";
       label: string;
+      /** Supporting note shown in the button tooltip and overflow menu item. */
+      description?: string;
       icon: IconComponent;
       iconOnly?: boolean;
       disabled?: boolean;
@@ -448,6 +450,11 @@ function EntityDetailHeaderChrome({
     return (
       <HeaderActionButton
         label={action.label}
+        tooltip={
+          action.description
+            ? `${action.label}\n${action.description}`
+            : undefined
+        }
         icon={icon}
         count={action.count}
         showLabel={!action.iconOnly && !iconOnly}
@@ -492,6 +499,7 @@ function EntityDetailHeaderChrome({
           type: "item",
           id: action.id,
           title: action.label,
+          description: action.description,
           icon: action.icon,
           disabled,
           badge: (action.isLoading || !!action.count) && (
