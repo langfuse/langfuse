@@ -2452,22 +2452,22 @@ export class OtelIngestionProcessor {
     }
 
     // Logfire uses single `events` array for GenAI events
-    const eventsArray = attributes["events"];
-    if (typeof eventsArray === "string" || Array.isArray(eventsArray)) {
-      let events = eventsArray as any[];
-      if (typeof eventsArray === "string") {
-        try {
-          events = JSON.parse(eventsArray);
-        } catch {
-          events = [];
-        }
+    // Any span can carry an attribute named `events`, so a value that is not
+    // an array of events falls through to the next convention.
+    let logfireEvents: unknown = attributes["events"];
+    if (typeof logfireEvents === "string") {
+      try {
+        logfireEvents = JSON.parse(logfireEvents);
+      } catch {
+        logfireEvents = undefined;
       }
-
-      const choiceEvent = events.find(
-        (event) => event["event.name"] === "gen_ai.choice",
-      );
-      const inputEvents = events.filter(
-        (event) => event["event.name"] !== "gen_ai.choice",
+    }
+    if (Array.isArray(logfireEvents)) {
+      const isChoiceEvent = (event: any) =>
+        event?.["event.name"] === "gen_ai.choice";
+      const choiceEvent = logfireEvents.find(isChoiceEvent);
+      const inputEvents = logfireEvents.filter(
+        (event) => !isChoiceEvent(event),
       );
 
       if (choiceEvent || inputEvents.length > 0) {
