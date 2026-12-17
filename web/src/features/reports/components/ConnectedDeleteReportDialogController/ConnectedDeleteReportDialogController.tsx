@@ -12,12 +12,12 @@ type DeleteReportTarget = {
 export function ConnectedDeleteReportDialogController({
   projectId,
   surface,
-  onDeleted,
+  onAfterDelete,
   children,
 }: {
   projectId: string;
   surface: "table" | "detail";
-  onDeleted?: (reportId: string) => void | Promise<void>;
+  onAfterDelete?: (reportId: string) => void | Promise<void>;
   children: (control: {
     deleteDisabled: { reason: string } | undefined;
     openDeleteDialog: (target: DeleteReportTarget) => void;
@@ -54,7 +54,7 @@ export function ConnectedDeleteReportDialogController({
         });
         capture("reports:delete", { surface });
         await utils.reports.list.invalidate({ projectId });
-        await onDeleted?.(report.id);
+        await onAfterDelete?.(report.id);
       }}
     >
       {({ openDialog }) =>

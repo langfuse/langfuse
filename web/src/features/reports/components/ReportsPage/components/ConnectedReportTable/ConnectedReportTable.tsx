@@ -9,7 +9,6 @@ import {
 } from "@/src/components/design-system/table/Table";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
-import { createDropdownTableColumn } from "@/src/components/design-system/table/columns/createDropdownTableColumn";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { assertUnreachable } from "@/src/utils/types";
@@ -17,19 +16,14 @@ import { ConnectedDeleteReportDialogController } from "../../../ConnectedDeleteR
 
 type ReportRow = RouterOutputs["reports"]["list"][number];
 
-function ReportTable({
-  projectId,
-  search,
-  data,
-  deleteDisabled,
-  onDeleteReport,
-}: {
-  projectId: string;
-  search: string;
-  data: AsyncTableData<ReportRow[]>;
-  deleteDisabled: { reason: string } | undefined;
-  onDeleteReport: (report: { id: string; title: string }) => void;
-}) {
+export function ConnectedReportTable() {
+  const projectId = useProjectIdFromURL() ?? "";
+  const { asPath } = useRouter();
+  const search = reportSearch(asPath);
+  const reports = api.reports.list.useQuery(
+    { projectId },
+    { enabled: Boolean(projectId), meta: { silentAllErrors: true } },
+  );
   const columns = useMemo(
     () => [
       createLinkTableColumn<ReportRow>({
@@ -57,49 +51,8 @@ function ReportTable({
         header: "Last edited",
         mode: "relative",
       }),
-      createDropdownTableColumn<ReportRow, ReportRow["id"]>({
-        id: "actions",
-        accessorFn: (row) => row.id,
-        header: "Actions",
-        size: 70,
-        menuTitle: "Actions",
-        getMenuItems: (_id, { row }) => [
-          {
-            type: "item",
-            id: "delete",
-            title: "Delete",
-            icon: Trash2,
-            variant: "destructive",
-            disabled: deleteDisabled,
-            onClick: () =>
-              onDeleteReport({
-                id: row.original.id,
-                title: row.original.title,
-              }),
-          },
-        ],
-      }),
     ],
-    [projectId, search, deleteDisabled, onDeleteReport],
-  );
-
-  return (
-    <Table
-      tableName="reports"
-      columns={columns}
-      data={data}
-      noResultsMessage="No reports yet."
-    />
-  );
-}
-
-export function ConnectedReportTable() {
-  const projectId = useProjectIdFromURL() ?? "";
-  const { asPath } = useRouter();
-  const search = reportSearch(asPath);
-  const reports = api.reports.list.useQuery(
-    { projectId },
-    { enabled: Boolean(projectId), meta: { silentAllErrors: true } },
+    [projectId, search],
   );
   const tableData = ((): AsyncTableData<ReportRow[]> => {
     if (reports.status === "pending") return { status: "loading" };
@@ -118,12 +71,30 @@ export function ConnectedReportTable() {
       surface="table"
     >
       {({ deleteDisabled, openDeleteDialog }) => (
-        <ReportTable
-          projectId={projectId}
-          search={search}
+        <Table
+          tableName="reports"
+          columns={columns}
           data={tableData}
-          deleteDisabled={deleteDisabled}
-          onDeleteReport={openDeleteDialog}
+          noResultsMessage="No reports yet."
+          actions={(row) =>
+            deleteDisabled
+              ? []
+              : [
+                  {
+                    type: "item",
+                    id: "delete",
+                    title: "Delete",
+                    icon: Trash2,
+                    variant: "destructive",
+                    onClick: () =>
+                      openDeleteDialog({
+                        id: row.id,
+                        title: row.title,
+                      }),
+                  },
+                ]
+          }
+          actionsDisabledReason={deleteDisabled?.reason}
         />
       )}
     </ConnectedDeleteReportDialogController>

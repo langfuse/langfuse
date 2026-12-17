@@ -102,7 +102,7 @@ export function ConnectedReportReader({
       <ConnectedDeleteReportDialogController
         projectId={projectId}
         surface="detail"
-        onDeleted={async () => {
+        onAfterDelete={async () => {
           await router.replace(reportsListHref);
         }}
       >
