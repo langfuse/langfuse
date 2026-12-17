@@ -1,14 +1,24 @@
 /* eslint-disable @repo/component-file-structure */
-import { useId, useMemo, useState } from "react";
-import { CircleCheckIcon, CircleIcon, Plus, TagIcon, X } from "@langfuse/icons";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  CircleCheckIcon,
+  CircleIcon,
+  Plus,
+  TagIcon,
+  X,
+} from "@langfuse/icons";
 import { PromptLabelSchema, SKILL_LATEST_LABEL } from "@langfuse/shared";
 import { toPromptLabelListItems } from "@/src/features/prompts/utils";
 import { LabelList } from "@/src/components/design-system/LabelList/LabelList";
 import { Badge, BadgeShell } from "@/src/components/design-system/Badge/Badge";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { PopoverController } from "@/src/components/ui/popover";
 import { cn } from "@/src/utils/tailwind";
+
+const SAVED_CONFIRMATION_MS = 800;
 
 export function SkillLabelsSelect({
   value,
@@ -28,7 +38,20 @@ export function SkillLabelsSelect({
   const [search, setSearch] = useState("");
   const editableLabels = value.filter((label) => label !== SKILL_LATEST_LABEL);
   const [pendingLabels, setPendingLabels] = useState(editableLabels);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listId = useId();
+
+  const clearSavedTimer = () => {
+    if (savedTimerRef.current !== null) {
+      clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearSavedTimer, []);
+
   const normalizedSearch = search.trim();
   const labels = [...new Set([...options, ...value, ...pendingLabels])]
     .filter((label) => label !== SKILL_LATEST_LABEL)
@@ -50,12 +73,16 @@ export function SkillLabelsSelect({
   const isDemotingFromProduction =
     value.includes("production") && !pendingLabels.includes("production");
   const saveButtonCopy = useMemo(() => {
+    if (isSaved) return "Saved";
     if (isPromotingToProduction) return "Save and promote to production";
     if (isDemotingFromProduction) return "Save and remove from production";
     return "Save labels";
-  }, [isPromotingToProduction, isDemotingFromProduction]);
+  }, [isSaved, isPromotingToProduction, isDemotingFromProduction]);
 
   const toggleLabel = (label: string) => {
+    clearSavedTimer();
+    setIsSaved(false);
+    setSaveError(null);
     setPendingLabels(
       pendingLabels.includes(label)
         ? pendingLabels.filter((selected) => selected !== label)
@@ -65,11 +92,17 @@ export function SkillLabelsSelect({
 
   const createLabel = () => {
     if (!canCreate) return;
+    clearSavedTimer();
+    setIsSaved(false);
+    setSaveError(null);
     setPendingLabels([...pendingLabels, normalizedSearch]);
     setSearch("");
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
+    clearSavedTimer();
+    setIsSaved(false);
+    setSaveError(null);
     if (nextOpen) {
       setPendingLabels(editableLabels);
       setSearch("");
@@ -77,7 +110,25 @@ export function SkillLabelsSelect({
   };
 
   const saveLabels = async (closePopover: () => void) => {
-    if (await onSave(pendingLabels)) closePopover();
+    clearSavedTimer();
+    setIsSaved(false);
+    setSaveError(null);
+    try {
+      const saved = await onSave(pendingLabels);
+      if (!saved) return;
+      setIsSaved(true);
+      savedTimerRef.current = setTimeout(() => {
+        savedTimerRef.current = null;
+        setIsSaved(false);
+        closePopover();
+      }, SAVED_CONFIRMATION_MS);
+    } catch (error) {
+      setSaveError(
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't update the labels. Try again.",
+      );
+    }
   };
 
   return (
@@ -136,20 +187,27 @@ export function SkillLabelsSelect({
               ) : null}
             </div>
           </div>
-          <Button
-            type="button"
-            variant={
-              isPromotingToProduction || isDemotingFromProduction
-                ? "destructive"
-                : "default"
-            }
-            loading={isSaving}
-            disabled={!labelsChanged}
-            className="mt-3 w-full"
-            onClick={() => saveLabels(closePopover)}
-          >
-            {saveButtonCopy}
-          </Button>
+          <div className="mt-3 flex flex-col gap-2">
+            <FormError message={saveError} announce />
+            <Button
+              type="button"
+              variant={
+                !isSaved &&
+                (isPromotingToProduction || isDemotingFromProduction)
+                  ? "destructive"
+                  : "default"
+              }
+              loading={isSaving}
+              disabled={isSaving || isSaved || !labelsChanged}
+              className="w-full"
+              onClick={() => saveLabels(closePopover)}
+            >
+              {isSaved ? (
+                <Check size="base" __rawClassName="mr-1.5" aria-hidden />
+              ) : null}
+              {saveButtonCopy}
+            </Button>
+          </div>
         </>
       )}
     >
@@ -205,7 +263,20 @@ export function SkillTagsSelect({
 }) {
   const [search, setSearch] = useState("");
   const [pendingTags, setPendingTags] = useState(value);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listId = useId();
+
+  const clearSavedTimer = () => {
+    if (savedTimerRef.current !== null) {
+      clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearSavedTimer, []);
+
   const normalizedSearch = search.trim();
   const tags = [...new Set([...options, ...value, ...pendingTags])].toSorted(
     (left, right) => left.localeCompare(right),
@@ -223,13 +294,23 @@ export function SkillTagsSelect({
     JSON.stringify([...pendingTags].sort()) !==
     JSON.stringify([...value].sort());
 
+  const updatePendingTags = (next: string[]) => {
+    clearSavedTimer();
+    setIsSaved(false);
+    setSaveError(null);
+    setPendingTags(next);
+  };
+
   const createTag = () => {
     if (!canCreate) return;
-    setPendingTags([...pendingTags, normalizedSearch]);
+    updatePendingTags([...pendingTags, normalizedSearch]);
     setSearch("");
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
+    clearSavedTimer();
+    setIsSaved(false);
+    setSaveError(null);
     if (nextOpen) {
       setPendingTags(value);
       setSearch("");
@@ -237,7 +318,25 @@ export function SkillTagsSelect({
   };
 
   const saveTags = async (closePopover: () => void) => {
-    if (await onSave(pendingTags)) closePopover();
+    clearSavedTimer();
+    setIsSaved(false);
+    setSaveError(null);
+    try {
+      const saved = await onSave(pendingTags);
+      if (!saved) return;
+      setIsSaved(true);
+      savedTimerRef.current = setTimeout(() => {
+        savedTimerRef.current = null;
+        setIsSaved(false);
+        closePopover();
+      }, SAVED_CONFIRMATION_MS);
+    } catch (error) {
+      setSaveError(
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't update the tags. Try again.",
+      );
+    }
   };
 
   return (
@@ -258,7 +357,7 @@ export function SkillTagsSelect({
                 variant="tertiary"
                 size="icon-sm"
                 onClick={() =>
-                  setPendingTags(
+                  updatePendingTags(
                     pendingTags.filter((selected) => selected !== tag),
                   )
                 }
@@ -287,7 +386,7 @@ export function SkillTagsSelect({
                 type="button"
                 variant="ghost"
                 className="w-full justify-start px-2 font-normal"
-                onClick={() => setPendingTags([...pendingTags, tag])}
+                onClick={() => updatePendingTags([...pendingTags, tag])}
               >
                 <Plus size="base" color="default" __rawClassName="mr-2" />
                 {tag}
@@ -300,15 +399,21 @@ export function SkillTagsSelect({
               <EmptyOptions copy="No available tags" />
             ) : null}
           </div>
-          <Button
-            type="button"
-            loading={isSaving}
-            disabled={!tagsChanged}
-            className="mt-3 w-full"
-            onClick={() => saveTags(closePopover)}
-          >
-            Save tags
-          </Button>
+          <div className="mt-3 flex flex-col gap-2">
+            <FormError message={saveError} announce />
+            <Button
+              type="button"
+              loading={isSaving}
+              disabled={isSaving || isSaved || !tagsChanged}
+              className="w-full"
+              onClick={() => saveTags(closePopover)}
+            >
+              {isSaved ? (
+                <Check size="base" __rawClassName="mr-1.5" aria-hidden />
+              ) : null}
+              {isSaved ? "Saved" : "Save tags"}
+            </Button>
+          </div>
         </>
       )}
     >
