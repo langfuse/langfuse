@@ -10,7 +10,7 @@ import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/serve
 import { authorize } from "@/src/features/rbac/authorize";
 
 import { GATEWAY_SCOPE, MCP_SCOPES } from "../scopes";
-import { findBuiltInClient } from "./clients";
+import { clientDisplayName, findBuiltInClient } from "./clients";
 import { consentPagePath } from "./config";
 import { createGrant } from "./grants";
 import { getOAuthProvider } from "./provider";
@@ -38,13 +38,47 @@ export class InteractionMismatchError extends Error {}
 /** requestedScopes reads what the consent prompt asks for, per API. */
 function requestedScopes(interaction: Interaction) {
   const details = interaction.prompt.details as {
+    missingOIDCScope?: string[];
     missingResourceScopes?: Record<string, string[]>;
   };
   const resourceScopes = details.missingResourceScopes ?? {};
   return {
     resourceScopes,
     scopes: [...new Set(Object.values(resourceScopes).flat())],
+    // The provider always knows openid, even with OpenID Connect off.
+    openId: details.missingOIDCScope ?? [],
   };
+}
+
+/** consentRefusal says why a consent prompt cannot be answered, so the client hears it before the user is asked anything. */
+function consentRefusal(interaction: Interaction): string | undefined {
+  if (interaction.prompt.name !== "consent") return undefined;
+  const { scopes, openId } = requestedScopes(interaction);
+  if (openId.length > 0) return "OpenID Connect scopes are not supported";
+  // Unknown scopes and ones the client may not have were dropped.
+  if (scopes.length === 0) return "None of the requested scopes can be granted";
+  return undefined;
+}
+
+/** answerOnce runs the step that answers a sign-in request, refusing any other answer to it, even a concurrent one. */
+async function answerOnce<T>(uid: string, answer: () => Promise<T>) {
+  const key = { kind: "Interaction", id: uid };
+  const { count } = await prisma.oAuthFlowState.updateMany({
+    where: { ...key, consumedAt: null },
+    data: { consumedAt: new Date() },
+  });
+  if (count === 0) {
+    throw new ForbiddenError("This sign-in request was already answered");
+  }
+  try {
+    return await answer();
+  } catch (error) {
+    await prisma.oAuthFlowState.updateMany({
+      where: key,
+      data: { consumedAt: null },
+    });
+    throw error;
+  }
 }
 
 function needsLogin(interaction: Interaction, userId: string): boolean {
@@ -85,7 +119,7 @@ export async function readConsentRequest(
   const client = await provider.Client.find(clientId);
   const isDocument = Boolean(client?.clientIdMetadataDocument);
   return {
-    clientName: client?.clientName ?? clientId,
+    clientName: clientDisplayName(client?.clientName ?? clientId),
     verified: findBuiltInClient(clientId) !== undefined,
     clientHost: isDocument ? new URL(clientId).host : null,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
@@ -101,23 +135,14 @@ export async function resumeInteraction(
 ): Promise<string> {
   const { provider, interaction } = await loadInteraction(http, uid);
   if (!needsLogin(interaction, userId)) {
-    // Unknown scopes and ones the client may not have are dropped; if nothing
-    // is left, the user would be asked to approve nothing.
-    if (
-      interaction.prompt.name === "consent" &&
-      requestedScopes(interaction).scopes.length === 0
-    ) {
-      return provider.interactionResult(
-        http.req,
-        http.res,
-        {
-          error: "invalid_scope",
-          error_description: "None of the requested scopes can be granted",
-        },
-        { mergeWithLastSubmission: false },
-      );
-    }
-    return consentPagePath(uid);
+    const refusal = consentRefusal(interaction);
+    if (!refusal) return consentPagePath(uid);
+    return provider.interactionResult(
+      http.req,
+      http.res,
+      { error: "invalid_scope", error_description: refusal },
+      { mergeWithLastSubmission: false },
+    );
   }
   return provider.interactionResult(
     http.req,
@@ -167,7 +192,7 @@ async function clientRowId(client: {
         allowedScopes: builtIn.allowedScopes,
       }
     : {
-        name: client.clientName ?? client.clientId,
+        name: clientDisplayName(client.clientName ?? client.clientId),
         redirectUris: [...(client.redirectUris ?? [])],
         allowedScopes: MCP_SCOPES,
       };
@@ -200,39 +225,46 @@ export async function decideInteraction(
     throw new ForbiddenError("This sign-in request is not awaiting consent");
   }
 
-  let result: InteractionResults;
-  if (!decision.approve) {
-    result = {
-      error: "access_denied",
-      error_description: "The user denied the request",
-    };
-  } else {
-    const requested = requestedScopes(interaction).resourceScopes;
-    const resourceScopes = Object.fromEntries(
-      Object.entries(requested)
-        .map(([resource, scopes]) => [
-          resource,
-          scopes.filter((scope) => decision.scopes.includes(scope)),
-        ])
-        .filter(([, scopes]) => scopes.length > 0),
-    ) as Record<string, string[]>;
-    const scopes = [...new Set(Object.values(resourceScopes).flat())];
-    if (scopes.length === 0) {
-      throw new ForbiddenError("Pick at least one permission to grant");
-    }
-    const orgId = decision.organizationId;
-    await assertCanGrant(userId, orgId, scopes);
-    const membership = await prisma.organizationMembership.findUnique({
-      where: { orgId_userId: { orgId, userId } },
-      select: { id: true },
+  const finish = (result: InteractionResults) =>
+    provider.interactionResult(http.req, http.res, result, {
+      mergeWithLastSubmission: true,
     });
-    if (!membership) {
-      throw new ForbiddenError("Pick an organization you belong to");
-    }
+  if (!decision.approve) {
+    return answerOnce(uid, () =>
+      finish({
+        error: "access_denied",
+        error_description: "The user denied the request",
+      }),
+    );
+  }
 
-    const clientId = String(interaction.params.client_id);
-    const client = await provider.Client.find(clientId);
-    if (!client) throw new ForbiddenError("This client no longer exists");
+  const requested = requestedScopes(interaction).resourceScopes;
+  const resourceScopes = Object.fromEntries(
+    Object.entries(requested)
+      .map(([resource, scopes]) => [
+        resource,
+        scopes.filter((scope) => decision.scopes.includes(scope)),
+      ])
+      .filter(([, scopes]) => scopes.length > 0),
+  ) as Record<string, string[]>;
+  const scopes = [...new Set(Object.values(resourceScopes).flat())];
+  if (scopes.length === 0) {
+    throw new ForbiddenError("Pick at least one permission to grant");
+  }
+  const orgId = decision.organizationId;
+  await assertCanGrant(userId, orgId, scopes);
+  const membership = await prisma.organizationMembership.findUnique({
+    where: { orgId_userId: { orgId, userId } },
+    select: { id: true },
+  });
+  if (!membership) {
+    throw new ForbiddenError("Pick an organization you belong to");
+  }
+  const clientId = String(interaction.params.client_id);
+  const client = await provider.Client.find(clientId);
+  if (!client) throw new ForbiddenError("This client no longer exists");
+
+  return answerOnce(uid, async () => {
     const grantId = await createGrant({
       clientRowId: await clientRowId(client),
       orgMembershipId: membership.id,
@@ -268,10 +300,6 @@ export async function decideInteraction(
       action: "create",
       after: { clientId, scopes },
     });
-    result = { consent: { grantId } };
-  }
-
-  return provider.interactionResult(http.req, http.res, result, {
-    mergeWithLastSubmission: true,
+    return finish({ consent: { grantId } });
   });
 }

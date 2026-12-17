@@ -1,20 +1,21 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 
 import {
+  getIssuer,
   isOAuthServerEnabled,
   OAUTH_MOUNT_PATH,
   withBasePath,
 } from "@/src/features/oauth/server/config";
-import { getOAuthProvider } from "@/src/features/oauth/server/provider";
+import { getOAuthCallback } from "@/src/features/oauth/server/provider";
 
 // oidc-provider reads request bodies itself.
 export const config = { api: { bodyParser: false, externalResolver: true } };
 
 /**
- * Serves the OAuth 2.1 / OpenID Connect endpoints under /api/oauth. The
- * provider sees the path below the mount, and derives the mount from
- * `originalUrl`, so the URLs it advertises keep the /api/oauth prefix.
- * Discovery documents reach this route through rewrites of /.well-known/*.
+ * Serves the OAuth 2.1 authorization server under /api/oauth. The provider
+ * sees the path below the mount, and derives the mount from `originalUrl`, so
+ * the URLs it builds keep the /api/oauth prefix. The server metadata reaches
+ * this route through a rewrite of /.well-known/oauth-authorization-server.
  */
 export default async function handler(
   req: NextApiRequest,
@@ -30,9 +31,16 @@ export default async function handler(
   search.delete("oidc");
   const query = search.size > 0 ? `?${search.toString()}` : "";
 
-  const provider = await getOAuthProvider();
   const request = req as NextApiRequest & { originalUrl?: string };
   request.originalUrl = withBasePath(`${OAUTH_MOUNT_PATH}${path}${query}`);
   request.url = `${path}${query}`;
-  await provider.callback()(request, res);
+  // The URLs the provider builds and its cookies' Secure flag follow the
+  // issuer, never a Host or X-Forwarded-* header a caller sent.
+  const issuer = new URL(getIssuer());
+  request.headers.host = issuer.host;
+  request.headers["x-forwarded-proto"] = issuer.protocol.slice(0, -1);
+  delete request.headers["x-forwarded-host"];
+  await (
+    await getOAuthCallback()
+  )(request, res);
 }

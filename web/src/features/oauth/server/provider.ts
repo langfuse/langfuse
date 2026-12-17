@@ -168,7 +168,6 @@ async function createProvider(): Promise<Provider> {
       authorization: "/authorize",
       token: "/token",
       revocation: "/revoke",
-      jwks: "/jwks",
     },
     features: {
       devInteractions: { enabled: false },
@@ -180,8 +179,12 @@ async function createProvider(): Promise<Provider> {
       clientIdMetadataDocument: {
         enabled: true,
         ack: "draft-03",
+        // A document on this server's own origin could pass for a client of it.
+        allowFetch: async (_ctx, clientId) =>
+          new URL(clientId).origin !== new URL(getIssuer()).origin,
         allowClient: async (_ctx, client) =>
           client.redirectUris?.every(isCimdRedirectUri) ?? false,
+        cacheDuration: { min: MINUTE, max: 60 * MINUTE },
       },
       resourceIndicators: {
         enabled: true,
@@ -261,26 +264,23 @@ async function createProvider(): Promise<Provider> {
     await next();
     if (ctx.oidc?.route !== "discovery") return;
     const body = ctx.body as Record<string, unknown>;
-    // Discovery may be cached, so its URLs take the configured issuer's
-    // origin, never the request's (possibly forwarded) host.
-    const { origin } = new URL(getIssuer());
     ctx.body = Object.fromEntries(
       DISCOVERY_FIELDS.flatMap((key) => {
         const value = key === "scopes_supported" ? API_SCOPE_NAMES : body[key];
-        if (value === undefined) return [];
-        return [
-          [
-            key,
-            typeof value === "string" && key.endsWith("_endpoint")
-              ? `${origin}${new URL(value).pathname}`
-              : value,
-          ],
-        ];
+        return value === undefined ? [] : [[key, value]];
       }),
     );
   });
   provider.on("server_error", (_ctx, error) => {
     logger.error("OAuth authorization server error", error);
+  });
+  // Refused code exchanges and refreshes, replays included, leave a trace.
+  provider.on("grant.error", (ctx, error) => {
+    logger.warn("OAuth grant refused", {
+      clientId: ctx.oidc?.client?.clientId,
+      error: (error as { error?: string }).error,
+      detail: (error as { error_detail?: string }).error_detail,
+    });
   });
   return provider;
 }
@@ -295,4 +295,13 @@ export function getOAuthProvider(): Promise<Provider> {
     });
   }
   return providerPromise;
+}
+
+let callback: ReturnType<Provider["callback"]> | undefined;
+
+/** getOAuthCallback is the provider's request handler, built once: Koa composes its middleware on every callback() call. */
+export async function getOAuthCallback() {
+  const provider = await getOAuthProvider();
+  callback ??= provider.callback();
+  return callback;
 }

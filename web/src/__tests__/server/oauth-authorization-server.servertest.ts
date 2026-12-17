@@ -195,11 +195,14 @@ afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-/** browser follows the authorization flow like a browser: it keeps cookies and returns redirects instead of following them. */
+/** browser follows the authorization flow like a browser: it keeps cookies and returns redirects instead of following them. URLs on the issuer reach the test server. */
 function browser() {
   const cookies = new Map<string, string>();
   return async (path: string, init: RequestInit = {}) => {
-    const response = await fetch(new URL(path, baseUrl), {
+    const local = path.startsWith(getIssuer())
+      ? path.slice(getIssuer().length)
+      : path;
+    const response = await fetch(new URL(local, baseUrl), {
       ...init,
       redirect: "manual",
       headers: {
@@ -277,7 +280,11 @@ function tokenClient({ clientId }: TestClient) {
 /** openConsent has the signed-in user start authorizing a client, up to the consent page. */
 async function openConsent(
   client: TestClient,
-  { scope, resource }: { scope: string; resource?: string },
+  {
+    scope,
+    resource,
+    headers,
+  }: { scope: string; resource?: string; headers?: Record<string, string> },
 ) {
   const verifier = randomBytes(32).toString("base64url");
   const go = browser();
@@ -292,6 +299,7 @@ async function openConsent(
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
     })}`,
+    { headers },
   );
   // The provider hands the request over; signing in resumes it and it comes
   // back for consent, which the consent page shows.
@@ -675,7 +683,7 @@ describe("OAuth authorization server", () => {
   });
 
   it("sends signed-out users to sign in, refuses organizations the user is not in, reports a denial and refuses to ask for nothing", async () => {
-    await newMember();
+    const { orgId, user } = await newMember();
     const client = documentClient();
     const { go, uid } = await openConsent(client, { scope: "traces:read" });
 
@@ -711,26 +719,60 @@ describe("OAuth authorization server", () => {
     expect(denied.searchParams.get("error")).toBe("access_denied");
     expect(denied.searchParams.get("state")).toBe("state-1");
 
+    /** errorBackAtClient authorizes for MCP and follows the redirects back to the client, returning the error it gets. */
+    const errorBackAtClient = async (scope: string) => {
+      const go = browser();
+      let response = await go(
+        `/api/oauth/authorize?${new URLSearchParams({
+          client_id: client.clientId,
+          redirect_uri: client.redirectUri,
+          response_type: "code",
+          scope,
+          resource: getMcpResource(),
+          state: "state-1",
+          code_challenge: createHash("sha256").update("v").digest("base64url"),
+          code_challenge_method: "S256",
+        })}`,
+      );
+      let location = response.headers.get("location")!;
+      while (location.includes("/api/oauth/")) {
+        response = await go(location);
+        location = response.headers.get("location")!;
+      }
+      return new URL(location).searchParams.get("error");
+    };
     // Nothing the client may have for MCP is asked for: back to it, not to a consent page.
-    const nothing = browser();
-    let response = await nothing(
-      `/api/oauth/authorize?${new URLSearchParams({
-        client_id: client.clientId,
-        redirect_uri: client.redirectUri,
-        response_type: "code",
-        scope: "gateway:invoke",
-        resource: getMcpResource(),
-        state: "state-1",
-        code_challenge: createHash("sha256").update("v").digest("base64url"),
-        code_challenge_method: "S256",
-      })}`,
+    expect(await errorBackAtClient("gateway:invoke")).toBe("invalid_scope");
+    // OpenID Connect is off, so a request that also asks for openid could never complete.
+    expect(await errorBackAtClient("openid traces:read")).toBe("invalid_scope");
+    const grantsOfUser = () =>
+      prisma.oAuthGrant.count({
+        where: { organizationMembership: { userId: user.id } },
+      });
+    expect(await grantsOfUser()).toBe(0);
+
+    // A consent is answered once, and the client gets back to this server
+    // whatever host the request claimed to be for.
+    const once = await openConsent(client, {
+      scope: "traces:read",
+      headers: { "x-forwarded-host": "attacker.example" },
+    });
+    const answer = () =>
+      once.go(
+        `/api/oauth/interaction/${once.uid}/decision`,
+        postJson({
+          approve: true,
+          organizationId: orgId,
+          scopes: ["traces:read"],
+        }),
+      );
+    const first = await answer();
+    expect(first.status).toBe(200);
+    expect((await first.json()).redirectTo).toMatch(
+      new RegExp(`^${getIssuer()}/`),
     );
-    let location = response.headers.get("location")!;
-    while (location.includes("/api/oauth/")) {
-      response = await nothing(location);
-      location = response.headers.get("location")!;
-    }
-    expect(new URL(location).searchParams.get("error")).toBe("invalid_scope");
+    expect((await answer()).status).toBe(403);
+    expect(await grantsOfUser()).toBe(1);
   });
 
   it("revokes the tokens issued from an authorization code that comes back", async () => {
@@ -829,6 +871,8 @@ describe("OAuth authorization server", () => {
     it("lets a client sign in without registering, names its host, caps it at the MCP scopes and records it on approval", async () => {
       const { orgId } = await newMember();
       const clientId = publishDocument({
+        // A right-to-left override would make the name read differently.
+        client_name: "Example\u202e CIMD client",
         langfuse_allowed_scopes: ["llm_connections:write"],
       });
       const client = {
@@ -857,6 +901,51 @@ describe("OAuth authorization server", () => {
           select: { registration: true, name: true },
         }),
       ).toEqual({ registration: "CIMD", name: "Example CIMD client" });
+    });
+
+    it("signs in ChatGPT and Claude Code with the documents they publish", async () => {
+      const { orgId } = await newMember();
+      const clients = [
+        {
+          // ChatGPT lists none and private_key_jwt; none is the one this server allows.
+          clientId: publishDocument({
+            client_name: "ChatGPT",
+            client_uri: "https://chatgpt.com/",
+            redirect_uris: [
+              "https://chatgpt.com/connector_platform_oauth_redirect",
+            ],
+            token_endpoint_auth_method: "private_key_jwt",
+            token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+            token_endpoint_auth_signing_alg: "RS256",
+            jwks_uri: "https://chatgpt.com/oauth/jwks.json",
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+          }),
+          redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
+        },
+        {
+          // Claude Code registers a port-less loopback callback and listens on any port.
+          clientId: publishDocument({
+            client_name: "Claude Code",
+            redirect_uris: ["http://localhost/callback"],
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+            token_endpoint_auth_method: "none",
+          }),
+          redirectUri: "http://localhost:3118/callback",
+        },
+      ];
+      for (const client of clients) {
+        const consent = await openConsent(client, {
+          scope: "prompts:read",
+          resource: getMcpResource(),
+        });
+        const { tokens } = await approve(client, consent, {
+          organizationId: orgId,
+          access: "read",
+        });
+        expect(tokens.scope).toBe("prompts:read");
+      }
     });
 
     it("refuses documents with callbacks that are neither https nor loopback", async () => {
