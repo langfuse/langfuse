@@ -67,8 +67,11 @@ const { envMock, prismaMock, loggerMock, fetchMock } = vi.hoisted(() => {
         findFirst: vi.fn(async (): Promise<unknown> => null),
         findMany: vi.fn(async (): Promise<unknown[]> => []),
         deleteMany: vi.fn(
-          async (args?: { where?: { id?: { in?: unknown[] } } }) => ({
-            count: args?.where?.id?.in?.length ?? 0,
+          async (args?: { where?: { id?: string | { in?: unknown[] } } }) => ({
+            count:
+              typeof args?.where?.id === "string"
+                ? 1
+                : (args?.where?.id?.in?.length ?? 0),
           }),
         ),
       },
