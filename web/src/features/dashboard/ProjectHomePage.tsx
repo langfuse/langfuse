@@ -7,7 +7,10 @@ import { useRouter } from "next/router";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
-import { formatDashboardActionError } from "@/src/features/dashboard/lib/formatDashboardError";
+import {
+  formatDashboardActionError,
+  isTrpcNotFoundError,
+} from "@/src/features/dashboard/lib/formatDashboardError";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
@@ -271,6 +274,11 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   // without a dashboard (curated row missing / no read access).
   const activeDashboardQuery = peekId ? peekQuery : homeDashboard;
   const isResolvingDashboard = activeDashboardQuery.isPending;
+  const isPeekNotFound =
+    Boolean(peekId) &&
+    peekQuery.isError &&
+    !peekQuery.data &&
+    isTrpcNotFoundError(peekQuery.error);
 
   const hasRbacCUDAccess = useHasProjectAccess({
     projectId,
@@ -430,7 +438,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                 onValueChange={handleDashboardChange}
                 currentDashboardName={dashboardName}
               />
-              {Boolean(peekId) && hasRbacCUDAccess && (
+              {Boolean(peekId) && !isPeekNotFound && hasRbacCUDAccess && (
                 <Button
                   variant="outline"
                   loading={setHomeDashboard.isPending}
@@ -491,7 +499,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                     currentDashboardName={dashboardName}
                   />
                 </div>
-                {Boolean(peekId) && hasRbacCUDAccess && (
+                {Boolean(peekId) && !isPeekNotFound && hasRbacCUDAccess && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -635,6 +643,23 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
               return (
                 <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
                   <div className="bg-skeleton h-full w-full rounded-md" />
+                </div>
+              );
+            }
+            if (isPeekNotFound) {
+              return (
+                <div className="flex h-64 flex-col items-center justify-center gap-3">
+                  <InlineErrorState
+                    message="Dashboard not found"
+                    description="This dashboard doesn't exist or was deleted."
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPeekId(null)}
+                  >
+                    Show default home
+                  </Button>
                 </div>
               );
             }
