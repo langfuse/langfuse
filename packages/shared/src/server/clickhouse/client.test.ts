@@ -152,16 +152,11 @@ describe("ClickHouseClientManager compatibility settings", () => {
   });
 
   it.each([
-    ["no_throw", null, 0, "undefined"],
-    ["auto", "24.3.0.0", undefined, "function"],
+    ["no_throw", null, 0],
+    ["auto", "24.3.0.0", undefined],
   ] as const)(
     "configures %s JSON handling",
-    (
-      mode,
-      clickHouseVersion,
-      expectedClickHouseSetting,
-      expectedStringifyType,
-    ) => {
+    (mode, clickHouseVersion, expectedClickHouseSetting) => {
       mocks.env.LANGFUSE_JSON_BAD_UNICODE_ESCAPE = mode;
       setClickHouseCompatibilityVersionForTests(clickHouseVersion);
 
@@ -172,21 +167,17 @@ describe("ClickHouseClientManager compatibility settings", () => {
         config.clickhouse_settings
           .input_format_json_throw_on_bad_escape_sequence,
       ).toBe(expectedClickHouseSetting);
-      expect(typeof config.json?.stringify).toBe(expectedStringifyType);
+      expect(config.json.stringify({ value: 'a\ud83d"b' })).toBe(
+        '{"value":"a\ufffd\\"b"}',
+      );
     },
   );
 
   it("uses a new cached client when automatic JSON handling changes", () => {
     mocks.env.LANGFUSE_JSON_BAD_UNICODE_ESCAPE = "auto";
-    const opts = {
-      clickhouse_settings: {
-        input_format_json_throw_on_bad_escape_sequence: 0,
-      } as ClickHouseSettings,
-    };
-
-    clickhouseClient(opts);
+    clickhouseClient();
     setClickHouseCompatibilityVersionForTests("24.4.0.0");
-    clickhouseClient(opts);
+    clickhouseClient();
 
     expect(mocks.createClient).toHaveBeenCalledTimes(2);
   });

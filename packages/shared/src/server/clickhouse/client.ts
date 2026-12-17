@@ -105,15 +105,16 @@ export class ClickHouseClientManager {
       jsonBadUnicodeEscapeMode === "no_throw"
         ? { input_format_json_throw_on_bad_escape_sequence: 0 }
         : {};
-    const jsonBadUnicodeEscapeClientSettings =
-      jsonBadUnicodeEscapeMode === "sanitize"
-        ? {
-            json: {
-              ...opts.json,
-              stringify: stringifyJsonWithSanitizedSurrogates,
-            },
-          }
-        : {};
+    // ClickHouse stores a lone surrogate escape it does not reject as literal
+    // text or invalid UTF-8, and still rejects the row when a quote or a
+    // closing backslash follows it. Every row is therefore serialized with
+    // lone surrogates replaced.
+    const jsonClientSettings = {
+      json: {
+        ...opts.json,
+        stringify: stringifyJsonWithSanitizedSurrogates,
+      },
+    };
     const serviceClickhouseSettings: ServiceClickhouseSettings = {
       ...this.getServiceClickhouseSettings(preferredClickhouseService),
       ...jsonBadUnicodeEscapeClickhouseSettings,
@@ -124,7 +125,7 @@ export class ClickHouseClientManager {
       url: this.getClickhouseUrl(preferredClickhouseService),
       database: env.CLICKHOUSE_DB,
       http_headers: opts?.http_headers ?? {},
-      ...jsonBadUnicodeEscapeClientSettings,
+      ...jsonClientSettings,
       settings: {
         ...serviceClickhouseSettings,
         ...opts?.clickhouse_settings,
