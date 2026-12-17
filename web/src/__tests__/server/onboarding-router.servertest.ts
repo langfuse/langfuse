@@ -4,6 +4,8 @@ import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { createProjectMembershipsOnSignup } from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
+import { getSignupAttributionFromRequest } from "@/src/features/auth/lib/signupAttribution";
+import { BUSINESS_POLICY_RESTRICTED_MESSAGE } from "@/src/features/organizations/server/businessPolicyRestriction";
 import { createProjectRoute } from "@/src/features/setup/setupRoutes";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
@@ -176,6 +178,47 @@ describe("onboarding router", () => {
     expect(result).toEqual({
       redirectTo: "/setup",
       surveyCreated: true,
+    });
+  });
+
+  it("gives a sign-up from a business-policy-restricted country no starter org and refuses to create one", async () => {
+    const userId = randomUUID();
+    const email = `restricted-${userId}@example.com`;
+    createdUserIds.push(userId);
+    const user = await prisma.user.create({ data: { id: userId, email } });
+    const restrictedHeaders = {
+      "x-amzn-waf-business-policy-restricted": "true",
+    };
+
+    await createProjectMembershipsOnSignup(user, {
+      userWasJustCreated: true,
+      ...getSignupAttributionFromRequest(
+        { cookies: {}, headers: restrictedHeaders },
+        "credentials",
+      ),
+    });
+
+    expect(
+      await prisma.organizationMembership.count({
+        where: { userId, role: Role.OWNER },
+      }),
+    ).toBe(0);
+
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: makeSession({ userId, email }),
+        headers: restrictedHeaders,
+      }),
+      prisma,
+    });
+    await expect(
+      caller.organizations.create({
+        name: `Restricted Org ${userId}`,
+        aiFeaturesEnabled: false,
+      }),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: BUSINESS_POLICY_RESTRICTED_MESSAGE,
     });
   });
 
