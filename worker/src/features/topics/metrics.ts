@@ -279,6 +279,29 @@ export class TopicMetrics {
     });
   }
 
+  /** Characters of the text that repeat earlier content, per block pair, and their share of the text. */
+  summaryInputDuplicates(
+    textCharacters: number,
+    byBlocks: Record<string, number>,
+  ): { characters: number; share: number } {
+    let characters = 0;
+    for (const [blocks, duplicate] of Object.entries(byBlocks)) {
+      characters += duplicate;
+      recordDistribution(
+        "langfuse.topics.summary_input_duplicate_characters",
+        duplicate,
+        { ...this.tags, blocks },
+      );
+    }
+    const share = textCharacters ? characters / textCharacters : 0;
+    recordDistribution(
+      "langfuse.topics.summary_input_duplicate_share",
+      share,
+      this.tags,
+    );
+    return { characters, share };
+  }
+
   /** Approximate tokens of the text sent, from the cost estimate's characters-per-token ratio. */
   summaryInputEstimatedTokens(tokens: number): void {
     recordDistribution(

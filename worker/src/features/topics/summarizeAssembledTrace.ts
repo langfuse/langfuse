@@ -364,11 +364,19 @@ async function summarizeTraceFacets(params: {
     for (const facet of facets) outcome(facet, "empty_input", "rule");
     return undefined;
   }
-  const { text, response } = renderStoredTopicText(
+  const { text, response, duplicateCharacters } = renderStoredTopicText(
     params.transcript,
     params.executionIssues,
     params.rootIO,
   );
+  const duplicates = metrics.summaryInputDuplicates(
+    text.length,
+    duplicateCharacters,
+  );
+  getCurrentSpan()?.setAttributes({
+    "langfuse.topics.text.duplicate_characters": duplicates.characters,
+    "langfuse.topics.text.duplicate_share": duplicates.share,
+  });
   // What runs respond with, per project via the span and overall via the counter.
   getCurrentSpan()?.setAttribute("langfuse.topics.response", response);
   recordIncrement("langfuse.topics.response", 1, { response });
