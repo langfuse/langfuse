@@ -444,6 +444,12 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
               response += token;
               setOutput(response);
             }
+
+            if (response.length === 0) {
+              throw new Error(
+                "The model returned no output. Check the model and API key, then retry.",
+              );
+            }
           } else {
             const result = await getChatCompletionNonStreaming(
               projectId,

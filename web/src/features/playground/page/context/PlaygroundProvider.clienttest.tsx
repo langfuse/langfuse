@@ -135,4 +135,61 @@ describe("PlaygroundProvider inline run errors", () => {
     expect(windowA.current.output).toBe("Hello back");
     expect(mockShowErrorToast).not.toHaveBeenCalled();
   });
+
+  it("shows an inline error when a streamed run finishes with an empty body", async () => {
+    const encoder = new TextEncoder();
+    const createStreamResponse = (chunks: string[]) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const chunk of chunks) {
+              controller.enqueue(encoder.encode(chunk));
+            }
+            controller.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        },
+      );
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(createStreamResponse([]))
+      .mockResolvedValueOnce(createStreamResponse(["Streamed ", "reply"]));
+    globalThis.fetch = fetchMock;
+
+    const { result } = renderHook(() => usePlaygroundContext(), {
+      wrapper: createWrapper("window-stream"),
+    });
+
+    act(() => {
+      result.current.setMessages([
+        {
+          id: "msg-1",
+          type: ChatMessageType.User,
+          role: ChatMessageRole.User,
+          content: "Say hello",
+        },
+      ]);
+    });
+
+    await act(async () => {
+      await result.current.handleSubmit(true);
+    });
+
+    expect(result.current.outputError).toBe(
+      "The model returned no output. Check the model and API key, then retry.",
+    );
+    expect(mockShowErrorToast).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.handleSubmit(true);
+    });
+
+    expect(result.current.outputError).toBeNull();
+    expect(result.current.output).toBe("Streamed reply");
+    expect(mockShowErrorToast).not.toHaveBeenCalled();
+  });
 });
