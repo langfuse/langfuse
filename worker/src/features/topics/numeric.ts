@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import type { TopicClusteringSettings } from "@langfuse/native";
+import { env } from "../../env";
 
 // The child writes the status as its index here, then int32 labels and float32 x, y pairs.
 const STATUSES = ["complete", "insufficient_data", "no_topics"] as const;
@@ -125,6 +126,13 @@ export async function runTopicClustering(
   settings: TopicClusteringSettings,
 ): Promise<NumericResult & { profile: TopicFitProfile }> {
   const { dimensions, values } = packEmbeddings(embeddings);
+  // A fit on two threads would take CPU from ingestion where this worker also ingests.
+  const parallelLayouts = [
+    env.QUEUE_CONSUMER_INGESTION_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_INGESTION_SECONDARY_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_OTEL_INGESTION_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_OTEL_INGESTION_SECONDARY_QUEUE_IS_ENABLED,
+  ].every((enabled) => enabled === "false");
   return await new Promise((resolveResult, reject) => {
     const child = spawn(
       process.execPath,
@@ -132,7 +140,12 @@ export async function runTopicClustering(
         "-e",
         numericChildProgram,
         require.resolve("@langfuse/native"),
-        JSON.stringify({ dimensions, values: values.length, ...settings }),
+        JSON.stringify({
+          dimensions,
+          values: values.length,
+          ...settings,
+          parallelLayouts,
+        }),
       ],
       {
         env: { NODE_ENV: "production" },
