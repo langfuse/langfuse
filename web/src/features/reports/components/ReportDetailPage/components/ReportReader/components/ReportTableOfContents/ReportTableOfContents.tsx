@@ -18,12 +18,44 @@ const SCROLL_MARGIN_TOP_PX = 24;
 const SCROLL_LOCK_MS = 600;
 
 const barWidthClasses = {
-  0: "w-7",
-  1: "w-5",
-  2: "w-3.5",
-  3: "w-2.5",
+  0: "w-4",
+  1: "w-3",
+  2: "w-2.5",
+  3: "w-2",
   4: "w-1.5",
 } as const satisfies Record<HeadingDepth, string>;
+
+function getDockRowScaleClass(index: number, hoveredIndex: number | null) {
+  if (hoveredIndex === null) return "scale-100";
+  const distance = Math.abs(index - hoveredIndex);
+  if (distance === 0) return "scale-[1.08]";
+  if (distance === 1) return "scale-[1.04]";
+  return "scale-100";
+}
+
+function getDockBarScaleClass(index: number, hoveredIndex: number | null) {
+  if (hoveredIndex === null) return "scale-100";
+  const distance = Math.abs(index - hoveredIndex);
+  if (distance === 0) return "scale-x-125 scale-y-[1.35]";
+  if (distance === 1) return "scale-x-110";
+  return "scale-100";
+}
+
+function getItemToneClass(isActive: boolean, isDirectlyHovered: boolean) {
+  if (isActive) return "text-foreground font-bold";
+  if (isDirectlyHovered) return "text-foreground";
+  return "text-muted-foreground hover:text-foreground";
+}
+
+function getBarToneClass(
+  isActive: boolean,
+  isDirectlyHovered: boolean,
+  isNeighbor: boolean,
+) {
+  if (isActive || isDirectlyHovered) return "bg-foreground";
+  if (isNeighbor) return "bg-muted-foreground/65";
+  return "bg-muted-foreground/35 group-hover/toc-item:bg-foreground";
+}
 
 function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>) {
   return (
@@ -86,6 +118,7 @@ export function ReportTableOfContents({
   );
   const [isHovered, setIsHovered] = useState(false);
   const [isKeyboardFocused, setIsKeyboardFocused] = useState(false);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const isExpanded = isHovered || isKeyboardFocused;
   const scrollLockUntilRef = useRef(0);
 
@@ -192,6 +225,7 @@ export function ReportTableOfContents({
   const handleBlur = (event: FocusEvent<HTMLElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget)) {
       setIsKeyboardFocused(false);
+      setHoveredIndex(null);
     }
   };
 
@@ -199,6 +233,7 @@ export function ReportTableOfContents({
     if (event.key === "Escape") {
       setIsHovered(false);
       setIsKeyboardFocused(false);
+      setHoveredIndex(null);
     }
   };
 
@@ -219,38 +254,55 @@ export function ReportTableOfContents({
   };
 
   return (
-    <aside className="pointer-events-none absolute inset-y-0 right-0 flex flex-col items-end py-4 pr-3 before:min-h-0 before:flex-1 before:content-[''] after:min-h-0 after:flex-[2] after:content-['']">
+    <aside className="pointer-events-none absolute inset-y-0 right-0 z-10 hidden flex-col items-end py-4 pr-2 before:min-h-0 before:flex-1 before:content-[''] after:min-h-0 after:flex-[2] after:content-[''] @[32rem]/report:flex">
       <nav
         aria-label="Table of contents"
         onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
+        onMouseLeave={() => {
+          setIsHovered(false);
+          setHoveredIndex(null);
+        }}
         onFocus={handleFocus}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         onWheel={handleWheel}
-        className="pointer-events-auto min-h-0 overflow-y-auto py-2"
+        className={cn(
+          "pointer-events-auto min-h-0 overflow-y-auto rounded-lg border py-1.5 pr-2 transition-colors duration-150 motion-reduce:transition-none",
+          isExpanded
+            ? "bg-popover/95 border-border/80 pl-5 shadow-md backdrop-blur-sm"
+            : "border-transparent bg-transparent pl-2",
+        )}
       >
         <ul className="flex flex-col items-end">
-          {headings.map((heading) => {
+          {headings.map((heading, index) => {
             const depth = getHeadingDepth(heading.level, minLevel);
             const isActive = heading.id === effectiveActiveId;
+            const distance =
+              hoveredIndex === null ? null : Math.abs(index - hoveredIndex);
+            const isNeighbor = distance === 1;
+            const isDirectlyHovered = distance === 0;
             return (
               <li key={heading.id}>
                 <a
                   href={`#${heading.id}`}
                   aria-current={isActive ? "location" : undefined}
+                  onMouseEnter={() => setHoveredIndex(index)}
+                  onFocus={(event) => {
+                    if (event.currentTarget.matches(":focus-visible")) {
+                      setHoveredIndex(index);
+                    }
+                  }}
                   onClick={(event) => handleSelectHeading(event, heading.id)}
                   className={cn(
-                    "group/toc-item focus-visible:ring-ring flex h-6 items-center justify-end gap-2.5 rounded-sm px-1 focus-visible:ring-2 focus-visible:outline-hidden",
-                    isActive
-                      ? "text-foreground font-bold"
-                      : "text-muted-foreground hover:text-foreground",
+                    "group/toc-item focus-visible:ring-ring flex h-4 origin-right items-center justify-end gap-2 rounded-sm px-1 transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden motion-reduce:transform-none motion-reduce:transition-none",
+                    getDockRowScaleClass(index, hoveredIndex),
+                    getItemToneClass(isActive, isDirectlyHovered),
                   )}
                 >
                   <span
                     title={heading.text}
                     className={cn(
-                      "bg-background/90 max-w-52 truncate rounded px-1.5 py-0.5 text-xs leading-none backdrop-blur-xs transition-opacity duration-150",
+                      "max-w-48 truncate text-[11px] leading-none transition-opacity duration-150 motion-reduce:transition-none",
                       isExpanded ? "opacity-100" : "sr-only",
                     )}
                   >
@@ -259,11 +311,10 @@ export function ReportTableOfContents({
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "block h-0.5 shrink-0 rounded-full transition-colors",
+                      "block h-0.5 shrink-0 origin-right rounded-full transition-[transform,background-color] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none",
                       barWidthClasses[depth],
-                      isActive
-                        ? "bg-foreground"
-                        : "bg-muted-foreground/35 group-hover/toc-item:bg-foreground",
+                      getDockBarScaleClass(index, hoveredIndex),
+                      getBarToneClass(isActive, isDirectlyHovered, isNeighbor),
                     )}
                   />
                 </a>

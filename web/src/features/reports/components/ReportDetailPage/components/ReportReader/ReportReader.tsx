@@ -245,17 +245,17 @@ export function ReportReader({
                 />
               )}
             {state.document ? (
-              <div className="relative flex min-h-0 min-w-0 flex-1">
+              <div className="@container/report relative flex min-h-0 min-w-0 flex-1">
                 <article
                   ref={scrollContainerRef}
-                  className="@container/report min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
+                  className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
                 >
                   <div
                     className={cn(
                       state.report.layout.kind === "inbox"
                         ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
                         : readingColumnClassName,
-                      headings.length > 0 && "pr-12 @[60rem]/report:pr-6",
+                      headings.length > 0 && "pr-12 @[64rem]/report:pr-6",
                       "py-6 wrap-break-word",
                     )}
                   >

@@ -843,7 +843,10 @@ export const TableOfContentsNavigation = meta.story({
     const rolloutLink = within(tocNav).getByRole("link", {
       name: "Rollout checklist",
     });
-    await userEvent.hover(tocNav);
+    await expect(
+      rolloutLink.querySelector("span")!.getBoundingClientRect().width,
+    ).toBeLessThanOrEqual(1);
+    await userEvent.hover(rolloutLink);
     await waitFor(() => {
       expect(
         rolloutLink.querySelector("span")!.getBoundingClientRect().width,
