@@ -374,7 +374,6 @@ export default function ObservationsEventsTable({
   }, [omittedFilter, showTopicFilter]);
   // Also names the per-facet Topics columns, which session views show too.
   const topicFilterOptions = useTopicFilterOptions(projectId, canViewTopics);
-  const categoryPresetChipCatalog = useCategoryPresetChipCatalog(projectId);
 
   const { setDetailPageList } = useDetailPageLists();
   const [selectedRows, setSelectedRows] = useState<RowSelectionState>({});
@@ -392,6 +391,12 @@ export default function ObservationsEventsTable({
       peekContext || userId || promptName || promptVersion,
     ),
   });
+  const categoryPresetChipsEnabled =
+    showToolbar && !tableStatePolicy.disableSavedViews;
+  const categoryPresetChipCatalog = useCategoryPresetChipCatalog(
+    projectId,
+    categoryPresetChipsEnabled,
+  );
   const searchQuery = tableStatePolicy.useIsolatedSearch
     ? isolatedSearchQuery
     : urlSearch.searchQuery;

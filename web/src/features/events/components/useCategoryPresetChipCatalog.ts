@@ -78,10 +78,14 @@ function buildCategoryPresetChipCatalog(
   return { presetsByCategory: grouped, categories };
 }
 
-export function useCategoryPresetChipCatalog(projectId: string) {
+export function useCategoryPresetChipCatalog(
+  projectId: string,
+  enabled = true,
+) {
   const { TableViewPresetsList } = useViewData({
     tableName: TableViewPresetTableName.ObservationsEvents,
     projectId,
+    enabled,
   });
 
   return useMemo(
