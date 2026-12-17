@@ -34,7 +34,7 @@ export function TraceDetailBody({
   truncatedAtObservations?: number;
   /** `trace` is the previous trace, kept while the next one loads. */
   isPlaceholderData?: boolean;
-  rootIOStatus?: RootIOStatus;
+  rootIOStatus: RootIOStatus | undefined;
 }) {
   // Held while placeholder: `keySuffix` already names the next item, and a key
   // mixing it with the previous trace's id would remount twice per switch.

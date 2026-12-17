@@ -21,6 +21,7 @@ import {
   type ObservationReturnType,
 } from "@/src/server/api/routers/traces";
 import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
+import { useLatched } from "@/src/hooks/useLatched";
 import { stringifyMetadata } from "@/src/utils/clientSideDomainTypes";
 import { cheapHash } from "@/src/hooks/parsedIoCacheKey";
 import { parseIoOffThread } from "@/src/workers/jsonParserWorkerClient";
@@ -120,10 +121,19 @@ export function useParsedObservation({
   }, [isV4, eventsQuery.data, baseObservation, observationId]);
 
   const activeQuery = isV4 ? eventsQuery : observationQuery;
-  const isLoadingRaw = activeQuery.isLoading;
-  const isError = activeQuery.isError;
-  const isTooLarge = isTooLargeQueryError(activeQuery.error);
-  const isRetrying = activeQuery.isFetching && activeQuery.isError;
+  const observationErrorKey = `${isV4 ? "v4" : "v3"}:${traceId}:${observationId}`;
+  const rawIsError = activeQuery.isError;
+  const isFetchingRaw = activeQuery.isFetching;
+  // Hold the error across an in-place retry: TanStack Query v5 resets an errored
+  // query with no data back to `pending` (`isError: false`) while refetching.
+  const latchedErrorKey = useLatched(
+    rawIsError ? observationErrorKey : null,
+    isFetchingRaw,
+  );
+  const isRetrying = isFetchingRaw && latchedErrorKey === observationErrorKey;
+  const isError = rawIsError || isRetrying;
+  const isTooLarge = rawIsError && isTooLargeQueryError(activeQuery.error);
+  const isLoadingRaw = activeQuery.isLoading && !isRetrying;
 
   const { refetch: refetchObservationQuery } = observationQuery;
   const { refetch: refetchEventsQuery } = eventsQuery;

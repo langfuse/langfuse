@@ -238,12 +238,27 @@ export function useEventsTraceData(
     refetchRootIO();
   }, [refetchEvents, refetchScores, refetchRootIO]);
 
-  const isRootIOError = Boolean(rootIOQuery.isError && !rootIOQuery.data?.[0]);
+  const rootIOKey = primaryObservation
+    ? `${traceId}:${primaryObservation.id}`
+    : null;
+  const rawRootIOError = Boolean(rootIOQuery.isError && !rootIOQuery.data?.[0]);
+  const isRootIOFetching = Boolean(rootIOQuery.isFetching);
+  // Hold the error across an in-place retry: TanStack Query v5 resets an errored
+  // query with no data back to `pending` (`isError: false`) while refetching.
+  const latchedRootIOErrorKey = useLatched(
+    rawRootIOError ? rootIOKey : null,
+    isRootIOFetching,
+  );
+  const isRetryingRootIO = Boolean(
+    isRootIOFetching &&
+    rootIOKey !== null &&
+    latchedRootIOErrorKey === rootIOKey,
+  );
+  const isRootIOError = rawRootIOError || isRetryingRootIO;
   const isRootIOTooLarge = Boolean(
-    rootIOQuery.isError &&
+    rawRootIOError &&
     isTooLargeQueryError(rootIOQuery.error, { requireSizeMessage: true }),
   );
-  const isRetryingRootIO = Boolean(rootIOQuery.isFetching);
   const rootIOStatus = useMemo<RootIOStatus>(
     () => ({
       isError: isRootIOError,

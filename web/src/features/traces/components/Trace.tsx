@@ -80,7 +80,7 @@ export type TraceProps = {
   truncatedAtObservations?: number;
   /** This is the previous trace, kept on screen while the next one loads. */
   isPlaceholderData?: boolean;
-  rootIOStatus?: RootIOStatus;
+  rootIOStatus: RootIOStatus | undefined;
 };
 
 const DESKTOP_LAYOUTS = {

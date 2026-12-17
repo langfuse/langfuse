@@ -23,6 +23,7 @@ import {
   type GraphAvailability,
 } from "@/src/features/traces/fns/graphAvailability";
 import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
+import { useLatched } from "@/src/hooks/useLatched";
 import { type TraceTarget } from "../types/traceScope";
 
 interface TraceGraphDataContextValue {
@@ -176,11 +177,23 @@ export function TraceGraphDataProvider({
       }));
   }, [query.data, sessionQuery.data, sessionId, observations]);
 
-  const isError = query.isError;
-  const isTooLargeError = isTooLargeQueryError(query.error, {
-    requireSizeMessage: true,
-  });
-  const isRetrying = query.isFetching && query.isError;
+  const graphErrorKey = sessionId
+    ? `session:${sessionId}`
+    : `${isV4 ? "v4" : "v3"}:trace:${traceId ?? ""}`;
+  const rawIsError = query.isError;
+  const isFetchingGraph = query.isFetching;
+  // Hold the error across an in-place retry: TanStack Query v5 resets an errored
+  // query with no data back to `pending` (`isError: false`) while refetching.
+  const latchedErrorKey = useLatched(
+    rawIsError ? graphErrorKey : null,
+    isFetchingGraph,
+  );
+  const isRetrying = isFetchingGraph && latchedErrorKey === graphErrorKey;
+  const isError = rawIsError || isRetrying;
+  const isTooLargeError =
+    rawIsError &&
+    isTooLargeQueryError(query.error, { requireSizeMessage: true });
+  const isLoading = query.isLoading && !isRetrying;
 
   const { refetch: refetchTraces } = tracesQuery;
   const { refetch: refetchEvents } = eventsQuery;
@@ -213,7 +226,7 @@ export function TraceGraphDataProvider({
       isGraphViewAvailable,
       graphAvailability,
       isAgentGraph,
-      isLoading: query.isLoading,
+      isLoading,
       isError,
       isTooLargeError,
       isRetrying,
@@ -224,7 +237,7 @@ export function TraceGraphDataProvider({
       isGraphViewAvailable,
       graphAvailability,
       isAgentGraph,
-      query.isLoading,
+      isLoading,
       isError,
       isTooLargeError,
       isRetrying,

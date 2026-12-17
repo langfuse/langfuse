@@ -117,6 +117,22 @@ describe("useParsedObservation", () => {
     });
     expect(refetchV4).toHaveBeenCalledTimes(1);
 
+    // TanStack Query v5 resets an errored query with no data back to pending
+    // while refetching; hold the inline error and show the retry spinner.
+    mocks.batchIO.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      isFetching: true,
+      error: null,
+      refetch: refetchV4,
+    });
+    rerender();
+
+    expect(result.current.isError).toBe(true);
+    expect(result.current.isRetrying).toBe(true);
+    expect(result.current.isLoadingObservation).toBe(false);
+
     mocks.batchIO.mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -128,6 +144,7 @@ describe("useParsedObservation", () => {
     rerender();
 
     expect(result.current.isError).toBe(true);
+    expect(result.current.isRetrying).toBe(false);
     expect(result.current.isTooLarge).toBe(true);
   });
 });

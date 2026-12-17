@@ -217,6 +217,20 @@ describe("useEventsTraceData across a trace switch", () => {
     result.current.refetch();
     expect(refetchRootIO).toHaveBeenCalledTimes(2);
 
+    // TanStack Query v5 resets an errored query with no data back to pending
+    // (`isError: false`, `isFetching: true`) during retry; hold the error + spinner.
+    mockBatchIO.mockReturnValue({
+      data: undefined,
+      isError: false,
+      isFetching: true,
+      error: null,
+      refetch: refetchRootIO,
+    });
+    rerender();
+
+    expect(result.current.rootIOStatus.isError).toBe(true);
+    expect(result.current.rootIOStatus.isRetrying).toBe(true);
+
     mockBatchIO.mockReturnValue({
       data: undefined,
       isError: true,
@@ -230,6 +244,7 @@ describe("useEventsTraceData across a trace switch", () => {
     rerender();
 
     expect(result.current.rootIOStatus.isError).toBe(true);
+    expect(result.current.rootIOStatus.isRetrying).toBe(false);
     expect(result.current.rootIOStatus.isTooLarge).toBe(true);
   });
 });

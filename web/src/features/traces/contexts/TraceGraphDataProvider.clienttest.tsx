@@ -110,6 +110,22 @@ describe("TraceGraphDataProvider", () => {
     });
     expect(refetchEvents).toHaveBeenCalledTimes(1);
 
+    // TanStack Query v5 resets an errored query with no data back to pending
+    // while refetching; hold the error state and spin Retry instead of loading.
+    mocks.eventsGraph.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      isFetching: true,
+      error: null,
+      refetch: refetchEvents,
+    });
+    rerender();
+
+    expect(result.current.isError).toBe(true);
+    expect(result.current.isRetrying).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+
     // Transient 422 resource errors (e.g. ClickHouse timeout/overcommit) remain retryable
     // and do not falsely disable the Graph tab as "too many observations".
     mocks.eventsGraph.mockReturnValue({
