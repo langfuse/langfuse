@@ -11,7 +11,7 @@ export type PathCardCopy = {
   action: string;
 };
 
-/** The two cards of the setup's first step; the skeleton draws the same words, so it wraps as they do. */
+/** The two cards of the setup's first step. */
 export const APP_CARD: PathCardCopy = {
   title: "Trace your app",
   line: "See every step your agent or workflow takes. Tool calls, generations, including cost and latency.",

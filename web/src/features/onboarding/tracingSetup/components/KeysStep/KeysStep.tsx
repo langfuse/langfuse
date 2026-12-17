@@ -3,7 +3,11 @@ import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { placeholderKeys } from "../../constants/placeholderKeys";
-import type { CodingAgent, ProjectKeys, TracingSetupProps } from "../../types";
+import type {
+  CodingAgent,
+  ProjectKeys,
+  ReadyTracingSetupProps,
+} from "../../types";
 import { AgentKeys } from "../AgentKeys/AgentKeys";
 import { EnvKeys } from "../EnvKeys/EnvKeys";
 import { KeysOverlay } from "../KeysOverlay/KeysOverlay";
@@ -15,7 +19,7 @@ type KeysStepProps = {
   projectId: string;
   format: KeysFormat;
   baseUrl: string;
-  keyHint: TracingSetupProps["keyHint"];
+  keyHint: ReadyTracingSetupProps["keyHint"];
   manageKeysHref: string;
   /** The secret shown in full. */
   isSecretShown: boolean;

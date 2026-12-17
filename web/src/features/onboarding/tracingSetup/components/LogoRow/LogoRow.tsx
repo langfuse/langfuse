@@ -1,3 +1,4 @@
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { BrandMark } from "../../types";
 import { BrandMarkTile } from "../BrandMarkTile/BrandMarkTile";
 
@@ -9,10 +10,12 @@ type LogoRowProps = {
   count: string;
   /** What the count covers, after it. */
   detail: string;
+  /** Grey discs and bars in place of the marks and words, the same size. */
+  isLoading: boolean;
 };
 
 /** Overlapping brand marks with a count beside them: what a card works with. */
-export function LogoRow({ logos, count, detail }: LogoRowProps) {
+export function LogoRow({ logos, count, detail, isLoading }: LogoRowProps) {
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
       <ul
@@ -22,16 +25,29 @@ export function LogoRow({ logos, count, detail }: LogoRowProps) {
         {logos.map((logo) => (
           <li
             key={logo.name}
-            title={logo.name}
+            title={isLoading ? undefined : logo.name}
             className="ring-muted rounded-full ring-2"
           >
-            <BrandMarkTile mark={logo.mark} size="sm" />
+            {isLoading ? (
+              <span className="bg-background block size-5 animate-pulse rounded-full" />
+            ) : (
+              <BrandMarkTile mark={logo.mark} size="sm" />
+            )}
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground text-xs">
-        <span className="text-foreground font-bold">{count}</span>, {detail}
-      </p>
+      {isLoading ? (
+        <p className="text-xs">
+          <span className="font-bold">
+            <SkeletonText text={count} />
+          </span>
+          <SkeletonText text={`, ${detail}`} />
+        </p>
+      ) : (
+        <p className="text-muted-foreground text-xs">
+          <span className="text-foreground font-bold">{count}</span>, {detail}
+        </p>
+      )}
     </div>
   );
 }

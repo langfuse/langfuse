@@ -4,12 +4,12 @@ const RULE =
   "border-border h-px w-10 border-t border-dashed md:h-auto md:w-px md:grow md:border-t-0 md:border-l";
 
 type OrDividerProps = {
-  /** In the skeleton: the circle grey and its word hidden, the same size. */
-  isPlaceholder: boolean;
+  /** The circle grey and its word hidden, the same size. */
+  isLoading: boolean;
 };
 
 /** The dashed "or" between the two path cards: a row on phones, a column beside the cards from md up. */
-export function OrDivider({ isPlaceholder }: OrDividerProps) {
+export function OrDivider({ isLoading }: OrDividerProps) {
   return (
     <div
       aria-hidden="true"
@@ -19,7 +19,7 @@ export function OrDivider({ isPlaceholder }: OrDividerProps) {
       <span
         className={cn(
           "bg-background grid size-8 shrink-0 place-items-center rounded-full border text-xs font-bold",
-          isPlaceholder && "bg-skeleton border-transparent text-transparent",
+          isLoading && "bg-skeleton border-transparent text-transparent",
         )}
       >
         OR

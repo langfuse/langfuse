@@ -98,6 +98,7 @@ export function ConnectedTracingSetup({
 
   return (
     <TracingSetup
+      isLoading={false}
       state={state}
       projectId={projectId}
       keys={keys}
