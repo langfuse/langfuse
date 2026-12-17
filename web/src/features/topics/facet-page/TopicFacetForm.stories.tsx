@@ -59,7 +59,6 @@ export const NewFacet = meta.story({
   args: {
     editable: "all",
     isNew: true,
-    labelsEnabled: true,
     copyFrom: { facets, copiedFrom: null, onPick: () => undefined },
   },
 });
@@ -69,7 +68,6 @@ export const WithLabels = meta.story({
   args: {
     editable: "all",
     isNew: true,
-    labelsEnabled: true,
     initialDraft: escalation,
   },
 });
@@ -79,7 +77,6 @@ export const BuiltIn = meta.story({
   args: {
     editable: "config",
     isNew: false,
-    labelsEnabled: true,
     initialDraft: escalation,
   },
 });
@@ -89,7 +86,6 @@ export const LabelTable = meta.story({
   args: {
     editable: "all",
     isNew: true,
-    labelsEnabled: true,
     initialDraft: escalation,
   },
   play: async ({ canvasElement }) => {
