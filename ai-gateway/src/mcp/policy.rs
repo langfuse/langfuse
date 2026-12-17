@@ -19,12 +19,12 @@ pub(crate) enum ToolCallVerdict {
 
 /// Pre-normalized (trimmed, lowercased, split into includes/excludes) by Web `/mcp/resolve`.
 #[derive(Debug, Clone, Deserialize)]
-pub(crate) struct McpToolPolicy {
-    pub(crate) includes: Vec<String>,
+struct McpToolPolicy {
+    includes: Vec<String>,
     #[serde(default)]
-    pub(crate) excludes: Vec<String>,
+    excludes: Vec<String>,
     #[serde(default)]
-    pub(crate) read_only_only: bool,
+    read_only_only: bool,
 }
 
 impl McpToolPolicy {
@@ -53,36 +53,19 @@ impl McpToolPolicy {
     }
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct McpToolPolicySet {
-    unrestricted: bool,
-    policies: Vec<McpToolPolicy>,
-}
+/// `None` (field omitted by older Web during rolling deploys) allows all tools;
+/// `Some(policies)` enforces the union of those policies (`Some([])` denies all).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct McpToolPolicySet(Option<Vec<McpToolPolicy>>);
 
 impl McpToolPolicySet {
-    pub(crate) fn unrestricted() -> Self {
-        Self {
-            unrestricted: true,
-            policies: Vec::new(),
-        }
-    }
-
-    pub(crate) fn from_wire(policies: Option<Vec<McpToolPolicy>>) -> Self {
-        match policies {
-            Some(policies) => Self {
-                unrestricted: false,
-                policies,
-            },
-            None => Self::unrestricted(),
-        }
-    }
-
     pub(crate) fn is_unrestricted(&self, server_name: &str) -> bool {
-        if self.unrestricted {
+        let Some(policies) = &self.0 else {
             return true;
-        }
+        };
         let lower_server = server_name.to_lowercase();
-        self.policies
+        policies
             .iter()
             .any(|policy| policy.is_unrestricted_for(&lower_server))
     }
@@ -101,7 +84,7 @@ impl McpToolPolicySet {
     }
 
     pub(crate) fn evaluate_call(&self, server_name: &str, tool_name: &str) -> ToolCallVerdict {
-        if self.unrestricted {
+        if self.0.is_none() {
             return ToolCallVerdict::Allowed;
         }
         let lower_slug = format!(
@@ -113,11 +96,11 @@ impl McpToolPolicySet {
     }
 
     fn evaluate_slug(&self, lower_slug: &str) -> ToolCallVerdict {
-        if self.unrestricted {
+        let Some(policies) = &self.0 else {
             return ToolCallVerdict::Allowed;
-        }
+        };
         let mut requires_read_only = false;
-        for policy in &self.policies {
+        for policy in policies {
             if !policy.matches_slug(lower_slug) {
                 continue;
             }
@@ -250,7 +233,7 @@ mod tests {
 
     #[test]
     fn glob_and_policy_union_semantics() {
-        let policy_set = McpToolPolicySet::from_wire(Some(vec![
+        let policy_set = McpToolPolicySet(Some(vec![
             McpToolPolicy {
                 includes: vec!["github:*".to_owned()],
                 excludes: vec!["github:delete_*".to_owned()],
