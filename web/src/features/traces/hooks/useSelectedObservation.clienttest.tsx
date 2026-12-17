@@ -130,11 +130,14 @@ describe("useSelectedObservation", () => {
     expect(queryEnabled()).toBe(false);
   });
 
-  it("preserves unloaded custom ids in trace scope", () => {
+  it("preserves unloaded custom ids in trace scope and silences query error toasts", () => {
     render("custom:id");
     expect(mockByIdQuery).toHaveBeenCalledWith(
       expect.objectContaining({ traceId: "t", observationId: "custom:id" }),
-      expect.objectContaining({ enabled: true }),
+      expect.objectContaining({
+        enabled: true,
+        meta: { silentAllErrors: true },
+      }),
     );
   });
 

@@ -110,7 +110,7 @@ type AddWidgetContentProps = {
       >)
     | ({ status: "aiFeaturesOff" } & Pick<
         ComponentProps<typeof InAppAgentAiFeaturesOffComposer>,
-        "onOpenSettings"
+        "organizationId"
       >);
   chartTypes: AddWidgetOption[];
   /** Undefined while the lists are loading. */
@@ -215,7 +215,8 @@ function AddWidgetContent({
           <InAppAgentAiFeaturesOffComposer
             label="Describe the widget you want"
             submitLabel="Add with Langfuse Halo"
-            onOpenSettings={halo.onOpenSettings}
+            organizationId={halo.organizationId}
+            entryPoint="dashboard_widget"
           />
         )}
         <section>

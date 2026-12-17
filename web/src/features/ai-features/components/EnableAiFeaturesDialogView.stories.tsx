@@ -6,22 +6,23 @@ import { DialogController } from "@/src/components/design-system/DialogControlle
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { Toaster } from "@/src/components/ui/Toaster";
 import { useCopyAdminRequest } from "@/src/features/in-app-agent/lib/useCopyAdminRequest";
-import { InAppAgentDisabledDialogView } from "./InAppAgentDisabledDialogView";
+import {
+  EnableAiFeaturesDialogView,
+  HALO_REQUIREMENT,
+} from "./EnableAiFeaturesDialogView";
 
-type InAppAgentDisabledDialogViewProps = Parameters<
-  typeof InAppAgentDisabledDialogView
+type EnableAiFeaturesDialogViewProps = Parameters<
+  typeof EnableAiFeaturesDialogView
 >[0];
 
 const SAMPLE_REQUEST =
-  "Hi! Could you enable AI features for our Langfuse organization? You can turn them on in the organization settings: https://cloud.langfuse.com/organization/demo/settings\n\nThanks!";
+  "Hi! Could you enable AI features for our Langfuse organization? You can turn them on in the organization settings: https://cloud.langfuse.com/organization/demo/settings\n\nData stays within your Langfuse AWS region. It is never used to train AI models and not shared with third parties.\n\nThanks!";
 
-function InAppAgentDisabledDialogDemo(
-  props: InAppAgentDisabledDialogViewProps,
-) {
+function EnableAiFeaturesDialogDemo(props: EnableAiFeaturesDialogViewProps) {
   return (
     <DialogController<true>
       initialState={() => true}
-      renderDialog={() => <InAppAgentDisabledDialogView {...props} />}
+      renderDialog={() => <EnableAiFeaturesDialogView {...props} />}
     >
       {({ openDialog }) => (
         <Button
@@ -41,7 +42,8 @@ function AskAdminDialogDemo() {
 
   return (
     <>
-      <InAppAgentDisabledDialogDemo
+      <EnableAiFeaturesDialogDemo
+        requirement={HALO_REQUIREMENT}
         canEnable={false}
         isRequestCopied={isRequestCopied}
         onCopyRequest={() => {
@@ -59,7 +61,7 @@ function AskAdminDialogDemo() {
 }
 
 const meta = preview.meta({
-  component: InAppAgentDisabledDialogDemo,
+  component: EnableAiFeaturesDialogDemo,
   parameters: {
     layout: "fullscreen",
   },
@@ -67,6 +69,7 @@ const meta = preview.meta({
 
 export const CanEnable = meta.story({
   args: {
+    requirement: HALO_REQUIREMENT,
     canEnable: true,
     isEnabling: false,
     onEnable: fn(),
@@ -75,6 +78,7 @@ export const CanEnable = meta.story({
 
 export const Enabling = meta.story({
   args: {
+    requirement: HALO_REQUIREMENT,
     canEnable: true,
     isEnabling: true,
     onEnable: fn(),
@@ -84,6 +88,7 @@ export const Enabling = meta.story({
 export const AskAdmin = meta.story({
   name: "Ask an admin",
   args: {
+    requirement: HALO_REQUIREMENT,
     canEnable: false,
     isRequestCopied: false,
     onCopyRequest: fn(),
@@ -96,6 +101,7 @@ export const AskAdmin = meta.story({
 
 export const RequestCopied = meta.story({
   args: {
+    requirement: HALO_REQUIREMENT,
     canEnable: false,
     isRequestCopied: true,
     onCopyRequest: fn(),
@@ -107,6 +113,7 @@ export const RequestCopied = meta.story({
 
 export const AdminsNotified = meta.story({
   args: {
+    requirement: HALO_REQUIREMENT,
     canEnable: false,
     isRequestCopied: false,
     onCopyRequest: fn(),

@@ -10,6 +10,7 @@ import {
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
 import { createGatewayPolicyNameColumn } from "@/src/features/ai-gateway/fns/createGatewayPolicyNameColumn";
+import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
 import type { GatewayTargetAssignment } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
 type AccessPolicyRow = {
@@ -27,7 +28,6 @@ export type GatewayAccessPoliciesTableProps<TRow extends AccessPolicyRow> = {
   multiSelect?: TableCardProps<TRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
-  onRowClick?: (row: TRow) => void;
   onEditPolicy: (policy: TRow) => void;
   onDeletePolicy: (policy: TRow) => void;
 };
@@ -42,11 +42,11 @@ export function GatewayAccessPoliciesTable<TRow extends AccessPolicyRow>({
   multiSelect,
   search,
   pagination,
-  onRowClick,
   onEditPolicy,
   onDeletePolicy,
 }: GatewayAccessPoliciesTableProps<TRow>) {
   const isFiltered = search.value.trim().length > 0;
+  const handleRowClick = createGatewayTableRowClickHandler(onEditPolicy);
 
   const columns = useMemo(
     () => [
@@ -86,7 +86,7 @@ export function GatewayAccessPoliciesTable<TRow extends AccessPolicyRow>({
       columns={columns}
       data={data}
       actions={getRowActions}
-      onRowClick={onRowClick}
+      onRowClick={handleRowClick}
       search={{ ...search, placeholder: "Search policies" }}
       pagination={pagination}
       multiSelect={multiSelect}

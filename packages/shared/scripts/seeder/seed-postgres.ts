@@ -1372,7 +1372,7 @@ async function generateQueues(
     projectId: project.id,
   };
 
-  await prisma.annotationQueue.upsert({
+  const saved = await prisma.annotationQueue.upsert({
     where: {
       projectId_name: {
         projectId: queue.projectId,
@@ -1383,9 +1383,9 @@ async function generateQueues(
       ...queue,
     },
     update: {
-      id: queue.id,
+      scoreConfigIds: queue.scoreConfigIds,
     },
   });
 
-  return [queue.id];
+  return [saved.id];
 }

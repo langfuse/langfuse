@@ -81,7 +81,6 @@ const meta = preview.meta({
     selectColumn,
     search: { value: "", onChange: fn() },
     pagination: basePagination,
-    onRowClick: fn(),
     onEditRateLimit: fn(),
     onDeleteRateLimit: fn(),
   },

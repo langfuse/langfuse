@@ -609,6 +609,7 @@ export const agentsMvpApiScenario: ScenarioDefinition = {
             "verify-only",
             "relations-demo",
             "workflows-per-day",
+            "showcase",
           ].includes(flag.flag),
       )
       .map((flag) => {
