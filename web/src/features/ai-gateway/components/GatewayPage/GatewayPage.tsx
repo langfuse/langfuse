@@ -1,6 +1,6 @@
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { ErrorPage } from "@/src/components/ErrorPage";
 import Page from "@/src/components/layouts/Page";
@@ -10,7 +10,6 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { useGatewayPages } from "@/src/features/ai-gateway/hooks/useGatewayPages";
-import { signOutCleanly } from "@/src/features/auth/lib/signOut";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import { cn } from "@/src/utils/tailwind";
 
@@ -27,7 +26,6 @@ export function GatewayPage({ slug }: GatewayPageProps = {}) {
   const session = useSession();
   const organization = useQueryOrganization();
   const pages = useGatewayPages();
-  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
 
   const requestedSlug =
     slug ??
@@ -47,31 +45,16 @@ export function GatewayPage({ slug }: GatewayPageProps = {}) {
     if (redirectPath) router.replace(redirectPath);
   }, [redirectPath, router]);
 
-  const handleSwitchAccount = () => {
-    setIsSwitchingAccount(true);
-    signOutCleanly({ targetPath: router.asPath }).catch(() => {
-      setIsSwitchingAccount(false);
-    });
-  };
-
   if (session.status === "authenticated" && router.isReady && !organization) {
     return (
       <ErrorPage
         title="Organization not found"
         message="This organization does not exist or you do not have access to it."
-        additionalButtons={[
-          {
-            label: "Switch account",
-            variant: "primary",
-            isLoading: isSwitchingAccount,
-            onClick: handleSwitchAccount,
-          },
-          {
-            label: "Go to home",
-            variant: "secondary",
-            href: "/",
-          },
-        ]}
+        showSwitchAccount
+        additionalButton={{
+          label: "Go to home",
+          href: "/",
+        }}
       />
     );
   }
