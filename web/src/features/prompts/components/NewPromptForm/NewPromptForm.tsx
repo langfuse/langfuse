@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 /* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import capitalize from "lodash/capitalize";
 import router from "next/router";
@@ -124,7 +123,50 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
     },
   ).data?.name;
 
-  function onSubmit(values: NewPromptFormSchemaType) {
+  const hasInitializedMessages = useRef(false);
+  useEffect(() => {
+    if (hasInitializedMessages.current) return;
+    hasInitializedMessages.current = true;
+
+    if (shouldLoadPlaygroundCache && playgroundCache) {
+      form.setValue("type", PromptType.Chat);
+      setInitialMessages(playgroundCache.messages);
+    } else if (initialPrompt?.type === PromptType.Chat) {
+      setInitialMessages(initialPrompt.prompt);
+    }
+  }, [playgroundCache, initialPrompt, form, shouldLoadPlaygroundCache]);
+
+  usePromptNameValidation({
+    currentName,
+    allPrompts,
+    form,
+  });
+
+  const formId = initialPrompt
+    ? `prompt-edit:${initialPrompt.id}`
+    : "prompt-new";
+
+  const { hadDraft, clearDraft } = useFormPersistence({
+    formId,
+    projectId: projectId ?? "",
+    form,
+    enabled: Boolean(projectId) && !shouldLoadPlaygroundCache,
+    onDraftRestored: (draft) => {
+      // Restore chat messages if present
+      if (
+        draft.chatPrompt &&
+        Array.isArray(draft.chatPrompt) &&
+        draft.chatPrompt.length > 0
+      ) {
+        setInitialMessages(draft.chatPrompt);
+      }
+      if (folderPath && !initialPrompt) {
+        form.setValue("name", `${folderPath}/`);
+      }
+    },
+  });
+
+  const onSubmit = (values: NewPromptFormSchemaType) => {
     capture(
       initialPrompt ? "prompts:update_form_submit" : "prompts:new_form_submit",
       {
@@ -171,50 +213,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
         }
       })
       .catch((error) => reportTrpcErrorWithoutToast(error, "prompts"));
-  }
-
-  const hasInitializedMessages = useRef(false);
-  useEffect(() => {
-    if (hasInitializedMessages.current) return;
-    hasInitializedMessages.current = true;
-
-    if (shouldLoadPlaygroundCache && playgroundCache) {
-      form.setValue("type", PromptType.Chat);
-      setInitialMessages(playgroundCache.messages);
-    } else if (initialPrompt?.type === PromptType.Chat) {
-      setInitialMessages(initialPrompt.prompt);
-    }
-  }, [playgroundCache, initialPrompt, form, shouldLoadPlaygroundCache]);
-
-  usePromptNameValidation({
-    currentName,
-    allPrompts,
-    form,
-  });
-
-  const formId = initialPrompt
-    ? `prompt-edit:${initialPrompt.id}`
-    : "prompt-new";
-
-  const { hadDraft, clearDraft } = useFormPersistence({
-    formId,
-    projectId: projectId ?? "",
-    form,
-    enabled: Boolean(projectId) && !shouldLoadPlaygroundCache,
-    onDraftRestored: (draft) => {
-      // Restore chat messages if present
-      if (
-        draft.chatPrompt &&
-        Array.isArray(draft.chatPrompt) &&
-        draft.chatPrompt.length > 0
-      ) {
-        setInitialMessages(draft.chatPrompt);
-      }
-      if (folderPath && !initialPrompt) {
-        form.setValue("name", `${folderPath}/`);
-      }
-    },
-  });
+  };
 
   return (
     <Form {...form}>
