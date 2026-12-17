@@ -89,6 +89,15 @@ const createCaller = (params: {
   );
 };
 
+const expectAllRejected = async (
+  requests: Array<() => Promise<unknown>>,
+  error: { code: string; message?: string },
+) => {
+  for (const request of requests) {
+    await expect(request()).rejects.toMatchObject(error);
+  }
+};
+
 describe("AI Gateway rate limits", () => {
   afterEach(() => {
     Object.assign(env, originalEnv);
@@ -344,5 +353,282 @@ describe("AI Gateway rate limits", () => {
       target: { type: "ids", ids: [defaultPerKey.id, connCap.id, engPool.id] },
     });
     expect(deleted.deletedCount).toBe(3);
+  });
+
+  it("rejects cross-organization access, missing gateway scopes, and foreign rate limit or assignment IDs", async () => {
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    });
+
+    const orgA = await createOrganization();
+    const orgB = await createOrganization();
+    const orgAOwner = await createUser("Org A Owner");
+    const orgAMember = await createUser("Org A Member");
+    const orgAViewer = await createUser("Org A Viewer");
+    const orgANone = await createUser("Org A None");
+    const orgBOwner = await createUser("Org B Owner");
+    const orgBMember = await createUser("Org B Member");
+
+    await Promise.all([
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgAOwner.id,
+        role: Role.OWNER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgAMember.id,
+        role: Role.MEMBER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgAViewer.id,
+        role: Role.VIEWER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgANone.id,
+        role: Role.NONE,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgB,
+        userId: orgBOwner.id,
+        role: Role.OWNER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgB,
+        userId: orgBMember.id,
+        role: Role.MEMBER,
+      }),
+    ]);
+
+    const [orgAGroup, orgAKey, orgBKey] = await Promise.all([
+      prisma.group.create({
+        data: {
+          orgId: orgA,
+          displayName: "Org A Engineering",
+          source: "MANUAL",
+        },
+      }),
+      createGatewayKey(orgA, orgAMember.id),
+      createGatewayKey(orgB, orgBMember.id),
+    ]);
+
+    const orgAOwnerCaller = createCaller({
+      orgId: orgA,
+      userId: orgAOwner.id,
+      role: Role.OWNER,
+    });
+    const orgAMemberCaller = createCaller({
+      orgId: orgA,
+      userId: orgAMember.id,
+      role: Role.MEMBER,
+    });
+    const orgAViewerCaller = createCaller({
+      orgId: orgA,
+      userId: orgAViewer.id,
+      role: Role.VIEWER,
+    });
+    const orgANoneCaller = createCaller({
+      orgId: orgA,
+      userId: orgANone.id,
+      role: Role.NONE,
+    });
+    const orgBOwnerCaller = createCaller({
+      orgId: orgB,
+      userId: orgBOwner.id,
+      role: Role.OWNER,
+    });
+
+    const rateLimitFields = {
+      requestsPerMinute: 60,
+      modelPatterns: [],
+      callerScope: "per_api_key" as const,
+      modelScope: "per_model" as const,
+    };
+    const orgARateLimit = await orgAOwnerCaller.aiGateway.rateLimits.create({
+      orgId: orgA,
+      name: "Org A limit",
+      ...rateLimitFields,
+      assignments: [{ scope: "USER", userId: orgAMember.id }],
+    });
+    const orgBRateLimit = await orgBOwnerCaller.aiGateway.rateLimits.create({
+      orgId: orgB,
+      name: "Org B limit",
+      ...rateLimitFields,
+      assignments: [{ scope: "USER", userId: orgBMember.id }],
+    });
+
+    const rateLimitIds = [orgARateLimit.id, orgBRateLimit.id];
+    const readRateLimits = () =>
+      prisma.gatewayPolicy.findMany({
+        where: { id: { in: rateLimitIds }, type: "MODEL_RATE_LIMIT" },
+        orderBy: { id: "asc" },
+        select: {
+          id: true,
+          organizationId: true,
+          type: true,
+          name: true,
+          config: true,
+          updatedAt: true,
+          assignments: {
+            select: {
+              policyType: true,
+              scope: true,
+              groupId: true,
+              userId: true,
+              apiKeyId: true,
+            },
+            orderBy: { scope: "asc" },
+          },
+        },
+      });
+    const rateLimitsBefore = await readRateLimits();
+    const auditCountBefore = await prisma.auditLog.count({
+      where: { resourceId: { in: rateLimitIds } },
+    });
+
+    type Caller = typeof orgAOwnerCaller;
+    const allRequests = (caller: Caller, orgId: string, id: string) => [
+      () => caller.aiGateway.rateLimits.list({ orgId }),
+      () =>
+        caller.aiGateway.rateLimits.create({
+          orgId,
+          name: "Unauthorized limit",
+          ...rateLimitFields,
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.rateLimits.update({
+          orgId,
+          id,
+          name: "Unauthorized edit",
+          ...rateLimitFields,
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.rateLimits.setAssignments({
+          orgId,
+          target: { type: "ids", ids: [id] },
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.rateLimits.delete({
+          orgId,
+          target: { type: "ids", ids: [id] },
+        }),
+    ];
+
+    // Organization B owner targeting Organization A's orgId is rejected across every procedure.
+    await expectAllRejected(
+      allRequests(orgBOwnerCaller, orgA, orgARateLimit.id),
+      {
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      },
+    );
+
+    // Every procedure requires gateway:manage, so members, viewers, and role NONE are all rejected.
+    for (const caller of [orgAMemberCaller, orgAViewerCaller, orgANoneCaller]) {
+      await expectAllRejected(allRequests(caller, orgA, orgARateLimit.id), {
+        code: "FORBIDDEN",
+        message:
+          "Forbidden, user does not have access to this resource or action",
+      });
+    }
+
+    // Foreign IDs and search terms under Organization B cannot read or mutate Organization A's rate limit.
+    const orgBListed = await orgBOwnerCaller.aiGateway.rateLimits.list({
+      orgId: orgB,
+      searchQuery: orgARateLimit.name,
+    });
+    expect(orgBListed.totalCount).toBe(0);
+    expect(orgBListed.policies).toEqual([]);
+
+    await expect(
+      orgBOwnerCaller.aiGateway.rateLimits.update({
+        orgId: orgB,
+        id: orgARateLimit.id,
+        name: "Cross-org edit",
+        ...rateLimitFields,
+        assignments: [{ scope: "API_KEY", apiKeyId: orgBKey.id }],
+      }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "Rate limit not found",
+    });
+
+    for (const target of [
+      { type: "ids" as const, ids: [orgARateLimit.id] },
+      { type: "matching" as const, searchQuery: orgARateLimit.name },
+    ]) {
+      expect(
+        await orgBOwnerCaller.aiGateway.rateLimits.setAssignments({
+          orgId: orgB,
+          target,
+          assignments: [{ scope: "API_KEY", apiKeyId: orgBKey.id }],
+        }),
+      ).toEqual({ updatedCount: 0 });
+      expect(
+        await orgBOwnerCaller.aiGateway.rateLimits.delete({
+          orgId: orgB,
+          target,
+        }),
+      ).toEqual({ deletedCount: 0 });
+    }
+
+    // Foreign group, user, and API-key assignment targets are rejected under Organization B.
+    const foreignAssignments = [
+      {
+        assignment: { scope: "GROUP" as const, groupId: orgAGroup.id },
+        message: "Selected group not found",
+      },
+      {
+        assignment: { scope: "USER" as const, userId: orgAMember.id },
+        message: "Selected organization member not found",
+      },
+      {
+        assignment: { scope: "API_KEY" as const, apiKeyId: orgAKey.id },
+        message: "Selected gateway key not found",
+      },
+    ];
+
+    for (const { assignment, message } of foreignAssignments) {
+      await expectAllRejected(
+        [
+          () =>
+            orgBOwnerCaller.aiGateway.rateLimits.create({
+              orgId: orgB,
+              name: `Foreign ${assignment.scope}`,
+              ...rateLimitFields,
+              assignments: [assignment],
+            }),
+          () =>
+            orgBOwnerCaller.aiGateway.rateLimits.update({
+              orgId: orgB,
+              id: orgBRateLimit.id,
+              name: orgBRateLimit.name,
+              ...rateLimitFields,
+              assignments: [assignment],
+            }),
+          () =>
+            orgBOwnerCaller.aiGateway.rateLimits.setAssignments({
+              orgId: orgB,
+              target: { type: "ids", ids: [orgBRateLimit.id] },
+              assignments: [assignment],
+            }),
+        ],
+        { code: "NOT_FOUND", message },
+      );
+    }
+
+    expect(await readRateLimits()).toEqual(rateLimitsBefore);
+    expect(
+      await prisma.auditLog.count({
+        where: { resourceId: { in: rateLimitIds } },
+      }),
+    ).toBe(auditCountBefore);
   });
 });
