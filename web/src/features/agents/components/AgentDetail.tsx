@@ -37,6 +37,10 @@ import {
 const FILTER_CONFIG = getObservationEventsFilterConfig(["topics"]);
 const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
 const PAGE_SIZE = 20;
+type Rows = "runs" | "observations";
+
+const scopeOf = (rows: Rows, name: string): AgentScope =>
+  rows === "runs" ? { name, selection: "runs" } : { name };
 
 /** One agent: its card, its numbers with a chart, and its runs or observations as a searchable list. */
 export function AgentDetail({
@@ -63,6 +67,7 @@ export function AgentDetail({
     stateLocation: "url",
   });
   const search = useFullTextSearch();
+  const scope = scopeOf(rows, name);
   const filters = useMemo(
     () => splitAgentSearchFilters(core.filterState, false).filters,
     [core.filterState],
@@ -71,18 +76,17 @@ export function AgentDetail({
     () => agentDashboardFilters(filters, cardPick),
     [filters, cardPick],
   );
-  const picked = agentDrilldownPick(filters);
-  const scope: AgentScope = { name };
-  if (rows === "runs") scope.selection = "runs";
-  else if (
-    (cardPick === "model" || cardPick === "tool") &&
-    picked[cardPick] !== null
-  )
-    scope.selection = "attributed";
   const listFilters = useMemo(
     () => [...filters, ...(rows === "runs" ? AGENT_TRACE_ID_FILTER : [])],
     [filters, rows],
   );
+  const picked = agentDrilldownPick(filters);
+  if (
+    rows === "observations" &&
+    (cardPick === "model" || cardPick === "tool") &&
+    picked[cardPick] !== null
+  )
+    scope.selection = "attributed";
   const options = useEventsFilterOptions({
     projectId,
     agentScope: { name },
