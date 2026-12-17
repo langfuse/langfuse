@@ -1,8 +1,5 @@
 import { TRPCClientError } from "@trpc/client";
-import {
-  showErrorToast,
-  type ShowErrorToastOptions,
-} from "@/src/features/notifications/showErrorToast";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { isTrpcNonJsonBodyError } from "@/src/utils/trpcResponseParseError";
 import { formatTrpcZodValidationDescription } from "@/src/utils/trpcValidationError";
@@ -85,37 +82,7 @@ const getErrorDescription = (httpStatus: number) => {
   }
 };
 
-const MERGED_QUERY_ERROR_TOAST_TITLE = "Some data on this page couldn't load";
-
-const MERGED_QUERY_ERROR_TOAST_DESCRIPTION =
-  "Try again, or refresh the page if this persists.";
-
-interface TrpcErrorToastOptions extends ShowErrorToastOptions {
-  mergedType?: "WARNING" | "ERROR";
-}
-
-export const trpcErrorToast = (
-  error: unknown,
-  operation: ToastOperation,
-  options?: TrpcErrorToastOptions,
-) => {
-  if (options?.mergedType) {
-    const { mergedType, ...toastOptions } = options;
-    showErrorToast(
-      MERGED_QUERY_ERROR_TOAST_TITLE,
-      MERGED_QUERY_ERROR_TOAST_DESCRIPTION,
-      classifyTrpcToastError(error, operation),
-      mergedType,
-      undefined,
-      undefined,
-      "trpc",
-      toastOptions,
-    );
-    return;
-  }
-
-  const extraArgs = options ? ([options] as const) : ([] as const);
-
+export const trpcErrorToast = (error: unknown, operation: ToastOperation) => {
   if (error instanceof TRPCClientError) {
     // Non-JSON bodies (gateway HTML, empty 431, Safari's DOMException from
     // Response.json()) are transport failures. The copy stays generic — the
@@ -129,7 +96,6 @@ export const trpcErrorToast = (
         undefined,
         undefined,
         "trpc",
-        ...extraArgs,
       );
       return;
     }
@@ -155,7 +121,6 @@ export const trpcErrorToast = (
       path,
       traceId,
       "trpc",
-      ...extraArgs,
     );
   } else {
     showErrorToast(
@@ -166,7 +131,6 @@ export const trpcErrorToast = (
       undefined,
       undefined,
       "trpc",
-      ...extraArgs,
     );
   }
 };

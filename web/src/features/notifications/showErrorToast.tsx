@@ -1,16 +1,6 @@
 import { toast } from "sonner";
-import {
-  ErrorNotification,
-  type ErrorNotificationAction,
-} from "@/src/features/notifications/ErrorNotification";
+import { ErrorNotification } from "@/src/features/notifications/ErrorNotification";
 import { type ToastErrorAnalytics } from "@/src/features/notifications/toastAnalytics";
-
-export interface ShowErrorToastOptions {
-  id?: string | number;
-  replacesToastId?: string | number;
-  onAfterDismiss?: () => void;
-  action?: ErrorNotificationAction;
-}
 
 const toastErrorStyleProps = {
   border: "1px solid hsl(var(--destructive))",
@@ -35,12 +25,7 @@ export const showErrorToast = (
   path?: string,
   traceId?: string,
   source: "application" | "trpc" = "application",
-  options?: ShowErrorToastOptions,
 ) => {
-  if (options?.replacesToastId !== undefined) {
-    toast.dismiss(options.replacesToastId);
-  }
-
   return toast.custom(
     (t) => (
       <ErrorNotification
@@ -51,22 +36,11 @@ export const showErrorToast = (
         path={path}
         traceId={traceId ?? analytics.errorId}
         analytics={analytics}
-        action={options?.action}
-        dismissToast={(toastId) => {
-          toast.dismiss(toastId);
-          options?.onAfterDismiss?.();
-        }}
+        dismissToast={toast.dismiss}
         toast={t}
       />
     ),
     {
-      // Only include `id`/`onDismiss` when defined: Sonner's `toast.custom`
-      // spreads `...data` over its auto-generated `id`, so an own
-      // `id: undefined` key would overwrite it and break the close button.
-      ...(options?.id !== undefined ? { id: options.id } : {}),
-      ...(options?.onAfterDismiss !== undefined
-        ? { onDismiss: options.onAfterDismiss }
-        : {}),
       duration: Infinity,
       style: {
         padding: "1rem",

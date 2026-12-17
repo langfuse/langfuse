@@ -11,11 +11,6 @@ import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { AlertTriangle, Check, Copy, X } from "@langfuse/icons";
 import { useRef } from "react";
 
-export interface ErrorNotificationAction {
-  label: string;
-  onClick: () => void;
-}
-
 interface ErrorNotificationProps {
   error: string;
   description: string;
@@ -26,7 +21,6 @@ interface ErrorNotificationProps {
   path?: string;
   traceId?: string;
   analytics: ToastErrorAnalytics;
-  action?: ErrorNotificationAction;
 }
 
 const formatReportIssueMessage = (details: {
@@ -56,7 +50,6 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
   path,
   traceId,
   analytics,
-  action,
 }) => {
   const { setOpen } = useSupportDrawer();
   const { setOpen: setMigrationPanelOpen } = useV4MigrationPanel();
@@ -128,45 +121,29 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
           </div>
         )}
 
-        {(action || isError) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {action && (
-              <Button
-                variant={isError ? "errorNotification" : "outline"}
-                size="sm"
-                onClick={() => {
-                  dismissToast(toast);
-                  action.onClick();
-                }}
-              >
-                {action.label}
-              </Button>
-            )}
-            {isError && (
-              <Button
-                variant="errorNotification"
-                size="sm"
-                onClick={() => {
-                  capture("toast:report_issue", {
-                    ...interactionProperties,
-                  });
-                  // The full-page assistant covers the support drawer.
-                  setAiAgentLayoutMode("dock-right");
-                  setMigrationPanelOpen(false);
-                  setOpen(true, {
-                    message: formatReportIssueMessage({
-                      error,
-                      description,
-                      path,
-                      traceId,
-                    }),
-                  });
-                }}
-              >
-                Report issue to Langfuse team
-              </Button>
-            )}
-          </div>
+        {isError && (
+          <Button
+            variant="errorNotification"
+            size="sm"
+            onClick={() => {
+              capture("toast:report_issue", {
+                ...interactionProperties,
+              });
+              // The full-page assistant covers the support drawer.
+              setAiAgentLayoutMode("dock-right");
+              setMigrationPanelOpen(false);
+              setOpen(true, {
+                message: formatReportIssueMessage({
+                  error,
+                  description,
+                  path,
+                  traceId,
+                }),
+              });
+            }}
+          >
+            Report issue to Langfuse team
+          </Button>
         )}
       </div>
       <button
