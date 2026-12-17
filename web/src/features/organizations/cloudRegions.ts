@@ -35,6 +35,13 @@ const cloudRegions = [
     isProduction: true,
   },
   {
+    name: "IN",
+    flag: "🇮🇳",
+    hostname: "in.cloud.langfuse.com",
+    rootUrl: "https://in.cloud.langfuse.com",
+    isProduction: true,
+  },
+  {
     name: "HIPAA",
     flag: "⚕️",
     hostname: "hipaa.cloud.langfuse.com",
