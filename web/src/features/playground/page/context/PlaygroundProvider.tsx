@@ -1,5 +1,4 @@
-/* oxlint-disable unicorn/throw-new-error, no-lonely-if -- baseline before rule enablement */
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+/* oxlint-disable no-lonely-if -- baseline before rule enablement */
 import React, {
   createContext,
   useCallback,
@@ -76,6 +75,8 @@ type PlaygroundContextType = {
   outputReasoning: string;
   outputJson: string;
   outputToolCalls: LLMToolCall[];
+  outputError: string | null;
+  hasContent: boolean;
 
   handleSubmit: (streaming?: boolean) => Promise<void>;
   isStreaming: boolean;
@@ -126,6 +127,7 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
   const [outputReasoning, setOutputReasoning] = useState("");
   const [outputToolCalls, setOutputToolCalls] = useState<LLMToolCall[]>([]);
   const [outputJson, setOutputJson] = useState("");
+  const [outputError, setOutputError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const isStreamingRef = useRef(isStreaming);
   const [tools, setTools] = useState<PlaygroundTool[]>([]);
@@ -216,6 +218,7 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
         setOutputJson("");
       }
     }
+    setOutputError(null);
 
     if (cachedModelParams) {
       setModelParams((prev) => ({ ...prev, ...cachedModelParams }));
@@ -351,14 +354,18 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
     [],
   );
 
+  const hasContent = hasPlaygroundMessageContent(messages);
+
   const handleSubmit: PlaygroundContextType["handleSubmit"] = useCallback(
-    async (streaming = true) => {
+    async (streaming) => {
+      const shouldStream = streaming ?? getStoredStreamingPreference();
       try {
         setIsStreaming(true);
         setOutput("");
         setOutputReasoning("");
         setOutputJson("");
         setOutputToolCalls([]);
+        setOutputError(null);
 
         const finalMessages = getFinalMessages(
           promptVariables,
@@ -367,7 +374,7 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
         );
 
         if (finalMessages.length === 0) {
-          throw new Error("Please add at least one message with content.");
+          throw new Error("Add at least one message with content to run.");
         }
 
         const leftOverVariables = extractVariables(
@@ -377,16 +384,18 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
         );
 
         if (!modelParams.provider.value || !modelParams.model.value) {
-          throw new Error("Please select a model");
+          throw new Error("Select a model to run this window.");
         }
 
         if (leftOverVariables.length > 0) {
-          throw Error("Error replacing variables. Please check your inputs.");
+          throw new Error(
+            "Couldn't replace all prompt variables. Check your variable values and try again.",
+          );
         }
 
         if (tools.length > 0 && structuredOutputSchema) {
           throw new Error(
-            "Cannot use both tools and structured output at the same time",
+            "Cannot use both tools and structured output at the same time.",
           );
         }
 
@@ -397,7 +406,7 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
             finalMessages,
             modelParams,
             tools,
-            streaming,
+            shouldStream,
           );
 
           const displayContent =
@@ -419,12 +428,12 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
             finalMessages,
             modelParams,
             structuredOutputSchema,
-            streaming,
+            shouldStream,
           );
 
           setOutput(response);
         } else {
-          if (streaming) {
+          if (shouldStream) {
             const completionStream = getChatCompletionStream(
               projectId,
               finalMessages,
@@ -475,13 +484,7 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
           isStructuredOutput: Boolean(structuredOutputSchema),
         });
       } catch (err) {
-        const errorMessage =
-          err instanceof Error ? err.message : "An error occurred";
-        showErrorToast("Error", errorMessage, {
-          operation: "playground.execute",
-          errorOrigin: err instanceof TypeError ? "network" : "backend",
-          errorCategory: err instanceof TypeError ? "transient" : "internal",
-        });
+        setOutputError(formatPlaygroundRunError(err));
       } finally {
         setIsStreaming(false);
       }
@@ -617,32 +620,14 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
       hasModelConfigured: () => {
         return Boolean(modelParams.provider.value && modelParams.model.value);
       },
-      hasContent: () =>
-        messages.some(
-          (message) =>
-            message.type === ChatMessageType.Placeholder ||
-            typeof message.content !== "string" ||
-            message.content.trim().length > 0,
-        ),
+      hasContent: () => hasContent,
     };
 
     registerWindow(effectiveWindowId, playgroundHandle);
 
     const handleGlobalExecute = () => {
       if (!isStreamingRef.current && playgroundHandle.hasContent()) {
-        // Read streaming preference from localStorage (same key as SubmitButton in Messages.tsx)
-        const defaultStreaming =
-          env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT ===
-          "true";
-        let streaming = defaultStreaming;
-        try {
-          const raw = localStorage.getItem(STREAMING_PREF_KEY);
-          if (raw !== null) streaming = JSON.parse(raw);
-        } catch {
-          // malformed localStorage value — fall back to default
-        }
-
-        handleSubmit(streaming).catch((err) =>
+        handleSubmit().catch((err) =>
           captureUnknownError("playground.run", err),
         );
       }
@@ -679,9 +664,9 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
   }, [
     effectiveWindowId,
     handleSubmit,
+    hasContent,
     registerWindow,
     unregisterWindow,
-    messages,
     modelParams.provider.value,
     modelParams.model.value,
   ]);
@@ -753,6 +738,8 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
         outputReasoning,
         outputJson,
         outputToolCalls,
+        outputError,
+        hasContent,
         handleSubmit,
         isStreaming,
         scrollToMessage,
@@ -767,6 +754,84 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
   );
 };
 
+function hasPlaygroundMessageContent(messages: ChatMessageWithId[]): boolean {
+  return messages.some(
+    (message) =>
+      message.type === ChatMessageType.Placeholder ||
+      typeof message.content !== "string" ||
+      message.content.trim().length > 0 ||
+      ("toolCalls" in message &&
+        Array.isArray(message.toolCalls) &&
+        message.toolCalls.length > 0),
+  );
+}
+
+function getStoredStreamingPreference(): boolean {
+  const defaultStreaming =
+    env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT === "true";
+  try {
+    const raw = localStorage.getItem(STREAMING_PREF_KEY);
+    if (raw !== null) return Boolean(JSON.parse(raw));
+  } catch {
+    // Malformed localStorage value — fall back to default.
+  }
+  return defaultStreaming;
+}
+
+function formatPlaygroundRunError(err: unknown): string {
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  return "Something went wrong while running this window. Please try again.";
+}
+
+async function readChatCompletionErrorMessage(
+  result: Response,
+): Promise<string> {
+  try {
+    const data: unknown = await result.json();
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      "message" in data &&
+      typeof data.message === "string" &&
+      data.message.trim().length > 0
+    ) {
+      return data.message;
+    }
+  } catch {
+    // Non-JSON error body (for example an HTML gateway error page).
+  }
+
+  return "Couldn't complete the request. Please try again.";
+}
+
+async function fetchChatCompletion(
+  payload: Record<string, unknown>,
+): Promise<Response> {
+  let result: Response;
+  try {
+    result = await fetch(
+      `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/chatCompletion`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+  } catch {
+    throw new Error(
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+  }
+
+  if (!result.ok) {
+    throw new Error(await readChatCompletionErrorMessage(result));
+  }
+
+  return result;
+}
+
 async function getChatCompletionWithTools(
   projectId: string | undefined,
   messages: ChatMessageWithIdNoPlaceholders[],
@@ -774,9 +839,9 @@ async function getChatCompletionWithTools(
   tools: unknown[],
   streaming = false,
 ): Promise<ToolCallResponse & { reasoning?: string }> {
-  if (!projectId) throw Error("Project ID is not set");
+  if (!projectId) throw new Error("Project ID is not set.");
 
-  const body = JSON.stringify({
+  const result = await fetchChatCompletion({
     projectId,
     messages,
     modelParams: getFinalModelParams(modelParams),
@@ -784,25 +849,12 @@ async function getChatCompletionWithTools(
     streaming,
   });
 
-  const result = await fetch(
-    `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/chatCompletion`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    },
-  );
-
   const responseData = await result.json();
-
-  if (!result.ok) {
-    throw new Error(`Completion failed: ${responseData.message}`);
-  }
 
   const parsed = ToolCallResponseSchema.safeParse(responseData);
   if (!parsed.success)
-    throw Error(
-      "Failed to parse tool call response client-side:\n" +
+    throw new Error(
+      "Couldn't parse tool call response:\n" +
         JSON.stringify(responseData, null, 2),
     );
 
@@ -819,29 +871,15 @@ async function getChatCompletionWithStructuredOutput(
   structuredOutputSchema: PlaygroundSchema | null,
   streaming = false,
 ): Promise<string> {
-  if (!projectId) throw Error("Project ID is not set");
+  if (!projectId) throw new Error("Project ID is not set.");
 
-  const body = JSON.stringify({
+  const result = await fetchChatCompletion({
     projectId,
     messages,
     modelParams: getFinalModelParams(modelParams),
     structuredOutputSchema: structuredOutputSchema?.schema,
     streaming,
   });
-
-  const result = await fetch(
-    `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/chatCompletion`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    },
-  );
-
-  if (!result.ok) {
-    const responseData = await result.json();
-    throw new Error(`Completion failed: ${responseData.message}`);
-  }
 
   const responseData = await result.text();
 
@@ -859,15 +897,14 @@ async function* getChatCompletionStream(
   modelParams: UIModelParams,
 ) {
   if (!projectId) {
-    console.error("Project ID is not set");
-    return;
+    throw new Error("Project ID is not set.");
   }
 
   const hasToolResults = messages.some(
     (msg) => msg.type === ChatMessageType.ToolResult,
   );
 
-  const body = JSON.stringify({
+  const result = await fetchChatCompletion({
     projectId,
     messages,
     modelParams: getFinalModelParams(modelParams),
@@ -877,24 +914,9 @@ async function* getChatCompletionStream(
     ...(hasToolResults && { tools: [] }),
   });
 
-  const result = await fetch(
-    `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/chatCompletion`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    },
-  );
-
-  if (!result.ok) {
-    const errorData = await result.json();
-
-    throw new Error(`Completion failed: ${errorData.message}`);
-  }
-
   const reader = result.body?.getReader();
   if (!reader) {
-    throw new Error("Failed to read response body");
+    throw new Error("Couldn't read response stream. Please try again.");
   }
 
   const decoder = new TextDecoder("utf-8");
@@ -907,8 +929,6 @@ async function* getChatCompletionStream(
 
       yield token;
     }
-  } catch (error) {
-    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -920,14 +940,14 @@ async function getChatCompletionNonStreaming(
   modelParams: UIModelParams,
 ): Promise<{ content: string; reasoning?: string }> {
   if (!projectId) {
-    throw new Error("Project ID is not set");
+    throw new Error("Project ID is not set.");
   }
 
   const hasToolResults = messages.some(
     (msg) => msg.type === ChatMessageType.ToolResult,
   );
 
-  const body = JSON.stringify({
+  const result = await fetchChatCompletion({
     projectId,
     messages,
     modelParams: getFinalModelParams(modelParams),
@@ -936,20 +956,6 @@ async function getChatCompletionNonStreaming(
     // E.g. if tool call was picked up through traces but not defined
     ...(hasToolResults && { tools: [] }),
   });
-
-  const result = await fetch(
-    `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/chatCompletion`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    },
-  );
-
-  if (!result.ok) {
-    const errorData = await result.json();
-    throw new Error(`Completion failed: ${errorData.message}`);
-  }
 
   const responseData = await result.json();
   return {
@@ -966,9 +972,9 @@ function getFinalMessages(
   const missingVariables = promptVariables.filter((v) => !v.value && v.isUsed);
   if (missingVariables.length > 0) {
     throw new Error(
-      `Please set a value for the following variables: ${missingVariables
+      `Set a value for these variables before running: ${missingVariables
         .map((v) => v.name)
-        .join(", ")}`,
+        .join(", ")}.`,
     );
   }
 
@@ -977,9 +983,9 @@ function getFinalMessages(
   );
   if (missingPlaceholders.length > 0) {
     throw new Error(
-      `Please set values for the following message placeholders: ${missingPlaceholders
+      `Set values for these message placeholders before running: ${missingPlaceholders
         .map((p) => p.name)
-        .join(", ")}`,
+        .join(", ")}.`,
     );
   }
 

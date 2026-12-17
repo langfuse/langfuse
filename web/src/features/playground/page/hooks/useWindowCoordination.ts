@@ -4,7 +4,6 @@ import {
   type WindowCoordinationReturn,
   PLAYGROUND_EVENTS,
 } from "../types";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 
 /**
  * Playground window registry for coordinating actions across multiple playground windows
@@ -35,18 +34,18 @@ const playgroundEventBus = new EventTarget();
 export const useWindowCoordination = (): WindowCoordinationReturn => {
   const [isExecutingAll, setIsExecutingAll] = useState(false);
   const [hasAnyModelConfigured, setHasAnyModelConfigured] = useState(false);
+  const [hasAnyContent, setHasAnyContent] = useState(false);
   const executionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   /**
-   * Check if any registered window has a model configured
-   * Updates the hasAnyModelConfigured state
+   * Sync aggregate window capability flags from all registered windows
    */
-  const checkModelConfiguration = useCallback(() => {
+  const syncWindowState = useCallback(() => {
     const registeredWindows = Array.from(playgroundWindowRegistry.values());
-    const hasModel = registeredWindows.some((handle) =>
-      handle.hasModelConfigured(),
+    setHasAnyModelConfigured(
+      registeredWindows.some((handle) => handle.hasModelConfigured()),
     );
-    setHasAnyModelConfigured(hasModel);
+    setHasAnyContent(registeredWindows.some((handle) => handle.hasContent()));
   }, []);
 
   /**
@@ -60,8 +59,7 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
     (windowId: string, handle: PlaygroundHandle) => {
       playgroundWindowRegistry.set(windowId, handle);
 
-      // Check model configuration after registration
-      checkModelConfiguration();
+      syncWindowState();
 
       // Dispatch registration event for potential listeners
       playgroundEventBus.dispatchEvent(
@@ -70,7 +68,7 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
         }),
       );
     },
-    [checkModelConfiguration],
+    [syncWindowState],
   );
 
   /**
@@ -85,8 +83,7 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
       playgroundWindowRegistry.delete(windowId);
 
       if (wasRegistered) {
-        // Check model configuration after unregistration
-        checkModelConfiguration();
+        syncWindowState();
 
         // Dispatch unregistration event for potential listeners
         playgroundEventBus.dispatchEvent(
@@ -96,7 +93,7 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
         );
       }
     },
-    [checkModelConfiguration],
+    [syncWindowState],
   );
 
   /**
@@ -128,15 +125,6 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
     }
 
     if (!registeredWindows.some((handle) => handle.hasContent())) {
-      showErrorToast(
-        "No content to execute",
-        "Please add at least one message with content to any window.",
-        {
-          operation: "playground.execute",
-          errorOrigin: "frontend",
-          errorCategory: "user_input",
-        },
-      );
       return;
     }
 
@@ -239,24 +227,26 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
     return `Executing ${executingCount} of ${totalCount} windows`;
   }, []);
 
-  // Listen for model configuration changes
+  // Sync aggregate window state on mount and whenever windows change
   useEffect(() => {
-    const handleModelConfigChange = () => {
-      checkModelConfiguration();
-    };
+    syncWindowState();
 
-    playgroundEventBus.addEventListener(
+    const events = [
+      PLAYGROUND_EVENTS.WINDOW_REGISTERED,
+      PLAYGROUND_EVENTS.WINDOW_UNREGISTERED,
       PLAYGROUND_EVENTS.WINDOW_MODEL_CONFIG_CHANGE,
-      handleModelConfigChange,
-    );
+    ] as const;
+
+    for (const eventName of events) {
+      playgroundEventBus.addEventListener(eventName, syncWindowState);
+    }
 
     return () => {
-      playgroundEventBus.removeEventListener(
-        PLAYGROUND_EVENTS.WINDOW_MODEL_CONFIG_CHANGE,
-        handleModelConfigChange,
-      );
+      for (const eventName of events) {
+        playgroundEventBus.removeEventListener(eventName, syncWindowState);
+      }
     };
-  }, [checkModelConfiguration]);
+  }, [syncWindowState]);
 
   return {
     registerWindow,
@@ -266,6 +256,7 @@ export const useWindowCoordination = (): WindowCoordinationReturn => {
     getExecutionStatus,
     isExecutingAll,
     hasAnyModelConfigured,
+    hasAnyContent,
   };
 };
 
