@@ -3,7 +3,6 @@ import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import {
@@ -14,13 +13,12 @@ import {
   useAgentInventory,
   type ListedAgent,
 } from "../hooks/useAgentInventory";
-import {
-  orderByAgentCount,
-  useAgentListCounts,
-} from "../hooks/useAgentListCounts";
+import { useAgentListCounts } from "../hooks/useAgentListCounts";
+import { useHeldAgentOrder } from "../hooks/useHeldAgentOrder";
 import { agentHref } from "../lib/agentLinks";
 import { isCappedFacetValue } from "../lib/discovery";
 import { AgentCards } from "./AgentCards";
+import { AgentCardsSkeleton } from "./AgentCardsSkeleton";
 import { AgentsEmptyState } from "./AgentsEmptyState";
 import { AgentNameConfirmationCard } from "./AgentNameConfirmationCard";
 
@@ -109,11 +107,12 @@ export function AgentGallery({
     range,
     measure,
   );
-  const empty =
+  const noNames =
     !discovery.accessDenied &&
-    !discovery.isPending &&
     !discovery.failed &&
     discovery.names.length === 0;
+  const empty = noNames && !discovery.isPending;
+  const sorted = useHeldAgentOrder(agents, counts);
   const observed = api.events.countAll.useQuery(
     {
       projectId,
@@ -122,8 +121,13 @@ export function AgentGallery({
       searchType: [],
       orderBy: null,
     },
-    { enabled: empty, retry: 1, refetchOnWindowFocus: false },
+    // Read alongside the names, so an empty project waits for one round trip.
+    { enabled: noNames, retry: 1, refetchOnWindowFocus: false },
   );
+  // The empty state has two forms, so it waits for the read that picks one.
+  const loadingAgents =
+    (discovery.isPending && discovery.names.length === 0) ||
+    (empty && observed.isPending);
 
   if (discovery.accessDenied)
     return (
@@ -131,24 +135,25 @@ export function AgentGallery({
         You no longer have access to Agents in this project.
       </p>
     );
-  if (empty)
+  // A project last seen without agents skips the placeholder for the cards.
+  if (noNames && (discovery.knownEmpty || !loadingAgents))
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
-        <AgentsEmptyState
-          emptyPeriod={observed.data?.totalCount === 0}
-          changePeriod={changePeriod}
-        />
+        {!loadingAgents && (
+          <AgentsEmptyState
+            emptyPeriod={observed.data?.totalCount === 0}
+            changePeriod={changePeriod}
+          />
+        )}
       </div>
     );
 
-  const sorted = orderByAgentCount(agents, counts.data);
   const countOf = (agent: string) => {
     const count = counts.data.get(agent);
     return count === undefined
       ? "—"
       : formatNumber(count, { notation: "compact" });
   };
-  const loadingAgents = discovery.isPending && discovery.names.length === 0;
   const noMatch =
     search !== "" &&
     inventory.matching.length === 0 &&
@@ -216,13 +221,7 @@ export function AgentGallery({
             />
           </div>
         )}
-        {loadingAgents && (
-          <SkeletonGroup className="flex flex-col gap-2 pt-1">
-            {Array.from({ length: 6 }, (_, index) => (
-              <div key={index} className="bg-skeleton h-6 rounded" />
-            ))}
-          </SkeletonGroup>
-        )}
+        {loadingAgents && <AgentCardsSkeleton />}
         {(inventory.partial.length > 0 || inventory.limited) && (
           <div
             role="status"

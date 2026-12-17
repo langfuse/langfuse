@@ -78,6 +78,7 @@ export function useAgentListCounts(
   return {
     data,
     isPending: queries.some((q) => q.isPending),
+    isFetching: queries.some((q) => q.isFetching),
     isError: queries.some((q) => q.isError),
     retry: () => {
       for (const q of queries) if (q.isError) q.refetch();

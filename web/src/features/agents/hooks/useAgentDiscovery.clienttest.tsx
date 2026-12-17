@@ -9,6 +9,7 @@ import {
   readNameSnapshot,
 } from "../lib/nameSnapshot";
 import { orderByAgentCount, useAgentListCounts } from "./useAgentListCounts";
+import { useHeldAgentOrder } from "./useHeldAgentOrder";
 import { useAgentDiscovery } from "./useAgentDiscovery";
 
 const { fetchFacet, count } = vi.hoisted(() => ({
@@ -328,4 +329,43 @@ it("keeps a completed trace count visible during slow and failed sibling request
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect([...result.current.data!]).toEqual([["Ready", 4]]);
   client.clear();
+});
+
+it("holds the card order while counts load or refresh, then ranks once", () => {
+  const agents = [{ name: "First" }, { name: "Second" }, { name: "Third" }];
+  const loaded = new Map([
+    ["First", 1],
+    ["Second", 5],
+    ["Third", 9],
+  ]);
+  const refreshed = new Map([...loaded, ["First", 100]]);
+  const { result, rerender } = renderHook(
+    (counts: {
+      data: Map<string, number>;
+      isPending: boolean;
+      isFetching: boolean;
+    }) => useHeldAgentOrder(agents, counts),
+    {
+      initialProps: {
+        data: new Map([["Third", 9]]),
+        isPending: true,
+        isFetching: true,
+      },
+    },
+  );
+  expect(result.current).toEqual(agents);
+
+  const ranked = [{ name: "Third" }, { name: "Second" }, { name: "First" }];
+  rerender({ data: loaded, isPending: false, isFetching: false });
+  expect(result.current).toEqual(ranked);
+
+  rerender({ data: refreshed, isPending: false, isFetching: true });
+  expect(result.current).toEqual(ranked);
+
+  rerender({ data: refreshed, isPending: false, isFetching: false });
+  expect(result.current).toEqual([
+    { name: "First" },
+    { name: "Third" },
+    { name: "Second" },
+  ]);
 });

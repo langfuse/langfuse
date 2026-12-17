@@ -115,7 +115,7 @@ export function agentDashboardFilters(
   return value === null ? filters : agentDrilldownFilters(filters, pick, value);
 }
 
-function agentActivityInterval(range: AbsoluteTimeRange) {
+export function agentActivityInterval(range: AbsoluteTimeRange) {
   const duration = range.to.getTime() - range.from.getTime();
   if (duration <= 3 * 60 * 60 * 1000)
     return { granularity: "minute" as const, milliseconds: 60_000 };

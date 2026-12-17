@@ -11,7 +11,6 @@ import {
   DASHBOARD_AGGREGATION_OPTIONS,
   TIME_RANGES,
   rangeToString,
-  toAbsoluteTimeRange,
   type AbsoluteTimeRange,
   type TimeRange,
 } from "@/src/utils/date-range-utils";
@@ -25,6 +24,7 @@ import {
   useAgentDiscovery,
 } from "./hooks/useAgentDiscovery";
 import { agentNameSnapshotScope } from "./lib/nameSnapshot";
+import { resolvePeriodRange } from "./lib/periodRange";
 import { AgentDetail } from "./components/AgentDetail";
 import { AgentGallery } from "./components/AgentGallery";
 import {
@@ -71,10 +71,10 @@ const NO_PERIOD: AbsoluteTimeRange = { from: new Date(0), to: new Date(0) };
 function usePeriodRange(period: string, timeRange: TimeRange) {
   const [resolved, setResolved] = useState(() => ({
     period,
-    range: toAbsoluteTimeRange(timeRange),
+    range: resolvePeriodRange(period, timeRange),
   }));
   if (resolved.period === period) return resolved.range;
-  const next = { period, range: toAbsoluteTimeRange(timeRange) };
+  const next = { period, range: resolvePeriodRange(period, timeRange) };
   setResolved(next);
   return next.range;
 }
