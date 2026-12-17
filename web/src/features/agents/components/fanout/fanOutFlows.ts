@@ -57,6 +57,7 @@ export function countFanOutTraces(
   const calls = new Map<string, { from: string; to: string; count: number }>();
   let counted = 0;
   for (const trace of traces) {
+    if (measure === "runs" && trace.inferred) continue;
     if (
       startAt !== null &&
       !trace.entries.some((entry) => entry.name === startAt)
@@ -326,6 +327,7 @@ export function fanOutFlows(
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const columns = new Map<number, number>();
     for (const trace of traceSample) {
+      if (measure === "runs" && trace.inferred) continue;
       const visited = new Set<string>();
       const depths = new Set<number>();
       const visitNode = (id: string, runs: number) => {

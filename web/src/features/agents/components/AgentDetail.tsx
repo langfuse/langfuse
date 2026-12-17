@@ -91,7 +91,7 @@ export function AgentDetail({
   };
   const dashboard = useAgentDashboard(context);
   const rows =
-    tab === "observations" || (!tab && dashboard.showTraceActivity)
+    tab === "observations" || (!tab && dashboard.noRecordedRuns)
       ? "observations"
       : "runs";
   const scope = scopeOf(rows, name);
@@ -121,7 +121,9 @@ export function AgentDetail({
     [name, rows],
   );
   // A changed list starts at its first page with no row open.
-  const restart = () => setNavigation({ ...CLEAR_AGENT_SELECTION, tab: rows });
+  const activeTab = tab ?? (rows === "observations" ? rows : undefined);
+  const restart = () =>
+    setNavigation({ ...CLEAR_AGENT_SELECTION, tab: activeTab });
   // A model or tool picked in the agent's card is an ordinary filter on the rows.
   const togglePick = (kind: "model" | "tool", value: string) => {
     const next = agentDrilldownFilters(filters, kind, value);
@@ -174,7 +176,7 @@ export function AgentDetail({
                   agentDrilldownPick(filters)[cardPick];
               setNavigation({
                 ...CLEAR_AGENT_SELECTION,
-                tab: rows,
+                tab: activeTab,
                 cardPick: retain ? cardPick : undefined,
               });
             }}

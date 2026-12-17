@@ -566,7 +566,7 @@ async function readCallSample(
           traces.push({
             traceId,
             inferred: true,
-            entries: [{ name: first.agentName, runs: 1 }],
+            entries: [{ name: first.agentName, runs: 0 }],
             paths: [
               {
                 agents: [first.agentName],

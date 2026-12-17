@@ -258,6 +258,7 @@ export function agentExample(now: Date) {
       { label: "Error rate", value: percent.format(errorCount / runCount) },
     ],
     showTraceActivity: false,
+    noRecordedRuns: false,
     runsChange: null,
     runs: {
       totals: days.map((day, index) => ({

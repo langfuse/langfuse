@@ -91,15 +91,19 @@ export function AgentFanOutPanel({
 
   const period = formatDateRange(range.from, range.to);
   const inferred = traces.filter((trace) => trace.inferred);
-  const inferredNames = new Set(
-    inferred.flatMap((trace) => trace.entries.map((entry) => entry.name)),
-  );
+  const emptyMessage =
+    measure === "runs" && inferred.length > 0
+      ? "No recorded runs in the sample."
+      : "No clear entry agents or handoffs in the sample.";
   const subtitle =
     sample?.window ??
     [
       period,
       traces.length.toLocaleString() + " traces sampled",
-      inferred.length > 0 ? inferred.length + " inferred" : null,
+      inferred.length > 0
+        ? inferred.length +
+          (measure === "runs" ? " inferred entries excluded" : " inferred")
+        : null,
       skipped ? skipped + " skipped" : null,
     ]
       .filter(Boolean)
@@ -135,9 +139,9 @@ export function AgentFanOutPanel({
       >
         {flows.nodes.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            {traces.length > 0
-              ? "No clear entry agents or handoffs in the sample."
-              : "No named traces to sample in this period."}
+            {traces.length === 0
+              ? "No named traces to sample in this period."
+              : emptyMessage}
           </p>
         ) : (
           <AgentFanOut
@@ -151,9 +155,7 @@ export function AgentFanOutPanel({
                 projectId,
                 {
                   name: callee,
-                  ...(measure === "runs" && !inferredNames.has(callee)
-                    ? { requireRun: true }
-                    : {}),
+                  ...(measure === "runs" ? { requireRun: true } : {}),
                 },
                 range,
               )

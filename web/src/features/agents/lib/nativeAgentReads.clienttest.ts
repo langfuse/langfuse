@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { countFanOutTraces } from "../components/fanout/fanOutFlows";
 import { topAgentPaths } from "./agentPaths";
 import { agentScopeSchema, paginationZod } from "@langfuse/shared";
 import { AGENT_NAME_KEYS } from "./discovery";
@@ -390,8 +391,19 @@ it("samples named-only traces once and never turns co-occurrence or conflicting 
   expect(sample.skippedTraceCount).toBe(1);
   expect(sample.calls).toEqual([]);
   expect(sample.traces.flatMap((trace) => trace.entries)).toEqual([
-    { name: "Assistant", runs: 1 },
+    { name: "Assistant", runs: 0 },
   ]);
+  const mixed = [
+    ...sample.traces,
+    { entries: [{ name: "Assistant", runs: 3 }], pairs: [] },
+  ];
+  expect(countFanOutTraces(mixed, null, "traces").entries).toEqual([
+    { name: "Assistant", count: 2 },
+  ]);
+  expect(countFanOutTraces(mixed, null, "runs").entries).toEqual([
+    { name: "Assistant", count: 3 },
+  ]);
+  expect(countFanOutTraces(sample.traces, null, "runs").entries).toEqual([]);
   expect(topAgentPaths(sample.traces, 7)).toMatchObject([
     {
       agents: ["Assistant"],
