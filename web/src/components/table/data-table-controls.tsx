@@ -1475,8 +1475,10 @@ export function CategoricalFacet({
     });
   };
 
-  // An empty Select list has nothing to switch away from.
+  // An empty Select list has nothing to switch away from, unless a text
+  // filter is applied and needs its way back.
   const hidesModeTabs =
+    !hasTextFilters &&
     filterMode === "select" &&
     !loading &&
     !hasLoadError &&

@@ -429,6 +429,11 @@ describe("CategoricalFacet", () => {
 
     rerender(emptyFacet([{ operator: "contains", value: "chat" }]));
     expect(screen.getByRole("tab", { name: "Text" })).toBeInTheDocument();
+
+    // Back on Select the text filter is still applied, so the way back stays.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Select" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Select" }));
+    expect(screen.getByRole("tab", { name: "Text" })).toBeInTheDocument();
   });
 
   it("shows Clear for active selected values even when the backend returns no options", () => {
