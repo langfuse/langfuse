@@ -47,15 +47,12 @@ ARG GID=1001
 # wget keeps exec-style container health checks working (e.g. `wget --spider
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
-# fontconfig and google-droid-sans-fonts give sharp/librsvg sans-serif glyphs
-# when rasterizing report chart and table SVGs to PNG for Slack notifications.
 RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
     --setopt=module_platform_id=platform:el9 \
     --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
     --disableexcludes=all \
     install @nodejs:26/minimal nodejs-full-i18n bash coreutils-single sed \
-    tzdata ca-certificates crypto-policies wget \
-    fontconfig google-droid-sans-fonts && \
+    tzdata ca-certificates crypto-policies wget && \
     test "$(rpm --root /mnt/rootfs -q nodejs nodejs-full-i18n)" = "$(rpm -q nodejs nodejs-full-i18n)" && \
     dnf --installroot /mnt/rootfs clean all && \
     rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
@@ -64,6 +61,16 @@ RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
 RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
     rpm --root /mnt/rootfs -e --nodeps npm; \
     fi
+
+# fontconfig and google-droid-sans-fonts give sharp/librsvg sans-serif glyphs
+# when rasterizing report chart and table SVGs to PNG for Slack notifications.
+RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
+    --setopt=module_platform_id=platform:el9 \
+    --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
+    --disableexcludes=all \
+    install fontconfig google-droid-sans-fonts && \
+    dnf --installroot /mnt/rootfs clean all && \
+    rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
 
 # Post-quantum TLS key exchange. RHEL's DEFAULT and FIPS crypto policies leave
 # out the hybrid ML-KEM groups, so Node and Prisma (both on the system OpenSSL)

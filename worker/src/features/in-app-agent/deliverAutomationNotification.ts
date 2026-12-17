@@ -796,6 +796,7 @@ async function uploadAttachmentsWithFallback(params: {
       continue;
     }
     if (!missingScope && attachment.pngBuffer) {
+      let uploadSucceeded = false;
       try {
         await params.slackService.uploadFile({
           client: params.client,
@@ -804,22 +805,7 @@ async function uploadAttachmentsWithFallback(params: {
           filename: attachment.filename,
           title: attachment.title,
         });
-        params.uploadedBlockIds.add(attachment.blockId);
-        params.resultsByDestination.set(params.destinationId, {
-          destinationId: params.destinationId,
-          type: "SLACK",
-          status: "PENDING",
-          channelId: params.sentChannel,
-          messageTs: params.sentMessageTs,
-          uploadedBlockIds: [...params.uploadedBlockIds],
-        });
-        await prisma.haloAutomationRunNotification.update({
-          where: { id: params.notificationId },
-          data: {
-            deliveryResults: [...params.resultsByDestination.values()],
-          },
-        });
-        continue;
+        uploadSucceeded = true;
       } catch (uploadError) {
         if (
           uploadError instanceof SlackApiError &&
@@ -845,6 +831,25 @@ async function uploadAttachmentsWithFallback(params: {
             },
           );
         }
+      }
+
+      if (uploadSucceeded) {
+        params.uploadedBlockIds.add(attachment.blockId);
+        params.resultsByDestination.set(params.destinationId, {
+          destinationId: params.destinationId,
+          type: "SLACK",
+          status: "PENDING",
+          channelId: params.sentChannel,
+          messageTs: params.sentMessageTs,
+          uploadedBlockIds: [...params.uploadedBlockIds],
+        });
+        await prisma.haloAutomationRunNotification.update({
+          where: { id: params.notificationId },
+          data: {
+            deliveryResults: [...params.resultsByDestination.values()],
+          },
+        });
+        continue;
       }
     }
     fallbackBlocks.push(attachment.fallbackMrkdwn);
