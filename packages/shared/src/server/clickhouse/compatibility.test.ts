@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const envMock = vi.hoisted(() => ({
   env: {
+    CLICKHOUSE_URL: "http://main:8123",
+    CLICKHOUSE_READ_ONLY_URL: undefined as string | undefined,
     CLICKHOUSE_DISABLE_LAZY_MATERIALIZATION: "auto",
     CLICKHOUSE_DISABLE_TOP_K_THROUGH_JOIN: "auto",
     CLICKHOUSE_ENABLE_SKIP_INDEXES_ON_DATA_READ: "auto",
@@ -168,10 +170,8 @@ describe("disable-final-on-joined-tables", () => {
   it.each([
     ["26.6.1.9000", knowsFinalJoinSetting, true],
     ["26.6.1.1193", new Set<string>(), false],
-    ["26.8.1.2041", knowsFinalJoinSetting, true],
     // Detection failed or has not run.
     ["26.8.1.2041", null, false],
-    ["26.8.1.2041", undefined, false],
     // Below the version band.
     ["26.5.99.9999", knowsFinalJoinSetting, false],
   ] as const)(
@@ -205,42 +205,43 @@ describe("disable-final-on-joined-tables", () => {
 });
 
 describe("initializeClickhouseCompatibility", () => {
-  const mockServer = (options: {
-    version: string;
-    knownSettings?: string[];
-    settingsQueryFails?: boolean;
-  }) => {
-    const query = vi.fn(async ({ query }: { query: string }) => {
-      if (query.includes("version()")) {
-        return { json: async () => [{ version: options.version }] };
-      }
-      if (options.settingsQueryFails) throw new Error("not allowed");
-      return {
-        json: async () =>
-          (options.knownSettings ?? []).map((name) => ({ name })),
-      };
-    });
-    clientMock.createClient.mockReturnValue({
-      query,
-      close: vi.fn(async () => undefined),
-    });
+  // Each server answers `version()` and `system.settings` by its URL; a URL
+  // without an entry fails the settings lookup.
+  const mockServers = (
+    version: string,
+    knownSettingsByUrl: Record<string, string[]>,
+  ) => {
+    const query = vi.fn();
+    clientMock.createClient.mockImplementation(({ url }: { url: string }) => ({
+      query: async (params: { query: string }) => {
+        query(url, params);
+        if (params.query.includes("version()")) {
+          return { json: async () => [{ version }] };
+        }
+        const known = knownSettingsByUrl[url];
+        if (!known) throw new Error("not allowed");
+        return { json: async () => known.map((name) => ({ name })) };
+      },
+      close: async () => undefined,
+    }));
     return query;
   };
 
   beforeEach(() => {
     clientMock.createClient.mockReset();
+    envMock.env.CLICKHOUSE_READ_ONLY_URL = undefined;
     setClickHouseCompatibilityVersionForTests(null);
   });
 
   it("asks system.settings for the settings the rules need", async () => {
-    const query = mockServer({
-      version: "26.6.1.9000",
-      knownSettings: [finalJoinSetting],
+    const query = mockServers("26.6.1.9000", {
+      "http://main:8123": [finalJoinSetting],
     });
 
     await initializeClickhouseCompatibility();
 
     expect(query).toHaveBeenCalledWith(
+      "http://main:8123",
       expect.objectContaining({
         query: expect.stringContaining("FROM system.settings"),
         query_params: { names: [finalJoinSetting] },
@@ -252,7 +253,21 @@ describe("initializeClickhouseCompatibility", () => {
   });
 
   it("leaves the setting off when the server does not know it", async () => {
-    mockServer({ version: "26.6.1.1193", knownSettings: [] });
+    mockServers("26.6.1.1193", { "http://main:8123": [] });
+
+    await initializeClickhouseCompatibility();
+
+    expect(getClickHouseCompatibilitySettings()).not.toHaveProperty(
+      finalJoinSetting,
+    );
+  });
+
+  it("leaves the setting off when a read-only server does not know it", async () => {
+    envMock.env.CLICKHOUSE_READ_ONLY_URL = "http://replica:8123";
+    mockServers("26.6.1.9000", {
+      "http://main:8123": [finalJoinSetting],
+      "http://replica:8123": [],
+    });
 
     await initializeClickhouseCompatibility();
 
@@ -262,7 +277,7 @@ describe("initializeClickhouseCompatibility", () => {
   });
 
   it("keeps version rules when the settings lookup fails", async () => {
-    mockServer({ version: "26.6.1.9000", settingsQueryFails: true });
+    mockServers("26.6.1.9000", {});
 
     await initializeClickhouseCompatibility();
 

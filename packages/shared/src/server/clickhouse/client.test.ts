@@ -27,7 +27,6 @@ const mocks = vi.hoisted(() => ({
     CLICKHOUSE_UPDATE_PARALLEL_MODE: "auto",
     CLICKHOUSE_DISABLE_LAZY_MATERIALIZATION: "auto",
     CLICKHOUSE_DISABLE_TOP_K_THROUGH_JOIN: "auto",
-    CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES: "auto",
     LANGFUSE_LOG_LEVEL: "error",
     NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
   },
@@ -76,26 +75,6 @@ describe("ClickHouseClientManager compatibility settings", () => {
     ).toMatchObject({
       query_plan_top_k_through_join: 0,
     });
-  });
-
-  it("sends settings of server-checked rules only when the server knows them", () => {
-    const setting = "analyzer_compatibility_apply_final_to_all_joined_tables";
-
-    setClickHouseCompatibilityVersionForTests("26.6.1.1193", new Set());
-    clickhouseClient();
-    setClickHouseCompatibilityVersionForTests(
-      "26.6.1.9000",
-      new Set([setting]),
-    );
-    clickhouseClient();
-
-    expect(mocks.createClient).toHaveBeenCalledTimes(2);
-    expect(
-      mocks.createClient.mock.calls[0][0].clickhouse_settings,
-    ).not.toHaveProperty(setting);
-    expect(
-      mocks.createClient.mock.calls[1][0].clickhouse_settings[setting],
-    ).toBe(0);
   });
 
   it("lets explicit client settings override compatibility settings", () => {

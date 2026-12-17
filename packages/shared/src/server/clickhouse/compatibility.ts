@@ -40,8 +40,9 @@ type ClickHouseCompatibilityRule = {
   reason: string;
   versionBands: ClickHouseVersionBand[];
   /**
-   * In "auto", apply only if the server lists `setting` in `system.settings`:
-   * for settings in some patch releases only, which the version cannot tell.
+   * In "auto", apply only if every configured server lists `setting` in
+   * `system.settings`: for settings in some patch releases only, which the
+   * version cannot tell.
    */
   requiresServerSetting?: boolean;
   overrideEnvKey: ClickHouseCompatibilityEnvKey;
@@ -61,8 +62,8 @@ type ComputedClickHouseCompatibilityFlag = {
 type ResolveClickHouseCompatibilityParams = {
   version?: string | null;
   /**
-   * The `requiresServerSetting` settings the server knows; null or missing if
-   * unknown, which keeps those rules off in "auto".
+   * The `requiresServerSetting` settings every server knows; null or missing
+   * if unknown, which keeps those rules off in "auto".
    */
   serverSettings?: ReadonlySet<string> | null;
   overrides?: Partial<
@@ -303,8 +304,8 @@ export const initializeClickhouseCompatibility = async (): Promise<void> => {
 
   initializationPromise = (async () => {
     try {
-      const { version: clickHouseVersion, serverSettings } =
-        await fetchClickHouseServerInfo();
+      const clickHouseVersion = await fetchClickHouseVersion();
+      const serverSettings = await fetchSettingsKnownByAllServers();
       const resolved = resolveClickHouseCompatibility({
         version: clickHouseVersion,
         serverSettings,
@@ -355,11 +356,8 @@ export const initializeClickhouseCompatibility = async (): Promise<void> => {
   return initializationPromise;
 };
 
-const fetchClickHouseServerInfo = async (): Promise<{
-  version: string;
-  serverSettings: ReadonlySet<string> | null;
-}> => {
-  const client = createClient(getClickHouseVersionClientConfig());
+const fetchClickHouseVersion = async (): Promise<string> => {
+  const client = createClient(getProbeClientConfig(env.CLICKHOUSE_URL));
 
   try {
     const result = await client.query({
@@ -373,16 +371,40 @@ const fetchClickHouseServerInfo = async (): Promise<{
       throw new Error("ClickHouse version query returned no version");
     }
 
-    return { version, serverSettings: await fetchKnownServerSettings(client) };
+    return version;
   } finally {
     await client.close();
   }
 };
 
+/**
+ * The SERVER_SETTINGS_TO_DETECT that the main and every read-only server know,
+ * since queries go to all of them; null if a lookup fails.
+ */
+const fetchSettingsKnownByAllServers =
+  async (): Promise<ReadonlySet<string> | null> => {
+    const urls = new Set([
+      env.CLICKHOUSE_URL,
+      ...[
+        env.CLICKHOUSE_READ_ONLY_URL,
+        env.CLICKHOUSE_EVENTS_READ_ONLY_URL,
+      ].filter((url): url is string => Boolean(url)),
+    ]);
+    let common: ReadonlySet<string> = new Set(SERVER_SETTINGS_TO_DETECT);
+    for (const known of await Promise.all(
+      [...urls].map(fetchKnownServerSettings),
+    )) {
+      if (!known) return null;
+      common = new Set([...common].filter((setting) => known.has(setting)));
+    }
+    return common;
+  };
+
 /** The subset of SERVER_SETTINGS_TO_DETECT the server knows, or null if the lookup fails. */
 const fetchKnownServerSettings = async (
-  client: ReturnType<typeof createClient>,
+  url: string,
 ): Promise<ReadonlySet<string> | null> => {
+  const client = createClient(getProbeClientConfig(url));
   try {
     const result = await client.query({
       query:
@@ -401,23 +423,26 @@ const fetchKnownServerSettings = async (
       },
     );
     return null;
+  } finally {
+    await client.close();
   }
 };
 
-const getClickHouseVersionClientConfig =
-  (): NodeClickHouseClientConfigOptions => {
-    return {
-      url: env.CLICKHOUSE_URL,
-      ...getClickhouseAuth().config,
-      database: env.CLICKHOUSE_DB,
-      application: `langfuse/${VERSION.replace("v", "")}`,
-      request_timeout: 10_000,
-      log: {
-        LoggerClass: ClickHouseLogger,
-        level: mapLogLevel(env.LANGFUSE_LOG_LEVEL ?? "info"),
-      },
-    };
+const getProbeClientConfig = (
+  url: string,
+): NodeClickHouseClientConfigOptions => {
+  return {
+    url,
+    ...getClickhouseAuth().config,
+    database: env.CLICKHOUSE_DB,
+    application: `langfuse/${VERSION.replace("v", "")}`,
+    request_timeout: 10_000,
+    log: {
+      LoggerClass: ClickHouseLogger,
+      level: mapLogLevel(env.LANGFUSE_LOG_LEVEL ?? "info"),
+    },
   };
+};
 
 /** @internal */
 export const setClickHouseCompatibilityVersionForTests = (
