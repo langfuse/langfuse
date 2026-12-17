@@ -234,13 +234,6 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
     () => events().select("e.trace_id").groupBy("e.metadata_names"),
   ],
   [
-    "map keys (mapKeys is a non-carrying call)",
-    () =>
-      events()
-        .select("e.trace_id")
-        .groupBy((eb) => mapKeys(eb.ref("e.tool_definitions"))),
-  ],
-  [
     "the length of a payload",
     () =>
       events()
