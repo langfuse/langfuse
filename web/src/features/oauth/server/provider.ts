@@ -103,11 +103,13 @@ async function fetchClientMetadataDocument(
       logContext: CLIENT_DOCUMENT_LOG_CONTEXT,
     });
   }
+  // A redirect could lead past the check above; the draft forbids following one.
   return fetch(
     url,
-    addSecureOutboundConnectionValidation(options, {
-      logContext: CLIENT_DOCUMENT_LOG_CONTEXT,
-    }),
+    addSecureOutboundConnectionValidation(
+      { ...options, redirect: "error" },
+      { logContext: CLIENT_DOCUMENT_LOG_CONTEXT },
+    ),
   );
 }
 
