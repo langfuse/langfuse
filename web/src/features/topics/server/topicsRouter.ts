@@ -73,7 +73,6 @@ import {
   listTopicFacetUpdates,
   listTopicRules,
   readTopicFacetBackfill,
-  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
@@ -208,14 +207,6 @@ const costEstimateInput = projectInput.extend({
   filter: topicRuleConfigSchema.shape.filter,
   facetIds: z.array(topicIdSchema).min(1).max(TOPICS_COST_ESTIMATE_MAX_FACETS),
 });
-
-/** Custom facets and facet labels share one gate: on everywhere once they ship, for experimental projects before. */
-function assertCustomFacetsEnabled(projectId: string) {
-  if (!facetLabelsEnabled(projectId))
-    throw new InvalidRequestError(
-      "Custom facets and facet labels are not available yet.",
-    );
-}
 
 /** The facets' current versions and the project's stored Topics models; null without a summary model. */
 async function costEstimateInputs(
@@ -585,12 +576,6 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input }) => {
-      if (
-        !input.facetId ||
-        input.outputDefinition?.labels ||
-        input.outputConfig
-      )
-        assertCustomFacetsEnabled(input.projectId);
       if (input.facetId)
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       const name = input.name.toLowerCase();
@@ -612,14 +597,7 @@ export const topicsRouter = createTRPCRouter({
         timestamp: z.date(),
       }),
     )
-    .mutation(({ input }) => {
-      assertCustomFacetsEnabled(input.projectId);
-      return testTopicFacet(input);
-    }),
-  /** Whether this project can create custom facets and define facet labels. */
-  customFacetsEnabled: topicsProcedure
-    .input(projectInput)
-    .query(({ input }) => facetLabelsEnabled(input.projectId)),
+    .mutation(({ input }) => testTopicFacet(input)),
   /** Clustering and display config; built-in facets accept it too. */
   saveFacetOutputConfig: topicsWriteProcedure
     .input(
@@ -628,10 +606,7 @@ export const topicsRouter = createTRPCRouter({
         outputConfig: topicFacetOutputConfigSchema,
       }),
     )
-    .mutation(({ input }) => {
-      assertCustomFacetsEnabled(input.projectId);
-      return updateTopicFacetOutputConfig(input);
-    }),
+    .mutation(({ input }) => updateTopicFacetOutputConfig(input)),
   /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
   facetUpdates: topicsProcedure.query(async ({ input }) => {
     const [updates, record, rules] = await Promise.all([
@@ -695,7 +670,6 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      assertCustomFacetsEnabled(input.projectId);
       const rules = (await listTopicRules(input.projectId)).filter((rule) =>
         input.ruleIds.includes(rule.id),
       );

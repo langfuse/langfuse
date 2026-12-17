@@ -25,4 +25,3 @@ export {
   renderStoredTopicText,
   TOPICS_TEXT_VERSION,
 } from "./render/model-input";
-export * from "./facet-labels";

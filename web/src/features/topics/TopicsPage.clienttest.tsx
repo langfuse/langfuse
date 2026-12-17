@@ -273,7 +273,6 @@ vi.mock("@/src/utils/api", () => ({
         }),
       },
       ruleSetupStatus: { useQuery: () => ({ data: null }) },
-      customFacetsEnabled: { useQuery: () => ({ data: false }) },
       ruleMapCosts: {
         useQuery: (
           input: { projectId: string },

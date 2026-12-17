@@ -59,11 +59,11 @@ export function TopicFacetUpdateDialogView({
   const form = useForm<UpdateForm>({
     defaultValues: {
       facetIds: updates.map((update) => update.facetId),
-      mode: "going_forward",
+      mode: "backfill",
       traces: 1000,
     },
   });
-  const { facetIds: selected, mode, traces } = form.watch();
+  const { facetIds: selected, mode: chosenMode, traces } = form.watch();
   const single = updates.length === 1 ? updates[0] : null;
   const title = single
     ? `Update ${single.name} to v${single.latestVersion}`
@@ -78,6 +78,8 @@ export function TopicFacetUpdateDialogView({
   );
   const backfillTraces = perMap * shownMaps.length;
   const canBackfill = shownMaps.length > 0;
+  // Without a live map using the selection there is nothing to backfill.
+  const mode = canBackfill ? chosenMode : "going_forward";
 
   return (
     <Dialog
@@ -95,7 +97,7 @@ export function TopicFacetUpdateDialogView({
             form
               .handleSubmit((values) =>
                 onSubmit(
-                  values.mode === "backfill"
+                  mode === "backfill"
                     ? {
                         facetIds: values.facetIds,
                         mode: "backfill",

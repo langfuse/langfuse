@@ -38,7 +38,6 @@ import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
 import { clearTopicRuleSetup } from "./rule-setup";
 import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
-import { facetLabelsEnabled } from "./facet-labels";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{
@@ -350,10 +349,7 @@ export async function ensureDefaultTopicFacets(
       select: { name: true },
     });
     for (const preset of presets) {
-      const latest = latestReleasedBuiltInTopicFacetVersion(
-        preset,
-        facetLabelsEnabled(projectId),
-      );
+      const latest = latestReleasedBuiltInTopicFacetVersion(preset);
       if (!existing.some((facet) => facet.name === preset.name))
         await tx.evaluator.create({
           data: {

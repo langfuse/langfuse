@@ -683,7 +683,6 @@ export interface TopicExecution {
 }
 
 export * from "./cost-estimate";
-export * from "./facet-labels";
 
 /** A project's re-summarize of recent traces after built-in facet updates, as the update notice shows it. */
 export type TopicFacetBackfill = {
