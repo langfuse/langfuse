@@ -147,7 +147,7 @@ function resolveNotificationLink(link: string | null): string | null {
     const parsedBase = new URL(baseUrl);
     const parsedLink =
       link.startsWith("/") && !link.startsWith("//")
-        ? new URL(link, parsedBase)
+        ? new URL(`${baseUrl}${link}`)
         : new URL(link);
     if (
       (parsedLink.protocol === "https:" || parsedLink.protocol === "http:") &&
