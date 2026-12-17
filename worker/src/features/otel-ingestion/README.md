@@ -71,6 +71,17 @@ Raw ingress limits and byte-length telemetry remain pre-media measurements. Trac
 
 ## Rust direct processing
 
-`LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=rust` selects Rust for direct events-table writes in projects admitted by the early-media selector. `LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS` does the same for the listed projects only, while every other project stays on TypeScript; a listed project must also be admitted by the early-media selector, or the worker refuses to start. `langfuse.ingestion.otel.direct_implementation` counts direct writes by `implementation`, and the job span carries the same value. Both require early extraction; media uploads remain optional. Unselected projects keep the original TypeScript path. Legacy writes remain in TypeScript in dual-write mode; events-only Rust jobs skip constructing the TypeScript span graph. The Rust path retains the native media registry through normalization and service calls.
+Rust handles direct OTEL writes to `events_full` by default. Set
+`LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=ts` to switch back to TypeScript.
+Legacy writes still use TypeScript, including in dual-write mode.
 
+Rust always prepares a native batch. Embedded media stays inline unless
+`LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED=true` and a media bucket is configured.
+Whole-field overflow has its own setting and also requires a bucket.
+For TypeScript, early preparation requires both
+`LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED=true` and a matching project in
+`LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS`.
+
+`langfuse.ingestion.otel.direct_implementation` counts direct writes by
+`implementation`. The job span carries the same value.
 Native errors reject the job without falling back to TypeScript processing.
