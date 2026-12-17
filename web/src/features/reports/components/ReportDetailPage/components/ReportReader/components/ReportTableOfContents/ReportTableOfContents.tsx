@@ -180,7 +180,7 @@ export function ReportTableOfContents({
 
   return (
     <aside className="sticky top-6 shrink-0 self-start">
-      <div className="hidden max-h-[calc(100dvh-8rem)] w-52 overflow-y-auto px-4 @[70rem]/report:block">
+      <div className="hidden max-h-[calc(100dvh-8rem)] w-52 overflow-y-auto px-4 @[82rem]/report:block">
         <TableOfContentsList
           headings={headings}
           minLevel={minLevel}
@@ -191,7 +191,7 @@ export function ReportTableOfContents({
         />
       </div>
 
-      <div className="pr-2 sm:pr-3 @[70rem]/report:hidden">
+      <div className="pr-2 sm:pr-3 @[82rem]/report:hidden">
         <ControlledHoverCard
           open={gutterOpen}
           onOpenChange={setGutterOpen}

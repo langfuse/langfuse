@@ -782,7 +782,7 @@ export const TableOfContentsNavigation = meta.story({
     };
     return (
       <div className="flex flex-col gap-6">
-        <div data-testid="wide-report" className="h-[480px] w-[1240px] border">
+        <div data-testid="wide-report" className="h-[480px] w-[1360px] border">
           <ReportReader
             reportPath="/project/proj-1/reports/rep-toc-wide"
             state={readyState}

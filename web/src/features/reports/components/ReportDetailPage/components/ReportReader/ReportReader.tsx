@@ -157,13 +157,13 @@ export function ReportReader({
                 <div
                   className={
                     headings.length > 0
-                      ? "flex w-full items-start @[70rem]/report:grid @[70rem]/report:grid-cols-[minmax(0,1fr)_minmax(0,56rem)_minmax(13rem,1fr)]"
+                      ? "flex w-full items-start @[82rem]/report:grid @[82rem]/report:grid-cols-[minmax(13rem,1fr)_minmax(0,56rem)_minmax(13rem,1fr)]"
                       : undefined
                   }
                 >
                   {headings.length > 0 && (
                     <div
-                      className="hidden @[70rem]/report:block"
+                      className="hidden @[82rem]/report:block"
                       aria-hidden="true"
                     />
                   )}
