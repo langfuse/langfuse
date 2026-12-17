@@ -120,7 +120,7 @@ export function AgentStatChartView({
             <div className="absolute inset-0">
               {selected === "Runs" && showTraceActivity && (
                 <p className="text-muted-foreground absolute -top-6 text-xs">
-                  No recorded runs. Showing traces with this agent.
+                  No matching runs. Showing traces with this agent.
                 </p>
               )}
               <AgentChart key={selected} {...chart} />
