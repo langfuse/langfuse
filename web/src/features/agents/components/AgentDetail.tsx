@@ -13,7 +13,8 @@ import { toObservedOptions } from "@/src/features/search-bar/lib/observed-option
 import { lockedQuery } from "@/src/features/search-bar/lib/fns/lockedQuery";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
-import { useAgentDashboard } from "../hooks/useAgentDashboard";
+import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
+import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { AgentDetailSplit } from "./AgentDetailSplit";
 import {
   AGENT_TRACE_ID_FILTER,
@@ -89,9 +90,21 @@ export function AgentDetail({
         (filter) => chartConditionExclusionReason(filter) !== null,
       ),
   };
-  const dashboard = useAgentDashboard(context, !tab);
+  const summary = useAgentRunSummary(context);
+  // Only a filtered deep link without an explicit tab needs a separate period count.
+  const needsPeriodCount =
+    !tab &&
+    (dashboardFilters.length > 0 || Boolean(search.searchQuery?.trim()));
+  const period = useAgentRunSummary({
+    projectId,
+    name,
+    range,
+    enabled: needsPeriodCount,
+    queryId: "agents:summary:period:" + projectId + ":" + name,
+  });
+  const initialRows = needsPeriodCount ? period : summary;
   const rows =
-    tab === "observations" || (!tab && dashboard.noRecordedRuns)
+    tab === "observations" || (!tab && initialRows.data?.total === 0)
       ? "observations"
       : "runs";
   const scope = scopeOf(rows, name);
@@ -136,7 +149,7 @@ export function AgentDetail({
   return (
     <AgentDetailSplit
       context={context}
-      dashboard={dashboard}
+      summary={summary}
       mark={mark}
       picked={agentDrilldownPick(filters)}
       onPick={togglePick}
@@ -208,7 +221,13 @@ export function AgentDetail({
         />
       </div>
       <div className="grid flex-1 grid-cols-1">
-        {(tab || !dashboard.resolvingRows) && (
+        {!tab && initialRows.isPending ? (
+          <SkeletonGroup className="flex flex-col gap-2 pt-1">
+            {Array.from({ length: 8 }, (_, index) => (
+              <div key={index} className="bg-skeleton h-6 rounded" />
+            ))}
+          </SkeletonGroup>
+        ) : (
           <ObservationsEventsTable
             key={rows}
             projectId={projectId}

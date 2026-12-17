@@ -151,23 +151,10 @@ function costSeries(rows: Record<string, unknown>[]) {
 /** One agent's numbers and chart series over a period. */
 export function useAgentDashboard(
   context: AgentDashboardContext,
-  resolveDefaultTab: boolean,
+  summary: ReturnType<typeof useAgentRunSummary>,
 ) {
   const { projectId, name, range, unsupported } = context;
   const previous = useMemo(() => previousRange(range), [range]);
-  const summary = useAgentRunSummary(context);
-  // Only a filtered deep link without an explicit tab needs a separate period count.
-  const needsPeriodCount =
-    resolveDefaultTab &&
-    (context.filters.length > 0 || Boolean(context.searchQuery?.trim()));
-  const period = useAgentRunSummary({
-    projectId,
-    name,
-    range,
-    enabled: needsPeriodCount,
-    queryId: "agents:summary:period:" + projectId + ":" + name,
-  });
-  const initialRows = needsPeriodCount ? period : summary;
   const previousSummary = useAgentRunSummary({
     ...context,
     range: previous,
@@ -243,8 +230,6 @@ export function useAgentDashboard(
   return {
     stats,
     showTraceActivity,
-    noRecordedRuns: initialRows.data?.total === 0,
-    resolvingRows: initialRows.isPending,
     /** The Runs change against the period before, as text; null when it cannot be told. */
     runsChange: change,
     runs: {
