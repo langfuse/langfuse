@@ -413,7 +413,7 @@ export const PromptDetail = ({
     if (experimentLaunch.status.kind === "started") {
       return (
         <ExperimentLaunchStatus
-          ref={experimentLaunch.statusRef}
+          ref={experimentLaunch.setStatusRef}
           size="sm"
           label={experimentLaunch.status.label}
           title="Experiment started"

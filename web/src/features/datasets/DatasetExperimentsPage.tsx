@@ -200,7 +200,7 @@ function DatasetExperimentsView({
     if (experimentLaunch.status.kind === "started") {
       return (
         <ExperimentLaunchStatus
-          ref={experimentLaunch.statusRef}
+          ref={experimentLaunch.setStatusRef}
           label={experimentLaunch.status.label}
           href={experimentLaunch.status.href}
           onDismiss={experimentLaunch.dismiss}

@@ -16,9 +16,10 @@ type ScopedExperimentLaunch = {
 export function useExperimentLaunchStatus(scopeKey: string | undefined) {
   const [launched, setLaunched] = useState<ScopedExperimentLaunch | null>(null);
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const statusRef = useRef<HTMLDivElement | null>(null);
+  const statusElementRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const shouldRestoreTriggerFocusRef = useRef(false);
+  const shouldFocusStatusOnMountRef = useRef(false);
 
   const clearResetTimer = () => {
     if (resetTimeoutRef.current !== null) {
@@ -28,11 +29,12 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
   };
 
   const captureFocusBeforeHide = () => {
+    shouldFocusStatusOnMountRef.current = false;
     const active = document.activeElement;
     if (
       active instanceof Node &&
-      statusRef.current !== null &&
-      statusRef.current.contains(active)
+      statusElementRef.current !== null &&
+      statusElementRef.current.contains(active)
     ) {
       shouldRestoreTriggerFocusRef.current = true;
     }
@@ -53,6 +55,14 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
     };
   }, []);
 
+  const setStatusRef = useCallback((node: HTMLDivElement | null) => {
+    statusElementRef.current = node;
+    if (node && shouldFocusStatusOnMountRef.current) {
+      shouldFocusStatusOnMountRef.current = false;
+      node.focus();
+    }
+  }, []);
+
   const setTriggerRef = useCallback((node: HTMLButtonElement | null) => {
     triggerRef.current = node;
     if (node && shouldRestoreTriggerFocusRef.current) {
@@ -67,9 +77,10 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
     );
     if (focusedDialog && focusedDialog !== event.target) return;
 
-    if (statusRef.current?.isConnected) {
+    if (statusElementRef.current?.isConnected) {
       event.preventDefault();
-      statusRef.current.focus();
+      shouldFocusStatusOnMountRef.current = false;
+      statusElementRef.current.focus();
       return;
     }
 
@@ -81,6 +92,11 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
 
   const markStarted = ({ label, href }: { label: string; href?: string }) => {
     shouldRestoreTriggerFocusRef.current = false;
+    const active = document.activeElement;
+    shouldFocusStatusOnMountRef.current =
+      active instanceof Node &&
+      triggerRef.current !== null &&
+      triggerRef.current.contains(active);
     setLaunched({ scopeKey, label, href });
     scheduleResetTimer();
   };
@@ -108,7 +124,7 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
 
   return {
     status,
-    statusRef,
+    setStatusRef,
     setTriggerRef,
     onDialogCloseAutoFocus,
     markStarted,

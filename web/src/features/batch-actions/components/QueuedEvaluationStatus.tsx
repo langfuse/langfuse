@@ -20,7 +20,12 @@ export function formatQueuedEvaluationMessage(
     return `Evaluation queued for ${count} ${count === 1 ? "experiment" : "experiments"}`;
   }
   if (summary.sourceTable === SourceTable.EXPERIMENT_ITEMS) {
-    return `Evaluation queued for ${count} ${count === 1 ? "item" : "items"}`;
+    const itemLabel = count === 1 ? "item" : "items";
+    const experimentCount = summary.experimentCount ?? 0;
+    if (experimentCount > 0) {
+      return `Evaluation queued for up to ${count} ${itemLabel} across ${experimentCount} ${experimentCount === 1 ? "experiment" : "experiments"}`;
+    }
+    return `Evaluation queued for up to ${count} ${itemLabel}`;
   }
   return `Evaluation queued for ${count} ${count === 1 ? "observation" : "observations"}`;
 }
