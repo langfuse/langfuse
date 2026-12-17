@@ -248,6 +248,14 @@ describe("transcript fixtures", () => {
   });
 
   it("uses the first current-turn generation depth, excluding history and later generations", () => {
+    const historyOnly = {
+      ...generation("1", [], []),
+      startTime: new Date("2025-12-31T12:00:00Z"),
+      input: [
+        { role: "user", content: "A" },
+        { role: "assistant", content: "B" },
+      ],
+    };
     const first = {
       ...generation("2", [], []),
       parentObservationId: "agent",
@@ -277,7 +285,7 @@ describe("transcript fixtures", () => {
       parentObservationId: "root",
     };
     const transcript = assembleTranscript(
-      orderObservations([root, agent, first, later]),
+      orderObservations([historyOnly, root, agent, first, later]),
     );
     expect(transcript?.threads).toHaveLength(1);
     expect(transcript?.threads[0].currentTurn.nestingLevel).toBe(2);
