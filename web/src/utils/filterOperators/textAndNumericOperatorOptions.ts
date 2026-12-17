@@ -7,8 +7,8 @@ type OperatorOption<T extends string> = {
 };
 
 /**
- * The text options, then the numeric ones. The numeric `=` ("equals
- * (number)") is offered only when `offerNumericEquals`: the sidebar facet
+ * The text options, then the numeric ones. The numeric `=` (labelled
+ * "… (number)") is offered only when `offerNumericEquals`: the sidebar facet
  * always offers it, the filter builder only on a row that already is one
  * (e.g. from a URL or the API).
  */

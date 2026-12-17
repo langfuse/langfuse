@@ -1,5 +1,6 @@
 import { operatorSelectValue } from "@/src/utils/filterOperators/operatorSelectValue";
 import { parseOperatorSelectValue } from "@/src/utils/filterOperators/parseOperatorSelectValue";
+import { OperatorValueRow } from "@/src/components/table/OperatorValueRow";
 import { textAndNumericOperatorOptions } from "@/src/utils/filterOperators/textAndNumericOperatorOptions";
 import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
@@ -403,25 +404,6 @@ function SuggestingInput({
 }
 
 /**
- * The operator at its own width, the value in the rest of the row. The value
- * wraps to its own line when the sidebar is too narrow for both.
- */
-function OperatorValueRow({
-  operator,
-  value,
-}: {
-  operator: React.ReactNode;
-  value: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-start gap-2">
-      <div className="shrink-0">{operator}</div>
-      {value ? <div className="min-w-28 flex-1">{value}</div> : null}
-    </div>
-  );
-}
-
-/**
  * Rows of key/operator/value conditions for one keyed facet (metadata,
  * scores). Complete rows go to `onChange`; incomplete ones (no key, no value,
  * a numeric value that is not a number) stay local drafts.
@@ -625,21 +607,21 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
             </div>
 
             {mode === "categorical" && (
-              <OperatorValueRow
-                operator={
+              <OperatorValueRow.Root>
+                <OperatorValueRow.Operator>
                   <SelectInput
                     value={filter.operator}
                     options={CATEGORICAL_OPERATOR_OPTIONS}
                     placeholder="Operator"
-                    dropdownWidth="medium"
+                    aria-label="Operator"
                     onValueChange={(value) =>
                       handleFilterChange(index, {
                         operator: value as "any of" | "none of",
                       })
                     }
                   />
-                }
-                value={
+                </OperatorValueRow.Operator>
+                <OperatorValueRow.Value>
                   <MultiSelectInput
                     placeholder="Select"
                     selectedLabel={`${(filter.value as string[]).length} selected`}
@@ -664,16 +646,17 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                     }
                     disabled={!filter.key}
                   />
-                }
-              />
+                </OperatorValueRow.Value>
+              </OperatorValueRow.Root>
             )}
             {mode === "numeric" && (
-              <OperatorValueRow
-                operator={
+              <OperatorValueRow.Root>
+                <OperatorValueRow.Operator>
                   <SelectInput
                     value={filter.operator}
                     options={NUMERIC_OPERATOR_OPTIONS}
                     placeholder="Operator"
+                    aria-label="Operator"
                     dropdownWidth="medium"
                     onValueChange={(value) =>
                       handleFilterChange(index, {
@@ -681,8 +664,8 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                       })
                     }
                   />
-                }
-                value={
+                </OperatorValueRow.Operator>
+                <OperatorValueRow.Value>
                   <Input
                     type="number"
                     placeholder="Value"
@@ -697,16 +680,17 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                     }
                     disabled={!filter.key}
                   />
-                }
-              />
+                </OperatorValueRow.Value>
+              </OperatorValueRow.Root>
             )}
             {mode === "boolean" && (
-              <OperatorValueRow
-                operator={
+              <OperatorValueRow.Root>
+                <OperatorValueRow.Operator>
                   <SelectInput
                     value={filter.operator}
                     options={BOOLEAN_OPERATOR_OPTIONS}
                     placeholder="Operator"
+                    aria-label="Operator"
                     dropdownWidth="medium"
                     onValueChange={(value) =>
                       handleFilterChange(index, {
@@ -714,8 +698,8 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                       })
                     }
                   />
-                }
-                value={
+                </OperatorValueRow.Operator>
+                <OperatorValueRow.Value>
                   <SelectInput
                     value={
                       typeof filter.value === "boolean"
@@ -731,26 +715,27 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                     }
                     disabled={!filter.key}
                   />
-                }
-              />
+                </OperatorValueRow.Value>
+              </OperatorValueRow.Root>
             )}
             {mode === "string" && (
-              <OperatorValueRow
-                operator={
+              <OperatorValueRow.Root>
+                <OperatorValueRow.Operator>
                   <SelectInput
                     value={stringRowOperatorValue(
                       filter as StringKeyValueFilterEntry,
                     )}
                     options={stringRowOperatorOptions(numericValues)}
                     placeholder="Operator"
+                    aria-label="Operator"
                     dropdownWidth="medium"
                     onValueChange={(value) =>
                       handleFilterChange(index, stringRowOperatorUpdate(value))
                     }
                   />
-                }
-                value={
-                  isStringPresenceOperator(filter.operator) ? null : (
+                </OperatorValueRow.Operator>
+                {isStringPresenceOperator(filter.operator) ? null : (
+                  <OperatorValueRow.Value>
                     <SuggestingInput
                       value={valueText}
                       error={numericRowError(
@@ -769,9 +754,9 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                       placeholder={isNumericRow ? "Number" : "Value"}
                       disabled={!filter.key}
                     />
-                  )
-                }
-              />
+                  </OperatorValueRow.Value>
+                )}
+              </OperatorValueRow.Root>
             )}
           </div>
         );

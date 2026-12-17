@@ -158,6 +158,25 @@ export const WithCustomOption = meta.story({
   },
 });
 
+export const WithSecondaryLabels = meta.story({
+  args: {
+    value: ">=",
+    placeholder: "Operator",
+    dropdownWidth: "medium",
+    options: [
+      { value: "=", label: "=", secondaryLabel: "equals" },
+      { value: ">=", label: "≥", secondaryLabel: "greater than or equals" },
+      { value: "contains", label: "contains" },
+    ],
+    onValueChange: fn(),
+  },
+  render: (args) => (
+    <div className="w-fit">
+      <SelectInput {...args} />
+    </div>
+  ),
+});
+
 export const SearchableWithAdditionalOption = meta.story({
   name: "(Test) Search with an additional option",
   args: {
@@ -227,25 +246,6 @@ const modelOptions = [
 ] satisfies ComponentProps<typeof SelectInput>["options"];
 
 /** A narrow trigger shows the short label; the list spells it out. */
-export const WithSecondaryLabels = meta.story({
-  args: {
-    value: ">=",
-    placeholder: "Operator",
-    dropdownWidth: "medium",
-    options: [
-      { value: "=", label: "=", secondaryLabel: "equals" },
-      { value: ">=", label: "≥", secondaryLabel: "greater than or equals" },
-      { value: "contains", label: "contains" },
-    ],
-    onValueChange: fn(),
-  },
-  render: (args) => (
-    <div className="w-fit">
-      <SelectInput {...args} />
-    </div>
-  ),
-});
-
 export const WithoutSelection = meta.story({
   args: {
     value: "",
@@ -617,5 +617,21 @@ export const TestForwardsTriggerProps = meta.story({
     await expect(trigger).toHaveAttribute("id", "model-select");
     await userEvent.click(canvas.getByText("Model"));
     await expect(body.getByRole("option", { name: "GPT-4.1" })).toHaveFocus();
+  },
+});
+
+export const TestShowsSecondaryLabels = meta.story({
+  name: "(Test) Open list shows secondary labels",
+  args: WithSecondaryLabels.input.args,
+  render: WithSecondaryLabels.input.render,
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("combobox");
+    await expect(trigger).toHaveTextContent("≥");
+    await expect(trigger).not.toHaveTextContent("greater than or equals");
+    await userEvent.click(trigger);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("option", { name: "≥" }),
+    ).toHaveTextContent("greater than or equals");
   },
 });

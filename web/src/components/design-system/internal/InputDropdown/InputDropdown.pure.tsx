@@ -25,6 +25,7 @@ const contentVariants = cva(
     variants: {
       width: {
         "popover-trigger": "min-w-32 w-(--radix-popover-trigger-width)",
+        "popover-medium": "min-w-56 w-(--radix-popover-trigger-width)",
         "popover-wide":
           "min-w-0 w-[min(max(24rem,var(--radix-popover-trigger-width)),var(--radix-popover-content-available-width))]",
         "popover-extra-wide":

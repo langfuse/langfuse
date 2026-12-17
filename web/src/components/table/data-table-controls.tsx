@@ -58,6 +58,7 @@ import { SearchInput } from "@/src/components/design-system/fields/SearchInput/S
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Label } from "@/src/components/ui/label";
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
+import { OperatorValueRow } from "@/src/components/table/OperatorValueRow";
 import type {
   UIFilter,
   NumericUIFilter,
@@ -2101,27 +2102,28 @@ function TextFilterSection({
 
   return (
     <div className="space-y-2">
-      {/* Operator and value on one row */}
-      <div className="flex flex-wrap items-center gap-2 px-3">
-        <div className="shrink-0">
-          <SelectInput
-            value={selectedOperator}
-            onValueChange={setSelectedOperator}
-            placeholder="Operator"
-            aria-label="Operator"
-            dropdownWidth="medium"
-            options={TEXT_FILTER_OPERATOR_OPTIONS}
-          />
-        </div>
-        <div className="min-w-28 flex-1">
-          <FilterValueInput
-            value={inputValue}
-            onChange={setInputValue}
-            onSubmit={handleAdd}
-            submitAction={{ label: "Add", icon: Plus }}
-            placeholder="Value"
-          />
-        </div>
+      <div className="px-3">
+        <OperatorValueRow.Root>
+          <OperatorValueRow.Operator>
+            <SelectInput
+              value={selectedOperator}
+              onValueChange={setSelectedOperator}
+              placeholder="Operator"
+              aria-label="Operator"
+              dropdownWidth="medium"
+              options={TEXT_FILTER_OPERATOR_OPTIONS}
+            />
+          </OperatorValueRow.Operator>
+          <OperatorValueRow.Value>
+            <FilterValueInput
+              value={inputValue}
+              onChange={setInputValue}
+              onSubmit={handleAdd}
+              submitAction={{ label: "Add", icon: Plus }}
+              placeholder="Value"
+            />
+          </OperatorValueRow.Value>
+        </OperatorValueRow.Root>
       </div>
 
       {/* Active filters list */}

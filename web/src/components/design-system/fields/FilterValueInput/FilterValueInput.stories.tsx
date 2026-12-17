@@ -37,6 +37,12 @@ export const WithValue = meta.story({
   },
 });
 
+export const WithSubmitAction = meta.story({
+  args: {
+    submitAction: { label: "Add", icon: Plus },
+  },
+});
+
 export const TestSubmitsOnEnter = meta.story({
   name: "(Test) Submits On Enter",
   play: async ({ args, canvasElement }) => {
@@ -45,12 +51,6 @@ export const TestSubmitsOnEnter = meta.story({
     });
     await userEvent.type(input, "checkout{Enter}");
     await expect(args.onSubmit).toHaveBeenCalledWith("checkout");
-  },
-});
-
-export const WithSubmitAction = meta.story({
-  args: {
-    submitAction: { label: "Add", icon: Plus },
   },
 });
 

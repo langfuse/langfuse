@@ -34,7 +34,6 @@ type SelectInputProps<V extends string> = Pick<
   search?: { placeholder: string };
   /** Popup alignment for searchable selects. */
   align?: React.ComponentProps<typeof ControlledSelectInput<V>>["align"];
-  /** `medium` needs a list without `search`; with it the list falls back to `trigger`. */
   dropdownWidth?: React.ComponentProps<
     typeof SelectDropdown<V>
   >["dropdownWidth"];
@@ -181,7 +180,7 @@ export function SelectInput<V extends string>({
       placeholder={placeholder}
       emptyMessage={emptyMessage}
       align={align}
-      dropdownWidth={dropdownWidth === "medium" ? "trigger" : dropdownWidth}
+      dropdownWidth={dropdownWidth}
       search={{
         placeholder: search.placeholder,
         value: searchValue,
