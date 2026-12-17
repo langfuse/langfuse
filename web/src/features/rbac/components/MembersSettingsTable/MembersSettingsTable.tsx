@@ -1,5 +1,6 @@
-import { useCallback, useMemo } from "react";
+import { createContext, useCallback, useContext, useMemo } from "react";
 import { Trash } from "@langfuse/icons";
+import { type CellContext } from "@tanstack/react-table";
 import { type Role } from "@langfuse/shared";
 import { systemRoleAccessRights } from "@langfuse/shared/rbac";
 
@@ -207,11 +208,54 @@ type GroupEffectiveRoleColumnContext = DirectRoleEditorContext &
     "orgId" | "canSeeOrgGroups" | "canSeeProjectGroups"
   >;
 
-function groupEffectiveRoleColumn(
-  ctx: GroupEffectiveRoleColumnContext,
-): LangfuseColumnDef<MembersSettingsTableRow> {
+const GroupEffectiveRoleContext =
+  createContext<GroupEffectiveRoleColumnContext | null>(null);
+
+// Module-level cell component keeps a stable React element type across column
+// updates so EffectiveRoleDialogController stays mounted while a role save runs.
+function GroupEffectiveRoleCell({
+  row,
+}: CellContext<MembersSettingsTableRow, unknown>) {
+  const ctx = useContext(GroupEffectiveRoleContext);
+  if (!ctx) {
+    throw new Error(
+      "GroupEffectiveRoleCell must be rendered inside MembersSettingsTable",
+    );
+  }
   const { orgId, project, canSeeOrgGroups, canSeeProjectGroups } = ctx;
-  const onProjectView = Boolean(project);
+  const member = row.original;
+  const onProject = Boolean(project) && ctx.projectRolesEntitlement;
+  const effective = resolveEffectiveRole({
+    orgRole: member.orgRole,
+    projectRole: onProject ? member.projectRole : undefined,
+    groupRoles: member.groupRoles,
+    level: onProject ? "project" : "organization",
+  });
+  return (
+    <EffectiveRoleDialogController
+      effective={effective}
+      orgRole={member.orgRole}
+      orgId={orgId}
+      projectId={onProject ? project?.id : undefined}
+      projectName={onProject ? project?.name : undefined}
+      canSeeOrgGroups={canSeeOrgGroups}
+      canSeeProjectGroups={canSeeProjectGroups}
+      member={{ name: member.user.name, email: member.email }}
+      editor={directRoleEditor(member, effective, ctx)}
+    >
+      {(openDialog) => (
+        <RoleCellTrigger
+          {...describeRoleCell(effective, onProject)}
+          onClick={openDialog}
+        />
+      )}
+    </EffectiveRoleDialogController>
+  );
+}
+
+function groupEffectiveRoleColumn(
+  onProjectView: boolean,
+): LangfuseColumnDef<MembersSettingsTableRow> {
   return {
     accessorKey: onProjectView ? "projectRole" : "orgRole",
     header: onProjectView ? "Project role" : "Organization role",
@@ -222,36 +266,7 @@ function groupEffectiveRoleColumn(
       href: "https://langfuse.com/docs/administration/rbac",
     },
     size: 280,
-    cell: ({ row }) => {
-      const member = row.original;
-      const onProject = Boolean(project) && ctx.projectRolesEntitlement;
-      const effective = resolveEffectiveRole({
-        orgRole: member.orgRole,
-        projectRole: onProject ? member.projectRole : undefined,
-        groupRoles: member.groupRoles,
-        level: onProject ? "project" : "organization",
-      });
-      return (
-        <EffectiveRoleDialogController
-          effective={effective}
-          orgRole={member.orgRole}
-          orgId={orgId}
-          projectId={onProject ? project?.id : undefined}
-          projectName={onProject ? project?.name : undefined}
-          canSeeOrgGroups={canSeeOrgGroups}
-          canSeeProjectGroups={canSeeProjectGroups}
-          member={{ name: member.user.name, email: member.email }}
-          editor={directRoleEditor(member, effective, ctx)}
-        >
-          {(openDialog) => (
-            <RoleCellTrigger
-              {...describeRoleCell(effective, onProject)}
-              onClick={openDialog}
-            />
-          )}
-        </EffectiveRoleDialogController>
-      );
-    },
+    cell: GroupEffectiveRoleCell,
   };
 }
 
@@ -318,6 +333,41 @@ export function MembersSettingsTable({
   pagination,
   ...tableProps
 }: MembersSettingsTableProps) {
+  const groupEffectiveRoleCtx = useMemo<GroupEffectiveRoleColumnContext>(
+    () => ({
+      orgId,
+      project,
+      canSeeOrgGroups,
+      canSeeProjectGroups,
+      projectRolesEntitlement,
+      hasOrgCudAccess,
+      hasProjectCudAccess,
+      canManageOrgOwnership,
+      canManageProjectOwnership,
+      isAiGatewayEnabled,
+      updatingOrgRoleMembershipIds,
+      updatingProjectRoleMembershipIds,
+      onUpdateOrgRole,
+      onUpdateProjectRole,
+    }),
+    [
+      canManageOrgOwnership,
+      canManageProjectOwnership,
+      canSeeOrgGroups,
+      canSeeProjectGroups,
+      hasOrgCudAccess,
+      hasProjectCudAccess,
+      isAiGatewayEnabled,
+      onUpdateOrgRole,
+      onUpdateProjectRole,
+      orgId,
+      project,
+      projectRolesEntitlement,
+      updatingOrgRoleMembershipIds,
+      updatingProjectRoleMembershipIds,
+    ],
+  );
+
   const columns = useMemo<LangfuseColumnDef<MembersSettingsTableRow>[]>(
     () => [
       createUserTableColumn<MembersSettingsTableRow>({
@@ -336,24 +386,7 @@ export function MembersSettingsTable({
         enableHiding: true,
       }),
       ...(isGroupsEnabled
-        ? [
-            groupEffectiveRoleColumn({
-              orgId,
-              project,
-              canSeeOrgGroups,
-              canSeeProjectGroups,
-              projectRolesEntitlement,
-              hasOrgCudAccess,
-              hasProjectCudAccess,
-              canManageOrgOwnership,
-              canManageProjectOwnership,
-              isAiGatewayEnabled,
-              updatingOrgRoleMembershipIds,
-              updatingProjectRoleMembershipIds,
-              onUpdateOrgRole,
-              onUpdateProjectRole,
-            }),
-          ]
+        ? [groupEffectiveRoleColumn(Boolean(project))]
         : directRoleColumns({
             orgId,
             project,
@@ -387,8 +420,6 @@ export function MembersSettingsTable({
       canManageOrgOwnership,
       canManageProjectOwnership,
       hasOrgCudAccess,
-      canSeeOrgGroups,
-      canSeeProjectGroups,
       hasProjectCudAccess,
       isAiGatewayEnabled,
       isGroupsEnabled,
@@ -434,41 +465,43 @@ export function MembersSettingsTable({
   const roleFilterLabel = project ? projectRoleFilterLabel : orgRoleFilterLabel;
 
   return (
-    <TableCard
-      tableName={project ? "project members" : "organization members"}
-      columns={columns}
-      actions={actions}
-      columnVisibilityKey={
-        project
-          ? "membersColumnVisibilityProject"
-          : "membersColumnVisibilityOrg"
-      }
-      columnOrderKey={
-        project ? "membersColumnOrderProject" : "membersColumnOrderOrg"
-      }
-      search={{
-        value: search.value,
-        placeholder: "Search name or email",
-        onChange: search.onChange,
-      }}
-      filters={[
-        {
-          id: "roles",
-          label: roleFilterLabel,
-          placeholder: "All roles",
-          options: roleFilterOptions,
-          value: roleFilter.value,
-          onChange: (values) =>
-            roleFilter.onChange(
-              roleFilterOptions
-                .map((option) => option.value)
-                .filter((role) => values.includes(role)),
-            ),
-        },
-      ]}
-      toolbarActions={toolbarActions}
-      pagination={pagination}
-      {...tableProps}
-    />
+    <GroupEffectiveRoleContext.Provider value={groupEffectiveRoleCtx}>
+      <TableCard
+        tableName={project ? "project members" : "organization members"}
+        columns={columns}
+        actions={actions}
+        columnVisibilityKey={
+          project
+            ? "membersColumnVisibilityProject"
+            : "membersColumnVisibilityOrg"
+        }
+        columnOrderKey={
+          project ? "membersColumnOrderProject" : "membersColumnOrderOrg"
+        }
+        search={{
+          value: search.value,
+          placeholder: "Search name or email",
+          onChange: search.onChange,
+        }}
+        filters={[
+          {
+            id: "roles",
+            label: roleFilterLabel,
+            placeholder: "All roles",
+            options: roleFilterOptions,
+            value: roleFilter.value,
+            onChange: (values) =>
+              roleFilter.onChange(
+                roleFilterOptions
+                  .map((option) => option.value)
+                  .filter((role) => values.includes(role)),
+              ),
+          },
+        ]}
+        toolbarActions={toolbarActions}
+        pagination={pagination}
+        {...tableProps}
+      />
+    </GroupEffectiveRoleContext.Provider>
   );
 }
