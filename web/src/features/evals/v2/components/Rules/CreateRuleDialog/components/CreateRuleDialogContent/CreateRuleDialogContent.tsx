@@ -78,7 +78,8 @@ export function CreateRuleDialogContent({
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const observationTargetObject =
-    requestedTargetObject === EvalTargetObject.TRACE_TRANSCRIPT
+    requestedTargetObject === undefined ||
+    isTranscriptTargetObject(requestedTargetObject)
       ? undefined
       : requestedTargetObject;
   const [ruleSetupStore] = useState(() => {
