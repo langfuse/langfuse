@@ -300,7 +300,7 @@ export function SearchBarAiPrompt({
             title="Back (Esc)"
             onMouseDown={(event) => event.preventDefault()}
             onClick={onExit}
-            className="text-muted-foreground hover:text-foreground hover:bg-accent -ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+            className="text-muted-foreground hover:text-foreground hover:bg-accent -ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm"
           >
             <ArrowLeft size="base" aria-hidden="true" />
           </button>

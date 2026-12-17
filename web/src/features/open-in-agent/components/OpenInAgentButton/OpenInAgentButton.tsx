@@ -70,11 +70,11 @@ export function OpenInAgentButton({
   const main = opens.find((link) => link.tool === rememberedTool) ?? opens[0];
   const MainMark = main ? AGENT_TOOL_MARKS[main.tool] : null;
   return (
-    <span className="bg-secondary inline-flex items-stretch overflow-hidden rounded-md">
+    <span className="bg-secondary inline-flex items-stretch overflow-hidden rounded-sm">
       {main && MainMark ? (
         <button
           type="button"
-          className={`${HALF} rounded-l-md pr-2 pl-2`}
+          className={`${HALF} rounded-l-sm pr-2 pl-2`}
           onClick={() => onOpenIn(main.tool, main.href)}
         >
           <MainMark size="base" color="foreground" aria-hidden="true" />
@@ -91,7 +91,7 @@ export function OpenInAgentButton({
           <button
             type="button"
             aria-label="Choose where to open the prompt"
-            className={`${HALF} rounded-r-md px-1.5`}
+            className={`${HALF} rounded-r-sm px-1.5`}
             {...getTriggerProps()}
           >
             <ChevronDown size="base" aria-hidden="true" />

@@ -973,7 +973,7 @@ const ThresholdInput = ({
 }: Omit<React.ComponentProps<typeof Input>, "type" | "className"> & {
   unit?: string;
 }) => (
-  <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-center rounded-md border pr-2 focus-within:ring-3">
+  <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-center rounded-sm border pr-2 focus-within:ring-3">
     <Input
       type="number"
       className="h-full min-w-10 flex-1 appearance-none border-0 bg-transparent focus:ring-0"

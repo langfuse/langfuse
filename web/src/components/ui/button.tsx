@@ -10,7 +10,7 @@ import { Spinner as SpinnerLib } from "@/src/components/design-system/Spinner/Sp
 const buttonVariants = cva(
   // No font-* here: buttons follow the text-sm token weight (one weight per
   // token; heavier text must be an explicit, deliberate exception).
-  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm transition-colors focus-visible:ring-3 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex items-center justify-center whitespace-nowrap rounded-sm text-sm transition-colors focus-visible:ring-3 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
@@ -41,12 +41,12 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-8 px-3 py-1",
-        xs: "h-4 px-1 rounded-sm",
-        sm: "h-6 rounded-md px-2.5",
-        lg: "h-9 rounded-md px-8",
+        xs: "h-4 px-1 rounded-xs",
+        sm: "h-6 px-2.5",
+        lg: "h-9 px-8",
         icon: "h-8 w-8",
         "icon-xs": "h-6 w-6",
-        "icon-sm": "h-6 rounded-md px-2",
+        "icon-sm": "h-6 px-2",
       },
     },
     defaultVariants: {

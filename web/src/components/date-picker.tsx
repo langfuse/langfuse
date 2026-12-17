@@ -335,7 +335,7 @@ export function TimeRangePicker({
       className={cn(
         // The root hugs the trigger and draws its focus halo: callers turn the
         // root into a scroll box, which would clip a halo on the button.
-        "has-focus-visible:ring-foreground/10 my-3 w-fit rounded-md has-focus-visible:ring-3",
+        "has-focus-visible:ring-foreground/10 my-3 w-fit rounded-sm has-focus-visible:ring-3",
         className,
       )}
     >
