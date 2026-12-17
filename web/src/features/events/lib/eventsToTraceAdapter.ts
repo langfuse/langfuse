@@ -57,22 +57,9 @@ export function adaptEventsToTraceFormat(params: {
   const root = events.find((e) => !e.parentObservationId);
   const primaryObservation = root ?? earliest;
 
-  const latestTaggedEvent = events.reduce<EventsTraceObservation | null>(
-    (latest, event) => {
-      if (event.traceTags.length === 0) return latest;
-      if (!latest) return event;
-
-      if (event.updatedAt.getTime() > latest.updatedAt.getTime()) return event;
-      if (event.updatedAt.getTime() < latest.updatedAt.getTime()) return latest;
-
-      return event.createdAt.getTime() > latest.createdAt.getTime()
-        ? event
-        : latest;
-    },
-    null,
-  );
-
-  const traceTags = latestTaggedEvent?.traceTags;
+  // Trace tags are the sorted union of all observations' tags, matching the
+  // server-side trace aggregation in events-selects.ts.
+  const traceTags = [...new Set(events.flatMap((e) => e.traceTags))].sort();
 
   const endTimes = events
     .map((e) => e.endTime)

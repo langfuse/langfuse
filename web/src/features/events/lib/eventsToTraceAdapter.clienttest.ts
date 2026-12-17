@@ -107,4 +107,26 @@ describe("adaptEventsToTraceFormat", () => {
       safeKey: "output-value",
     });
   });
+
+  it("uses the union of all observations' trace tags", () => {
+    const result = adaptEventsToTraceFormat({
+      events: [
+        createEvent({
+          id: "parent",
+          traceTags: ["c", "a", "b"],
+          updatedAt: new Date("2024-01-01T00:00:01.000Z"),
+        }),
+        createEvent({
+          id: "child",
+          parentObservationId: "parent",
+          traceTags: ["a", "b"],
+          updatedAt: new Date("2024-01-01T00:00:02.000Z"),
+        }),
+        createEvent({ id: "untagged", parentObservationId: "parent" }),
+      ],
+      traceId: "trace-1",
+    });
+
+    expect(result.trace.tags).toEqual(["a", "b", "c"]);
+  });
 });
