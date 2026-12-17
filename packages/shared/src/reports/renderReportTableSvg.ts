@@ -61,22 +61,22 @@ export function renderReportTableSvg({
     );
   }
 
-  let currentY = tableTop + HEADER_HEIGHT;
+  let cursorY = tableTop + HEADER_HEIGHT;
 
   if (visibleRows.length === 0) {
     parts.push(
-      `<text x="${TABLE_MARGIN_X + CELL_PAD_X}" y="${currentY + 20}" font-family="${REPORT_SVG_FONT_FAMILY}" font-size="11" fill="${REPORT_SVG_TEXT_MUTED}">No rows</text>`,
+      `<text x="${TABLE_MARGIN_X + CELL_PAD_X}" y="${cursorY + 20}" font-family="${REPORT_SVG_FONT_FAMILY}" font-size="11" fill="${REPORT_SVG_TEXT_MUTED}">No rows</text>`,
     );
-    currentY += ROW_HEIGHT;
+    cursorY += ROW_HEIGHT;
   } else {
     for (const [rowIndex, row] of visibleRows.entries()) {
       if (rowIndex % 2 === 1) {
         parts.push(
-          `<rect x="${TABLE_MARGIN_X}" y="${currentY}" width="${tableWidth}" height="${ROW_HEIGHT}" fill="${TABLE_ROW_ALT_BG}"/>`,
+          `<rect x="${TABLE_MARGIN_X}" y="${cursorY}" width="${tableWidth}" height="${ROW_HEIGHT}" fill="${TABLE_ROW_ALT_BG}"/>`,
         );
       }
       parts.push(
-        `<line x1="${TABLE_MARGIN_X}" y1="${currentY + ROW_HEIGHT}" x2="${TABLE_MARGIN_X + tableWidth}" y2="${currentY + ROW_HEIGHT}" stroke="${REPORT_SVG_BORDER_COLOR}"/>`,
+        `<line x1="${TABLE_MARGIN_X}" y1="${cursorY + ROW_HEIGHT}" x2="${TABLE_MARGIN_X + tableWidth}" y2="${cursorY + ROW_HEIGHT}" stroke="${REPORT_SVG_BORDER_COLOR}"/>`,
       );
       for (const [colIndex] of visibleColumns.entries()) {
         const raw = row[colIndex];
@@ -84,10 +84,10 @@ export function renderReportTableSvg({
         const x = TABLE_MARGIN_X + colIndex * colWidth + CELL_PAD_X;
         const truncated = truncateSvgText(cellText, maxCharsPerCell);
         parts.push(
-          `<text x="${x.toFixed(1)}" y="${currentY + 19}" font-family="${REPORT_SVG_FONT_FAMILY}" font-size="11" fill="${REPORT_SVG_TEXT_PRIMARY}">${escapeSvgXml(truncated)}</text>`,
+          `<text x="${x.toFixed(1)}" y="${cursorY + 19}" font-family="${REPORT_SVG_FONT_FAMILY}" font-size="11" fill="${REPORT_SVG_TEXT_PRIMARY}">${escapeSvgXml(truncated)}</text>`,
         );
       }
-      currentY += ROW_HEIGHT;
+      cursorY += ROW_HEIGHT;
     }
   }
 
@@ -102,14 +102,14 @@ export function renderReportTableSvg({
   }
   if (notes.length > 0) {
     parts.push(
-      `<text x="${TABLE_MARGIN_X}" y="${currentY + 18}" font-family="${REPORT_SVG_FONT_FAMILY}" font-size="10" fill="${REPORT_SVG_TEXT_MUTED}">${escapeSvgXml(notes.join(" · "))}</text>`,
+      `<text x="${TABLE_MARGIN_X}" y="${cursorY + 18}" font-family="${REPORT_SVG_FONT_FAMILY}" font-size="10" fill="${REPORT_SVG_TEXT_MUTED}">${escapeSvgXml(notes.join(" · "))}</text>`,
     );
-    currentY += 24;
+    cursorY += 24;
   }
 
   return wrapReportSvgFrame({
     width: REPORT_SVG_WIDTH,
-    height: currentY + 16,
+    height: cursorY + 16,
     title: title || "Table",
     subtitle,
     body: parts.join("\n"),
