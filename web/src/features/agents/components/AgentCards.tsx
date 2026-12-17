@@ -284,7 +284,7 @@ function SoftItem({ item, scope }: ItemProps) {
 }
 
 /** One card per agent: avatar, name, count, cost and trend. A card opens the agent. */
-export function AgentGalleryPreview({
+export function AgentCards({
   items,
   scope,
 }: {

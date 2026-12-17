@@ -21,9 +21,8 @@ import {
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { useAgentAccess } from "./hooks/useAgentAccess";
 import { agentNameSnapshotScope } from "./lib/nameSnapshot";
-import { AgentGallery } from "./components/AgentGallery";
 import { AgentDetail } from "./components/AgentDetail";
-import { AgentSplitView } from "./components/AgentSplitView";
+import { AgentGallery } from "./components/AgentGallery";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
@@ -77,9 +76,7 @@ function AgentsWorkspace({
     persistAsDefault: false,
   });
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
-  // The first card gallery stays reachable with `layout=cards`.
   const query = useRouter().query;
-  const cards = query.layout === "cards" && name === undefined;
   // An agent's page has no heading of its own, so the top bar names the way back.
   const backParams = new URLSearchParams();
   if (typeof query.dateRange === "string")
@@ -131,10 +128,9 @@ function AgentsWorkspace({
         />
       </PageHeaderControlsPortal>
       <AgentPeriod
-        key={projectId + ":" + (cards ? "cards" : "list") + ":" + rangeToken}
+        key={projectId + ":" + rangeToken}
         projectId={projectId}
         name={name}
-        cards={cards}
         scope={agentNameSnapshotScope(userId, projectId, rangeToken)}
         timeRange={timeRange}
         changePeriod={
@@ -151,7 +147,6 @@ function AgentsWorkspace({
 function AgentPeriod({
   projectId,
   name,
-  cards,
   scope,
   timeRange,
   changePeriod,
@@ -159,7 +154,6 @@ function AgentPeriod({
 }: {
   projectId: string;
   name: string | undefined;
-  cards: boolean;
   scope: string;
   timeRange: TimeRange;
   changePeriod?: () => void;
@@ -172,21 +166,6 @@ function AgentPeriod({
     return (
       <p className="p-3 text-sm">Select a bounded period to view agents.</p>
     );
-  const list = cards ? (
-    <AgentGallery
-      projectId={projectId}
-      scope={scope}
-      range={range}
-      changePeriod={changePeriod}
-    />
-  ) : (
-    <AgentSplitView
-      projectId={projectId}
-      scope={scope}
-      range={range}
-      changePeriod={changePeriod}
-    />
-  );
   return (
     <DashboardQuerySchedulerProvider store={scheduler}>
       {name !== undefined ? (
@@ -201,7 +180,12 @@ function AgentPeriod({
           />
         </div>
       ) : (
-        list
+        <AgentGallery
+          projectId={projectId}
+          scope={scope}
+          range={range}
+          changePeriod={changePeriod}
+        />
       )}
     </DashboardQuerySchedulerProvider>
   );
