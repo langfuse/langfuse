@@ -76,7 +76,8 @@ const SECTION_MATCHERS: Array<{
   },
   {
     id: "borders",
-    test: (n) => /^--(?:border|border-contrast|input|ring)$/.test(n),
+    test: (n) =>
+      /^--(?:border|border-hairline|border-contrast|input|ring)$/.test(n),
   },
   {
     id: "fills",
