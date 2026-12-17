@@ -83,6 +83,9 @@ export function EvaluatorMigrationDialog({
     capture("v4_migration:evals_manual_upgrade_clicked", {
       scope: isSingleEvaluator ? "single" : "bulk",
     });
+    // The parent closes the dialog itself, which skips the reset in
+    // `onOpenChange`.
+    setSelectedAction(null);
     onManualUpgrade();
   };
 
