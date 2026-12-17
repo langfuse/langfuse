@@ -138,6 +138,7 @@ export function ModelFormDialogContent({
         size="lg"
         actions={[
           {
+            id: "submit-model",
             type: "submit",
             form: formId,
             label: submitLabel,
