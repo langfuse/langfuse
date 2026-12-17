@@ -9,7 +9,13 @@ export function buildSessionTracePeekNavigationPath(
   next.delete("observation");
   next.delete("traceId");
   next.delete("timestamp");
-  next.set("peek", decodeURIComponent(entry.id));
+  let peekId = entry.id;
+  try {
+    peekId = decodeURIComponent(entry.id);
+  } catch {
+    // Keep raw entry.id when percent-decoding fails.
+  }
+  next.set("peek", peekId);
   next.set("aggregation", "trace");
   if (entry.params?.timestamp) next.set("timestamp", entry.params.timestamp);
   return `${pathname}?${next.toString()}`;
