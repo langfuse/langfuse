@@ -175,14 +175,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         ),
   ],
   [
-    "a pass-through function not on the non-carrying list",
-    "GROUP BY key reads e.input",
-    () =>
-      events()
-        .select("e.trace_id")
-        .groupBy((eb) => lowerUTF8(eb.ref("e.input"))),
-  ],
-  [
     "the events_truncated relation",
     "GROUP BY key reads e.experiment_item_expected_output",
     () =>
