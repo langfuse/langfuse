@@ -11,15 +11,35 @@ import {
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 
-const idField = z.string().min(1).optional();
+const idField = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "ID of an existing dataset to update, from listDatasets. With id, name can rename the dataset. Omit to create a dataset, or to update the one that already has this name.",
+  );
 
 const UpsertDatasetBaseSchema = z.object({
   id: idField,
-  name: z.string(),
+  name: z
+    .string()
+    .describe(
+      "Dataset name, unique in the project. Without id, an existing dataset with this name is updated instead of a second one being created.",
+    ),
   description: z.string().optional(),
   metadata: z.any().optional(),
-  inputSchema: z.any().optional(),
-  expectedOutputSchema: z.any().optional(),
+  inputSchema: z
+    .any()
+    .optional()
+    .describe(
+      "JSON Schema that every dataset item input must satisfy, as an object or a JSON string. Existing items are validated too. Pass null to remove it.",
+    ),
+  expectedOutputSchema: z
+    .any()
+    .optional()
+    .describe(
+      "JSON Schema that every dataset item expected output must satisfy, as an object or a JSON string. Existing items are validated too. Pass null to remove it.",
+    ),
 });
 
 const StringifiedDatasetJSONSchema = z
@@ -50,7 +70,7 @@ const UpsertDatasetInputSchema = PostDatasetsV2Body.extend({
 export const [upsertDatasetTool, handleUpsertDataset] = defineTool({
   name: "upsertDataset",
   description:
-    "Upsert a dataset, a named collection of input and optional expected-output examples for experiments and evaluations.",
+    "Create a dataset, or update it when it already exists (matched by id when given, otherwise by name). A dataset is a named collection of input and optional expected-output examples for experiments and evaluations.",
   action: "datasets:CUD",
   baseSchema: UpsertDatasetBaseSchema,
   inputSchema: UpsertDatasetInputSchema,

@@ -21,8 +21,17 @@ import {
 const OBSERVATION_MAX_RANGE_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
 
 const GetObservationBaseSchema = z.object({
-  observationId: z.string().min(1),
-  traceId: z.string().min(1).optional(),
+  observationId: z
+    .string()
+    .min(1)
+    .describe("ID of the observation, as returned by listObservations."),
+  traceId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "ID of the trace the observation belongs to. Optional, but pass it when known: it narrows the lookup.",
+    ),
   fromStartTime: isoDateTime({ offset: true }).describe(
     "Required inclusive lower bound on observation startTime, as an ISO 8601 timestamp with timezone (Z or an explicit offset). Must be before toStartTime; the elapsed duration must not exceed 90 days (2160 hours).",
   ),

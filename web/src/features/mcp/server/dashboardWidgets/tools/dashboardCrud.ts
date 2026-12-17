@@ -221,7 +221,7 @@ export const [updateDashboardWidgetTool, handleUpdateDashboardWidget] =
   defineTool({
     name: "updateDashboardWidget",
     description:
-      "Replace a widget definition with the current schema. Fetch getDashboardWidget first, then supply its id, expectedRevision and complete definition. A classic widget is upgraded on save; classic REST PATCH can no longer edit it. Use getDashboardWidgetGuide. Halo writes require approval.",
+      "Replace a widget definition with the current schema. Fetch getDashboardWidget first, then supply its id, expectedRevision and complete definition. A classic widget is upgraded on save; classic REST PATCH can no longer edit it. Use getDashboardWidgetGuide. Does the same as saveDashboardWidget with widgetId. Halo writes require approval.",
     action: "dashboards:CUD",
     baseSchema: dashboardWidgetPatchBaseSchema,
     inputSchema: dashboardWidgetPatchBaseSchema.extend({

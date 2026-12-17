@@ -6,6 +6,10 @@ import {
 } from "./tools/getMetricsSchema";
 import { queryMetricsTool, handleQueryMetrics } from "./tools/queryMetrics";
 
+/** isMetricsFeatureEnabled reports whether this deployment offers queryMetrics and getMetricsSchema. */
+export const isMetricsFeatureEnabled = (): boolean =>
+  env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true";
+
 export const metricsFeature = {
   name: "metrics",
   toolset: "metrics",
@@ -21,6 +25,5 @@ export const metricsFeature = {
       handler: handleGetMetricsSchema,
     },
   ],
-  isEnabled: async () =>
-    env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true",
+  isEnabled: async () => isMetricsFeatureEnabled(),
 } as const satisfies McpFeatureModule;

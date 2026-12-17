@@ -128,7 +128,7 @@ export const [createDashboardWidgetTool, handleCreateDashboardWidget] =
     name: "createDashboardWidget",
     action: "dashboards:CUD",
     description:
-      "Create a chart or Markdown widget using {definition: {schemaVersion: 1, kind, config}}. Read getDashboardWidgetGuide first. Classic view/metrics/chartType inputs are not accepted: use one query in a multiQuery definition instead. Place the returned id on a dashboard with addDashboardPlacement. Halo writes require approval.",
+      "Create a chart or Markdown widget using {definition: {schemaVersion: 1, kind, config}}. Read getDashboardWidgetGuide first. Classic view/metrics/chartType inputs are not accepted: use one query in a multiQuery definition instead. Place the returned id on a dashboard with addDashboardPlacement. Does the same as saveDashboardWidget without widgetId. Halo writes require approval.",
     baseSchema: z.strictObject({ definition: widgetDefinitionInput }),
     inputSchema: widgetCreateInput,
     annotations: { destructiveHint: true },

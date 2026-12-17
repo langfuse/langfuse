@@ -11,9 +11,20 @@ import { runMcpTool } from "../../../core/run-mcp-tool";
 
 const CreateCommentToolBaseSchema = z
   .object({
-    content: z.string().trim().min(1).max(5000),
-    objectId: z.string(),
-    objectType: z.enum(CommentObjectType),
+    content: z
+      .string()
+      .trim()
+      .min(1)
+      .max(5000)
+      .describe("Comment text, up to 5000 characters. Markdown is supported."),
+    objectId: z
+      .string()
+      .describe(
+        "ID of the trace, observation, session or prompt that objectType names.",
+      ),
+    objectType: z
+      .enum(CommentObjectType)
+      .describe("Kind of object the comment is attached to."),
     authorUserId: z.string().optional(),
   })
   .strict();

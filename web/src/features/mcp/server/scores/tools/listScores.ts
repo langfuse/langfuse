@@ -21,16 +21,56 @@ import {
 
 const ListScoresBaseSchema = z
   .object({
-    limit: z.number().int().gte(1).lte(100).default(50),
-    cursor: z.string().optional(),
-    scoreIds: z.array(z.string()).optional(),
-    name: z.array(z.string()).optional(),
-    source: z.array(ScoreSourceDomain).optional(),
-    dataType: z.array(ScoreDataTypeDomain).optional(),
+    limit: z
+      .number()
+      .int()
+      .gte(1)
+      .lte(100)
+      .default(50)
+      .describe("Number of scores to return (1-100, default: 50)"),
+    cursor: z
+      .string()
+      .optional()
+      .describe("meta.cursor returned by a previous listScores call"),
+    scoreIds: z
+      .array(z.string())
+      .optional()
+      .describe("Return only the scores with these IDs."),
+    name: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Score names to match exactly, such as the name of an evaluator or a feedback score. Any of the listed names matches.",
+      ),
+    source: z
+      .array(ScoreSourceDomain)
+      .optional()
+      .describe(
+        "How the score was created: API (SDK or API), EVAL (a Langfuse evaluator), or ANNOTATION (a human in the UI).",
+      ),
+    dataType: z
+      .array(ScoreDataTypeDomain)
+      .optional()
+      .describe(
+        "Value type of the scores to return. Needed for value, valueMin and valueMax.",
+      ),
     environment: z.array(z.string()).optional(),
-    configId: z.array(z.string()).optional(),
-    queueId: z.array(z.string()).optional(),
-    authorUserId: z.array(z.string()).optional(),
+    configId: z
+      .array(z.string())
+      .optional()
+      .describe("Score config IDs, from listScoreConfigs."),
+    queueId: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Annotation queue IDs, from listAnnotationQueues: scores created while reviewing items of these queues.",
+      ),
+    authorUserId: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "IDs of the Langfuse users who created the scores by annotating. Not the end user of the scored trace.",
+      ),
     value: z
       .array(z.coerce.string())
       .optional()
@@ -45,13 +85,25 @@ const ListScoresBaseSchema = z
       .number()
       .optional()
       .describe('inclusive, requires dataType: ["NUMERIC"]'),
-    traceId: z.array(z.string()).optional(),
-    sessionId: z.array(z.string()).optional(),
+    traceId: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Scores on these traces, including scores on their observations. Cannot be combined with sessionId or experimentId.",
+      ),
+    sessionId: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Scores attached to these sessions. Cannot be combined with traceId or experimentId.",
+      ),
     observationId: z.array(z.string()).optional().describe("requires traceId"),
     experimentId: z
       .array(z.string())
       .optional()
-      .describe("same ID as datasetRunId in createScore"),
+      .describe(
+        "Scores attached to these experiments; same ID as datasetRunId in createScore. Cannot be combined with traceId or sessionId.",
+      ),
     fromTimestamp: isoDateTime({ offset: true })
       .optional()
       .describe(
@@ -159,6 +211,7 @@ export const [listScoresTool, handleListScores] = defineTool({
   name: "listScores",
   description: [
     "Find scores in Langfuse.",
+    "Not for totals: to count or aggregate scores (average score by name, score counts over time), use queryMetrics when this server lists it. It computes on the server in one call.",
     "Use this to review quality, evaluation, or feedback scores for traces, observations, sessions, and experiments (dataset runs).",
     "Each score carries a polymorphic value matching its dataType (number, boolean, or string) and a subject describing what it scores: { kind: trace | observation | session | experiment, id }.",
     "Results are paginated with an opaque cursor: pass meta.cursor from the previous response to fetch the next page; a response without meta.cursor is the last page.",

@@ -49,6 +49,7 @@ import {
 import { context as otelContext } from "@opentelemetry/api";
 import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
 import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
+import { isMetricsFeatureEnabled } from "@/src/features/mcp/server/metrics";
 
 const MCP_SERVER_NAME = "langfuse";
 
@@ -63,14 +64,18 @@ const MCP_SERVER_INSTRUCTIONS = [
   "For conceptual Langfuse product guidance, SDK/API documentation, instrumentation help, or prompt-migration guidance, prefer the Langfuse docs MCP server or installed Langfuse agent skills when they are available.",
   "Discover bundled Langfuse skills with skills/list, retrieve metadata with skills/get, and read skill files with resources/read.",
 ];
+const MCP_METRICS_INSTRUCTION =
+  "To count, sum, average or group observations or scores, call queryMetrics; call getMetricsSchema first for the available fields. Do not page through listObservations or listScores to compute totals.";
 const MCP_FEEDBACK_INSTRUCTION =
   "To send feedback about Langfuse skills, MCP tools, CLI, docs, or public API, ask the user for permission and show the exact feedback payload; if they want a reply, include only an email address they explicitly provide in the feedback text; exclude secrets, customer/project data, trace payloads, and unrelated context, then call submitFeedback.";
 
 /** @internal */
 export const getMcpServerInstructions = (): string =>
-  isProductFeedbackAvailable()
-    ? [...MCP_SERVER_INSTRUCTIONS, MCP_FEEDBACK_INSTRUCTION].join("\n")
-    : MCP_SERVER_INSTRUCTIONS.join("\n");
+  [
+    ...MCP_SERVER_INSTRUCTIONS,
+    ...(isMetricsFeatureEnabled() ? [MCP_METRICS_INSTRUCTION] : []),
+    ...(isProductFeedbackAvailable() ? [MCP_FEEDBACK_INSTRUCTION] : []),
+  ].join("\n");
 
 /**
  * Records what a `tools/list` response costs the client: the number of tools

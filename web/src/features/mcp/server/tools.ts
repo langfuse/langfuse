@@ -40,7 +40,7 @@ import { reportsFeature } from "./reports";
 export const projectIdArgument = "projectId";
 
 const projectIdArgumentDescription =
-  "ID of the project to run this tool in. Take it from a Langfuse URL (`/project/<projectId>/...`) when the user gives one; otherwise call listProjects and match the project's name, and ask the user if more than one matches.";
+  "ID of the project to run this tool in, from a Langfuse URL (`/project/<projectId>/...`) or listProjects.";
 
 /** A tool's definition (for the MCP protocol) and its handler. */
 export interface RegisteredTool<TName extends string = string> {
