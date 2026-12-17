@@ -101,6 +101,23 @@ export function HaloAutomationDetail({
               {automation.instruction}
             </dd>
           </div>
+          <div className="space-y-1">
+            <dt className="text-muted-foreground font-bold">Notifications</dt>
+            <dd className="ph-no-capture flex flex-wrap items-center gap-2">
+              {automation.notificationDestination ? (
+                <>
+                  <span>
+                    Slack · #{automation.notificationDestination.channelName}
+                  </span>
+                  {!automation.notificationDestination.enabled && (
+                    <Badge text="Disabled" color="filled" />
+                  )}
+                </>
+              ) : (
+                <span className="text-muted-foreground">None</span>
+              )}
+            </dd>
+          </div>
         </dl>
       </section>
       {automation.isOwner && (

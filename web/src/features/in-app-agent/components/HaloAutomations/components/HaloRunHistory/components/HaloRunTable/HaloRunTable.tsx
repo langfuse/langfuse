@@ -1,4 +1,5 @@
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
   TableCard,
   type TableCardProps,
@@ -9,6 +10,15 @@ import { HaloRunStatus } from "../../../HaloRunStatus/HaloRunStatus";
 
 type HaloAutomationRun =
   RouterOutputs["inAppAgent"]["automations"]["history"]["runs"][number];
+
+const notificationBadgeProps = {
+  DELIVERED: { text: "Delivered", color: "success" },
+  PENDING: { text: "Pending", color: "filled" },
+  FAILED: { text: "Failed", color: "error" },
+} as const satisfies Record<
+  NonNullable<HaloAutomationRun["notification"]>["status"],
+  React.ComponentProps<typeof Badge>
+>;
 
 const columns: TableCardProps<HaloAutomationRun>["columns"] = [
   {
@@ -55,6 +65,18 @@ const columns: TableCardProps<HaloAutomationRun>["columns"] = [
     header: "Finished",
     size: 180,
     cell: ({ row }) => row.original.finishedAt?.toLocaleString() ?? "—",
+  },
+  {
+    id: "notification",
+    accessorKey: "notification",
+    header: "Notification",
+    size: 120,
+    cell: ({ row: { original: run } }) =>
+      run.notification ? (
+        <Badge {...notificationBadgeProps[run.notification.status]} />
+      ) : (
+        "—"
+      ),
   },
 ];
 

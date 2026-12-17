@@ -5,15 +5,16 @@ import {
   parseAutomationTriggers,
   previewAutomationSchedule,
 } from "@langfuse/shared/in-app-agent/server/automationSchedule";
+import { HaloAutomationNotificationDestinationInputSchema } from "@langfuse/shared/in-app-agent";
 import {
   applyHaloAutomationAction,
   createHaloAutomation,
+  getHaloAutomationDetail,
   getHaloAutomationHistory,
   getHaloAutomationTranscript,
   haloAutomationActionSchema,
   listHaloAutomations,
   saveHaloAutomation,
-  scheduleTriggers,
 } from "./automationService";
 import {
   createTRPCRouter,
@@ -73,6 +74,8 @@ const configInput = scheduleInput.omit({ cron: true }).extend({
   triggers: z.array(cronInput).min(1).max(10),
   name: z.string().trim().min(1).max(80),
   instruction: z.string().trim().min(1).max(32_000),
+  notificationDestination:
+    HaloAutomationNotificationDestinationInputSchema.nullable().optional(),
 });
 
 async function parseSchedule(triggers: string[], timeZone: string) {
@@ -116,33 +119,9 @@ export const haloAutomationRouter = createTRPCRouter({
     ),
   detail: readAutomationProcedure
     .input(automationInput)
-    .query(async ({ ctx, input }) => {
-      const automation = await ctx.prisma.haloAutomation.findFirst({
-        where: {
-          id: input.automationId,
-          projectId: input.projectId,
-        },
-        select: {
-          id: true,
-          createdByUserId: true,
-          instruction: true,
-          name: true,
-          triggers: scheduleTriggers,
-          deletedAt: true,
-          pausedAt: true,
-        },
-      });
-      if (!automation) {
-        throw new TRPCError({ code: "NOT_FOUND" });
-      }
-      const { createdByUserId, ...detail } = automation;
-      return {
-        ...detail,
-        isOwner: createdByUserId === ctx.session.user.id,
-        triggers: automation.triggers.map(({ cron }) => cron),
-        timeZone: automation.triggers[0]?.timeZone ?? "UTC",
-      };
-    }),
+    .query(({ ctx, input }) =>
+      getHaloAutomationDetail(ctx.prisma, ctx.session, input),
+    ),
   history: readAutomationProcedure
     .input(automationInput.extend({ cursor: z.string().optional() }))
     .query(({ ctx, input }) =>
