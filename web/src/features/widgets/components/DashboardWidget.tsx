@@ -1,6 +1,5 @@
 import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
@@ -24,6 +23,7 @@ import {
   toWidgetRenderChartConfig,
 } from "@/src/features/widgets/fns/widgetChartProps";
 import {
+  Check,
   PencilIcon,
   TrashIcon,
   CopyIcon,
@@ -44,7 +44,7 @@ import {
   downloadWidgetJson,
   type WidgetExportSource,
 } from "@/src/features/widgets/utils/import-export-utils";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { useCaptureWidgetHighCardinalityError } from "@/src/features/widgets/hooks/useWidgetQueryErrorCapture";
 import {
   mergeWidgetAndDashboardFilters,
@@ -121,6 +121,12 @@ export function DashboardWidget(
   return <ClassicDashboardWidget {...props} />;
 }
 
+function getCopyWidgetTitle(status: "idle" | "copied" | "failed"): string {
+  if (status === "copied") return "Copied";
+  if (status === "failed") return "Couldn't copy";
+  return "Copy widget";
+}
+
 function ClassicDashboardWidget({
   projectId,
   dashboardId,
@@ -170,6 +176,11 @@ function ClassicDashboardWidget({
   const agentScope = useDashboardAgentScope();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
+  const {
+    copy: copyToClipboard,
+    copyStatus,
+    isCopied,
+  } = useCopyToClipboard({ successDuration: 2_000 });
   const isV4 = readPath === "v4";
   const widget = api.dashboardWidgets.get.useQuery(
     {
@@ -536,7 +547,7 @@ function ClassicDashboardWidget({
 
   const handleCopyToClipboard = async () => {
     try {
-      await copyTextToClipboard(
+      await copyToClipboard(
         JSON.stringify(buildWidgetExport(widgetExportSource), null, 2),
       );
       capture("dashboard:widget_copied_to_clipboard", {
@@ -545,19 +556,11 @@ function ClassicDashboardWidget({
         widget_id: placement.widgetId,
         dashboard_id: dashboardId,
       });
-      showSuccessToast({
-        operation: "widget.copy",
-        title: "Widget copied",
-        description: "Paste it on any dashboard with Cmd/Ctrl+V.",
-      });
     } catch {
-      showErrorToast("Copy failed", "Could not write to the clipboard.", {
-        operation: "widget.copy",
-        errorOrigin: "frontend",
-        errorCategory: "permission",
-      });
+      // Clipboard failure is reflected inline on the menu item.
     }
   };
+  const copyItemTitle = getCopyWidgetTitle(copyStatus.kind);
 
   const handleDownloadJson = () => {
     downloadWidgetJson(widgetExportSource);
@@ -665,9 +668,16 @@ function ClassicDashboardWidget({
             {
               type: "item",
               id: "copy",
-              title: "Copy widget",
-              icon: CopyIcon,
-              onClick: handleCopyToClipboard,
+              title: copyItemTitle,
+              description:
+                copyStatus.kind === "failed"
+                  ? "Clipboard unavailable"
+                  : undefined,
+              icon: isCopied ? Check : CopyIcon,
+              onClick: () => {
+                handleCopyToClipboard();
+                return false;
+              },
             },
             ...(!showDuplicateButton && duplicate
               ? [
