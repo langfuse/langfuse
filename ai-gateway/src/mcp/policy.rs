@@ -54,12 +54,15 @@ impl McpToolPolicySet {
     }
 
     /// Evaluates a `tools/call` target name; fails closed when a restricted policy
-    /// receives a call with a missing/blank tool name.
+    /// receives a missing, blank, or untrimmed tool name (preventing whitespace
+    /// bypasses against upstream servers that trim `params.name`).
     pub(crate) fn allows_call(&self, server_name: &str, tool_name: Option<&str>) -> bool {
         if self.is_unrestricted(server_name) {
             return true;
         }
-        tool_name.is_some_and(|name| self.allows_tool(&server_name.to_lowercase(), name))
+        tool_name
+            .filter(|name| !name.is_empty() && name.trim() == *name)
+            .is_some_and(|name| self.allows_tool(&server_name.to_lowercase(), name))
     }
 }
 
@@ -135,6 +138,8 @@ mod tests {
 
         assert!(policy_set.allows_call("github", Some("list_issues")));
         assert!(!policy_set.allows_call("github", Some("delete_repo")));
+        assert!(!policy_set.allows_call("github", Some(" delete_repo")));
+        assert!(!policy_set.allows_call("github", Some("list_issues ")));
         assert!(policy_set.allows_call("linear", Some("list_issues")));
         assert!(!policy_set.allows_call("linear", Some("create_issue")));
         assert!(!policy_set.allows_call("notion", Some("search")));

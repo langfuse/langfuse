@@ -39,10 +39,17 @@ function describeTerm(
   }
   const separator = term.indexOf(":");
   if (separator === -1) {
-    return `${itemPlural} matching ${term} from any ${sourceSingular}`;
+    return term.startsWith("*")
+      ? `${itemPlural} matching ${term} from any ${sourceSingular}`
+      : `${itemPlural} matching ${term}`;
   }
   const sourceName = term.slice(0, separator);
   const item = term.slice(separator + 1);
+  if (sourceName === "*") {
+    return item === "*"
+      ? `all ${itemPlural}`
+      : `${itemPlural} matching ${item} from any ${sourceSingular}`;
+  }
   if (sourceName.includes("*")) {
     return `${itemPlural} matching ${term}`;
   }
