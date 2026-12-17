@@ -1321,8 +1321,8 @@ jobs:
     # - web/worker: worker/Dockerfile toolchain with OPENSSL_FORCE_FIPS_MODE=1,
     #   which puts Red Hat's OpenSSL in FIPS mode without a FIPS kernel so
     #   non-approved algorithms (md5, ...) fail with ERR_OSSL_EVP_UNSUPPORTED.
-    # - ai-gateway: ai-gateway/Dockerfile toolchain with AWS-LC-FIPS and
-    #   LANGFUSE_REQUIRE_FIPS=true.
+    # - ai-gateway: ai-gateway/Dockerfile toolchain built and tested with
+    #   --features fips against AWS-LC-FIPS on UBI 9.
     # Compatibility signal; not part of the required merge gate.
     timeout-minutes: 45
     runs-on: ${{ matrix.runner }}
@@ -1452,7 +1452,7 @@ jobs:
         run: |
           if [ "$SUITE" = "ai-gateway" ]; then
             docker run --rm \
-              -e CI -e LANGFUSE_REQUIRE_FIPS=true \
+              -e CI \
               -v "$PWD:/src:ro" \
               langfuse-fips-toolchain \
               bash /src/scripts/ci/fips-tests.sh "$SUITE"

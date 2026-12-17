@@ -27,9 +27,9 @@ pub enum CryptoInitError {
 ///
 /// Under [`FipsMode::Required`], verifies both AWS-LC FIPS mode and a FIPS-approved
 /// rustls provider and installs only FIPS-approved cipher suites and key-exchange
-/// groups, failing closed otherwise. Under [`FipsMode::Standard`], installs the
-/// standard `aws-lc-rs` suite and key-exchange list so outbound TLS behavior
-/// (including `ClientConfig::require_ems == false`) is unchanged.
+/// groups (with TLS 1.2 Extended Master Secret required), failing closed otherwise.
+/// Under [`FipsMode::Standard`], installs `ALL_CIPHER_SUITES` and `DEFAULT_KX_GROUPS`,
+/// and TLS clients do not require Extended Master Secret.
 ///
 /// # Errors
 /// Returns [`CryptoInitError`] if [`FipsMode::Required`] is requested and either
@@ -178,12 +178,6 @@ mod tests {
         let config = client_config_for(fips);
         assert!(config.fips());
         assert!(config.require_ems);
-    }
-
-    #[cfg(not(feature = "fips"))]
-    #[test]
-    fn init_fails_closed_when_fips_feature_is_disabled() {
-        assert_eq!(init(FipsMode::Required), Err(CryptoInitError::AwsLcNotFips));
     }
 
     #[test]

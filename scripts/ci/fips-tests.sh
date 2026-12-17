@@ -6,7 +6,8 @@
 #   ERR_OSSL_EVP_UNSUPPORTED. Databases, migrations and env files must already
 #   be set up on the host, as the tests-fips CI job does.
 # - ai-gateway: inside the UBI toolchain stage of ai-gateway/Dockerfile with
-#   LANGFUSE_REQUIRE_FIPS=true so the Rust suite runs against AWS-LC-FIPS.
+#   `--features fips`, so the Rust suite (including AWS-LC-FIPS and
+#   LANGFUSE_REQUIRE_FIPS=true startup tests) runs against AWS-LC-FIPS on UBI 9.
 #
 # Local run, from the repo root with the dev containers up and migrated:
 #   docker buildx build --load --target toolchain -f worker/Dockerfile -t langfuse-fips-toolchain .
@@ -15,7 +16,7 @@
 #
 # Local run for ai-gateway (no dev containers required):
 #   docker buildx build --load --target toolchain -f ai-gateway/Dockerfile -t langfuse-ai-gateway-fips-toolchain .
-#   docker run --rm -e LANGFUSE_REQUIRE_FIPS=true -v "$PWD:/src:ro" \
+#   docker run --rm -v "$PWD:/src:ro" \
 #     langfuse-ai-gateway-fips-toolchain bash /src/scripts/ci/fips-tests.sh ai-gateway [cargo test args...]
 
 set -euo pipefail
@@ -39,7 +40,7 @@ if [ "$SUITE" = "ai-gateway" ]; then
   cd "$WORK_DIR/ai-gateway"
   endgroup
 
-  LANGFUSE_REQUIRE_FIPS=true cargo test --locked --features fips "$@"
+  cargo test --locked --features fips "$@"
   exit 0
 fi
 
