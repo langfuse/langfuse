@@ -230,253 +230,258 @@ export function HaloAutomationDialog({
         },
       ]}
     >
-      <section className="ph-no-capture rounded border p-4">
-        <Form id={fieldId} density="compact" onSubmit={submit} actions={[]}>
-          <Form.InputField
-            control={control}
-            name="name"
-            label="Name"
-            placeholder="e.g. Daily trace summary"
-            required
-            maxLength={80}
-          />
-          <Form.CompositeField label="Triggers" required>
-            <div className="divide-y rounded-lg border">
-              {fields.map((trigger, index) => (
-                <HaloAutomationTrigger
-                  key={trigger.id}
-                  control={control}
-                  index={index}
-                  onRemove={
-                    fields.length > 1
-                      ? () => {
-                          remove(index);
-                        }
-                      : undefined
-                  }
-                />
-              ))}
-              <div className="px-1 py-2">
-                <DropdownMenu
-                  ariaLabel="Trigger type"
-                  disabled={fields.length >= 10}
-                  items={triggerOptions.map(({ id, title, cron }) => ({
-                    id,
-                    title,
-                    type: "item",
-                    onClick: () => {
-                      append({ cron }, { shouldFocus: false });
-                    },
-                  }))}
-                >
-                  {({ getTriggerProps }) => (
-                    <Button
-                      {...getTriggerProps()}
-                      variant="ghost"
-                      size="sm"
-                      icon={PlusIcon}
-                      text="Add trigger"
-                      disabled={fields.length >= 10}
-                    />
-                  )}
-                </DropdownMenu>
+      <Dialog.Body>
+        <section className="ph-no-capture rounded border p-4">
+          <Form id={fieldId} density="compact" onSubmit={submit} actions={[]}>
+            <Form.InputField
+              control={control}
+              name="name"
+              label="Name"
+              placeholder="e.g. Daily trace summary"
+              required
+              maxLength={80}
+            />
+            <Form.CompositeField label="Triggers" required>
+              <div className="divide-y rounded-lg border">
+                {fields.map((trigger, index) => (
+                  <HaloAutomationTrigger
+                    key={trigger.id}
+                    control={control}
+                    index={index}
+                    onRemove={
+                      fields.length > 1
+                        ? () => {
+                            remove(index);
+                          }
+                        : undefined
+                    }
+                  />
+                ))}
+                <div className="px-1 py-2">
+                  <DropdownMenu
+                    ariaLabel="Trigger type"
+                    disabled={fields.length >= 10}
+                    items={triggerOptions.map(({ id, title, cron }) => ({
+                      id,
+                      title,
+                      type: "item",
+                      onClick: () => {
+                        append({ cron }, { shouldFocus: false });
+                      },
+                    }))}
+                  >
+                    {({ getTriggerProps }) => (
+                      <Button
+                        {...getTriggerProps()}
+                        variant="ghost"
+                        size="sm"
+                        icon={PlusIcon}
+                        text="Add trigger"
+                        disabled={fields.length >= 10}
+                      />
+                    )}
+                  </DropdownMenu>
+                </div>
               </div>
-            </div>
-          </Form.CompositeField>
-          <Form.Field
-            control={control}
-            name="instruction"
-            label="Instruction"
-            required
-          >
-            {({ inputDescribedById, error: fieldError, ...field }) => (
-              <Textarea
-                {...field}
-                placeholder="e.g. Summarize yesterday’s trace errors and highlight recurring issues."
-                aria-describedby={inputDescribedById}
-                aria-invalid={Boolean(fieldError)}
-              />
-            )}
-          </Form.Field>
-          <div className="space-y-3 rounded-md border p-3">
+            </Form.CompositeField>
             <Form.Field
               control={control}
-              name="notificationMode"
-              label="Notifications"
-              sublabel="When enabled, Halo can create a notification with optional report charts and tables to deliver after a successful run."
+              name="instruction"
+              label="Instruction"
+              required
             >
-              {({ value, onChange }) => (
-                <SelectInput
-                  aria-label="Notification destination"
-                  placeholder="Select a destination"
-                  options={notificationOptions}
-                  value={value}
-                  onValueChange={(next) => {
-                    onChange(next);
-                    setTestResult(undefined);
-                  }}
+              {({ inputDescribedById, error: fieldError, ...field }) => (
+                <Textarea
+                  {...field}
+                  placeholder="e.g. Summarize yesterday’s trace errors and highlight recurring issues."
+                  aria-describedby={inputDescribedById}
+                  aria-invalid={Boolean(fieldError)}
                 />
               )}
             </Form.Field>
-            {notificationMode === "slack" &&
-              (slack.status === "disconnected" ? (
-                <Form.CompositeField
-                  label="Slack channel"
-                  sublabel={[
-                    "Connect your Slack workspace to deliver automation notifications.",
-                    !slack.canManageIntegration &&
-                      "Ask a project admin to connect Slack.",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  <div className="flex flex-col gap-2">
-                    <div className="flex">
-                      <Button
-                        type="button"
-                        variant="primary"
-                        icon={SiSlack}
-                        text={
-                          slack.isConnecting ? "Connecting..." : "Connect Slack"
-                        }
-                        disabled={!slack.canConnect || slack.isConnecting}
-                        onClick={slack.onConnect}
-                      />
-                    </div>
-                    <Form.Error announce message={slack.connectError} />
-                  </div>
-                </Form.CompositeField>
-              ) : (
-                <>
-                  <Form.Field
-                    control={control}
-                    name="slackChannelId"
-                    label="Slack channel"
-                    description={[
-                      {
-                        type: "text",
-                        text: "Select the Slack channel where notifications will be delivered. For private channels, invite the app with ",
-                      },
-                      { type: "code", text: "/invite @Langfuse" },
-                      { type: "text", text: "." },
-                    ]}
-                  >
-                    {(field) => (
-                      <ChannelSelectorView
-                        {...(slack.status === "connected"
-                          ? slack.channelSelector
-                          : {
-                              channelsData: null,
-                              isLoading: true,
-                              hasError: false,
-                              isRefreshing: false,
-                              onRefresh: () => {},
-                              disabled: true,
-                            })}
-                        id={field.id}
-                        aria-describedby={field.inputDescribedById}
-                        aria-invalid={Boolean(field.error)}
-                        selectedChannelId={slackChannelId}
-                        selectedChannel={selectedChannel}
-                        onChannelSelect={(channel) => {
-                          setTestResult(undefined);
-                          selectChannel(channel);
-                        }}
-                        placeholder="Select a channel"
-                      />
-                    )}
-                  </Form.Field>
-                  {selectedChannel && slack.status === "connected" && (
-                    <div className="flex items-center gap-3">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        text="Test channel"
-                        loading={slack.isTesting}
-                        onClick={async () => {
-                          const result =
-                            await slack.onTestChannel(selectedChannel);
-                          setTestResult(result);
-                          if (result.status === "sent") {
-                            selectChannel({
-                              ...selectedChannel,
-                              id: result.channel.id,
-                              name: result.channel.name ?? selectedChannel.name,
-                            });
-                          }
-                        }}
-                      />
-                      <TestChannelStatus result={testResult} />
-                    </div>
-                  )}
-                </>
-              ))}
-          </div>
-          <details
-            ref={advancedRef}
-            className="group bg-muted/50 rounded-md border"
-            onInvalid={() => {
-              if (advancedRef.current) {
-                advancedRef.current.open = true;
-              }
-            }}
-          >
-            <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-bold [&::-webkit-details-marker]:hidden">
-              Advanced
-              <ChevronDown
-                size="sm"
-                aria-hidden
-                __rawClassName="group-open:rotate-180"
-              />
-            </summary>
-            <div className="border-t p-3">
+            <div className="space-y-3 rounded-md border p-3">
               <Form.Field
                 control={control}
-                name="timeZone"
-                label="Time zone"
-                required
+                name="notificationMode"
+                label="Notifications"
+                sublabel="When enabled, Halo can create a notification with optional report charts and tables to deliver after a successful run."
               >
-                {({
-                  inputDescribedById,
-                  error: fieldError,
-                  value,
-                  onChange,
-                  id,
-                  ref,
-                  onBlur,
-                }) => (
-                  <ControlledSelectInput
-                    id={id}
-                    ref={ref}
-                    onBlur={onBlur}
-                    aria-describedby={inputDescribedById}
-                    aria-invalid={Boolean(fieldError)}
-                    error={Boolean(fieldError)}
-                    value={value ? { label: value, value } : null}
-                    onValueChange={(option) => {
-                      onChange(option.value);
+                {({ value, onChange }) => (
+                  <SelectInput
+                    aria-label="Notification destination"
+                    placeholder="Select a destination"
+                    options={notificationOptions}
+                    value={value}
+                    onValueChange={(next) => {
+                      onChange(next);
+                      setTestResult(undefined);
                     }}
-                    placeholder="Select a time zone"
-                    options={timeZoneOptions}
-                    emptyMessage="No matching time zones."
-                    openState={{
-                      open: timeZoneOpen,
-                      onOpenChange: setTimeZoneOpen,
-                    }}
-                    search={{
-                      placeholder: "Search time zones",
-                      value: timeZoneSearch,
-                      onValueChange: setTimeZoneSearch,
-                    }}
-                    virtualized
                   />
                 )}
               </Form.Field>
+              {notificationMode === "slack" &&
+                (slack.status === "disconnected" ? (
+                  <Form.CompositeField
+                    label="Slack channel"
+                    sublabel={[
+                      "Connect your Slack workspace to deliver automation notifications.",
+                      !slack.canManageIntegration &&
+                        "Ask a project admin to connect Slack.",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  >
+                    <div className="flex flex-col gap-2">
+                      <div className="flex">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          icon={SiSlack}
+                          text={
+                            slack.isConnecting
+                              ? "Connecting..."
+                              : "Connect Slack"
+                          }
+                          disabled={!slack.canConnect || slack.isConnecting}
+                          onClick={slack.onConnect}
+                        />
+                      </div>
+                      <Form.Error announce message={slack.connectError} />
+                    </div>
+                  </Form.CompositeField>
+                ) : (
+                  <>
+                    <Form.Field
+                      control={control}
+                      name="slackChannelId"
+                      label="Slack channel"
+                      description={[
+                        {
+                          type: "text",
+                          text: "Select the Slack channel where notifications will be delivered. For private channels, invite the app with ",
+                        },
+                        { type: "code", text: "/invite @Langfuse" },
+                        { type: "text", text: "." },
+                      ]}
+                    >
+                      {(field) => (
+                        <ChannelSelectorView
+                          {...(slack.status === "connected"
+                            ? slack.channelSelector
+                            : {
+                                channelsData: null,
+                                isLoading: true,
+                                hasError: false,
+                                isRefreshing: false,
+                                onRefresh: () => {},
+                                disabled: true,
+                              })}
+                          id={field.id}
+                          aria-describedby={field.inputDescribedById}
+                          aria-invalid={Boolean(field.error)}
+                          selectedChannelId={slackChannelId}
+                          selectedChannel={selectedChannel}
+                          onChannelSelect={(channel) => {
+                            setTestResult(undefined);
+                            selectChannel(channel);
+                          }}
+                          placeholder="Select a channel"
+                        />
+                      )}
+                    </Form.Field>
+                    {selectedChannel && slack.status === "connected" && (
+                      <div className="flex items-center gap-3">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          text="Test channel"
+                          loading={slack.isTesting}
+                          onClick={async () => {
+                            const result =
+                              await slack.onTestChannel(selectedChannel);
+                            setTestResult(result);
+                            if (result.status === "sent") {
+                              selectChannel({
+                                ...selectedChannel,
+                                id: result.channel.id,
+                                name:
+                                  result.channel.name ?? selectedChannel.name,
+                              });
+                            }
+                          }}
+                        />
+                        <TestChannelStatus result={testResult} />
+                      </div>
+                    )}
+                  </>
+                ))}
             </div>
-          </details>
-          <Form.Error announce message={error} />
-        </Form>
-      </section>
+            <details
+              ref={advancedRef}
+              className="group bg-muted/50 rounded-md border"
+              onInvalid={() => {
+                if (advancedRef.current) {
+                  advancedRef.current.open = true;
+                }
+              }}
+            >
+              <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-bold [&::-webkit-details-marker]:hidden">
+                Advanced
+                <ChevronDown
+                  size="sm"
+                  aria-hidden
+                  __rawClassName="group-open:rotate-180"
+                />
+              </summary>
+              <div className="border-t p-3">
+                <Form.Field
+                  control={control}
+                  name="timeZone"
+                  label="Time zone"
+                  required
+                >
+                  {({
+                    inputDescribedById,
+                    error: fieldError,
+                    value,
+                    onChange,
+                    id,
+                    ref,
+                    onBlur,
+                  }) => (
+                    <ControlledSelectInput
+                      id={id}
+                      ref={ref}
+                      onBlur={onBlur}
+                      aria-describedby={inputDescribedById}
+                      aria-invalid={Boolean(fieldError)}
+                      error={Boolean(fieldError)}
+                      value={value ? { label: value, value } : null}
+                      onValueChange={(option) => {
+                        onChange(option.value);
+                      }}
+                      placeholder="Select a time zone"
+                      options={timeZoneOptions}
+                      emptyMessage="No matching time zones."
+                      openState={{
+                        open: timeZoneOpen,
+                        onOpenChange: setTimeZoneOpen,
+                      }}
+                      search={{
+                        placeholder: "Search time zones",
+                        value: timeZoneSearch,
+                        onValueChange: setTimeZoneSearch,
+                      }}
+                      virtualized
+                    />
+                  )}
+                </Form.Field>
+              </div>
+            </details>
+            <Form.Error announce message={error} />
+          </Form>
+        </section>
+      </Dialog.Body>
     </Dialog>
   );
 }
