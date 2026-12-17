@@ -1,9 +1,3 @@
-export const getShortLocalTimezone = () => {
-  return new Date()
-    .toLocaleTimeString("en-us", { timeZoneName: "short" })
-    .split(" ")[2];
-};
-
 export const getTimezoneDetails = () => {
   const longLocalTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const location = longLocalTz.replace(/_/g, " ");
