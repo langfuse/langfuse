@@ -3,7 +3,7 @@ import { type Adapter, type AdapterPayload, errors } from "oidc-provider";
 
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 
-import { findAdminClientMetadata } from "./clients";
+import { findClientMetadata } from "./clients";
 import { hashOAuthCredential as tokenRecordId } from "./config";
 import { revokeGrant } from "./grants";
 
@@ -38,8 +38,8 @@ const mayRetry = (token: { consumedAt: Date | null; retriedAt: Date | null }) =>
 /**
  * PrismaOidcAdapter stores the authorization server's state in typed tables:
  * grants and tokens, keyed by a hash of the token, and short-lived flow state,
- * where authorization codes are hashed too. Clients registered by an admin
- * are read from oauth_clients; nothing registers a client through it.
+ * where authorization codes are hashed too. Clients are built in or known by
+ * their metadata document; nothing registers a client through it.
  */
 export class PrismaOidcAdapter implements Adapter {
   constructor(private readonly model: string) {}
@@ -55,7 +55,9 @@ export class PrismaOidcAdapter implements Adapter {
   ): Promise<void> {
     const expiresAt = new Date(Date.now() + expiresIn * 1000);
     if (this.model === "Client") {
-      throw new Error("OAuth clients are registered by an admin");
+      throw new Error(
+        "OAuth clients are built in or known by their metadata document",
+      );
     }
     if (this.model === "Grant") {
       const resources = (payload.resources ?? {}) as Record<string, string>;
@@ -137,7 +139,7 @@ export class PrismaOidcAdapter implements Adapter {
   }
 
   async find(id: string): Promise<AdapterPayload | undefined> {
-    if (this.model === "Client") return findAdminClientMetadata(id);
+    if (this.model === "Client") return findClientMetadata(id);
     if (this.model === "Grant") {
       const grant = await prisma.oAuthGrant.findUnique({ where: { id } });
       return grant && isLive(grant)

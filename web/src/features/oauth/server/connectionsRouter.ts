@@ -38,7 +38,6 @@ export const oauthConnectionsRouter = createTRPCRouter({
             name: true,
             clientId: true,
             registration: true,
-            isVerified: true,
           },
         },
         organizationMembership: {
@@ -56,8 +55,7 @@ export const oauthConnectionsRouter = createTRPCRouter({
           grant.client.registration === "CIMD"
             ? (URL.parse(grant.client.clientId)?.host ?? null)
             : null,
-        verified:
-          grant.client.registration === "ADMIN" && grant.client.isVerified,
+        verified: grant.client.registration === "BUILT_IN",
         organization: grant.organizationMembership.organization,
         access: accessOf(grant.scopes),
         createdAt: grant.createdAt,

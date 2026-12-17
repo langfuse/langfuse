@@ -10,11 +10,12 @@
 //
 // Options (flag or environment variable):
 //   --host        LANGFUSE_HOST              Langfuse URL, default https://cloud.langfuse.com
-//   --client-id   LANGFUSE_OAUTH_CLIENT_ID   the OAuth application to sign in with
+//   --client-id   LANGFUSE_OAUTH_CLIENT_ID   the OAuth application to sign in with,
+//                                            default Langfuse's built-in langfuse-ai-gateway
 //   --port        LANGFUSE_OAUTH_PORT        loopback port of the callback, default 8976
 //   --no-browser                             print the sign-in URL instead of opening it
 //
-// The application must be registered with the redirect URI
+// Another application must be registered with the redirect URI
 // http://127.0.0.1:<port>/callback and the scope gateway:invoke.
 //
 // Claude Code, in ~/.claude/settings.json:
@@ -37,6 +38,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const SCOPE = "gateway:invoke";
+// Every Langfuse instance knows this client; see BUILT_IN_CLIENTS in web/src/features/oauth/server/clients.ts.
+const BUILT_IN_CLIENT_ID = "langfuse-ai-gateway";
 // Claude Code asks again after five minutes by default, so a token handed out
 // must outlive that; one closer to expiry than this is refreshed first.
 const REFRESH_BEFORE_EXPIRY_MS = 10 * 60 * 1000;
@@ -62,6 +65,12 @@ const host = (
   process.env.LANGFUSE_HOST ??
   "https://cloud.langfuse.com"
 ).replace(/\/+$/, "");
+/** clientIdFor picks the application: a flag, the environment, the saved sign-in's, or the built-in one. */
+const clientIdFor = (state) =>
+  flag("client-id") ??
+  process.env.LANGFUSE_OAUTH_CLIENT_ID ??
+  state?.clientId ??
+  BUILT_IN_CLIENT_ID;
 const port = Number(flag("port") ?? process.env.LANGFUSE_OAUTH_PORT ?? 8976);
 const redirectUri = `http://127.0.0.1:${port}/callback`;
 
@@ -182,11 +191,6 @@ function openBrowser(url) {
 
 /** login runs the authorization code flow with PKCE, receiving the code on a loopback port. */
 async function login(clientId) {
-  if (!clientId) {
-    fail(
-      "no OAuth application: pass --client-id or set LANGFUSE_OAUTH_CLIENT_ID",
-    );
-  }
   const metadata = await discover();
   const verifier = randomBytes(48).toString("base64url");
   const state = randomBytes(16).toString("base64url");
@@ -276,10 +280,7 @@ async function validToken() {
     const state = readState();
     if (fresh(state)) return state.accessToken;
 
-    const clientId =
-      flag("client-id") ??
-      process.env.LANGFUSE_OAUTH_CLIENT_ID ??
-      state?.clientId;
+    const clientId = clientIdFor(state);
     if (state?.refreshToken && state.clientId === clientId) {
       const metadata = await discover();
       const { ok, body } = await tokenRequest(metadata, {
@@ -341,13 +342,7 @@ switch (command) {
     process.stdout.write(`${await validToken()}\n`);
     break;
   case "login":
-    await withLock(() =>
-      login(
-        flag("client-id") ??
-          process.env.LANGFUSE_OAUTH_CLIENT_ID ??
-          readState()?.clientId,
-      ),
-    );
+    await withLock(() => login(clientIdFor(readState())));
     say("Signed in.");
     break;
   case "status":

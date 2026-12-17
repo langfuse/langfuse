@@ -5439,8 +5439,8 @@ describe("AI gateway control plane", () => {
     });
     const client = await prisma.oAuthClient.create({
       data: {
-        clientId: `lf_oauth_${randomUUID()}`,
-        registration: "ADMIN",
+        clientId: `gateway-tool-${randomUUID()}`,
+        registration: "BUILT_IN",
         name: "Gateway tool",
         redirectUris: ["http://127.0.0.1/callback"],
         allowedScopes: ["gateway:invoke"],
