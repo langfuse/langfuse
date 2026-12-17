@@ -46,7 +46,10 @@ import {
   type InAppAgentActivityByConversationId,
 } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import { InAppAgentActivityNotifications } from "@/src/features/in-app-agent/components/InAppAgentActivityNotifications";
-import { InAppAgentBackgroundClient } from "@/src/features/in-app-agent/lib/backgroundAgentClient";
+import {
+  IN_APP_AGENT_TOOL_ERROR_METADATA_KEY,
+  InAppAgentBackgroundClient,
+} from "@/src/features/in-app-agent/lib/backgroundAgentClient";
 import {
   BackgroundExecutionSessionController,
   isCancellableBackgroundRun,
@@ -814,7 +817,8 @@ function InAppAiAgentProviderInner({
                 {
                   toolCallId,
                   toolName,
-                  toolError: event.metadata?.["langfuse.toolError"],
+                  toolError:
+                    event.metadata?.[IN_APP_AGENT_TOOL_ERROR_METADATA_KEY],
                   toolResult: event.content,
                 },
               ],

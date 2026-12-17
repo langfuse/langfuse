@@ -791,6 +791,7 @@ const selectionColumns: LangfuseColumnDef<TraceRow>[] = [
     size: 40,
     enableSorting: false,
     isFixedPosition: true,
+    isPinnedLeft: true,
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}

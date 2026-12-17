@@ -9,13 +9,13 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
-import { GatewayPolicyRepository } from "@/src/features/ai-gateway/server/policies/gatewayPolicyRepository";
 import {
   type GatewayAssignedPolicyRecord,
   type GatewayPolicyBulkTarget,
   type GatewayPolicyRow,
   GatewayPolicyService,
   type GatewayPolicyTypeSpec,
+  parseAssignedAccessPolicies,
 } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
 import {
   type GatewayEffectiveModelAccessPolicy,
@@ -57,23 +57,11 @@ const MODEL_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayModelAccessConfig> 
 export function parseAssignedModelAccessPolicies(
   assigned: readonly GatewayAssignedPolicyRecord[],
 ): GatewayEffectiveModelAccessPolicy[] {
-  const modelAccess = assigned.filter(
-    (policy) => policy.type === "MODEL_ACCESS",
-  );
-  const specific = modelAccess.filter((policy) => !policy.isOrgWide);
-  // Select the active tier before parsing configs so a malformed specific
-  // policy fails closed instead of falling back to the org-wide default.
-  const active =
-    specific.length > 0
-      ? specific
-      : modelAccess.filter((policy) => policy.isOrgWide);
-
-  const result: GatewayEffectiveModelAccessPolicy[] = [];
-  for (const policy of active) {
-    const parsed = parseEffectivePolicyConfig(policy.id, policy.config);
-    if (parsed) result.push(parsed);
-  }
-  return result;
+  return parseAssignedAccessPolicies(
+    assigned,
+    "MODEL_ACCESS",
+    GatewayModelAccessConfigSchema,
+  ).map(toEffectiveModelAccessPolicy);
 }
 
 export class GatewayModelAccessPolicyService {
@@ -135,29 +123,16 @@ export class GatewayModelAccessPolicyService {
       userId: string;
     },
   ) {
-    if (params.existingConnectionCount > 0) return;
-    const repo = new GatewayPolicyRepository(tx);
-    await repo.lockOrganizationForPolicyType(
-      params.organizationId,
-      "MODEL_ACCESS",
-    );
-    const existingCount = await repo.countByOrganization({
+    await this.policies.ensureDefaultPolicy(tx, MODEL_ACCESS_POLICY_SPEC, {
       organizationId: params.organizationId,
-      type: "MODEL_ACCESS",
-    });
-    if (existingCount > 0) return;
-
-    await repo.create({
-      organizationId: params.organizationId,
-      type: "MODEL_ACCESS",
+      existingResourceCount: params.existingConnectionCount,
       name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
       config: {
         modelPatterns: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
         onlyPricedModels: true,
         ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
       },
-      assignments: [{ scope: "ORGANIZATION" }],
-      createdBy: params.userId,
+      userId: params.userId,
     });
   }
 
@@ -168,17 +143,10 @@ export class GatewayModelAccessPolicyService {
     limit: number;
     viewer: { canManageGateway: boolean; userId: string };
   }) {
-    const [page, defaultPolicyId] = await Promise.all([
-      this.policies.list(MODEL_ACCESS_POLICY_SPEC, params),
-      this.policies.findDefaultPolicyId(
-        MODEL_ACCESS_POLICY_SPEC,
-        params.organizationId,
-      ),
-    ]);
+    const page = await this.policies.list(MODEL_ACCESS_POLICY_SPEC, params);
     return {
       ...page,
       policies: page.policies.map(toModelAccessPolicyRow),
-      defaultPolicyId,
     };
   }
 
@@ -276,11 +244,17 @@ function parseEffectivePolicyConfig(
     });
     return null;
   }
+  return toEffectiveModelAccessPolicy(parsed.data);
+}
+
+function toEffectiveModelAccessPolicy(
+  config: GatewayModelAccessConfig,
+): GatewayEffectiveModelAccessPolicy {
   return {
-    allowedModels: parsed.data.modelPatterns,
-    onlyPricedModels: parsed.data.onlyPricedModels,
-    allowFastMode: parsed.data.allowFastMode,
-    maxReasoningLevel: parsed.data.maxReasoningLevel,
+    allowedModels: config.modelPatterns,
+    onlyPricedModels: config.onlyPricedModels,
+    allowFastMode: config.allowFastMode,
+    maxReasoningLevel: config.maxReasoningLevel,
   };
 }
 

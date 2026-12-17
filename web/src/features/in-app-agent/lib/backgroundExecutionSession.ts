@@ -11,6 +11,7 @@ import {
   parseInAppAgentInterruptEvent,
 } from "@langfuse/shared/in-app-agent";
 import { createInAppAgentMessageId } from "../ids";
+import { withToolErrorFromMetadata } from "./backgroundAgentClient";
 import { BackgroundExecutionConnectionError } from "./backgroundExecutionErrors";
 import {
   createInAppAgentDisplayState,
@@ -386,7 +387,9 @@ export class BackgroundExecutionSessionController implements BackgroundExecution
 
   private observeMessages(messages: readonly unknown[]): void {
     const parsedMessages = messages.flatMap((message) => {
-      const parsed = AgUiMessageSchema.safeParse(message);
+      const parsed = AgUiMessageSchema.safeParse(
+        withToolErrorFromMetadata(message),
+      );
       return parsed.success ? [parsed.data] : [];
     });
     let displayState = recordInAppAgentMessagesForDisplay(

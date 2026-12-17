@@ -19,10 +19,10 @@ import { useAgentRunSummary } from "./useAgentRunSummary";
 
 const RUNS = "Runs";
 /** One hue: the bars at half strength step back, so the line in the full stroke reads on top of them. */
-const RUN_SERIES_COLORS = {
+export const RUN_SERIES_COLORS = {
   [RUNS]: { color: "hsl(var(--chart-fill-1) / 0.5)" },
 };
-const TRACES_LINE_COLOR = "hsl(var(--chart-1))";
+export const TRACES_LINE_COLOR = "hsl(var(--chart-1))";
 const percent = new Intl.NumberFormat("en-US", {
   style: "percent",
   maximumFractionDigits: 1,

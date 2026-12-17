@@ -1694,9 +1694,7 @@ describe("createAgUiStream", () => {
         content: expect.stringContaining('"user_name": "Ada Lovelace"'),
       },
     ]);
-    const baseInstructions = vi.mocked(Agent).mock.calls[0]?.[0].instructions;
-    expect(baseInstructions).toEqual(expect.any(Function));
-    expect((baseInstructions as () => string)()).toContain(
+    expect(readAgentInstructions(getLastAgentConfig())).toContain(
       "Prompt-managed assistant instructions",
     );
     expect(persistedEvents.map((event) => event.type)).toEqual([
@@ -2665,10 +2663,8 @@ describe("createAgUiStream", () => {
           messages?: { id: string; role: string; content?: unknown }[];
         }
       )?.messages ?? [];
-    const retryGuidanceMessage = resumedMessages.find(
-      (message) =>
-        message.id === "tool-call-1-approval-tool-error-guidance" &&
-        message.role === "developer",
+    const toolResultMessage = resumedMessages.find(
+      (message) => message.id === "tool-call-1-approval-tool-result",
     );
 
     expect(adapterEvents.inputs).toEqual([
@@ -2679,21 +2675,16 @@ describe("createAgUiStream", () => {
             id: "tool-call-1-approval-tool-result",
             role: "tool",
             toolCallId: "tool-call-1",
-            content: validationErrorMessage,
-            error: validationErrorMessage,
-          }),
-          expect.objectContaining({
-            id: "tool-call-1-approval-tool-error-guidance",
-            role: "developer",
             content: expect.any(String),
+            error: validationErrorMessage,
           }),
         ]),
       }),
     ]);
-    expect(retryGuidanceMessage?.content).toContain(
+    expect(toolResultMessage?.content).toContain(
       "The approved tool call langfuse_createScoreConfig failed during execution.",
     );
-    expect(retryGuidanceMessage?.content).toContain(
+    expect(toolResultMessage?.content).toContain(
       `Rejected arguments: ${JSON.stringify({
         name: "readiness",
         dataType: "NUMERIC",
@@ -2701,10 +2692,10 @@ describe("createAgUiStream", () => {
         numericMaxValue: 1,
       })}`,
     );
-    expect(retryGuidanceMessage?.content).toContain(
+    expect(toolResultMessage?.content).toContain(
       `Tool error: ${validationErrorMessage}`,
     );
-    expect(retryGuidanceMessage?.content).toContain(
+    expect(toolResultMessage?.content).toContain(
       "Do not call the same tool again with identical arguments.",
     );
     expect(persistedEvents).toEqual([
@@ -2737,7 +2728,7 @@ describe("createAgUiStream", () => {
         type: EventType.TOOL_CALL_RESULT,
         messageId: "tool-call-1-approval-tool-result",
         toolCallId: "tool-call-1",
-        content: validationErrorMessage,
+        content: toolResultMessage?.content,
         role: "tool",
         error: validationErrorMessage,
       }),
@@ -2911,26 +2902,32 @@ describe("createAgUiStream", () => {
             id: "tool-call-1-approval-tool-result",
             role: "tool",
             toolCallId: "tool-call-1",
-            content: "Tool call was not approved by the user.",
-            error: rejectionError,
-          }),
-          expect.objectContaining({
-            id: "tool-call-1-approval-rejection-guidance",
-            role: "developer",
             content: expect.stringContaining(
               "ask the user how they would like to continue",
             ),
+            error: rejectionError,
           }),
         ]),
       }),
     ]);
+    const resumedMessages =
+      (
+        adapterEvents.inputs[0] as {
+          messages?: { id: string; role: string; content?: unknown }[];
+        }
+      )?.messages ?? [];
+    const rejectionToolResultContent = resumedMessages.find(
+      (message) => message.id === "tool-call-1-approval-tool-result",
+    )?.content;
+    expect(resumedMessages.map((message) => message.role)).not.toContain(
+      "developer",
+    );
     expect(adapterEvents.createScoreConfigExecute).not.toHaveBeenCalled();
     expect(vi.mocked(MCPClient)).toHaveBeenCalledOnce();
     expect(vi.mocked(Agent)).toHaveBeenCalledOnce();
-    const rejectionInstructions =
-      vi.mocked(Agent).mock.calls[0]?.[0].instructions;
-    expect(rejectionInstructions).toEqual(expect.any(Function));
-    expect((rejectionInstructions as () => string)()).toContain(
+    // The system prompt is a prompt-cache prefix, so the outcome guidance
+    // lives in the tool result instead.
+    expect(readAgentInstructions(getLastAgentConfig())).not.toContain(
       "Do not retry this tool call",
     );
     expect(persistedEvents).toEqual([
@@ -2963,7 +2960,8 @@ describe("createAgUiStream", () => {
         type: EventType.TOOL_CALL_RESULT,
         messageId: "tool-call-1-approval-tool-result",
         toolCallId: "tool-call-1",
-        content: "Tool call was not approved by the user.",
+        // Later runs replay this content, so it matches what the model saw.
+        content: rejectionToolResultContent,
         role: "tool",
         error: rejectionError,
       },
