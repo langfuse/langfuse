@@ -179,7 +179,7 @@ export const getLatestObservationsForTrace = async (props: {
 
 - **Get the builder from `getClickhouseKysely()`.** It only compiles: never call `.execute()` or `.compile()` on it.
 - **Build the select by the rules above:** no `project_id` filter, the logical `events` relation, caller values bound, code constants through `literal(...)`, an optional filter inside `.$if(...)`.
-- **Run it with `queryClickhouseAst`.** `projectId` is required; it scopes the compile and is the query's `projectId` tag. The other options are those of `queryClickhouse`:
+- **Run it with `queryClickhouseAst`.** `projectId` is required; it scopes the compile and is the query's `projectId` tag. `compileOptions` takes the compile's opt-ins (`ClickhouseCompileOptions`), such as `{ allowLargeGroupings: true }` for a read that must group by a large value (DR-012). The other options are those of `queryClickhouse`:
   - `tags.route` is optional. Without it the query carries the route its entry point set (`CLICKHOUSE_ROUTE_CONTEXT_KEY`); an explicit one overrides that and tells this query apart from the entry point's others. The other tags (`surface`, `experimentId`, …) are in `ClickHouseQueryTags` (`queryTags.ts`).
   - `preferredClickhouseService` picks the server. Events reads pass `"EventsReadOnly"`: the events read replica, else the read replica, else main, with the text-index settings full-text search needs. Traces, observations and scores reads pass `"ReadOnly"`. Omitted, it is `"ReadWrite"`, the main service. Two relations that want different services are two queries, as in `getEnvironmentsForProject`.
   - `clickhouseSettings`, `clickhouseConfigs` and the rest pass through to `queryClickhouse` unchanged.
