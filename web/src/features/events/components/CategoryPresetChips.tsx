@@ -21,7 +21,7 @@ import {
 } from "@/src/components/ui/popover";
 import { cn } from "@/src/utils/tailwind";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { type CategoryPresetChipCatalog } from "@/src/features/events/components/categoryPresetChipCatalog";
+import { type CategoryPresetChipCatalog } from "@/src/features/events/components/useCategoryPresetChipCatalog";
 
 const CATEGORY_ICONS: Record<SystemTableViewPresetCategory, IconComponent> = {
   [SystemTableViewPresetCategory.SlowCalls]: Timer,
