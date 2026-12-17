@@ -27,6 +27,7 @@ import {
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentToolInputs,
   type InAppAgentToolApprovalRequest,
+  InAppAgentRunStatus,
 } from "@langfuse/shared/in-app-agent";
 import { isActiveInAppAgentRunStatus } from "../watchFrames";
 import type {
@@ -46,9 +47,11 @@ import {
   type InAppAgentActivityByConversationId,
 } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import { InAppAgentActivityNotifications } from "@/src/features/in-app-agent/components/InAppAgentActivityNotifications";
+import type { InAppAgentQueuedMessage } from "@/src/features/in-app-agent/components/InAppAgentQueuedMessages";
 import { InAppAgentBackgroundClient } from "@/src/features/in-app-agent/lib/backgroundAgentClient";
 import {
   BackgroundExecutionSessionController,
+  getSettledActivityOutcome,
   isCancellableBackgroundRun,
   type ApprovalDecision,
   type BackgroundExecutionRunView,
@@ -158,6 +161,9 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   selectConversation: () => undefined,
   deleteConversation: async () => undefined,
   submit: async () => false,
+  queuedMessages: [],
+  queueMessage: async () => false,
+  removeQueuedMessage: () => undefined,
   approveToolCall: async () => undefined,
   approvalMode: undefined,
   setApprovalMode: () => undefined,
@@ -234,6 +240,12 @@ type InAppAiAgentContextType = {
     content: string,
     options?: InAppAgentSubmitOptions,
   ) => Promise<boolean>;
+  /** The selected conversation's follow-ups, sent one per turn as each turn
+   * succeeds. After a stopped or failed turn they wait for the next one. */
+  queuedMessages: readonly InAppAgentQueuedMessage[];
+  /** Queues behind the running turn, or sends now when nothing runs. */
+  queueMessage: (content: string) => Promise<boolean>;
+  removeQueuedMessage: (messageId: string) => void;
   approveToolCall: (approvalId: string) => Promise<void>;
   /** The selected conversation's mode; undefined until it is persisted. */
   approvalMode: InAppAgentApprovalMode | undefined;
@@ -251,6 +263,8 @@ type InAppAiAgentContextType = {
     comment?: string | null;
   }) => Promise<void>;
 };
+
+const NO_QUEUED_MESSAGES: readonly InAppAgentQueuedMessage[] = [];
 
 const InAppAiAgentContext = createContext<InAppAiAgentContextType | null>(null);
 
@@ -427,6 +441,17 @@ function InAppAiAgentProviderInner({
   const isSubmitting =
     submittingConversationId !== null &&
     submittingConversationId === selectedConversationId;
+  const [queuedMessagesByConversationId, setQueuedMessagesByConversationId] =
+    useState<Record<string, InAppAgentQueuedMessage[]>>({});
+  const queuedMessages = selectedConversationId
+    ? (queuedMessagesByConversationId[selectedConversationId] ??
+      NO_QUEUED_MESSAGES)
+    : NO_QUEUED_MESSAGES;
+  // Sessions keep the settled callback of the render that built them; this ref
+  // lets it reach the current queue and submit.
+  const sendNextQueuedMessageRef = useRef<(conversationId: string) => void>(
+    () => undefined,
+  );
 
   const conversations = useMemo(
     () =>
@@ -971,6 +996,10 @@ function InAppAiAgentProviderInner({
           ).catch(() => undefined);
           Promise.resolve(refetchActivity()).catch(() => undefined);
           releaseSubmitLock(conversationId);
+          // Settling reports from the run status and again once the final
+          // transcript is hydrated. Submit refuses the first while the run
+          // still renders as running, so the follow-up comes after the second.
+          sendNextQueuedMessageRef.current(conversationId);
         },
       });
       backgroundSessionRef.current = nextBackgroundSession;
@@ -1204,6 +1233,78 @@ function InAppAiAgentProviderInner({
       setSelectedConversationId,
       unpersistedConversationIds,
     ],
+  );
+
+  const dequeueMessage = useCallback(
+    (conversationId: string, messageId: string) => {
+      setQueuedMessagesByConversationId((current) => ({
+        ...current,
+        [conversationId]: (current[conversationId] ?? []).filter(
+          (message) => message.id !== messageId,
+        ),
+      }));
+    },
+    [],
+  );
+
+  sendNextQueuedMessageRef.current = (conversationId: string) => {
+    const next = queuedMessagesByConversationId[conversationId]?.[0];
+    const session = backgroundSessionRef.current;
+    const run =
+      session?.conversationId === conversationId
+        ? session.getSnapshot().currentRun
+        : null;
+    // Only a turn that succeeded hands over to the next message.
+    if (
+      !next ||
+      conversationId !== selectedConversationId ||
+      run?.status !== InAppAgentRunStatus.SUCCEEDED ||
+      getSettledActivityOutcome(run) !== "worked"
+    ) {
+      return;
+    }
+
+    submit(next.content, { entryPoint: "queue" })
+      .then((started) => {
+        if (started) {
+          dequeueMessage(conversationId, next.id);
+        }
+      })
+      .catch(() => undefined);
+  };
+
+  const queueMessage = useCallback(
+    async (content: string) => {
+      if (!selectedConversationId) {
+        return false;
+      }
+
+      // The reply may still be animating in after its run settled; there is
+      // no turn end left to wait for, so send now.
+      if (!isRunning && !isSubmitting) {
+        return submit(content);
+      }
+
+      const message = { id: crypto.randomUUID(), content };
+      setQueuedMessagesByConversationId((current) => ({
+        ...current,
+        [selectedConversationId]: [
+          ...(current[selectedConversationId] ?? []),
+          message,
+        ],
+      }));
+      return true;
+    },
+    [isRunning, isSubmitting, selectedConversationId, submit],
+  );
+
+  const removeQueuedMessage = useCallback(
+    (messageId: string) => {
+      if (selectedConversationId) {
+        dequeueMessage(selectedConversationId, messageId);
+      }
+    },
+    [dequeueMessage, selectedConversationId],
   );
 
   const submitFeedback = useCallback(
@@ -1631,6 +1732,9 @@ function InAppAiAgentProviderInner({
       selectConversation,
       deleteConversation,
       submit,
+      queuedMessages,
+      queueMessage,
+      removeQueuedMessage,
       approveToolCall,
       approvalMode,
       setApprovalMode,
@@ -1674,6 +1778,9 @@ function InAppAiAgentProviderInner({
       selectConversation,
       selectedConversationId,
       submit,
+      queuedMessages,
+      queueMessage,
+      removeQueuedMessage,
       submitFeedback,
       unpersistedConversationIds,
     ],

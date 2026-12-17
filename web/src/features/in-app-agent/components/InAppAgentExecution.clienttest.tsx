@@ -1099,6 +1099,97 @@ describe("in-app agent execution", () => {
       expect(providerMocks.startRun).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("sends a follow-up queued during a run once that run succeeds", async () => {
+    providerMocks.conversationQuery.data = {
+      conversation: { id: "conversation-1" },
+      messages: [],
+      eventCursor: -1,
+      latestRun: null,
+      pendingToolApprovals: [],
+    };
+    providerMocks.startRun
+      .mockResolvedValueOnce({
+        conversationId: "conversation-1",
+        runId: "run-1",
+      })
+      .mockResolvedValueOnce({
+        conversationId: "conversation-1",
+        runId: "run-2",
+      });
+    providerMocks.utils.inAppAgent.getConversation.fetch.mockResolvedValue({
+      conversation: { id: "conversation-1" },
+      messages: [
+        { id: "persisted-user", role: "user", content: "Investigate this" },
+      ] satisfies AgUiMessage[],
+      eventCursor: -1,
+      latestRun: {
+        id: "run-1",
+        status: InAppAgentRunStatus.SUCCEEDED,
+        errorCode: null,
+        cancelRequested: false,
+      },
+      pendingToolApprovals: [],
+    });
+
+    const encoder = new TextEncoder();
+    let finishFirstRun: () => void = () => undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          finishFirstRun = () => {
+            controller.enqueue(
+              encoder.encode(
+                sseFrame({
+                  type: "status",
+                  runId: "run-1",
+                  status: InAppAgentRunStatus.SUCCEEDED,
+                  errorCode: null,
+                  cancelRequested: false,
+                }),
+              ),
+            );
+          };
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              controller.close();
+            },
+            { once: true },
+          );
+        },
+      });
+
+      return Promise.resolve(new Response(stream));
+    });
+
+    window.sessionStorage.setItem(
+      "langfuse:in-app-ai-agent-selected-conversation:project-1",
+      JSON.stringify("conversation-1"),
+    );
+    renderExecutionUi();
+
+    const textbox = screen.getByRole("textbox", { name: "Message Halo" });
+    fireEvent.change(textbox, { target: { value: "Investigate this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask Halo (↵)" }));
+    await screen.findByRole("button", { name: "Stop" });
+
+    fireEvent.change(textbox, { target: { value: "Then check token usage" } });
+    fireEvent.click(screen.getByRole("button", { name: "Queue message (↵)" }));
+    await screen.findByText("Then check token usage");
+    expect(providerMocks.startRun).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      finishFirstRun();
+    });
+
+    await waitFor(() => {
+      expect(providerMocks.startRun).toHaveBeenCalledTimes(2);
+    });
+    expect(providerMocks.startRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: "Then check token usage" }),
+    );
+  });
 });
 
 describe("in-app agent concurrent conversations", () => {

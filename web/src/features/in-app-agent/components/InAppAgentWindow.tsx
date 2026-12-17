@@ -16,6 +16,7 @@ import {
   ArrowDown,
   ChevronRight,
   History,
+  ListEnd,
   Maximize2,
   Minimize2,
   Minus,
@@ -57,6 +58,11 @@ import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
 import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
+import {
+  InAppAgentQueuedMessages,
+  type InAppAgentQueuedMessage,
+} from "./InAppAgentQueuedMessages";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
@@ -477,6 +483,12 @@ export type InAppAgentWindowProps = {
     input: string,
     options?: InAppAgentSubmitOptions,
   ) => boolean | Promise<boolean>;
+  /** Lets the composer queue follow-ups while a turn runs. */
+  messageQueue?: {
+    messages: readonly InAppAgentQueuedMessage[];
+    onQueue: (input: string) => Promise<boolean>;
+    onRemove: (messageId: string) => void;
+  };
   onSubmitFeedback: (params: {
     messageId: string;
     runId: string;
@@ -569,6 +581,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     onOpenConversationHistory,
     onSelectConversation,
     onSubmit,
+    messageQueue,
     onSubmitFeedback,
     focusedQuickActions,
     quickActionContext,
@@ -597,6 +610,13 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const isComposerDisabled = isConversationInteractionDisabled;
   const isSubmitDisabled =
     isComposerDisabled || isRateLimited || isAssistantTurnInProgress;
+  // While a turn runs, sending queues the message behind it instead.
+  const isQueueing =
+    messageQueue !== undefined &&
+    selectedConversationId !== undefined &&
+    isAssistantTurnInProgress &&
+    !isComposerDisabled &&
+    !isRateLimited;
   const backgroundNotice = executionUi.notice;
   const executionStop = executionUi.stop;
   const canStopRun = executionStop !== null && isAssistantTurnInProgress;
@@ -665,6 +685,39 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     error !== null ||
     isBackgroundHintShown;
 
+  const clearInput = (sentContent: string) => {
+    setInput((currentInput) =>
+      currentInput.trim() === sentContent ? "" : currentInput,
+    );
+  };
+
+  const queueInput = (content: string) => {
+    const trimmedContent = content.trim();
+
+    if (!trimmedContent || !messageQueue) {
+      return;
+    }
+
+    messageQueue
+      .onQueue(trimmedContent)
+      .then((queued) => {
+        if (queued) {
+          clearInput(trimmedContent);
+        }
+      })
+      .catch(() => undefined);
+  };
+
+  const editQueuedMessage = (message: InAppAgentQueuedMessage) => {
+    messageQueue?.onRemove(message.id);
+    setInput((currentInput) =>
+      currentInput.trim()
+        ? `${message.content}\n\n${currentInput}`
+        : message.content,
+    );
+    inputRef.current?.focus();
+  };
+
   const submitInput = (content: string, options?: InAppAgentSubmitOptions) => {
     const trimmedContent = content.trim();
 
@@ -686,9 +739,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             backgroundHint.show();
           }
 
-          setInput((currentInput) =>
-            currentInput.trim() === trimmedContent ? "" : currentInput,
-          );
+          clearInput(trimmedContent);
         }
       })
       .catch(() => undefined);
@@ -1108,6 +1159,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               "pt-0",
           )}
         >
+          {messageQueue && messageQueue.messages.length > 0 ? (
+            <div className={cn(isExpanded && "mx-auto max-w-3xl")}>
+              <InAppAgentQueuedMessages
+                messages={messageQueue.messages}
+                isPaused={!isAssistantTurnInProgress}
+                onEdit={editQueuedMessage}
+                onRemove={messageQueue.onRemove}
+              />
+            </div>
+          ) : null}
           {/* The composer separates from the transcript by elevation, not by a
               rule: one contrast edge and a lifted surface. */}
           <form
@@ -1122,7 +1183,11 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             }}
             onSubmit={(event) => {
               event.preventDefault();
-              submitInput(input);
+              if (isQueueing) {
+                queueInput(input);
+              } else {
+                submitInput(input);
+              }
             }}
           >
             <div className="relative w-full">
@@ -1157,7 +1222,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 disabled={isComposerDisabled}
                 aria-label="Message Halo"
                 aria-describedby={pageContext.tag ? pageTagId : undefined}
-                placeholder={placeholder}
+                placeholder={
+                  isQueueing ? "Queue a follow-up for Halo" : placeholder
+                }
                 rows={2}
                 className="placeholder:text-foreground-tertiary block max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent p-0 text-base leading-normal shadow-none ring-0 outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
               />
@@ -1190,6 +1257,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     onModeChange={onApprovalModeChange}
                   />
                 ) : null}
+                {canStopRun && isQueueing && input.trim() ? (
+                  <IconButton
+                    key="queue"
+                    type="submit"
+                    icon={ListEnd}
+                    label="Queue message (↵)"
+                    variant="secondary"
+                  />
+                ) : null}
                 {/* Keyed apart: a Stop click must not land on the submit button. */}
                 {canStopRun ? (
                   <DsButton
@@ -1206,7 +1282,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   <InAppAgentAskButton
                     key="ask"
                     type="submit"
-                    disabled={isSubmitDisabled || !input.trim()}
+                    disabled={
+                      (isSubmitDisabled && !isQueueing) || !input.trim()
+                    }
                   />
                 )}
               </div>
