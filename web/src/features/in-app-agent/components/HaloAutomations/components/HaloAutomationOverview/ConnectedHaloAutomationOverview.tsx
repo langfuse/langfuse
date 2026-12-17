@@ -1,5 +1,4 @@
 import { ConnectedHaloAutomationDialog } from "../HaloAutomationDialog/ConnectedHaloAutomationDialog";
-import Header from "@/src/components/layouts/header";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { api } from "@/src/utils/api";
@@ -25,11 +24,12 @@ export function ConnectedHaloAutomationOverview({
   });
 
   return (
-    <div className="space-y-4">
-      <Header title="Halo automations" />
-      <div className="ph-no-capture">
-        <FormError announce message={lifecycle.error?.message} />
-      </div>
+    <div className="flex flex-col gap-4">
+      {lifecycle.error?.message ? (
+        <div className="ph-no-capture">
+          <FormError announce message={lifecycle.error.message} />
+        </div>
+      ) : null}
       <ConnectedHaloAutomationDialog projectId={projectId}>
         {(openCreateDialog) => (
           <ConfirmationDialogController<string>
