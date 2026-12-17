@@ -41,7 +41,7 @@ function describeTerm(
   if (separator === -1) {
     return term.startsWith("*")
       ? `${itemPlural} matching ${term} from any ${sourceSingular}`
-      : `${itemPlural} matching ${term}`;
+      : `${itemPlural} whose ${sourceSingular}:name slug matches ${term}`;
   }
   const sourceName = term.slice(0, separator);
   const item = term.slice(separator + 1);

@@ -31,14 +31,15 @@ describe("matchesGatewayPatterns", () => {
     );
   });
 
-  it("ignores case, strips whitespace after leading exclude dash, and scopes colonless globs to any namespace", () => {
+  it("ignores case, strips whitespace after leading exclude dash, and describes colonless globs accurately", () => {
     expect(allowed(["*GPT-5*", "- OpenAI:*Mini"])).toEqual(["openai:gpt-5"]);
     expect(toTypedGatewayPattern("- github:delete_*")).toBe("-github:delete_*");
-    expect(toTypedGatewayPattern("-delete_*")).toBe("-*:delete_*");
-    expect(toTypedGatewayPattern("delete_*")).toBe("*:delete_*");
-    expect(toTypedGatewayPattern("-*delete*")).toBe("-*delete*");
+    expect(toTypedGatewayPattern("openai*")).toBe("openai*");
     expect(describeGatewayModelPattern("-*:gpt-*")).toBe(
       "Exclude models matching gpt-* from any connection",
+    );
+    expect(describeGatewayModelPattern("-openai*")).toBe(
+      "Exclude models whose connection:name slug matches openai*",
     );
   });
 
