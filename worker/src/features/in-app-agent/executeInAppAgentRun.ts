@@ -4,7 +4,9 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   getLangfuseAIAwsProfile,
   getLangfuseAITraceSinkParams,
+  HaloAutomationNotificationQueue,
   logger,
+  QueueJobs,
   recordIncrement,
   traceException,
   type InAppAgentRunQueueEventType,
@@ -12,6 +14,7 @@ import {
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
 import {
+  HaloAutomationSlackDestinationConfigSchema,
   InAppAgentRunErrorCode,
   InAppAgentRunRequestSchema,
   InAppAgentRunStatus,
@@ -68,6 +71,11 @@ import {
 } from "./runtime/sandbox/config";
 import { createInAppAgentSandbox } from "./runtime/sandbox/service";
 import { executeAgentRun } from "./executeAgentRun";
+import {
+  createAutomationNotificationTool,
+  formatAutomationNotificationInstruction,
+  type EnabledAutomationNotificationDestination,
+} from "./automationNotificationTool";
 import { getInAppAgentPromptAndSkills } from "./runtime/promptAndSkills";
 import { resolveLangfuseMcpUrl } from "./resolveLangfuseMcpUrl";
 import type { AgUiRunAgentInput } from "./runtime/types";
@@ -536,6 +544,52 @@ export async function executeInAppAgentRun(
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
 
+    const enabledNotificationDestinations: EnabledAutomationNotificationDestination[] =
+      automation
+        ? (
+            await prisma.haloAutomationNotificationDestination.findMany({
+              where: {
+                automationId: automation.automation.id,
+                enabled: true,
+              },
+              orderBy: { createdAt: "asc" },
+              select: { id: true, type: true, config: true },
+            })
+          ).flatMap((dest) => {
+            if (dest.type === "SLACK") {
+              const parsed =
+                HaloAutomationSlackDestinationConfigSchema.safeParse(
+                  dest.config,
+                );
+              if (!parsed.success) return [];
+              return [
+                {
+                  id: dest.id,
+                  type: dest.type,
+                  channelName: parsed.data.channelName,
+                },
+              ];
+            }
+            return [];
+          })
+        : [];
+
+    const automationNotificationTool =
+      automation && enabledNotificationDestinations.length > 0
+        ? createAutomationNotificationTool({
+            projectId,
+            automationRunId: automation.run.id,
+            ownerUserId: automation.ownerUserId,
+            destinations: enabledNotificationDestinations,
+          })
+        : undefined;
+    const automationNotificationInstruction =
+      automation && enabledNotificationDestinations.length > 0
+        ? formatAutomationNotificationInstruction(
+            enabledNotificationDestinations,
+          )
+        : undefined;
+
     const execution = {
       input: agentInput,
       signal: abortController.signal,
@@ -555,6 +609,15 @@ export async function executeInAppAgentRun(
                     automation.run.id,
                   );
                 },
+                ...(automationNotificationTool
+                  ? { notificationTool: automationNotificationTool }
+                  : {}),
+                ...(automationNotificationInstruction
+                  ? {
+                      notificationInstruction:
+                        automationNotificationInstruction,
+                    }
+                  : {}),
               },
             }
           : {}),
@@ -645,11 +708,54 @@ export async function executeInAppAgentRun(
             recordIncrement("langfuse.in_app_agent.output_limit_reached", 1);
           }
 
-          await flushPersistedRunEvents(
-            interruptRequest
-              ? { status: InAppAgentRunStatus.AWAITING_APPROVAL }
-              : resolveCompletedRunFinish(outcome),
-          );
+          const finish = interruptRequest
+            ? { status: InAppAgentRunStatus.AWAITING_APPROVAL as const }
+            : resolveCompletedRunFinish(outcome);
+          await flushPersistedRunEvents(finish);
+
+          if (
+            automation &&
+            !interruptRequest &&
+            finish.status === InAppAgentRunStatus.SUCCEEDED
+          ) {
+            const pendingNotification =
+              await prisma.haloAutomationRunNotification.findFirst({
+                where: {
+                  automationRunId: automation.run.id,
+                  status: "PENDING",
+                },
+                select: { id: true },
+              });
+            if (pendingNotification) {
+              const queue = HaloAutomationNotificationQueue.getInstance();
+              if (queue) {
+                await queue.add(
+                  QueueJobs.HaloAutomationNotificationJob,
+                  {
+                    id: pendingNotification.id,
+                    timestamp: new Date(),
+                    name: QueueJobs.HaloAutomationNotificationJob,
+                    payload: {
+                      projectId,
+                      automationRunId: automation.run.id,
+                    },
+                  },
+                  {
+                    jobId: `halo-automation-notification-${automation.run.id}`,
+                  },
+                );
+              } else {
+                logger.error(
+                  "HaloAutomationNotificationQueue unavailable; cannot enqueue automation notification",
+                  {
+                    projectId,
+                    automationRunId: automation.run.id,
+                    notificationId: pendingNotification.id,
+                  },
+                );
+              }
+            }
+          }
         },
         onAbort: async () => {
           const reason = abortController.signal.reason as AbortReason;

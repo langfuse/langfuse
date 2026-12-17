@@ -10,6 +10,7 @@
 
 import { WebClient } from "@slack/web-api";
 import { InstallProvider } from "@slack/oauth";
+import { slackifyMarkdown } from "slackify-markdown";
 import { logger } from "../logger";
 import { withoutBaggage } from "../instrumentation";
 import { env } from "../../env";
@@ -184,6 +185,11 @@ export function escapeSlackMrkdwn(text: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
+}
+
+/** formatSlackMrkdwn converts standard Markdown into Slack mrkdwn syntax. */
+export function formatSlackMrkdwn(markdown: string): string {
+  return slackifyMarkdown(markdown).trim();
 }
 
 export interface SlackMessageResponse {

@@ -24,6 +24,7 @@ import { isChbConfigured } from "./ee/cloudSpendAlerts/chbApiClient";
 import { cloudFreeTierUsageThresholdQueueProcessor } from "./queues/cloudFreeTierUsageThresholdQueue";
 import { monitorQueueProcessor } from "./queues/monitorQueue";
 import { inAppAgentRunQueueProcessor } from "./queues/inAppAgentRunQueue";
+import { haloAutomationNotificationQueueProcessor } from "./queues/haloAutomationNotificationQueue";
 import { WorkerManager } from "./queues/workerManager";
 import {
   CoreDataS3ExportQueue,
@@ -528,6 +529,14 @@ if (
       // and the lock outlives the run-duration backstop.
       lockDuration: IN_APP_AGENT_RUN_MAX_DURATION_MS + 60_000,
       maxStalledCount: 0,
+    },
+  );
+
+  WorkerManager.register(
+    QueueName.HaloAutomationNotificationQueue,
+    haloAutomationNotificationQueueProcessor,
+    {
+      concurrency: 5,
     },
   );
 
