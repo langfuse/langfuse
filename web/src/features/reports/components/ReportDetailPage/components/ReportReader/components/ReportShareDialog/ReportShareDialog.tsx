@@ -1,13 +1,11 @@
 "use client";
 
-import { useId, useState } from "react";
-import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
+import { useState } from "react";
 import { Lock, Users, type IconComponent } from "@langfuse/icons";
 import { type ReportVisibility } from "@langfuse/shared";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { RadioGroup } from "@/src/components/design-system/RadioGroup/RadioGroup";
-import { cn } from "@/src/utils/tailwind";
+import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
 
 const SHARE_CONFIRMATION_MESSAGE =
   "Sharing makes this report’s saved contents, including any data copied or generated from query results, visible to project members with report access. They can see that content even if they would not have access to the underlying data.";
@@ -57,7 +55,6 @@ export function ReportShareDialog({
   closeDialog: () => void;
   share: ReportShareConfig;
 }) {
-  const groupId = useId();
   const [selectedVisibility, setSelectedVisibility] =
     useState<ReportVisibility>(
       share.mode === "owner" ? share.visibility : "PRIVATE",
@@ -159,55 +156,19 @@ export function ReportShareDialog({
       ]}
     >
       <Dialog.Body>
-        <RadioGroupPrimitive.Root
+        <RadioCardGroup
           aria-label="Report visibility"
-          className="flex flex-col gap-2"
           orientation="vertical"
           value={selectedVisibility}
-          onValueChange={(nextValue) => {
-            if (nextValue === "PRIVATE" || nextValue === "PROJECT") {
-              setSelectedVisibility(nextValue);
-            }
-          }}
-        >
-          {VISIBILITY_OPTIONS.map((option) => {
-            const Icon = option.icon;
-            const disabled =
+          onValueChange={setSelectedVisibility}
+          options={VISIBILITY_OPTIONS.map((option) => ({
+            ...option,
+            disabled:
               option.value === "PROJECT" &&
               share.visibility === "PRIVATE" &&
-              !share.canShare;
-            const itemId = `${groupId}-${option.value}`;
-            return (
-              <label
-                key={option.value}
-                htmlFor={itemId}
-                className={cn(
-                  "has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5 flex items-start gap-3 rounded-md border p-3 text-sm transition-colors",
-                  disabled
-                    ? "cursor-not-allowed opacity-50"
-                    : "hover:bg-accent cursor-pointer",
-                )}
-              >
-                <span className="bg-muted mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md">
-                  <Icon size="base" color="muted" aria-hidden="true" />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-bold">{option.label}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {option.description}
-                  </span>
-                </span>
-                <span className="mt-1 shrink-0">
-                  <RadioGroup.Item
-                    id={itemId}
-                    value={option.value}
-                    disabled={disabled}
-                  />
-                </span>
-              </label>
-            );
-          })}
-        </RadioGroupPrimitive.Root>
+              !share.canShare,
+          }))}
+        />
 
         {isSharing ? (
           <Banner variant="warning">{SHARE_CONFIRMATION_MESSAGE}</Banner>
