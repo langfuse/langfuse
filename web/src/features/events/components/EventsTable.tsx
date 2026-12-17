@@ -187,6 +187,10 @@ import { useEffectiveRefreshInterval } from "@/src/components/table/hooks/useEff
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
+import {
+  QueuedEvaluationStatus,
+  type QueuedEvaluationSummary,
+} from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
 import { AddObservationsToDatasetDialog } from "@/src/features/batch-actions/components/AddObservationsToDatasetDialog/AddObservationsToDatasetDialog";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import {
@@ -436,6 +440,8 @@ export default function ObservationsEventsTable({
 
   const { selectAll, setSelectAll } = useSelectAll(projectId, "observations");
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
+  const [queuedEvaluation, setQueuedEvaluation] =
+    useState<QueuedEvaluationSummary | null>(null);
   const [showAddToDatasetDialog, setShowAddToDatasetDialog] = useState(false);
 
   const [paginationState, setPaginationState] = usePaginationState(
@@ -2563,6 +2569,14 @@ export default function ObservationsEventsTable({
                       key="batchExport"
                     />
                   ) : null,
+                  queuedEvaluation ? (
+                    <QueuedEvaluationStatus
+                      key="queued-evaluation-status"
+                      projectId={projectId}
+                      summary={queuedEvaluation}
+                      onDismiss={() => setQueuedEvaluation(null)}
+                    />
+                  ) : null,
                   !chartActive &&
                   !effectiveAgentScope &&
                   (selectedObservationIds.length > 0 || selectAll) ? (
@@ -2871,9 +2885,12 @@ export default function ObservationsEventsTable({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
-          onSuccess={() => {
+          onSuccess={(summary) => {
             setSelectedRows({});
             setSelectAll(false);
+            if (summary) {
+              setQueuedEvaluation(summary);
+            }
           }}
           exampleObservation={exampleObservation}
         />
