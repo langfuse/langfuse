@@ -30,6 +30,12 @@ type TopicsGroupKind = "label" | "parent" | "other";
 /** The visualization a topic was picked in; handheld screens have their own. */
 type TopicsMapView = "treemap" | "scatter" | "mobile_treemap" | "mobile_map";
 
+type FacetUpdateProperties = {
+  targetVersion: 2;
+  /** Offered facets for views and opens; submitted facets for successful updates. */
+  facetCount: number;
+};
+
 type TopicsEventProperties = {
   /** Once per page mount, as soon as the page knows what it shows. */
   "topics:page_viewed": {
@@ -93,6 +99,13 @@ type TopicsEventProperties = {
     summarizeCount: number;
   };
   "topics:map_selected": { mapKind: TopicsMapKind; mapCount: number };
+  /** Once per page mount, when the update button is in view. */
+  "topics:facet_update_offer_viewed": FacetUpdateProperties;
+  "topics:facet_update_dialog_opened": FacetUpdateProperties;
+  "topics:facet_update_applied": FacetUpdateProperties & {
+    /** Server-confirmed outcome; backfill means queued, not completed. */
+    mode: "going_forward" | "backfill";
+  };
   "topics:topic_selected": {
     view: TopicsMapView;
     surface: "tile" | "row" | "map";

@@ -842,11 +842,15 @@ function TopicsWorkspaceContent({
                 )}
                 {canWrite && facetUpdates.offerLabel && (
                   <Button
+                    ref={facetUpdates.offerRef}
                     text={facetUpdates.offerLabel}
                     icon={Sparkles}
                     variant="outline"
                     size="sm"
-                    onClick={() => openSliceDialog({ kind: "facet-update" })}
+                    onClick={() => {
+                      openSliceDialog({ kind: "facet-update" });
+                      facetUpdates.recordDialogOpen();
+                    }}
                   />
                 )}
               </span>

@@ -1,8 +1,16 @@
 import { useState, type ReactNode } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   QueryClient,
   QueryClientProvider,
+  useMutation,
+  type UseMutationOptions,
   useQuery,
 } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -14,7 +22,7 @@ import {
   type TopicFacet,
 } from "@langfuse/shared/topics";
 import { type TopicRunCost } from "./topic-run-labels";
-import { type RouterOutputs } from "@/src/utils/api";
+import { type RouterInputs, type RouterOutputs } from "@/src/utils/api";
 
 const state = vi.hoisted(() => ({
   canViewTopics: true,
@@ -58,6 +66,10 @@ const state = vi.hoisted(() => ({
       }) => Promise<RouterOutputs["topics"]["ruleMapCosts"]>
     >(),
   maps: undefined as unknown,
+  facetUpdates: undefined as
+    | RouterOutputs["topics"]["facetUpdates"]
+    | undefined,
+  applyUpdates: vi.fn<() => Promise<{ backfill: boolean }>>(),
   capture: vi.fn(),
 }));
 
@@ -71,9 +83,6 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => state.capture,
 }));
 
-vi.mock("./useTopicFacetUpdates", () => ({
-  useTopicFacetUpdates: () => ({ progress: null, offerLabel: null }),
-}));
 vi.mock("./useOpenTopicsFeedback", () => ({
   useOpenTopicsFeedback: () => vi.fn(),
 }));
@@ -180,6 +189,18 @@ vi.mock("@/src/utils/api", () => ({
   api: {
     topics: {
       _def: () => ({ path: ["topics"] }),
+      facetUpdates: { useQuery: () => ({ data: state.facetUpdates }) },
+      applyFacetUpdates: {
+        useMutation: (
+          options: UseMutationOptions<
+            { backfill: boolean },
+            Error,
+            RouterInputs["topics"]["applyFacetUpdates"]
+          >,
+        ) => useMutation({ ...options, mutationFn: state.applyUpdates }),
+      },
+      costEstimate: { useQuery: () => ({}) },
+      startCostEstimate: { useMutation: () => ({}) },
       executionCostBreakdown: {
         _def: () => ({ path: ["topics", "executionCostBreakdown"] }),
       },
@@ -343,6 +364,8 @@ vi.mock("@/src/utils/api", () => ({
       },
       topics: {
         modelSettings: { invalidate: vi.fn() },
+        facetUpdates: { invalidate: vi.fn() },
+        facets: { invalidate: vi.fn() },
         maps: { invalidate: vi.fn() },
         executions: { invalidate: vi.fn() },
       },
@@ -367,6 +390,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.queryCosts.mockReset().mockResolvedValue({});
   state.maps = undefined;
+  state.facetUpdates = undefined;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-09T12:00:00Z"));
   vi.stubGlobal(
@@ -438,6 +462,102 @@ it("keeps the question picker reachable with the mobile header", () => {
   renderTopicsPage();
   expect(screen.getByRole("combobox", { name: "Topics facet" })).toBeTruthy();
 });
+
+it.each([true, false])(
+  "tracks a visible v2 offer once and the server's applied mode (backfill: %s)",
+  async (backfill) => {
+    let intersect: (...ratios: number[]) => void = () => {};
+    const observe = vi.fn();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(
+          callback: (entries: Partial<IntersectionObserverEntry>[]) => void,
+        ) {
+          intersect = (...ratios) =>
+            callback(
+              ratios.map((intersectionRatio) => ({
+                isIntersecting: intersectionRatio > 0,
+                intersectionRatio,
+              })),
+            );
+        }
+        observe = observe;
+        disconnect() {}
+      },
+    );
+    state.resultFacets = [
+      { facetId: "private-id", name: "Private", groups: [] },
+    ];
+    state.rules = [{ facetIds: ["private-id"] }];
+    state.facetUpdates = {
+      updates: [
+        {
+          facetId: "private-id",
+          name: "Private",
+          currentVersion: 1,
+          latestVersion: 2,
+          changes: ["Private change"],
+        },
+      ],
+      canBackfill: true,
+      backfill: null,
+      rules: [
+        {
+          id: "rule",
+          name: "Private map",
+          facetIds: ["private-id"],
+          filter: [],
+        },
+      ],
+    };
+    state.applyUpdates
+      .mockRejectedValueOnce(new Error("Private failure"))
+      .mockResolvedValue({ backfill });
+    const view = renderTopicsPage();
+    const button = screen.getByRole("button", { name: "Private v2 available" });
+    expect(observe).toHaveBeenCalledWith(button);
+    const events = () =>
+      state.capture.mock.calls.filter(([event]) =>
+        event.startsWith("topics:facet_update_"),
+      );
+    intersect(0);
+    expect(events()).toEqual([]);
+    // The observer may batch the first hidden and visible states.
+    intersect(0, 1);
+    const props = {
+      projectId: "project",
+      orgId: "org",
+      isV4: true,
+      targetVersion: 2,
+      facetCount: 1,
+    };
+    expect(events()).toEqual([["topics:facet_update_offer_viewed", props]]);
+    view.rerender(<TopicsPage />);
+    intersect(1);
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Update Private to v2",
+    });
+    expect(events()).toHaveLength(2);
+    const submit = within(dialog).getByRole("button", {
+      name: /^Update and backfill/,
+    });
+    fireEvent.click(submit);
+    await within(dialog).findByText("Private failure");
+    expect(events()).toHaveLength(2);
+    fireEvent.click(submit);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(events()).toEqual([
+      ["topics:facet_update_offer_viewed", props],
+      ["topics:facet_update_dialog_opened", props],
+      [
+        "topics:facet_update_applied",
+        { ...props, mode: backfill ? "backfill" : "going_forward" },
+      ],
+    ]);
+  },
+);
 
 it("refreshes current results through retry and completion for a selected run outside history", () => {
   state.executionId = "execution";
