@@ -444,7 +444,7 @@ function QueryInputSurface({
           // Side padding matches the gap above and below a chip, so the first chip sits evenly.
           size === "large"
             ? "min-h-9 px-1.75 py-1.25"
-            : "min-h-8 px-1.25 py-0.75",
+            : "min-h-7 px-0.75 py-0.25",
           { "pr-20": trailing === "button", "pr-8": trailing === "icon" },
           tone === "muted" && "bg-muted/30",
         )}
