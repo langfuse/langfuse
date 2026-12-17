@@ -27,6 +27,26 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import motion from "./sidebarMotion.module.css";
 
+/**
+ * The scrollbar width the collapsed rail needs once its expanded-only sections
+ * have folded away. While they fold they still take up height, and squeezed to
+ * the rail's width they can briefly overflow; sizing for that would widen the
+ * rail and the page for a moment, then narrow them again.
+ */
+function settledRailScrollbarInlineSize(scrollport: HTMLElement): number {
+  let foldingBlockSize = 0;
+  for (const section of scrollport.querySelectorAll(
+    "[data-sidebar-expanded-only]",
+  )) {
+    foldingBlockSize += section.getBoundingClientRect().height;
+  }
+  const overflowsWhenSettled =
+    scrollport.scrollHeight - foldingBlockSize > scrollport.clientHeight;
+  return overflowsWhenSettled
+    ? scrollport.offsetWidth - scrollport.clientWidth
+    : 0;
+}
+
 /** One persistent navigation surface changes its layout and mobile modality. */
 export function ShellSidebar({
   isMobile,
@@ -83,13 +103,21 @@ export function ShellSidebar({
 
   // A space-taking scrollbar narrows the scrollport's content box when it
   // appears; the collapsed rail widens by it so the icons never scroll sideways.
+  // A finished fold changes what overflows without resizing the scrollport.
   useEffect(() => {
     if (!scrollport || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      setScrollbarInlineSize(scrollport.offsetWidth - scrollport.clientWidth);
-    });
+    const measure = () =>
+      setScrollbarInlineSize(settledRailScrollbarInlineSize(scrollport));
+    const handleTransitionEnd = (event: TransitionEvent) => {
+      if (event.propertyName === "grid-template-rows") measure();
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(scrollport);
-    return () => observer.disconnect();
+    scrollport.addEventListener("transitionend", handleTransitionEnd);
+    return () => {
+      observer.disconnect();
+      scrollport.removeEventListener("transitionend", handleTransitionEnd);
+    };
   }, [scrollport]);
 
   const railStyle = {
