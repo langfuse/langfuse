@@ -254,6 +254,24 @@ function formatMarkdownTable(
   return lines.join("\n");
 }
 
+type TextMark = NonNullable<
+  Extract<ReportTextNode, { type: "text" }>["marks"]
+>[number];
+
+const MARK_ORDER = {
+  code: 0,
+  em: 1,
+  bold: 2,
+  strong: 2,
+  link: 3,
+} satisfies Record<TextMark["type"], number>;
+
+function wrapEmphasis(text: string, delimiter: "**" | "*"): string {
+  const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
+  if (!match || match[2]!.length === 0) return text;
+  return `${match[1]}${delimiter}${match[2]}${delimiter}${match[3]}`;
+}
+
 function serializeInlineNode(
   node: ReportTextNode,
   links: ReportExportLinkContext,
@@ -268,13 +286,16 @@ function serializeInlineNode(
     const hasCodeMark =
       node.marks?.some((mark) => mark.type === "code") ?? false;
     const initialText = hasCodeMark ? node.text : escapeMarkdownText(node.text);
+    const orderedMarks = node.marks
+      ? [...node.marks].sort((a, b) => MARK_ORDER[a.type] - MARK_ORDER[b.type])
+      : undefined;
     return (
-      node.marks?.reduce<string>((current, mark) => {
+      orderedMarks?.reduce<string>((current, mark) => {
         if (mark.type === "code") return formatCodeSpan(current);
         if (mark.type === "bold" || mark.type === "strong") {
-          return `**${current}**`;
+          return wrapEmphasis(current, "**");
         }
-        if (mark.type === "em") return `*${current}*`;
+        if (mark.type === "em") return wrapEmphasis(current, "*");
         if (mark.type === "link") {
           const href = resolveMarkdownLink(mark.attrs.href, links);
           if (!href) return current;

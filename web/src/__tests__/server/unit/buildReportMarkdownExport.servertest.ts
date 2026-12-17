@@ -835,4 +835,56 @@ describe("buildReportMarkdownExport", () => {
       "[trace link](https://cloud.langfuse.com/app/project/proj-1/traces/trace-123)",
     );
   });
+
+  it("applies code marks innermost regardless of stored order and keeps emphasis spaces outside delimiters", () => {
+    const blocks: ReportBlock[] = [
+      {
+        id: "t-marks",
+        schema: "text@1",
+        props: {},
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "Root cause: ",
+                marks: [{ type: "bold" }],
+              },
+              {
+                type: "text",
+                text: "getTrace",
+                marks: [
+                  { type: "link", attrs: { href: "https://example.com/docs" } },
+                  { type: "bold" },
+                  { type: "code" },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const result = buildReportMarkdownExport({
+      snapshot: makeBaseSnapshot({
+        documents: [
+          {
+            documentId: "main",
+            title: "Marks",
+            properties: {},
+            blocks,
+            resolvedBlocks: {},
+          },
+        ],
+      }),
+      mode: "download",
+    });
+
+    expect(result.kind).toBe("markdown");
+    if (result.kind !== "markdown") return;
+    expect(result.markdown).toContain(
+      "**Root cause:** [**`getTrace`**](https://example.com/docs)",
+    );
+  });
 });
