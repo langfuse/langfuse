@@ -595,11 +595,29 @@ it("shares and unshares reports with project members, enforces RBAC, and deletes
     code: "NOT_FOUND",
   });
 
-  // Re-share, then delete creator: report stays visible (orphaned) and admin unsharing deletes it.
+  // Re-share, create a second private report, then delete creator:
+  // private report is deleted, shared report stays visible (orphaned), and admin unsharing deletes it.
   await creator.caller.share(ref);
+  const { reportId: privateReportId } = await saveDraft({
+    projectId: project.id,
+    ownerId: creator.user.id,
+    title: "Private report",
+    draft,
+    actor: {
+      session: {
+        ...creator.session,
+        orgId: org.id,
+        projectId: project.id,
+      },
+    },
+  });
   await prisma.user.delete({ where: { id: creator.user.id } });
   const creatorIndex = userIds.indexOf(creator.user.id);
   if (creatorIndex !== -1) userIds.splice(creatorIndex, 1);
+
+  await expect(
+    prisma.report.findUnique({ where: { id: privateReportId } }),
+  ).resolves.toBeNull();
 
   await expect(admin.caller.view(ref)).resolves.toMatchObject({
     title: "Team report",

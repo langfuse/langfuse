@@ -74,8 +74,9 @@ export function ConnectedReportReader({
   };
 
   const handleUnshare = async () => {
+    const isOwner = view.data?.isOwner ?? false;
     const result = await unshareMutation.mutateAsync(ref);
-    if (result.outcome === "deleted") {
+    if (result.outcome === "deleted" || !isOwner) {
       await utils.reports.list.invalidate({ projectId });
       await router.push(reportsHref);
       return;
