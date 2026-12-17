@@ -10,8 +10,8 @@ name: Build nodejs RPM
 # Pull requests build and verify without publishing. Pushes to main and manual
 # runs publish ghcr.io/langfuse/langfuse-nodejs-rpm; pin the digest from the
 # job summary in both Dockerfiles' NODEJS_RPM_IMAGE. Only main publishes TAG
-# itself: runs on other refs publish TAG-<commit>, so an unreviewed branch can
-# never move the tag main uses.
+# itself: runs on other refs publish TAG-<commit>, so a branch run does not
+# move the tag main publishes. The Dockerfiles pull by digest either way.
 
 on:
   workflow_dispatch:
