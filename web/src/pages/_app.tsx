@@ -32,6 +32,7 @@ import {
   sanitizeAgentsTelemetryPersistence,
   sanitizeAgentsTelemetryUrl,
 } from "@/src/features/posthog-analytics/agentsTelemetryPrivacy";
+import { stripFacetCreationPageProperties } from "@/src/features/topics/topicsAnalytics";
 import { stopReplayForAgentNavigation } from "@/src/utils/sentryAgentPrivacy";
 import posthog from "posthog-js";
 import { PostHogProvider } from "posthog-js/react";
@@ -136,6 +137,7 @@ if (typeof window !== "undefined" && postHogClientConfig) {
     },
     before_send(event) {
       sanitizeAgentsTelemetryPersistence(posthog);
+      stripFacetCreationPageProperties(event);
       // Compressed recorder snapshots are redacted before compression via its URL hook.
       return sanitizeAgentsTelemetryPayload(event);
     },
