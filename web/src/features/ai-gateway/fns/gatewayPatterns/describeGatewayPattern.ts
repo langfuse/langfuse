@@ -12,7 +12,7 @@ export function describeGatewayPattern(
 ): string {
   const isExclude = isGatewayExcludePattern(pattern);
   const verb = isExclude ? "Exclude" : "Include";
-  const term = isExclude ? pattern.slice(1) : pattern;
+  const term = isExclude ? pattern.slice(1).trim() : pattern;
   return `${verb} ${describeTerm(term, options)}`;
 }
 

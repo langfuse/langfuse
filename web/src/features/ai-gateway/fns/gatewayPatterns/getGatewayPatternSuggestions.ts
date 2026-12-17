@@ -93,7 +93,7 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
   }
 
   const prefix = trimmed.startsWith(EXCLUDE_PREFIX) ? EXCLUDE_PREFIX : "";
-  const term = trimmed.slice(prefix.length);
+  const term = trimmed.slice(prefix.length).trim();
   if (!term) {
     return [
       ...sourceNames.map((name) => ({

@@ -323,6 +323,11 @@ describe("getGatewayModelPatternSuggestions", () => {
       "-azure:*",
       "-proxy:*",
     ]);
+    expect(suggestedPatterns("- openai:gpt-5", [])).toEqual([
+      "-openai:gpt-5",
+      "-openai:gpt-5*",
+      "-openai:gpt-5-mini",
+    ]);
   });
 
   it("maps * and 'all models' queries to the all-models option without clearing existing API key patterns", () => {
