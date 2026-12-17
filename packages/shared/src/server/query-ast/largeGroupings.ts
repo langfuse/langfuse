@@ -105,11 +105,11 @@ const NON_CARRYING_OPERATORS: ReadonlySet<string> = new Set([
 
 /**
  * Functions and aggregates whose result cannot hold their argument's value:
- * a boolean, a count, a length, a position, or a hash. Every other
- * call carries its arguments, so a new pass-through helper (`lowerUTF8`,
- * `substring`) is rejected until it is listed here or is not one. `mapKeys`
- * is not here: the keys of a map column are short ({@link carriedRead}), but
- * the keys of a map built from values are those values.
+ * a boolean, a count, a length, a position, or a hash.
+ * - Every other call carries its arguments: a new pass-through helper
+ *   (`lowerUTF8`, `substring`) is rejected until it is listed here.
+ * - `mapKeys` is not listed: a map column's keys are short
+ *   ({@link carriedRead}), a map built from values has those values as keys.
  */
 const NON_CARRYING_CALLS: ReadonlySet<string> = new Set([
   "length",
