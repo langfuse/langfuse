@@ -185,8 +185,14 @@ export const TracesAndObservationsTimeSeriesCard = ({
         },
       ] as const);
 
-  const { selectedItem: item, tabs } = useDashboardCardTabs(data);
+  const {
+    selectedItem: item,
+    selectedIndex,
+    tabs,
+  } = useDashboardCardTabs(data);
   const chartData = item.data;
+  const isActiveTabError =
+    !isV2 && selectedIndex === 0 ? traces.isError : observations.isError;
 
   return (
     <div className={className}>
@@ -202,7 +208,7 @@ export const TracesAndObservationsTimeSeriesCard = ({
             (!isV2 && traces.isPending)
           )
             return { type: "loading", progress: { type: "spinner" } };
-          if (observations.isError || (!isV2 && traces.isError))
+          if (isActiveTabError)
             return {
               type: "error",
               title: "Couldn't load this chart",

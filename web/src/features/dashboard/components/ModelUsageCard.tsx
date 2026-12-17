@@ -361,11 +361,34 @@ export const ModelUsageCard = ({
     },
   ] as const;
 
-  const { selectedItem: item, tabs } = useDashboardCardTabs(data);
+  const {
+    selectedItem: item,
+    selectedIndex,
+    tabs,
+  } = useDashboardCardTabs(data);
   const chartData = useMemo(
     () => timeSeriesToDataPoints(item.data),
     [item.data],
   );
+
+  const isActiveTabError = (() => {
+    if (modelsError) return true;
+    if (selectedIndex === 1) return queryCostByType.isError;
+    if (selectedIndex === 3) return queryUsageByType.isError;
+    return queryResult.isError;
+  })();
+
+  const handleRetry = () => {
+    if (modelsError || (selectedIndex !== 1 && selectedIndex !== 3)) {
+      setRetryCount((c) => c + 1);
+    }
+    if (selectedIndex === 1 && queryCostByType.isError) {
+      queryCostByType.refetch();
+    }
+    if (selectedIndex === 3 && queryUsageByType.isError) {
+      queryUsageByType.refetch();
+    }
+  };
 
   return (
     <div className={fillHeight ? "h-full" : "min-h-full"}>
@@ -386,21 +409,12 @@ export const ModelUsageCard = ({
             (queryResult.isPending && selectedModels.length > 0)
           )
             return { type: "loading", progress: { type: "spinner" } };
-          if (
-            modelsError ||
-            queryResult.isError ||
-            queryCostByType.isError ||
-            queryUsageByType.isError
-          )
+          if (isActiveTabError)
             return {
               type: "error",
               title: "Couldn't load model usage",
               message: "Please try again.",
-              onRetry: () => {
-                setRetryCount((c) => c + 1);
-                if (queryCostByType.isError) queryCostByType.refetch();
-                if (queryUsageByType.isError) queryUsageByType.refetch();
-              },
+              onRetry: handleRetry,
             };
           return undefined;
         })()}

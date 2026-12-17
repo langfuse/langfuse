@@ -1330,6 +1330,7 @@ function DashboardDetailView({
     { projectId, widgetId: addWidgetId || "" },
     {
       enabled: Boolean(projectId) && Boolean(addWidgetId),
+      retry: shouldRetryResourceQuery,
       meta: { silentAllErrors: true },
     },
   );
@@ -1799,6 +1800,36 @@ function DashboardDetailView({
                     {dataHistoryLock && (
                       <DataHistoryNote {...dataHistoryLock} />
                     )}
+                    {addWidgetId && widgetToAdd.isError ? (
+                      <div className="mb-3">
+                        <Banner
+                          variant="error"
+                          actions={
+                            isTrpcNotFoundError(widgetToAdd.error)
+                              ? undefined
+                              : [
+                                  {
+                                    text: "Retry",
+                                    isLoading: widgetToAdd.isFetching,
+                                    onClick: () => {
+                                      widgetToAdd.refetch();
+                                    },
+                                  },
+                                ]
+                          }
+                          onDismiss={() => {
+                            router.replace({
+                              pathname: router.pathname,
+                              query: { projectId, dashboardId },
+                            });
+                          }}
+                        >
+                          {isTrpcNotFoundError(widgetToAdd.error)
+                            ? "Couldn't add widget because it no longer exists."
+                            : "Couldn't load the widget to add to this dashboard."}
+                        </Banner>
+                      </div>
+                    ) : null}
                     {actionError ? (
                       <div className="mb-3">
                         <Banner
