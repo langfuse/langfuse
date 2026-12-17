@@ -135,6 +135,11 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
     () => db.selectFrom(unionWithInput()).select("u.v").groupBy("u.v"),
   ],
   [
+    "a positional GROUP BY key (resolved to the select item at that position)",
+    "GROUP BY key reads e.input",
+    () => events().select(["e.trace_id", "e.input"]).groupBy(literal(2)),
+  ],
+  [
     "a ROLLUP key",
     "GROUP BY key reads e.output",
     () =>

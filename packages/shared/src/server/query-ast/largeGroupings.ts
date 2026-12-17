@@ -238,7 +238,11 @@ function cteBodies(select: SelectQueryNode): ReadonlyMap<string, CteBody> {
   );
 }
 
-/** The key slots of `select`, each key with the clause it stands in. */
+/**
+ * The key slots of `select`, each key with the clause it stands in. A
+ * GROUP BY, LIMIT BY or DISTINCT ON key is read positionally
+ * ({@link positionalKey}).
+ */
 function groupingKeys(
   select: ClickHouseSelectQueryNode,
 ): { slot: string; key: OperationNode }[] {
@@ -246,12 +250,20 @@ function groupingKeys(
   const add = (slot: string, nodes: readonly OperationNode[]) => {
     for (const key of nodes) keys.push({ slot, key });
   };
+  const addPositional = (slot: string, nodes: readonly OperationNode[]) =>
+    add(
+      slot,
+      nodes.map((key) => positionalKey(select, key)),
+    );
   for (const { groupBy } of select.groupBy?.items ?? []) {
     const item: { kind: string } = groupBy;
-    add("GROUP BY", GroupingSetsNode.is(item) ? item.sets.flat() : [groupBy]);
+    addPositional(
+      "GROUP BY",
+      GroupingSetsNode.is(item) ? item.sets.flat() : [groupBy],
+    );
   }
-  add("LIMIT BY", select.limitBy?.columns ?? []);
-  add("DISTINCT ON", select.distinctOn ?? []);
+  addPositional("LIMIT BY", select.limitBy?.columns ?? []);
+  addPositional("DISTINCT ON", select.distinctOn ?? []);
   if (select.frontModifiers?.some(({ modifier }) => modifier === "Distinct")) {
     add(
       "DISTINCT",
@@ -260,6 +272,38 @@ function groupingKeys(
   }
   add("PARTITION BY", windowPartitionKeys(select));
   return keys;
+}
+
+/**
+ * What a GROUP BY, LIMIT BY or DISTINCT ON key reads under ClickHouse's
+ * `enable_positional_arguments` (on by default):
+ * - an integer constant `n`: the select-list item at position `n`, counted
+ *   from the end when negative;
+ * - a bound value: throws, since ClickHouse may read the value it binds as a
+ *   position;
+ * - anything else: `key` itself.
+ */
+function positionalKey(
+  select: SelectQueryNode,
+  key: OperationNode,
+): OperationNode {
+  if (!ValueNode.is(key)) return key;
+  if (!key.immediate) {
+    throw new QueryCompileError(
+      "The large-grouping check cannot read a bound value as a GROUP BY, LIMIT BY or DISTINCT ON key: ClickHouse may read it as a select-list position. Name the column or alias.",
+    );
+  }
+  if (typeof key.value !== "number" || !Number.isInteger(key.value)) {
+    return key;
+  }
+  const items = select.selections ?? [];
+  const item = items[key.value > 0 ? key.value - 1 : items.length + key.value];
+  if (key.value === 0 || !item) {
+    throw new QueryCompileError(
+      `The large-grouping check cannot read key ${key.value}: the select list has no item at that position.`,
+    );
+  }
+  return item.selection;
 }
 
 /** PARTITION BY keys of the windows in `select`'s own clauses, not its subqueries'. */
