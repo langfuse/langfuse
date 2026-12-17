@@ -10,9 +10,10 @@ import { SearchableTableFilterLayout } from "@/src/components/table/resizable-fi
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
 import {
+  formatQueuedEvaluationMessage,
   QueuedEvaluationStatus,
-  type QueuedEvaluationSummary,
 } from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { LightbulbIcon, ListFilter } from "@langfuse/icons";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
@@ -530,8 +531,7 @@ export default function ExperimentItemsTable({
   const { setDetailPageList } = useDetailPageLists();
   const [selectedRows, setSelectedRows] = useState<RowSelectionState>({});
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
-  const [queuedEvaluation, setQueuedEvaluation] =
-    useState<QueuedEvaluationSummary | null>(null);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   const [summaryExpanded, setSummaryExpanded] = useState(true);
   const hasEvalAccess = useHasProjectAccess({
     projectId,
@@ -1991,16 +1991,18 @@ export default function ExperimentItemsTable({
                   pageIndex: paginationState.pageIndex,
                 }}
                 actionButtons={
-                  queuedEvaluation ||
+                  queuedEvaluation.status.kind === "started" ||
                   ((selectAll || selectedItemCount > 0) &&
                     tableActions.length > 0)
                     ? [
-                        queuedEvaluation ? (
+                        queuedEvaluation.status.kind === "started" ? (
                           <QueuedEvaluationStatus
                             key="queued-evaluation-status"
                             projectId={projectId}
-                            summary={queuedEvaluation}
-                            onDismiss={() => setQueuedEvaluation(null)}
+                            label={queuedEvaluation.status.label}
+                            onDismiss={queuedEvaluation.dismiss}
+                            onPauseReset={queuedEvaluation.onPauseReset}
+                            onResumeReset={queuedEvaluation.onResumeReset}
                           />
                         ) : null,
                         (selectAll || selectedItemCount > 0) &&
@@ -2208,7 +2210,9 @@ export default function ExperimentItemsTable({
               setSelectedRows({});
               setSelectAll(false);
               if (summary) {
-                setQueuedEvaluation(summary);
+                queuedEvaluation.markStarted({
+                  label: formatQueuedEvaluationMessage(summary),
+                });
               }
             }}
             experimentCount={allExperimentIds.length}

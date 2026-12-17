@@ -1,7 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
+import {
+  EXPERIMENT_LAUNCH_RESET_MS,
+  useExperimentLaunchStatus,
+} from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 
 describe("useExperimentLaunchStatus", () => {
   beforeEach(() => {
@@ -48,9 +51,11 @@ describe("useExperimentLaunchStatus", () => {
     // Resuming on a new launch auto-resets after the timer elapses.
     act(() => {
       result.current.markStarted({ label: "Remote experiment started" });
+    });
+    act(() => {
       result.current.onPauseReset();
       result.current.onResumeReset();
-      vi.advanceTimersByTime(12_000);
+      vi.advanceTimersByTime(EXPERIMENT_LAUNCH_RESET_MS);
     });
     expect(result.current.status).toEqual({ kind: "idle" });
   });

@@ -243,7 +243,7 @@ export const PromptDetail = ({
     utils.datasets.baseRunDataByDatasetId.invalidate();
     utils.datasets.runsByDatasetId.invalidate();
     experimentLaunch.markStarted({
-      label: "Experiment started",
+      label: "Started",
       href: isExperimentsBetaActive
         ? singleRunToExperimentsUrl(projectId as string, data.runId)
         : `/project/${projectId}/datasets/${data.datasetId}/compare?runs=${data.runId}`,
@@ -415,6 +415,7 @@ export const PromptDetail = ({
         <ExperimentLaunchStatus
           size="sm"
           label={experimentLaunch.status.label}
+          title="Experiment started"
           href={experimentLaunch.status.href}
           onDismiss={experimentLaunch.dismiss}
           onPauseReset={experimentLaunch.onPauseReset}

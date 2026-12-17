@@ -75,9 +75,10 @@ import { type ExperimentsTableRow, type ExperimentsTableProps } from "./types";
 import { useExperimentFilterOptions } from "../../hooks/useExperimentFilterOptions";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
 import {
+  formatQueuedEvaluationMessage,
   QueuedEvaluationStatus,
-  type QueuedEvaluationSummary,
 } from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ExperimentChartsLayout } from "../ExperimentChartsLayout";
 import { metricOptionsFromScoreColumns } from "../../fns/metricOptionsFromScoreColumns";
@@ -138,8 +139,7 @@ function ExperimentsMultiSelectActionMenu({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
-  const [queuedEvaluation, setQueuedEvaluation] =
-    useState<QueuedEvaluationSummary | null>(null);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   // Page-scoped and in table order, so the first id is the topmost selected
   // row — the compare baseline.
   const selectedExperimentIds = useStore(
@@ -218,7 +218,9 @@ function ExperimentsMultiSelectActionMenu({
     );
   };
 
-  if (selectedExperimentIds.length === 0 && !queuedEvaluation) return null;
+  const hasQueuedEvaluation = queuedEvaluation.status.kind === "started";
+
+  if (selectedExperimentIds.length === 0 && !hasQueuedEvaluation) return null;
 
   // Build table actions - Compare is disabled (not hidden) when >MAX_SELECTED_EXPERIMENTS rows selected
   const tooManySelected =
@@ -258,11 +260,13 @@ function ExperimentsMultiSelectActionMenu({
 
   return (
     <>
-      {queuedEvaluation ? (
+      {queuedEvaluation.status.kind === "started" ? (
         <QueuedEvaluationStatus
           projectId={projectId}
-          summary={queuedEvaluation}
-          onDismiss={() => setQueuedEvaluation(null)}
+          label={queuedEvaluation.status.label}
+          onDismiss={queuedEvaluation.dismiss}
+          onPauseReset={queuedEvaluation.onPauseReset}
+          onResumeReset={queuedEvaluation.onResumeReset}
         />
       ) : null}
       {selectedExperimentIds.length > 0 ? (
@@ -294,7 +298,9 @@ function ExperimentsMultiSelectActionMenu({
           onSuccess={(summary) => {
             clearSelection();
             if (summary) {
-              setQueuedEvaluation(summary);
+              queuedEvaluation.markStarted({
+                label: formatQueuedEvaluationMessage(summary),
+              });
             }
           }}
           sourceTable="experiments"

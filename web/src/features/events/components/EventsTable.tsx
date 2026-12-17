@@ -188,9 +188,10 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
 import {
+  formatQueuedEvaluationMessage,
   QueuedEvaluationStatus,
-  type QueuedEvaluationSummary,
 } from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { AddObservationsToDatasetDialog } from "@/src/features/batch-actions/components/AddObservationsToDatasetDialog/AddObservationsToDatasetDialog";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import {
@@ -440,8 +441,7 @@ export default function ObservationsEventsTable({
 
   const { selectAll, setSelectAll } = useSelectAll(projectId, "observations");
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
-  const [queuedEvaluation, setQueuedEvaluation] =
-    useState<QueuedEvaluationSummary | null>(null);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   const [showAddToDatasetDialog, setShowAddToDatasetDialog] = useState(false);
 
   const [paginationState, setPaginationState] = usePaginationState(
@@ -2569,12 +2569,14 @@ export default function ObservationsEventsTable({
                       key="batchExport"
                     />
                   ) : null,
-                  queuedEvaluation ? (
+                  queuedEvaluation.status.kind === "started" ? (
                     <QueuedEvaluationStatus
                       key="queued-evaluation-status"
                       projectId={projectId}
-                      summary={queuedEvaluation}
-                      onDismiss={() => setQueuedEvaluation(null)}
+                      label={queuedEvaluation.status.label}
+                      onDismiss={queuedEvaluation.dismiss}
+                      onPauseReset={queuedEvaluation.onPauseReset}
+                      onResumeReset={queuedEvaluation.onResumeReset}
                     />
                   ) : null,
                   !chartActive &&
@@ -2889,7 +2891,9 @@ export default function ObservationsEventsTable({
             setSelectedRows({});
             setSelectAll(false);
             if (summary) {
-              setQueuedEvaluation(summary);
+              queuedEvaluation.markStarted({
+                label: formatQueuedEvaluationMessage(summary),
+              });
             }
           }}
           exampleObservation={exampleObservation}

@@ -1,5 +1,5 @@
 import { cva } from "class-variance-authority";
-import { X } from "@langfuse/icons";
+import { Check, X } from "@langfuse/icons";
 import { useRef } from "react";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -7,12 +7,12 @@ import { InlineButton } from "@/src/components/design-system/InlineButton/Inline
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
 const launchStatusVariants = cva(
-  "bg-light-blue text-foreground inline-flex max-w-full items-center gap-2 rounded-md px-2.5 text-xs",
+  "bg-light-blue text-foreground inline-flex max-w-full min-w-0 items-center rounded-md text-xs",
   {
     variants: {
       size: {
-        default: "min-h-8 py-1.5",
-        sm: "min-h-7 py-1",
+        default: "min-h-8 gap-2 px-2.5 py-1.5",
+        sm: "min-h-7 gap-1.5 px-2 py-0.5",
       },
     },
     defaultVariants: {
@@ -23,8 +23,10 @@ const launchStatusVariants = cva(
 
 type ExperimentLaunchStatusProps = {
   label: string;
+  title?: string;
   href?: string;
   linkText?: string;
+  isPending?: boolean;
   size?: "default" | "sm";
   onDismiss: () => void;
   onPauseReset?: () => void;
@@ -33,8 +35,10 @@ type ExperimentLaunchStatusProps = {
 
 export function ExperimentLaunchStatus({
   label,
+  title,
   href,
   linkText = "View",
+  isPending = true,
   size = "default",
   onDismiss,
   onPauseReset,
@@ -79,16 +83,30 @@ export function ExperimentLaunchStatus({
         }
       }}
     >
-      <Spinner size="xs" variant="muted" />
-      <span className="whitespace-nowrap">{label}</span>
-      {href ? <InlineButton text={linkText} href={href} /> : null}
-      <IconButton
-        icon={X}
-        label="Dismiss"
-        size="xs"
-        variant="plain"
-        onClick={onDismiss}
-      />
+      <span className="inline-flex shrink-0 items-center">
+        {isPending ? (
+          <Spinner size="xs" variant="muted" />
+        ) : (
+          <Check size="sm" color="muted" aria-hidden />
+        )}
+      </span>
+      <span className="min-w-0 truncate" title={title ?? label}>
+        {label}
+      </span>
+      {href ? (
+        <span className="inline-flex shrink-0 items-center">
+          <InlineButton text={linkText} href={href} />
+        </span>
+      ) : null}
+      <span className="inline-flex shrink-0 items-center">
+        <IconButton
+          icon={X}
+          label="Dismiss"
+          size="xs"
+          variant="plain"
+          onClick={onDismiss}
+        />
+      </span>
     </div>
   );
 }

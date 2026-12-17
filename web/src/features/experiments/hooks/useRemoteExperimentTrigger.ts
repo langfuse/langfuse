@@ -1,6 +1,7 @@
 import { TRPCClientError } from "@trpc/client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { formatTrpcZodValidationDescription } from "@/src/utils/trpcValidationError";
 
@@ -104,6 +105,14 @@ export function useRemoteExperimentTrigger({
   const [feedback, setFeedback] = useState<RemoteExperimentTriggerFeedback>({
     kind: "idle",
   });
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const dataset = api.datasets.byId.useQuery(
     {
@@ -118,6 +127,19 @@ export function useRemoteExperimentTrigger({
   const mutation = api.datasets.triggerRemoteExperiment.useMutation({
     onSuccess: (data) => {
       if (data.success && data.skipped) {
+        if (!isMountedRef.current) {
+          showErrorToast(
+            "Remote trigger is disabled",
+            DISABLED_REMOTE_TRIGGER_MESSAGE,
+            {
+              operation: "remote_experiment.trigger",
+              errorOrigin: "backend",
+              errorCategory: "product_state",
+            },
+            "WARNING",
+          );
+          return;
+        }
         setFeedback({
           kind: "disabled",
           message: DISABLED_REMOTE_TRIGGER_MESSAGE,
@@ -126,32 +148,54 @@ export function useRemoteExperimentTrigger({
       }
 
       if (!data.success) {
+        const message = formatWebhookError(data.error);
+        if (!isMountedRef.current) {
+          showErrorToast(GENERIC_REMOTE_EXPERIMENT_ERROR, message, {
+            operation: "remote_experiment.trigger",
+            errorOrigin: "backend",
+            errorCategory: "internal",
+          });
+          return;
+        }
         setFeedback({
           kind: "error",
-          message: formatWebhookError(data.error),
+          message,
         });
         return;
       }
 
       if (onSuccess) {
-        setFeedback({ kind: "idle" });
+        if (isMountedRef.current) {
+          setFeedback({ kind: "idle" });
+        }
         onSuccess();
         return;
       }
 
-      setFeedback({ kind: "started" });
+      if (isMountedRef.current) {
+        setFeedback({ kind: "started" });
+      }
     },
     onError: (error) => {
       reportTrpcErrorWithoutToast(error, "experiments");
+      const message = formatTrpcError(error);
+      if (!isMountedRef.current) {
+        showErrorToast(GENERIC_REMOTE_EXPERIMENT_ERROR, message, {
+          operation: "remote_experiment.trigger",
+          errorOrigin: "backend",
+          errorCategory: "internal",
+        });
+        return;
+      }
       setFeedback({
         kind: "error",
-        message: formatTrpcError(error),
+        message,
       });
     },
   });
 
   const trigger = (payload: string) => {
-    if (mutation.isPending) return;
+    if (mutation.isPending || feedback.kind === "started") return;
     setFeedback({ kind: "idle" });
     mutation.mutate({
       projectId,

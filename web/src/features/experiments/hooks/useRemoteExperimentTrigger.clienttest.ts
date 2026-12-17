@@ -17,22 +17,16 @@ const {
   mockByIdQuery,
   mockTriggerMutate,
   mockReportTrpcErrorWithoutToast,
-  mockShowSuccessToast,
   mockShowErrorToast,
   capturedMutationOptions,
 } = vi.hoisted(() => ({
   mockByIdQuery: vi.fn(),
   mockTriggerMutate: vi.fn(),
   mockReportTrpcErrorWithoutToast: vi.fn(),
-  mockShowSuccessToast: vi.fn(),
   mockShowErrorToast: vi.fn(),
   capturedMutationOptions: {
     current: undefined as MutationOptions | undefined,
   },
-}));
-
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: (...args: unknown[]) => mockShowSuccessToast(...args),
 }));
 
 vi.mock("@/src/features/notifications/showErrorToast", () => ({
@@ -116,7 +110,6 @@ describe("useRemoteExperimentTrigger", () => {
     });
     expect(onSuccess).not.toHaveBeenCalled();
     expect(mockShowErrorToast).not.toHaveBeenCalled();
-    expect(mockShowSuccessToast).not.toHaveBeenCalled();
 
     act(() => {
       result.current.trigger('{"a":1}');
@@ -125,11 +118,10 @@ describe("useRemoteExperimentTrigger", () => {
 
     expect(result.current.feedback).toEqual({ kind: "idle" });
     expect(onSuccess).toHaveBeenCalledTimes(1);
-    expect(mockShowSuccessToast).not.toHaveBeenCalled();
   });
 
-  it("surfaces disabled trigger and tRPC failures inline and reports tRPC errors without a toast", () => {
-    const { result } = renderHook(() =>
+  it("surfaces disabled trigger and tRPC failures inline, blocks duplicate triggers once started, and falls back to a toast if unmounted before failure", () => {
+    const { result, unmount } = renderHook(() =>
       useRemoteExperimentTrigger({
         projectId: "proj-1",
         datasetId: "ds-1",
@@ -160,12 +152,31 @@ describe("useRemoteExperimentTrigger", () => {
       kind: "error",
       message: "You don't have permission to run remote experiments",
     });
+    expect(mockShowErrorToast).not.toHaveBeenCalled();
 
     act(() => {
       capturedMutationOptions.current?.onSuccess?.({ success: true });
     });
     expect(result.current.feedback).toEqual({ kind: "started" });
-    expect(mockShowErrorToast).not.toHaveBeenCalled();
-    expect(mockShowSuccessToast).not.toHaveBeenCalled();
+
+    // Once started without onSuccess closing the modal, repeated trigger() calls do not re-fire the webhook.
+    act(() => {
+      result.current.trigger('{"a":1}');
+    });
+    expect(mockTriggerMutate).not.toHaveBeenCalled();
+
+    // If the modal is dismissed while a request is in flight, surface the failure via toast fallback.
+    unmount();
+    act(() => {
+      capturedMutationOptions.current?.onSuccess?.({
+        success: false,
+        error: "Request timed out",
+      });
+    });
+    expect(mockShowErrorToast).toHaveBeenCalledWith(
+      "Couldn't trigger remote experiment",
+      "Your webhook timed out",
+      expect.objectContaining({ operation: "remote_experiment.trigger" }),
+    );
   });
 });

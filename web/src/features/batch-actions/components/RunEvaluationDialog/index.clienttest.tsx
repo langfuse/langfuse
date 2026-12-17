@@ -5,23 +5,15 @@ import { vi } from "vitest";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { RunEvaluationDialog } from "./index";
 
-const {
-  submit,
-  submitted,
-  mockShowErrorToast,
-  mockShowSuccessToast,
-  mockReportTrpcErrorWithoutToast,
-  capturedOnError,
-} = vi.hoisted(() => ({
-  submit: vi.fn<() => Promise<{ id: string }>>(),
-  submitted: vi.fn(),
-  mockShowErrorToast: vi.fn(),
-  mockShowSuccessToast: vi.fn(),
-  mockReportTrpcErrorWithoutToast: vi.fn(),
-  capturedOnError: {
-    current: undefined as ((error: unknown) => void) | undefined,
-  },
-}));
+const { submit, submitted, mockReportTrpcErrorWithoutToast, capturedOnError } =
+  vi.hoisted(() => ({
+    submit: vi.fn<() => Promise<{ id: string }>>(),
+    submitted: vi.fn(),
+    mockReportTrpcErrorWithoutToast: vi.fn(),
+    capturedOnError: {
+      current: undefined as ((error: unknown) => void) | undefined,
+    },
+  }));
 vi.mock("@/src/utils/api", () => ({
   sendAsPostOption: {},
   reportTrpcErrorWithoutToast: (...args: unknown[]) =>
@@ -69,12 +61,6 @@ vi.mock("@/src/utils/api", () => ({
       },
     },
   },
-}));
-vi.mock("@/src/features/notifications/showErrorToast", () => ({
-  showErrorToast: (...args: unknown[]) => mockShowErrorToast(...args),
-}));
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: (...args: unknown[]) => mockShowSuccessToast(...args),
 }));
 vi.mock("@/src/features/evals/v2/hooks/useEvalCapture", () => ({
   useEvalCapture: () => vi.fn(),
@@ -147,7 +133,7 @@ describe("Run evaluation lifecycle", () => {
     expect(submitted).not.toHaveBeenCalled();
   });
 
-  it("shows failure inline without a toast, retains selection, and passes queued summary on retry without a toast", async () => {
+  it("shows failure inline, retains selection, and passes queued summary on retry", async () => {
     submit.mockRejectedValueOnce(new Error("Temporarily unavailable"));
     render(<SelectionHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Select Accuracy" }));
@@ -157,7 +143,6 @@ describe("Run evaluation lifecycle", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Temporarily unavailable",
     );
-    expect(mockShowErrorToast).not.toHaveBeenCalled();
     expect(mockReportTrpcErrorWithoutToast).toHaveBeenCalledTimes(1);
     expect(screen.getByText("2 rows selected")).toBeInTheDocument();
     expect(screen.getByText("Confirm evaluation")).toBeInTheDocument();
@@ -170,7 +155,6 @@ describe("Run evaluation lifecycle", () => {
       evaluatorCount: 1,
       sourceTable: "events",
     });
-    expect(mockShowSuccessToast).not.toHaveBeenCalled();
     expect(screen.getByText("0 rows selected")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

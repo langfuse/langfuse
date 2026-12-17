@@ -175,22 +175,35 @@ export const RemoteExperimentTriggerModal = ({
 
           <DialogFooter>
             <div className="flex w-full justify-between">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowTriggerModal(false)}
-                disabled={isPending}
-              >
-                {feedback.kind === "started" ? "Close" : "Cancel"}
-              </Button>
-              <Button type="submit" disabled={isPending}>
-                {isPending ? (
-                  <div className="mr-2">
-                    <Spinner size="sm" />
-                  </div>
-                ) : null}
-                Run
-              </Button>
+              {feedback.kind === "started" ? (
+                <div className="flex w-full justify-end">
+                  <Button
+                    type="button"
+                    onClick={() => setShowTriggerModal(false)}
+                  >
+                    Done
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowTriggerModal(false)}
+                    disabled={isPending}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={isPending}>
+                    {isPending ? (
+                      <div className="mr-2">
+                        <Spinner size="sm" />
+                      </div>
+                    ) : null}
+                    Run
+                  </Button>
+                </>
+              )}
             </div>
           </DialogFooter>
         </form>

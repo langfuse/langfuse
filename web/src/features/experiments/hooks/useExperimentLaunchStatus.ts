@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-const EXPERIMENT_LAUNCH_RESET_MS = 12_000;
+export const EXPERIMENT_LAUNCH_RESET_MS = 12_000;
 
 type ExperimentLaunchState =
   | { kind: "idle" }
@@ -14,8 +14,6 @@ type ScopedExperimentLaunch = {
 
 export function useExperimentLaunchStatus(scopeKey: string | undefined) {
   const [launched, setLaunched] = useState<ScopedExperimentLaunch | null>(null);
-  const launchedRef = useRef<ScopedExperimentLaunch | null>(null);
-  const isResetPausedRef = useRef(false);
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearResetTimer = () => {
@@ -25,16 +23,11 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
     }
   };
 
-  const updateLaunched = (next: ScopedExperimentLaunch | null) => {
-    launchedRef.current = next;
-    setLaunched(next);
-  };
-
   const scheduleResetTimer = () => {
     clearResetTimer();
     resetTimeoutRef.current = setTimeout(() => {
       resetTimeoutRef.current = null;
-      updateLaunched(null);
+      setLaunched(null);
     }, EXPERIMENT_LAUNCH_RESET_MS);
   };
 
@@ -45,28 +38,21 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
   }, []);
 
   const markStarted = ({ label, href }: { label: string; href?: string }) => {
-    isResetPausedRef.current = false;
-    updateLaunched({ scopeKey, label, href });
+    setLaunched({ scopeKey, label, href });
     scheduleResetTimer();
   };
 
   const dismiss = () => {
-    isResetPausedRef.current = false;
     clearResetTimer();
-    updateLaunched(null);
+    setLaunched(null);
   };
 
   const onPauseReset = () => {
-    isResetPausedRef.current = true;
     clearResetTimer();
   };
 
   const onResumeReset = () => {
-    isResetPausedRef.current = false;
-    if (
-      launchedRef.current !== null &&
-      launchedRef.current.scopeKey === scopeKey
-    ) {
+    if (launched !== null && launched.scopeKey === scopeKey) {
       scheduleResetTimer();
     }
   };
