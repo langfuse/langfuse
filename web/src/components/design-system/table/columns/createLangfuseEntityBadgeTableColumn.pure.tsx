@@ -5,9 +5,9 @@ import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEn
 import {
   createTableColumn,
   type TableColumnOptions,
-} from "./utils/createTableColumn";
+} from "./utils/createTableColumn.pure";
 
-export function createItemBadgeTableColumn<TData extends RowData>(
+export function createLangfuseEntityBadgeTableColumn<TData extends RowData>(
   options: TableColumnOptions<TData, LangfuseItemType>,
 ) {
   return createTableColumn<TData, LangfuseItemType>({
