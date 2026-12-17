@@ -25,6 +25,7 @@ import { RuleService } from "./ruleService";
 import {
   CreateOrAttachFromEvaluatorFiltersSchema,
   CreateRuleSchema,
+  CreateSessionTranscriptRuleSchema,
   CreateTraceTranscriptRuleSchema,
   EvaluatorRulesSchema,
   ExperimentDatasetRulesSchema,
@@ -38,6 +39,7 @@ import {
   SetRulesEnabledSchema,
   SuggestRuleNameSchema,
   UpdateRuleSchema,
+  type RuleFilterTarget,
 } from "./ruleTypes";
 
 /** Opts into each transcript target only when the session passes its evals gate. */
@@ -62,6 +64,17 @@ function serviceForContext(ctx: ProjectAuthedContext) {
       ),
     },
   );
+}
+
+function throwIfRuleTargetUnavailable(
+  ctx: ProjectAuthedContext,
+  targetObject: RuleFilterTarget | undefined,
+) {
+  if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
+    throwIfTraceTranscriptEvalsUnavailable(ctx.session, ctx.session.projectId);
+  } else if (targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+  }
 }
 
 async function saveReadinessSettings(
@@ -181,12 +194,7 @@ export const ruleRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "evaluationRule:CUD",
       });
-      if (input.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
-        throwIfTraceTranscriptEvalsUnavailable(
-          ctx.session,
-          ctx.session.projectId,
-        );
-      }
+      throwIfRuleTargetUnavailable(ctx, input.targetObject);
       return serviceForContext(ctx).suggestName({
         ...input,
         projectId: ctx.session.projectId,
@@ -219,7 +227,22 @@ export const ruleRouter = createTRPCRouter({
         ctx.session,
         ctx.session.projectId,
       );
-      return serviceForContext(ctx).createTraceTranscriptRule(
+      return serviceForContext(ctx).createTranscriptRule(
+        { ...input, projectId: ctx.session.projectId },
+        ctx.session.user.id,
+      );
+    }),
+
+  createSessionTranscriptRule: protectedProjectProcedure
+    .input(CreateSessionTranscriptRuleSchema)
+    .mutation(({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "evaluationRule:CUD",
+      });
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      return serviceForContext(ctx).createTranscriptRule(
         { ...input, projectId: ctx.session.projectId },
         ctx.session.user.id,
       );
@@ -233,12 +256,7 @@ export const ruleRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "evaluationRule:CUD",
       });
-      if (input.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
-        throwIfTraceTranscriptEvalsUnavailable(
-          ctx.session,
-          ctx.session.projectId,
-        );
-      }
+      throwIfRuleTargetUnavailable(ctx, input.targetObject);
       return serviceForContext(ctx).createOrAttachFromEvaluatorFilters(
         { ...input, projectId: ctx.session.projectId },
         ctx.session.user.id,

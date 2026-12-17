@@ -64,7 +64,7 @@ const createSessionRule = (projectId: string) =>
 const createTraceRule = (projectId: string, evaluatorId: string) =>
   new RuleService(prisma, async () => undefined, {
     includeTraceTranscriptRules: true,
-  }).createTraceTranscriptRule(
+  }).createTranscriptRule(
     {
       projectId,
       name: "trace rule",

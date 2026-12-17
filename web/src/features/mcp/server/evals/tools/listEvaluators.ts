@@ -31,7 +31,7 @@ export const [listEvaluatorsTool, handleListEvaluators] = defineTool({
           projectId: context.projectId,
           page: input.page,
           limit: input.limit,
-          includeTraceTranscriptAssignments: true,
+          ruleVisibility: { includeTraceTranscriptRules: true },
         });
         const data = evaluators.map((evaluator) => ({
           ...evaluator,

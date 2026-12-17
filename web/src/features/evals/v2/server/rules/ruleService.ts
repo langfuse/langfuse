@@ -34,8 +34,9 @@ import { resolveLangfuseAiFeatureAvailability } from "@/src/features/ai-features
 import type {
   CreateOrAttachFromEvaluatorFiltersInput,
   CreateRuleInput,
-  CreateTraceTranscriptRuleInput,
+  CreateTranscriptRuleInput,
   RuleAssignmentInput,
+  RuleFilterTarget,
   RuleSelectionInput,
   UpdateRuleInput,
 } from "./ruleTypes";
@@ -53,7 +54,11 @@ import {
   assertCompleteEvaluatorVariableMapping,
   extractEvaluatorPromptVariables,
 } from "../evaluators/evaluatorValidation";
-import { fallbackRuleName, filterStateKey } from "./ruleFilterMatching";
+import {
+  fallbackRuleName,
+  filterStateKey,
+  RULE_SCOPE_LABEL,
+} from "./ruleFilterMatching";
 
 const MAX_REUSABLE_FILTERS = 10;
 
@@ -208,15 +213,9 @@ export class RuleService {
     projectId: string;
     filter: FilterState;
     sampling: number;
-    targetObject?:
-      | typeof EvalTargetObject.EVENT
-      | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+    targetObject?: RuleFilterTarget;
   }) {
     const targetObject = params.targetObject ?? EvalTargetObject.EVENT;
-    const scopeLabel =
-      targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-        ? "trace"
-        : "observation";
     const filter = this.validateRuleFilters(targetObject, params.filter);
     const availability = await resolveLangfuseAiFeatureAvailability({
       prisma: this.prisma,
@@ -229,7 +228,7 @@ export class RuleService {
         messages: [
           {
             role: ChatMessageRole.System,
-            content: `Return only a concise, human-readable evaluation rule name of at most six words. Describe the ${scopeLabel} scope. Do not use quotes or punctuation at the end.`,
+            content: `Return only a concise, human-readable evaluation rule name of at most six words. Describe the ${RULE_SCOPE_LABEL[targetObject]} scope. Do not use quotes or punctuation at the end.`,
             type: ChatMessageType.System,
           },
           {
@@ -308,15 +307,12 @@ export class RuleService {
     return response;
   }
 
-  /** The only writer of trace transcript rules; reached via the gated router, the public REST API, and MCP. */
-  async createTraceTranscriptRule(
-    input: CreateTraceTranscriptRuleInput,
+  /** The only writer of transcript rules; the public REST API and MCP create trace rules only. */
+  async createTranscriptRule(
+    input: CreateTranscriptRuleInput,
     createdByUserId: string | null,
   ) {
-    const filter = this.validateRuleFilters(
-      EvalTargetObject.TRACE_TRANSCRIPT,
-      input.filter,
-    );
+    const filter = this.validateRuleFilters(input.targetObject, input.filter);
     this.assertUniqueAssignments(input.evaluatorAssignments);
     assertEnabledRuleHasAssignments({
       enabled: input.enabled,
@@ -331,7 +327,7 @@ export class RuleService {
       const evaluatorAssignments = await this.prepareAssignments({
         prisma,
         projectId: input.projectId,
-        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+        targetObject: input.targetObject,
         assignments: input.evaluatorAssignments,
       });
       return repository.createRule({
@@ -411,16 +407,12 @@ export class RuleService {
         { evaluatorId: input.evaluatorId, variableMapping: null },
       ],
     };
-    const rule =
-      targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-        ? await this.createTraceTranscriptRule(
-            { ...newRule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
-            createdByUserId,
-          )
-        : await this.create(
-            { ...newRule, targetObject: EvalTargetObject.EVENT },
-            createdByUserId,
-          );
+    const rule = isTranscriptTargetObject(targetObject)
+      ? await this.createTranscriptRule(
+          { ...newRule, targetObject },
+          createdByUserId,
+        )
+      : await this.create({ ...newRule, targetObject }, createdByUserId);
     return { action: "created" as const, rule };
   }
 
