@@ -10,8 +10,8 @@ import {
   Wrench,
 } from "@langfuse/icons";
 import {
+  EvalTargetObject,
   isTranscriptTargetObject,
-  type EvalTargetObject,
   type FilterState,
   type TimeFilter,
   type TracingSearchType,
@@ -118,7 +118,7 @@ const EXAMPLES = [
   },
 ] as const;
 
-const TRACE_EXAMPLES = [
+const TRANSCRIPT_EXAMPLES = [
   {
     label: "Errors",
     icon: CircleAlert,
@@ -250,7 +250,7 @@ export function SampleObservationSelectorBase(
   );
   const datasetOptions = useMemo(() => datasets.data ?? [], [datasets.data]);
   const examples = useMemo(() => {
-    if (isTranscriptTarget) return TRACE_EXAMPLES;
+    if (isTranscriptTarget) return TRANSCRIPT_EXAMPLES;
     const firstDataset = datasetOptions[0];
     return firstDataset
       ? [
@@ -599,9 +599,12 @@ export function SampleObservationSelectorBase(
   const sampleCount = isTranscriptTarget ? null : observationCount;
   const sampleCountLabel =
     sampleCount !== null ? formatCount(sampleCount) : null;
-  const sampleTitle = isTranscriptTarget
-    ? "Matching traces"
-    : "Matching observations";
+  const sampleTitle =
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? "Matching traces"
+      : targetObject === EvalTargetObject.SESSION_TRANSCRIPT
+        ? "Matching sessions"
+        : "Matching observations";
   const presetButtons =
     filterMode === "query"
       ? examples.map((example) => {

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   rulesNeedingOverride,
-  traceTranscriptAssignments,
-} from "./traceTranscriptAssignments";
+  transcriptAssignments,
+} from "./transcriptAssignments";
 
-describe("traceTranscriptAssignments", () => {
+describe("transcriptAssignments", () => {
   it("stores an override only when the rule changes the mapping", () => {
     const threadsMapping = [
       {
@@ -32,7 +32,7 @@ describe("traceTranscriptAssignments", () => {
     ];
 
     expect(
-      traceTranscriptAssignments([
+      transcriptAssignments([
         {
           evaluatorId: "inherits",
           variableMapping: null,

@@ -19,7 +19,7 @@ import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTarge
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
-import { traceTranscriptAssignments } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { transcriptAssignments } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 
 type Rule = RouterOutputs["evalsV2"]["rules"]["get"];
 
@@ -101,7 +101,7 @@ export function EditRuleDialogContent({
       filter: draft.filter,
       sampling: draft.sampling,
       evaluatorMappings: isTranscriptTargetObject(rule.targetObject)
-        ? traceTranscriptAssignments(draft.assignments)
+        ? transcriptAssignments(draft.assignments)
         : draft.assignments.map((assignment) => ({
             evaluatorId: assignment.evaluatorId,
             variableMapping: assignment.variableMapping,
