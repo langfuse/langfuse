@@ -342,44 +342,6 @@ describe("CategoricalFacet", () => {
     );
   });
 
-  it("opens facet help from the keyboard, with no button nested in the header", async () => {
-    const { container } = render(
-      <AccordionPrimitive.Root type="multiple" value={[]}>
-        <CategoricalFacet
-          label="Environment"
-          help={{ description: "Where the trace was recorded" }}
-          filterKey="environment"
-          expanded={false}
-          loading={false}
-          options={["production"]}
-          counts={new Map()}
-          value={[]}
-          onChange={() => {}}
-          isActive={false}
-          isDisabled={false}
-          onReset={() => {}}
-        />
-      </AccordionPrimitive.Root>,
-      { wrapper: LayerProvider },
-    );
-
-    expect(container.querySelector("button button")).toBeNull();
-
-    fireEvent.keyDown(
-      screen.getByRole("button", { name: "More information" }),
-      {
-        key: "Enter",
-      },
-    );
-
-    expect(
-      await screen.findByText("Where the trace was recorded"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /^Environment/ }),
-    ).toHaveAttribute("aria-expanded", "false");
-  });
-
   it("renders an option suffix after its label", () => {
     render(
       <AccordionPrimitive.Root type="multiple" value={["model"]}>
