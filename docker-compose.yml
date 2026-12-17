@@ -9,14 +9,17 @@ services:
   langfuse-worker:
     image: docker.langfuse.com/langfuse/langfuse-worker:${LANGFUSE_IMAGE_TAG:-4}
     restart: always
-    depends_on: &langfuse-depends-on
-      postgres:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      clickhouse:
+    depends_on:
+      <<: &langfuse-depends-on
+        postgres:
+          condition: service_healthy
+        minio:
+          condition: service_healthy
+        redis:
+          condition: service_healthy
+        clickhouse:
+          condition: service_healthy
+      langfuse-web:
         condition: service_healthy
     ports:
       - 127.0.0.1:3030:3030
@@ -131,6 +134,13 @@ services:
     image: docker.langfuse.com/langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-4}
     restart: always
     depends_on: *langfuse-depends-on
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-proxy -qO- http://$$HOSTNAME:$$PORT${NEXT_PUBLIC_BASE_PATH:-}/api/public/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      # Covers migrations, which run before the server starts. The worker is not started if they take longer.
+      start_period: 1h
     ports:
       - 3000:3000
     environment:
