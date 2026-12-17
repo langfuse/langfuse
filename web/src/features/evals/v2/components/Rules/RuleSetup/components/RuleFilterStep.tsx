@@ -9,7 +9,7 @@ import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { ruleScopeCopy } from "@/src/features/evals/v2/constants/ruleScopeCopy";
 import { env } from "@/src/env.mjs";
 import { TraceRuleDelayedTrafficWarning } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/TraceRuleDelayedTrafficWarning/TraceRuleDelayedTrafficWarning";
-import { TraceRuleIdleTime } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/TraceRuleIdleTime/TraceRuleIdleTime";
+import { RuleIdleTime } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleIdleTime/RuleIdleTime";
 import { useHasRecentDelayedTraceTraffic } from "@/src/features/evals/v2/hooks/useHasRecentDelayedTraceTraffic";
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { RuleSamplingSection } from "./RuleSamplingSection";
@@ -139,7 +139,13 @@ export function RuleFilterStep({
           );
         }}
       />
-      {isTraceTranscript ? <TraceRuleIdleTime projectId={projectId} /> : null}
+      {isTranscriptTargetObject(targetObject) ? (
+        <RuleIdleTime
+          key={targetObject}
+          projectId={projectId}
+          targetObject={targetObject}
+        />
+      ) : null}
       <RuleSamplingSection {...copy.sampling} />
     </Stepper>
   );
