@@ -14,9 +14,22 @@ const unlessPlanDisabled = (projectId: string) => ({
   ],
 });
 
-// Writes lastError (null clears it) unless the plan-disable reason is set.
-export const setLastError = (projectId: string, lastError: string | null) =>
+// Writes lastError unless the plan-disable reason is set.
+export const setLastError = (projectId: string, lastError: string) =>
   prisma.blobStorageIntegration.updateMany({
     where: unlessPlanDisabled(projectId),
-    data: { lastError, lastErrorAt: lastError === null ? null : new Date() },
+    data: { lastError, lastErrorAt: new Date() },
+  });
+
+// Clears lastError unless it is the plan-disable reason or was recorded after
+// `since`, by a run that started later.
+export const clearLastErrorRecordedBefore = (projectId: string, since: Date) =>
+  prisma.blobStorageIntegration.updateMany({
+    where: {
+      AND: [
+        unlessPlanDisabled(projectId),
+        { OR: [{ lastErrorAt: null }, { lastErrorAt: { lt: since } }] },
+      ],
+    },
+    data: { lastError: null, lastErrorAt: null },
   });

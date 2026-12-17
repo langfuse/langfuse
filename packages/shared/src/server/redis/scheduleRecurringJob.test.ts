@@ -158,6 +158,22 @@ describe("scheduleRecurringJob", () => {
     );
   });
 
+  it("passes the timezone through to the scheduler", async () => {
+    const { queue, upsertJobScheduler } = createQueueMock();
+
+    await scheduleRecurringJob(queue, {
+      jobName: "my-job",
+      pattern: "*/20 * * * *",
+      tz: "UTC",
+    });
+
+    expect(upsertJobScheduler).toHaveBeenCalledWith(
+      "my-job",
+      { pattern: "*/20 * * * *", tz: "UTC" },
+      { name: "my-job", data: {} },
+    );
+  });
+
   it("still upserts the scheduler when legacy cleanup fails", async () => {
     const { queue, getRepeatableJobs, upsertJobScheduler } = createQueueMock();
     getRepeatableJobs.mockRejectedValue(new Error("redis down"));

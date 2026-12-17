@@ -11,7 +11,7 @@ export type AgentStatTab = {
 };
 
 const CELL =
-  "focus-visible:inset-ring-foreground/40 flex flex-1 flex-col gap-2 border-x border-b border-transparent p-3 text-left @2xl:-mt-px @2xl:border-t focus-visible:inset-ring focus-visible:outline-hidden";
+  "focus-visible:inset-ring-foreground/40 border-1x flex flex-1 flex-col gap-2 border-x border-b border-transparent p-3 text-left @2xl:-mt-px @2xl:border-t focus-visible:inset-ring focus-visible:outline-hidden";
 const PICKED = "bg-background rounded-t-md";
 const IDLE = "hover:bg-background border-b-border";
 const FOOT = "pointer-events-none absolute z-10 hidden @2xl:block";

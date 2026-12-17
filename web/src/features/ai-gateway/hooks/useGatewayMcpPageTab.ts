@@ -10,5 +10,8 @@ export function useGatewayMcpPageTab(): GatewayMcpTab {
   if (router.query.tab === GATEWAY_MCP_TABS.virtualServers) {
     return GATEWAY_MCP_TABS.virtualServers;
   }
+  if (router.query.tab === GATEWAY_MCP_TABS.policies) {
+    return GATEWAY_MCP_TABS.policies;
+  }
   return GATEWAY_MCP_TABS.servers;
 }

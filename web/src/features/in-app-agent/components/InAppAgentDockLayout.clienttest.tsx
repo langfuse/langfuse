@@ -7,9 +7,24 @@ import { InAppAgentDockLayout } from "./InAppAgentDockLayout";
 const mocks = vi.hoisted(() => ({
   open: false,
   layoutMode: "dock-right" as "dock-right" | "full",
+  pathname: "/project/[projectId]/traces",
+  projectId: "proj-1",
+  selectedConversationId: undefined as string | undefined,
   setOpen: vi.fn(),
   setLayoutMode: vi.fn(),
   capture: vi.fn(),
+}));
+
+vi.mock("next/router", () => ({
+  useRouter: () => ({
+    pathname: mocks.pathname,
+    basePath: "",
+    query: { projectId: mocks.projectId },
+    events: {
+      on: vi.fn(),
+      off: vi.fn(),
+    },
+  }),
 }));
 
 vi.mock("@/src/features/in-app-agent/components/InAppAiAgentProvider", () => ({
@@ -17,11 +32,25 @@ vi.mock("@/src/features/in-app-agent/components/InAppAiAgentProvider", () => ({
     deleteConversation: vi.fn(),
     layoutMode: mocks.layoutMode,
     open: mocks.open,
+    selectedConversationId: mocks.selectedConversationId,
     setLayoutMode: mocks.setLayoutMode,
     setOpen: mocks.setOpen,
   }),
   useIsInAppAgentLauncherVisible: () => true,
 }));
+
+vi.mock("@/src/components/layouts/breadcrumb", () => ({
+  default: () => <div data-testid="halo-full-page-breadcrumb">llm-app</div>,
+}));
+
+vi.mock(
+  "@/src/features/in-app-agent/components/HaloWorkspace/ConnectedHaloFullPageSecondaryNav",
+  () => ({
+    ConnectedHaloFullPageSecondaryNav: () => (
+      <nav data-testid="halo-full-page-nav" />
+    ),
+  }),
+);
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => mocks.capture,
@@ -107,9 +136,13 @@ describe("InAppAgentDockLayout", () => {
   beforeEach(() => {
     mocks.open = false;
     mocks.layoutMode = "dock-right";
+    mocks.pathname = "/project/[projectId]/traces";
+    mocks.projectId = "proj-1";
+    mocks.selectedConversationId = undefined;
     mocks.setOpen.mockReset();
     mocks.setLayoutMode.mockReset();
     mocks.capture.mockReset();
+    window.history.replaceState(null, "", "/project/proj-1/traces?tab=all");
   });
 
   afterEach(() => {
@@ -142,12 +175,15 @@ describe("InAppAgentDockLayout", () => {
     });
 
     // Full page leaves no dock for an overlay to stop at; it hides with the
-    // page instead.
+    // page instead and shows the Halo secondary nav.
     mocks.layoutMode = "full";
     rerender(layout());
     expect(
       screen.getByRole("button", { name: "Dock to side" }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("app-shell-chrome-row")).toBeInTheDocument();
+    expect(screen.getByTestId("halo-full-page-breadcrumb")).toBeInTheDocument();
+    expect(screen.getByTestId("halo-full-page-nav")).toBeInTheDocument();
     expect(pageArea()).toBe("0px hidden");
 
     mocks.layoutMode = "dock-right";
