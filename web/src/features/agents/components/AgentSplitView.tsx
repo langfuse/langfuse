@@ -197,6 +197,7 @@ export function AgentSplitView({
           <AgentsEmptyState
             emptyPeriod={observed.data?.totalCount === 0}
             changePeriod={changePeriod}
+            flush
           />
         )}
       </div>
