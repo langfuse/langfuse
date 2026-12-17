@@ -304,35 +304,10 @@ describe("AI gateway MCP end-to-end", () => {
             body: Record<string, unknown>,
             extraHeaders?: Record<string, string>,
           ) => postMcpJson(endpoint, key.secretKey, body, extraHeaders);
-          const legacyHeaders = { "MCP-Protocol-Version": "2025-11-25" };
-
-          const initRes = await post({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "initialize",
-            params: {
-              protocolVersion: "2025-11-25",
-              capabilities: {},
-              clientInfo: {
-                name: "langfuse-gateway-e2e-2025",
-                version: "1.0.0",
-              },
-            },
-          });
-          expect(initRes.status).toBe(200);
-          const initBody = await parseMcpJsonRpcPayload(initRes);
-          expect(initBody.result?.protocolVersion).toBe("2025-11-25");
-          expect(initBody.result?.capabilities?.tools).toBeDefined();
-          expect(initBody.result?.capabilities?.prompts).toBeUndefined();
-
-          expect(
-            (
-              await post(
-                { jsonrpc: "2.0", method: "notifications/initialized" },
-                legacyHeaders,
-              )
-            ).status,
-          ).toBe(202);
+          const { headers: legacyHeaders } = await initializeLegacySession(
+            post,
+            "langfuse-gateway-e2e-2025",
+          );
 
           const promptsBody = await parseMcpJsonRpcPayload(
             await post(
@@ -931,38 +906,14 @@ describe("AI gateway MCP end-to-end", () => {
             extraHeaders?: Record<string, string>,
           ) => postMcpJson(endpoint, key.secretKey, body, extraHeaders);
 
-          const initRes = await post({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "initialize",
-            params: {
-              protocolVersion: "2025-11-25",
-              capabilities: {},
-              clientInfo: {
-                name: "langfuse-gateway-e2e-stateful-2025",
-                version: "1.0.0",
-              },
-            },
-          });
-          expect(initRes.status).toBe(200);
-          const sessionId = initRes.headers.get("mcp-session-id");
+          const { sessionId, headers: sessionHeaders } =
+            await initializeLegacySession(
+              post,
+              "langfuse-gateway-e2e-stateful-2025",
+            );
           expect(sessionId).toMatch(/^lf1\.[0-9a-f]{32}\.sess-/);
-          const upstreamSessionId = sessionId!.split(".").slice(2).join(".");
-          const initBody = await parseMcpJsonRpcPayload(initRes);
-          expect(initBody.result?.protocolVersion).toBe("2025-11-25");
-          expect(initBody.result?.capabilities?.tools).toBeDefined();
-          expect(initBody.result?.capabilities?.prompts).toBeUndefined();
-
-          const sessionHeaders = {
-            "MCP-Protocol-Version": "2025-11-25",
-            "Mcp-Session-Id": sessionId!,
-          };
-          const initNotif = await post(
-            { jsonrpc: "2.0", method: "notifications/initialized" },
-            sessionHeaders,
-          );
-          expect(initNotif.status).toBe(202);
-          expect(initNotif.headers.get("mcp-session-id")).toBe(sessionId);
+          const [upstreamSessionId] = [...upstream.activeSessions.keys()];
+          expect(upstreamSessionId).toBeTruthy();
 
           const toolsRes = await post(
             { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
@@ -1083,22 +1034,20 @@ describe("AI gateway MCP end-to-end", () => {
         orgGatewayKeyId = orgGatewayKey.id;
 
         const callGateway = (serverName: string, gatewaySecretKey: string) =>
-          fetch(`${suite.gatewayBaseUrl}/mcp/${serverName}`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${gatewaySecretKey}`,
-              "Content-Type": "application/json",
-              Accept: "application/json, text/event-stream",
-              "MCP-Protocol-Version": "2026-07-28",
-              "Mcp-Method": "tools/list",
-            },
-            body: JSON.stringify({
+          postMcpJson(
+            `${suite.gatewayBaseUrl}/mcp/${serverName}`,
+            gatewaySecretKey,
+            {
               jsonrpc: "2.0",
               id: 1,
               method: "tools/list",
               params: { _meta: MCP_2026_META },
-            }),
-          });
+            },
+            {
+              "MCP-Protocol-Version": "2026-07-28",
+              "Mcp-Method": "tools/list",
+            },
+          );
 
         // 1) Per-user OAuth: org key -> HTTP 200 -32603 mcp_user_gateway_key_required; unconnected member -> HTTP 200 -32603 + tab=connect.
         const orgKeyRes = await callGateway(userName, orgGatewayKey.secretKey);
@@ -1292,6 +1241,69 @@ describe("AI gateway MCP end-to-end", () => {
   );
 });
 
+function sendJsonResponse(
+  res: ServerResponse,
+  status: number,
+  payload: unknown,
+  extraHeaders?: Record<string, string>,
+) {
+  res.writeHead(status, {
+    "content-type": "application/json",
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify(payload));
+}
+
+async function readIncomingBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function initializeLegacySession(
+  post: (
+    body: Record<string, unknown>,
+    extraHeaders?: Record<string, string>,
+  ) => Promise<Response>,
+  clientName: string,
+): Promise<{
+  sessionId: string | null;
+  headers: Record<string, string>;
+}> {
+  const initRes = await post({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: clientName, version: "1.0.0" },
+    },
+  });
+  expect(initRes.status).toBe(200);
+  const sessionId = initRes.headers.get("mcp-session-id");
+  const initBody = await parseMcpJsonRpcPayload(initRes);
+  expect(initBody.result?.protocolVersion).toBe("2025-11-25");
+  expect(initBody.result?.capabilities?.tools).toBeDefined();
+  expect(initBody.result?.capabilities?.prompts).toBeUndefined();
+
+  const headers: Record<string, string> = {
+    "MCP-Protocol-Version": "2025-11-25",
+    ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
+  };
+  const initNotif = await post(
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    headers,
+  );
+  expect(initNotif.status).toBe(202);
+  if (sessionId) {
+    expect(initNotif.headers.get("mcp-session-id")).toBe(sessionId);
+  }
+  return { sessionId, headers };
+}
+
 async function startStateful2025McpServer(expectedApiKey: string) {
   const activeSessions = new Map<string, { initialized: boolean }>();
   const deletedSessionIds: string[] = [];
@@ -1301,13 +1313,13 @@ async function startStateful2025McpServer(expectedApiKey: string) {
     status: number,
     payload: Record<string, unknown>,
     sid?: string,
-  ) => {
-    res.writeHead(status, {
-      "Content-Type": "application/json",
-      ...(sid ? { "Mcp-Session-Id": sid } : {}),
-    });
-    res.end(JSON.stringify(payload));
-  };
+  ) =>
+    sendJsonResponse(
+      res,
+      status,
+      payload,
+      sid ? { "Mcp-Session-Id": sid } : undefined,
+    );
   const rpcError = (
     res: ServerResponse,
     status: number,
@@ -1325,11 +1337,7 @@ async function startStateful2025McpServer(expectedApiKey: string) {
   const readJsonBody = async (
     req: IncomingMessage,
   ): Promise<Record<string, unknown>> => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) {
-      chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-    }
-    const raw = Buffer.concat(chunks).toString("utf8");
+    const raw = await readIncomingBody(req);
     return raw.length > 0 ? (JSON.parse(raw) as Record<string, unknown>) : {};
   };
 
@@ -1572,142 +1580,143 @@ async function startMockOAuthMcpServer(hostname: string) {
   let refreshCount = 0;
   let origin = "";
 
-  const sendJson = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { "content-type": "application/json" });
-    res.end(JSON.stringify(body));
-  };
+  const sendJson = (res: ServerResponse, status: number, body: unknown) =>
+    sendJsonResponse(res, status, body);
 
   const server: Server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      const rawBody = Buffer.concat(chunks).toString("utf8");
-      const url = new URL(req.url ?? "/", origin);
+    readIncomingBody(req)
+      .then((rawBody) => {
+        const url = new URL(req.url ?? "/", origin);
 
-      if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
-        return sendJson(res, 200, {
-          resource: `${origin}/mcp`,
-          authorization_servers: [origin],
-          scopes_supported: ["mcp:read"],
-        });
-      }
-      if (url.pathname === "/.well-known/oauth-authorization-server") {
-        return sendJson(res, 200, {
-          issuer: origin,
-          authorization_endpoint: `${origin}/authorize`,
-          token_endpoint: `${origin}/token`,
-          registration_endpoint: `${origin}/register`,
-          revocation_endpoint: `${origin}/revoke`,
-          response_types_supported: ["code"],
-          code_challenge_methods_supported: ["S256"],
-          authorization_response_iss_parameter_supported: true,
-          scopes_supported: ["mcp:read", "offline_access"],
-          token_endpoint_auth_methods_supported: ["none"],
-        });
-      }
-      if (url.pathname === "/register" && req.method === "POST") {
-        const clientId = `dcr-${randomBytes(6).toString("hex")}`;
-        const submitted = JSON.parse(rawBody || "{}") as {
-          redirect_uris?: string[];
-        };
-        registeredClients.add(clientId);
-        return sendJson(res, 201, {
-          client_id: clientId,
-          redirect_uris: submitted.redirect_uris ?? [],
-          token_endpoint_auth_method: "none",
-        });
-      }
-      if (url.pathname === "/token" && req.method === "POST") {
-        const form = new URLSearchParams(rawBody);
-        const grantType = form.get("grant_type");
-        if (grantType === "authorization_code") {
-          const entry = authCodes.get(form.get("code") ?? "");
-          authCodes.delete(form.get("code") ?? "");
-          const challenge = createHash("sha256")
-            .update(form.get("code_verifier") ?? "", "utf8")
-            .digest("base64url");
-          if (
-            !entry ||
-            challenge !== entry.codeChallenge ||
-            form.get("resource") !== entry.resource ||
-            form.get("client_id") !== entry.clientId
-          ) {
-            return sendJson(res, 400, { error: "invalid_grant" });
+        if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
+          return sendJson(res, 200, {
+            resource: `${origin}/mcp`,
+            authorization_servers: [origin],
+            scopes_supported: ["mcp:read"],
+          });
+        }
+        if (url.pathname === "/.well-known/oauth-authorization-server") {
+          return sendJson(res, 200, {
+            issuer: origin,
+            authorization_endpoint: `${origin}/authorize`,
+            token_endpoint: `${origin}/token`,
+            registration_endpoint: `${origin}/register`,
+            revocation_endpoint: `${origin}/revoke`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            authorization_response_iss_parameter_supported: true,
+            scopes_supported: ["mcp:read", "offline_access"],
+            token_endpoint_auth_methods_supported: ["none"],
+          });
+        }
+        if (url.pathname === "/register" && req.method === "POST") {
+          const clientId = `dcr-${randomBytes(6).toString("hex")}`;
+          const submitted = JSON.parse(rawBody || "{}") as {
+            redirect_uris?: string[];
+          };
+          registeredClients.add(clientId);
+          return sendJson(res, 201, {
+            client_id: clientId,
+            redirect_uris: submitted.redirect_uris ?? [],
+            token_endpoint_auth_method: "none",
+          });
+        }
+        if (url.pathname === "/token" && req.method === "POST") {
+          const form = new URLSearchParams(rawBody);
+          const grantType = form.get("grant_type");
+          if (grantType === "authorization_code") {
+            const entry = authCodes.get(form.get("code") ?? "");
+            authCodes.delete(form.get("code") ?? "");
+            const challenge = createHash("sha256")
+              .update(form.get("code_verifier") ?? "", "utf8")
+              .digest("base64url");
+            if (
+              !entry ||
+              challenge !== entry.codeChallenge ||
+              form.get("resource") !== entry.resource ||
+              form.get("client_id") !== entry.clientId
+            ) {
+              return sendJson(res, 400, { error: "invalid_grant" });
+            }
+            const accessToken = `at_${entry.subject}_${randomBytes(6).toString("hex")}`;
+            const refreshToken = `rt_${entry.subject}_${randomBytes(6).toString("hex")}`;
+            accessTokens.set(accessToken, entry.subject);
+            refreshTokens.set(refreshToken, {
+              subject: entry.subject,
+              resource: entry.resource,
+            });
+            return sendJson(res, 200, {
+              access_token: accessToken,
+              refresh_token: refreshToken,
+              token_type: "Bearer",
+              expires_in: 3600,
+              scope: "mcp:read offline_access",
+            });
           }
-          const accessToken = `at_${entry.subject}_${randomBytes(6).toString("hex")}`;
-          const refreshToken = `rt_${entry.subject}_${randomBytes(6).toString("hex")}`;
-          accessTokens.set(accessToken, entry.subject);
-          refreshTokens.set(refreshToken, {
-            subject: entry.subject,
-            resource: entry.resource,
-          });
-          return sendJson(res, 200, {
-            access_token: accessToken,
-            refresh_token: refreshToken,
-            token_type: "Bearer",
-            expires_in: 3600,
-            scope: "mcp:read offline_access",
-          });
+          if (grantType === "refresh_token") {
+            const rt = form.get("refresh_token") ?? "";
+            const entry = refreshTokens.get(rt);
+            if (!entry) return sendJson(res, 400, { error: "invalid_grant" });
+            refreshTokens.delete(rt);
+            refreshCount += 1;
+            const nextAccess = `at_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
+            const nextRefresh = `rt_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
+            accessTokens.set(nextAccess, entry.subject);
+            refreshTokens.set(nextRefresh, entry);
+            return sendJson(res, 200, {
+              access_token: nextAccess,
+              refresh_token: nextRefresh,
+              token_type: "Bearer",
+              expires_in: 3600,
+              scope: "mcp:read offline_access",
+            });
+          }
+          return sendJson(res, 400, { error: "unsupported_grant_type" });
         }
-        if (grantType === "refresh_token") {
-          const rt = form.get("refresh_token") ?? "";
-          const entry = refreshTokens.get(rt);
-          if (!entry) return sendJson(res, 400, { error: "invalid_grant" });
-          refreshTokens.delete(rt);
-          refreshCount += 1;
-          const nextAccess = `at_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
-          const nextRefresh = `rt_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
-          accessTokens.set(nextAccess, entry.subject);
-          refreshTokens.set(nextRefresh, entry);
-          return sendJson(res, 200, {
-            access_token: nextAccess,
-            refresh_token: nextRefresh,
-            token_type: "Bearer",
-            expires_in: 3600,
-            scope: "mcp:read offline_access",
-          });
-        }
-        return sendJson(res, 400, { error: "unsupported_grant_type" });
-      }
-      if (url.pathname === "/revoke" && req.method === "POST") {
-        const token = new URLSearchParams(rawBody).get("token");
-        if (token) {
-          revokedTokens.push(token);
-          accessTokens.delete(token);
-          refreshTokens.delete(token);
-        }
-        res.writeHead(200).end();
-        return;
-      }
-      if (url.pathname === "/mcp" && req.method === "POST") {
-        const auth = req.headers.authorization ?? "";
-        const subject = accessTokens.get(
-          auth.startsWith("Bearer ") ? auth.slice(7) : "",
-        );
-        if (!subject) {
-          res
-            .writeHead(401, {
-              "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read"`,
-            })
-            .end();
+        if (url.pathname === "/revoke" && req.method === "POST") {
+          const token = new URLSearchParams(rawBody).get("token");
+          if (token) {
+            revokedTokens.push(token);
+            accessTokens.delete(token);
+            refreshTokens.delete(token);
+          }
+          res.writeHead(200).end();
           return;
         }
-        return sendJson(res, 200, {
-          jsonrpc: "2.0",
-          id: 1,
-          result: {
-            tools: [
-              {
-                name: `tool-for-${subject}`,
-                description: `Tool scoped to ${subject}`,
-                inputSchema: { type: "object", properties: {} },
-              },
-            ],
-          },
-        });
-      }
-      res.writeHead(404).end();
-    });
+        if (url.pathname === "/mcp" && req.method === "POST") {
+          const auth = req.headers.authorization ?? "";
+          const subject = accessTokens.get(
+            auth.startsWith("Bearer ") ? auth.slice(7) : "",
+          );
+          if (!subject) {
+            res
+              .writeHead(401, {
+                "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read"`,
+              })
+              .end();
+            return;
+          }
+          return sendJson(res, 200, {
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              tools: [
+                {
+                  name: `tool-for-${subject}`,
+                  description: `Tool scoped to ${subject}`,
+                  inputSchema: { type: "object", properties: {} },
+                },
+              ],
+            },
+          });
+        }
+        res.writeHead(404).end();
+      })
+      .catch(() => {
+        if (!res.headersSent) {
+          sendJson(res, 500, { error: "internal test server error" });
+        }
+      });
   });
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
