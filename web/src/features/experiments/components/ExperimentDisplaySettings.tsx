@@ -119,7 +119,7 @@ export function ExperimentDisplaySettings({
         <Button
           {...getTriggerProps()}
           variant="outline"
-          className="h-8 px-2.5 text-xs"
+          className="h-7 px-2.5 text-xs"
         >
           <Settings2 size="base" color="default" />
           <span className="ml-2">Display</span>

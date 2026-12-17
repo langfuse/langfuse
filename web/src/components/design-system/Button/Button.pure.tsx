@@ -43,7 +43,7 @@ const buttonVariants = cva(
       {
         variant: ["primary", "secondary", "outline", "destructive", "ghost"],
         size: "default",
-        class: "h-8 px-3 py-1",
+        class: "h-7 px-2.5 py-1",
       },
       {
         variant: ["primary", "secondary", "outline", "destructive", "ghost"],

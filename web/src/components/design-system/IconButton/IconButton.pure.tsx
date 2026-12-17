@@ -28,7 +28,7 @@ const buttonVariants = cva(
         xs: "size-4",
         xsTouch: "size-4 pointer-coarse:size-8",
         sm: "size-6",
-        md: "size-8",
+        md: "size-7",
       },
     },
     defaultVariants: {

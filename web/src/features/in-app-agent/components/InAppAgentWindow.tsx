@@ -370,7 +370,7 @@ function ConversationScroller({
           variant="outline"
           size="sm"
           aria-label="Scroll to latest message"
-          className="bg-background absolute bottom-3 left-1/2 z-10 h-8 -translate-x-1/2 rounded-full px-3 shadow-sm"
+          className="bg-background absolute bottom-3 left-1/2 z-10 h-7 -translate-x-1/2 rounded-full px-3 shadow-sm"
           onClick={() => {
             isAutoScrollAttachedRef.current = true;
             isScrollingToLatestRef.current = true;

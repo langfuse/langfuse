@@ -595,7 +595,7 @@ function FilterRow({
         <button
           type="button"
           aria-label={`Remove filter ${index + 1}`}
-          className={`hover:bg-accent focus-visible:ring-ring row-start-1 grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 ${layout === "indented" ? "col-start-4" : "col-start-3 @min-[32rem]/filter-editor:col-start-5"}`}
+          className={`hover:bg-accent focus-visible:ring-ring row-start-1 grid size-7 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 ${layout === "indented" ? "col-start-4" : "col-start-3 @min-[32rem]/filter-editor:col-start-5"}`}
           onClick={onRemove}
         >
           <X size="base" color="default" />

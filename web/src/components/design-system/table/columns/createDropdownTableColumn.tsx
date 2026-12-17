@@ -27,7 +27,7 @@ export function createDropdownTableColumn<
 }) {
   return createTableColumn<TData, TValue>({
     ...options,
-    loadingCell: <div className="bg-skeleton h-8 w-8 shrink-0 rounded-md" />,
+    loadingCell: <div className="bg-skeleton h-7 w-7 shrink-0 rounded-md" />,
     renderCell: (value, context) => {
       const items = getMenuItems(value, context);
       if (items.length === 0) return null;

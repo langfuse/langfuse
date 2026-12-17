@@ -40,11 +40,11 @@ const buttonVariants = cva(
           "bg-destructive-foreground/90 text-destructive hover:bg-destructive-foreground/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
       },
       size: {
-        default: "h-8 px-3 py-1",
+        default: "h-7 px-2.5 py-1",
         xs: "h-4 px-1 rounded-sm",
         sm: "h-6 rounded-md px-2.5",
         lg: "h-9 rounded-md px-8",
-        icon: "h-8 w-8",
+        icon: "h-7 w-7",
         "icon-xs": "h-6 w-6",
         "icon-sm": "h-6 rounded-md px-2",
       },
