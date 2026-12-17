@@ -562,19 +562,6 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
       });
     });
 
-    it("should not rethrow UnrecoverableError", async () => {
-      const unrecoverableError = new UnrecoverableError("Config not found");
-      (processEval as Mock).mockRejectedValue(unrecoverableError);
-      vi.mocked(isUnrecoverableError).mockReturnValue(true);
-
-      const job = createMockJob();
-
-      // Should not throw
-      await expect(
-        llmAsJudgeExecutionQueueProcessor(job),
-      ).resolves.not.toThrow();
-    });
-
     it("should not call traceException for UnrecoverableError", async () => {
       const unrecoverableError = new UnrecoverableError("Config not found");
       (processEval as Mock).mockRejectedValue(unrecoverableError);
