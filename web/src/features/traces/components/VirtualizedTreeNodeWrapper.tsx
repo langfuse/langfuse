@@ -16,8 +16,10 @@
 
 import { type ReactNode } from "react";
 import { Button } from "@/src/components/ui/button";
-import { type LangfuseItemType } from "@/src/components/ItemBadge";
-import { LangfuseEntityTypeIcon } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
+import {
+  LangfuseEntityTypeIcon,
+  type LangfuseItemType,
+} from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { ChevronRight } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 

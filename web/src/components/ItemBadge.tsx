@@ -10,7 +10,7 @@ import {
   type LangfuseItemType,
 } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 
-export type { LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
+import { getLangfuseEntityTypeLabels } from "@/src/fns/getLangfuseEntityTypeLabels.pure";
 
 const tileVariants = cva("", {
   variants: {
@@ -43,7 +43,7 @@ const tileVariants = cva("", {
 /** The type icon on a filled square in the type's colour; anchors headers. */
 export function ItemTypeTile({ type }: { type: LangfuseItemType }) {
   const Icon = iconMap[type] || ListTree;
-  const { displayLabel } = getItemTypeLabels(type);
+  const { displayLabel } = getLangfuseEntityTypeLabels(type);
   return (
     <Tooltip label={displayLabel}>
       {({ getTriggerProps }) => (
@@ -68,62 +68,4 @@ export function renderFilterIcon(value: string): React.ReactNode {
   const Icon = iconMap[type];
   if (!Icon) return null;
   return <Icon size="base" __rawClassName={cn(iconVariants({ type }))} />;
-}
-
-/**
- * `"DATASET_RUN"` -> `{ label: "Dataset_run", displayLabel: "Dataset run" }`.
- * `label` titles the element, `displayLabel` is what the user reads.
- */
-function getItemTypeLabels(type: LangfuseItemType) {
-  const label =
-    String(type).charAt(0).toUpperCase() + String(type).slice(1).toLowerCase();
-  return { label, displayLabel: label.replace(/_/g, " ") };
-}
-
-/** Outline chip chrome for the type badge. */
-const itemBadgeClassName =
-  "inline-flex h-5.25 items-center gap-1.5 rounded-sm border border-border pr-1.5 pl-2 text-xs leading-none font-normal text-foreground-secondary transition-colors focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2";
-
-export function ItemBadge({
-  type,
-  showLabel = false,
-  isSmall = false,
-}: {
-  type: LangfuseItemType;
-  showLabel?: boolean;
-  isSmall?: boolean;
-}) {
-  const Icon = iconMap[type] || ListTree;
-
-  const { label, displayLabel } = getItemTypeLabels(type);
-
-  return (
-    <div
-      title={label}
-      className={cn(
-        itemBadgeClassName,
-        "flex max-w-fit items-center gap-1 overflow-hidden whitespace-nowrap",
-        // Icon-only: square box, `max-w-none` so the width is not capped at the icon.
-        showLabel
-          ? "px-1"
-          : cn(
-              "max-w-none justify-center border-transparent p-0",
-              isSmall ? "size-4" : "size-6",
-            ),
-        isSmall && showLabel && "h-4",
-      )}
-    >
-      {!showLabel && (
-        <Icon
-          size={isSmall ? "sm" : "base"}
-          __rawClassName={iconVariants({ type })}
-        />
-      )}
-      {showLabel && (
-        <span className="truncate" title={displayLabel}>
-          {displayLabel}
-        </span>
-      )}
-    </div>
-  );
 }

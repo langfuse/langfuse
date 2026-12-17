@@ -55,8 +55,10 @@ import {
 import { useTheme } from "next-themes";
 import { usePanZoomGestures } from "@/src/hooks/usePanZoomGestures";
 import { Scan, Minus, Plus, UnfoldVertical } from "@langfuse/icons";
-import { type LangfuseItemType } from "@/src/components/ItemBadge";
-import { LangfuseEntityTypeIcon } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
+import {
+  LangfuseEntityTypeIcon,
+  type LangfuseItemType,
+} from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { tooltipPlacement } from "./fns/tooltipPlacement";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
