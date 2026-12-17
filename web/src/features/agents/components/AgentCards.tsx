@@ -4,8 +4,12 @@ import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { ChartMarkTooltip } from "@/src/components/design-system/charts/ChartMarkTooltip/ChartMarkTooltip";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { prepareTimeAxis } from "@/src/features/widgets/chart-library/prepareTimeAxis";
-import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
-import { activityTimes, activityValues, agentQuery } from "../lib/agentQueries";
+import {
+  activityTimes,
+  activityValues,
+  agentCostText,
+  agentQuery,
+} from "../lib/agentQueries";
 import { useNearViewport } from "../hooks/useNearViewport";
 import { type AgentListMeasure } from "../hooks/useAgentListCounts";
 import { AgentAvatar } from "./AgentAvatar";
@@ -67,12 +71,7 @@ function useAgentCost(scope: GalleryScope, name: string, enabled: boolean) {
       useSSE: true,
     },
   );
-  const priced = (cost.data ?? []).filter((row) => row.costType === "total");
-  if (priced.length === 0) return null;
-  return formatUsd(
-    priced.reduce((total, row) => total + Number(row.sum_costByType ?? 0), 0),
-    { style: "adaptive" },
-  );
+  return agentCostText(cost.data);
 }
 const within = (value: number, a: number, b: number) =>
   Math.min(Math.max(value, Math.min(a, b)), Math.max(a, b));
