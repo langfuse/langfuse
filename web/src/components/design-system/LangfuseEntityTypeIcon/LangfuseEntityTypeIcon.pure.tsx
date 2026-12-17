@@ -98,6 +98,6 @@ export function LangfuseEntityTypeIcon({
   type: LangfuseItemType;
   size: IconSize;
 }) {
-  const Icon = iconMap[type];
+  const Icon = iconMap[type] || ListTree;
   return <Icon size={size} __rawClassName={iconVariants({ type })} />;
 }
