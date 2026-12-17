@@ -38,10 +38,7 @@
 }
 
 .Streamdown table {
-  @apply m-0! overflow-hidden rounded-lg border;
-  /* A full box: 1px in --border on every screen, see "Hairline dividers" in globals.css. */
-  --border-w: 1px;
-  --border-line: initial;
+  @apply border-1x m-0! overflow-hidden rounded-lg border;
 }
 
 .Streamdown td {

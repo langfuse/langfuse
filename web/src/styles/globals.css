@@ -373,7 +373,7 @@
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: hsl(var(--border));
+    border-color: hsl(var(--border-line, var(--border)));
   }
 }
 
@@ -870,11 +870,12 @@
 /*
   Hairline dividers. On screens with 2x density or more, a line on one side of
   an element (border-t/r/b/l/x/y, divide-*, 1px separators) is 0.5px wide and
-  the `border` colour resolves to --border-hairline there. Full boxes
-  (`border`: cards, fields, buttons) keep 1px and --border; fills, strokes and
-  rings in the `border` colour keep --border. A box drawn with `@apply border`
-  has no `.border` class and sets --border-w and --border-line itself. A 1x
-  screen rounds 0.5px up to 1px, so it keeps 1px in --border.
+  the `border` colour of border and divide utilities resolves to
+  --border-hairline there. Full boxes (`border`: cards, fields, buttons) and
+  dashed or dotted lines keep 1px and --border; fills, strokes and rings in the
+  `border` colour keep --border. `border-1x` keeps 1px and --border on a box
+  that has no `border` class and on geometry drawn for a 1px line. Below 2x
+  nothing changes: a 0.5px line would round up to 1px there.
 */
 @layer base {
   @media (min-resolution: 2dppx) {
@@ -886,11 +887,15 @@
     }
 
     .border,
-    .border-2 {
+    .border-2,
+    .border-dashed,
+    .border-dotted {
       --border-line: initial;
     }
 
-    .border {
+    .border,
+    .border-dashed,
+    .border-dotted {
       --border-w: 1px;
     }
   }
@@ -898,11 +903,17 @@
 
 @layer utilities {
   @media (min-resolution: 2dppx) {
-    :is(.bg-border, .bg-border-contrast).h-px {
+    /* A separator's aria-orientation, when set, wins over its size class. */
+    :is(.bg-border, .bg-border-contrast).h-px:not(
+        [aria-orientation="vertical"]
+      ),
+    :is(.bg-border, .bg-border-contrast).w-px[aria-orientation="horizontal"] {
       height: 0.5px;
     }
 
-    :is(.bg-border, .bg-border-contrast).w-px {
+    :is(.bg-border, .bg-border-contrast).w-px:not(
+        [aria-orientation="horizontal"]
+      ) {
       width: 0.5px;
     }
 
@@ -1091,6 +1102,12 @@
 /* Adds to Tailwind's `text-*` utilities, does not replace them. */
 @utility text-* {
   --font-weight-bold: --value(--bold-weight-*);
+}
+
+/* 1px in --border on every screen; see "Hairline dividers" above. */
+@utility border-1x {
+  --border-w: 1px;
+  --border-line: initial;
 }
 
 @utility bg-skeleton {

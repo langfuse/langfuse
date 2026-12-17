@@ -26,6 +26,7 @@ import {
   type TokenContext,
   TokenRow,
   TokenSection,
+  isTailwindMapping,
   unassignedTokens,
   useTokenContexts,
 } from "./shared";
@@ -764,7 +765,7 @@ const SECTION_SAMPLES: Partial<
 /** Tailwind color mappings from @theme inline (collapsed, low traffic). */
 function ColorMappingsSection({ ctx }: { ctx: TokenContext }) {
   const colorMappings = parsed.inlineTokens.filter(
-    (t) => t.name.startsWith("--color-") && t.value !== "initial",
+    (t) => isTailwindMapping(t.name) && t.value !== "initial",
   );
   const disabled = parsed.inlineTokens.filter((t) => t.value === "initial");
 
