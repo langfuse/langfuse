@@ -494,12 +494,16 @@ async function resolveChartBlock(params: {
           });
           addedSeries.add(seriesId);
         }
+        const value =
+          formula.format === "percent" && evaluated.value !== null
+            ? evaluated.value * 100
+            : evaluated.value;
         values.push({
           seriesId,
           queryId: formula.id,
           queryLabel: dimLabel || formulaLabel,
           time: sample.time,
-          value: evaluated.value,
+          value,
         });
       }
     } catch (formulaError) {
@@ -928,6 +932,20 @@ export async function deliverAutomationNotification(params: {
                 title: attachment.title,
               });
               uploadedBlockIds.add(attachment.blockId);
+              resultsByDestination.set(destination.id, {
+                destinationId: destination.id,
+                type: "SLACK",
+                status: "PENDING",
+                channelId: sentChannel,
+                messageTs: sentMessageTs,
+                uploadedBlockIds: [...uploadedBlockIds],
+              });
+              await prisma.haloAutomationRunNotification.update({
+                where: { id: notification.id },
+                data: {
+                  deliveryResults: [...resultsByDestination.values()],
+                },
+              });
               continue;
             } catch (uploadError) {
               if (
