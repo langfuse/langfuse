@@ -1,6 +1,6 @@
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText.pure";
 import { Avatar } from "@/src/components/design-system/Avatar/Avatar.pure";
-import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants";
+import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants.pure";
 
 export type UserTableColumnValue = {
   name?: string | null;

@@ -1,7 +1,7 @@
 import {
   EMPTY_VALUE_LABEL,
   EMPTY_VALUE_PLACEHOLDER,
-} from "@/src/components/design-system/table/constants";
+} from "@/src/components/design-system/table/constants.pure";
 
 /**
  * A value that arrived and is empty. One treatment for every table, so an
