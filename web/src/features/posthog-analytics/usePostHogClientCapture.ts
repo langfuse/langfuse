@@ -302,6 +302,8 @@ const events = {
   ],
   playground: [
     "execute_button_click",
+    // Bounded failure metadata only (errorOrigin, errorCategory, optional httpStatus, mode flags) — never error text.
+    "run_failed",
     "save_to_new_prompt_button_click",
     "save_to_prompt_version_button_click",
   ],
