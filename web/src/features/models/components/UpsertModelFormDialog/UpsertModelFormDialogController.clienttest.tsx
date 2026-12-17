@@ -273,6 +273,7 @@ describe("UpsertModelFormDialogController price editor", () => {
     openEditDialog([defaultTier]);
     retype(priceInputs()[0], "0.000009");
     await act(async () => submit());
+    expect(screen.getByRole("button", { name: "Saved" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByText("Discard unsaved changes?")).toBeNull();
     expect(document.querySelector('div[role="dialog"]')).toBeNull();

@@ -21,13 +21,15 @@ export const useViewMutations = ({
 }: UseViewMutationsProps) => {
   const utils = api.useUtils();
 
-  const makeOnError = (action: SavedViewMutationAction) =>
+  const errorOption = (action: SavedViewMutationAction) =>
     onError
-      ? (error: unknown) => {
-          reportTrpcErrorWithoutToast(error, "saved_views");
-          onError(error, action);
+      ? {
+          onError: (error: unknown) => {
+            reportTrpcErrorWithoutToast(error, "saved_views");
+            onError(error, action);
+          },
         }
-      : undefined;
+      : {};
 
   const createMutation = api.TableViewPresets.create.useMutation({
     onSuccess: (data) => {
@@ -35,7 +37,7 @@ export const useViewMutations = ({
       applyViewState(data.view);
       handleSetViewId(data.view.id);
     },
-    onError: makeOnError("create"),
+    ...errorOption("create"),
   });
 
   const updateConfigMutation = api.TableViewPresets.update.useMutation({
@@ -45,14 +47,14 @@ export const useViewMutations = ({
       });
       utils.TableViewPresets.getByTableName.invalidate();
     },
-    onError: makeOnError("update"),
+    ...errorOption("update"),
   });
 
   const updateNameMutation = api.TableViewPresets.updateName.useMutation({
     onSuccess: () => {
       utils.TableViewPresets.getByTableName.invalidate();
     },
-    onError: makeOnError("rename"),
+    ...errorOption("rename"),
   });
 
   const deleteMutation = api.TableViewPresets.delete.useMutation({
@@ -60,12 +62,12 @@ export const useViewMutations = ({
       utils.TableViewPresets.getByTableName.invalidate();
       handleSetViewId(null);
     },
-    onError: makeOnError("delete"),
+    ...errorOption("delete"),
   });
 
   const generatePermalinkMutation =
     api.TableViewPresets.generatePermalink.useMutation({
-      onError: makeOnError("permalink"),
+      ...errorOption("permalink"),
     });
 
   return {

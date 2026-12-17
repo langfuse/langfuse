@@ -57,14 +57,7 @@ import {
   buildCurrentPageSavedViewPermalink,
   tableViewPresetPermalinkUsesCurrentPath,
 } from "@langfuse/shared";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
@@ -80,7 +73,7 @@ import {
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useUniqueNameValidation } from "@/src/hooks/useUniqueNameValidation";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -312,7 +305,8 @@ function TableViewPresetsDrawerContentBody({
   const [createError, setCreateError] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [copiedViewId, setCopiedViewId] = useState<string | null>(null);
-  const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { copy: copyToClipboard, isCopied: isPermalinkRecentlyCopied } =
+    useCopyToClipboard({ successDuration: 1500 });
   const { tableName, projectId, controllers } = viewConfig;
   const {
     handleSetViewId,
@@ -352,14 +346,6 @@ function TableViewPresetsDrawerContentBody({
     },
   });
   const capture = usePostHogClientCapture();
-
-  useEffect(() => {
-    return () => {
-      if (copyResetTimerRef.current) {
-        clearTimeout(copyResetTimerRef.current);
-      }
-    };
-  }, []);
 
   const form = useForm({
     resolver: zodResolver(z.object({ name: z.string().min(1) })),
@@ -576,15 +562,8 @@ function TableViewPresetsDrawerContentBody({
   const copyPermalink = async (viewId: string, href: string) => {
     setDrawerError(null);
     try {
-      await copyTextToClipboard(href);
-      if (copyResetTimerRef.current) {
-        clearTimeout(copyResetTimerRef.current);
-      }
+      await copyToClipboard(href);
       setCopiedViewId(viewId);
-      copyResetTimerRef.current = setTimeout(() => {
-        copyResetTimerRef.current = null;
-        setCopiedViewId(null);
-      }, 1500);
     } catch {
       setDrawerError(
         "Couldn't copy permalink to clipboard. Copy the page URL manually.",
@@ -751,7 +730,8 @@ function TableViewPresetsDrawerContentBody({
                   const isProjectDefault =
                     defaultAssignments?.projectDefaultViewId === view.id;
                   const isSystemView = view.isSystem === true;
-                  const isPermalinkCopied = copiedViewId === view.id;
+                  const isPermalinkCopied =
+                    isPermalinkRecentlyCopied && copiedViewId === view.id;
                   const previewText = summarizeTableViewPreset(view);
 
                   return (
