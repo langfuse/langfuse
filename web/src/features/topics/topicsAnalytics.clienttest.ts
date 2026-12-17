@@ -45,6 +45,7 @@ it("distinguishes paused-only selections from declining a backfill", () => {
 it("removes facet links from SDK-added metadata only on creation events", () => {
   const url = "/project/p/topics/facets/new?from=private-id";
   const event = {
+    uuid: "event-id",
     event: "topics:facet_creation_started",
     properties: {
       source: "custom",
@@ -53,11 +54,13 @@ it("removes facet links from SDK-added metadata only on creation events", () => 
     },
     $set_once: { $initial_referrer: url },
   };
-  stripFacetCreationPageProperties({ ...event, event: "topics:page_viewed" });
+  const other = { ...event, event: "topics:page_viewed" };
+  expect(stripFacetCreationPageProperties(other)).toBe(other);
+  const sanitized = stripFacetCreationPageProperties(event);
+  expect(sanitized.properties).toEqual({ source: "custom" });
+  expect(sanitized.$set_once).toEqual({});
   expect(event.properties.$current_url).toBe(url);
-  stripFacetCreationPageProperties(event);
-  expect(event.properties).toEqual({ source: "custom" });
-  expect(event.$set_once).toEqual({});
+  expect(event.$set_once.$initial_referrer).toBe(url);
 });
 
 it("keeps a requested backfill distinct from a forward-only result without sending facet IDs", () => {

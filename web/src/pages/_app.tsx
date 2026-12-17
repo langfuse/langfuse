@@ -137,9 +137,10 @@ if (typeof window !== "undefined" && postHogClientConfig) {
     },
     before_send(event) {
       sanitizeAgentsTelemetryPersistence(posthog);
-      stripFacetCreationPageProperties(event);
       // Compressed recorder snapshots are redacted before compression via its URL hook.
-      return sanitizeAgentsTelemetryPayload(event);
+      return sanitizeAgentsTelemetryPayload(
+        stripFacetCreationPageProperties(event),
+      );
     },
     disable_session_recording: !isPostHogSessionRecordingEnabled,
     session_recording: {

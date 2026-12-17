@@ -206,18 +206,21 @@ export function facetBackfillProperties(
 
 /** PostHog adds page links (including ?from=<facet id>) after capture. */
 export function stripFacetCreationPageProperties(
-  event: Pick<
-    CaptureResult,
-    "event" | "properties" | "$set" | "$set_once"
-  > | null,
-) {
-  if (!event?.event.startsWith("topics:facet_creation_")) return;
-  for (const props of [event.properties, event.$set, event.$set_once]) {
-    if (!props) continue;
-    for (const key of Object.keys(props)) {
-      if (/(url|pathname|referrer|title)$/i.test(key)) delete props[key];
-    }
-  }
+  event: CaptureResult,
+): CaptureResult {
+  if (!event.event.startsWith("topics:facet_creation_")) return event;
+  const strip = (props: CaptureResult["properties"]) =>
+    Object.fromEntries(
+      Object.entries(props).filter(
+        ([key]) => !/(url|pathname|referrer|title)$/i.test(key),
+      ),
+    );
+  return {
+    ...event,
+    properties: strip(event.properties),
+    $set: event.$set && strip(event.$set),
+    $set_once: event.$set_once && strip(event.$set_once),
+  };
 }
 
 export function facetUpdateAppliedProperties(
