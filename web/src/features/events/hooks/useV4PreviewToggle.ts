@@ -122,11 +122,16 @@ export function useV4PreviewToggle(source: V4PreviewToggleSource) {
     enabled: boolean,
     afterToggle?: () => Promise<unknown> | void,
   ) => {
-    if (
-      enabled &&
-      typeof window !== "undefined" &&
-      !localStorage.getItem(INTRO_DIALOG_SEEN_KEY)
-    ) {
+    let hasSeenIntro = false;
+    if (enabled && typeof window !== "undefined") {
+      try {
+        hasSeenIntro = Boolean(localStorage.getItem(INTRO_DIALOG_SEEN_KEY));
+      } catch {
+        // Treat inaccessible localStorage as already seen to avoid blocking toggle.
+        hasSeenIntro = true;
+      }
+    }
+    if (enabled && typeof window !== "undefined" && !hasSeenIntro) {
       setPendingAfterToggle(() => afterToggle);
       setShowIntroDialog(true);
       return;
@@ -135,7 +140,11 @@ export function useV4PreviewToggle(source: V4PreviewToggleSource) {
   };
 
   const confirmIntroDialog = () => {
-    localStorage.setItem(INTRO_DIALOG_SEEN_KEY, "true");
+    try {
+      localStorage.setItem(INTRO_DIALOG_SEEN_KEY, "true");
+    } catch {
+      // Ignore storage quota or security errors.
+    }
     setShowIntroDialog(false);
     commitToggle(true, pendingAfterToggle);
     setPendingAfterToggle(undefined);
