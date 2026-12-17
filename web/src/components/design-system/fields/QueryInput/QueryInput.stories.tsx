@@ -851,3 +851,57 @@ export const TestLockedTokensStayOutOfQuery = meta.story({
     await expect(lockedText()).toBe("status:=open");
   },
 });
+
+const lockedQuery = "status:=open owner:=me env:=prod";
+
+const lockedTokens: ComponentProps<typeof QueryInput>["tokens"] = [
+  { field: "status", value: "=open" },
+  { field: "owner", value: "=me" },
+  { field: "env", value: "=prod" },
+].map(({ field, value }) => {
+  const raw = `${field}:${value}`;
+  const from = lockedQuery.indexOf(raw);
+  return {
+    ...previewTokens[0]!,
+    id: field,
+    from,
+    to: from + raw.length,
+    raw,
+    groups: [
+      {
+        noWrap: true,
+        parts: [
+          { text: field, tone: "field" },
+          { text: ":", tone: "muted" },
+        ],
+      },
+      { noWrap: false, parts: [{ text: value, tone: "value" }] },
+    ],
+  };
+});
+
+export const TestLockedTokensShorten = meta.story({
+  name: "(Test) Locked tokens shorten in a narrow field",
+  args: { locked: { value: lockedQuery, tokens: lockedTokens } },
+  render: function NarrowLockedTokens(args) {
+    const controller = useQueryInputController();
+    return (
+      <div className="w-96">
+        <QueryInput {...args} controller={controller} />
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const locked = within(
+      within(canvasElement).getByTestId("search-bar-locked"),
+    );
+    await expect(await locked.findByText("+2")).toBeVisible();
+    await expect(locked.getByText("status")).toBeVisible();
+
+    await userEvent.tab();
+    await expect(await body.findByRole("tooltip")).toHaveTextContent(
+      "owner:=me env:=prod",
+    );
+  },
+});
