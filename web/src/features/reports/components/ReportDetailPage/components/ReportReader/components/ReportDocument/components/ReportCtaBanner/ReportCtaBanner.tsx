@@ -48,11 +48,12 @@ function CodingAgentCtaActions({
   const { copy, isCopied } = useCopyToClipboard();
 
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
       <PromptActions
         prompt={resolvedPrompt}
         isCopied={isCopied}
         rememberedTool={codingAgent.rememberedTool}
+        primaryAction="openIn"
         onCopy={() => {
           copy(resolvedPrompt).catch(() => undefined);
         }}
@@ -129,33 +130,37 @@ export function ReportCtaBanner({
 
   const eyebrow = (() => {
     if (action.kind === "halo") {
-      return { icon: Sparkles, label: "Ask Halo" };
+      return { icon: Sparkles, label: "Continue in Halo" };
     }
     if (action.kind === "coding_agent") {
-      return { icon: TerminalIcon, label: "Coding agent" };
+      return { icon: TerminalIcon, label: "Continue in coding agent" };
     }
     return assertUnreachable(action);
   })();
   const EyebrowIcon = eyebrow.icon;
 
   const copyBlock = (
-    <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs leading-tight">
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs leading-none">
         <EyebrowIcon size="sm" color="inherit" aria-hidden />
         <span>{eyebrow.label}</span>
       </span>
-      <p className="text-foreground text-sm leading-snug font-bold">{title}</p>
-      {description ? (
-        <p className="text-muted-foreground text-xs leading-relaxed">
-          {description}
+      <div className="flex flex-col gap-1">
+        <p className="text-foreground text-base leading-snug font-bold">
+          {title}
         </p>
-      ) : null}
+        {description ? (
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            {description}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 
   if (action.kind === "halo") {
     return (
-      <div className="ph-no-capture bg-surface-section border-border/80 flex w-full min-w-0 flex-wrap items-center justify-between gap-4 rounded-xl border p-4">
+      <div className="ph-no-capture bg-surface-section border-border/80 flex w-full min-w-0 flex-wrap items-center justify-between gap-4 rounded-xl border px-5 py-4">
         {copyBlock}
         <div className="flex shrink-0 items-center">
           <HaloCtaAction
@@ -169,7 +174,7 @@ export function ReportCtaBanner({
   }
 
   return (
-    <div className="ph-no-capture bg-surface-section border-border/80 flex w-full min-w-0 flex-col rounded-xl border p-4">
+    <div className="ph-no-capture bg-surface-section border-border/80 flex w-full min-w-0 flex-col rounded-xl border px-5 py-4">
       {copyBlock}
       <CodingAgentCtaActions
         resolvedPrompt={resolvedPrompt}
@@ -180,7 +185,7 @@ export function ReportCtaBanner({
         }}
       />
       {isPreviewOpen ? (
-        <div className="mt-3">
+        <div className="mt-3.5">
           <CodeSection
             variant="outline"
             content={resolvedPrompt}
