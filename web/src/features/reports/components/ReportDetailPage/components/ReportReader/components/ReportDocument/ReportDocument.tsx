@@ -1,8 +1,5 @@
 import { decodeReportBlockLine } from "../../../../../../fns/decodeReportBlockLine";
-import {
-  parseReportLink,
-  type ReportLinkContext,
-} from "../../../../../../fns/parseReportLink";
+import { parseReportLink, type ReportLinkContext } from "@langfuse/shared";
 import { reportDocumentHref } from "../../fns/reportDocumentHref";
 import { type RouterOutputs } from "@/src/utils/api";
 import {

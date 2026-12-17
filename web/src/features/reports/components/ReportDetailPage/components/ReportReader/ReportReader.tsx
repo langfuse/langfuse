@@ -16,7 +16,7 @@ import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxS
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { getReportProperties } from "./fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
-import { type ReportLinkContext } from "../../../../fns/parseReportLink";
+import { type ReportLinkContext } from "@langfuse/shared";
 
 const propertyBadgeColors = {
   danger: "error",

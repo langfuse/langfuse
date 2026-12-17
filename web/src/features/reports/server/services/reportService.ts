@@ -4,6 +4,7 @@ import {
   InvalidRequestError,
   LangfuseConflictError,
   LangfuseNotFoundError,
+  parseReportLink,
 } from "@langfuse/shared";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
 import { planReportChart } from "../../fns/planReportChart";
@@ -18,7 +19,6 @@ import {
 import { type z } from "zod";
 import { decodeReportBlockLine } from "../../fns/decodeReportBlockLine";
 import { collectReportBlockLinkHrefs } from "../../fns/collectReportBlockLinkHrefs";
-import { parseReportLink } from "../../fns/parseReportLink";
 import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   hasValidDocumentPropertyDepth,

@@ -1,4 +1,9 @@
-import { type ObservationType, ObservationTypeDomain } from "@langfuse/shared";
+import {
+  type ObservationType,
+  ObservationTypeDomain,
+  parseReportLink,
+  type ReportLinkContext,
+} from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   getObservationMetadataByIdsFromEvents,
@@ -9,10 +14,6 @@ import {
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { collectReportBlockLinkHrefs } from "../../fns/collectReportBlockLinkHrefs";
-import {
-  parseReportLink,
-  type ReportLinkContext,
-} from "../../fns/parseReportLink";
 import { StoredReportBlockSchema } from "../../schema";
 
 const MAX_ENTITY_LINKS_PER_TYPE = 50;
