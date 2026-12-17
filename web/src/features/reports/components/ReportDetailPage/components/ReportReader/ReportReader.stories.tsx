@@ -803,8 +803,5 @@ export const CtaBanners = meta.story({
         "cursor://anysphere.cursor-deeplink/prompt?text=",
       ),
     );
-    await expect(
-      canvas.getByText("Nothing happened? Copy the prompt instead."),
-    ).toBeVisible();
   },
 });

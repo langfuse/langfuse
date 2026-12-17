@@ -39,18 +39,16 @@ function CodingAgentCtaActions({
   codingAgent,
   isPreviewOpen,
   onTogglePreview,
-  onOpenedInAgent,
 }: {
   resolvedPrompt: string;
   codingAgent: ReportCodingAgentCtaConfig;
   isPreviewOpen: boolean;
   onTogglePreview: () => void;
-  onOpenedInAgent: () => void;
 }) {
   const { copy, isCopied } = useCopyToClipboard();
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
       <PromptActions
         prompt={resolvedPrompt}
         isCopied={isCopied}
@@ -58,10 +56,7 @@ function CodingAgentCtaActions({
         onCopy={() => {
           copy(resolvedPrompt).catch(() => undefined);
         }}
-        onOpenIn={(tool, href) => {
-          onOpenedInAgent();
-          codingAgent.onOpenIn(tool, href);
-        }}
+        onOpenIn={codingAgent.onOpenIn}
       />
       <Button
         variant="ghost"
@@ -125,7 +120,6 @@ export function ReportCtaBanner({
   cta: ReportCtaConfig;
 }) {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [isOpenInHintShown, setIsOpenInHintShown] = useState(false);
   const { title, description, action } = block.props;
   const resolvedPrompt = buildReportCtaPrompt({
     kind: action.kind,
@@ -144,52 +138,49 @@ export function ReportCtaBanner({
   })();
   const EyebrowIcon = eyebrow.icon;
 
-  return (
-    <div className="ph-no-capture bg-surface-section border-border/80 flex w-full min-w-0 flex-col rounded-xl border px-4 py-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs leading-tight">
-            <EyebrowIcon size="sm" color="inherit" aria-hidden />
-            <span>{eyebrow.label}</span>
-          </span>
-          <p className="text-foreground text-sm leading-tight font-bold">
-            {title}
-          </p>
-          {description ? (
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              {description}
-            </p>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center">
-          {action.kind === "halo" ? (
-            <HaloCtaAction
-              label={action.label ?? "Ask Halo"}
-              resolvedPrompt={resolvedPrompt}
-              halo={cta.halo}
-            />
-          ) : (
-            <CodingAgentCtaActions
-              resolvedPrompt={resolvedPrompt}
-              codingAgent={cta.codingAgent}
-              isPreviewOpen={isPreviewOpen}
-              onTogglePreview={() => {
-                setIsPreviewOpen((open) => !open);
-              }}
-              onOpenedInAgent={() => {
-                setIsOpenInHintShown(true);
-              }}
-            />
-          )}
-        </div>
-      </div>
-      {action.kind === "coding_agent" && isOpenInHintShown ? (
-        <p className="text-muted-foreground mt-2 text-xs">
-          Nothing happened? Copy the prompt instead.
+  const copyBlock = (
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs leading-tight">
+        <EyebrowIcon size="sm" color="inherit" aria-hidden />
+        <span>{eyebrow.label}</span>
+      </span>
+      <p className="text-foreground text-sm leading-snug font-bold">{title}</p>
+      {description ? (
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          {description}
         </p>
       ) : null}
-      {action.kind === "coding_agent" && isPreviewOpen ? (
-        <div className="border-border/60 mt-3 border-t pt-3">
+    </div>
+  );
+
+  if (action.kind === "halo") {
+    return (
+      <div className="ph-no-capture bg-surface-section border-border/80 flex w-full min-w-0 flex-wrap items-center justify-between gap-4 rounded-xl border p-4">
+        {copyBlock}
+        <div className="flex shrink-0 items-center">
+          <HaloCtaAction
+            label={action.label ?? "Ask Halo"}
+            resolvedPrompt={resolvedPrompt}
+            halo={cta.halo}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ph-no-capture bg-surface-section border-border/80 flex w-full min-w-0 flex-col rounded-xl border p-4">
+      {copyBlock}
+      <CodingAgentCtaActions
+        resolvedPrompt={resolvedPrompt}
+        codingAgent={cta.codingAgent}
+        isPreviewOpen={isPreviewOpen}
+        onTogglePreview={() => {
+          setIsPreviewOpen((open) => !open);
+        }}
+      />
+      {isPreviewOpen ? (
+        <div className="mt-3">
           <CodeSection
             variant="outline"
             content={resolvedPrompt}
