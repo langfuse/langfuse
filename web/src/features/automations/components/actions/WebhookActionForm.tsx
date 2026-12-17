@@ -21,7 +21,12 @@ import {
   WebhookDefaultHeaders,
   WebhookProtectedHeaders,
 } from "@langfuse/shared";
-import { api, reportNonTrpcError } from "@/src/utils/api";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useState } from "react";
 import {
   Dialog,
@@ -40,7 +45,7 @@ import {
 import { WebhookSecretRender } from "../WebhookSecretRender";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { areDestinationUrlsEquivalent } from "@/src/features/automations/destinationUrl";
 import { cn } from "@/src/utils/tailwind";
 
@@ -302,25 +307,32 @@ const RegenerateWebhookSecretButton = ({
   const [regeneratedSecret, setRegeneratedSecret] = useState<string | null>(
     null,
   );
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
 
   const utils = api.useUtils();
   const regenerateSecretMutation =
     api.automations.regenerateWebhookSecret.useMutation({
       onSuccess: (data) => {
-        showSuccessToast({
-          operation: "webhook_secret.regenerate",
-          title: "Webhook Secret Regenerated",
-          description: "Your webhook secret has been successfully regenerated.",
-        });
+        setRegenerateError(null);
         setRegeneratedSecret(data.webhookSecret);
         setShowRegenerateDialog(true);
         utils.automations.invalidate();
+      },
+      onError: (error) => {
+        reportTrpcErrorWithoutToast(error, "automations");
+        setRegenerateError(
+          formatActionError(
+            error,
+            "Couldn't regenerate webhook secret. Try again.",
+          ),
+        );
       },
     });
 
   // Function to regenerate webhook secret
   const handleRegenerateSecret = async () => {
     if (!action?.id) return;
+    setRegenerateError(null);
     try {
       await regenerateSecretMutation.mutateAsync({
         projectId,
@@ -334,7 +346,15 @@ const RegenerateWebhookSecretButton = ({
 
   return (
     <>
-      <Popover open={showConfirmPopover} onOpenChange={setShowConfirmPopover}>
+      <Popover
+        open={showConfirmPopover}
+        onOpenChange={(open) => {
+          setShowConfirmPopover(open);
+          if (!open) {
+            setRegenerateError(null);
+          }
+        }}
+      >
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -360,6 +380,9 @@ const RegenerateWebhookSecretButton = ({
             a new one. Any existing integrations using the old secret will stop
             working until updated.
           </p>
+          <div className={regenerateError ? "mb-3" : undefined}>
+            <FormError message={regenerateError} announce />
+          </div>
           <div className="flex justify-end space-x-4">
             <Button
               type="button"

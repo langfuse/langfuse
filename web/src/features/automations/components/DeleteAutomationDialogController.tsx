@@ -1,8 +1,12 @@
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import type * as React from "react";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { api } from "@/src/utils/api";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { DeleteAutomationDialog } from "./DeleteAutomationDialog";
 
@@ -31,15 +35,12 @@ export const DeleteAutomationDialogController = ({
   const deleteAutomationMutation = api.automations.deleteAutomation.useMutation(
     {
       onSuccess: () => {
-        showSuccessToast({
-          operation: "automation.delete",
-          title: "Automation deleted",
-          description: "The automation has been deleted successfully.",
-        });
-
         onSuccess?.();
 
         utils.automations.invalidate();
+      },
+      onError: (error) => {
+        reportTrpcErrorWithoutToast(error, "automations");
       },
     },
   );
@@ -55,16 +56,25 @@ export const DeleteAutomationDialogController = ({
         automationId,
       });
       closeDialog();
-    } catch {
-      // The tRPC error handler owns mutation failures; keep the dialog open.
+    } catch (error) {
+      reportNonTrpcError(error, "automations");
     }
   };
 
   return (
     <DialogController
+      onDismiss={deleteAutomationMutation.reset}
       renderDialog={({ closeDialog }) => (
         <DeleteAutomationDialog
           isPending={deleteAutomationMutation.isPending}
+          error={
+            deleteAutomationMutation.error
+              ? formatActionError(
+                  deleteAutomationMutation.error,
+                  "Couldn't delete automation. Try again.",
+                )
+              : null
+          }
           onConfirm={() => handleDelete(closeDialog)}
         />
       )}

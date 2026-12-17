@@ -7,6 +7,9 @@ const createAutomationMutateAsync = vi.fn().mockResolvedValue({
 });
 
 vi.mock("@/src/utils/api", () => ({
+  getTrpcErrorCode: () => undefined,
+  reportNonTrpcError: vi.fn(),
+  reportTrpcErrorWithoutToast: vi.fn(),
   api: {
     useUtils: () => ({ automations: { invalidate: vi.fn() } }),
     automations: {
@@ -171,5 +174,35 @@ describe("ConnectedAutomationForm webhook API version", () => {
         }),
       }),
     );
+  });
+
+  it("renders an inline form error when saving fails", async () => {
+    createAutomationMutateAsync.mockRejectedValueOnce(
+      new Error("Webhook host blocked"),
+    );
+    render(
+      <ConnectedAutomationForm
+        projectId="p1"
+        isEditing={true}
+        prefill={{ actionType: "WEBHOOK" }}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Automation name" }), {
+      target: { value: "My automation" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "Webhook URL" }), {
+      target: { value: "https://example.com/hook" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /save automation/i }));
+
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole("alert")
+          .some((node) => node.textContent?.includes("Webhook host blocked")),
+      ).toBe(true);
+    });
   });
 });
