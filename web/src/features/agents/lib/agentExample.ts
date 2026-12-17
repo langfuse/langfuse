@@ -269,11 +269,11 @@ export function agentExample(now: Date) {
       })),
       config: RUN_SERIES_COLORS,
       line: {
-        label: "Traces",
+        label: "Named traces",
         color: TRACES_LINE_COLOR,
         data: days.map((day, index) => ({
           time_dimension: day,
-          dimension: "Traces",
+          dimension: "Named traces",
           metric: Math.round((RUNS[index] ?? 0) * (0.7 + 0.02 * (index % 5))),
         })),
       },

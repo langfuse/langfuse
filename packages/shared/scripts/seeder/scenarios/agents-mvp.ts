@@ -1653,99 +1653,130 @@ export const buildAgentsMvpFixture = (
   return { summary, traces, observations, events, sessions, scores };
 };
 
+type AgentsFixture = ReturnType<typeof buildAgentsMvpFixture>;
+
+async function writeSessions(
+  ctx: ScenarioContext,
+  sessions: AgentsFixture["sessions"],
+) {
+  await prisma.traceSession.createMany({
+    data: Array.from(sessions, ([id, createdAt]) => ({
+      id,
+      createdAt,
+      projectId: ctx.projectId,
+      environment: ctx.environment,
+    })),
+    skipDuplicates: true,
+  });
+}
+
+async function writeReplyPrompts(ctx: ScenarioContext) {
+  const ids = new Map<number, string>();
+  for (const [index, instructions] of replyInstructions.entries()) {
+    const key = {
+      projectId: ctx.projectId,
+      name: replyPrompt,
+      version: index + 1,
+    };
+    const prompt = await prisma.prompt.upsert({
+      where: { projectId_name_version: key },
+      update: {},
+      create: {
+        ...key,
+        createdBy: "seed",
+        type: "chat",
+        tags: ["support"],
+        labels: index === 1 ? ["latest", "production"] : [],
+        prompt: [
+          { role: "system", content: instructions },
+          { role: "user", content: "{{question}}" },
+        ],
+      },
+    });
+
+    ids.set(key.version, prompt.id);
+  }
+  return ids;
+}
+
+async function queueTimeoutExamples(
+  ctx: ScenarioContext,
+  traces: AgentsFixture["traces"],
+) {
+  if (ctx.projectId !== "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a") return;
+  const projectId = ctx.projectId;
+  // The development reset seeds traces before the Postgres examples configure scoring.
+  const queue = await prisma.annotationQueue.upsert({
+    where: { projectId_name: { projectId, name: "Default" } },
+    create: { projectId, name: "Default", description: "Default queue" },
+    update: {},
+    select: { id: true },
+  });
+  const failed = traces
+    .filter((trace) => trace.tags?.includes("timeout"))
+    .slice(0, 8);
+  const items = failed.map((trace) => ({
+    id: `${projectId}-${trace.id}-review`,
+    projectId,
+    queueId: queue.id,
+    objectType: "TRACE" as const,
+    objectId: trace.id,
+  }));
+  if (items.length > 0) {
+    await prisma.annotationQueueItem.createMany({
+      data: items,
+      skipDuplicates: true,
+    });
+
+    return `${ctx.baseUrl}/project/${projectId}/annotation-queues/${queue.id}/items/${items[0].id}`;
+  }
+}
+
+async function writeFixture(
+  ctx: ScenarioContext,
+  fixture: AgentsFixture,
+  showcase: boolean,
+) {
+  const { sessions, observations, events, scores, traces } = fixture;
+  ctx.log(
+    `writing ${traces.length} traces and ${observations.length} observations`,
+  );
+  const prompts = showcase ? await writeReplyPrompts(ctx) : undefined;
+  function withPrompt<
+    T extends { prompt_name?: string | null; prompt_version?: number | null },
+  >(row: T): T {
+    const id =
+      row.prompt_name === replyPrompt && row.prompt_version != null
+        ? prompts?.get(row.prompt_version)
+        : undefined;
+    return id ? { ...row, prompt_id: id } : row;
+  }
+  if (showcase) {
+    await writeSessions(ctx, sessions);
+    for (const batch of chunk(scores, 1000)) await createScoresCh(batch);
+  }
+  for (const batch of chunk(traces, 1000)) await createTracesCh(batch);
+  for (const batch of chunk(observations, 1000))
+    await createObservationsCh(batch.map(withPrompt));
+  for (const batch of chunk(events, 500))
+    await createEventsCh(batch.map(withPrompt));
+  if (showcase) return queueTimeoutExamples(ctx, traces);
+}
+
 const run = async (
   ctx: ScenarioContext,
   params: Record<string, string | number | boolean>,
 ): Promise<SeedSummary> => {
   const startedAt = Date.now();
-  const { summary, traces, observations, events, scores, sessions } =
-    buildAgentsMvpFixture(ctx, params);
+  const fixture = buildAgentsMvpFixture(ctx, params);
+  const { summary, traces, observations, events, scores, sessions } = fixture;
   if (ctx.dryRun) return summary;
   const withV4 = params.v4 as boolean;
   const traceIds = summary.traceIds;
-
-  if (params["verify-only"] !== true) {
-    ctx.log(
-      `writing ${traces.length} traces and ${observations.length} observations`,
-    );
-    if (params.showcase) {
-      await prisma.traceSession.createMany({
-        data: Array.from(sessions, ([id, createdAt]) => ({
-          id,
-          createdAt,
-          projectId: ctx.projectId,
-          environment: ctx.environment,
-        })),
-        skipDuplicates: true,
-      });
-      for (const [index, instructions] of replyInstructions.entries()) {
-        const key = {
-          projectId: ctx.projectId,
-          name: replyPrompt,
-          version: index + 1,
-        };
-        const prompt = await prisma.prompt.upsert({
-          where: { projectId_name_version: key },
-          update: {},
-          create: {
-            ...key,
-            createdBy: "seed",
-            type: "chat",
-            tags: ["support"],
-            labels: index === 1 ? ["latest", "production"] : [],
-            prompt: [
-              { role: "system", content: instructions },
-              { role: "user", content: "{{question}}" },
-            ],
-          },
-        });
-        for (const row of [...observations, ...events]) {
-          if (
-            row.prompt_name === key.name &&
-            row.prompt_version === key.version
-          )
-            row.prompt_id = prompt.id;
-        }
-      }
-      for (const batch of chunk(scores, 1000)) await createScoresCh(batch);
-    }
-    for (const batch of chunk(traces, 1000)) await createTracesCh(batch);
-    for (const batch of chunk(observations, 1000))
-      await createObservationsCh(batch);
-    for (const batch of chunk(events, 500)) await createEventsCh(batch);
-    if (
-      params.showcase &&
-      ctx.projectId === "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a"
-    ) {
-      const projectId = ctx.projectId;
-      // The development reset seeds traces before the Postgres examples configure scoring.
-      const queue = await prisma.annotationQueue.upsert({
-        where: { projectId_name: { projectId, name: "Default" } },
-        create: { projectId, name: "Default", description: "Default queue" },
-        update: {},
-        select: { id: true },
-      });
-      const failed = traces
-        .filter((trace) => trace.tags?.includes("timeout"))
-        .slice(0, 8);
-      const items = failed.map((trace) => ({
-        id: `${projectId}-${trace.id}-review`,
-        projectId,
-        queueId: queue.id,
-        objectType: "TRACE" as const,
-        objectId: trace.id,
-      }));
-      if (items.length > 0) {
-        await prisma.annotationQueueItem.createMany({
-          data: items,
-          skipDuplicates: true,
-        });
-        summary.links.push(
-          `${ctx.baseUrl}/project/${projectId}/annotation-queues/${queue.id}/items/${items[0].id}`,
-        );
-      }
-    }
-  }
+  const queueLink =
+    params["verify-only"] === true
+      ? undefined
+      : await writeFixture(ctx, fixture, params.showcase === true);
 
   // Fixture span IDs include their trace ID, so disjoint trace batches also have disjoint span IDs.
   const countFixtureRows = async (
@@ -1847,8 +1878,11 @@ const run = async (
       );
     }
   }
-  summary.durationMs = Date.now() - startedAt;
-  return summary;
+  return {
+    ...summary,
+    links: queueLink ? [...summary.links, queueLink] : summary.links,
+    durationMs: Date.now() - startedAt,
+  };
 };
 
 export const agentsMvpScenario: ScenarioDefinition = {

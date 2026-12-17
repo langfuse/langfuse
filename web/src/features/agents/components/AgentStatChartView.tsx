@@ -94,7 +94,7 @@ export function AgentStatChartView({
       ? {
           chartType: "BAR_TIME_SERIES",
           data: runs.line.data,
-          label: "Traces",
+          label: runs.line.label,
           missingValue: "zero",
         }
       : runs);

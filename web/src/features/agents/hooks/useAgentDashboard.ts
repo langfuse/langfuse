@@ -257,11 +257,11 @@ export function useAgentDashboard(
       config: RUN_SERIES_COLORS,
       line: traces.isSuccess
         ? {
-            label: "Traces",
+            label: "Named traces",
             color: TRACES_LINE_COLOR,
             data: (traces.data ?? []).map((row) => ({
               time_dimension: String(row.time_dimension),
-              dimension: "Traces",
+              dimension: "Named traces",
               metric: Number(row.uniq_traceId ?? 0),
             })),
           }
