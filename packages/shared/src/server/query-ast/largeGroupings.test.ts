@@ -216,16 +216,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .select("c.a")
         .groupBy("c.a"),
   ],
-  [
-    "a scalar subquery key",
-    "GROUP BY key reads e2.output",
-    () =>
-      events()
-        .select("e.trace_id")
-        .groupBy((eb) =>
-          eb.selectFrom("events as e2").select("e2.output").limit(1),
-        ),
-  ],
 ];
 
 const ALLOWED: [string, () => ClickhouseCompilable][] = [
@@ -314,6 +304,19 @@ describe("large-grouping pass alone", () => {
     expect(() =>
       check(events().select("e.trace_id").groupBy(aliasRef("missing"))),
     ).toThrow('cannot resolve "missing"');
+  });
+
+  it("throws on a scalar subquery key, even one shadowing an outer alias", () => {
+    expect(() =>
+      check(
+        db
+          .selectFrom("scores as s")
+          .select("s.id")
+          .groupBy((eb) =>
+            eb.selectFrom("events as s").select("s.input").limit(1),
+          ),
+      ),
+    ).toThrow("cannot read a scalar subquery");
   });
 
   it("throws when a star column exists in two of its relations", () => {

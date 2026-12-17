@@ -391,17 +391,10 @@ function carriedRead(
     return firstCarried(custom.args, resolution);
   }
   if (SelectQueryNode.is(node)) {
-    // A scalar subquery: its value is one of its select-list items.
-    const scope = {
-      select: node,
-      ctes: cteBodies(node),
-      parent: resolution.scope,
-    };
-    return firstCarried(
-      selectBranches(node).flatMap((branch) =>
-        (branch.selections ?? []).map(({ selection }) => selection),
-      ),
-      { ...resolution, scope },
+    // Its names resolve in its own FROM, which may shadow an outer alias:
+    // `scores as s` outside, `(select s.input from events as s)` inside.
+    throw new QueryCompileError(
+      "The large-grouping check cannot read a scalar subquery in a GROUP BY, DISTINCT, LIMIT BY or PARTITION BY key: join it and name its column.",
     );
   }
   // Any other node (subscript, CASE, tuple, cast, alias, parens, …) carries
