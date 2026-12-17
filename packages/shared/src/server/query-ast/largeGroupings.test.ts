@@ -175,6 +175,23 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         ),
   ],
   [
+    "the keys of a CTE's map column built from metadata values",
+    "GROUP BY key reads e.metadata_values",
+    () =>
+      db
+        .with("c", () =>
+          events().select((eb) =>
+            mapFromArrays(
+              eb.ref("e.metadata_values"),
+              eb.ref("e.metadata_names"),
+            ).as("m"),
+          ),
+        )
+        .selectFrom("c")
+        .select("c.m")
+        .groupBy((eb) => mapKeys(eb.ref("c.m"))),
+  ],
+  [
     "the events_truncated relation",
     "GROUP BY key reads e.experiment_item_expected_output",
     () =>
