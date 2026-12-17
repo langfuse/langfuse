@@ -59,9 +59,11 @@ type ProductionCloudRegionName = Extract<
   { isProduction: true }
 >["name"];
 
+// IN is not public yet, so only IN itself offers it.
 const availableRegionsByCurrentRegion = {
   STAGING: ["STAGING"],
   DEV: ["DEV"],
+  IN: ["IN"],
   default: ["US", "EU", "JP", "HIPAA"],
 } as const;
 
@@ -81,6 +83,10 @@ export const getAvailableCloudRegionOptions = (currentRegion?: string) => {
 
   if (currentRegion === "DEV") {
     return availableRegionsByCurrentRegion.DEV.map(getCloudRegion);
+  }
+
+  if (currentRegion === "IN") {
+    return availableRegionsByCurrentRegion.IN.map(getCloudRegion);
   }
 
   return availableRegionsByCurrentRegion.default.map(getCloudRegion);
