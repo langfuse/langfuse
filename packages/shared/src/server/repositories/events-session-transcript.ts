@@ -103,6 +103,7 @@ const payloadQuery = (sessionId: string, from: Date, to: Date) =>
 
 type StructureRow = WireRow<ReturnType<typeof structureQuery>>;
 type PayloadRow = WireRow<ReturnType<typeof payloadQuery>>;
+type SessionRow = StructureRow & { startMs: number };
 
 const observationKey = (row: { trace_id: string; id: string }) =>
   JSON.stringify([row.trace_id, row.id]);
@@ -130,9 +131,7 @@ function latestVersions<
  * newest stored trace name, else the newest name of a root observation, as
  * the session page names its traces.
  */
-function sessionTraces(
-  rows: ReadonlyArray<StructureRow & { startMs: number }>,
-) {
+function sessionTraces(rows: readonly SessionRow[]) {
   const traces = new Map<
     string,
     {
@@ -200,6 +199,94 @@ function toObservation(
 const isResultOverflow = (error: unknown) =>
   ClickHouseResourceError.is(error) && error.errorType === "RESULT_SIZE";
 
+const readStructure = (props: {
+  projectId: string;
+  sessionId: string;
+  timestamp: Date;
+}) =>
+  queryClickhouseAst(structureQuery(props.sessionId, props.timestamp), {
+    projectId: props.projectId,
+    tags: { route: "sessionTranscript.structure" },
+    preferredClickhouseService: "EventsReadOnly",
+  });
+
+/** Rows that start within a day of the session's first row, in start order. */
+function sessionDayRows(structureRows: readonly StructureRow[]): SessionRow[] {
+  const parsed = structureRows.map((row) => ({
+    ...row,
+    startMs: parseClickhouseUTCDateTimeFormat(row.start_time).getTime(),
+  }));
+  const sessionStartMs = parsed.reduce(
+    (min, row) => Math.min(min, row.startMs),
+    Infinity,
+  );
+  return (
+    parsed
+      .filter((row) => row.startMs < sessionStartMs + DAY_MS)
+      // The `start_time` string keeps the microseconds a parsed date drops.
+      .sort(
+        (a, b) =>
+          compareStrings(a.start_time, b.start_time) ||
+          compareStrings(a.trace_id, b.trace_id) ||
+          compareStrings(a.id, b.id),
+      )
+  );
+}
+
+const totalEventBytes = (rows: readonly SessionRow[]) =>
+  rows.reduce((sum, row) => sum + row.event_bytes, 0);
+
+/**
+ * The newest payload of each generation and tool in `rows`, or `"too_large"`
+ * when the result passes `maxResultBytes`.
+ */
+async function readPayloads(props: {
+  projectId: string;
+  sessionId: string;
+  rows: readonly SessionRow[];
+}): Promise<Map<string, PayloadRow> | "too_large"> {
+  const starts = props.rows
+    .filter((row) => PAYLOAD_TYPE_SET.has(row.type))
+    .map((row) => row.startMs);
+  if (starts.length === 0) return new Map();
+  try {
+    const payloadRows = await queryClickhouseAst(
+      payloadQuery(
+        props.sessionId,
+        new Date(starts[0]),
+        // One millisecond past the last start, which keeps its microseconds.
+        new Date(starts[starts.length - 1] + 1),
+      ),
+      {
+        projectId: props.projectId,
+        tags: { route: "sessionTranscript.payload" },
+        preferredClickhouseService: "EventsReadOnly",
+        clickhouseSettings: {
+          max_result_bytes: String(SESSION_TRANSCRIPT_LIMITS.maxResultBytes),
+          result_overflow_mode: "throw",
+          max_execution_time: 30,
+          timeout_overflow_mode: "throw",
+        },
+      },
+    );
+    return latestVersions(payloadRows);
+  } catch (error) {
+    if (isResultOverflow(error)) return "too_large";
+    throw error;
+  }
+}
+
+/** A generation or tool without a payload row was deleted between the reads. */
+const joinPayloads = (
+  rows: readonly SessionRow[],
+  payloads: ReadonlyMap<string, PayloadRow>,
+) =>
+  rows.flatMap((row) => {
+    if (!PAYLOAD_TYPE_SET.has(row.type)) return [toObservation(row, null)];
+    const payload = payloads.get(observationKey(row));
+    return payload ? [toObservation(row, payload)] : [];
+  });
+
 /**
  * The observations tagged with a session, read for its transcript in two
  * steps: the structure and `event_bytes` of every row on `events_core`, then
@@ -224,81 +311,18 @@ export async function getSessionTranscriptObservations(props: {
     }
   | { unavailableReason: "too_large" | "too_many_observations" }
 > {
-  const { projectId, sessionId, timestamp } = props;
-  const structureRows = await queryClickhouseAst(
-    structureQuery(sessionId, timestamp),
-    {
-      projectId,
-      tags: { route: "sessionTranscript.structure" },
-      preferredClickhouseService: "EventsReadOnly",
-    },
-  );
-  const parsed = structureRows.map((row) => ({
-    ...row,
-    startMs: parseClickhouseUTCDateTimeFormat(row.start_time).getTime(),
-  }));
-  const sessionStartMs = parsed.reduce(
-    (min, row) => Math.min(min, row.startMs),
-    Infinity,
-  );
-  const rows = parsed
-    .filter((row) => row.startMs < sessionStartMs + DAY_MS)
-    // The `start_time` string keeps the microseconds a parsed date drops.
-    .sort(
-      (a, b) =>
-        compareStrings(a.start_time, b.start_time) ||
-        compareStrings(a.trace_id, b.trace_id) ||
-        compareStrings(a.id, b.id),
-    );
+  const rows = sessionDayRows(await readStructure(props));
   // The read stops one row past the cap, in start order: the session's first
   // day is complete unless every row read falls in it.
   if (rows.length > SESSION_TRANSCRIPT_LIMITS.maxObservations)
     return { unavailableReason: "too_many_observations" };
-  const eventBytes = rows.reduce((sum, row) => sum + row.event_bytes, 0);
-  if (eventBytes > SESSION_TRANSCRIPT_LIMITS.maxEventBytes)
+  if (totalEventBytes(rows) > SESSION_TRANSCRIPT_LIMITS.maxEventBytes)
     return { unavailableReason: "too_large" };
-
-  const payloadStarts = rows
-    .filter((row) => PAYLOAD_TYPE_SET.has(row.type))
-    .map((row) => row.startMs);
-  let payloads = new Map<string, PayloadRow>();
-  if (payloadStarts.length > 0) {
-    try {
-      const payloadRows = await queryClickhouseAst(
-        payloadQuery(
-          sessionId,
-          new Date(payloadStarts[0]),
-          // One millisecond past the last start, which keeps its microseconds.
-          new Date(payloadStarts[payloadStarts.length - 1] + 1),
-        ),
-        {
-          projectId,
-          tags: { route: "sessionTranscript.payload" },
-          preferredClickhouseService: "EventsReadOnly",
-          clickhouseSettings: {
-            max_result_bytes: String(SESSION_TRANSCRIPT_LIMITS.maxResultBytes),
-            result_overflow_mode: "throw",
-            max_execution_time: 30,
-            timeout_overflow_mode: "throw",
-          },
-        },
-      );
-      payloads = latestVersions(payloadRows);
-    } catch (error) {
-      if (isResultOverflow(error)) return { unavailableReason: "too_large" };
-      throw error;
-    }
-  }
-
-  // A generation or tool without a payload row was deleted between the reads.
-  const observations = rows.flatMap((row) => {
-    if (!PAYLOAD_TYPE_SET.has(row.type)) return [toObservation(row, null)];
-    const payload = payloads.get(observationKey(row));
-    return payload ? [toObservation(row, payload)] : [];
-  });
+  const payloads = await readPayloads({ ...props, rows });
+  if (payloads === "too_large") return { unavailableReason: "too_large" };
   return {
     unavailableReason: null,
-    observations,
+    observations: joinPayloads(rows, payloads),
     traces: sessionTraces(rows),
   };
 }
