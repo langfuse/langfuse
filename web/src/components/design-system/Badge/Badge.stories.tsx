@@ -19,6 +19,7 @@ const colorFamily = {
   outline: "Neutral",
   filled: "Neutral",
   inverted: "Neutral",
+  neutral: "Status",
   error: "Status",
   warning: "Status",
   success: "Status",

@@ -2,6 +2,7 @@ import { type AbsoluteTimeRange, type FilterState } from "@langfuse/shared";
 import { dashboardQuery } from "@langfuse/shared/query";
 import { toChartFilters } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { parseChartTimestamp } from "@/src/features/widgets/chart-library/prepareTimeAxis";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export type AgentRecipe =
   | "activity"
@@ -189,4 +190,17 @@ export function activityValues(
     ]),
   );
   return activityTimes(range).map((time) => counts.get(time) ?? 0);
+}
+
+/** A card's cost text: nothing until the rows arrive, "No cost" when none are priced. */
+export function agentCostText(
+  rows: Record<string, unknown>[] | undefined,
+): string | null {
+  if (!rows) return null;
+  const priced = rows.filter((row) => row.costType === "total");
+  if (priced.length === 0) return "No cost";
+  return formatUsd(
+    priced.reduce((total, row) => total + Number(row.sum_costByType ?? 0), 0),
+    { style: "adaptive" },
+  );
 }
