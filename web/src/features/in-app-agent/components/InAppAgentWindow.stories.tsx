@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
+  IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -1109,6 +1110,104 @@ export const Conversation = meta.story({
             `| Observation ID | ${longUnbrokenTableValue} | Long table cell value without spaces |`,
             `| Metadata key | custom-${longUnbrokenTableValue} | Another long unbroken token in a different column |`,
           ].join("\n"),
+        },
+      },
+    ],
+  },
+});
+
+export const ReportLink = meta.story({
+  args: {
+    selectedConversationId: "conversation-1",
+    selectedConversationTitle: "Latency spike report",
+    pageContext: getInAppAgentAskPageContext("trace-list"),
+    messages: [
+      {
+        id: "report-user",
+        timestamp: new Date("2026-08-06T15:26:00.000Z").getTime(),
+        role: "user",
+        content: {
+          type: "text",
+          text: "Create a report summarizing this week's latency spikes.",
+        },
+      },
+      {
+        id: "report-reasoning",
+        timestamp: new Date("2026-08-06T15:26:05.000Z").getTime(),
+        role: "assistant",
+        content: {
+          type: "reasoning",
+          text: "Querying p95 latency trends and assembling the report.",
+          isStreaming: false,
+        },
+      },
+      {
+        id: "report-tools",
+        role: "assistant",
+        content: {
+          type: "toolGroup",
+          tools: [
+            {
+              type: "tool",
+              name: "langfuse_queryMetrics",
+              status: "succeeded",
+              args: JSON.stringify({ view: "observations" }),
+              result: JSON.stringify({ data: [{ p95_latency: 4.82 }] }),
+            },
+            {
+              type: "tool",
+              name: IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
+              status: "succeeded",
+              args: JSON.stringify({
+                title: "Weekly latency spike investigation",
+              }),
+              result: JSON.stringify({
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      reportId: "report-1",
+                      revision: 1,
+                      title: "Weekly latency spike investigation",
+                      url: "/project/project-1/reports/report-1",
+                    }),
+                  },
+                ],
+              }),
+            },
+            {
+              type: "tool",
+              name: IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
+              status: "succeeded",
+              args: JSON.stringify({
+                reportId: "report-1",
+                baseRevision: 1,
+              }),
+              result: JSON.stringify({
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      reportId: "report-1",
+                      revision: 2,
+                      title: "Weekly latency spike investigation",
+                      url: "/project/project-1/reports/report-1",
+                    }),
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      },
+      {
+        id: "report-answer",
+        runId: "run-report-1",
+        timestamp: new Date("2026-08-06T15:26:19.000Z").getTime(),
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "I created the report covering this week's latency spikes. Most regressions trace back to the document reranker on EU production traffic.",
         },
       },
     ],

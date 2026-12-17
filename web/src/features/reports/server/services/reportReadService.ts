@@ -128,7 +128,7 @@ export async function readReport(db: typeof prisma, input: ReportViewRef) {
         input,
       )
     : undefined;
-  if (!document) return { ...report, document };
+  if (!document) return { ...report, document, documentBlocks: undefined };
   const { blocks, ...metadata } = document;
   return {
     ...report,
@@ -137,6 +137,7 @@ export async function readReport(db: typeof prisma, input: ReportViewRef) {
       revision: report.number,
       jsonl: encodeReportBlocks(blocks),
     },
+    documentBlocks: blocks,
   };
 }
 
