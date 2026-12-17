@@ -11,7 +11,7 @@ import { ItemTypeIcon } from "@/src/components/ItemBadge";
 import { SpanContent } from "./SpanContent";
 import { cn } from "@/src/utils/tailwind";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 
 interface TraceSearchListItemProps {
   item: TraceSearchListItemData;

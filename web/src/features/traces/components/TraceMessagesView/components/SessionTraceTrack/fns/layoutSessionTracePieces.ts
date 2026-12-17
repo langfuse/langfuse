@@ -1,4 +1,4 @@
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { formatLocalIsoDate } from "@/src/fns/formatting/formatLocalIsoDate.pure";
 import { computeIdleGapSeconds } from "@/src/features/sessions/sessionIdleGap";
 
