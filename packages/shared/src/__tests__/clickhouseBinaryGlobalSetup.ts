@@ -1,10 +1,10 @@
 import { clickhouseProbeGate } from "../server/repositories/__tests__/goldenHarness";
 
 /**
- * Announces skipped golden/parity suites once per run. Per-suite warnings are
- * hidden by `silent: "passed-only"`; global setup runs in the main process, so
- * its output survives. `REQUIRE_CLICKHOUSE_BIN=1` turns the banner into a
- * failure (CI's golden step sets it).
+ * Announces skipped golden/parity suites once per run. Global setup runs in the
+ * main process, so its output survives `silent: "passed-only"`.
+ * `REQUIRE_CLICKHOUSE_BIN=1` turns the banner into a failure (CI's golden step
+ * sets it).
  */
 export default function setup(): void {
   const { missing, required } = clickhouseProbeGate();
