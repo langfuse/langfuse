@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Button } from "@/src/components/ui/button";
 import { usePlaygroundContext } from "../context/PlaygroundProvider";
 import { ChatMessageRole, ChatMessageType } from "@langfuse/shared";
@@ -110,6 +111,26 @@ export const GenerationOutput = () => {
       </div>
     ) : null;
 
+  const retryButton = (
+    <DesignSystemButton
+      variant="outline"
+      size="sm"
+      icon={RotateCw}
+      text="Retry"
+      loading={isStreaming}
+      disabled={!hasContent}
+      onClick={handleRetry}
+    />
+  );
+
+  const retryControl = !hasContent ? (
+    <DisabledActionTooltip label="Add a message with content to run">
+      {retryButton}
+    </DisabledActionTooltip>
+  ) : (
+    retryButton
+  );
+
   return (
     <div className="relative h-full">
       <div
@@ -120,17 +141,7 @@ export const GenerationOutput = () => {
           <div className="flex min-h-7 w-full items-center justify-between gap-2">
             <p className="text-xs font-bold">Output</p>
             <div className="flex items-center gap-1">
-              {outputError ? (
-                <DesignSystemButton
-                  variant="outline"
-                  size="sm"
-                  icon={RotateCw}
-                  text="Retry"
-                  loading={isStreaming}
-                  disabled={!hasContent}
-                  onClick={handleRetry}
-                />
-              ) : null}
+              {outputError ? retryControl : null}
               {copyButton}
             </div>
           </div>

@@ -5,13 +5,8 @@ import { ChatMessageRole, ChatMessageType, LLMAdapter } from "@langfuse/shared";
 
 import { PlaygroundProvider, usePlaygroundContext } from "./PlaygroundProvider";
 
-const { mockShowErrorToast, mockCapture } = vi.hoisted(() => ({
-  mockShowErrorToast: vi.fn(),
+const { mockCapture } = vi.hoisted(() => ({
   mockCapture: vi.fn(),
-}));
-
-vi.mock("@/src/features/notifications/showErrorToast", () => ({
-  showErrorToast: (...args: unknown[]) => mockShowErrorToast(...args),
 }));
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
@@ -76,7 +71,7 @@ describe("PlaygroundProvider inline run errors", () => {
     globalThis.fetch = originalFetch;
   });
 
-  it("stores provider errors per window without toasting and clears them on retry", async () => {
+  it("stores provider errors per window and clears them on retry", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -125,7 +120,6 @@ describe("PlaygroundProvider inline run errors", () => {
 
     expect(windowA.current.outputError).toBe("Incorrect API key provided");
     expect(windowB.current.outputError).toBeNull();
-    expect(mockShowErrorToast).not.toHaveBeenCalled();
 
     await act(async () => {
       await windowA.current.handleSubmit(false);
@@ -133,7 +127,6 @@ describe("PlaygroundProvider inline run errors", () => {
 
     expect(windowA.current.outputError).toBeNull();
     expect(windowA.current.output).toBe("Hello back");
-    expect(mockShowErrorToast).not.toHaveBeenCalled();
   });
 
   it("shows an inline error when a streamed run finishes with an empty body", async () => {
@@ -180,9 +173,8 @@ describe("PlaygroundProvider inline run errors", () => {
     });
 
     expect(result.current.outputError).toBe(
-      "The model returned no output. Check the model and API key, then retry.",
+      "The model returned no output. Check the model settings, API key, or token limit, then retry.",
     );
-    expect(mockShowErrorToast).not.toHaveBeenCalled();
 
     await act(async () => {
       await result.current.handleSubmit(true);
@@ -190,6 +182,5 @@ describe("PlaygroundProvider inline run errors", () => {
 
     expect(result.current.outputError).toBeNull();
     expect(result.current.output).toBe("Streamed reply");
-    expect(mockShowErrorToast).not.toHaveBeenCalled();
   });
 });

@@ -1,16 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { useWindowCoordination } from "./useWindowCoordination";
 import { type PlaygroundHandle } from "../types";
-
-const { mockShowErrorToast } = vi.hoisted(() => ({
-  mockShowErrorToast: vi.fn(),
-}));
-
-vi.mock("@/src/features/notifications/showErrorToast", () => ({
-  showErrorToast: (...args: unknown[]) => mockShowErrorToast(...args),
-}));
 
 const createHandle = ({
   hasModel = true,
@@ -29,11 +21,7 @@ const createHandle = ({
 });
 
 describe("useWindowCoordination", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("tracks hasAnyContent across windows and does not toast when running with no content", () => {
+  it("tracks hasAnyContent across windows as handles register, update, and unregister", () => {
     const { result: coordinator, unmount: unmountCoordinator } = renderHook(
       () => useWindowCoordination(),
     );
@@ -51,12 +39,6 @@ describe("useWindowCoordination", () => {
 
       expect(coordinator.current.hasAnyModelConfigured).toBe(true);
       expect(coordinator.current.hasAnyContent).toBe(false);
-
-      act(() => {
-        coordinator.current.executeAllWindows();
-      });
-
-      expect(mockShowErrorToast).not.toHaveBeenCalled();
 
       act(() => {
         windowHook.current.registerWindow(

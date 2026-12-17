@@ -447,7 +447,7 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
 
             if (response.length === 0) {
               throw new Error(
-                "The model returned no output. Check the model and API key, then retry.",
+                "The model returned no output. Check the model settings, API key, or token limit, then retry.",
               );
             }
           } else {
