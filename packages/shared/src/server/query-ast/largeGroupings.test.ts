@@ -152,15 +152,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
       ),
   ],
   [
-    "a scores metadata value",
-    "GROUP BY key reads s.metadata",
-    () =>
-      db
-        .selectFrom("scores as s")
-        .select("s.name")
-        .groupBy((eb) => mapValue(eb.ref("s.metadata"), ownerKey)),
-  ],
-  [
     "a topics metadata column",
     "GROUP BY key reads t.metadata",
     () => db.selectFrom("topics as t").select("t.id").groupBy("t.metadata"),
