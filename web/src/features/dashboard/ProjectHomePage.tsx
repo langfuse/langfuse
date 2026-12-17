@@ -4,7 +4,11 @@ import { FilterInput } from "@/src/components/design-system/fields/FilterInput/F
 import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
 import { useRouter } from "next/router";
-import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  shouldRetryResourceQuery,
+} from "@/src/utils/api";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import {
@@ -293,7 +297,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     { projectId },
     {
       enabled: Boolean(projectId),
-      retry: false,
+      retry: shouldRetryResourceQuery,
       meta: { silentAllErrors: true },
     },
   );
@@ -316,7 +320,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     { projectId, dashboardId: peekId ?? "" },
     {
       enabled: Boolean(projectId) && Boolean(peekId),
-      retry: false,
+      retry: shouldRetryResourceQuery,
       meta: { silentAllErrors: true },
     },
   );
