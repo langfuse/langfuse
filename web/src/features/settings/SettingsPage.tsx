@@ -56,6 +56,11 @@ export function SettingsPage({ scope }: SettingsPageProps) {
         activeSlug={activeSlug}
         pages={pages}
         sectionHeaders={organizationSectionHeaders(organization?.id, pages)}
+        contentHref={
+          scope === "account"
+            ? (slug) => accountSettingsPath(organization?.id, slug)
+            : undefined
+        }
       />
     </ContainerPage>
   );
