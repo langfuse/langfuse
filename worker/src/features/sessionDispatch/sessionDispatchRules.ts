@@ -8,7 +8,6 @@ import {
   type FilterState,
   type ObservationEvalFilterFields,
 } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
 import {
   InMemoryFilterService,
   logger,
@@ -18,7 +17,7 @@ import {
   getDeterministicSamplingValue,
   shouldSampleEvaluation,
 } from "../evaluation/deterministicSampling";
-import { activeSessionRulesWhere } from "./sessionEvalsProcessingGate";
+import { findActiveSessionRules } from "./sessionEvalsProcessingGate";
 
 const MAX_SESSION_ID_LENGTH = 200;
 
@@ -33,11 +32,7 @@ type SessionDispatchRule = {
 export async function fetchSessionDispatchRules(
   projectId: string,
 ): Promise<SessionDispatchRule[]> {
-  const rules = await prisma.evaluationRule.findMany({
-    where: activeSessionRulesWhere(projectId),
-    select: { id: true, filter: true, sampling: true },
-  });
-
+  const rules = await findActiveSessionRules(projectId);
   return rules.flatMap((rule) => {
     const validation = validateEvaluatorFiltersForTarget({
       targetObject: EvalTargetObject.SESSION_TRANSCRIPT,

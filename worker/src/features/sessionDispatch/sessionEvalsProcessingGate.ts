@@ -4,7 +4,7 @@ import {
   TRACE_TRANSCRIPT_EVAL_TYPES,
   withTimeout,
 } from "@langfuse/shared";
-import { prisma, type Prisma } from "@langfuse/shared/src/db";
+import { prisma } from "@langfuse/shared/src/db";
 import {
   isSessionEvalsProjectEnabled,
   logger,
@@ -13,7 +13,7 @@ import {
 
 // Rule saves do not clear this answer, so a rule change applies within the TTL.
 const CACHE_TTL_SECONDS = 300;
-// Ingestion awaits this lookup, so a slow or unreachable Postgres must not hold it.
+// Ingestion awaits these lookups, so a slow or unreachable Postgres must not hold it.
 const LOOKUP_TIMEOUT_MS = 2_000;
 // After a failed lookup 0 is cached briefly, so an outage costs one slow
 // lookup per project per window instead of one per batch.
@@ -23,22 +23,30 @@ const CACHE_KEY_PREFIX = "langfuse:session-evals:processing-active";
 const cacheKey = (projectId: string) => `${CACHE_KEY_PREFIX}:${projectId}`;
 
 /** Active session rules with at least one unblocked evaluator that runs on a transcript. */
-export const activeSessionRulesWhere = (projectId: string) =>
-  ({
-    projectId,
-    targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
-    status: JobConfigState.ACTIVE,
-    assignments: {
-      some: {
+export function findActiveSessionRules(projectId: string) {
+  return withTimeout(
+    prisma.evaluationRule.findMany({
+      where: {
         projectId,
-        evaluator: {
-          projectId,
-          blockedAt: null,
-          type: { in: [...TRACE_TRANSCRIPT_EVAL_TYPES] },
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        status: JobConfigState.ACTIVE,
+        assignments: {
+          some: {
+            projectId,
+            evaluator: {
+              projectId,
+              blockedAt: null,
+              type: { in: [...TRACE_TRANSCRIPT_EVAL_TYPES] },
+            },
+          },
         },
       },
-    },
-  }) satisfies Prisma.EvaluationRuleWhereInput;
+      select: { id: true, filter: true, sampling: true },
+    }),
+    LOOKUP_TIMEOUT_MS,
+    "Session evals rule lookup timed out",
+  );
+}
 
 /**
  * The share of the project's sessions that enter session recording: 0 unless
@@ -52,17 +60,19 @@ export async function getSessionEvalsProcessingSampling(
   if (!isSessionEvalsProjectEnabled(projectId)) return 0;
   const cached = await readCache(projectId);
   if (cached !== null) return cached;
-  let sampling: number;
+  let rules: Awaited<ReturnType<typeof findActiveSessionRules>>;
   try {
-    sampling = await withTimeout(
-      lookupProcessingSampling(projectId),
-      LOOKUP_TIMEOUT_MS,
-      "Session evals processing state lookup timed out",
-    );
+    rules = await findActiveSessionRules(projectId);
   } catch (error) {
-    await writeCache(projectId, 0, FAILURE_TTL_SECONDS);
+    // NX keeps an answer that a concurrent lookup cached in the meantime.
+    await writeCache(projectId, 0, FAILURE_TTL_SECONDS, "NX");
     throw error;
   }
+  // Rules sample on the same deterministic session value, so the largest rate admits every rule's sample.
+  const sampling = Math.min(
+    1,
+    Math.max(0, ...rules.map((rule) => Number(rule.sampling))),
+  );
   await writeCache(projectId, sampling, CACHE_TTL_SECONDS);
   return sampling;
 }
@@ -82,24 +92,18 @@ async function readCache(projectId: string): Promise<number | null> {
   }
 }
 
-async function lookupProcessingSampling(projectId: string): Promise<number> {
-  const rules = await prisma.evaluationRule.findMany({
-    where: activeSessionRulesWhere(projectId),
-    select: { sampling: true },
-  });
-  if (rules.length === 0) return 0;
-  // Rules sample on the same deterministic session value, so the largest rate admits every rule's sample.
-  const sampling = Math.max(...rules.map((rule) => Number(rule.sampling)));
-  return Math.min(1, Math.max(0, sampling));
-}
-
 async function writeCache(
   projectId: string,
   sampling: number,
   ttlSeconds: number,
+  mode?: "NX",
 ): Promise<void> {
+  const key = cacheKey(projectId);
+  const value = String(sampling);
   try {
-    await redis?.set(cacheKey(projectId), String(sampling), "EX", ttlSeconds);
+    await (mode
+      ? redis?.set(key, value, "EX", ttlSeconds, mode)
+      : redis?.set(key, value, "EX", ttlSeconds));
   } catch (error) {
     logger.warn("Failed to cache session evals processing state", {
       projectId,
