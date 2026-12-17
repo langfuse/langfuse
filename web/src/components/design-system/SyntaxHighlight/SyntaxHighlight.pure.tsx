@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactNode } from "react";
 import { Highlight, themes, type PrismTheme } from "prism-react-renderer";
-import { usePrismGrammarReady } from "./usePrismGrammarReady.pure";
+import { usePrismGrammarReady } from "@/src/context/CodeHighlightingContext/usePrismGrammarReady.pure";
 
 /** JSON token colors shared with the table JSON viewer; Prism aliases `null` to `keyword`. */
 const JSON_TOKEN_STYLES: PrismTheme["styles"] = [

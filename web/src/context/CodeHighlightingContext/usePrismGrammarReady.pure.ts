@@ -1,11 +1,11 @@
 import { useContext, useEffect, useState } from "react";
 import {
-  PrismContext,
+  CodeHighlightingContext,
   type ExtraPrismGrammar,
-} from "@/src/context/PrismContext/PrismContext.pure";
+} from "./CodeHighlightingContext.pure";
 
 export function usePrismGrammarReady(language: string) {
-  const loadGrammar = useContext(PrismContext);
+  const loadGrammar = useContext(CodeHighlightingContext)?.loadPrismGrammar;
   const grammar = language === "sh" || language === "shell" ? "bash" : language;
   const extraGrammar =
     grammar === "bash" || grammar === "toml" ? grammar : null;
@@ -30,7 +30,7 @@ export function usePrismGrammarReady(language: string) {
   }, [extraGrammar, loadGrammar]);
 
   if (!loadGrammar) {
-    throw new Error("usePrismGrammarReady requires a PrismProvider");
+    throw new Error("usePrismGrammarReady requires a CodeHighlightingProvider");
   }
   return extraGrammar === null || extraGrammar === readyGrammar;
 }
