@@ -2,7 +2,7 @@ import type { PrismaClient } from "@langfuse/shared/src/db";
 import { z } from "zod/v4";
 
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
-import { canGatewayPatternsMatchServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/canGatewayPatternsMatchServer";
+import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayPolicyForServer";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -182,9 +182,10 @@ export class GatewayMcpResolveService {
     }
 
     const { server } = resolvedServer;
-    const matchingToolPolicies = context.mcpAccessPolicies.filter((policy) =>
-      canGatewayPatternsMatchServer(policy, server.name),
-    );
+    const matchingToolPolicies = context.mcpAccessPolicies.flatMap((policy) => {
+      const narrowed = filterGatewayPolicyForServer(policy, server.name);
+      return narrowed ? [narrowed] : [];
+    });
     if (matchingToolPolicies.length === 0) {
       throw new GatewayControlPlaneError(
         `MCP server '${server.name}' is not allowed by your access policy`,
@@ -217,10 +218,7 @@ export class GatewayMcpResolveService {
             >,
         ),
       },
-      tool_policies: matchingToolPolicies.map(({ includes, excludes }) => ({
-        includes,
-        excludes,
-      })),
+      tool_policies: matchingToolPolicies,
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,

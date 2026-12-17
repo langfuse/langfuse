@@ -234,11 +234,12 @@ describe("AI Gateway MCP access policies", () => {
       }),
     ).rejects.toThrow();
 
-    // Support group gets linear:* minus deletes (replaces Default Everyone=*).
+    // Support group gets linear:* minus deletes (plus an unrelated server pattern
+    // that /mcp/resolve must strip when resolving linear).
     await adminCaller.aiGateway.mcpAccessPolicies.create({
       orgId,
       name: "Support agents",
-      patterns: ["linear:*", "-*:delete_*"],
+      patterns: ["linear:*", "slack:list_*", "-slack:delete_*", "-*:delete_*"],
       assignments: [{ scope: "GROUP", groupId: group.id }],
     });
     // Key-specific policy unions with Support group for linear:create_issue.

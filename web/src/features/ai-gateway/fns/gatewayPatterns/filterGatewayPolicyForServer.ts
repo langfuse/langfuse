@@ -1,46 +1,65 @@
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
 
+type NormalizedPolicy = {
+  includes: readonly string[];
+  excludes: readonly string[];
+};
+
 /**
- * Whether a pre-normalized (lowercased, split) policy can allow at least one
- * tool on `serverName` (has a matching include and no exclude covering the entire server).
+ * Narrows a pre-normalized (lowercased, split) policy to the patterns that can
+ * match `serverName`. Returns `null` when an exclude covers the entire server
+ * or no include pattern can match it, keeping `/mcp/resolve` payloads small
+ * even for organizations with many MCP servers.
  */
-export function canGatewayPatternsMatchServer(
-  policy: { includes: readonly string[]; excludes: readonly string[] },
+export function filterGatewayPolicyForServer(
+  policy: NormalizedPolicy,
   serverName: string,
-): boolean {
+): { includes: string[]; excludes: string[] } | null {
   const lowerServerName = serverName.toLowerCase();
   if (
     policy.excludes.some((term) =>
       excludePatternCoversEntireServer(term, lowerServerName),
     )
   ) {
-    return false;
+    return null;
   }
-  return policy.includes.some((pattern) =>
-    includePatternCanMatchServer(pattern, lowerServerName),
+
+  const includes = policy.includes.filter((pattern) =>
+    patternCanMatchServer(pattern, lowerServerName),
   );
+  if (includes.length === 0) return null;
+
+  const excludes = policy.excludes.filter((term) =>
+    patternCanMatchServer(term, lowerServerName),
+  );
+  return { includes, excludes };
 }
 
 function isAllWildcards(value: string): boolean {
   return value.length > 0 && [...value].every((ch) => ch === "*");
 }
 
-function includePatternCanMatchServer(
+function patternCanMatchServer(
   lowerPattern: string,
   lowerServerName: string,
 ): boolean {
   if (lowerPattern.length === 0) return false;
+  const serverPrefix = `${lowerServerName}:`;
   const colonIndex = lowerPattern.indexOf(":");
   if (colonIndex !== -1) {
     const serverPart = lowerPattern.slice(0, colonIndex);
     const toolPart = lowerPattern.slice(colonIndex + 1);
+    if (toolPart.length === 0) return false;
+    if (matchesGatewayGlob(serverPart, lowerServerName)) return true;
+    // A wildcard in `serverPart` can also match across the first `:` when a tool name contains `:`.
+    const wildcardIndex = serverPart.indexOf("*");
     return (
-      toolPart.length > 0 && matchesGatewayGlob(serverPart, lowerServerName)
+      wildcardIndex !== -1 &&
+      serverPrefix.startsWith(serverPart.slice(0, wildcardIndex))
     );
   }
   if (!lowerPattern.includes("*")) return false;
   const firstLiteral = lowerPattern.slice(0, lowerPattern.indexOf("*"));
-  const serverPrefix = `${lowerServerName}:`;
   return (
     serverPrefix.startsWith(firstLiteral) ||
     firstLiteral.startsWith(serverPrefix)

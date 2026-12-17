@@ -240,11 +240,8 @@ function buildEmptySuggestions<TMeta>(
   patterns: readonly string[],
   options: GetGatewayPatternSuggestionsOptions,
 ): GatewayPatternSuggestion<TMeta>[] {
-  const showAll = options.allowAllWhenNonEmpty
-    ? !patterns.includes("*")
-    : patterns.length === 0;
   const suggestions: GatewayPatternSuggestion<TMeta>[] = [
-    ...(showAll ? [{ kind: "all" as const, pattern: null }] : []),
+    ...(patterns.length === 0 ? [{ kind: "all" as const, pattern: null }] : []),
     ...sourceNames.map((name) => ({
       kind: "source" as const,
       pattern: `${name}:*`,
