@@ -113,12 +113,16 @@ export function ResetPasswordPage({
   useEffect(() => {
     if (intent !== "setup" || initialEmail) return;
 
-    const storedEmail = sessionStorage.getItem(
-      PASSWORD_SETUP_EMAIL_STORAGE_KEY,
-    );
-    if (storedEmail) {
-      setEmail(storedEmail);
-      setCodeRequested(true);
+    try {
+      const storedEmail = sessionStorage.getItem(
+        PASSWORD_SETUP_EMAIL_STORAGE_KEY,
+      );
+      if (storedEmail) {
+        setEmail(storedEmail);
+        setCodeRequested(true);
+      }
+    } catch {
+      // sessionStorage can be unavailable (e.g. private browsing)
     }
   }, [initialEmail, intent]);
 
