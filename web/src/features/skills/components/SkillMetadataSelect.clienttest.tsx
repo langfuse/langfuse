@@ -83,6 +83,11 @@ describe("SkillMetadataSelect inline feedback", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
 
+    expect(screen.getByRole("button", { name: "production" })).toBeDisabled();
+    expect(
+      screen.getByPlaceholderText("Search or create label…"),
+    ).toBeDisabled();
+
     await act(async () => {
       rejectSave(new Error("Couldn't update the labels. Try again."));
       await Promise.resolve();
@@ -90,6 +95,47 @@ describe("SkillMetadataSelect inline feedback", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't update the labels. Try again.",
+    );
+  });
+
+  it("cancels Saved auto-close when the user starts searching for another label", async () => {
+    vi.useFakeTimers();
+    const onSave = vi.fn().mockResolvedValue(true);
+
+    render(
+      <SkillLabelsSelect
+        value={[]}
+        options={["production", "staging"]}
+        disabled={false}
+        isSaving={false}
+        showOnlyOnHover={false}
+        onSave={onSave}
+      />,
+      { wrapper: LayerProvider },
+    );
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Labels" }));
+    fireEvent.click(screen.getByRole("button", { name: "production" }));
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Save and promote to production" }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("button", { name: "Saved" })).toBeDisabled();
+
+    fireEvent.change(screen.getByPlaceholderText("Search or create label…"), {
+      target: { value: "stag" },
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(SAVED_CONFIRMATION_MS);
+    });
+
+    expect(screen.getByPlaceholderText("Search or create label…")).toHaveValue(
+      "stag",
     );
   });
 

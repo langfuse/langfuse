@@ -83,6 +83,7 @@ export function SkillLabelsSelect({
   }, [isSaved, isPromotingToProduction, isDemotingFromProduction]);
 
   const toggleLabel = (label: string) => {
+    if (isBusy) return;
     clearSavedTimer();
     setIsSaved(false);
     setSaveError(null);
@@ -94,12 +95,19 @@ export function SkillLabelsSelect({
   };
 
   const createLabel = () => {
-    if (!canCreate) return;
+    if (isBusy || !canCreate) return;
     clearSavedTimer();
     setIsSaved(false);
     setSaveError(null);
     setPendingLabels([...pendingLabels, normalizedSearch]);
     setSearch("");
+  };
+
+  const handleSearchChange = (nextSearch: string) => {
+    if (isBusy) return;
+    clearSavedTimer();
+    setIsSaved(false);
+    setSearch(nextSearch);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -159,6 +167,7 @@ export function SkillLabelsSelect({
             <SelectionRow
               value="production"
               selected={pendingLabels.includes("production")}
+              disabled={isBusy}
               onSelect={() => toggleLabel("production")}
             />
           </div>
@@ -168,7 +177,8 @@ export function SkillLabelsSelect({
             </p>
             <Input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              disabled={isBusy}
+              onChange={(event) => handleSearchChange(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && canCreate) {
                   event.preventDefault();
@@ -184,11 +194,16 @@ export function SkillLabelsSelect({
                   key={label}
                   value={label}
                   selected={pendingLabels.includes(label)}
+                  disabled={isBusy}
                   onSelect={() => toggleLabel(label)}
                 />
               ))}
               {canCreate ? (
-                <CreateRow value={normalizedSearch} onCreate={createLabel} />
+                <CreateRow
+                  value={normalizedSearch}
+                  disabled={isBusy}
+                  onCreate={createLabel}
+                />
               ) : null}
               {visibleLabels.length === 0 && !canCreate ? (
                 <EmptyOptions copy="No matching labels" />
@@ -307,6 +322,7 @@ export function SkillTagsSelect({
     JSON.stringify([...value].sort());
 
   const updatePendingTags = (next: string[]) => {
+    if (isBusy) return;
     clearSavedTimer();
     setIsSaved(false);
     setSaveError(null);
@@ -314,9 +330,16 @@ export function SkillTagsSelect({
   };
 
   const createTag = () => {
-    if (!canCreate) return;
+    if (isBusy || !canCreate) return;
     updatePendingTags([...pendingTags, normalizedSearch]);
     setSearch("");
+  };
+
+  const handleSearchChange = (nextSearch: string) => {
+    if (isBusy) return;
+    clearSavedTimer();
+    setIsSaved(false);
+    setSearch(nextSearch);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -373,6 +396,7 @@ export function SkillTagsSelect({
                 type="button"
                 variant="tertiary"
                 size="icon-sm"
+                disabled={isBusy}
                 onClick={() =>
                   updatePendingTags(
                     pendingTags.filter((selected) => selected !== tag),
@@ -385,7 +409,8 @@ export function SkillTagsSelect({
             ))}
             <Input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              disabled={isBusy}
+              onChange={(event) => handleSearchChange(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && canCreate) {
                   event.preventDefault();
@@ -402,6 +427,7 @@ export function SkillTagsSelect({
                 key={tag}
                 type="button"
                 variant="ghost"
+                disabled={isBusy}
                 className="w-full justify-start px-2 font-normal"
                 onClick={() => updatePendingTags([...pendingTags, tag])}
               >
@@ -410,7 +436,11 @@ export function SkillTagsSelect({
               </Button>
             ))}
             {canCreate ? (
-              <CreateRow value={normalizedSearch} onCreate={createTag} />
+              <CreateRow
+                value={normalizedSearch}
+                disabled={isBusy}
+                onCreate={createTag}
+              />
             ) : null}
             {visibleTags.length === 0 && !canCreate ? (
               <EmptyOptions copy="No available tags" />
@@ -473,16 +503,19 @@ export function SkillTagsSelect({
 function SelectionRow({
   value,
   selected,
+  disabled,
   onSelect,
 }: {
   value: string;
   selected: boolean;
+  disabled?: boolean;
   onSelect: () => void;
 }) {
   return (
     <Button
       type="button"
       variant="ghost"
+      disabled={disabled}
       className={cn(
         "w-full justify-start px-2 py-1 text-sm",
         selected && "font-bold",
@@ -505,15 +538,18 @@ function SelectionRow({
 
 function CreateRow({
   value,
+  disabled,
   onCreate,
 }: {
   value: string;
+  disabled?: boolean;
   onCreate: () => void;
 }) {
   return (
     <Button
       type="button"
       variant="ghost"
+      disabled={disabled}
       className="text-muted-foreground w-full justify-start px-2 font-normal"
       onClick={onCreate}
     >
