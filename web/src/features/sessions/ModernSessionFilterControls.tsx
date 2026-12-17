@@ -111,9 +111,19 @@ export function ModernSessionFilterControls({
     projectId,
     scope: "TableViewPresets:CUD",
   });
+  const isCurrentCreateSession = () =>
+    saveViewDialogOpenRef.current &&
+    pendingCreateSessionRef.current === saveViewDialogSessionRef.current;
+
   const { createMutation, updateConfigMutation } = useViewMutations({
-    handleSetViewId: viewControllers.handleSetViewId,
-    applyViewState: viewControllers.applyViewState,
+    handleSetViewId: (viewId) => {
+      if (!isCurrentCreateSession()) return;
+      viewControllers.handleSetViewId(viewId);
+    },
+    applyViewState: (view) => {
+      if (!isCurrentCreateSession()) return;
+      viewControllers.applyViewState(view);
+    },
     onError: (error, action) => {
       if (action === "create") {
         const isInlineVisible =
@@ -201,8 +211,10 @@ export function ModernSessionFilterControls({
   };
 
   const saveView = (name: string) => {
+    if (createMutation.isPending) return;
     setSaveViewError(null);
-    pendingCreateSessionRef.current = saveViewDialogSessionRef.current;
+    const requestSession = saveViewDialogSessionRef.current;
+    pendingCreateSessionRef.current = requestSession;
     capture("saved_views:create", {
       tableName: TableViewPresetTableName.SessionDetail,
     });
@@ -219,6 +231,12 @@ export function ModernSessionFilterControls({
       },
       {
         onSuccess: () => {
+          if (
+            !saveViewDialogOpenRef.current ||
+            saveViewDialogSessionRef.current !== requestSession
+          ) {
+            return;
+          }
           setSaveViewError(null);
           saveViewDialogOpenRef.current = false;
           saveViewDialogSessionRef.current += 1;
@@ -229,10 +247,11 @@ export function ModernSessionFilterControls({
   };
 
   const updateCurrentView = (filters: FilterState) => {
-    if (!updateView) return;
+    if (!updateView || updateConfigMutation.isPending) return;
 
     setUpdateViewError(null);
-    pendingUpdateSessionRef.current = filterDialogSessionRef.current;
+    const requestSession = filterDialogSessionRef.current;
+    pendingUpdateSessionRef.current = requestSession;
     capture("saved_views:update_config", {
       tableName: TableViewPresetTableName.SessionDetail,
       viewId: updateView.id,
@@ -260,6 +279,12 @@ export function ModernSessionFilterControls({
       },
       {
         onSuccess: () => {
+          if (
+            !filterDialogOpenRef.current ||
+            filterDialogSessionRef.current !== requestSession
+          ) {
+            return;
+          }
           setUpdateViewError(null);
           onChange(filters);
           filterDialogOpenRef.current = false;

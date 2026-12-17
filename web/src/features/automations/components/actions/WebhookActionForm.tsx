@@ -346,15 +346,21 @@ const RegenerateWebhookSecretButton = ({
   const handleRegenerateSecret = async () => {
     if (!action?.id) return;
     setRegenerateError(null);
-    pendingSessionRef.current = popoverSessionRef.current;
+    const requestSession = popoverSessionRef.current;
+    pendingSessionRef.current = requestSession;
     try {
       await regenerateSecretMutation.mutateAsync({
         projectId,
         actionId: action.id,
       });
-      isPopoverOpenRef.current = false;
-      popoverSessionRef.current += 1;
-      setShowConfirmPopover(false);
+      if (
+        isPopoverOpenRef.current &&
+        popoverSessionRef.current === requestSession
+      ) {
+        isPopoverOpenRef.current = false;
+        popoverSessionRef.current += 1;
+        setShowConfirmPopover(false);
+      }
     } catch (error) {
       reportNonTrpcError(error, "automations");
     }

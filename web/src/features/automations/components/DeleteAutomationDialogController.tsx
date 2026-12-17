@@ -61,15 +61,21 @@ export const DeleteAutomationDialogController = ({
     : { reason: "You don't have permission to delete this automation." };
 
   const handleDelete = async (closeDialog: () => void) => {
-    pendingSessionRef.current = dialogSessionRef.current;
+    const requestSession = dialogSessionRef.current;
+    pendingSessionRef.current = requestSession;
     try {
       await deleteAutomationMutation.mutateAsync({
         projectId,
         automationId,
       });
-      isDialogOpenRef.current = false;
-      dialogSessionRef.current += 1;
-      closeDialog();
+      if (
+        isDialogOpenRef.current &&
+        dialogSessionRef.current === requestSession
+      ) {
+        isDialogOpenRef.current = false;
+        dialogSessionRef.current += 1;
+        closeDialog();
+      }
     } catch (error) {
       reportNonTrpcError(error, "automations");
     }

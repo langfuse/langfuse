@@ -33,6 +33,10 @@ export function ControlledFeaturePreviewModal({
     flag: PreviewFlag;
     message: string;
   } | null>(null);
+  const [pendingToggle, setPendingToggle] = useState<{
+    flag: PreviewFlag;
+    enabled: boolean;
+  } | null>(null);
   const isOpenRef = useRef(open);
   const wasOpenRef = useRef(open);
   const modalSessionRef = useRef(0);
@@ -53,7 +57,13 @@ export function ControlledFeaturePreviewModal({
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
         setToggleError(null);
-        await authSession.update();
+        try {
+          await authSession.update();
+        } finally {
+          setPendingToggle((current) =>
+            current?.flag === variables.flag ? null : current,
+          );
+        }
 
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
@@ -61,6 +71,9 @@ export function ControlledFeaturePreviewModal({
         });
       },
       onError: (error, variables) => {
+        setPendingToggle((current) =>
+          current?.flag === variables.flag ? null : current,
+        );
         const isInlineVisible =
           isOpenRef.current &&
           pendingSessionRef.current === modalSessionRef.current;
@@ -81,6 +94,7 @@ export function ControlledFeaturePreviewModal({
 
   const onToggle = (flag: PreviewFlag) => (enabled: boolean) => {
     setToggleError(null);
+    setPendingToggle({ flag, enabled });
     pendingSessionRef.current = modalSessionRef.current;
     setFeaturePreviewEnabled.mutate({ flag, enabled });
   };
@@ -88,9 +102,23 @@ export function ControlledFeaturePreviewModal({
   const errorFor = (flag: PreviewFlag) =>
     toggleError?.flag === flag ? toggleError.message : undefined;
 
+  const isAnyToggling =
+    setFeaturePreviewEnabled.isPending || pendingToggle !== null;
+
+  const isFlagToggling = (flag: PreviewFlag) =>
+    (setFeaturePreviewEnabled.isPending &&
+      setFeaturePreviewEnabled.variables?.flag === flag) ||
+    pendingToggle?.flag === flag;
+
+  const flagEnabled = (flag: PreviewFlag, sessionEnabled: boolean) =>
+    pendingToggle?.flag === flag ? pendingToggle.enabled : sessionEnabled;
+
   const isModernSessionEnabled =
     isV4 &&
-    (authSession.data?.user?.featureFlags.sessionViewV2 === true ||
+    (flagEnabled(
+      "sessionViewV2",
+      authSession.data?.user?.featureFlags.sessionViewV2 === true,
+    ) ||
       authSession.data?.environment.enableExperimentalFeatures === true);
 
   const sessionEvalsWarningReason = internalViewEnabled
@@ -100,25 +128,29 @@ export function ControlledFeaturePreviewModal({
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
     reports: isInternalViewEnabled(authSession.data)
       ? {
-          enabled: authSession.data?.user?.featureFlags.reports === true,
+          enabled: flagEnabled(
+            "reports",
+            authSession.data?.user?.featureFlags.reports === true,
+          ),
           error: errorFor("reports"),
           onToggle: onToggle("reports"),
-          isToggling:
-            setFeaturePreviewEnabled.isPending &&
-            setFeaturePreviewEnabled.variables?.flag === "reports",
+          isToggling: isFlagToggling("reports"),
         }
       : undefined,
     sessionTranscriptEvals: belongsToSessionEvalsProject(authSession.data?.user)
       ? {
           enabled:
             internalViewEnabled ||
-            authSession.data?.user?.featureFlags.sessionTranscriptEvals ===
-              true,
+            flagEnabled(
+              "sessionTranscriptEvals",
+              authSession.data?.user?.featureFlags.sessionTranscriptEvals ===
+                true,
+            ),
           disabled: internalViewEnabled,
           warningReason: sessionEvalsWarningReason,
           error: errorFor("sessionTranscriptEvals"),
           onToggle: onToggle("sessionTranscriptEvals"),
-          isToggling: setFeaturePreviewEnabled.isPending,
+          isToggling: isAnyToggling,
         }
       : undefined,
     sessionViewV2: {
@@ -133,12 +165,15 @@ export function ControlledFeaturePreviewModal({
           : undefined,
       error: errorFor("sessionViewV2"),
       onToggle: onToggle("sessionViewV2"),
-      isToggling: setFeaturePreviewEnabled.isPending,
+      isToggling: isAnyToggling,
     },
     sessionViewV2Timeline: {
       enabled:
         isModernSessionEnabled &&
-        (authSession.data?.user?.featureFlags.sessionViewV2Timeline === true ||
+        (flagEnabled(
+          "sessionViewV2Timeline",
+          authSession.data?.user?.featureFlags.sessionViewV2Timeline === true,
+        ) ||
           authSession.data?.environment.enableExperimentalFeatures === true),
       disabled:
         !isModernSessionEnabled ||
@@ -152,7 +187,7 @@ export function ControlledFeaturePreviewModal({
             : undefined,
       error: errorFor("sessionViewV2Timeline"),
       onToggle: onToggle("sessionViewV2Timeline"),
-      isToggling: setFeaturePreviewEnabled.isPending,
+      isToggling: isAnyToggling,
     },
   };
 

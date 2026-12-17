@@ -596,7 +596,8 @@ function TableViewPresetsDrawerContentBody({
 
   const handleCreateView = async (createdView: { name: string }) => {
     setCreateError(null);
-    pendingCreateSessionRef.current = createDialogSessionRef.current;
+    const requestSession = createDialogSessionRef.current;
+    pendingCreateSessionRef.current = requestSession;
     capture("saved_views:create", {
       tableName,
     });
@@ -612,9 +613,14 @@ function TableViewPresetsDrawerContentBody({
         columnVisibility: currentState.columnVisibility,
         searchQuery: currentState.searchQuery,
       });
-      isCreateDialogOpenRef.current = false;
-      createDialogSessionRef.current += 1;
-      setIsCreateDialogOpen(false);
+      if (
+        isCreateDialogOpenRef.current &&
+        createDialogSessionRef.current === requestSession
+      ) {
+        isCreateDialogOpenRef.current = false;
+        createDialogSessionRef.current += 1;
+        setIsCreateDialogOpen(false);
+      }
     } catch (error) {
       reportNonTrpcError(error, "saved_views");
     }
@@ -673,7 +679,8 @@ function TableViewPresetsDrawerContentBody({
     name: string;
   }) => {
     setRenameError(null);
-    pendingRenameSessionRef.current = renameDialogSessionRef.current;
+    const requestSession = renameDialogSessionRef.current;
+    pendingRenameSessionRef.current = requestSession;
     capture("saved_views:update_name", {
       tableName,
       viewId: updatedView.id,
@@ -686,7 +693,10 @@ function TableViewPresetsDrawerContentBody({
         tableName,
         projectId,
       });
-      return true;
+      return (
+        isRenameDialogOpenRef.current &&
+        renameDialogSessionRef.current === requestSession
+      );
     } catch (error) {
       reportNonTrpcError(error, "saved_views");
       return false;

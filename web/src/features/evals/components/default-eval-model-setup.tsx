@@ -28,7 +28,7 @@ function useDefaultEvalModelSetup({
   surfaceSessionRef,
 }: {
   projectId: string;
-  onSuccess?: () => void;
+  onSuccess?: (isCurrentSurface: boolean) => void;
   isInlineVisibleRef?: RefObject<boolean>;
   surfaceSessionRef?: RefObject<number>;
 }) {
@@ -68,8 +68,15 @@ function useDefaultEvalModelSetup({
     api.defaultLlmModel.upsertDefaultModel.useMutation({
       onSuccess: () => {
         utils.defaultLlmModel.fetchDefaultModel.invalidate({ projectId });
-        setFormError(null);
-        onSuccess?.();
+        const isCurrentSurface =
+          !isInlineVisibleRef ||
+          (isInlineVisibleRef.current &&
+            (!surfaceSessionRef ||
+              pendingSessionRef.current === surfaceSessionRef.current));
+        if (isCurrentSurface) {
+          setFormError(null);
+        }
+        onSuccess?.(isCurrentSurface);
       },
       onError: (error) => {
         const isInlineVisible = isInlineVisibleRef
@@ -171,10 +178,12 @@ export function DefaultEvalModelSetup({
     projectId,
     isInlineVisibleRef: isEditingRef,
     surfaceSessionRef: editSessionRef,
-    onSuccess: () => {
-      isEditingRef.current = false;
-      editSessionRef.current += 1;
-      setIsEditing(false);
+    onSuccess: (isCurrentSurface) => {
+      if (isCurrentSurface) {
+        isEditingRef.current = false;
+        editSessionRef.current += 1;
+        setIsEditing(false);
+      }
       onSuccess?.();
     },
   });
