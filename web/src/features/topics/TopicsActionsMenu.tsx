@@ -46,18 +46,6 @@ export function TopicsActionsMenu({
           />
         );
       })}
-      {actions.refreshSelected && (
-        <HeaderActionMenuRow
-          label={actions.refreshSelected.label}
-          icon={<actions.refreshSelected.icon size="base" color="default" />}
-          disabled={Boolean(actions.refreshSelected.disabledReason)}
-          disabledReason={actions.refreshSelected.disabledReason}
-          onClick={() => {
-            closeMenu();
-            actions.refreshSelected?.onSelect();
-          }}
-        />
-      )}
       <HeaderActionMenuRow
         label={display.label}
         icon={<DisplayIcon size="base" color="default" />}
@@ -72,19 +60,6 @@ export function TopicsActionsMenu({
           onClick={() => {
             closeMenu();
             actions.giveFeedback?.();
-          }}
-        />
-      )}
-      {actions.deleteSelected && (
-        <HeaderActionMenuRow
-          label={actions.deleteSelected.label}
-          icon={<actions.deleteSelected.icon size="base" color="destructive" />}
-          variant="destructive"
-          disabled={Boolean(actions.deleteSelected.disabledReason)}
-          disabledReason={actions.deleteSelected.disabledReason}
-          onClick={() => {
-            closeMenu();
-            actions.deleteSelected?.onSelect();
           }}
         />
       )}

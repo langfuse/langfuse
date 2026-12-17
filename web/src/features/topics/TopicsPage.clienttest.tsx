@@ -726,7 +726,7 @@ it.each([
         entry.textContent?.includes("You need permission to edit Topics."),
       ).toBe(!canWrite);
     }
-    // The preview card's actions menu at its top right carries Edit map, Refresh and Delete live map.
+    // The map's actions menu carries Edit map, Refresh and Delete live map.
     fireEvent.click(picker.getByRole("button", { name: "Actions for Rule" }));
     const refreshItem = await screen.findByRole("menuitem", {
       name: /^Refresh/,
