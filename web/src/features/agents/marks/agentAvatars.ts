@@ -1,0 +1,131 @@
+import { identityOfAgent } from "./agentMarks";
+
+type Mode = "light" | "dark";
+/** Background, disc centre, disc edge. */
+type Colors = [string, string, string];
+
+/** Disc and glow centres on the 256 box; left eye on a 20-cell grid, so eyes land on whole pixels at 20px. */
+const FACES: Array<{
+  light: Colors;
+  dark: Colors;
+  disc: [number, number];
+  glow: [number, number];
+  eye: [number, number];
+}> = [
+  {
+    light: ["#a9d2ff", "#6e8ff5", "#2448d8"],
+    dark: ["#87acd4", "#5673ce", "#1936b7"],
+    disc: [167, 128],
+    glow: [197, 128],
+    eye: [9, 7],
+  },
+  {
+    light: ["#ffd23c", "#ff8038", "#ee3a28"],
+    dark: ["#d3ab17", "#d5641f", "#c82214"],
+    disc: [128, 82],
+    glow: [128, 2],
+    eye: [7, 5],
+  },
+  {
+    light: ["#ff5fa8", "#8f6bf0", "#4a2fc8"],
+    dark: ["#d54689", "#7553ca", "#3b1eaa"],
+    disc: [102, 154],
+    glow: [82, 174],
+    eye: [6, 8],
+  },
+  {
+    light: ["#9fe3cf", "#6fbe36", "#0e6b5e"],
+    dark: ["#7ebaa9", "#569c1c", "#02574c"],
+    disc: [172, 113],
+    glow: [234, 91],
+    eye: [9, 6],
+  },
+  {
+    light: ["#fff0d0", "#e55c48", "#d9483b"],
+    dark: ["#d2c4a8", "#bf4534", "#b63329"],
+    disc: [103, 94],
+    glow: [73, 50],
+    eye: [6, 5],
+  },
+  {
+    light: ["#ff7a2a", "#5b3fd6", "#1b1b1f"],
+    dark: ["#d55f0c", "#492db5", "#141417"],
+    disc: [83, 128],
+    glow: [39, 128],
+    eye: [5, 7],
+  },
+  {
+    light: ["#ffe03c", "#2fb0a0", "#0e7a78"],
+    dark: ["#d3b713", "#119082", "#006361"],
+    disc: [156, 148],
+    glow: [186, 172],
+    eye: [8, 8],
+  },
+  {
+    light: ["#ffc3e0", "#e868cc", "#bd2a92"],
+    dark: ["#d39eb8", "#c14fa9", "#9e1578"],
+    disc: [94, 111],
+    glow: [50, 81],
+    eye: [5, 6],
+  },
+  {
+    light: ["#d9e021", "#5b7cf5", "#2448d8"],
+    dark: ["#b1b715", "#4763cf", "#1936b7"],
+    disc: [128, 168],
+    glow: [128, 208],
+    eye: [7, 9],
+  },
+  {
+    light: ["#a9d2ff", "#f97a22", "#dc4409"],
+    dark: ["#87acd4", "#d05f00", "#b43504"],
+    disc: [90, 136],
+    glow: [30, 196],
+    eye: [5, 7],
+  },
+  {
+    light: ["#fdc862", "#a0527a", "#6b2a5a"],
+    dark: ["#d2a245", "#843f63", "#581e49"],
+    disc: [154, 90],
+    glow: [178, 60],
+    eye: [8, 5],
+  },
+  {
+    light: ["#c8b6ff", "#3aa858", "#126b38"],
+    dark: ["#a493d4", "#238a43", "#00572a"],
+    disc: [106, 158],
+    glow: [76, 194],
+    eye: [6, 8],
+  },
+];
+
+/** One grid cell of the 20-cell grid on the 256 box. */
+const cell = (cells: number) => (cells * 64) / 5;
+
+const built = new Map<string, string>();
+
+function faceSrc(index: number, mode: Mode) {
+  const key = index + mode;
+  const hit = built.get(key);
+  if (hit) return hit;
+  const face = FACES[index];
+  const [base, centre, edge] = face[mode];
+  const [x, y] = face.eye;
+  const eye = (cells: number) =>
+    `<rect x="${cell(cells)}" y="${cell(y)}" width="${cell(2)}" height="${cell(4)}" rx="${cell(1)}" fill="#fff"/>`;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs>` +
+    `<radialGradient id="d" gradientUnits="userSpaceOnUse" cx="${face.glow[0]}" cy="${face.glow[1]}" r="128.8"><stop offset="0" stop-color="${centre}"/><stop offset="0.8" stop-color="${edge}"/><stop offset="1" stop-color="${edge}"/></radialGradient>` +
+    `<filter id="b" filterUnits="userSpaceOnUse" x="-128" y="-128" width="512" height="512"><feGaussianBlur stdDeviation="20"/></filter>` +
+    `<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="256" height="256" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="${21 + index}" result="noise"/><feColorMatrix in="noise" type="matrix" values="1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1" result="grain"/><feComposite in="SourceGraphic" in2="grain" operator="arithmetic" k1="0" k2="1" k3="0.22" k4="-0.11"/></filter>` +
+    `<clipPath id="c"><circle cx="128" cy="128" r="128"/></clipPath></defs>` +
+    `<g clip-path="url(#c)"><g filter="url(#f)"><rect width="256" height="256" fill="${base}"/><circle cx="${face.disc[0]}" cy="${face.disc[1]}" r="112" fill="url(#d)" filter="url(#b)"/></g>${eye(x)}${eye(x + 4)}</g></svg>`;
+  const src = "data:image/svg+xml," + encodeURIComponent(svg);
+  built.set(key, src);
+  return src;
+}
+
+/** A stable face per agent name, drawn in place so no image address carries the name; dimmed colours in dark mode. */
+export function agentAvatarSrc(name: string, mode: Mode) {
+  const identity = identityOfAgent(name);
+  return faceSrc((identity.mark * 8 + identity.color) % FACES.length, mode);
+}

@@ -811,28 +811,11 @@ export class GatewayGuardrailService {
         throw new InvalidRequestError("Guardrail type cannot be changed");
       }
 
-      const existingApiKeyIds = new Set(
-        existing.assignments.flatMap((assignment) =>
-          assignment.apiKeyId ? [assignment.apiKeyId] : [],
-        ),
-      );
-      const existingUserIds = new Set(
-        existing.assignments.flatMap((assignment) =>
-          assignment.userId ? [assignment.userId] : [],
-        ),
-      );
-      const existingGroupIds = new Set(
-        existing.assignments.flatMap((assignment) =>
-          assignment.groupId ? [assignment.groupId] : [],
-        ),
-      );
       const assignments = await this.normalizeAndValidateAssignments(
         params.organizationId,
         params.assignments,
         {
-          existingApiKeyIds,
-          existingUserIds,
-          existingGroupIds,
+          existingAssignments: existing.assignments,
           prismaClient: tx,
         },
       );
@@ -1096,20 +1079,18 @@ export class GatewayGuardrailService {
   private normalizeAndValidateAssignments(
     organizationId: string,
     assignments: GatewayGuardrailAssignmentInput[],
-    existing?: {
-      existingApiKeyIds: ReadonlySet<string>;
-      existingUserIds: ReadonlySet<string>;
-      existingGroupIds: ReadonlySet<string>;
+    options?: {
+      existingAssignments?: GatewayGuardrailRecord["assignments"];
       prismaClient?: Prisma.TransactionClient;
     },
-  ): Promise<GatewayGuardrailAssignmentInput[]> {
+  ) {
     return normalizeAndValidateGatewayTargetAssignments(
-      existing?.prismaClient ?? this.prisma,
+      options?.prismaClient ?? this.prisma,
       {
         organizationId,
         assignments,
         emptyMessage: "Select who this guardrail applies to",
-        existing,
+        existingAssignments: options?.existingAssignments,
       },
     );
   }

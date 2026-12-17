@@ -463,8 +463,6 @@ export const vertexAIModels = [
 
 // WARNING: The first entry in the array is chosen as the default model to add LLM API keys. Make sure it supports top_p, max_tokens and temperature.
 export const googleAIStudioModels = [
-  "gemini-2.5-flash",
-  "gemini-2.5-pro",
   "gemini-4-carbon",
   "gemini-4-neon",
   "gemini-4-hydrogen",

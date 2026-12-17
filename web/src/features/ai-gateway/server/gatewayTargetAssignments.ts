@@ -189,11 +189,6 @@ export async function normalizeAndValidateGatewayTargetAssignments(
       userId: string | null;
       groupId: string | null;
     }[];
-    existing?: {
-      existingApiKeyIds: ReadonlySet<string>;
-      existingUserIds: ReadonlySet<string>;
-      existingGroupIds: ReadonlySet<string>;
-    };
   },
 ): Promise<GatewayTargetAssignmentInput[]> {
   const deduped = deduplicateGatewayTargetAssignments(params.assignments);
@@ -208,41 +203,29 @@ export async function normalizeAndValidateGatewayTargetAssignments(
   }
   if (hasOrgScope) return [{ scope: "ORGANIZATION" }];
 
-  const existing = params.existingAssignments
-    ? {
-        existingApiKeyIds: new Set(
-          params.existingAssignments.flatMap((a) =>
-            a.apiKeyId ? [a.apiKeyId] : [],
-          ),
-        ),
-        existingUserIds: new Set(
-          params.existingAssignments.flatMap((a) =>
-            a.userId ? [a.userId] : [],
-          ),
-        ),
-        existingGroupIds: new Set(
-          params.existingAssignments.flatMap((a) =>
-            a.groupId ? [a.groupId] : [],
-          ),
-        ),
-      }
-    : params.existing;
+  const existingApiKeyIds = new Set(
+    params.existingAssignments?.flatMap((a) =>
+      a.apiKeyId ? [a.apiKeyId] : [],
+    ),
+  );
+  const existingUserIds = new Set(
+    params.existingAssignments?.flatMap((a) => (a.userId ? [a.userId] : [])),
+  );
+  const existingGroupIds = new Set(
+    params.existingAssignments?.flatMap((a) => (a.groupId ? [a.groupId] : [])),
+  );
 
   // Only validate targets being newly added; existing assignments stay editable even if a member was removed.
   const apiKeyIds = deduped.flatMap((a) =>
-    a.scope === "API_KEY" && !existing?.existingApiKeyIds.has(a.apiKeyId)
+    a.scope === "API_KEY" && !existingApiKeyIds.has(a.apiKeyId)
       ? [a.apiKeyId]
       : [],
   );
   const userIds = deduped.flatMap((a) =>
-    a.scope === "USER" && !existing?.existingUserIds.has(a.userId)
-      ? [a.userId]
-      : [],
+    a.scope === "USER" && !existingUserIds.has(a.userId) ? [a.userId] : [],
   );
   const groupIds = deduped.flatMap((a) =>
-    a.scope === "GROUP" && !existing?.existingGroupIds.has(a.groupId)
-      ? [a.groupId]
-      : [],
+    a.scope === "GROUP" && !existingGroupIds.has(a.groupId) ? [a.groupId] : [],
   );
   if (apiKeyIds.length === 0 && userIds.length === 0 && groupIds.length === 0) {
     return deduped;

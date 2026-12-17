@@ -1,42 +1,111 @@
-import { Plug, Plus } from "@langfuse/icons";
+import { Plus } from "@langfuse/icons";
 
-import { Button } from "@/src/components/design-system/Button/Button";
-import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
+import { GatewayCatalogEmptyState } from "@/src/features/ai-gateway/components/GatewayCatalogEmptyState/GatewayCatalogEmptyState";
+import { NoMcpServersDiagram } from "@/src/features/ai-gateway/components/GatewayMcpPage/components/GatewayMcpServersEmptyState/components/NoMcpServersDiagram";
+import { GATEWAY_SETUP_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
+import {
+  GATEWAY_MCP_SERVER_TEMPLATES,
+  type GatewayMcpServerTemplate,
+} from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
+import { toGatewayMcpServerLogo } from "@/src/features/ai-gateway/fns/toGatewayMcpServerLogo";
+
+const EMPTY_STATE_TEMPLATE_IDS = [
+  "github",
+  "linear",
+  "notion",
+  "atlassian",
+  "slack",
+  "sentry",
+  "posthog",
+  "stripe",
+] as const;
+
+const EMPTY_STATE_TEMPLATES = buildEmptyStateTemplates();
 
 export type GatewayMcpServersEmptyStateProps =
   | {
       mode: "manage";
       onAddServer: () => void;
+      onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
     }
   | {
       mode: "readOnly";
-      onAddServer?: never;
     };
 
+/** Shown until the organization has an MCP server configured. */
 export function GatewayMcpServersEmptyState(
   props: GatewayMcpServersEmptyStateProps,
 ) {
   if (props.mode === "readOnly") {
     return (
-      <GatewayPlaceholder.Frame
-        title="No MCP servers available"
-        description="Ask an organization admin to register a remote Streamable HTTP MCP server in the AI Gateway."
+      <GatewayCatalogEmptyState
+        title="No MCP servers yet"
+        description="Ask your organization admin to add an MCP server so your agents and apps can call tools through the gateway."
+        actions={[
+          {
+            variant: "outline",
+            text: "Setup guide",
+            href: GATEWAY_SETUP_DOCS_URL,
+          },
+        ]}
+        optionsHeading="MCP servers"
+        requestNew="mcp"
+        options={buildTemplateOptions()}
       >
-        <div className="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-lg border">
-          <Plug size="lg" aria-hidden />
-        </div>
-      </GatewayPlaceholder.Frame>
+        <NoMcpServersDiagram />
+      </GatewayCatalogEmptyState>
     );
   }
 
   return (
-    <GatewayPlaceholder.Frame
+    <GatewayCatalogEmptyState
       title="No MCP servers yet"
-      description="Route remote Streamable HTTP MCP servers through the AI Gateway with centralized authentication, capability controls, and tracing."
+      description="Your agents and apps call tools through the gateway. Add a server once, decide who can use which tools, and every call is traced."
+      actions={[
+        {
+          variant: "outline",
+          text: "Setup guide",
+          href: GATEWAY_SETUP_DOCS_URL,
+        },
+        {
+          text: "Add MCP server",
+          icon: Plus,
+          onClick: props.onAddServer,
+        },
+      ]}
+      optionsHeading="MCP servers"
+      requestNew="mcp"
+      options={buildTemplateOptions(props.onSelectTemplate)}
     >
-      <GatewayPlaceholder.Actions>
-        <Button text="Add MCP server" icon={Plus} onClick={props.onAddServer} />
-      </GatewayPlaceholder.Actions>
-    </GatewayPlaceholder.Frame>
+      <NoMcpServersDiagram />
+    </GatewayCatalogEmptyState>
   );
+}
+
+function buildEmptyStateTemplates(): readonly GatewayMcpServerTemplate[] {
+  const templatesById = new Map(
+    GATEWAY_MCP_SERVER_TEMPLATES.map((template) => [template.id, template]),
+  );
+
+  return EMPTY_STATE_TEMPLATE_IDS.flatMap((id) => {
+    const template = templatesById.get(id);
+    return template ? [template] : [];
+  });
+}
+
+function buildTemplateOptions(
+  onSelectTemplate?: (template: GatewayMcpServerTemplate) => void,
+) {
+  return EMPTY_STATE_TEMPLATES.map((template) => ({
+    id: template.id,
+    title: template.name,
+    hint: template.description,
+    logo: toGatewayMcpServerLogo(template),
+    ...(onSelectTemplate
+      ? {
+          actionLabel: "Configure",
+          onSelect: () => onSelectTemplate(template),
+        }
+      : {}),
+  }));
 }
