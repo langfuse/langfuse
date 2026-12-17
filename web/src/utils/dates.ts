@@ -1,10 +1,3 @@
-export const getTimezoneDetails = () => {
-  const longLocalTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const location = longLocalTz.replace(/_/g, " ");
-  const utcDifference = -(new Date().getTimezoneOffset() / 60); // negative because TZ info is the opposite of UTC offset
-  return `${location} (UTC${utcDifference >= 0 ? "+" : ""}${utcDifference})`;
-};
-
 // Compact relative time: "just now", "3m ago", "5h ago", "15d ago",
 // "2mo ago", "1y ago" — largest sensible unit, no live refresh implied.
 export const formatCompactRelativeTime = (
