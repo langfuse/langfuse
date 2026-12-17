@@ -52,7 +52,8 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
 import { Button } from "@/src/components/ui/button";
 import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { Dialog, DialogContent } from "@/src/components/ui/dialog";
+import { DialogContent } from "@/src/components/ui/dialog";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { CreateExperimentsForm } from "@/src/features/experiments/components/CreateExperimentsForm";
 import { ExperimentLaunchStatus } from "@/src/features/experiments/components/ExperimentLaunchStatus";
 import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
@@ -154,8 +155,6 @@ export const PromptDetail = ({
     withDefault(StringParam, "prompt"),
   );
   const [isLabelPopoverOpen, setIsLabelPopoverOpen] = useState(false);
-  const [isCreateExperimentDialogOpen, setIsCreateExperimentDialogOpen] =
-    useState(false);
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
   const [resolutionMode, setResolutionMode] = useState<"tagged" | "resolved">(
     "tagged",
@@ -238,7 +237,6 @@ export const PromptDetail = ({
     runId: string;
     runName: string;
   }) => {
-    setIsCreateExperimentDialogOpen(false);
     if (!data) return;
     utils.datasets.baseRunDataByDatasetId.invalidate();
     utils.datasets.runsByDatasetId.invalidate();
@@ -409,7 +407,9 @@ export const PromptDetail = ({
     </Command>
   );
 
-  const renderRunExperimentTrigger = () => {
+  const renderRunExperimentTrigger = (
+    openDialogFrom: (opener: HTMLElement) => void,
+  ) => {
     if (experimentLaunch.status.kind === "started") {
       return (
         <ExperimentLaunchStatus
@@ -439,9 +439,9 @@ export const PromptDetail = ({
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => {
+        onClick={(event) => {
           capture("dataset_run:new_form_open");
-          setIsCreateExperimentDialogOpen(true);
+          openDialogFrom(event.currentTarget);
         }}
       >
         <FlaskConical size="base" color="default" />
@@ -602,17 +602,15 @@ export const PromptDetail = ({
                   )}
                 </JumpToPlaygroundDropdownMenuController>
                 {hasAccess && (
-                  <>
-                    {renderRunExperimentTrigger()}
-                    <Dialog
-                      open={isCreateExperimentDialogOpen}
-                      onOpenChange={setIsCreateExperimentDialogOpen}
-                    >
+                  <DialogController
+                    renderDialog={({ closeDialog }) => (
                       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
                         <CreateExperimentsForm
                           key={`create-experiment-form-${prompt.id}`}
                           projectId={projectId as string}
-                          setFormOpen={setIsCreateExperimentDialogOpen}
+                          setFormOpen={(open) => {
+                            if (!open) closeDialog();
+                          }}
                           defaultValues={{
                             promptId: prompt.id,
                           }}
@@ -620,11 +618,18 @@ export const PromptDetail = ({
                             name: prompt.name,
                             version: prompt.version,
                           }}
-                          handleExperimentSuccess={handleExperimentSuccess}
+                          handleExperimentSuccess={async (data) => {
+                            closeDialog();
+                            await handleExperimentSuccess(data);
+                          }}
                         />
                       </DialogContent>
-                    </Dialog>
-                  </>
+                    )}
+                  >
+                    {({ openDialogFrom }) =>
+                      renderRunExperimentTrigger(openDialogFrom)
+                    }
+                  </DialogController>
                 )}
                 <CommentDrawerController
                   projectId={projectId as string}

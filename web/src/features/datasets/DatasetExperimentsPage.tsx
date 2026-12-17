@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { CreateExperimentsForm } from "@/src/features/experiments/components/CreateExperimentsForm";
 import { ExperimentLaunchStatus } from "@/src/features/experiments/components/ExperimentLaunchStatus";
@@ -60,8 +61,6 @@ function DatasetExperimentsView({
 }) {
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
-  const [isCreateExperimentDialogOpen, setIsCreateExperimentDialogOpen] =
-    useState(false);
   const [selectedMetrics, setSelectedMetrics] = useLocalStorage<string[]>(
     `${projectId}-${datasetId}-chart-metrics`,
     RESOURCE_METRICS.map((metric) => metric.key),
@@ -100,7 +99,6 @@ function DatasetExperimentsView({
     runId: string;
     runName: string;
   }) => {
-    setIsCreateExperimentDialogOpen(false);
     if (!data) return;
 
     if (isExperimentsBetaActive) {
@@ -123,7 +121,6 @@ function DatasetExperimentsView({
   };
 
   const handleRemoteExperimentSuccess = () => {
-    setIsCreateExperimentDialogOpen(false);
     experimentLaunch.markStarted({
       label: "Remote experiment started",
     });
@@ -197,7 +194,9 @@ function DatasetExperimentsView({
     return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
-  const renderRunExperimentTrigger = () => {
+  const renderRunExperimentTrigger = (
+    openDialogFrom: (opener: HTMLElement) => void,
+  ) => {
     if (experimentLaunch.status.kind === "started") {
       return (
         <ExperimentLaunchStatus
@@ -223,9 +222,9 @@ function DatasetExperimentsView({
 
     return (
       <Button
-        onClick={() => {
+        onClick={(event) => {
           capture("dataset_run:new_form_open");
-          setIsCreateExperimentDialogOpen(true);
+          openDialogFrom(event.currentTarget);
         }}
       >
         <FlaskConical size="base" color="default" />
@@ -235,27 +234,33 @@ function DatasetExperimentsView({
   };
 
   const runExperimentControl = (
-    <>
-      {renderRunExperimentTrigger()}
-      <Dialog
-        open={isCreateExperimentDialogOpen}
-        onOpenChange={setIsCreateExperimentDialogOpen}
-      >
+    <DialogController
+      renderDialog={({ closeDialog }) => (
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           <CreateExperimentsForm
             key={`create-experiment-form-${datasetId}`}
             projectId={projectId}
-            setFormOpen={setIsCreateExperimentDialogOpen}
+            setFormOpen={(open) => {
+              if (!open) closeDialog();
+            }}
             defaultValues={{
               datasetId,
             }}
-            handleExperimentSuccess={handleExperimentSuccess}
-            onRemoteExperimentSuccess={handleRemoteExperimentSuccess}
+            handleExperimentSuccess={async (data) => {
+              closeDialog();
+              await handleExperimentSuccess(data);
+            }}
+            onRemoteExperimentSuccess={() => {
+              closeDialog();
+              handleRemoteExperimentSuccess();
+            }}
             showSDKRunInfoPage
           />
         </DialogContent>
-      </Dialog>
-    </>
+      )}
+    >
+      {({ openDialogFrom }) => renderRunExperimentTrigger(openDialogFrom)}
+    </DialogController>
   );
 
   if (isExperimentsBetaActive) {
