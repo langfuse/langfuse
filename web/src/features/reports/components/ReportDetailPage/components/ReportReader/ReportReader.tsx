@@ -160,6 +160,7 @@ export function ReportReader({
                       state.report.layout.kind === "inbox"
                         ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
                         : readingColumnClassName,
+                      headings.length > 0 && "pr-12 @[60rem]/report:pr-6",
                       "py-6 wrap-break-word",
                     )}
                   >

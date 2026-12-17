@@ -283,9 +283,18 @@ function renderText(
       return <p>{children}</p>;
     case "heading": {
       const headingId = headingIdsByPath.get(nodePath);
+      const scrollToHeading = headingId
+        ? (element: HTMLElement | null) => {
+            if (window.location.hash === `#${headingId}`) {
+              element?.scrollIntoView();
+            }
+          }
+        : undefined;
       return createElement(
         `h${node.attrs.level}`,
-        headingId ? { id: headingId, className: "scroll-mt-6" } : {},
+        headingId
+          ? { id: headingId, ref: scrollToHeading, className: "scroll-mt-6" }
+          : {},
         children,
       );
     }

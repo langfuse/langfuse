@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type RefObject,
+  type WheelEvent,
   useEffect,
   useRef,
   useState,
@@ -23,6 +24,16 @@ const barWidthClasses = {
   3: "w-2.5",
   4: "w-1.5",
 } as const satisfies Record<HeadingDepth, string>;
+
+function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>) {
+  return (
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
 
 function getHeadingDepth(level: number, minLevel: number): HeadingDepth {
   const depth = Math.min(Math.max(level - minLevel, 0), 4);
@@ -140,6 +151,7 @@ export function ReportTableOfContents({
     event: MouseEvent<HTMLAnchorElement>,
     headingId: string,
   ) => {
+    if (!isPlainLeftClick(event)) return;
     event.preventDefault();
     const container = scrollContainerRef.current;
     const target = container
@@ -190,6 +202,22 @@ export function ReportTableOfContents({
     }
   };
 
+  const handleWheel = (event: WheelEvent<HTMLElement>) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const nav = event.currentTarget;
+    const navCanScroll = nav.scrollHeight > nav.clientHeight + 1;
+    if (navCanScroll) {
+      const scrollingDown = event.deltaY > 0;
+      const atBottom = nav.scrollTop + nav.clientHeight >= nav.scrollHeight - 1;
+      const atTop = nav.scrollTop <= 0;
+      if ((scrollingDown && !atBottom) || (!scrollingDown && !atTop)) {
+        return;
+      }
+    }
+    container.scrollTop += event.deltaY;
+  };
+
   return (
     <aside className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
       <nav
@@ -199,6 +227,7 @@ export function ReportTableOfContents({
         onFocus={handleFocus}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
+        onWheel={handleWheel}
         className="pointer-events-auto max-h-[calc(100%-2rem)] overflow-y-auto py-2"
       >
         <ul className="flex flex-col items-end">
