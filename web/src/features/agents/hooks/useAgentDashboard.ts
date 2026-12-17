@@ -184,8 +184,8 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     "percent",
   );
   const p95 = latency.data?.[0]?.p95_latency;
-  const timed = runCount > 0 && p95 !== null && p95 !== undefined;
   const rated = runs.isSuccess && runCount > 0;
+  const timed = rated && latency.isSuccess && p95 !== null && p95 !== undefined;
   const stats: AgentStatTab[] = [
     {
       label: "Runs",
@@ -199,7 +199,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       label: "Latency p95",
       value: timed ? formatLatency(Number(p95)) : "—",
       muted: !timed || Number(p95) === 0,
-      busy: latency.isPending,
+      busy: latency.isPending || runs.isPending,
     },
     {
       label: "Cost",

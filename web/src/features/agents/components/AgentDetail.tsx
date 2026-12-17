@@ -204,13 +204,7 @@ export function AgentDetail({
             scope.selection ? "Named observations in Tracing" : "Open Tracing"
           }
           variant="outline"
-          href={agentRowsHref(
-            projectId,
-            { name },
-            range,
-            scope.selection ? dashboardFilters : filters,
-            search,
-          )}
+          href={agentRowsHref(projectId, { name }, range, filters, search)}
         />
       </div>
       <div className="grid flex-1 grid-cols-1">
