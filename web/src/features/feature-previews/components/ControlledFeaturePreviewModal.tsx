@@ -78,27 +78,38 @@ export function ControlledFeaturePreviewModal({
           isEnabled: variables.enabled,
         });
 
+        let refreshedSession: Awaited<ReturnType<typeof authSession.update>> =
+          null;
         try {
-          await authSession.update();
-          clearPendingToggle(variables.flag);
+          refreshedSession = await authSession.update();
         } catch {
-          setPendingToggles((current) => ({
-            ...current,
-            [variables.flag]: {
-              enabled: variables.enabled,
-              inFlight: false,
-            },
-          }));
-          if (
-            pendingSessionByFlagRef.current[variables.flag] ===
-            modalSessionRef.current
-          ) {
-            setToggleError({
-              flag: variables.flag,
-              message:
-                "Saved, but couldn't refresh your session. Reload the page to apply.",
-            });
-          }
+          refreshedSession = null;
+        }
+
+        if (
+          refreshedSession?.user?.featureFlags[variables.flag] ===
+          variables.enabled
+        ) {
+          clearPendingToggle(variables.flag);
+          return;
+        }
+
+        setPendingToggles((current) => ({
+          ...current,
+          [variables.flag]: {
+            enabled: variables.enabled,
+            inFlight: false,
+          },
+        }));
+        if (
+          pendingSessionByFlagRef.current[variables.flag] ===
+          modalSessionRef.current
+        ) {
+          setToggleError({
+            flag: variables.flag,
+            message:
+              "Saved, but couldn't refresh your session. Reload the page to apply.",
+          });
         }
       },
       onError: (error, variables) => {
