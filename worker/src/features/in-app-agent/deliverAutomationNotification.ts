@@ -10,11 +10,13 @@ import {
   SlackService,
 } from "@langfuse/shared/src/server";
 import {
+  compileMultiQueryFormula,
   getWidgetQueryView,
   multiQueryConfigSaveSchema,
   singleChart,
   type MultiQueryTab,
 } from "@langfuse/shared/dashboards";
+import { getResultUnit, getViewDeclaration } from "@langfuse/shared/query";
 import { executeQuery } from "@langfuse/shared/query/server";
 import {
   renderReportChartSvg,
@@ -237,11 +239,41 @@ async function resolveChartBlock(params: {
     }),
   );
 
+  type RawMetricValue = {
+    queryId: string;
+    metricId: string;
+    dimensions: Record<string, string | null>;
+    time: string | null;
+    value: number | null;
+    unit?: string;
+    queryLabel: string;
+  };
+
+  const allSeries: Array<ReportChartSvgSeries & { ref: string }> = [];
+  const allValues: Array<ReportChartSvgValue & { ref: string }> = [];
+  const formulaInputs: RawMetricValue[] = [];
+  const metricUnits = new Map<string, string | undefined>();
+  const hiddenRefs = new Set<string>();
+
   let colorIndex = 0;
   for (const { querySpec, rows } of queryResults) {
-    if (querySpec.hidden) continue;
+    const view = getWidgetQueryView(querySpec.view);
+    const declaration = getViewDeclaration(view, "v2");
+
     for (const metric of querySpec.metrics) {
-      if (metric.hidden) continue;
+      const ref = `${querySpec.id}.${metric.id}`;
+      if (querySpec.hidden || metric.hidden) {
+        hiddenRefs.add(ref);
+      }
+      const bucketUnit = getResultUnit(
+        view,
+        metric.measure,
+        metric.aggregation,
+        "v2",
+      );
+      const unit = metric.aggregation === "histogram" ? "integer" : bucketUnit;
+      metricUnits.set(ref, unit);
+
       const metricKey = `${metric.aggregation}_${metric.measure}`;
       const baseLabel =
         metric.label ??
@@ -250,15 +282,16 @@ async function resolveChartBlock(params: {
           : `${metric.aggregation} ${metric.measure}`);
 
       if (querySpec.dimensions.length === 0) {
-        const seriesId = `${querySpec.id}:${metric.id}`;
+        const seriesId = `${querySpec.id}.${metric.id}`;
         const slot = (colorIndex % 8) + 1;
         colorIndex += 1;
-        series.push({
+        allSeries.push({
+          ref,
           id: seriesId,
           label: querySpec.label
             ? `${querySpec.label} · ${baseLabel}`
             : baseLabel,
-          unit: undefined,
+          unit,
           color: `hsl(var(--chart-${slot}))`,
           fillColor: `hsl(var(--chart-fill-${slot}))`,
         });
@@ -267,34 +300,95 @@ async function resolveChartBlock(params: {
           const rawVal = row[metricKey] ?? row[metric.measure];
           const timeVal =
             typeof row.time_dimension === "string" ? row.time_dimension : null;
-          if (timeVal) bucketTimeSet.add(timeVal);
-          values.push({
+          if (timeVal) {
+            bucketTimeSet.add(timeVal);
+          }
+
+          if (metric.aggregation === "histogram" && Array.isArray(rawVal)) {
+            for (const bin of rawVal) {
+              if (!Array.isArray(bin) || bin.length < 3) {
+                continue;
+              }
+              const lower = parseFiniteNumber(bin[0]);
+              const upper = parseFiniteNumber(bin[1]);
+              const count = parseFiniteNumber(bin[2]);
+              if (lower === null || upper === null) {
+                continue;
+              }
+              allValues.push({
+                ref,
+                seriesId,
+                queryId: querySpec.id,
+                queryLabel: querySpec.label ?? querySpec.id,
+                time: timeVal,
+                value: count,
+                bin: `${lower} – ${upper}`,
+              });
+            }
+            continue;
+          }
+
+          const numericVal = parseFiniteNumber(rawVal);
+          allValues.push({
+            ref,
             seriesId,
             queryId: querySpec.id,
             queryLabel: querySpec.label ?? querySpec.id,
             time: timeVal,
-            value: parseFiniteNumber(rawVal),
+            value: numericVal,
+          });
+          formulaInputs.push({
+            queryId: querySpec.id,
+            metricId: metric.id,
+            dimensions: {},
+            time: timeVal,
+            value: numericVal,
+            unit,
+            queryLabel: querySpec.label ?? querySpec.id,
           });
         }
       } else {
-        const grouped = new Map<string, Record<string, unknown>[]>();
+        const grouped = new Map<
+          string,
+          {
+            dimensions: Record<string, string | null>;
+            rows: Record<string, unknown>[];
+          }
+        >();
         for (const row of rows) {
-          const dimLabel = querySpec.dimensions
-            .map((dim) => String(row[dim.field] ?? "Unknown"))
+          const dimensions: Record<string, string | null> = Object.fromEntries(
+            querySpec.dimensions.map((dim) => {
+              const alias =
+                declaration.dimensions[dim.field]?.alias ?? dim.field;
+              const rawDim = row[alias] ?? row[dim.field];
+              return [
+                dim.field,
+                rawDim === null || rawDim === undefined || rawDim === ""
+                  ? null
+                  : String(rawDim),
+              ];
+            }),
+          );
+          const dimLabel = Object.values(dimensions)
+            .map((val) => val ?? "Unknown")
             .join(" · ");
-          const list = grouped.get(dimLabel) ?? [];
-          list.push(row);
-          grouped.set(dimLabel, list);
+          const entry = grouped.get(dimLabel) ?? { dimensions, rows: [] };
+          entry.rows.push(row);
+          grouped.set(dimLabel, entry);
         }
 
-        for (const [dimLabel, dimRows] of grouped.entries()) {
-          const seriesId = `${querySpec.id}:${metric.id}:${dimLabel}`;
+        for (const [
+          dimLabel,
+          { dimensions, rows: dimRows },
+        ] of grouped.entries()) {
+          const seriesId = `${querySpec.id}.${metric.id}:${JSON.stringify(dimensions)}`;
           const slot = (colorIndex % 8) + 1;
           colorIndex += 1;
-          series.push({
+          allSeries.push({
+            ref,
             id: seriesId,
             label: dimLabel,
-            unit: undefined,
+            unit,
             color: `hsl(var(--chart-${slot}))`,
             fillColor: `hsl(var(--chart-fill-${slot}))`,
           });
@@ -305,17 +399,115 @@ async function resolveChartBlock(params: {
               typeof row.time_dimension === "string"
                 ? row.time_dimension
                 : null;
-            if (timeVal) bucketTimeSet.add(timeVal);
-            values.push({
+            if (timeVal) {
+              bucketTimeSet.add(timeVal);
+            }
+            const numericVal = parseFiniteNumber(rawVal);
+            allValues.push({
+              ref,
               seriesId,
               queryId: querySpec.id,
               queryLabel: dimLabel,
               time: timeVal,
-              value: parseFiniteNumber(rawVal),
+              value: numericVal,
+            });
+            formulaInputs.push({
+              queryId: querySpec.id,
+              metricId: metric.id,
+              dimensions,
+              time: timeVal,
+              value: numericVal,
+              unit,
+              queryLabel: dimLabel,
             });
           }
         }
       }
+    }
+  }
+
+  for (const s of allSeries) {
+    if (!hiddenRefs.has(s.ref)) {
+      const { ref: _ref, ...rest } = s;
+      series.push(rest);
+    }
+  }
+  for (const v of allValues) {
+    if (!hiddenRefs.has(v.ref)) {
+      const { ref: _ref, ...rest } = v;
+      values.push(rest);
+    }
+  }
+
+  for (const formula of tab.formulas ?? []) {
+    if (formula.hidden) {
+      continue;
+    }
+    try {
+      const compiled = compileMultiQueryFormula(formula.expression);
+      const wanted = new Set(compiled.references);
+      const cells = new Map<
+        string,
+        {
+          sample: RawMetricValue;
+          inputs: Map<string, { value: number | null; unit?: string }>;
+        }
+      >();
+      for (const row of formulaInputs) {
+        const ref = `${row.queryId}.${row.metricId}`;
+        if (!wanted.has(ref)) {
+          continue;
+        }
+        const dims = Object.entries(row.dimensions).sort(([a], [b]) =>
+          a.localeCompare(b),
+        );
+        const key = JSON.stringify([row.time, dims]);
+        const cell = cells.get(key) ?? { sample: row, inputs: new Map() };
+        cell.inputs.set(ref, { value: row.value, unit: row.unit });
+        cells.set(key, cell);
+      }
+
+      const addedSeries = new Set<string>();
+      const formulaLabel = formula.label.trim() || formula.expression;
+      for (const { sample, inputs } of cells.values()) {
+        for (const ref of wanted) {
+          if (!inputs.has(ref)) {
+            inputs.set(ref, { value: null, unit: metricUnits.get(ref) });
+          }
+        }
+        const evaluated = compiled.evaluate(inputs);
+        const group = Object.entries(sample.dimensions).sort(([a], [b]) =>
+          a.localeCompare(b),
+        );
+        const seriesId = `formula:${formula.id}${group.length > 0 ? `:${JSON.stringify(group)}` : ""}`;
+        const dimLabel = group.map(([, val]) => val ?? "Unknown").join(" · ");
+        const unit = formula.format === "percent" ? "percent" : evaluated.unit;
+        if (!addedSeries.has(seriesId)) {
+          const slot = (colorIndex % 8) + 1;
+          colorIndex += 1;
+          series.push({
+            id: seriesId,
+            label: dimLabel ? `${formulaLabel} · ${dimLabel}` : formulaLabel,
+            unit,
+            color: `hsl(var(--chart-${slot}))`,
+            fillColor: `hsl(var(--chart-fill-${slot}))`,
+          });
+          addedSeries.add(seriesId);
+        }
+        values.push({
+          seriesId,
+          queryId: formula.id,
+          queryLabel: dimLabel || formulaLabel,
+          time: sample.time,
+          value: evaluated.value,
+        });
+      }
+    } catch (formulaError) {
+      logger.warn("Skipping chart formula during notification render", {
+        error: formulaError,
+        blockId: params.blockId,
+        formulaId: formula.id,
+      });
     }
   }
 
@@ -570,6 +762,20 @@ export async function deliverAutomationNotification(params: {
 
   const enabledDestinations = automation.notificationDestinations;
   if (enabledDestinations.length === 0) {
+    logger.warn(
+      "Marking Halo automation notification FAILED because no enabled destinations remain",
+      {
+        projectId: params.projectId,
+        automationRunId: params.automationRunId,
+      },
+    );
+    await prisma.haloAutomationRunNotification.update({
+      where: { id: notification.id },
+      data: {
+        status: "FAILED",
+        deliveryResults: [],
+      },
+    });
     return;
   }
 
@@ -673,17 +879,45 @@ export async function deliverAutomationNotification(params: {
           ],
         });
 
-        const sent = await slackService.sendMessage({
-          client,
-          channelId,
-          blocks,
-          text: notification.title,
-        });
+        const uploadedBlockIds = new Set(prior?.uploadedBlockIds ?? []);
+        let sentChannel = prior?.channelId ?? channelId;
+        let sentMessageTs = prior?.messageTs;
+
+        if (!sentMessageTs) {
+          const sent = await slackService.sendMessage({
+            client,
+            channelId,
+            blocks,
+            text: notification.title,
+          });
+          sentChannel = sent.channel;
+          sentMessageTs = sent.messageTs;
+
+          // Persist immediately so a retry after an attachment/fallback failure
+          // never duplicates the main Slack message.
+          resultsByDestination.set(destination.id, {
+            destinationId: destination.id,
+            type: "SLACK",
+            status: "PENDING",
+            channelId: sentChannel,
+            messageTs: sentMessageTs,
+            uploadedBlockIds: [...uploadedBlockIds],
+          });
+          await prisma.haloAutomationRunNotification.update({
+            where: { id: notification.id },
+            data: {
+              deliveryResults: [...resultsByDestination.values()],
+            },
+          });
+        }
 
         let missingScope = false;
         const fallbackBlocks: string[] = [];
 
         for (const attachment of attachments) {
+          if (uploadedBlockIds.has(attachment.blockId)) {
+            continue;
+          }
           if (!missingScope && attachment.pngBuffer) {
             try {
               await slackService.uploadFile({
@@ -693,6 +927,7 @@ export async function deliverAutomationNotification(params: {
                 filename: attachment.filename,
                 title: attachment.title,
               });
+              uploadedBlockIds.add(attachment.blockId);
               continue;
             } catch (uploadError) {
               if (
@@ -758,8 +993,11 @@ export async function deliverAutomationNotification(params: {
           destinationId: destination.id,
           type: "SLACK",
           status: "DELIVERED",
-          channelId: sent.channel,
-          messageTs: sent.messageTs,
+          channelId: sentChannel,
+          messageTs: sentMessageTs,
+          ...(uploadedBlockIds.size > 0
+            ? { uploadedBlockIds: [...uploadedBlockIds] }
+            : {}),
           ...(fallbackBlocks.length > 0 ? { imageFallback: true } : {}),
           deliveredAt: new Date().toISOString(),
         });
@@ -772,11 +1010,19 @@ export async function deliverAutomationNotification(params: {
             NON_RETRYABLE_SLACK_ERRORS.has(error.slackErrorCode)) ||
           message.includes("Slack integration not found");
 
+        const existingProgress = resultsByDestination.get(destination.id);
         resultsByDestination.set(destination.id, {
           destinationId: destination.id,
           type: "SLACK",
           status: "FAILED",
-          channelId,
+          channelId: existingProgress?.channelId ?? channelId,
+          ...(existingProgress?.messageTs
+            ? { messageTs: existingProgress.messageTs }
+            : {}),
+          ...(existingProgress?.uploadedBlockIds &&
+          existingProgress.uploadedBlockIds.length > 0
+            ? { uploadedBlockIds: existingProgress.uploadedBlockIds }
+            : {}),
           error: message,
         });
 

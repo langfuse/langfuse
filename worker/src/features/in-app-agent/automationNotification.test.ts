@@ -319,5 +319,158 @@ describe("Halo automation notifications", () => {
         }),
       );
     });
+
+    it("marks notification FAILED when no enabled destinations remain", async () => {
+      vi.spyOn(
+        prisma.haloAutomationRunNotification,
+        "findUnique",
+      ).mockResolvedValue({
+        id: "notif-3",
+        title: "Daily summary",
+        text: "No destinations left.",
+        link: null,
+        reportBlocks: [],
+        status: "PENDING",
+        deliveryResults: null,
+        automationRun: {
+          id: automationRunId,
+          status: "SUCCEEDED",
+          automation: {
+            id: automationId,
+            name: "Daily check",
+            projectId,
+            deletedAt: null,
+            createdByUserId: ownerUserId,
+            notificationDestinations: [],
+          },
+        },
+      } as never);
+
+      const updateSpy = vi
+        .spyOn(prisma.haloAutomationRunNotification, "update")
+        .mockResolvedValue({} as never);
+
+      await deliverAutomationNotification({ projectId, automationRunId });
+
+      expect(updateSpy).toHaveBeenCalledWith({
+        where: { id: "notif-3" },
+        data: {
+          status: "FAILED",
+          deliveryResults: [],
+        },
+      });
+    });
+
+    it("does not duplicate the main Slack message on retry when messageTs was already persisted", async () => {
+      vi.spyOn(
+        prisma.haloAutomationRunNotification,
+        "findUnique",
+      ).mockResolvedValue({
+        id: "notif-4",
+        title: "Daily summary",
+        text: "Retry after fallback failure.",
+        link: null,
+        reportBlocks: [
+          {
+            reportId,
+            documentId: "main",
+            blockId: "blk-table",
+            revision: 1,
+          },
+        ],
+        status: "PENDING",
+        deliveryResults: [
+          {
+            destinationId,
+            type: "SLACK",
+            status: "FAILED",
+            channelId: "C123",
+            messageTs: "1700000000.000100",
+            error: "temporary failure",
+          },
+        ],
+        automationRun: {
+          id: automationRunId,
+          status: "SUCCEEDED",
+          automation: {
+            id: automationId,
+            name: "Daily check",
+            projectId,
+            deletedAt: null,
+            createdByUserId: ownerUserId,
+            notificationDestinations: [
+              {
+                id: destinationId,
+                type: "SLACK",
+                enabled: true,
+                config: {
+                  channelId: "C123",
+                  channelName: "ops-alerts",
+                  isPrivate: false,
+                },
+              },
+            ],
+          },
+        },
+      } as never);
+
+      vi.spyOn(prisma.report, "findFirst").mockResolvedValue({
+        id: reportId,
+        title: "Ops Report",
+        versions: [{ version: 1 }],
+      } as never);
+      vi.spyOn(prisma, "$queryRaw").mockResolvedValue([
+        {
+          title: "Main",
+          blocks: [
+            {
+              id: "blk-table",
+              schema: "table@1",
+              props: {
+                columns: ["Model", "Errors"],
+                rows: [{ id: "r1", cells: ["gpt-4o", 4] }],
+              },
+            },
+          ],
+        },
+      ]);
+
+      const sendMessage = vi
+        .fn()
+        .mockResolvedValue({ messageTs: "1700000000.000200", channel: "C123" });
+      const uploadFile = vi.fn().mockResolvedValue({ fileId: "F1" });
+
+      vi.spyOn(SlackService, "getInstance").mockReturnValue({
+        getWebClientForProject: vi.fn().mockResolvedValue({}),
+        sendMessage,
+        uploadFile,
+      } as never);
+
+      const updateSpy = vi
+        .spyOn(prisma.haloAutomationRunNotification, "update")
+        .mockResolvedValue({} as never);
+
+      await deliverAutomationNotification({ projectId, automationRunId });
+
+      // Main message was already sent in the prior attempt, so sendMessage is NOT called again
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(uploadFile).toHaveBeenCalledTimes(1);
+      expect(updateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "notif-4" },
+          data: expect.objectContaining({
+            status: "DELIVERED",
+            deliveryResults: [
+              expect.objectContaining({
+                destinationId,
+                status: "DELIVERED",
+                messageTs: "1700000000.000100",
+                uploadedBlockIds: ["blk-table"],
+              }),
+            ],
+          }),
+        }),
+      );
+    });
   });
 });

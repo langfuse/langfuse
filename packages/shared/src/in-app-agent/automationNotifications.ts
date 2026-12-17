@@ -103,9 +103,10 @@ export const HaloAutomationNotificationDestinationResultSchema = z.strictObject(
   {
     destinationId: z.string().min(1),
     type: HaloAutomationNotificationDestinationTypeSchema,
-    status: z.enum(["DELIVERED", "FAILED"]),
+    status: z.enum(["PENDING", "DELIVERED", "FAILED"]),
     channelId: z.string().optional(),
     messageTs: z.string().optional(),
+    uploadedBlockIds: z.array(z.string()).optional(),
     imageFallback: z.boolean().optional(),
     error: z.string().optional(),
     deliveredAt: z.string().optional(),
