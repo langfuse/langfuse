@@ -36,8 +36,6 @@ export function ControlledFeaturePreviewModal({
   const [pendingToggles, setPendingToggles] = useState<
     Partial<Record<PreviewFlag, boolean>>
   >({});
-  const isOpenRef = useRef(open);
-  const wasOpenRef = useRef(open);
   const modalSessionRef = useRef(0);
   const pendingSessionByFlagRef = useRef<Partial<Record<PreviewFlag, number>>>(
     {},
@@ -53,15 +51,10 @@ export function ControlledFeaturePreviewModal({
   };
 
   useEffect(() => {
-    if (wasOpenRef.current && !open) {
-      modalSessionRef.current += 1;
-    }
-    wasOpenRef.current = open;
-    isOpenRef.current = open;
     return () => {
-      isOpenRef.current = false;
+      modalSessionRef.current += 1;
     };
-  }, [open]);
+  }, []);
 
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
@@ -81,9 +74,8 @@ export function ControlledFeaturePreviewModal({
       onError: (error, variables) => {
         clearPendingToggle(variables.flag);
         const isInlineVisible =
-          isOpenRef.current &&
           pendingSessionByFlagRef.current[variables.flag] ===
-            modalSessionRef.current;
+          modalSessionRef.current;
         reportTrpcError(error, "feature_previews", {
           showToast: !isInlineVisible,
         });
@@ -203,9 +195,7 @@ export function ControlledFeaturePreviewModal({
     <FeaturePreviewModal
       open={open}
       onOpenChange={(nextOpen) => {
-        isOpenRef.current = nextOpen;
         if (!nextOpen) {
-          wasOpenRef.current = false;
           modalSessionRef.current += 1;
           setToggleError(null);
         }

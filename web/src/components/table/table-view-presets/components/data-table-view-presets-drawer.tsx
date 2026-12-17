@@ -165,11 +165,10 @@ interface TableViewPresetsDrawerProps extends TableViewPresetsDrawerContentProps
 
 type TableViewPresetsDrawerRootProps = {
   tableName: TableViewPresetTableName;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   children: ReactNode;
-} & (
-  | { open?: never; onOpenChange?: never }
-  | { open: boolean; onOpenChange: (open: boolean) => void }
-);
+};
 
 const useTableViewPresetsDrawerData = ({
   tableName,
@@ -207,49 +206,36 @@ function buildSystemFilterPresetState(
 type TableViewPresetsDrawerContextValue = {
   generation: number;
   generationRef: RefObject<number>;
-  isOpenRef: RefObject<boolean>;
 };
 
 const DEFAULT_DRAWER_GENERATION_REF: RefObject<number> = { current: 0 };
-const DEFAULT_DRAWER_OPEN_REF: RefObject<boolean> = { current: false };
 
 const TableViewPresetsDrawerContext =
   createContext<TableViewPresetsDrawerContextValue>({
     generation: 0,
     generationRef: DEFAULT_DRAWER_GENERATION_REF,
-    isOpenRef: DEFAULT_DRAWER_OPEN_REF,
   });
 
 export function TableViewPresetsDrawerRoot({
   tableName,
+  open,
   onOpenChange,
   children,
-  ...props
 }: TableViewPresetsDrawerRootProps) {
   const capture = usePostHogClientCapture();
   const [drawerGeneration, setDrawerGeneration] = useState(0);
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const isDrawerOpen = props.open ?? uncontrolledOpen;
-  const isDrawerOpenRef = useRef(isDrawerOpen);
   const drawerGenerationRef = useRef(drawerGeneration);
-  const wasDrawerOpenRef = useRef(isDrawerOpen);
 
   useEffect(() => {
-    if (wasDrawerOpenRef.current && !isDrawerOpen) {
-      drawerGenerationRef.current += 1;
-    }
-    wasDrawerOpenRef.current = isDrawerOpen;
-    isDrawerOpenRef.current = isDrawerOpen;
     return () => {
-      isDrawerOpenRef.current = false;
+      drawerGenerationRef.current += 1;
     };
-  }, [isDrawerOpen]);
+  }, []);
 
   const drawerContextValue = useMemo(
     () => ({
       generation: drawerGeneration,
       generationRef: drawerGenerationRef,
-      isOpenRef: isDrawerOpenRef,
     }),
     [drawerGeneration],
   );
@@ -257,21 +243,16 @@ export function TableViewPresetsDrawerRoot({
   return (
     <TableViewPresetsDrawerContext.Provider value={drawerContextValue}>
       <Drawer
-        {...props}
+        open={open}
         forceDirection="responsive-left"
-        onOpenChange={(open) => {
-          isDrawerOpenRef.current = open;
-          if (props.open === undefined) {
-            setUncontrolledOpen(open);
-          }
-          if (!open) {
-            wasDrawerOpenRef.current = false;
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
             drawerGenerationRef.current += 1;
             setDrawerGeneration((generation) => generation + 1);
           }
-          onOpenChange?.(open);
+          onOpenChange(nextOpen);
           capture(
-            open ? "saved_views:drawer_open" : "saved_views:drawer_close",
+            nextOpen ? "saved_views:drawer_open" : "saved_views:drawer_close",
             {
               tableName,
             },
@@ -290,6 +271,7 @@ export function TableViewPresetsDrawer({
   systemFilterPresets,
   triggerId,
 }: TableViewPresetsDrawerProps) {
+  const [open, setOpen] = useState(false);
   const { tableName, projectId, controllers } = viewConfig;
   const { TableViewPresetsList, defaultAssignments } =
     useTableViewPresetsDrawerData({ tableName, projectId });
@@ -309,7 +291,11 @@ export function TableViewPresetsDrawer({
     systemFilterPresets?.find((view) => view.id === controllers.selectedViewId);
 
   return (
-    <TableViewPresetsDrawerRoot tableName={tableName}>
+    <TableViewPresetsDrawerRoot
+      tableName={tableName}
+      open={open}
+      onOpenChange={setOpen}
+    >
       <DrawerTrigger asChild>
         <TableViewPresetsButton
           id={triggerId}
@@ -370,11 +356,8 @@ function TableViewPresetsDrawerContentBody({
 }: TableViewPresetsDrawerContentProps &
   ReturnType<typeof useTableViewPresetsDrawerData>) {
   const [searchQuery, setSearchQueryLocal] = useState("");
-  const {
-    generation: drawerGeneration,
-    generationRef: drawerGenerationRef,
-    isOpenRef: isDrawerOpenRef,
-  } = useContext(TableViewPresetsDrawerContext);
+  const { generation: drawerGeneration, generationRef: drawerGenerationRef } =
+    useContext(TableViewPresetsDrawerContext);
   const [drawerErrorState, setDrawerErrorState] = useState<{
     message: string;
     generation: number;
@@ -395,10 +378,8 @@ function TableViewPresetsDrawerContentBody({
   const [copiedViewId, setCopiedViewId] = useState<string | null>(null);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const isMountedRef = useRef(true);
-  const isCreateDialogOpenRef = useRef(false);
   const createDialogSessionRef = useRef(0);
   const pendingCreateSessionRef = useRef(0);
-  const isRenameDialogOpenRef = useRef(false);
   const renameDialogSessionRef = useRef(0);
   const pendingRenameSessionRef = useRef(0);
   const pendingUpdateGenerationRef = useRef(0);
@@ -409,16 +390,10 @@ function TableViewPresetsDrawerContentBody({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      isRenameDialogOpenRef.current = false;
+      createDialogSessionRef.current += 1;
+      renameDialogSessionRef.current += 1;
     };
   }, []);
-
-  useEffect(() => {
-    isCreateDialogOpenRef.current = isCreateDialogOpen;
-    return () => {
-      isCreateDialogOpenRef.current = false;
-    };
-  }, [isCreateDialogOpen]);
 
   const { copy: copyToClipboard, isCopied: isPermalinkRecentlyCopied } =
     useCopyToClipboard({ successDuration: 1500 });
@@ -443,7 +418,6 @@ function TableViewPresetsDrawerContentBody({
     onError: (error, action) => {
       if (action === "create") {
         const isInlineVisible =
-          isCreateDialogOpenRef.current &&
           pendingCreateSessionRef.current === createDialogSessionRef.current;
         if (!isInlineVisible) return false;
         setCreateError(
@@ -453,7 +427,6 @@ function TableViewPresetsDrawerContentBody({
       }
       if (action === "rename") {
         const isInlineVisible =
-          isRenameDialogOpenRef.current &&
           pendingRenameSessionRef.current === renameDialogSessionRef.current;
         if (!isInlineVisible) return false;
         setRenameError(
@@ -463,7 +436,6 @@ function TableViewPresetsDrawerContentBody({
       }
       if (action === "update") {
         const isInlineVisible =
-          isDrawerOpenRef.current &&
           pendingUpdateGenerationRef.current === drawerGenerationRef.current;
         if (!isInlineVisible) return false;
         setDrawerError(
@@ -473,7 +445,6 @@ function TableViewPresetsDrawerContentBody({
       }
       if (action === "permalink") {
         const isInlineVisible =
-          isDrawerOpenRef.current &&
           pendingPermalinkGenerationRef.current === drawerGenerationRef.current;
         if (!isInlineVisible) return false;
         setDrawerError(
@@ -507,7 +478,6 @@ function TableViewPresetsDrawerContentBody({
       projectId,
       onError: (error, action) => {
         const isInlineVisible =
-          isDrawerOpenRef.current &&
           pendingDefaultGenerationRef.current === drawerGenerationRef.current;
         if (!isInlineVisible) return false;
         setDrawerError(
@@ -613,11 +583,7 @@ function TableViewPresetsDrawerContentBody({
         columnVisibility: currentState.columnVisibility,
         searchQuery: currentState.searchQuery,
       });
-      if (
-        isCreateDialogOpenRef.current &&
-        createDialogSessionRef.current === requestSession
-      ) {
-        isCreateDialogOpenRef.current = false;
+      if (createDialogSessionRef.current === requestSession) {
         createDialogSessionRef.current += 1;
         setIsCreateDialogOpen(false);
       }
@@ -693,10 +659,7 @@ function TableViewPresetsDrawerContentBody({
         tableName,
         projectId,
       });
-      return (
-        isRenameDialogOpenRef.current &&
-        renameDialogSessionRef.current === requestSession
-      );
+      return renameDialogSessionRef.current === requestSession;
     } catch (error) {
       reportNonTrpcError(error, "saved_views");
       return false;
@@ -1216,7 +1179,6 @@ function TableViewPresetsDrawerContentBody({
                 onClick={() => {
                   setCreateError(null);
                   form.reset({ name: "" });
-                  isCreateDialogOpenRef.current = true;
                   setIsCreateDialogOpen(true);
                   capture("saved_views:create_form_open", { tableName });
                 }}
@@ -1235,7 +1197,6 @@ function TableViewPresetsDrawerContentBody({
       <Dialog
         open={isCreateDialogOpen}
         onOpenChange={(open) => {
-          isCreateDialogOpenRef.current = open;
           setIsCreateDialogOpen(open);
           if (!open) {
             createDialogSessionRef.current += 1;
@@ -1293,7 +1254,6 @@ function TableViewPresetsDrawerContentBody({
                   type="button"
                   variant="outline"
                   onClick={() => {
-                    isCreateDialogOpenRef.current = false;
                     createDialogSessionRef.current += 1;
                     setCreateError(null);
                     setIsCreateDialogOpen(false);
@@ -1325,7 +1285,6 @@ function TableViewPresetsDrawerContentBody({
   return (
     <DialogController<string>
       onDismiss={() => {
-        isRenameDialogOpenRef.current = false;
         renameDialogSessionRef.current += 1;
         setRenameError(null);
       }}
@@ -1342,7 +1301,6 @@ function TableViewPresetsDrawerContentBody({
                   name,
                 });
                 if (updated) {
-                  isRenameDialogOpenRef.current = false;
                   renameDialogSessionRef.current += 1;
                   closeDialog();
                 }
@@ -1380,14 +1338,7 @@ function TableViewPresetsDrawerContentBody({
         </DialogContent>
       )}
     >
-      {({ openDialog }) =>
-        renderDrawer({
-          openDialog: (viewId) => {
-            isRenameDialogOpenRef.current = true;
-            openDialog(viewId);
-          },
-        })
-      }
+      {({ openDialog }) => renderDrawer({ openDialog })}
     </DialogController>
   );
 }

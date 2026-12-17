@@ -304,16 +304,14 @@ const RegenerateWebhookSecretButton = ({
     null,
   );
   const [regenerateError, setRegenerateError] = useState<string | null>(null);
-  const isPopoverOpenRef = useRef(false);
   const popoverSessionRef = useRef(0);
   const pendingSessionRef = useRef(0);
 
   useEffect(() => {
-    isPopoverOpenRef.current = showConfirmPopover;
     return () => {
-      isPopoverOpenRef.current = false;
+      popoverSessionRef.current += 1;
     };
-  }, [showConfirmPopover]);
+  }, []);
 
   const utils = api.useUtils();
   const regenerateSecretMutation =
@@ -326,7 +324,6 @@ const RegenerateWebhookSecretButton = ({
       },
       onError: (error) => {
         const isInlineVisible =
-          isPopoverOpenRef.current &&
           pendingSessionRef.current === popoverSessionRef.current;
         reportTrpcError(error, "automations", {
           showToast: !isInlineVisible,
@@ -353,11 +350,7 @@ const RegenerateWebhookSecretButton = ({
         projectId,
         actionId: action.id,
       });
-      if (
-        isPopoverOpenRef.current &&
-        popoverSessionRef.current === requestSession
-      ) {
-        isPopoverOpenRef.current = false;
+      if (popoverSessionRef.current === requestSession) {
         popoverSessionRef.current += 1;
         setShowConfirmPopover(false);
       }
@@ -371,7 +364,6 @@ const RegenerateWebhookSecretButton = ({
       <Popover
         open={showConfirmPopover}
         onOpenChange={(open) => {
-          isPopoverOpenRef.current = open;
           setShowConfirmPopover(open);
           if (!open) {
             popoverSessionRef.current += 1;
@@ -412,7 +404,6 @@ const RegenerateWebhookSecretButton = ({
               type="button"
               variant="outline"
               onClick={() => {
-                isPopoverOpenRef.current = false;
                 popoverSessionRef.current += 1;
                 setRegenerateError(null);
                 setShowConfirmPopover(false);

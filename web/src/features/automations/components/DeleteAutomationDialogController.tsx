@@ -28,13 +28,12 @@ export const DeleteAutomationDialogController = ({
     projectId,
     scope: "automations:CUD",
   });
-  const isDialogOpenRef = useRef(false);
   const dialogSessionRef = useRef(0);
   const pendingSessionRef = useRef(0);
 
   useEffect(() => {
     return () => {
-      isDialogOpenRef.current = false;
+      dialogSessionRef.current += 1;
     };
   }, []);
 
@@ -47,7 +46,6 @@ export const DeleteAutomationDialogController = ({
       },
       onError: (error) => {
         const isInlineVisible =
-          isDialogOpenRef.current &&
           pendingSessionRef.current === dialogSessionRef.current;
         reportTrpcError(error, "automations", {
           showToast: !isInlineVisible,
@@ -68,11 +66,7 @@ export const DeleteAutomationDialogController = ({
         projectId,
         automationId,
       });
-      if (
-        isDialogOpenRef.current &&
-        dialogSessionRef.current === requestSession
-      ) {
-        isDialogOpenRef.current = false;
+      if (dialogSessionRef.current === requestSession) {
         dialogSessionRef.current += 1;
         closeDialog();
       }
@@ -84,7 +78,6 @@ export const DeleteAutomationDialogController = ({
   return (
     <DialogController
       onDismiss={() => {
-        isDialogOpenRef.current = false;
         dialogSessionRef.current += 1;
         deleteAutomationMutation.reset();
       }}
@@ -108,7 +101,6 @@ export const DeleteAutomationDialogController = ({
           disabled,
           openDialog: () => {
             if (!hasAccess) return;
-            isDialogOpenRef.current = true;
             openDialog();
           },
         })

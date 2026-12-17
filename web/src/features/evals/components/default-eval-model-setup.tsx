@@ -24,12 +24,10 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 function useDefaultEvalModelSetup({
   projectId,
   onSuccess,
-  isInlineVisibleRef,
   surfaceSessionRef,
 }: {
   projectId: string;
   onSuccess?: (isCurrentSurface: boolean) => void;
-  isInlineVisibleRef?: RefObject<boolean>;
   surfaceSessionRef?: RefObject<number>;
 }) {
   const utils = api.useUtils();
@@ -68,21 +66,17 @@ function useDefaultEvalModelSetup({
     api.defaultLlmModel.upsertDefaultModel.useMutation({
       onSuccess: () => {
         utils.defaultLlmModel.fetchDefaultModel.invalidate({ projectId });
-        const isCurrentSurface =
-          !isInlineVisibleRef ||
-          (isInlineVisibleRef.current &&
-            (!surfaceSessionRef ||
-              pendingSessionRef.current === surfaceSessionRef.current));
+        const isCurrentSurface = surfaceSessionRef
+          ? pendingSessionRef.current === surfaceSessionRef.current
+          : isMountedRef.current;
         if (isCurrentSurface) {
           setFormError(null);
         }
         onSuccess?.(isCurrentSurface);
       },
       onError: (error) => {
-        const isInlineVisible = isInlineVisibleRef
-          ? isInlineVisibleRef.current &&
-            (!surfaceSessionRef ||
-              pendingSessionRef.current === surfaceSessionRef.current)
+        const isInlineVisible = surfaceSessionRef
+          ? pendingSessionRef.current === surfaceSessionRef.current
           : isMountedRef.current;
         reportTrpcError(error, "evals", { showToast: !isInlineVisible });
         if (isInlineVisible) {
@@ -164,23 +158,19 @@ export function DefaultEvalModelSetup({
   onSuccess?: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
-  const isEditingRef = useRef(false);
   const editSessionRef = useRef(0);
 
   useEffect(() => {
-    isEditingRef.current = isEditing;
     return () => {
-      isEditingRef.current = false;
+      editSessionRef.current += 1;
     };
-  }, [isEditing]);
+  }, []);
 
   const setup = useDefaultEvalModelSetup({
     projectId,
-    isInlineVisibleRef: isEditingRef,
     surfaceSessionRef: editSessionRef,
     onSuccess: (isCurrentSurface) => {
       if (isCurrentSurface) {
-        isEditingRef.current = false;
         editSessionRef.current += 1;
         setIsEditing(false);
       }
@@ -233,7 +223,6 @@ export function DefaultEvalModelSetup({
         <Dialog
           open={isEditing}
           onOpenChange={(open) => {
-            isEditingRef.current = open;
             setIsEditing(open);
             if (!open) {
               editSessionRef.current += 1;
@@ -244,10 +233,7 @@ export function DefaultEvalModelSetup({
           <DialogTrigger asChild>
             <Button
               disabled={!setup.hasWriteAccess}
-              onClick={() => {
-                isEditingRef.current = true;
-                setIsEditing(true);
-              }}
+              onClick={() => setIsEditing(true)}
             >
               <Pencil size="base" __rawClassName="mr-2" />
               {setup.selectedModel ? "Edit" : "Set up"}
@@ -263,7 +249,6 @@ export function DefaultEvalModelSetup({
                 <Button
                   variant="outline"
                   onClick={() => {
-                    isEditingRef.current = false;
                     editSessionRef.current += 1;
                     setup.setFormError(null);
                     setIsEditing(false);
