@@ -298,6 +298,33 @@ it("refills a crowded alias without resampling the same dense trace", async () =
     rows.slice(0, AGENT_CALL_SAMPLE.traces).map(([row]) => row.traceId),
   );
   expect(sample.capped).toBe(true);
+
+  const recorded = rows
+    .slice(0, AGENT_CALL_SAMPLE.traces)
+    .map(([row]) => ({ ...row, type: "AGENT" }));
+  const complete = await readRecentAgentCalls(
+    {
+      ...reader,
+      list: async (_projectId, filter) => {
+        const trace = filter.find((f) => f.column === "traceId");
+        return {
+          observations: trace
+            ? recorded.filter((row) => row.traceId === trace.value)
+            : recorded,
+          hasMore: false,
+        };
+      },
+      trace: async (_projectId, id) => ({
+        observations: [recorded[Number(id)]],
+        cutoffObservationsAfterMaxCount: false,
+      }),
+    },
+    "project",
+    { from: new Date(startTime.getTime() - 1000), to: startTime },
+    new AbortController().signal,
+  );
+  expect(complete.inspectedTraceCount).toBe(AGENT_CALL_SAMPLE.traces);
+  expect(complete.capped).toBe(false);
 });
 
 it("samples named-only traces once and never turns co-occurrence or conflicting aliases into handoffs", async () => {

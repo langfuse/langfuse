@@ -386,12 +386,9 @@ async function readCallSample(
   // Share the remaining budget across aliases. A trace with many labeled
   // spans can fill the first page, so exclude seen traces from the refill.
   const latest = new Map<string, number>();
-  let keys: readonly AgentNameKey[] = AGENT_NAME_KEYS;
-  for (
-    let round = 0;
-    round < 2 && recordedIds.size < AGENT_CALL_SAMPLE.traces;
-    round++
-  ) {
+  let keys: readonly AgentNameKey[] =
+    recordedIds.size < AGENT_CALL_SAMPLE.traces ? AGENT_NAME_KEYS : [];
+  for (let round = 0; round < 2 && keys.length > 0; round++) {
     const filter = agentReadTimeFilters(range);
     if (recordedIds.size + latest.size > 0) {
       filter.push({
