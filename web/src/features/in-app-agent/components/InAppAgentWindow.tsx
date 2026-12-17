@@ -32,7 +32,7 @@ import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
-import { formatApproximateDuration } from "@/src/utils/dates";
+import { formatApproximateDuration } from "@/src/fns/formatting/formatApproximateDuration.pure";
 import {
   type InAppAgentMessageContent,
   type InAppAgentMessageRole,
