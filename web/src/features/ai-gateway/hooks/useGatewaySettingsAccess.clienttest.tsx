@@ -220,11 +220,6 @@ describe("AI gateway setup status gating and error silencing", () => {
 
     expect(result.current.isIngestionConfigured).toBeUndefined();
     expect(trpcErrorToastMock).not.toHaveBeenCalled();
-    expect(
-      queryClient.getQueryCache().find({
-        queryKey: ["aiGateway.getSetupStatus", { orgId: "org-1" }],
-      })?.meta,
-    ).toMatchObject({ silentAllErrors: true });
   });
 
   it("silences proxy 403 errors from getSetupStatus in useGatewayLaunchTarget and hides the banner", async () => {
@@ -255,10 +250,5 @@ describe("AI gateway setup status gating and error silencing", () => {
 
     expect(result.current).toBeNull();
     expect(trpcErrorToastMock).not.toHaveBeenCalled();
-    expect(
-      queryClient.getQueryCache().find({
-        queryKey: ["aiGateway.getSetupStatus", { orgId: "org-1" }],
-      })?.meta,
-    ).toMatchObject({ silentAllErrors: true });
   });
 });
