@@ -393,7 +393,7 @@ function TextMessageWithActions({
     <>
       <button
         type="button"
-        className="text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-ring rounded-md p-1 outline-none focus-visible:ring-2"
+        className="text-muted-foreground/50 hover:text-muted-foreground focus-visible:ring-ring rounded-sm p-1 outline-none focus-visible:ring-2"
         aria-label={isCopied ? "Message copied" : "Copy message"}
         title={isCopied ? "Copied" : "Copy message"}
         onClick={handleCopy}
@@ -691,7 +691,7 @@ function MessageFeedbackControls({
               rows={3}
               maxLength={500}
               className={cn(
-                "border-input bg-background text-foreground placeholder:text-muted-foreground w-full resize-none rounded-md border px-2 py-1",
+                "border-input bg-background text-foreground placeholder:text-muted-foreground w-full resize-none rounded-sm border px-2 py-1",
                 isCompact ? "text-xs" : "text-sm",
               )}
             />
@@ -724,7 +724,7 @@ function SourcesPopover({
         <button
           type="button"
           className={cn(
-            "text-muted-foreground/70 hover:text-muted-foreground inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-bold",
+            "text-muted-foreground/70 hover:text-muted-foreground inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs font-bold",
             isCompact && "py-0.5",
           )}
         >
