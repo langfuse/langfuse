@@ -88,25 +88,28 @@ export const TestInlineConfirmationAndDismiss = meta.story({
     );
 
     return (
-      <BatchExportButton
-        {...args}
-        feedback={feedback}
-        selectedRowLimit={selectedRowLimit}
-        onSelectRowLimit={setSelectedRowLimit}
-        onExport={(format) => {
-          onExportSpy(format);
-          if (format === "CSV") {
-            setFeedback({ kind: "queued", exportsHref: EXPORTS_HREF });
-          } else {
-            setFeedback({
-              kind: "error",
-              message: "An export is already running",
-              exportsHref: EXPORTS_HREF,
-            });
-          }
-        }}
-        onDismissFeedback={() => setFeedback({ kind: "idle" })}
-      />
+      <div className="flex items-center gap-2">
+        <BatchExportButton
+          {...args}
+          feedback={feedback}
+          selectedRowLimit={selectedRowLimit}
+          onSelectRowLimit={setSelectedRowLimit}
+          onExport={(format) => {
+            onExportSpy(format);
+            if (format === "CSV") {
+              setFeedback({ kind: "queued", exportsHref: EXPORTS_HREF });
+              setTimeout(() => setFeedback({ kind: "idle" }), 100);
+            } else {
+              setFeedback({
+                kind: "error",
+                message: "An export is already running",
+                exportsHref: EXPORTS_HREF,
+              });
+            }
+          }}
+          onDismissFeedback={() => setFeedback({ kind: "idle" })}
+        />
+      </div>
     );
   },
   play: async ({ canvasElement }) => {
@@ -124,6 +127,10 @@ export const TestInlineConfirmationAndDismiss = meta.story({
     await expect(
       within(status).getByRole("link", { name: "View exports" }),
     ).toHaveAttribute("href", EXPORTS_HREF);
+
+    // After auto-reset, focus returns to the Export button.
+    const exportButton = await canvas.findByRole("button", { name: "Export" });
+    await waitFor(() => expect(exportButton).toHaveFocus());
   },
 });
 

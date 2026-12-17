@@ -1,7 +1,7 @@
 import { cva } from "class-variance-authority";
 import { Check, CircleAlert, Download, X } from "@langfuse/icons";
 import { exportOptions, type BatchExportFileFormat } from "@langfuse/shared";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import {
   DropdownMenu,
@@ -60,15 +60,21 @@ export function BatchExportButton({
   const isIdle = feedback.kind === "idle";
   const triggerRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
-  const wasIdleRef = useRef(isIdle);
   const shouldFocusFeedbackRef = useRef(false);
-  const isFocusWithinFeedbackRef = useRef(false);
   const shouldReturnFocusToTriggerRef = useRef(false);
 
-  useEffect(() => {
-    const wasIdle = wasIdleRef.current;
-    wasIdleRef.current = isIdle;
+  const setFeedbackNode = useCallback((node: HTMLDivElement | null) => {
+    feedbackRef.current = node;
+    if (!node) return;
+    return () => {
+      if (node.contains(document.activeElement)) {
+        shouldReturnFocusToTriggerRef.current = true;
+      }
+      feedbackRef.current = null;
+    };
+  }, []);
 
+  useEffect(() => {
     if (!isIdle && shouldFocusFeedbackRef.current) {
       const frame = requestAnimationFrame(() => {
         shouldFocusFeedbackRef.current = false;
@@ -77,15 +83,12 @@ export function BatchExportButton({
       return () => cancelAnimationFrame(frame);
     }
 
-    if (
-      !wasIdle &&
-      isIdle &&
-      (shouldReturnFocusToTriggerRef.current ||
-        isFocusWithinFeedbackRef.current)
-    ) {
-      shouldReturnFocusToTriggerRef.current = false;
-      isFocusWithinFeedbackRef.current = false;
-      triggerRef.current?.focus();
+    if (isIdle) {
+      shouldFocusFeedbackRef.current = false;
+      if (shouldReturnFocusToTriggerRef.current) {
+        shouldReturnFocusToTriggerRef.current = false;
+        triggerRef.current?.focus();
+      }
     }
   }, [isIdle]);
 
@@ -102,18 +105,10 @@ export function BatchExportButton({
   if (feedback.kind !== "idle") {
     return (
       <div
-        ref={feedbackRef}
+        ref={setFeedbackNode}
         tabIndex={-1}
         role={feedback.kind === "error" ? "alert" : "status"}
         className={feedbackVariants({ intent: feedback.kind })}
-        onFocus={() => {
-          isFocusWithinFeedbackRef.current = true;
-        }}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            isFocusWithinFeedbackRef.current = false;
-          }
-        }}
       >
         {feedback.kind === "pending" ? (
           <>
