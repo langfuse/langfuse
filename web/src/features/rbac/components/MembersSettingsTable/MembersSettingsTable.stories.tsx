@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../../.storybook/preview";
@@ -277,5 +278,55 @@ export const ProjectMembersWithGroups = meta.story({
     project: { id: "project-1", name: "LLM app" },
     hasProjectCudAccess: true,
     data: { status: "success", data: [groupMember, ...members] },
+  },
+});
+
+export const TestRoleDialogStaysOpenOnSaveError = meta.story({
+  name: "(Test) Role dialog stays open and shows inline error across pending table updates",
+  args: {
+    ...Default.input.args,
+  },
+  render: (args) => {
+    const [updatingIds, setUpdatingIds] = useState<Set<string>>(
+      () => new Set(),
+    );
+    return (
+      <MembersSettingsTable
+        {...args}
+        updatingOrgRoleMembershipIds={updatingIds}
+        onUpdateOrgRole={async (member) => {
+          const id = member.meta.orgMembershipId;
+          setUpdatingIds((current) => new Set(current).add(id));
+          try {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            throw new Error("Cannot remove the last owner of an organization.");
+          } finally {
+            setUpdatingIds((current) => {
+              const next = new Set(current);
+              next.delete(id);
+              return next;
+            });
+          }
+        }}
+      />
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const adaRow = within(canvas.getByRole("row", { name: /Ada Lovelace/ }));
+    await userEvent.click(
+      adaRow.getByRole("button", { name: /Open role details/ }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.click(dialog.getByRole("combobox"));
+    await userEvent.click(
+      await screen.findByRole("option", { name: /^Member/ }),
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Cannot remove the last owner of an organization.",
+    );
+    await expect(screen.getByRole("dialog")).toBeVisible();
   },
 });

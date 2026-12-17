@@ -43,6 +43,12 @@ export function useInvalidateGatewayMcpServers(organizationId: string) {
         utils.aiGateway.mcp.getCallsTimeSeries.invalidate({
           orgId: organizationId,
         }),
+        utils.aiGateway.mcpAccessPolicies.list.invalidate({
+          orgId: organizationId,
+        }),
+        utils.aiGateway.mcpAccessPolicies.listCatalog.invalidate({
+          orgId: organizationId,
+        }),
         ...(options?.updatedServerId
           ? [
               utils.aiGateway.mcp.getById.invalidate({

@@ -1,4 +1,6 @@
 import { type Session } from "next-auth";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 
 export function belongsToSessionEvalsProject(
   user: Session["user"] | undefined,
@@ -9,5 +11,24 @@ export function belongsToSessionEvalsProject(
         (project) => project.sessionEvalsEnabled === true,
       ),
     ) ?? false
+  );
+}
+
+/**
+ * Session evals need the trace evals gate, the project on the session evals
+ * allowlist, and Internal view or the personal "Session evals" preview.
+ */
+export function canViewSessionEvals(
+  session: Session | null,
+  projectId: string | null | undefined,
+): boolean {
+  const project = session?.user?.organizations
+    .flatMap((organization) => organization.projects)
+    .find((candidate) => candidate.id === projectId);
+  return (
+    canViewTraceTranscriptsEvals(session, projectId) &&
+    project?.sessionEvalsEnabled === true &&
+    (isInternalViewEnabled(session) ||
+      session?.user?.featureFlags.sessionTranscriptEvals === true)
   );
 }

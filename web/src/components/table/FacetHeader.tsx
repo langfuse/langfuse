@@ -3,7 +3,6 @@ import {
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from "react";
-import { X } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
@@ -22,8 +21,6 @@ type FacetHeaderProps = Pick<
 > & {
   label: string;
   children: ReactNode;
-  summary: string | null | undefined;
-  summaryIcon: ReactNode;
   isActive: boolean;
   isDisabled: boolean;
   onReset: (() => void) | undefined;
@@ -31,16 +28,7 @@ type FacetHeaderProps = Pick<
 
 export const FacetHeader = forwardRef<HTMLButtonElement, FacetHeaderProps>(
   function FacetHeader(
-    {
-      label,
-      children,
-      summary,
-      summaryIcon,
-      isActive,
-      isDisabled,
-      onReset,
-      ...buttonProps
-    },
+    { label, children, isActive, isDisabled, onReset, ...buttonProps },
     ref,
   ) {
     return (
@@ -57,27 +45,7 @@ export const FacetHeader = forwardRef<HTMLButtonElement, FacetHeaderProps>(
         <span className="flex size-4 shrink-0 translate-y-px items-center justify-center transition-transform group-aria-expanded/facet:rotate-90">
           <DropdownIndicator direction="right" />
         </span>
-        <div className="flex min-w-0 grow items-center gap-1.5">
-          {children}
-          {summary && (
-            <span
-              className={cn(
-                "ml-auto h-4 max-w-1/2 min-w-0 shrink-0 truncate text-[11px] leading-4 group-aria-expanded/facet:hidden",
-                isActive
-                  ? "bg-background text-foreground rounded px-1 font-bold"
-                  : "text-muted-foreground/60 font-normal",
-              )}
-              title={summary}
-            >
-              {summaryIcon && (
-                <span className="mr-1 inline-flex align-text-bottom">
-                  {summaryIcon}
-                </span>
-              )}
-              {summary}
-            </span>
-          )}
-        </div>
+        <div className="flex min-w-0 grow items-center gap-1.5">{children}</div>
         {isActive && onReset && (
           <Tooltip
             delay={80}
@@ -102,10 +70,9 @@ export const FacetHeader = forwardRef<HTMLButtonElement, FacetHeaderProps>(
                     }
                   },
                 })}
-                className="text-muted-foreground hover:text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-1 py-0.5 text-[11px] leading-4 font-normal transition-colors hover:underline focus-visible:underline focus-visible:outline-none"
+                className="text-muted-foreground hover:text-foreground flex shrink-0 cursor-pointer items-center rounded-sm px-1 py-0.5 text-[11px] leading-4 font-normal transition-colors hover:underline focus-visible:underline focus-visible:outline-none"
                 aria-label={`Clear ${label} filter`}
               >
-                <X size="sm" />
                 Clear
               </div>
             )}

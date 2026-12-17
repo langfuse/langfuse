@@ -7,6 +7,7 @@ import Page from "@/src/components/layouts/Page";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Spinner } from "@/src/components/layouts/Spinner";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
@@ -50,22 +51,15 @@ export default function TopicFacetPage() {
     { projectId },
     { enabled: Boolean(projectId) && canView },
   );
-  // One gate for creating custom facets and for facet labels.
-  const customFacets = api.topics.customFacetsEnabled.useQuery(
-    { projectId },
-    { enabled: Boolean(projectId) && canView },
-  );
   if (!canView)
     return (
       <ErrorPage title="Not found" message="This page is not available." />
     );
-  if (!facets.data || customFacets.data === undefined)
+  if (!facets.data)
     return (
       <Page headerProps={{ title: "Facet" }}>
-        {facets.error || customFacets.error ? (
-          <TopicsErrorMessage
-            message={(facets.error ?? customFacets.error)!.message}
-          />
+        {facets.error ? (
+          <TopicsErrorMessage message={facets.error.message} />
         ) : (
           <Spinner message="Loading facet" />
         )}
@@ -77,10 +71,6 @@ export default function TopicFacetPage() {
     : facets.data.find((item) => item.id === facetId);
   if (!isNew && !facet)
     return <ErrorPage title="Not found" message="This facet does not exist." />;
-  if (!customFacets.data)
-    return (
-      <ErrorPage title="Not found" message="This page is not available." />
-    );
   const source = isNew
     ? facets.data.find((item) => item.id === from)
     : undefined;
@@ -93,19 +83,13 @@ export default function TopicFacetPage() {
       facets={facets.data}
       source={source}
       ruleId={isNew ? ruleId : null}
-      labelsEnabled={customFacets.data}
     />
   );
 }
 
-/** A copy of another facet; its labels only while labels are available. */
-function copiedDraft(source: TopicFacet, labelsEnabled: boolean): FacetDraft {
-  const copy = facetDraftFromFacet(source);
-  return {
-    ...copy,
-    name: `${source.name} (custom)`,
-    withLabels: copy.withLabels && labelsEnabled,
-  };
+/** A copy of another facet. */
+function copiedDraft(source: TopicFacet): FacetDraft {
+  return { ...facetDraftFromFacet(source), name: `${source.name} (custom)` };
 }
 
 function facetKind(facet: TopicFacet) {
@@ -113,7 +97,7 @@ function facetKind(facet: TopicFacet) {
   const labeled = facet.versions.some(
     (version) => version.version === latest && version.outputDefinition?.labels,
   );
-  return `${facet.isBuiltIn ? "built-in" : "custom"} · ${labeled ? "summary + labels" : "summary"}`;
+  return `${facet.isBuiltIn ? "Built-in" : "Custom"}, ${labeled ? "summary and labels" : "summary only"}`;
 }
 
 function TopicFacetPageContent({
@@ -122,7 +106,6 @@ function TopicFacetPageContent({
   facets,
   source,
   ruleId,
-  labelsEnabled,
 }: {
   projectId: string;
   facet: TopicFacet | undefined;
@@ -130,15 +113,13 @@ function TopicFacetPageContent({
   source: TopicFacet | undefined;
   /** The live map the page was opened from; a new facet can join it. */
   ruleId: string | null;
-  /** Facet labels are on for this project. */
-  labelsEnabled: boolean;
 }) {
   const router = useRouter();
   const utils = api.useUtils();
   const canWrite = useHasProjectAccess({ projectId, scope: "topics:CUD" });
   const [initialDraft, setInitialDraft] = useState<FacetDraft>(() => {
     if (facet) return facetDraftFromFacet(facet);
-    return source ? copiedDraft(source, labelsEnabled) : EMPTY_FACET_DRAFT;
+    return source ? copiedDraft(source) : EMPTY_FACET_DRAFT;
   });
   const [draft, setDraft] = useState(initialDraft);
   const [copiedFrom, setCopiedFrom] = useState(source?.name ?? null);
@@ -153,10 +134,14 @@ function TopicFacetPageContent({
   const builtIn = facet?.isBuiltIn === true;
   const version = Math.max(0, ...(facet?.versions ?? []).map((v) => v.version));
   const change = facetDraftChange(initialDraft, draft);
+  // A facet just saved stays on this page behind the saved dialog.
+  const savedId =
+    saveFacet.data && "versions" in saveFacet.data ? saveFacet.data.id : null;
   const nameTaken =
     isNew &&
     facets.some(
       (item) =>
+        item.id !== savedId &&
         item.name.trim().toLowerCase() === draft.name.trim().toLowerCase(),
     );
   // The server repeats the check, for a facet created since the list loaded.
@@ -167,7 +152,7 @@ function TopicFacetPageContent({
       ? FACET_NAME_TAKEN
       : null;
   const draftError = facetDraftError(draft) ?? (nameTaken ? nameError : null);
-  const editable = facetEditable(builtIn, canWrite, labelsEnabled);
+  const editable = facetEditable(builtIn, canWrite);
 
   const backToTopics = () =>
     router.push(
@@ -274,15 +259,14 @@ function TopicFacetPageContent({
               { name: "Topics", href: `/project/${projectId}/topics` },
             ],
             actionButtonsLeft: facet ? (
-              <Badge
-                text={builtIn ? `built-in · v${version}` : `v${version}`}
-                size="sm"
-                color="outline"
-              />
+              <>
+                <Badge text={`# ${version}`} color="outline" size="lg" />
+                {builtIn && <Tag text="built-in" />}
+              </>
             ) : undefined,
             actionButtonsRight: facet ? (
               <span className="flex items-center gap-2">
-                {builtIn && labelsEnabled && (
+                {builtIn && (
                   <Button
                     text="Duplicate to customize"
                     variant="outline"
@@ -312,10 +296,8 @@ function TopicFacetPageContent({
                 {builtIn && (
                   <p className="bg-muted/40 text-muted-foreground mb-4 rounded-md border px-3 py-2.5 text-sm">
                     Langfuse maintains built-in facets, so their instructions
-                    and labels are fixed.{" "}
-                    {labelsEnabled
-                      ? "You can still change how maps show their labels, or duplicate the facet to adapt it."
-                      : "Duplicate the facet to adapt it."}
+                    and labels are fixed. You can still change how maps show
+                    their labels, or duplicate the facet to adapt it.
                   </p>
                 )}
                 <TopicFacetForm
@@ -323,7 +305,6 @@ function TopicFacetPageContent({
                   onChange={setDraft}
                   editable={editable}
                   isNew={isNew}
-                  labelsEnabled={labelsEnabled}
                   labelError={labelTableError(draft)}
                   nameError={nameError}
                   copyFrom={
@@ -337,9 +318,7 @@ function TopicFacetPageContent({
                             );
                             setCopiedFrom(picked?.name ?? null);
                             setDraft(
-                              picked
-                                ? copiedDraft(picked, labelsEnabled)
-                                : EMPTY_FACET_DRAFT,
+                              picked ? copiedDraft(picked) : EMPTY_FACET_DRAFT,
                             );
                           },
                         }
@@ -391,12 +370,10 @@ function TopicFacetPageContent({
 function facetEditable(
   builtIn: boolean,
   canWrite: boolean,
-  labelsEnabled: boolean,
 ): "all" | "config" | "none" {
   if (!canWrite) return "none";
-  if (!builtIn) return "all";
   // A built-in facet only changes how maps show its labels.
-  return labelsEnabled ? "config" : "none";
+  return builtIn ? "config" : "all";
 }
 
 /** The footer's note and primary action for the pending change. */

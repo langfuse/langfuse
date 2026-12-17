@@ -1144,6 +1144,26 @@ describe("ClickhouseWriter", () => {
       );
     });
 
+    it("should keep a surrogate pair when truncating an oversized field", () => {
+      const largeInput = "x" + "🙂".repeat(600_000);
+      const record = {
+        id: "1",
+        input: largeInput,
+        output: "normal output",
+        metadata: { key: "value" },
+      } as any;
+
+      const truncatedRecord = truncateOversizedRecord(TableName.Traces, record);
+      const truncatedInput = (truncatedRecord as any).input as string;
+      const markerIndex = truncatedInput.indexOf(
+        "[TRUNCATED: Field exceeded size limit]",
+      );
+
+      expect(markerIndex).toBe(500 * 1024 - 1);
+      expect(truncatedInput.charCodeAt(markerIndex - 1)).toBe(0xde42);
+      expect(JSON.stringify(truncatedInput)).not.toContain("\\ud83d");
+    });
+
     it("should truncate oversized output field", () => {
       const largeOutput = "b".repeat(2 * 1024 * 1024); // 2MB string
       const record = {

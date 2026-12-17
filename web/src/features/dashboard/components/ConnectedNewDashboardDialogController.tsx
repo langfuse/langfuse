@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { useDashboardHaloComposer } from "@/src/features/dashboard/hooks/useDashboardHaloComposer";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useNewDashboardActions } from "@/src/features/dashboard/hooks/useNewDashboardActions";
 import { dashboardTemplates } from "@/src/features/dashboard/utils/dashboardTemplates";
@@ -15,7 +15,7 @@ export function ConnectedNewDashboardDialogController({
   children: (control: { openDialog: () => void }) => ReactNode;
 }) {
   const capture = usePostHogClientCapture();
-  const { isAvailable, openAssistant, submit } = useInAppAiAgent();
+  const halo = useDashboardHaloComposer();
   const { isPending, hasCreated, createBlank, createFromTemplate } =
     useNewDashboardActions(projectId);
 
@@ -24,7 +24,12 @@ export function ConnectedNewDashboardDialogController({
       onBeforeClose={() => !isPending}
       renderDialog={({ closeDialog }) => (
         <NewDashboardDialog
-          halo={isAvailable ? { openAssistant, submit } : undefined}
+          pending={halo.status === "pending"}
+          halo={
+            halo.status === "ready" || halo.status === "aiFeaturesOff"
+              ? halo
+              : undefined
+          }
           templates={dashboardTemplates}
           disabled={isPending || hasCreated}
           onHaloSubmitted={() => {

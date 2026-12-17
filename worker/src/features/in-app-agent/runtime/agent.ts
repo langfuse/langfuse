@@ -23,9 +23,11 @@ import {
   type AgUiEvent,
   type InAppAgentToolApprovalRequest,
   IN_APP_AGENT_BATCH_TOOL_NAME,
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  type InAppAgentMcpToolPolicy,
 } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
@@ -73,9 +75,17 @@ import { logger } from "@langfuse/shared/src/server";
 
 import type { InAppAgentModelConfig } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import { applyPromptCacheToCall } from "./promptCache";
+import { restoreProviderExecutedToolCalls } from "./providerToolReplay";
+import { isRecord } from "@langfuse/shared/in-app-agent/server/toolErrors";
+import {
+  createToolInputRetry,
+  TOOL_INPUT_PROCESSOR_RETRIES,
+  TOOL_INPUT_RETRY_PROCESSOR_ID,
+} from "./toolInputErrors";
 import {
   createInAppAgentLanguageModel,
   getInAppAgentReasoningProviderOptions,
+  getInAppAgentToolSearchTool,
   type InAppAgentLanguageModel,
 } from "./model";
 import { resolveRuntimeSkillSource } from "./skills";
@@ -696,7 +706,6 @@ export async function createAgUiStream(params: {
               ? runInput.toolCallApproval.toolCallId
               : undefined;
           const pendingSyntheticEvents = [...runInput.syntheticEvents];
-          currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
 
           // Drop a one-off override after its call; standing grants remain in the policy.
           const oneOffApprovedToolNames =
@@ -766,7 +775,6 @@ export async function createAgUiStream(params: {
 
             cleanupAdapter = currentAdapter.cleanup;
             interruptAdapter = currentAdapter.interrupt;
-            currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
           }
 
           const handleAdapterError = (error: unknown) => {
@@ -1019,6 +1027,53 @@ export async function createAgUiStream(params: {
   });
 }
 
+// Deferred tools stay out of the model context until the provider's tool
+// search returns them. Bedrock rejects a tool that has both `defer_loading`
+// and `cache_control`, so these tools must never carry a cache marker.
+function withDeferredLoading<TTool extends object>(
+  tools: Record<string, TTool>,
+  shouldDefer: (toolName: string) => boolean = () => true,
+): Record<string, TTool> {
+  return Object.fromEntries(
+    Object.entries(tools).map(([toolName, tool]) => {
+      if (!shouldDefer(toolName)) {
+        return [toolName, tool];
+      }
+
+      const providerOptions =
+        "providerOptions" in tool && isRecord(tool.providerOptions)
+          ? tool.providerOptions
+          : {};
+      const anthropic = isRecord(providerOptions.anthropic)
+        ? providerOptions.anthropic
+        : {};
+
+      return [
+        toolName,
+        {
+          ...tool,
+          providerOptions: {
+            ...providerOptions,
+            anthropic: { ...anthropic, deferLoading: true },
+          },
+        } as TTool,
+      ];
+    }),
+  );
+}
+
+function isDeferredLangfuseMcpTool(toolName: string): boolean {
+  const registryToolName = getInAppAgentRegistryToolName(toolName);
+  if (registryToolName === undefined) {
+    return true;
+  }
+
+  const policy: InAppAgentMcpToolPolicy =
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[registryToolName];
+
+  return policy.loading === "deferred";
+}
+
 type ExecutableInAppAgentTool = {
   execute?: (inputData: unknown, context: unknown) => Promise<unknown>;
   toModelOutput?: (output: unknown) => unknown | PromiseLike<unknown>;
@@ -1029,13 +1084,14 @@ function withModelTracing(
   callbacks: {
     onStart?: (options: unknown) => void;
     onStreamPart?: (part: unknown) => void;
+    toolInputRetry: ReturnType<typeof createToolInputRetry>;
   },
 ): InAppAgentLanguageModel {
   // Copy provider/supportedUrls after the spread: @ai-sdk/anthropic defines
   // them as prototype getters, and object spread only copies own enumerable
   // properties. Mastra then does `model.provider.includes(...)` on every turn.
-  // Always wrap so prompt-cache checkpoints are applied even without
-  // tracing callbacks.
+  // Always wrap so prompt-cache checkpoints and provider tool replay are
+  // applied even without tracing callbacks.
   return {
     ...model,
     specificationVersion: model.specificationVersion,
@@ -1047,28 +1103,30 @@ function withModelTracing(
         applyPromptCacheToCall({
           provider: String(model.provider ?? ""),
           modelId: model.modelId,
-          options,
+          options: restoreProviderExecutedToolCalls(options),
         }),
       ),
     doStream: async (options) => {
       const nextOptions = applyPromptCacheToCall({
         provider: String(model.provider ?? ""),
         modelId: model.modelId,
-        options,
+        options: restoreProviderExecutedToolCalls(options),
       });
       callbacks.onStart?.(nextOptions);
       const result = await model.doStream(nextOptions);
 
       return {
         ...result,
-        stream: result.stream.pipeThrough(
-          new TransformStream({
-            transform(part, controller) {
-              callbacks.onStreamPart?.(part);
-              controller.enqueue(part);
-            },
-          }),
-        ),
+        stream: result.stream
+          .pipeThrough(
+            new TransformStream({
+              transform(part, controller) {
+                callbacks.onStreamPart?.(part);
+                controller.enqueue(part);
+              },
+            }),
+          )
+          .pipeThrough(callbacks.toolInputRetry.createStreamGuard()),
       };
     },
   };
@@ -1217,6 +1275,12 @@ async function createMastraAdapter(params: {
     const sandboxTools = params.options.sandbox
       ? createSandboxTools(params.options.sandbox)
       : {};
+    const toolSearchTool = getInAppAgentToolSearchTool(params.options.model);
+    const deferMcpTools = <TTool extends object>(
+      mcpTools: Record<string, TTool>,
+      shouldDefer?: (toolName: string) => boolean,
+    ) =>
+      toolSearchTool ? withDeferredLoading(mcpTools, shouldDefer) : mcpTools;
     const langfuseTools = withModelHiddenMcpResultMeta(
       withLangfuseMcpRateLimitWait({
         tools: prefixToolsetTools(
@@ -1255,16 +1319,24 @@ async function createMastraAdapter(params: {
       tools: {
         ...withInAppAgentToolApproval(
           {
-            ...withOptionalSilentMcpOutput({
-              tools: langfuseTools,
-              sandbox: params.options.sandbox,
-              onToolCallCompleted: params.options.onMcpToolCallCompleted,
-            }),
-            ...withOptionalSilentMcpOutput({
-              tools: prefixToolsetTools("langfuseDocs", toolsets.langfuseDocs),
-              sandbox: params.options.sandbox,
-              onToolCallCompleted: params.options.onMcpToolCallCompleted,
-            }),
+            ...deferMcpTools(
+              withOptionalSilentMcpOutput({
+                tools: langfuseTools,
+                sandbox: params.options.sandbox,
+                onToolCallCompleted: params.options.onMcpToolCallCompleted,
+              }),
+              isDeferredLangfuseMcpTool,
+            ),
+            ...deferMcpTools(
+              withOptionalSilentMcpOutput({
+                tools: prefixToolsetTools(
+                  "langfuseDocs",
+                  toolsets.langfuseDocs,
+                ),
+                sandbox: params.options.sandbox,
+                onToolCallCompleted: params.options.onMcpToolCallCompleted,
+              }),
+            ),
             [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
               projectId: params.options.productUrl.projectId,
               isV4Enabled: params.options.productUrl.isV4Enabled,
@@ -1293,7 +1365,7 @@ async function createMastraAdapter(params: {
       onEnd: params.onToolExecutionEnd,
       assertActive: params.options.automation?.assertActive,
     });
-    const tools = params.options.automation
+    const availableTools = params.options.automation
       ? Object.fromEntries(
           Object.entries(discoveredTools).filter(
             ([name, tool]) =>
@@ -1306,21 +1378,28 @@ async function createMastraAdapter(params: {
           ),
         )
       : discoveredTools;
+    // Tool search needs at least one tool that is not deferred. Halo's own
+    // tools, such as the product URL tool, are always loaded.
+    // The AI SDK types provider tools without the `id` Mastra keys on; the
+    // object carries it at runtime (`anthropic.tool_search_bm25_20251119`).
+    const tools: typeof availableTools = toolSearchTool
+      ? {
+          ...availableTools,
+          [toolSearchTool.name]:
+            toolSearchTool.tool as unknown as (typeof availableTools)[string],
+        }
+      : availableTools;
     params.onToolsAvailable?.(tools);
 
     const reasoningProviderOptions = getInAppAgentReasoningProviderOptions(
       params.options.model,
     );
 
-    // @ag-ui/mastra currently forwards only assistant, user, and tool
-    // messages. Keep approval outcomes as developer messages in the AG-UI
-    // transcript, while mirroring them through Mastra's model-facing
-    // instruction channel so the model receives the same higher-priority
-    // guidance on resumed runs.
-    let developerGuidance: string | undefined;
+    const toolInputRetry = createToolInputRetry();
     const model = withModelTracing(languageModel, {
       onStart: params.onModelCallStart,
       onStreamPart: params.onModelStreamPart,
+      toolInputRetry,
     });
     const workspace = new Workspace({
       skills: ["/skills"],
@@ -1332,14 +1411,15 @@ async function createMastraAdapter(params: {
     const agent = new Agent({
       id: "langfuse-in-app-assistant",
       name: ASSISTANT_TITLE,
-      instructions: () =>
-        [params.instructions, CONTEXT_TOOL_INSTRUCTION, developerGuidance]
-          .filter(Boolean)
-          .join("\n\n"),
+      instructions: [params.instructions, CONTEXT_TOOL_INSTRUCTION]
+        .filter(Boolean)
+        .join("\n\n"),
       model,
       tools,
       workspace,
       maxRetries: 2,
+      outputProcessors: [toolInputRetry.processor],
+      maxProcessorRetries: TOOL_INPUT_PROCESSOR_RETRIES,
       inputProcessors: [
         {
           id: "workspace-tracing",
@@ -1390,9 +1470,6 @@ async function createMastraAdapter(params: {
 
     return {
       adapter,
-      setDeveloperGuidance: (guidance: string | undefined) => {
-        developerGuidance = guidance;
-      },
       executeToolCall: async (
         approvalRequest: InAppAgentToolApprovalRequest,
         resumeData: ManualToolApprovalResumeData,
@@ -1535,6 +1612,9 @@ type MastraApprovalStreamChunk = {
   type?: string;
   runId?: string;
   payload?: {
+    output?: {
+      steps?: { tripwire?: { processorId?: string; reason?: string } }[];
+    };
     toolCallId?: string;
     toolName?: string;
     args?: unknown;
@@ -1573,6 +1653,14 @@ export function patchMastraToolErrors(adapter: MastraAgent) {
       ...processor,
       handleChunk(chunk: unknown) {
         const mastraChunk = chunk as MastraApprovalStreamChunk;
+
+        if (mastraChunk?.type === "finish") {
+          const tripwire = mastraChunk.payload?.output?.steps?.at(-1)?.tripwire;
+          if (tripwire?.processorId === TOOL_INPUT_RETRY_PROCESSOR_ID) {
+            callbacks.onError(new Error(tripwire.reason));
+            return true;
+          }
+        }
 
         if (mastraChunk?.type === "tool-error") {
           const {

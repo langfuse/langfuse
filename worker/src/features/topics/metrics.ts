@@ -43,7 +43,6 @@ type TopicErrorReason =
   | "unknown";
 
 export type TopicClaimSkipReason =
-  | "not_allowlisted"
   | "single_topic"
   | "incompatible"
   | "provisional"

@@ -344,6 +344,13 @@ const RowBlockSchema = z.strictObject({
   schema: z.literal("row@1"),
 });
 
+export const ReportRowEnvelopeSchema = z.object({
+  schema: z.literal("row@1"),
+  props: z.object({
+    children: z.array(z.unknown()),
+  }),
+});
+
 export type ReportBlock =
   | z.infer<
       | typeof StoredTextBlockSchema

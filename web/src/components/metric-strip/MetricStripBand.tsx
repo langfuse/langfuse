@@ -59,9 +59,9 @@ export const MetricStripBand = forwardRef<
     },
     ref,
   ) => (
-    // Ruled top and bottom: the strip reads as its own band
-    // instead of floating between the toolbar and the table header.
-    <div ref={ref} className="shrink-0 border-y">
+    // Ruled on top only: the table below closes the band with its own top
+    // border, so a bottom rule here would stack into a double line.
+    <div ref={ref} className="shrink-0 border-t">
       {!measured ? null : (
         // pt-2.5 keeps the metric switcher off the top rule; the label then
         // sits closer to its chart than to the band's edge.

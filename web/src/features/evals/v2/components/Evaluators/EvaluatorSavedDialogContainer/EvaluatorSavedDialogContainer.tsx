@@ -762,7 +762,6 @@ export function EvaluatorSavedDialogContainer({
               initialFilter: supportedRuleFilters,
             }
           : {})}
-        successNotification="none"
       />
     );
   }

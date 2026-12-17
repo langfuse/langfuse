@@ -293,6 +293,13 @@ encode/decode round-trip. The flat URL contract (`FilterState` + `searchQuery`
   interleave is preserved only in the recent-searches entry (`planCommit`'s
   `canonical`), not in the live bar.
 
+On authorized Tracing and Observations pages, `withAgentSearchField` exposes
+`agentName:` (alias `agent:`) and `isAgentRun:true`. `splitAgentSearchFilters`
+validates the single name and separates the selection from ordinary filters.
+The search bar and the filter sidebar's two agent facets share one name lookup
+and the same URL selection. Both send `agentScope` on the request. Clearing the
+run filter removes `requireRun`. Clearing both omits the scope.
+
 ## Host-provided query presets
 
 Views can inject complete-query sections through `EventsSearchBarRow`'s

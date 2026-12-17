@@ -39,6 +39,7 @@ import {
   InAppAgentSandboxEditArgsSchema,
   InAppAgentSandboxReadArgsSchema,
   InAppAgentSandboxWriteArgsSchema,
+  IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_SILENT_MCP_OUTPUT_TYPE,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_OPTIONS,
@@ -137,11 +138,12 @@ export function withOptionalSilentMcpOutput(params: {
 }): Record<string, Tool> {
   return Object.fromEntries(
     Object.entries(params.tools ?? {}).map(([toolName, tool]) => {
-      // A silenced renderWidget result would reach the drawer as a file
-      // pointer, without the chart its `_meta.widget` carries.
+      // Silenced drawer-rendered tool results reach the UI as a file pointer,
+      // dropping the payload needed to render charts or report link cards.
       if (
         !params.sandbox ||
-        toolName === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME
+        toolName === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME ||
+        toolName === IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME
       ) {
         return [toolName, tool];
       }
