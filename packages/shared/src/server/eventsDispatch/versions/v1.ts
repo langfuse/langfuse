@@ -151,6 +151,8 @@ const thread = z.object({
 const storedTranscriptV1Schema = z.object({
   threads: z.array(thread),
   truncated: z.literal(true).optional(),
+  /** Optional addition: objects written before it was added read as absent. */
+  finalOutput: jsonValue.optional(),
 }) satisfies z.ZodType<JsonValue>;
 
 export type StoredTranscriptV1 = z.infer<typeof storedTranscriptV1Schema>;

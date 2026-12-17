@@ -36,6 +36,8 @@ export const transcriptSchema = z.object({
   threads: z.array(threadSchema),
   /** The character limit shortened text or omitted messages. */
   truncated: z.literal(true).optional(),
+  /** Output of the run's root observation, which messages may not carry; long values are cut to text. */
+  finalOutput: z.json().optional(),
 });
 
 /** An ERROR observation, or a WARNING observation with a status message. */
