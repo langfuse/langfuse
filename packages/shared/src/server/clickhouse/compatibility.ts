@@ -317,7 +317,7 @@ export const initializeClickhouseCompatibility = async (): Promise<void> => {
 };
 
 const fetchClickHouseVersion = async (): Promise<string> => {
-  const client = createClient(getClickHouseVersionClientConfig());
+  const client = createClient(getClickHouseStartupClientConfig());
 
   try {
     const result = await client.query({
@@ -337,7 +337,8 @@ const fetchClickHouseVersion = async (): Promise<string> => {
   }
 };
 
-const getClickHouseVersionClientConfig =
+/** A short-lived client for the checks the worker and web run at startup. */
+export const getClickHouseStartupClientConfig =
   (): NodeClickHouseClientConfigOptions => {
     return {
       url: env.CLICKHOUSE_URL,

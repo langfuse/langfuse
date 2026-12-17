@@ -147,6 +147,10 @@ export {
   getDetectedClickHouseVersion,
   initializeClickhouseCompatibility,
 } from "./clickhouse/compatibility";
+export {
+  openClickhouseMigrationStateReader,
+  type ClickhouseMigrationState,
+} from "./clickhouse/migrationState";
 export * from "./clickhouse/schemaUtils";
 export * from "./clickhouse/schema";
 export * from "./clickhouse/clickhouseIdentifiers";

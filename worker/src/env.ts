@@ -856,6 +856,13 @@ const EnvSchema = z.object({
     .min(0)
     .max(120_000)
     .default(0),
+  // Before it touches the database, the worker waits until Postgres and
+  // ClickHouse have every migration bundled with it. Web applies them at its
+  // start, so during an upgrade a new worker would otherwise run against the
+  // old schema. Set to false when another process owns that ordering.
+  LANGFUSE_WORKER_WAIT_FOR_MIGRATIONS: z
+    .enum(["true", "false"])
+    .default("true"),
 });
 
 type ParsedEnv = z.infer<typeof EnvSchema>;
