@@ -2,7 +2,7 @@ import { env } from "@/src/env.mjs";
 import type { IconComponent } from "@langfuse/icons";
 import { SiClaude, SiOpenai } from "@langfuse/icons/si";
 
-import { imageMark } from "@/src/features/open-in-agent/fns/imageMark";
+import { imageMark } from "@/src/utils/imageMark";
 import type { CodingAgent } from "../types";
 
 // Files in public/ sit under the base path when one is set.

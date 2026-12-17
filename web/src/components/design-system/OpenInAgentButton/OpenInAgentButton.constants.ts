@@ -1,4 +1,10 @@
-import type { AgentTool } from "../types";
+import { env } from "@/src/env.mjs";
+import { imageMark } from "@/src/utils/imageMark";
+import type { IconComponent } from "@langfuse/icons";
+import { SiClaude, SiOpenai } from "@langfuse/icons/si";
+
+/** A coding tool that takes a prompt through a link and opens with it typed in. */
+export type AgentTool = "cursor" | "claudeCode" | "claudeDesktop" | "codex";
 
 type AgentToolInfo = {
   name: string;
@@ -41,3 +47,19 @@ export const AGENT_TOOL_ORDER: AgentTool[] = [
   "claudeDesktop",
   "codex",
 ];
+
+// Files in public/ sit under the base path when one is set.
+const AGENT_LOGOS = `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/assets/agent-logos`;
+
+/** Each tool's brand mark for the app; kept apart from the tool table, which the docs site copies as plain code. */
+export const AGENT_TOOL_MARKS: Record<AgentTool, IconComponent> = {
+  cursor: imageMark(`${AGENT_LOGOS}/cursor.png`, "CursorMark"),
+  claudeCode: SiClaude,
+  claudeDesktop: SiClaude,
+  codex: SiOpenai,
+};
+
+/** isAgentTool narrows a stored value back to a tool, so a stale or edited value is ignored. */
+export function isAgentTool(value: unknown): value is AgentTool {
+  return typeof value === "string" && Object.hasOwn(AGENT_TOOLS, value);
+}

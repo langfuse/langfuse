@@ -7,8 +7,10 @@ import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { isAgentTool } from "@/src/features/open-in-agent/fns/isAgentTool";
-import { type AgentTool } from "@/src/features/open-in-agent/types";
+import {
+  isAgentTool,
+  type AgentTool,
+} from "@/src/components/design-system/OpenInAgentButton/OpenInAgentButton";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
 import { ConnectedReportEntityPeek } from "./components/ConnectedReportEntityPeek/ConnectedReportEntityPeek";
 import { type ReportCtaConfig } from "./components/ReportDocument/components/ReportCtaBanner/ReportCtaBanner";

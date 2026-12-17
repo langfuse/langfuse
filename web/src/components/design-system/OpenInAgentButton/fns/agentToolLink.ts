@@ -1,5 +1,4 @@
-import { AGENT_TOOLS } from "../constants/agentTools";
-import type { AgentTool } from "../types";
+import { AGENT_TOOLS, type AgentTool } from "../OpenInAgentButton.constants";
 
 export type AgentToolLink =
   | { tool: AgentTool; name: string; href: string }

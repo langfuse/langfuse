@@ -1,13 +1,19 @@
+import { cva } from "class-variance-authority";
 import { Check, ChevronDown } from "@langfuse/icons";
 
 import {
   DropdownMenu,
   type DropdownMenuItemDefinition,
-} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { AGENT_TOOL_MARKS } from "../../constants/agentToolMarks";
-import { AGENT_TOOL_ORDER } from "../../constants/agentTools";
-import { agentToolLink, type AgentToolLink } from "../../fns/agentToolLink";
-import type { AgentTool } from "../../types";
+} from "../DropdownMenu/DropdownMenu";
+import {
+  AGENT_TOOL_MARKS,
+  AGENT_TOOL_ORDER,
+  isAgentTool,
+  type AgentTool,
+} from "./OpenInAgentButton.constants";
+import { agentToolLink, type AgentToolLink } from "./fns/agentToolLink";
+
+export { isAgentTool, type AgentTool };
 
 type OpenInAgentButtonProps = {
   prompt: string;
@@ -23,20 +29,49 @@ const NOTES: Partial<Record<AgentTool, string>> = {
   claudeCode: "In your terminal",
 };
 
-const VARIANT_CLASSES = {
-  secondary: {
-    container: "bg-secondary",
-    half: "text-secondary-foreground hover:bg-secondary/60 focus-visible:ring-ring inline-flex h-7 items-center gap-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none",
-    divider: "bg-border my-1.5 w-px",
-    iconColor: "foreground" as const,
+const containerVariants = cva(
+  "inline-flex items-stretch overflow-hidden rounded-md",
+  {
+    variants: {
+      variant: {
+        secondary: "bg-secondary",
+        primary: "bg-primary text-primary-foreground",
+      },
+    },
+    defaultVariants: {
+      variant: "secondary",
+    },
   },
-  primary: {
-    container: "bg-primary text-primary-foreground",
-    half: "text-primary-foreground hover:bg-primary/90 focus-visible:ring-foreground/20 inline-flex h-7 items-center gap-1.5 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none",
-    divider: "bg-primary-foreground/25 my-1.5 w-px",
-    iconColor: "inherit" as const,
+);
+
+const halfVariants = cva(
+  "inline-flex h-7 items-center gap-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none",
+  {
+    variants: {
+      variant: {
+        secondary:
+          "text-secondary-foreground hover:bg-secondary/60 focus-visible:ring-ring text-sm",
+        primary:
+          "text-primary-foreground hover:bg-primary/90 focus-visible:ring-foreground/20 text-xs",
+      },
+    },
+    defaultVariants: {
+      variant: "secondary",
+    },
   },
-};
+);
+
+const dividerVariants = cva("my-1.5 w-px", {
+  variants: {
+    variant: {
+      secondary: "bg-border",
+      primary: "bg-primary-foreground/25",
+    },
+  },
+  defaultVariants: {
+    variant: "secondary",
+  },
+});
 
 /** A tool's row in the menu: it opens the tool, or says why it can't. */
 function menuItem(
@@ -77,7 +112,7 @@ export function OpenInAgentButton({
   onOpenIn,
   variant = "secondary",
 }: OpenInAgentButtonProps) {
-  const styles = VARIANT_CLASSES[variant];
+  const iconColor = variant === "primary" ? "inherit" : "foreground";
   const links = AGENT_TOOL_ORDER.map((tool) => agentToolLink(tool, prompt));
   const opens = links.filter(
     (link): link is Extract<AgentToolLink, { href: string }> => "href" in link,
@@ -85,20 +120,18 @@ export function OpenInAgentButton({
   const main = opens.find((link) => link.tool === rememberedTool) ?? opens[0];
   const MainMark = main ? AGENT_TOOL_MARKS[main.tool] : null;
   return (
-    <span
-      className={`${styles.container} inline-flex items-stretch overflow-hidden rounded-md`}
-    >
+    <span className={containerVariants({ variant })}>
       {main && MainMark ? (
         <button
           type="button"
-          className={`${styles.half} rounded-l-md pr-2 pl-2`}
+          className={`${halfVariants({ variant })} rounded-l-md pr-2 pl-2`}
           onClick={() => onOpenIn(main.tool, main.href)}
         >
-          <MainMark size="base" color={styles.iconColor} aria-hidden="true" />
+          <MainMark size="base" color={iconColor} aria-hidden="true" />
           Open in {main.name}
         </button>
       ) : null}
-      <span aria-hidden="true" className={styles.divider} />
+      <span aria-hidden="true" className={dividerVariants({ variant })} />
       <DropdownMenu
         ariaLabel="Open in"
         placement="bottom-end"
@@ -108,14 +141,10 @@ export function OpenInAgentButton({
           <button
             type="button"
             aria-label="Choose where to open the prompt"
-            className={`${styles.half} rounded-r-md px-1.5`}
+            className={`${halfVariants({ variant })} rounded-r-md px-1.5`}
             {...getTriggerProps()}
           >
-            <ChevronDown
-              size="base"
-              color={styles.iconColor}
-              aria-hidden="true"
-            />
+            <ChevronDown size="base" color={iconColor} aria-hidden="true" />
           </button>
         )}
       </DropdownMenu>

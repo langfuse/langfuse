@@ -2,7 +2,7 @@ import { Check, Copy } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import type { AgentTool } from "../../types";
-import { OpenInAgentButton } from "../OpenInAgentButton/OpenInAgentButton";
+import { OpenInAgentButton } from "@/src/components/design-system/OpenInAgentButton/OpenInAgentButton";
 
 type PromptActionsProps = {
   prompt: string;
