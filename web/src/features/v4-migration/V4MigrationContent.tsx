@@ -457,7 +457,7 @@ export function V4MigrationAgentUpgradeSection({
         </RainbowButton>
         {promptCopyStatus.kind === "failed" && (
           <p role="status" className="text-destructive text-xs">
-            Couldn&apos;t copy to clipboard. Copy the prompt below instead.
+            {"Couldn't copy to clipboard. Copy the prompt below instead."}
           </p>
         )}
         <CodeBlockWithCopy

@@ -266,7 +266,7 @@ export const LogViewToolbar = memo(function LogViewToolbar({
                 role="status"
                 className="text-destructive px-1 text-xs whitespace-nowrap"
               >
-                Couldn&apos;t copy
+                {"Couldn't copy"}
               </span>
             )}
             <HoverCard

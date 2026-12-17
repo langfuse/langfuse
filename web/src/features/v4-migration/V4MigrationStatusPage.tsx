@@ -567,7 +567,7 @@ function V4MigrationStatusPageContent() {
           )}
           {promptCopyStatus.kind === "failed" && (
             <span role="status" className="text-destructive ml-1 text-xs">
-              (couldn&apos;t copy)
+              {"(couldn't copy)"}
             </span>
           )}
           : the agent updates your SDK and evals, and migrates your API calls,
