@@ -1,10 +1,14 @@
 # UBI 9 builder and ubi9-micro runtime, the same platform as web/worker.
 # Outbound TLS (provider APIs, Web, Redis, OTLP) and gateway cryptographic
 # operations (SigV4, HMAC, SHA-256, OTel ID CSPRNG) use rustls and aws-lc-rs
-# statically linked against aws-lc-fips-sys (AWS-LC-FIPS). The binary links no
-# system libcrypto, and the runtime image ships no OpenSSL. Set
-# LANGFUSE_REQUIRE_FIPS=true to restrict TLS to FIPS-approved cipher suites and
-# key-exchange groups and fail closed at startup if AWS-LC FIPS mode is inactive.
+# statically linked against aws-lc-fips-sys (AWS-LC-FIPS, CMVP #5596). Running
+# CMVP #5596 on UBI 9 is a user-affirmed port (the certificate's tested
+# operational environments are Amazon Linux 2023 on EC2 metal; vendor-affirmed
+# environments are N/A). The binary links no system libcrypto, and the runtime
+# image ships no OpenSSL. Set LANGFUSE_REQUIRE_FIPS=true to restrict TLS to
+# FIPS-approved AES-GCM suites and NIST P-256/P-384 key exchange, require HTTPS
+# for the Web control plane and outbound providers, and fail closed at startup
+# if AWS-LC FIPS mode is inactive.
 # The defaults are Red Hat's public UBI9 images, so the build needs no
 # credentials. Iron Bank serves the same content from an authenticated registry
 # with DoD provenance and scan attestations. Release builds opt in by overriding

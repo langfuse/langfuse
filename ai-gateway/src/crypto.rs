@@ -23,13 +23,34 @@ pub enum CryptoInitError {
     RustlsNotFips,
 }
 
+/// Identity of the linked AWS-LC cryptographic module for startup audit logging.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FipsModuleInfo {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub fips_version: Option<u32>,
+}
+
+/// Returns the name and version metadata of the linked AWS-LC module.
+pub fn fips_module_info() -> FipsModuleInfo {
+    FipsModuleInfo {
+        name: if aws_lc_rs::try_fips_mode().is_ok() {
+            "AWS-LC-FIPS"
+        } else {
+            "AWS-LC"
+        },
+        version: aws_lc_rs::awslc_version(),
+        fips_version: aws_lc_rs::fips_version(),
+    }
+}
+
 /// Installs the process-default rustls [`CryptoProvider`] backed by `aws-lc-rs`.
 ///
 /// Under [`FipsMode::Required`], verifies both AWS-LC FIPS mode and a FIPS-approved
-/// rustls provider and installs only FIPS-approved cipher suites and key-exchange
-/// groups (with TLS 1.2 Extended Master Secret required), failing closed otherwise.
-/// Under [`FipsMode::Standard`], installs `ALL_CIPHER_SUITES` and `DEFAULT_KX_GROUPS`,
-/// and TLS clients do not require Extended Master Secret.
+/// rustls provider and installs only FIPS-approved cipher suites and NIST P-256/P-384
+/// key-exchange groups (with TLS 1.2 Extended Master Secret required), failing closed
+/// otherwise. Under [`FipsMode::Standard`], installs `ALL_CIPHER_SUITES` and
+/// `DEFAULT_KX_GROUPS`, and TLS clients do not require Extended Master Secret.
 ///
 /// # Errors
 /// Returns [`CryptoInitError`] if [`FipsMode::Required`] is requested and either
@@ -58,7 +79,15 @@ pub fn init(mode: FipsMode) -> Result<(), CryptoInitError> {
 fn fips_provider() -> CryptoProvider {
     #[cfg(feature = "fips")]
     {
-        rustls::crypto::default_fips_provider()
+        let mut provider = rustls::crypto::default_fips_provider();
+        // Pin key exchange to NIST P-256 and P-384 so FIPS mode never negotiates
+        // X25519MLKEM768 (rustls concatenates X25519 + ML-KEM in Rust outside AWS-LC,
+        // and CMVP #5596 does not cover X25519).
+        provider.kx_groups = vec![
+            rustls_aws_lc_rs::kx_group::SECP256R1,
+            rustls_aws_lc_rs::kx_group::SECP384R1,
+        ];
+        provider
     }
     #[cfg(not(feature = "fips"))]
     {
@@ -173,11 +202,22 @@ mod tests {
                 .iter()
                 .all(rustls::SupportedCipherSuite::fips)
         );
-        assert!(fips.kx_groups.iter().all(|group| group.fips()));
+        assert_eq!(
+            fips.kx_groups
+                .iter()
+                .map(|group| group.name())
+                .collect::<Vec<_>>(),
+            vec![rustls::NamedGroup::secp256r1, rustls::NamedGroup::secp384r1]
+        );
 
         let config = client_config_for(fips);
         assert!(config.fips());
         assert!(config.require_ems);
+
+        let module = fips_module_info();
+        assert_eq!(module.name, "AWS-LC-FIPS");
+        assert!(!module.version.is_empty());
+        assert!(module.fips_version.is_some());
     }
 
     #[test]

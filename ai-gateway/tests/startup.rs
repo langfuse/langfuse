@@ -216,10 +216,12 @@ fn starts_when_fips_mode_is_required() {
         .expect("gateway must start with LANGFUSE_REQUIRE_FIPS=true")
         .unwrap();
     assert!(
-        lines
-            .iter()
-            .any(|line| line.contains("FIPS 140-3 mode active")),
-        "missing FIPS active log: {lines:?}"
+        lines.iter().any(|line| {
+            line.contains("FIPS 140-3 mode active")
+                && line.contains("fips_module=\"AWS-LC-FIPS\"")
+                && line.contains("awslc_version=")
+        }),
+        "missing FIPS active log with module identity: {lines:?}"
     );
     assert!(
         lines.iter().any(|line| line.contains("gateway listening")),

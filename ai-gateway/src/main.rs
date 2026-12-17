@@ -31,7 +31,13 @@ async fn run() -> Result<(), Box<dyn Error>> {
     crypto::init(config.fips_mode)?;
     let observability = observability::init(&config)?;
     if config.fips_mode == FipsMode::Required {
-        tracing::info!("FIPS 140-3 mode active");
+        let module = crypto::fips_module_info();
+        tracing::info!(
+            fips_module = module.name,
+            awslc_version = module.version,
+            fips_version = module.fips_version,
+            "FIPS 140-3 mode active"
+        );
     }
     if config.uses_deprecated_connection_drain_timeout_name {
         tracing::warn!(
