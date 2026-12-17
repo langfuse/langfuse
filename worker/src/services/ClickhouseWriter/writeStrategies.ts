@@ -38,6 +38,41 @@ export type ClickhouseWriteStrategyFactory<Row> = {
   create(): ClickhouseWriteStrategy<Row>;
 };
 
+function jsonInsertSettings(clickhouse_settings: { log_comment: string }) {
+  return {
+    ...clickhouse_settings,
+    // Sent with the insert only: a read-only ClickHouse profile
+    // rejects a request that changes a setting.
+    ...(env.LANGFUSE_CLICKHOUSE_BEST_EFFORT_DATETIME_PARSING === "true"
+      ? { date_time_input_format: "best_effort" as const }
+      : {}),
+  };
+}
+
+/**
+ * Insert JSON rows as an object-mode stream, so the client serializes them one
+ * at a time. An array is joined into a single string first, which fails with
+ * "RangeError: Invalid string length" once the rows exceed V8's maximum string
+ * length.
+ */
+export function insertJsonRowsStreamed(
+  client: ClickhouseClientType,
+  params: {
+    table: string;
+    records: RecordInsertType<TableName>[];
+    clickhouse_settings: { log_comment: string };
+  },
+): Promise<void> {
+  return client
+    .insert({
+      table: params.table,
+      format: "JSONEachRow",
+      values: Readable.from(params.records),
+      clickhouse_settings: jsonInsertSettings(params.clickhouse_settings),
+    })
+    .then(() => {});
+}
+
 const jsonWriteStrategy: ClickhouseWriteStrategy<RecordInsertType<TableName>> =
   {
     write(client, { table, records, clickhouse_settings }) {
@@ -46,14 +81,7 @@ const jsonWriteStrategy: ClickhouseWriteStrategy<RecordInsertType<TableName>> =
           table,
           format: "JSONEachRow",
           values: records,
-          clickhouse_settings: {
-            ...clickhouse_settings,
-            // Sent with the insert only: a read-only ClickHouse profile
-            // rejects a request that changes a setting.
-            ...(env.LANGFUSE_CLICKHOUSE_BEST_EFFORT_DATETIME_PARSING === "true"
-              ? { date_time_input_format: "best_effort" as const }
-              : {}),
-          },
+          clickhouse_settings: jsonInsertSettings(clickhouse_settings),
         })
         .then(() => {});
     },
