@@ -32,7 +32,8 @@
  * Whether a resolved key carries a large value fails closed: every node
  * carries what its children carry, except comparisons, AND/OR/NOT and the
  * functions and aggregates in {@link NON_CARRYING_CALLS}, whose results are
- * booleans, numbers, positions or keys.
+ * booleans, numbers, positions or hashes, and `mapKeys` of a table's map
+ * column.
  *
  * Runs before routing, so it reads the logical `events` and
  * `events_truncated` relations the call site wrote. Aggregates that collect
