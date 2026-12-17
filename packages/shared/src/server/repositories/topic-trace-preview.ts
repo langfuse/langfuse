@@ -237,7 +237,7 @@ async function summaryCoverage(input: PreviewInput) {
   }));
 }
 
-function isPreviewLimit(error: unknown) {
+export function isPreviewLimit(error: unknown) {
   return (
     (error instanceof Error &&
       "type" in error &&

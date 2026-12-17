@@ -1,9 +1,14 @@
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import type { FilterState } from "../../types";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
 import { literal, toUnixTimestamp64Milli } from "../query-ast/extensions";
 import { excludeInternalEvalEnvironments } from "../topics/clickhouse";
-import { matchesRule, previewSettings } from "./topic-trace-preview";
+import {
+  isPreviewLimit,
+  matchesRule,
+  previewSettings,
+} from "./topic-trace-preview";
 
 /**
  * The most recently active sessions with an observation in `[from, to)` that
@@ -45,6 +50,13 @@ export async function getSessionSamplesFromEvents({
     clickhouseConfigs: {
       request_timeout: (previewSettings.max_execution_time + 15) * 1000,
     },
+  }).catch((error: unknown) => {
+    if (isPreviewLimit(error)) {
+      throw new InvalidRequestError(
+        "Session samples exceeded query limits. Narrow the time window or add filters.",
+      );
+    }
+    throw error;
   });
   return rows.map((row) => ({
     sessionId: row.session_id,
