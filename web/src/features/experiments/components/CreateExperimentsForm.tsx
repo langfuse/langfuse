@@ -345,7 +345,7 @@ export const CreateExperimentsForm = ({
                     </Button>
                     <Button
                       aria-label="Edit remote trigger settings"
-                      className="rounded-l-none rounded-r-md border-l-2 px-2"
+                      className="rounded-l-none rounded-r-sm border-l-2 px-2"
                       title={
                         !hasDatasetAccess
                           ? "You do not have permission to configure remote experiments"
