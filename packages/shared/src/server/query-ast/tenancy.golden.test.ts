@@ -4,7 +4,7 @@ import { expressionBuilder, type Expression, type SqlBool } from "kysely";
 import { describe, expect, it } from "vitest";
 
 import {
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   substituteNamedParams,
 } from "../repositories/__tests__/goldenHarness";
@@ -188,16 +188,6 @@ describe("tenancy pass alone: what it does not scope", () => {
   });
 });
 
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseLocalAvailable()) {
-  console.warn(
-    "[tenancy] `clickhouse local` unavailable — skipping row-level tenancy checks.",
-  );
-}
-
 // Both projects hold trace `t1`, so a join on the trace id pairs rows across
 // projects unless each side is scoped; `t2` and `t3` exist in the other
 // project only. Trace `proj-a` pairs only with the other project's
@@ -302,8 +292,9 @@ function projectsRead(compiled: {
   return output === "" ? [] : output.split("\n").map((row) => row.split("\t"));
 }
 
-describeWithClickhouseLocal(
+describeGolden(
   "tenancy pass alone: rows of other projects",
+  { needs: "local" },
   () => {
     it("are read by the unscoped fixture query", () => {
       // Without the pass the fixture pairs rows across projects, so the checks

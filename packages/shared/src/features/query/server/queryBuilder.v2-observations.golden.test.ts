@@ -21,15 +21,7 @@
 //
 // `inputCost` / `outputCost` share the `inputTokens` template and have no
 // case.
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { env } from "../../../env";
 import type { Condition } from "../../../server/repositories/events-predicate";
@@ -37,9 +29,8 @@ import { agentScopeConditions } from "../../agentScope/server/agentScopeConditio
 import { granularities, metricAggregations, type QueryType } from "../types";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "../../../server/repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse.
@@ -94,16 +85,6 @@ async function golden(
     extraEventsConditions,
   });
   return normalizeCapturedQueries(capturedQueries);
-}
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
 }
 
 // One measure per way its SQL template interacts with `@@AGG@@` substitution
@@ -438,7 +419,7 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   ],
 ];
 
-describeWithClickhouse("golden: executeQuery v2 observations", () => {
+describeGolden("golden: executeQuery v2 observations", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
 
@@ -449,7 +430,6 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
   afterAll(() => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
   });
-  beforeEach(resetCaptures);
 
   describe("bucketing", () => {
     it("build bucket=none", async () => {
