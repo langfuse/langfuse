@@ -34,6 +34,7 @@ import { prepareNameForSave } from "@/src/features/evals/v2/fns/prepareNameForSa
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
 import { traceTranscriptAssignments } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { resolveInitialRuleFilters } from "./resolveInitialRuleFilters";
 
 export function CreateRuleDialogContent({
@@ -74,17 +75,21 @@ export function CreateRuleDialogContent({
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const observationTargetObject =
     targetObject === EvalTargetObject.TRACE_TRANSCRIPT
       ? undefined
       : targetObject;
   const [ruleSetupStore] = useState(() => {
     const ruleTargetObject =
-      traceEvalsAvailable &&
-      (initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT ||
-        targetObject === EvalTargetObject.TRACE_TRANSCRIPT)
-        ? EvalTargetObject.TRACE_TRANSCRIPT
-        : (observationTargetObject ?? EvalTargetObject.EVENT);
+      sessionEvalsAvailable &&
+      initialTargetObject === EvalTargetObject.SESSION_TRANSCRIPT
+        ? EvalTargetObject.SESSION_TRANSCRIPT
+        : traceEvalsAvailable &&
+            (initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT ||
+              targetObject === EvalTargetObject.TRACE_TRANSCRIPT)
+          ? EvalTargetObject.TRACE_TRANSCRIPT
+          : (observationTargetObject ?? EvalTargetObject.EVENT);
     const defaultFilterFor = (target: EvalTargetObject): FilterState =>
       resolveInitialRuleFilters(
         isTranscriptTargetObject(target) && target !== ruleTargetObject
