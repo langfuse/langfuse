@@ -683,7 +683,7 @@
     --header: 0 0% 2%;
     --header-foreground: var(--foreground);
 
-    /* Hairline must read on EVERY surface tier, including popover (12%). */
+    /* Hairline. Faintest on the popover tier (12%), about 1.13:1 there. */
     --border: 0 0% 16%;
     --border-contrast: 0 0% 26%;
     --line-dotted: 0 0% 42%;
