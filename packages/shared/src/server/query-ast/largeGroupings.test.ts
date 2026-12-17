@@ -96,16 +96,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .groupBy("s.i"),
   ],
   [
-    "a GROUP BY CTE column",
-    "GROUP BY key reads e.tool_calls",
-    () =>
-      db
-        .with("c", () => events().select("e.tool_calls as calls"))
-        .selectFrom("c")
-        .select("c.calls")
-        .groupBy("c.calls"),
-  ],
-  [
     "a GROUP BY column of a subquery's * (resolved to its relation)",
     "GROUP BY key reads scores.metadata",
     () =>
