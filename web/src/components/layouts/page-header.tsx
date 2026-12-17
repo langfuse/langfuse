@@ -1,5 +1,5 @@
 /* eslint-disable @repo/no-style-props, @repo/component-file-structure */
-import { type LangfuseItemType } from "@/src/components/ItemBadge";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { EntityTitle } from "@/src/components/EntityTitle";
 import {
   EntityTitleTabs,
