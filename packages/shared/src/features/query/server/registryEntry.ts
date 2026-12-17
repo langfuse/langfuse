@@ -33,11 +33,6 @@ export type ScalarDimensionEntry<B> = {
   array?: undefined;
   expression: Read<unknown, B>;
   filter: ScalarFieldLowering<B>;
-  /**
-   * The value reads a large column (a metadata value) but stays short, so
-   * grouping by it is exempt from the large-grouping check (`AstView`).
-   */
-  groupsByLargeValue?: true;
 };
 
 /** `events_full` keeps an ngram index on `lower(<col>)` (see `ScalarFieldLowering`). */

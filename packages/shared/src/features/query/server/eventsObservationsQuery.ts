@@ -117,10 +117,6 @@ export const eventsObservationsAstView = defineAstView<
     }),
   dimension: astObservationsDimension,
   measure: astObservationsMeasure,
-  groupsByLargeValue: (dimension) => {
-    const entry = eventsObservationsDimension(dimension.name);
-    return !entry.array && entry.groupsByLargeValue === true;
-  },
   bucketValues: () => ({
     time: observationsEb.ref("e.start_time"),
     entity: (field) =>

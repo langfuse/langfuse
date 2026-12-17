@@ -16,6 +16,8 @@
  *                     -- names a FROM-subquery or CTE column that selects it
  *     group by arrayJoin(e.metadata_names)                          -- allowed: keys
  *     group by toBool(s.metadata['evaluator_test'] = 'true')        -- allowed: a boolean
+ *     group by e.metadata_values[indexOf(e.metadata_names,
+ *       'langfuse.gateway.api_key.owner.user_id')]  -- allowed: a short key
  *
  * A key resolves as ClickHouse resolves it, first match wins:
  * 1. a lambda parameter;
@@ -34,8 +36,9 @@
  * Whether a resolved key carries a large value fails closed: every node
  * carries what its children carry, except comparisons, AND/OR/NOT and the
  * functions and aggregates in {@link NON_CARRYING_CALLS}, whose results are
- * booleans, numbers, positions or hashes, and `mapKeys` of a table's map
- * column.
+ * booleans, numbers, positions or hashes, `mapKeys` of a table's map
+ * column, and the value of a {@link SHORT_METADATA_KEYS} key
+ * ({@link isShortMetadataLookup}).
  *
  * Runs before routing, so it reads the logical `events` and
  * `events_truncated` relations the call site wrote. Aggregates that collect
@@ -68,6 +71,7 @@ import {
 import { cteName } from "./ctes";
 import { QueryCompileError } from "./errors";
 import {
+  ArrayIndexNode,
   GroupingSetsNode,
   ParametricAggregateNode,
   isRawReference,
@@ -75,7 +79,11 @@ import {
   type ClickHouseSelectQueryNode,
 } from "./nodes";
 import { isPlainAlias, selectRelations, type Relation } from "./relations";
-import { LARGE_VALUE_COLUMN_SETS, TABLE_BIND_TYPES } from "./schema";
+import {
+  LARGE_VALUE_COLUMN_SETS,
+  SHORT_METADATA_KEYS,
+  TABLE_BIND_TYPES,
+} from "./schema";
 
 /**
  * Comparison and logical operators: their result is a boolean, whatever the
@@ -377,6 +385,9 @@ function carriedRead(
     return firstCarried(node.aggregated, resolution);
   }
   const custom: { kind: string } = node;
+  if (ArrayIndexNode.is(custom) && isShortMetadataLookup(custom, resolution)) {
+    return undefined;
+  }
   if (ParametricAggregateNode.is(custom)) {
     if (NON_CARRYING_CALLS.has(custom.func.name)) return undefined;
     return firstCarried(custom.args, resolution);
@@ -431,6 +442,52 @@ function paramName(node: OperationNode): string {
   throw new QueryCompileError(
     "The large-grouping check cannot read a lambda parameter that is not a plain name.",
   );
+}
+
+/**
+ * Whether `node` looks up a {@link SHORT_METADATA_KEYS} key by a constant
+ * name on a table's metadata columns, as `metadataValue` and
+ * `firstMetadataValue` build it:
+ *
+ *     mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values))['k']
+ *     e.metadata_values[indexOf(e.metadata_names, 'k')]
+ *
+ * Their marker vouches that the arrays are one relation's `metadata_names`
+ * and `metadata_values`. Every reference must also be a table column: a CTE
+ * or subquery may output any value as `metadata_values`.
+ */
+function isShortMetadataLookup(
+  node: ArrayIndexNode,
+  resolution: Resolution,
+): boolean {
+  if (!node.metadataLookup) return false;
+  const key = metadataLookupKey(node);
+  if (
+    key === undefined ||
+    !ValueNode.is(key) ||
+    typeof key.value !== "string" ||
+    !SHORT_METADATA_KEYS.has(key.value)
+  ) {
+    return false;
+  }
+  let tableColumns = true;
+  walkNodes([node.array, node.index], (child) => {
+    if (ReferenceNode.is(child)) {
+      if (!isTableColumn(child, resolution)) tableColumns = false;
+      return false;
+    }
+    if (ColumnNode.is(child)) tableColumns = false;
+  });
+  return tableColumns;
+}
+
+/** The key of a metadata lookup: the map subscript, or the `indexOf` element. */
+function metadataLookupKey(node: ArrayIndexNode): OperationNode | undefined {
+  if (FunctionNode.is(node.array)) return node.index;
+  if (FunctionNode.is(node.index) && node.index.func === "indexOf") {
+    return node.index.arguments[1];
+  }
+  return undefined;
 }
 
 /**

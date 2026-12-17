@@ -28,6 +28,8 @@
  *    failure prints the `defineTable` line to paste.
  */
 
+import { AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY } from "../../features/ai-gateway/constants";
+
 /**
  * ClickHouse column types the registry understands. Each maps to a TS row type
  * (for Kysely), a bind type (for the compiler) and a coarse runtime category
@@ -425,6 +427,17 @@ export const LARGE_VALUE_COLUMN_SETS: Record<
     new Set<string>(columns),
   ]),
 );
+
+/**
+ * Events metadata keys whose values are short ids Langfuse writes, never the
+ * caller. `largeGroupings.ts` lets a key read the value of one of them,
+ * looked up with `metadataValue` / `firstMetadataValue` by a constant name
+ * on a table's `metadata_values`: its groups are as few and as short as the
+ * ids. Any other metadata value stays a large value.
+ */
+export const SHORT_METADATA_KEYS: ReadonlySet<string> = new Set([
+  AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+]);
 
 const TABLE_REGISTRY = {
   traces: defineTable({

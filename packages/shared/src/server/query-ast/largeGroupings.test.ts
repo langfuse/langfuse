@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  AI_GATEWAY_KEY_ID_METADATA_KEY,
+  AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+} from "../../features/ai-gateway/constants";
+
 import { compileClickhouseQuery, type ClickhouseCompilable } from "./compile";
 import { getClickhouseKysely } from "./dialect";
 import { QueryCompileError } from "./errors";
@@ -8,6 +13,7 @@ import {
   anyValue,
   arrayJoin,
   arrayMap,
+  firstMetadataValue,
   lengthUTF8,
   limitBy,
   mapFromArrays,
@@ -229,9 +235,71 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .select("c.a")
         .groupBy("c.a"),
   ],
+  [
+    "a metadata value of a key not declared short",
+    "GROUP BY key reads e.metadata_values",
+    () =>
+      events()
+        .select("e.trace_id")
+        .groupBy((eb) =>
+          firstMetadataValue(
+            eb.ref("e.metadata_names"),
+            eb.ref("e.metadata_values"),
+            literal(AI_GATEWAY_KEY_ID_METADATA_KEY),
+          ),
+        ),
+  ],
+  [
+    "a short key's lookup over a subquery that outputs a large column as metadata_values",
+    "GROUP BY key reads e.experiment_metadata_values",
+    () =>
+      db
+        .selectFrom(
+          events()
+            .select([
+              "e.metadata_names",
+              "e.experiment_metadata_values as metadata_values",
+            ])
+            .as("x"),
+        )
+        .select("x.metadata_names")
+        .groupBy((eb) =>
+          firstMetadataValue(
+            eb.ref("x.metadata_names"),
+            eb.ref("x.metadata_values"),
+            literal(AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY),
+          ),
+        ),
+  ],
 ];
 
 const ALLOWED: [string, () => ClickhouseCompilable][] = [
+  [
+    "a short metadata key's value (firstMetadataValue, through its alias)",
+    () =>
+      events()
+        .select((eb) =>
+          firstMetadataValue(
+            eb.ref("e.metadata_names"),
+            eb.ref("e.metadata_values"),
+            literal(AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY),
+          ).as("owner"),
+        )
+        .groupBy("owner"),
+  ],
+  [
+    "a short metadata key's value (metadataValue)",
+    () =>
+      events()
+        .select("e.trace_id")
+        .groupBy((eb) =>
+          metadataValue(
+            eb.ref("e.metadata_names"),
+            eb.ref("e.metadata_values"),
+            AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+          ),
+        ),
+  ],
   [
     "metadata keys",
     () => events().select("e.trace_id").groupBy("e.metadata_names"),
