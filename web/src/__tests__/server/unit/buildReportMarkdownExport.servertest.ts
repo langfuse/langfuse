@@ -7,6 +7,7 @@ import {
 import { type ReportBlock } from "@/src/features/reports/schema";
 import {
   buildReportMarkdownExport,
+  MAX_EXPORT_UNCOMPRESSED_BYTES,
   type ReportExportSnapshot,
 } from "@/src/features/reports/server/fns/buildReportMarkdownExport";
 
@@ -638,7 +639,10 @@ describe("buildReportMarkdownExport", () => {
   });
 
   it("rejects exports exceeding the pre-compression uncompressed byte budget with HTTP 413", () => {
-    const hugeChunk = "a".repeat(5 * 1024 * 1024);
+    const docCount = 5;
+    const chunkBytes =
+      Math.ceil(MAX_EXPORT_UNCOMPRESSED_BYTES / docCount) + 1024;
+    const hugeChunk = "a".repeat(chunkBytes);
     const hugeDoc = (id: string) => ({
       documentId: id,
       title: `Doc ${id}`,

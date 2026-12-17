@@ -163,7 +163,7 @@ function buildInboxReadme({
   return `${heading}\n\n${table}\n`;
 }
 
-const MAX_EXPORT_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
+export const MAX_EXPORT_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
 
 function assertWithinExportByteBudget(bytes: number): void {
   if (bytes > MAX_EXPORT_UNCOMPRESSED_BYTES) {

@@ -32,7 +32,7 @@ import { readRevisionDocuments } from "./reportDocuments";
 import { getReportAppOrigin } from "./reportEntityLinksService";
 
 const MAX_LIVE_BLOCK_CONCURRENCY = 4;
-const MAX_EXPORT_LIVE_BLOCKS = 50;
+export const MAX_EXPORT_LIVE_BLOCKS = 50;
 
 const REPORT_DOCUMENT_NOT_FOUND_MESSAGE = "Report document not found.";
 const NO_VISIBLE_DOCUMENTS_MESSAGE =

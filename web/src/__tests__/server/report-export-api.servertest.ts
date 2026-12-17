@@ -12,6 +12,7 @@ import * as checkProjectAccess from "@/src/features/rbac/utils/checkProjectAcces
 import handler from "@/src/pages/api/reports/[reportId]/export";
 import { type ReportBlock } from "@/src/features/reports/schema";
 import { saveDraft } from "@/src/features/reports/server/services/reportService";
+import { MAX_EXPORT_LIVE_BLOCKS } from "@/src/features/reports/server/services/reportExportService";
 
 const { mockGetServerAuthSession } = vi.hoisted(() => ({
   mockGetServerAuthSession: vi.fn(),
@@ -391,7 +392,7 @@ describe("GET /api/reports/[reportId]/export", () => {
     const owner = await createTestUser();
     const ownerSession = sessionFor({ userId: owner.id, orgId, projectId });
     const chartBlocks: Parameters<typeof toJsonl>[0] = Array.from(
-      { length: 51 },
+      { length: MAX_EXPORT_LIVE_BLOCKS + 1 },
       (_, index) => ({
         id: `chart-${index + 1}`,
         schema: "chart@1",
