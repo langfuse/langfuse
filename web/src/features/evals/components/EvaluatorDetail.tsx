@@ -1,7 +1,9 @@
 import * as React from "react";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 import { useRouter } from "next/router";
-import { ErrorPage } from "@/src/components/ErrorPage";
+import { EvaluatorLoadErrorPage } from "@/src/features/evals/components/EvaluatorLoadErrorPage";
+import { EvaluatorRefreshErrorBanner } from "@/src/features/evals/components/EvaluatorRefreshErrorBanner";
+import { resolveEvaluatorDetailLoadState } from "@/src/features/evals/utils/evaluatorDetailLoadState";
 import EvalLogTable from "@/src/features/evals/components/EvalLogTable";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
@@ -61,81 +63,38 @@ export const EvaluatorDetail = () => {
     },
   );
 
-  if (evaluator.isPending) {
+  const backHref = `/project/${projectId}/evals/legacy`;
+  const loadState = resolveEvaluatorDetailLoadState({
+    isPending: evaluator.isPending,
+    isError: evaluator.isError,
+    hasData: Boolean(evaluator.data),
+    isMissingEntity: evaluator.data?.evalTemplate === null,
+    error: evaluator.error,
+  });
+
+  if (loadState.kind === "loading") {
     return <div className="p-3">Loading...</div>;
   }
 
-  if (evaluator.isError) {
-    const httpStatus = evaluator.error.data?.httpStatus;
-    const code = evaluator.error.data?.code;
-    if (
-      httpStatus === 401 ||
-      httpStatus === 403 ||
-      code === "UNAUTHORIZED" ||
-      code === "FORBIDDEN"
-    ) {
-      return (
-        <ErrorPage
-          title="Access denied"
-          message="You don't have access to this evaluator."
-          additionalButton={{
-            label: "Back to evaluators",
-            variant: "secondary",
-            href: `/project/${projectId}/evals/legacy`,
-          }}
-        />
-      );
-    }
-
-    if (httpStatus === 404 || code === "NOT_FOUND") {
-      return (
-        <ErrorPage
-          title="Evaluator not found"
-          message="This evaluator doesn't exist or has been deleted."
-          additionalButton={{
-            label: "Back to evaluators",
-            variant: "primary",
-            href: `/project/${projectId}/evals/legacy`,
-          }}
-        />
-      );
-    }
-
+  if (loadState.kind === "error") {
     return (
-      <ErrorPage
-        title="Couldn't load evaluator"
-        message="Something went wrong while loading this evaluator. Please try again."
-        additionalButtons={[
-          {
-            label: "Retry",
-            variant: "primary",
-            isLoading: evaluator.isFetching,
-            onClick: () => {
-              evaluator.refetch();
-            },
-          },
-          {
-            label: "Back to evaluators",
-            variant: "secondary",
-            href: `/project/${projectId}/evals/legacy`,
-          },
-        ]}
+      <EvaluatorLoadErrorPage
+        backHref={backHref}
+        error={evaluator.error}
+        isRetrying={evaluator.isFetching}
+        onRetry={() => {
+          evaluator.refetch();
+        }}
       />
     );
   }
 
-  if (!evaluator.data || evaluator.data.evalTemplate === null) {
-    return (
-      <ErrorPage
-        title="Evaluator not found"
-        message="This evaluator doesn't exist or has been deleted."
-        additionalButton={{
-          label: "Back to evaluators",
-          variant: "primary",
-          href: `/project/${projectId}/evals/legacy`,
-        }}
-      />
-    );
+  if (
+    loadState.kind === "not_found" ||
+    !evaluator.data ||
+    evaluator.data.evalTemplate === null
+  ) {
+    return <EvaluatorLoadErrorPage backHref={backHref} errorKind="not_found" />;
   }
 
   if (allTemplates.isLoading || !allTemplates.data) {
@@ -199,6 +158,17 @@ export const EvaluatorDetail = () => {
     >
       {existingEvaluator && (
         <div className="flex h-full flex-col overflow-hidden">
+          {loadState.refreshError && (
+            <div className="mx-3 mt-3">
+              <EvaluatorRefreshErrorBanner
+                error={loadState.refreshError}
+                isRetrying={evaluator.isFetching}
+                onRetry={() => {
+                  evaluator.refetch();
+                }}
+              />
+            </div>
+          )}
           {filterValidation && !filterValidation.isValid && (
             <div className="mx-3 mt-3">
               <Banner variant="error" title="Unsupported filters">

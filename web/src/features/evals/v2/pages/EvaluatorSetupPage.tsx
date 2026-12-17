@@ -51,6 +51,8 @@ import {
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
+import { EvaluatorRefreshErrorBanner } from "@/src/features/evals/components/EvaluatorRefreshErrorBanner";
+import type { EvaluatorRefreshError } from "@/src/features/evals/utils/evaluatorDetailLoadState";
 import { formatReactivationError } from "@/src/features/evals/utils/formatReactivationError";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
@@ -205,6 +207,11 @@ export function EvaluatorSetupPage(
         projectId: string;
         initialEvaluator: InitialEvaluator;
         initialTargetObject?: EvaluatorTargetObject;
+        refreshError?: {
+          error: EvaluatorRefreshError;
+          isRetrying: boolean;
+          onRetry: () => void;
+        } | null;
       },
 ) {
   const { projectId } = props;
@@ -352,6 +359,7 @@ export function EvaluatorSetupPage(
   const hasRequestedName = useRef(false);
   const saveInFlightRef = useRef(false);
   const hasCreatedRef = useRef(false);
+  const isMountedRef = useRef(true);
   const savedConfirmationTimerRef = useRef<ReturnType<
     typeof setTimeout
   > | null>(null);
@@ -363,7 +371,9 @@ export function EvaluatorSetupPage(
   const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (savedConfirmationTimerRef.current) {
         clearTimeout(savedConfirmationTimerRef.current);
       }
@@ -618,6 +628,7 @@ export function EvaluatorSetupPage(
     saveInFlightRef.current = true;
     setSaveInFlight(true);
     setIsRecentlySaved(false);
+    let showSavedOnComplete = false;
     try {
       let state = evaluatorSetupStore.getState();
       const metadata = await prepareEvaluatorMetadataForSave({
@@ -723,7 +734,7 @@ export function EvaluatorSetupPage(
             : {}),
         });
         initialSnapshot.current = getCurrentSnapshot(state);
-        showSavedConfirmation();
+        showSavedOnComplete = true;
         utils.evalsV2.get.setData(
           { projectId, evaluatorId: evaluator.id },
           (current) =>
@@ -773,6 +784,7 @@ export function EvaluatorSetupPage(
           router.pathname !== "/project/[projectId]/evals/[evaluatorId]" ||
           router.query.evaluatorId !== evaluator.id
         ) {
+          showSavedOnComplete = false;
           await router.push(canonicalPath);
         }
         return;
@@ -840,6 +852,9 @@ export function EvaluatorSetupPage(
     } finally {
       saveInFlightRef.current = false;
       setSaveInFlight(false);
+      if (showSavedOnComplete && isMountedRef.current) {
+        showSavedConfirmation();
+      }
     }
   };
 
@@ -1111,6 +1126,15 @@ export function EvaluatorSetupPage(
                   setTimeRange={setTimeRange}
                 />
                 {traceEvalsAvailable ? <EvaluatorSetupFeedbackBanner /> : null}
+                {props.mode === "edit" && props.refreshError ? (
+                  <div className="mx-3 mt-3">
+                    <EvaluatorRefreshErrorBanner
+                      error={props.refreshError.error}
+                      isRetrying={props.refreshError.isRetrying}
+                      onRetry={props.refreshError.onRetry}
+                    />
+                  </div>
+                ) : null}
                 {initialEvaluator?.blockedAt && !draftResolvesEvaluatorBlock ? (
                   <div className="mx-3 mt-3">
                     <EvaluatorBlockedBanner
