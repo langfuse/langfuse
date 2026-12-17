@@ -1,4 +1,10 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   FloatingFocusManager,
   FloatingOverlay,
@@ -43,6 +49,8 @@ export function ShellSidebar({
   );
   const [popoverContainer, setPopoverContainer] =
     useState<HTMLDivElement | null>(null);
+  const [scrollport, setScrollport] = useState<HTMLDivElement | null>(null);
+  const [scrollbarInlineSize, setScrollbarInlineSize] = useState(0);
   const { refs, elements, context } = useFloating({
     open: isModal,
     onOpenChange: setMobileOpen,
@@ -73,13 +81,29 @@ export function ShellSidebar({
     };
   }, [elements.floating, isModal, modalContainer, popoverContainer]);
 
+  // A space-taking scrollbar narrows the scrollport's content box when it
+  // appears; the collapsed rail widens by it so the icons never scroll sideways.
+  useEffect(() => {
+    if (!scrollport || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      setScrollbarInlineSize(scrollport.offsetWidth - scrollport.clientWidth);
+    });
+    observer.observe(scrollport);
+    return () => observer.disconnect();
+  }, [scrollport]);
+
+  const railStyle = {
+    "--sidebar-scrollbar-inline-size": `${scrollbarInlineSize}px`,
+  } as CSSProperties;
+
   return (
-    <SidebarSurfaceProvider surface={mode}>
+    <SidebarSurfaceProvider surface={mode} scrollportRef={setScrollport}>
       <div
         aria-hidden="true"
         data-sidebar="sidebar"
         data-sidebar-mode={mode}
         className={motion.gutter}
+        style={railStyle}
       />
       <Layer name="panel">
         {isModal && <FloatingOverlay lockScroll aria-hidden="true" />}
@@ -103,6 +127,7 @@ export function ShellSidebar({
             tabIndex={-1}
             data-sidebar-mode={mode}
             data-mobile-open={isMobileOpen}
+            style={railStyle}
             className={cn(
               "bg-sidebar text-sidebar-foreground border-sidebar-border top-banner-offset fixed bottom-0 left-0 flex flex-col border-r",
               motion.surface,
