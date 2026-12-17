@@ -132,7 +132,6 @@ function TracePanelNavigationHeaderExpanded({
     graphAvailability,
     isLoading: isGraphLoading,
     isError: isGraphError = false,
-    isTooLargeError: isGraphTooLarge = false,
   } = useTraceGraphData();
   const [viewMode, setViewMode] = useQueryParam("view", StringParam);
   const capture = usePostHogClientCapture();
@@ -192,9 +191,7 @@ function TracePanelNavigationHeaderExpanded({
   // falls back to tree.
   const graphResolved = isGraphViewAvailable || isGraphLoading || isGraphError;
   const graphDisabledReason =
-    graphAvailability.available ||
-    isGraphLoading ||
-    (isGraphError && !isGraphTooLarge)
+    graphAvailability.available || isGraphLoading || isGraphError
       ? undefined
       : GRAPH_UNAVAILABLE_COPY[graphAvailability.reason];
   const activeView: TraceViewMode =
