@@ -6,7 +6,7 @@ import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Search, Trash, X } from "@langfuse/icons";
-import { getRelativeTimestampFromNow } from "@/src/utils/dates";
+import { formatRelativeTimestampFromNow } from "@/src/fns/formatting/formatRelativeTimestampFromNow";
 import { stripMarkdown } from "@/src/utils/markdown";
 import { ReactionBar } from "../ReactionBar";
 import { ReactionPicker } from "../ReactionPicker";
@@ -174,7 +174,7 @@ export function CommentConversation({
                 comment.authorUserName ?? comment.authorUserId ?? "User"
               }
               authorImage={comment.authorUserImage}
-              timestamp={getRelativeTimestampFromNow(comment.createdAt)}
+              timestamp={formatRelativeTimestampFromNow(comment.createdAt)}
               content={comment.content}
               highlighted={highlightedCommentId === comment.id}
               isOwnComment={currentUserId === comment.authorUserId}
