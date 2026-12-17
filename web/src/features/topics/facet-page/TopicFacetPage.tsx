@@ -7,6 +7,7 @@ import Page from "@/src/components/layouts/Page";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Spinner } from "@/src/components/layouts/Spinner";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
@@ -113,7 +114,7 @@ function facetKind(facet: TopicFacet) {
   const labeled = facet.versions.some(
     (version) => version.version === latest && version.outputDefinition?.labels,
   );
-  return `${facet.isBuiltIn ? "built-in" : "custom"} · ${labeled ? "summary + labels" : "summary"}`;
+  return `${facet.isBuiltIn ? "Built-in" : "Custom"}, ${labeled ? "summary and labels" : "summary only"}`;
 }
 
 function TopicFacetPageContent({
@@ -274,11 +275,10 @@ function TopicFacetPageContent({
               { name: "Topics", href: `/project/${projectId}/topics` },
             ],
             actionButtonsLeft: facet ? (
-              <Badge
-                text={builtIn ? `built-in · v${version}` : `v${version}`}
-                size="sm"
-                color="outline"
-              />
+              <>
+                <Badge text={`# ${version}`} color="outline" size="lg" />
+                {builtIn && <Tag text="built-in" />}
+              </>
             ) : undefined,
             actionButtonsRight: facet ? (
               <span className="flex items-center gap-2">
