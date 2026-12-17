@@ -15,4 +15,6 @@ The pilot is behind employee Internal View, effective v4 and `traces:read`. Elig
 
 The pilot adds no new analytics events. Existing native intent events remain metadata-only; names/scopes are excluded from replay DOM and redacted at telemetry boundaries.
 
+Run `pnpm run seed -- agents-mvp --showcase --days 14` to compare Support triage with Help center. When the run total is zero and named traces are available, the detail page charts trace activity and defaults to Observations. Explicit tab links still win.
+
 Synthetic fixtures use the stock CLI. `pnpm run seed -- agents-mvp --v4 --days 1 --mvp-cases --reference-date 2026-12-10` covers repeated starts, named-only observations, overlapping aliases, a nested handoff and paid/free/unknown cost. `--relations-demo` adds eight late-day positive and negative relationship examples; `--days 28 --activity-per-day 160` gives varied charts. Use a fresh project/prefix for new writes and `--verify-only` with the original parameters for readback. Seed output prints pinned links. No credentials belong in screenshots, commits or the PR.
