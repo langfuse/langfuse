@@ -127,7 +127,17 @@ describe("useBatchExportAction", () => {
     });
 
     act(() => {
-      vi.advanceTimersByTime(6_000);
+      result.current.onPauseReset();
+      vi.runOnlyPendingTimers();
+    });
+    expect(result.current.feedback).toEqual({
+      kind: "queued",
+      exportsHref: "/project/proj-1/settings/exports",
+    });
+
+    act(() => {
+      result.current.onResumeReset();
+      vi.runOnlyPendingTimers();
     });
     expect(result.current.feedback).toEqual({ kind: "idle" });
   });

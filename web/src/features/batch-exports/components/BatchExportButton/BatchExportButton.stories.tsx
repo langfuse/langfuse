@@ -72,6 +72,7 @@ export const Disabled = meta.story({
 });
 
 const onExportSpy = fn();
+let triggerAutoReset: (() => void) | null = null;
 
 export const TestInlineConfirmationAndDismiss = meta.story({
   name: "(Test) Inline confirmation and error dismiss",
@@ -86,6 +87,7 @@ export const TestInlineConfirmationAndDismiss = meta.story({
     const [selectedRowLimit, setSelectedRowLimit] = useState(
       args.selectedRowLimit,
     );
+    triggerAutoReset = () => setFeedback({ kind: "idle" });
 
     return (
       <div className="flex items-center gap-2">
@@ -98,7 +100,6 @@ export const TestInlineConfirmationAndDismiss = meta.story({
             onExportSpy(format);
             if (format === "CSV") {
               setFeedback({ kind: "queued", exportsHref: EXPORTS_HREF });
-              setTimeout(() => setFeedback({ kind: "idle" }), 100);
             } else {
               setFeedback({
                 kind: "error",
@@ -128,7 +129,8 @@ export const TestInlineConfirmationAndDismiss = meta.story({
       within(status).getByRole("link", { name: "View exports" }),
     ).toHaveAttribute("href", EXPORTS_HREF);
 
-    // After auto-reset, focus returns to the Export button.
+    // Trigger auto-reset deterministically and confirm focus returns to Export.
+    triggerAutoReset?.();
     const exportButton = await canvas.findByRole("button", { name: "Export" });
     await waitFor(() => expect(exportButton).toHaveFocus());
   },

@@ -50,6 +50,8 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = ({
     feedback,
     onExport,
     onDismissFeedback,
+    onPauseReset,
+    onResumeReset,
   } = useBatchExportAction({
     projectId,
     tableName,
@@ -72,6 +74,8 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = ({
         onSelectRowLimit={onSelectRowLimit}
         onExport={onExport}
         onDismissFeedback={onDismissFeedback}
+        onPauseReset={onPauseReset}
+        onResumeReset={onResumeReset}
       />
     </div>
   );

@@ -129,13 +129,40 @@ export function useBatchExportAction(params: UseBatchExportActionParams) {
   const [feedback, setFeedback] = useState<BatchExportFeedbackState>({
     kind: "idle",
   });
+  const feedbackKindRef = useRef<BatchExportFeedbackState["kind"]>("idle");
   const isMountedRef = useRef(true);
+  const isResetPausedRef = useRef(false);
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const updateFeedback = (next: BatchExportFeedbackState) => {
+    feedbackKindRef.current = next.kind;
+    setFeedback(next);
+  };
 
   const clearResetTimer = () => {
     if (resetTimeoutRef.current !== null) {
       clearTimeout(resetTimeoutRef.current);
       resetTimeoutRef.current = null;
+    }
+  };
+
+  const scheduleResetTimer = () => {
+    clearResetTimer();
+    resetTimeoutRef.current = setTimeout(() => {
+      resetTimeoutRef.current = null;
+      updateFeedback({ kind: "idle" });
+    }, EXPORT_CONFIRMATION_DURATION_MS);
+  };
+
+  const pauseResetTimer = () => {
+    isResetPausedRef.current = true;
+    clearResetTimer();
+  };
+
+  const resumeResetTimer = () => {
+    isResetPausedRef.current = false;
+    if (feedbackKindRef.current === "queued") {
+      scheduleResetTimer();
     }
   };
 
@@ -167,12 +194,10 @@ export function useBatchExportAction(params: UseBatchExportActionParams) {
         return;
       }
 
-      clearResetTimer();
-      setFeedback({ kind: "queued", exportsHref });
-      resetTimeoutRef.current = setTimeout(() => {
-        resetTimeoutRef.current = null;
-        setFeedback({ kind: "idle" });
-      }, EXPORT_CONFIRMATION_DURATION_MS);
+      updateFeedback({ kind: "queued", exportsHref });
+      if (!isResetPausedRef.current) {
+        scheduleResetTimer();
+      }
     },
     onError: (error, variables) => {
       const formatted = formatBatchExportError(error);
@@ -196,7 +221,7 @@ export function useBatchExportAction(params: UseBatchExportActionParams) {
       }
 
       clearResetTimer();
-      setFeedback({
+      updateFeedback({
         kind: "error",
         message: formatted.message,
         exportsHref: formatted.isConflict
@@ -209,8 +234,9 @@ export function useBatchExportAction(params: UseBatchExportActionParams) {
   const startExport = (format: BatchExportFileFormat) => {
     if (createExport.isPending) return;
 
+    isResetPausedRef.current = false;
     clearResetTimer();
-    setFeedback({ kind: "pending" });
+    updateFeedback({ kind: "pending" });
     createExport.mutate({
       projectId: params.projectId,
       name: `${new Date().toISOString()} - ${params.tableName} as ${format}`,
@@ -227,8 +253,9 @@ export function useBatchExportAction(params: UseBatchExportActionParams) {
   };
 
   const dismissFeedback = () => {
+    isResetPausedRef.current = false;
     clearResetTimer();
-    setFeedback({ kind: "idle" });
+    updateFeedback({ kind: "idle" });
   };
 
   return {
@@ -240,5 +267,7 @@ export function useBatchExportAction(params: UseBatchExportActionParams) {
     feedback,
     onExport: startExport,
     onDismissFeedback: dismissFeedback,
+    onPauseReset: pauseResetTimer,
+    onResumeReset: resumeResetTimer,
   };
 }

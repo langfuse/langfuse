@@ -13,13 +13,13 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { type BatchExportFeedbackState } from "@/src/features/batch-exports/hooks/useBatchExportAction";
 
 const feedbackVariants = cva(
-  "focus-visible:ring-ring inline-flex h-8 max-w-full items-center gap-2 rounded-md px-2.5 text-xs focus:outline-hidden focus-visible:ring-2",
+  "focus-visible:ring-ring inline-flex min-h-8 max-w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs focus:outline-hidden focus-visible:ring-2",
   {
     variants: {
       intent: {
         pending: "bg-muted text-muted-foreground",
         queued: "bg-light-green text-foreground",
-        error: "bg-light-red text-foreground max-w-sm",
+        error: "bg-light-red text-foreground max-w-md",
       },
     },
   },
@@ -44,6 +44,8 @@ export type BatchExportButtonProps = {
   onSelectRowLimit: (limit: number) => void;
   onExport: (format: BatchExportFileFormat) => void;
   onDismissFeedback: () => void;
+  onPauseReset?: () => void;
+  onResumeReset?: () => void;
 };
 
 export function BatchExportButton({
@@ -56,12 +58,16 @@ export function BatchExportButton({
   onSelectRowLimit,
   onExport,
   onDismissFeedback,
+  onPauseReset,
+  onResumeReset,
 }: BatchExportButtonProps) {
   const isIdle = feedback.kind === "idle";
   const triggerRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
   const shouldFocusFeedbackRef = useRef(false);
   const shouldReturnFocusToTriggerRef = useRef(false);
+  const isPointerOverFeedbackRef = useRef(false);
+  const isInteractiveChildFocusedRef = useRef(false);
 
   const setFeedbackNode = useCallback((node: HTMLDivElement | null) => {
     feedbackRef.current = node;
@@ -70,6 +76,8 @@ export function BatchExportButton({
       if (node.contains(document.activeElement)) {
         shouldReturnFocusToTriggerRef.current = true;
       }
+      isPointerOverFeedbackRef.current = false;
+      isInteractiveChildFocusedRef.current = false;
       feedbackRef.current = null;
     };
   }, []);
@@ -109,6 +117,37 @@ export function BatchExportButton({
         tabIndex={-1}
         role={feedback.kind === "error" ? "alert" : "status"}
         className={feedbackVariants({ intent: feedback.kind })}
+        onMouseEnter={() => {
+          isPointerOverFeedbackRef.current = true;
+          onPauseReset?.();
+        }}
+        onMouseLeave={() => {
+          if (!isPointerOverFeedbackRef.current) return;
+          isPointerOverFeedbackRef.current = false;
+          if (!isInteractiveChildFocusedRef.current) {
+            onResumeReset?.();
+          }
+        }}
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget) {
+            isInteractiveChildFocusedRef.current = true;
+            onPauseReset?.();
+          }
+        }}
+        onBlur={(event) => {
+          if (!isInteractiveChildFocusedRef.current) return;
+          const nextFocused = event.relatedTarget;
+          const staysOnChild =
+            nextFocused instanceof Node &&
+            nextFocused !== event.currentTarget &&
+            event.currentTarget.contains(nextFocused);
+          if (!staysOnChild) {
+            isInteractiveChildFocusedRef.current = false;
+            if (!isPointerOverFeedbackRef.current) {
+              onResumeReset?.();
+            }
+          }
+        }}
       >
         {feedback.kind === "pending" ? (
           <>
@@ -130,9 +169,7 @@ export function BatchExportButton({
             <span className={feedbackIconVariants({ intent: "error" })}>
               <CircleAlert size="base" color="inherit" aria-hidden="true" />
             </span>
-            <span className="min-w-0 truncate" title={feedback.message}>
-              {feedback.message}
-            </span>
+            <span className="min-w-0 break-words">{feedback.message}</span>
             {feedback.exportsHref ? (
               <InlineButton text="View exports" href={feedback.exportsHref} />
             ) : null}
