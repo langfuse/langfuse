@@ -17,7 +17,7 @@ ARG MICRO_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:9.9
 # (scripts/docker/nodejs-rpm/README.md). install-nodejs.sh uses them only while
 # they are newer than the repos' nodejs, and test-node-security-fixes.js fails
 # the build if the installed Node lacks any of the fixes.
-ARG NODEJS_RPM_IMAGE=ghcr.io/langfuse/langfuse-nodejs-rpm:26.15.0-1.lf1
+ARG NODEJS_RPM_IMAGE=ghcr.io/langfuse/langfuse-nodejs-rpm:26.15.0-1.lf1-c7d0430196b4@sha256:958b8332e8691bbc145ceba86fc50424f911ee4490743581f7e898fb370fe947
 FROM ${NODEJS_RPM_IMAGE} AS nodejs-rpm
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
