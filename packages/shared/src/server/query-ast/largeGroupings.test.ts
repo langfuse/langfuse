@@ -12,6 +12,7 @@ import {
   limitBy,
   mapFromArrays,
   literal,
+  literalInt,
   lowerUTF8,
   mapKeys,
   metadataValue,
@@ -104,9 +105,12 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
     () => db.selectFrom(unionWithInput()).select("u.v").groupBy("u.v"),
   ],
   [
-    "a positional GROUP BY key (resolved to the select item at that position)",
+    "a column inside a value-list operand",
     "GROUP BY key reads e.input",
-    () => events().select(["e.trace_id", "e.input"]).groupBy(literal(2)),
+    () =>
+      events()
+        .select("e.trace_id")
+        .groupBy((eb) => eb(eb.ref("e.name"), "||", [eb.ref("e.input")])),
   ],
   [
     "a ROLLUP key",
@@ -307,6 +311,25 @@ describe("large-grouping pass alone", () => {
 
   it.each(ALLOWED)("accepts %s", (_name, query) => {
     expect(() => check(query())).not.toThrow();
+  });
+
+  const twoColumns = () => events().select(["e.trace_id", "e.input"]);
+  it.each<[string, () => ClickhouseCompilable]>([
+    ["GROUP BY 2", () => twoColumns().groupBy(literal(2))],
+    [
+      "LIMIT BY (2)",
+      () =>
+        twoColumns().$call(
+          limitBy({ count: 1, columns: (eb) => [eb.parens(literalInt(2))] }),
+        ),
+    ],
+    [
+      "DISTINCT ON - 1",
+      () => twoColumns().distinctOn((eb) => eb.neg(literalInt(1))),
+    ],
+    ["GROUP BY a bound value", () => twoColumns().groupBy((eb) => eb.val(2))],
+  ])("throws on a key that names no column: %s", (_name, query) => {
+    expect(() => check(query())).toThrow("names no column or alias");
   });
 
   it("throws when a key names neither a column nor an alias", () => {

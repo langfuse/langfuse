@@ -7,7 +7,9 @@
  * Key slots, per select: GROUP BY items (every key of GROUPING SETS, ROLLUP
  * and CUBE), LIMIT BY keys, DISTINCT ON keys, every select-list item of a
  * SELECT DISTINCT, and the PARTITION BY of a window. Other clauses group
- * nothing.
+ * nothing. A GROUP BY, LIMIT BY or DISTINCT ON key that names no column or
+ * alias throws: ClickHouse may read a constant there as a select-list
+ * position.
  *
  *     group by e.metadata_values[indexOf(e.metadata_names, 'k')]   -- rejected
  *     group by owner  -- rejected when `owner` aliases the lookup above, or
@@ -204,7 +206,8 @@ function checkSelects(value: unknown, parent: Scope | undefined): void {
 /** Checks the keys of `select`, then every select nested in it. */
 function checkSelect(select: SelectQueryNode, parent: Scope | undefined): void {
   const scope: Scope = { select, ctes: cteBodies(select), parent };
-  for (const { slot, key } of groupingKeys(select)) {
+  for (const { slot, key, positional } of groupingKeys(select)) {
+    if (positional) assertNamesColumn(slot, key);
     assertNoLargeKey(slot, key, scope);
   }
   for (const child of Object.values(select)) checkSelects(child, scope);
@@ -241,71 +244,59 @@ function cteBodies(select: SelectQueryNode): ReadonlyMap<string, CteBody> {
 }
 
 /**
- * The key slots of `select`, each key with the clause it stands in. A
- * GROUP BY, LIMIT BY or DISTINCT ON key is read positionally
- * ({@link positionalKey}).
+ * A key of `select`, with the clause it stands in. `positional`: ClickHouse
+ * reads a constant in this slot as a select-list position
+ * (`enable_positional_arguments`, on by default).
  */
-function groupingKeys(
-  select: ClickHouseSelectQueryNode,
-): { slot: string; key: OperationNode }[] {
-  const keys: { slot: string; key: OperationNode }[] = [];
-  const add = (slot: string, nodes: readonly OperationNode[]) => {
-    for (const key of nodes) keys.push({ slot, key });
+type GroupingKey = { slot: string; key: OperationNode; positional: boolean };
+
+/** The key slots of `select`. */
+function groupingKeys(select: ClickHouseSelectQueryNode): GroupingKey[] {
+  const keys: GroupingKey[] = [];
+  const add = (
+    slot: string,
+    nodes: readonly OperationNode[],
+    positional: boolean,
+  ) => {
+    for (const key of nodes) keys.push({ slot, key, positional });
   };
-  const addPositional = (slot: string, nodes: readonly OperationNode[]) =>
-    add(
-      slot,
-      nodes.map((key) => positionalKey(select, key)),
-    );
   for (const { groupBy } of select.groupBy?.items ?? []) {
     const item: { kind: string } = groupBy;
-    addPositional(
+    add(
       "GROUP BY",
       GroupingSetsNode.is(item) ? item.sets.flat() : [groupBy],
+      true,
     );
   }
-  addPositional("LIMIT BY", select.limitBy?.columns ?? []);
-  addPositional("DISTINCT ON", select.distinctOn ?? []);
+  add("LIMIT BY", select.limitBy?.columns ?? [], true);
+  add("DISTINCT ON", select.distinctOn ?? [], true);
   if (select.frontModifiers?.some(({ modifier }) => modifier === "Distinct")) {
     add(
       "DISTINCT",
       (select.selections ?? []).map(({ selection }) => selection),
+      false,
     );
   }
-  add("PARTITION BY", windowPartitionKeys(select));
+  add("PARTITION BY", windowPartitionKeys(select), false);
   return keys;
 }
 
 /**
- * What a GROUP BY, LIMIT BY or DISTINCT ON key reads under ClickHouse's
- * `enable_positional_arguments` (on by default):
- * - an integer constant `n`: the select-list item at position `n`, counted
- *   from the end when negative;
- * - a bound value: throws, since ClickHouse may read the value it binds as a
- *   position;
- * - anything else: `key` itself.
+ * Throws `QueryCompileError` when a key in a positional slot names no column
+ * or alias: ClickHouse may read it as a position (`2`, `(2)`, `- 1`, a bound
+ * value), and the pass does not resolve positions.
  */
-function positionalKey(
-  select: SelectQueryNode,
-  key: OperationNode,
-): OperationNode {
-  if (!ValueNode.is(key)) return key;
-  if (!key.immediate) {
+function assertNamesColumn(slot: string, key: OperationNode): void {
+  let named = false;
+  walkNodes(key, (node) => {
+    if (ReferenceNode.is(node) || ColumnNode.is(node)) named = true;
+    return !named;
+  });
+  if (!named) {
     throw new QueryCompileError(
-      "The large-grouping check cannot read a bound value as a GROUP BY, LIMIT BY or DISTINCT ON key: ClickHouse may read it as a select-list position. Name the column or alias.",
+      `The large-grouping check cannot read a ${slot} key that names no column or alias: ClickHouse may read a constant there as a select-list position. Name the column or alias.`,
     );
   }
-  if (typeof key.value !== "number" || !Number.isInteger(key.value)) {
-    return key;
-  }
-  const items = select.selections ?? [];
-  const item = items[key.value > 0 ? key.value - 1 : items.length + key.value];
-  if (key.value === 0 || !item) {
-    throw new QueryCompileError(
-      `The large-grouping check cannot read key ${key.value}: the select list has no item at that position.`,
-    );
-  }
-  return item.selection;
 }
 
 /** PARTITION BY keys of the windows in `select`'s own clauses, not its subqueries'. */
@@ -333,13 +324,13 @@ function carriedRead(
 ): LargeRead | undefined {
   if (
     ValueNode.is(node) ||
-    ValueListNode.is(node) ||
     PrimitiveValueListNode.is(node) ||
     AndNode.is(node) ||
     OrNode.is(node)
   ) {
     return undefined;
   }
+  if (ValueListNode.is(node)) return firstCarried(node.values, resolution);
   if (isRawReference(node)) return carriedRead(node.parameters[0], resolution);
   if (SelectAllNode.is(node)) throw unresolved("*");
   if (ReferenceNode.is(node)) {
