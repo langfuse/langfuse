@@ -482,7 +482,10 @@ export function buildReportDocumentUrl(params: {
       params.revision !== undefined ? String(params.revision) : undefined,
   });
   if (!params.origin) return href;
-  const normalizedBasePath = params.basePath?.replace(/\/+$/, "") ?? "";
+  let normalizedBasePath = params.basePath ?? "";
+  while (normalizedBasePath.endsWith("/")) {
+    normalizedBasePath = normalizedBasePath.slice(0, -1);
+  }
   return `${params.origin}${normalizedBasePath}${href}`;
 }
 
