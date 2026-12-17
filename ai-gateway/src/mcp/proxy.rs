@@ -36,7 +36,7 @@ use super::{
         CapabilityDecision, JSONRPC_INVALID_PARAMS, MCP_METHOD_HEADER, MCP_NAME_HEADER,
         MCP_PARAM_HEADER_PREFIX, MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER,
         ObservedToolsPage, ParsedMcpRequest, check_request_capabilities, extract_response_outcome,
-        extract_tools_list_from_payload, filter_upstream_json_bytes, filter_upstream_sse_response,
+        extract_sse_json_rpc_payload, extract_tools_list_from_payload, filter_upstream_json_bytes,
         jsonrpc_error, needs_response_filtering, parse_mcp_request, validate_http_headers,
     },
     sse::relay_sse_response,
@@ -54,10 +54,6 @@ enum ProcessedUpstreamBody {
         rpc_is_error: bool,
         rpc_error_message: Option<String>,
         output: Option<Value>,
-        observed_tools: Option<ObservedToolsPage>,
-    },
-    FilteredSse {
-        bytes: Vec<u8>,
         observed_tools: Option<ObservedToolsPage>,
     },
     UnparseableFiltered,
@@ -971,8 +967,7 @@ fn telemetry_capture_mode(telemetry_session: &McpTelemetrySession) -> TelemetryC
 
 fn take_observed_tools(processed: &mut ProcessedUpstreamBody) -> Option<ObservedToolsPage> {
     match processed {
-        ProcessedUpstreamBody::Json { observed_tools, .. }
-        | ProcessedUpstreamBody::FilteredSse { observed_tools, .. } => observed_tools.take(),
+        ProcessedUpstreamBody::Json { observed_tools, .. } => observed_tools.take(),
         ProcessedUpstreamBody::UnparseableFiltered | ProcessedUpstreamBody::Raw(_) => None,
     }
 }
@@ -1019,31 +1014,6 @@ fn finalize_buffered_response(
                 stall_timeout,
                 reservation,
             )
-        }
-        ProcessedUpstreamBody::FilteredSse { bytes, .. } => {
-            telemetry_session.finish(
-                Some(upstream_status.as_u16()),
-                McpObservationLevel::Default,
-                None,
-                None,
-            );
-            let mut response = buffered_mcp_response(
-                upstream_status,
-                bytes,
-                Some(HeaderValue::from_static("text/event-stream")),
-                retry_after,
-                delivery_deadline,
-                stall_timeout,
-                reservation,
-            );
-            response
-                .headers_mut()
-                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-            response.headers_mut().insert(
-                HeaderName::from_static("x-accel-buffering"),
-                HeaderValue::from_static("no"),
-            );
-            response
         }
         ProcessedUpstreamBody::UnparseableFiltered => {
             let message = "Upstream MCP response could not be parsed for policy filtering";
@@ -1095,21 +1065,14 @@ fn process_buffered_response(
     if body_bytes.is_empty() {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
-    if options.is_sse {
-        return match filter_upstream_sse_response(
-            &body_bytes,
-            method,
-            server,
-            tool_policy,
-            options.request_has_cursor,
-        ) {
-            Ok(outcome) => ProcessedUpstreamBody::FilteredSse {
-                bytes: outcome.rewritten_bytes.unwrap_or(body_bytes),
-                observed_tools: outcome.observed_tools,
-            },
-            Err(()) => ProcessedUpstreamBody::UnparseableFiltered,
+    let body_bytes = if options.is_sse {
+        let Some(payload) = extract_sse_json_rpc_payload(&body_bytes) else {
+            return ProcessedUpstreamBody::UnparseableFiltered;
         };
-    }
+        payload
+    } else {
+        body_bytes
+    };
     let needs_telemetry = options.telemetry_mode != TelemetryCaptureMode::Disabled;
     let include_content = options.telemetry_mode == TelemetryCaptureMode::Full;
     let filter_required =

@@ -449,97 +449,26 @@ pub(crate) fn filter_upstream_json_bytes(
     })
 }
 
-/// Filters JSON-RPC `data:` payloads inside a buffered SSE response directly
-/// over `&str` slices (no `.replace()` full-body copies; allocates an output
-/// buffer lazily only when an event payload actually changes).
-pub(crate) fn filter_upstream_sse_response(
-    raw_bytes: &[u8],
-    method: &str,
-    server: &McpServerTarget,
-    tool_policy: &McpToolPolicySet,
-    request_has_cursor: bool,
-) -> Result<FilteredBytesOutcome, ()> {
-    let raw_text = std::str::from_utf8(raw_bytes).map_err(|_| ())?;
-    let mut output: Option<Vec<u8>> = None;
-    let mut observed_tools: Option<ObservedToolsPage> = None;
-    let mut saw_json_event = false;
-
-    for sse_block in iter_sse_blocks(raw_text) {
-        let mut non_data_lines: Vec<&str> = Vec::new();
-        let mut data_lines: Vec<&str> = Vec::new();
-
-        for raw_line in sse_block.block.split('\n') {
-            let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-            if let Some(rest) = line.strip_prefix("data:") {
-                data_lines.push(rest.strip_prefix(' ').unwrap_or(rest));
-            } else if !line.is_empty() {
-                non_data_lines.push(line);
-            }
+/// Extracts the JSON-RPC response payload (`result` or `error`) from an
+/// upstream `text/event-stream` response using `SseDecoder`, ignoring empty
+/// priming events (`id: 1\ndata:\n\n`) and intermediate notifications.
+pub(crate) fn extract_sse_json_rpc_payload(raw_bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = SseDecoder::default();
+    let mut found: Option<Vec<u8>> = None;
+    let limit = raw_bytes.len().saturating_add(2);
+    let mut handle_event = |payload: &[u8]| {
+        if found.is_some() || payload.trim_ascii().is_empty() {
+            return;
         }
-
-        let payload: Cow<'_, str> = match data_lines.as_slice() {
-            [] => Cow::Borrowed(""),
-            [single] => Cow::Borrowed(single),
-            many => Cow::Owned(many.join("\n")),
-        };
-
-        if payload.trim().is_empty() {
-            // Preserve blank frames and MCP 2026 SSE priming events (`id: 1\ndata:\n\n`).
-            if let Some(buf) = output.as_mut() {
-                buf.extend_from_slice(sse_block.full_slice);
-            }
-            continue;
+        if let Ok(probe) = serde_json::from_slice::<RawRpcProbe<'_>>(payload)
+            && (probe.result.is_some() || probe.error.is_some())
+        {
+            found = Some(payload.to_vec());
         }
-
-        let probe: RawRpcProbe<'_> = serde_json::from_str(&payload).map_err(|_| ())?;
-        if probe.result.is_none() && probe.error.is_none() {
-            if let Some(buf) = output.as_mut() {
-                buf.extend_from_slice(sse_block.full_slice);
-            }
-            continue;
-        }
-
-        saw_json_event = true;
-        let outcome = filter_upstream_json_bytes(
-            payload.as_bytes(),
-            method,
-            server,
-            tool_policy,
-            request_has_cursor,
-        )?;
-        if outcome.observed_tools.is_some() {
-            observed_tools = outcome.observed_tools;
-        }
-        if let Some(rewritten) = outcome.rewritten_bytes {
-            let buf = output.get_or_insert_with(|| {
-                let mut vec = Vec::with_capacity(raw_bytes.len());
-                if let Some(prefix) = raw_bytes.get(..sse_block.start) {
-                    vec.extend_from_slice(prefix);
-                }
-                vec
-            });
-            for line in non_data_lines {
-                buf.extend_from_slice(line.as_bytes());
-                buf.push(b'\n');
-            }
-            buf.extend_from_slice(b"data: ");
-            buf.extend_from_slice(&rewritten);
-            if !sse_block.sep.is_empty() || sse_block.block.ends_with('\n') {
-                buf.push(b'\n');
-            }
-            buf.extend_from_slice(sse_block.sep);
-        } else if let Some(buf) = output.as_mut() {
-            buf.extend_from_slice(sse_block.full_slice);
-        }
-    }
-
-    if !saw_json_event {
-        return Err(());
-    }
-    Ok(FilteredBytesOutcome {
-        rewritten_bytes: output,
-        observed_tools,
-    })
+    };
+    decoder.push(raw_bytes, limit, &mut handle_event);
+    decoder.push(b"\n\n", limit, &mut handle_event);
+    found
 }
 
 pub(crate) struct DiscoveredToolsPage {
@@ -555,16 +484,9 @@ pub(crate) fn extract_tools_list_from_payload(
     is_sse: bool,
 ) -> Option<DiscoveredToolsPage> {
     if is_sse {
-        let mut decoder = SseDecoder::default();
-        let mut found = None;
-        decoder.push(bytes, bytes.len(), |payload| {
-            if found.is_none() {
-                found = extract_tools_list_from_raw_bytes(payload);
-            }
-        });
-        return found;
+        let payload = extract_sse_json_rpc_payload(bytes)?;
+        return extract_tools_list_from_raw_bytes(&payload);
     }
-
     extract_tools_list_from_raw_bytes(bytes)
 }
 
@@ -782,52 +704,6 @@ fn parse_raw_tool_metadata(raw_tool: &RawValue) -> Option<(String, bool)> {
         .and_then(|annotations| annotations.read_only_hint)
         == Some(true);
     Some((name, is_read_only))
-}
-
-struct SseBlock<'a> {
-    start: usize,
-    block: &'a str,
-    sep: &'a [u8],
-    full_slice: &'a [u8],
-}
-
-/// Yields blank-line-delimited SSE event blocks directly borrowed from `text`.
-fn iter_sse_blocks(text: &str) -> Vec<SseBlock<'_>> {
-    let bytes = text.as_bytes();
-    let mut ranges: Vec<(usize, usize, usize)> = Vec::new();
-    let mut block_start = 0;
-    let mut pos = 0;
-
-    for raw_line in text.split_inclusive('\n') {
-        let line_start = pos;
-        pos += raw_line.len();
-        let without_lf = raw_line.strip_suffix('\n').unwrap_or(raw_line);
-        let trimmed = without_lf.strip_suffix('\r').unwrap_or(without_lf);
-        if trimmed.is_empty() {
-            if line_start > block_start {
-                ranges.push((block_start, line_start, pos));
-            } else if let Some(last) = ranges.last_mut() {
-                last.2 = pos;
-            }
-            block_start = pos;
-        }
-    }
-
-    if block_start < bytes.len() {
-        ranges.push((block_start, bytes.len(), bytes.len()));
-    }
-
-    ranges
-        .into_iter()
-        .filter_map(|(start, end, sep_end)| {
-            Some(SseBlock {
-                start,
-                block: text.get(start..end)?,
-                sep: bytes.get(end..sep_end)?,
-                full_slice: bytes.get(start..sep_end)?,
-            })
-        })
-        .collect()
 }
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of

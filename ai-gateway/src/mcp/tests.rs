@@ -1909,7 +1909,7 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
         .collect();
     assert_eq!(ro_tools, vec!["list_issues"]);
 
-    // 3. SSE tools/list is also filtered.
+    // 3. SSE tools/list (including priming event) is decoded, filtered, and returned as JSON.
     let sse_list = call(
         "lg_sse",
         json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}),
@@ -1917,14 +1917,17 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     .await
     .unwrap();
     assert_eq!(sse_list.status(), StatusCode::OK);
-    let sse_text = sse_list.text().await.unwrap();
-    assert!(
-        sse_text.starts_with("id: 1\ndata:\n\nevent: message\ndata: ")
-            && sse_text.ends_with("\n\n")
+    assert_eq!(
+        sse_list.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json"
     );
-    assert!(sse_text.contains("list_issues"));
-    assert!(!sse_text.contains("delete_issue"));
-    assert!(!sse_text.contains("create_issue"));
+    let sse_tools: Vec<String> = read_json(sse_list).await["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(sse_tools, vec!["list_issues"]);
 
     let call_tool = |key: &str, id: i64, name: &str| {
         call(
