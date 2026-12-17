@@ -18,8 +18,13 @@ const BENIGN_PROMPT = "What is the capital of France?";
 // The shared Lakera key is rate limited across CI runs; back off before
 // skipping rather than failing on Lakera's quota.
 const RATE_LIMIT_RETRY_DELAYS_MS = [10_000, 20_000, 40_000];
+// Every attempt starts within COMPLETION_TIMEOUT_MS and still gets a full
+// COMPLETION_TIMEOUT_MS to finish.
+const TEST_TIMEOUT_MS = 2 * COMPLETION_TIMEOUT_MS;
 
 class LakeraRateLimited extends Error {}
+/** Retried, but fails rather than skips if it persists. */
+class LakeraNoVerdict extends Error {}
 
 /** Lakera's 429 surfaces directly, or through the gateway as `guardrail_rate_limited`. */
 function isLakeraRateLimit(error: unknown) {
@@ -68,7 +73,7 @@ describe.skipIf(skip)("AI gateway Lakera Guard guardrail end-to-end", () => {
           breakdown?: { detector_type?: string; detected?: boolean }[];
         };
         if (verdict.flagged === undefined) {
-          throw new LakeraRateLimited(`Lakera returned no verdict: ${text}`);
+          throw new LakeraNoVerdict(`Lakera returned no verdict: ${text}`);
         }
         expect(
           verdict.flagged,
@@ -91,23 +96,28 @@ describe.skipIf(skip)("AI gateway Lakera Guard guardrail end-to-end", () => {
         });
       };
 
-      let rateLimit: unknown;
+      const lastAttemptStartsBy = Date.now() + COMPLETION_TIMEOUT_MS;
+      let lastError: Error | undefined;
       for (const delayMs of [...RATE_LIMIT_RETRY_DELAYS_MS, null]) {
         try {
           await attempt();
           return;
         } catch (error) {
-          if (!isLakeraRateLimit(error)) throw error;
-          rateLimit = error;
+          if (!(error instanceof LakeraNoVerdict || isLakeraRateLimit(error))) {
+            throw error;
+          }
+          lastError = error as Error;
         }
-        if (delayMs !== null) {
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (delayMs === null || Date.now() + delayMs > lastAttemptStartsBy) {
+          break;
         }
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
+      if (lastError instanceof LakeraNoVerdict) throw lastError;
       context.skip(
-        `Lakera is still rate limited after retries: ${(rateLimit as Error).message}`,
+        `Lakera is still rate limited after retries: ${lastError?.message}`,
       );
     },
-    COMPLETION_TIMEOUT_MS,
+    TEST_TIMEOUT_MS,
   );
 });
