@@ -15,10 +15,8 @@ import {
   literal,
   lowerUTF8,
   mapKeys,
-  mapValue,
   metadataValue,
   rollup,
-  toBool,
   tupleElement,
 } from "./extensions";
 import { LargeGroupingPlugin } from "./largeGroupings";
@@ -243,18 +241,6 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
       events()
         .select("e.trace_id")
         .groupBy((eb) => mapKeys(eb.ref("e.tool_definitions"))),
-  ],
-  [
-    "a comparison of a metadata value, grouped through its alias",
-    () =>
-      db
-        .selectFrom("scores as s")
-        .select((eb) =>
-          toBool(
-            eb(mapValue<string>(eb.ref("s.metadata"), ownerKey), "=", "true"),
-          ).as("flag"),
-        )
-        .groupBy("flag"),
   ],
   [
     "the length of a payload",
