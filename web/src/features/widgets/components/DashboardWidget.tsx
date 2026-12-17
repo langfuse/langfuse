@@ -1,3 +1,4 @@
+import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -53,7 +54,10 @@ import {
   getWidgetMissingBucketValue,
 } from "@/src/features/widgets/utils";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
-import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import {
+  useScheduledDashboardExecuteQuery,
+  useDashboardAgentScope,
+} from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { CopyWidgetDialog } from "@/src/features/widgets/components/CopyWidgetDialog";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { InvalidWidgetCard } from "./InvalidWidgetCard";
@@ -163,6 +167,7 @@ function ClassicDashboardWidget({
   ) => void;
 }) {
   const router = useRouter();
+  const agentScope = useDashboardAgentScope();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const isV4 = readPath === "v4";
@@ -385,19 +390,34 @@ function ClassicDashboardWidget({
     const view = widget.data?.view;
     // No data table lists billing ledger rows.
     if (!view || view === "billable-units") return undefined;
+    if (
+      agentScope &&
+      (metricsVersion !== "v2" || widgetQuery.view !== "observations")
+    )
+      return undefined;
     const mergedFilters = mergeWidgetAndDashboardFilters({
       view: view as z.infer<typeof views>,
       widgetFilters: widget.data?.filters ?? [],
       dashboardFilters: filterState,
     });
-    return buildTableFilterHref(
+    const target = buildTableFilterHref(
       projectId,
       view as z.infer<typeof views>,
       mergedFilters,
       dateRange,
       readPath,
     );
-  }, [projectId, widget.data, filterState, dateRange, readPath]);
+    return { ...target, href: withAgentFilter(target.href, agentScope) };
+  }, [
+    projectId,
+    widget.data,
+    filterState,
+    dateRange,
+    readPath,
+    agentScope,
+    metricsVersion,
+    widgetQuery.view,
+  ]);
 
   const handleViewAsTable = () => {
     if (!tableView) return;

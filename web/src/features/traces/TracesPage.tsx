@@ -13,11 +13,13 @@ import { ConnectedFirstTraceNextStep } from "@/src/features/onboarding/tracingSe
 import { FirstTraceBadge } from "@/src/features/onboarding/tracingSetup/components/FirstTraceBadge/FirstTraceBadge";
 import { useFirstTraceReceived } from "@/src/features/onboarding/tracingSetup/hooks/useFirstTraceReceived";
 import { V4MigrationDelayBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
+import { useAgentFilterSelection } from "@/src/features/agents/hooks/useAgentFilterSelection";
 
 export default function TracesPage() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
   const { isV4, isResolved } = useReadPath();
+  const { agentScope, setAgentScope } = useAgentFilterSelection(projectId);
   const view = useTracingPageView(projectId, "traces");
   const { isFirstTraceReceived, isNextStepOffered } = useFirstTraceReceived(
     projectId,
@@ -92,6 +94,8 @@ export default function TracesPage() {
       {isResolved && isV4 && (
         <ObservationsEventsTable
           projectId={projectId}
+          agentScope={agentScope}
+          onAgentScopeChange={setAgentScope}
           showControlsInPageHeader
           enableAppRootDefault
           showAllEnvironments={router.query.showAllEnvironments === "true"}

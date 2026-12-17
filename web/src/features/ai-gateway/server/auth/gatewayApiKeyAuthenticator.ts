@@ -30,18 +30,18 @@ import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/provide
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
   type GatewayApiFormat,
   type GatewayMetadata,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
-  gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
-import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
+import { parseAssignedModelAccessPolicies } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 import { GatewayPolicyService } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
 import { parseAssignedRateLimitPolicies } from "@/src/features/ai-gateway/server/rateLimits/gatewayRateLimitService";
 import {
@@ -137,7 +137,6 @@ export class GatewayApiKeyAuthenticator {
   private readonly spendLimits: GatewaySpendLimitRepository;
   private readonly team: GatewayTeamRepository;
   private readonly guardrails: GatewayGuardrailService;
-  private readonly modelAccessPolicies: GatewayModelAccessPolicyService;
   private readonly policies: GatewayPolicyService;
   private readonly cache: GatewayResolveCache;
   private readonly modelRoutingService = new GatewayModelRoutingService();
@@ -150,7 +149,6 @@ export class GatewayApiKeyAuthenticator {
     this.spendLimits = new GatewaySpendLimitRepository(prisma);
     this.team = new GatewayTeamRepository(prisma);
     this.guardrails = new GatewayGuardrailService(prisma);
-    this.modelAccessPolicies = new GatewayModelAccessPolicyService(prisma);
     this.policies = new GatewayPolicyService(prisma);
     this.cache = config.resolveCache ?? new GatewayResolveCache();
   }
@@ -512,7 +510,6 @@ export class GatewayApiKeyAuthenticator {
     // runs alongside the permission check rather than after it.
     const [
       guardrails,
-      modelAccessPolicies,
       assignedPolicies,
       ,
       { groupTotalLimits, winningGroupMemberDefault },
@@ -522,12 +519,6 @@ export class GatewayApiKeyAuthenticator {
         organizationId,
         apiKeyId: row.id,
         userId: row.userId,
-      }),
-      this.modelAccessPolicies.resolveForKey({
-        organizationId,
-        apiKeyId: row.id,
-        userId: row.userId,
-        includeGroups: hasGroupsEntitlement,
       }),
       this.policies.resolveAssignedForKey({
         organizationId,
@@ -564,7 +555,7 @@ export class GatewayApiKeyAuthenticator {
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,
       ),
-      modelAccessPolicies,
+      modelAccessPolicies: parseAssignedModelAccessPolicies(assignedPolicies),
       // Additive layers: key budget, user budget (explicit USER > winning
       // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
       // the organization budget. Whichever is reached first blocks the request.
@@ -841,7 +832,7 @@ function toResolveSpendLimit(
 }
 
 function supportedProviders(apiFormat: GatewayApiFormat): GatewayProvider[] {
-  return gatewayProviders.filter((provider) =>
+  return GATEWAY_PROVIDER_NAMES.filter((provider) =>
     providerSupportsApiFormat(provider, apiFormat),
   ) as GatewayProvider[];
 }

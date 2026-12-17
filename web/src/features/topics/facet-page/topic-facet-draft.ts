@@ -1,6 +1,8 @@
 import {
   DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  topicLabelColor,
   type TopicFacet,
+  type TopicLabelColor,
   type TopicFacetOutputDefinition,
   type TopicFacetOutputConfig,
 } from "@langfuse/shared/topics";
@@ -11,6 +13,8 @@ export type LabelOptionDraft = {
   description: string;
   /** Hidden in views until picked; display only, not versioned. */
   hidden: boolean;
+  /** Picked category hue; unset takes an automatic color. */
+  color?: TopicLabelColor;
 };
 
 /** Everything the facet page edits; label rows stay in the draft while labels are off. */
@@ -77,6 +81,7 @@ export function facetDraftFromFacet(facet: TopicFacet): FacetDraft {
           value: option.value,
           description: option.description ?? "",
           hidden: display.hiddenLabels.includes(option.value),
+          color: topicLabelColor(display, option.value),
         }))
       : EMPTY_FACET_DRAFT.options,
     mode: clustering.mode,
@@ -120,6 +125,11 @@ export function facetDraftOutputConfig(
       hiddenLabels: filledOptions(draft)
         .filter((option) => option.hidden)
         .map((option) => option.value),
+      labelColors: Object.fromEntries(
+        filledOptions(draft).flatMap((option) =>
+          option.color ? [[option.value, option.color]] : [],
+        ),
+      ),
     },
   };
 }

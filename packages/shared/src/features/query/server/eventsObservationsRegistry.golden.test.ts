@@ -9,7 +9,7 @@ import {
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
 } from "../../../server/repositories/__tests__/goldenHarness";
 import {
@@ -374,10 +374,6 @@ describe("v2 observations registry", () => {
   });
 });
 
-const describeWithClickhouse = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
 /**
  * In one `clickhouse local` run: the names of the functions ClickHouse
  * resolves case-insensitively, and the parse tree of each
@@ -424,7 +420,7 @@ function normalizeTree(tree: string, caseInsensitive: Set<string>) {
     );
 }
 
-describeWithClickhouse("v2 observations registry SQL", () => {
+describeGolden("v2 observations registry SQL", { needs: "local" }, () => {
   // Legacy string and registry SQL differ in spelling, so the check compares
   // ClickHouse's parse trees after `normalizeTree` instead of the text.
   // One `clickhouse local` run for all cases: each start takes seconds on the CI binary.

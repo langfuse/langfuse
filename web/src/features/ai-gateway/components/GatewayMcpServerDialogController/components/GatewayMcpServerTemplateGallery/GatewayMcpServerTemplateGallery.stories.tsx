@@ -15,11 +15,13 @@ function StoryMcpServerTemplateGallery({
   initialSearch = "",
   onSelectTemplate,
   onSelectCustom,
+  onSelectImportJson,
 }: {
   initialTab?: GatewayMcpServerTemplateGalleryTab;
   initialSearch?: string;
   onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
   onSelectCustom: () => void;
+  onSelectImportJson: () => void;
 }) {
   const [activeTab, setActiveTab] =
     useState<GatewayMcpServerTemplateGalleryTab>(initialTab);
@@ -34,6 +36,7 @@ function StoryMcpServerTemplateGallery({
         onSearchChange={setSearch}
         onSelectTemplate={onSelectTemplate}
         onSelectCustom={onSelectCustom}
+        onSelectImportJson={onSelectImportJson}
       />
     </Dialog>
   );
@@ -45,6 +48,7 @@ const meta = preview.meta({
   args: {
     onSelectTemplate: fn(),
     onSelectCustom: fn(),
+    onSelectImportJson: fn(),
   },
 });
 

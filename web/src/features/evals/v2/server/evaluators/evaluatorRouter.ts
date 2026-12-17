@@ -26,6 +26,7 @@ import {
 import { EvaluatorService } from "./evaluatorService";
 import { throwIfTraceTranscriptEvalsUnavailable } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { canViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { ruleRouter } from "../rules/ruleRouter";
 import { getActivationCostEstimates } from "./activationCostService";
 
@@ -238,6 +239,10 @@ export const evaluatorRouter = createTRPCRouter({
         {
           ruleVisibility: {
             includeTraceTranscriptRules: canViewTraceTranscriptsEvals(
+              ctx.session,
+              ctx.session.projectId,
+            ),
+            includeSessionTranscriptRules: canViewSessionEvals(
               ctx.session,
               ctx.session.projectId,
             ),

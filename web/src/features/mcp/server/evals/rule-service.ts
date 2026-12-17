@@ -1,7 +1,9 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import {
+  assertRuleChangeableViaPublicApi,
   isPublicApiEvaluatorType,
+  PUBLIC_API_RULE_VISIBILITY,
   toApiReadMappings,
   toPublicEvaluatorType,
   toPublicRuleTarget,
@@ -29,7 +31,7 @@ export function createMcpRuleService(context: ServerContext) {
         orgId: context.orgId,
         apiKeyId: context.apiKeyId,
       }),
-    { includeTraceTranscriptRules: true },
+    PUBLIC_API_RULE_VISIBILITY,
   );
 }
 
@@ -48,12 +50,17 @@ export function toStoredAssignments(
 
 type StoredRule = Awaited<ReturnType<RuleService["get"]>>;
 
-export async function assertRuleAssignmentsReplaceableViaMcp(
+export async function getRuleChangeableViaMcp(
   service: RuleService,
   projectId: string,
   ruleId: string,
 ) {
   const rule = await service.get(projectId, ruleId);
+  assertRuleChangeableViaPublicApi(rule);
+  return rule;
+}
+
+export function assertRuleAssignmentsReplaceableViaMcp(rule: StoredRule) {
   const hidden = rule.assignments.filter(
     (assignment) => !isPublicApiEvaluatorType(assignment.evaluator.type),
   );

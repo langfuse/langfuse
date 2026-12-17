@@ -119,13 +119,25 @@ export const EvalTargetObject = {
   EVENT: "event",
   EXPERIMENT: "experiment",
   TRACE_TRANSCRIPT: "trace_transcript",
+  SESSION_TRANSCRIPT: "session_transcript",
 } as const;
 
-/** The only column trace transcript evaluators can map variables to. */
-export const TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
+/** The only column transcript evaluators can map variables to. */
+export const TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
 
 export type EvalTargetObject =
   (typeof EvalTargetObject)[keyof typeof EvalTargetObject];
+
+export const TRANSCRIPT_TARGET_OBJECTS = [
+  EvalTargetObject.TRACE_TRANSCRIPT,
+  EvalTargetObject.SESSION_TRANSCRIPT,
+] as const;
+
+export function isTranscriptTargetObject(targetObject: string) {
+  return (TRANSCRIPT_TARGET_OBJECTS as readonly string[]).includes(
+    targetObject,
+  );
+}
 
 /** Targets of the deprecated trace- and dataset-run-level evaluators. */
 export const LegacyEvalTargetObjectSchema = z.enum([

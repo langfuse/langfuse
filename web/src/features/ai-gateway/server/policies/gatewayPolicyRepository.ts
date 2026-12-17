@@ -47,7 +47,7 @@ export class GatewayPolicyRepository {
    */
   findAssigned(params: {
     organizationId: string;
-    apiKeyId: string;
+    apiKeyId?: string | null;
     userId: string | null;
     includeGroups?: boolean;
     types?: readonly GatewayPolicyType[];
@@ -118,6 +118,39 @@ export class GatewayPolicyRepository {
         organizationId: params.organizationId,
         type: params.type,
       },
+    });
+  }
+
+  async findDefaultPolicyId(params: {
+    organizationId: string;
+    type: GatewayPolicyType;
+  }): Promise<string | null> {
+    const assignment = await this.prisma.gatewayPolicyAssignment.findFirst({
+      where: {
+        organizationId: params.organizationId,
+        policyType: params.type,
+        scope: "ORGANIZATION",
+      },
+      select: { policyId: true },
+    });
+    return assignment?.policyId ?? null;
+  }
+
+  findAllWithAssignments(params: {
+    organizationId: string;
+    type: GatewayPolicyType;
+  }) {
+    return this.prisma.gatewayPolicy.findMany({
+      where: {
+        organizationId: params.organizationId,
+        type: params.type,
+        assignments: { some: {} },
+      },
+      select: {
+        id: true,
+        config: true,
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
   }
 

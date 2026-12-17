@@ -1,13 +1,12 @@
 // Golden SQL for the Topics lookups in topics/clickhouse.ts.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
   queueQueryResult,
-  resetCaptures,
 } from "../repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse. The factory is hoisted
@@ -38,19 +37,7 @@ const FIXED_RANGE = {
   to: new Date("2026-01-02T00:00:00.000Z"),
 };
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
-
-describeWithClickhouse("golden: topics lookups", () => {
-  beforeEach(resetCaptures);
-
+describeGolden("golden: topics lookups", () => {
   it("counts matching traces without returning examples", async () => {
     await selectTopicTracePreview({
       projectId: FIXED_PROJECT_ID,
