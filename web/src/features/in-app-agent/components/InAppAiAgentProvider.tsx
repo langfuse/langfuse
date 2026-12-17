@@ -396,7 +396,8 @@ function InAppAiAgentProviderInner({
     isHaloChatRoute && typeof router.query.conversationId === "string"
       ? router.query.conversationId
       : null;
-  const isConversationSurfaceVisible = open || isHaloChatRoute;
+  const isConversationSurfaceVisible =
+    isHaloChatRoute || (open && !isHaloSectionRoute);
   const isConversationListVisible =
     isConversationSurfaceVisible || isHaloSectionRoute;
   const haloChatPath = `/project/${encodeURIComponent(projectId)}/halo`;
