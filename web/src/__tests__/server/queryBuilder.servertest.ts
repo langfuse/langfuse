@@ -4710,6 +4710,31 @@ describe("validateQuery", () => {
     });
   });
 
+  it("allows a metadata time series breakdown only while an = filter on the same key bounds it", () => {
+    const breakdown = (filterKey: string): QueryType => ({
+      ...baseQuery,
+      dimensions: [{ field: "metadata", key: "customer.tier" }],
+      timeDimension: { granularity: "day" },
+      filters: [
+        {
+          column: "metadata",
+          key: filterKey,
+          operator: "=",
+          value: "gold",
+          type: "stringObject",
+        },
+      ],
+    });
+
+    expect(validateQuery(breakdown("customer.tier"), "v2")).toEqual({
+      valid: true,
+    });
+    expect(validateQuery(breakdown("region"), "v2")).toMatchObject({
+      valid: false,
+      highCardinality: { code: "time_dimension", dimensions: ["metadata"] },
+    });
+  });
+
   it("should return invalid when high cardinality entityDimension is unbounded", () => {
     const query: QueryType = {
       ...baseQuery,

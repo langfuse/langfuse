@@ -26,6 +26,7 @@ import {
   type ViewVersion,
   query as queryModel,
   getValidAggregationsForMeasureType,
+  METADATA_DIMENSION_FIELD,
 } from "../types";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { compileClickhouseQuery } from "../../../server/query-ast/compile";
@@ -69,6 +70,8 @@ export type AppliedDimensionType = {
   aggregationFunction?: string;
   explodeArray?: boolean;
   pairExpand?: { valuesSql: string; valueAlias: string };
+  /** Set on the metadata dimension: the metadata key whose value it groups by. */
+  metadataKey?: string;
 };
 
 export type AppliedMetricType = {
@@ -441,10 +444,26 @@ function getEntityDimensionDefinition(
 }
 
 export function mapDimensions(
-  dimensions: Array<{ field: string }>,
+  dimensions: Array<{ field: string; key?: string }>,
   view: ViewDeclarationType,
 ): AppliedDimensionType[] {
+  const metadataDimensions = dimensions.filter(
+    (d) => d.field === METADATA_DIMENSION_FIELD,
+  );
+  if (metadataDimensions.length > 1) {
+    throw new InvalidRequestError(
+      `A query can group by at most one metadata key, got ${metadataDimensions.length}`,
+    );
+  }
   return dimensions.map((dimension) => {
+    if (dimension.field === METADATA_DIMENSION_FIELD) {
+      return metadataDimension(dimension.key, view);
+    }
+    if (dimension.key !== undefined) {
+      throw new InvalidRequestError(
+        `Invalid dimension ${dimension.field}: only the ${METADATA_DIMENSION_FIELD} dimension takes a key`,
+      );
+    }
     if (!Object.hasOwn(view.dimensions, dimension.field)) {
       throw new InvalidRequestError(
         `Invalid dimension ${dimension.field}. Must be one of ${Object.keys(view.dimensions)}`,
@@ -459,6 +478,40 @@ export function mapDimensions(
       pairExpand: dim.pairExpand,
     };
   });
+}
+
+/**
+ * The metadata dimension, aliased `metadata`. Whether the view can group by
+ * it is the view path's check: only an `AstView` with `metadataDimension` can.
+ */
+function metadataDimension(
+  key: string | undefined,
+  view: ViewDeclarationType,
+): AppliedDimensionType {
+  if (key === undefined) {
+    throw new InvalidRequestError(
+      `The ${METADATA_DIMENSION_FIELD} dimension needs a key`,
+    );
+  }
+  return {
+    name: METADATA_DIMENSION_FIELD,
+    table: view.name,
+    sql: METADATA_DIMENSION_FIELD,
+    alias: METADATA_DIMENSION_FIELD,
+    metadataKey: key,
+  };
+}
+
+/** Throws `InvalidRequestError` when a view that can't group by a metadata key is asked to. */
+export function assertNoMetadataDimension(
+  dimensions: readonly AppliedDimensionType[],
+  view: ViewDeclarationType,
+): void {
+  if (dimensions.some((d) => d.metadataKey !== undefined)) {
+    throw new InvalidRequestError(
+      `View ${view.name} can't group by a metadata key`,
+    );
+  }
 }
 
 export function mapMetrics(
