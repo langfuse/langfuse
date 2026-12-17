@@ -16,21 +16,14 @@ const SAMPLE_CATALOG: GatewayMcpAccessCatalog = {
     {
       id: "srv-github",
       name: "github",
-      tools: [
-        { name: "list_issues", type: "read_only" },
-        { name: "create_issue", type: "write" },
-        { name: "delete_issue", type: "destructive" },
-      ],
+      tools: ["list_issues", "create_issue", "delete_issue"],
       toolsUnavailable: false,
       unavailableReason: null,
     },
     {
       id: "srv-linear",
       name: "linear",
-      tools: [
-        { name: "search_issues", type: "read_only" },
-        { name: "create_issue", type: "write" },
-      ],
+      tools: ["search_issues", "create_issue"],
       toolsUnavailable: false,
       unavailableReason: null,
     },
@@ -96,20 +89,19 @@ const meta = preview.meta({
 export const CreateEmpty = meta.story({
   args: {
     mode: "create",
-    initialValues: { name: "", patterns: [], readOnlyOnly: false, targets: [] },
+    initialValues: { name: "", patterns: [], targets: [] },
     catalog: SAMPLE_CATALOG,
     isSubmitting: false,
     errorMessage: null,
   },
 });
 
-export const CreateWithPatternsAndReadOnly = meta.story({
+export const CreateWithPatterns = meta.story({
   args: {
     mode: "create",
     initialValues: {
       name: "Support agents",
       patterns: ["linear:*", "-*:delete_*"],
-      readOnlyOnly: true,
       targets: TARGET_OPTIONS,
     },
     catalog: SAMPLE_CATALOG,
@@ -124,7 +116,6 @@ export const WithUnavailableServerTools = meta.story({
     initialValues: {
       name: "Support agents",
       patterns: ["linear:*", "notion:*", "-*:delete_*"],
-      readOnlyOnly: true,
       targets: [TARGET_OPTIONS[0]!],
     },
     catalog: CATALOG_WITH_UNAVAILABLE,

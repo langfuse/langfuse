@@ -8,11 +8,7 @@ const CATALOG: GatewayMcpAccessCatalog = {
     {
       id: "srv-github",
       name: "github",
-      tools: [
-        { name: "list_issues", type: "read_only" },
-        { name: "create_issue", type: "write" },
-        { name: "delete_issue", type: "destructive" },
-      ],
+      tools: ["list_issues", "create_issue", "delete_issue"],
       toolsUnavailable: false,
       unavailableReason: null,
     },

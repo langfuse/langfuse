@@ -10,10 +10,8 @@ vi.mock("@/src/features/audit-logs/auditLog", () => ({
 }));
 
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
-import {
-  describeGatewayModelPattern,
-  toTypedGatewayModelPattern,
-} from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { describeGatewayModelPattern } from "@/src/features/ai-gateway/fns/describeGatewayModelPattern";
+import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
 import { GatewayVirtualModelService } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelService";
@@ -180,12 +178,8 @@ describe("virtual model schemas, API format compatibility, and access policy pat
   });
 
   it("matches route:* and route:<slug> in model access policies and pattern helpers", () => {
-    expect(toTypedGatewayModelPattern("route:coding-v2")).toBe(
-      "route:coding-v2",
-    );
-    expect(toTypedGatewayModelPattern("-route:coding-v2")).toBe(
-      "-route:coding-v2",
-    );
+    expect(toTypedGatewayPattern("route:coding-v2")).toBe("route:coding-v2");
+    expect(toTypedGatewayPattern("-route:coding-v2")).toBe("-route:coding-v2");
     expect(describeGatewayModelPattern("route:*")).toBe(
       "Include all virtual models",
     );

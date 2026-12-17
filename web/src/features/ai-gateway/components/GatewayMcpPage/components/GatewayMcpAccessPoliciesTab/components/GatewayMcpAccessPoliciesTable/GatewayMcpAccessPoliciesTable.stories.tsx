@@ -19,7 +19,6 @@ const SAMPLE_ROWS: GatewayMcpAccessPolicyRow[] = [
     id: "pol-default",
     name: "Default",
     patterns: ["*"],
-    readOnlyOnly: false,
     updatedAt: STORY_UPDATED_AT,
     assignments: [
       { id: "a-default", scope: "ORGANIZATION", label: "Everyone (default)" },
@@ -29,7 +28,6 @@ const SAMPLE_ROWS: GatewayMcpAccessPolicyRow[] = [
     id: "pol-engineering",
     name: "Engineering",
     patterns: ["github:*", "linear:*", "context7:*", "sentry:*"],
-    readOnlyOnly: false,
     updatedAt: STORY_UPDATED_AT,
     assignments: [
       { id: "a-eng", scope: "GROUP", groupId: "grp-eng", label: "Engineering" },
@@ -39,7 +37,6 @@ const SAMPLE_ROWS: GatewayMcpAccessPolicyRow[] = [
     id: "pol-support",
     name: "Support agents",
     patterns: ["linear:*", "notion:*", "internal-docs:*", "-*:delete_*"],
-    readOnlyOnly: true,
     updatedAt: STORY_UPDATED_AT,
     assignments: [
       { id: "a-sup", scope: "GROUP", groupId: "grp-sup", label: "Support" },
@@ -55,7 +52,6 @@ const SAMPLE_ROWS: GatewayMcpAccessPolicyRow[] = [
     id: "pol-data",
     name: "Data team",
     patterns: ["analytics-db:*", "internal-docs:*"],
-    readOnlyOnly: false,
     updatedAt: STORY_UPDATED_AT,
     assignments: [
       { id: "a-data", scope: "GROUP", groupId: "grp-data", label: "Data" },

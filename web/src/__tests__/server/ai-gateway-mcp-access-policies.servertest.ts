@@ -188,7 +188,6 @@ describe("AI Gateway MCP access policies", () => {
     expect(listed.policies[0]).toMatchObject({
       name: "Default",
       patterns: ["*"],
-      readOnlyOnly: false,
     });
     expect(listed.defaultPolicyId).toBe(listed.policies[0]!.id);
 
@@ -198,7 +197,6 @@ describe("AI Gateway MCP access policies", () => {
         orgId,
         name: "Second default",
         patterns: ["github:*"],
-        readOnlyOnly: true,
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toThrow(/Everyone \(default\)/);
@@ -254,7 +252,6 @@ describe("AI Gateway MCP access policies", () => {
         orgId,
         name: "Member attempt",
         patterns: ["*"],
-        readOnlyOnly: false,
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toThrow();
@@ -280,12 +277,11 @@ describe("AI Gateway MCP access policies", () => {
       session: adminSession,
     });
 
-    // Support group gets read-only linear:* (replaces Default Everyone=*).
+    // Support group gets linear:* minus deletes (replaces Default Everyone=*).
     await adminCaller.aiGateway.mcpAccessPolicies.create({
       orgId,
       name: "Support agents",
       patterns: ["linear:*", "-*:delete_*"],
-      readOnlyOnly: true,
       assignments: [{ scope: "GROUP", groupId: group.id }],
     });
     // Key-specific policy unions with Support group for linear:create_issue.
@@ -293,7 +289,6 @@ describe("AI Gateway MCP access policies", () => {
       orgId,
       name: "Support writer key",
       patterns: ["linear:create_issue"],
-      readOnlyOnly: false,
       assignments: [{ scope: "API_KEY", apiKeyId: memberKey.id }],
     });
 
@@ -306,7 +301,7 @@ describe("AI Gateway MCP access policies", () => {
       requestBytes: 64,
     });
     expect(adminGithub.tool_policies).toEqual([
-      { includes: ["*"], excludes: [], read_only_only: false },
+      { includes: ["*"], excludes: [] },
     ]);
 
     // Member in Support group has Default replaced -> github is rejected with 403 mcp_server_not_allowed.
@@ -321,23 +316,30 @@ describe("AI Gateway MCP access policies", () => {
       code: "mcp_server_not_allowed",
     });
 
-    // Member resolving linear gets the union of both matching policies.
+    // Member resolving linear on an older gateway (resolveVersion 1) fails closed because
+    // tool-level exclusions cannot be enforced without resolve protocol v2.
+    await expect(
+      resolveService.resolve({
+        fastHashedSecretKey: memberKey.fastHashedSecretKey,
+        serverName: "linear",
+        requestBytes: 64,
+        resolveVersion: 1,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "mcp_server_not_allowed",
+    });
+
+    // Member resolving linear on resolveVersion 2 gets the union of both matching policies.
     const memberLinear = await resolveService.resolve({
       fastHashedSecretKey: memberKey.fastHashedSecretKey,
       serverName: "linear",
       requestBytes: 64,
+      resolveVersion: 2,
     });
     expect(memberLinear.tool_policies).toEqual([
-      {
-        includes: ["linear:*"],
-        excludes: ["*:delete_*"],
-        read_only_only: true,
-      },
-      {
-        includes: ["linear:create_issue"],
-        excludes: [],
-        read_only_only: false,
-      },
+      { includes: ["linear:*"], excludes: ["*:delete_*"] },
+      { includes: ["linear:create_issue"], excludes: [] },
     ]);
 
     // Deleting the Default policy denies callers without a specific policy.

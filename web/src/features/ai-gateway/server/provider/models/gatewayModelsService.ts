@@ -11,7 +11,7 @@ import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/const
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
-import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
@@ -106,9 +106,7 @@ export class GatewayModelsService {
           return [];
         }
         const slug = formatGatewayModelSlug(connection.name, model.id);
-        if (
-          !matchesGatewayModelPatterns(params.context.keyAllowedModels, slug)
-        ) {
+        if (!matchesGatewayPatterns(params.context.keyAllowedModels, slug)) {
           return [];
         }
         const verdict = policy.evaluate(slug);
@@ -210,7 +208,7 @@ function collectCandidateVirtualModels(params: {
       GATEWAY_VIRTUAL_MODEL_NAMESPACE,
       vm.slug,
     );
-    if (!matchesGatewayModelPatterns(params.keyAllowedModels, fullSlug)) {
+    if (!matchesGatewayPatterns(params.keyAllowedModels, fullSlug)) {
       return [];
     }
     const verdict = params.policy.evaluate(fullSlug);

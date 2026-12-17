@@ -3,7 +3,6 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
-import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import type { TableCardProps } from "@/src/components/TableCard/TableCard";
@@ -36,8 +35,8 @@ const toolsColumn = createTableColumn<
   accessorFn: toPolicyToolBadges,
   id: "tools",
   header: "Tools",
-  size: 380,
-  minSize: 220,
+  size: 460,
+  minSize: 240,
   enableResizing: false,
   loadingCell: <div className="bg-skeleton h-5 w-20 shrink-0 rounded-sm" />,
   renderCell: (badges) => {
@@ -91,18 +90,8 @@ const toolsColumn = createTableColumn<
   },
 });
 
-const optionsColumn = createTextTableColumn<GatewayMcpAccessPolicyRow>({
-  accessorFn: (row) => (row.readOnlyOnly ? "Read-only tools" : null),
-  id: "options",
-  header: "Options",
-  size: 180,
-  minSize: 140,
-  enableResizing: false,
-});
-
 const MCP_MIDDLE_COLUMNS: LangfuseColumnDef<GatewayMcpAccessPolicyRow>[] = [
   toolsColumn,
-  optionsColumn,
 ];
 
 export function GatewayMcpAccessPoliciesTable(

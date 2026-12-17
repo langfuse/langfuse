@@ -3,6 +3,7 @@ import { z } from "zod/v4";
 
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { canGatewayPatternsMatchServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/canGatewayPatternsMatchServer";
+import { isGatewayPolicyUnrestrictedForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayPolicyUnrestrictedForServer";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -12,6 +13,7 @@ import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oau
 import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import {
   GatewayResolveBaseAttributionSchema,
+  type GatewayResolveVersion,
   gatewayResolveIngestionFields,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
@@ -85,7 +87,6 @@ const GatewayMcpToolPolicyWireSchema = z
   .object({
     includes: z.array(z.string()),
     excludes: z.array(z.string()),
-    read_only_only: z.boolean(),
   })
   .strict();
 
@@ -140,7 +141,9 @@ export class GatewayMcpResolveService {
     fastHashedSecretKey: string;
     serverName: string;
     requestBytes: number;
+    resolveVersion?: GatewayResolveVersion;
   }): Promise<GatewayMcpResolveResponse> {
+    const resolveVersion = params.resolveVersion ?? 1;
     const context = await this.authenticator.authenticateKey({
       fastHashedSecretKey: params.fastHashedSecretKey,
       apiFormat: "openai.responses",
@@ -194,6 +197,21 @@ export class GatewayMcpResolveService {
       );
     }
 
+    // Gateways below resolve protocol v2 drop `tool_policies` on decode, so fail
+    // closed when tool-level restrictions are active during rolling deploys.
+    if (
+      resolveVersion < 2 &&
+      !matchingToolPolicies.some((policy) =>
+        isGatewayPolicyUnrestrictedForServer(policy, server.name),
+      )
+    ) {
+      throw new GatewayControlPlaneError(
+        "MCP tool access policies require an updated AI Gateway",
+        403,
+        "mcp_server_not_allowed",
+      );
+    }
+
     const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
       requireGatewayIngestionConfig(context);
 
@@ -218,10 +236,9 @@ export class GatewayMcpResolveService {
             >,
         ),
       },
-      tool_policies: matchingToolPolicies.map((policy) => ({
-        includes: policy.includes,
-        excludes: policy.excludes,
-        read_only_only: policy.readOnlyOnly,
+      tool_policies: matchingToolPolicies.map(({ includes, excludes }) => ({
+        includes,
+        excludes,
       })),
       attribution: buildGatewayResolveBaseAttribution(
         context,

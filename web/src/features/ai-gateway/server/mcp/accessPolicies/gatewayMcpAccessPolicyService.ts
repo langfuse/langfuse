@@ -59,7 +59,7 @@ const MCP_ACCESS_POLICY_SPEC: GatewayPolicyTypeSpec<GatewayMcpAccessConfig> = {
  */
 export function parseAssignedMcpAccessPolicies(
   assigned: readonly GatewayAssignedPolicyRecord[],
-): Array<{ includes: string[]; excludes: string[]; readOnlyOnly: boolean }> {
+): Array<{ includes: string[]; excludes: string[] }> {
   return parseAssignedAccessPolicies(
     assigned,
     "MCP_ACCESS",
@@ -78,7 +78,7 @@ function splitPolicyPatterns(config: GatewayMcpAccessConfig) {
       includes.push(pattern);
     }
   }
-  return { includes, excludes, readOnlyOnly: config.readOnlyOnly };
+  return { includes, excludes };
 }
 
 export class GatewayMcpAccessPolicyService {
@@ -105,10 +105,7 @@ export class GatewayMcpAccessPolicyService {
       organizationId: params.organizationId,
       existingResourceCount: params.existingServerCount,
       name: GATEWAY_ACCESS_POLICY_DEFAULT_NAME,
-      config: {
-        patterns: [...GATEWAY_ACCESS_POLICY_DEFAULT_PATTERNS],
-        readOnlyOnly: false,
-      },
+      config: { patterns: [...GATEWAY_ACCESS_POLICY_DEFAULT_PATTERNS] },
       userId: params.userId,
     });
   }
@@ -159,7 +156,7 @@ export class GatewayMcpAccessPolicyService {
           results[index] = {
             id: server.id,
             name: server.name,
-            tools: catalog.tools.map(({ name, type }) => ({ name, type })),
+            tools: catalog.tools.map(({ name }) => name),
             toolsUnavailable:
               catalog.error !== null && catalog.tools.length === 0,
             unavailableReason: catalog.error,
@@ -191,14 +188,13 @@ export class GatewayMcpAccessPolicyService {
     organizationId: string;
     name: string;
     patterns: string[];
-    readOnlyOnly: boolean;
     assignments: GatewayTargetAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
     const created = await this.policies.create(MCP_ACCESS_POLICY_SPEC, {
       organizationId: params.organizationId,
       name: params.name,
-      config: { patterns: params.patterns, readOnlyOnly: params.readOnlyOnly },
+      config: { patterns: params.patterns },
       assignments: params.assignments,
       session: params.session,
     });
@@ -210,7 +206,6 @@ export class GatewayMcpAccessPolicyService {
     id: string;
     name: string;
     patterns: string[];
-    readOnlyOnly: boolean;
     expectedUpdatedAt?: Date;
     assignments: GatewayTargetAssignmentInput[];
     session: OrgAuthedContext["session"];
@@ -219,7 +214,7 @@ export class GatewayMcpAccessPolicyService {
       organizationId: params.organizationId,
       id: params.id,
       name: params.name,
-      config: { patterns: params.patterns, readOnlyOnly: params.readOnlyOnly },
+      config: { patterns: params.patterns },
       expectedUpdatedAt: params.expectedUpdatedAt,
       assignments: params.assignments,
       session: params.session,
@@ -252,7 +247,6 @@ function toMcpAccessPolicyRow(
     id: row.id,
     name: row.name,
     patterns: row.config.patterns,
-    readOnlyOnly: row.config.readOnlyOnly,
     updatedAt: row.updatedAt,
     assignments: row.assignments,
   };

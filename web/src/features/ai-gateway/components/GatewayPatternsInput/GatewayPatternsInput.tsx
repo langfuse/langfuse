@@ -1,8 +1,9 @@
-import { useMemo, useState, type ReactNode, type Ref } from "react";
+import { useMemo, useState, type Ref } from "react";
 import type { IconComponent } from "@langfuse/icons";
 
 import {
   AsyncAutocompleteInput,
+  type AsyncAutocompleteNotice,
   type AsyncAutocompleteOption,
 } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { addGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/addGatewayPatterns";
@@ -29,7 +30,7 @@ export type GatewayPatternsInputProps = {
   describePattern: (pattern: string) => string;
   getSuggestions: (query: string) => GatewayPatternSuggestionOption[];
   loadingMessage?: string;
-  notice?: ReactNode;
+  notice?: AsyncAutocompleteNotice;
   onPatternsChange: (patterns: string[]) => void;
   onBlur: () => void;
   inputRef: Ref<HTMLInputElement>;

@@ -5,9 +5,10 @@ use std::{
 };
 
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     http::{Response, StatusCode, header},
 };
+use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle, time::Instant};
@@ -1772,12 +1773,25 @@ async fn start_policy_upstream_server(seen_calls: Arc<Mutex<Vec<String>>>) -> Fa
                     }
                 });
                 if is_sse {
-                    // Include an MCP 2026 SSE priming event (`id: 1\ndata:\n\n`) before the payload.
-                    let sse = format!("id: 1\ndata:\n\nevent: message\ndata: {tools_payload}\n\n");
+                    // Include an MCP 2026 SSE priming event (`id: 1\ndata:\n\n`), a pretty-printed
+                    // multi-line `data:` event, and keep the stream open (never closing EOF) to verify
+                    // the gateway stops reading as soon as the JSON-RPC response arrives.
+                    let pretty = serde_json::to_string_pretty(&tools_payload).unwrap();
+                    let mut sse = String::from("id: 1\ndata:\n\nevent: message\n");
+                    for line in pretty.lines() {
+                        sse.push_str("data: ");
+                        sse.push_str(line);
+                        sse.push('\n');
+                    }
+                    sse.push('\n');
+                    let stream = futures_util::stream::once(async move {
+                        Ok::<_, std::convert::Infallible>(Bytes::from(sse))
+                    })
+                    .chain(futures_util::stream::pending());
                     return Response::builder()
                         .status(StatusCode::OK)
                         .header(header::CONTENT_TYPE, "text/event-stream")
-                        .body(Body::from(sse))
+                        .body(Body::from_stream(stream))
                         .unwrap();
                 }
                 return Response::builder()
@@ -1817,6 +1831,12 @@ async fn start_policy_control_plane(upstream_base_url: &str) -> FakeServer {
         let upstream_json_url = upstream_json_url.clone();
         let upstream_sse_url = upstream_sse_url.clone();
         async move {
+            assert_eq!(
+                req.headers()
+                    .get("langfuse-gateway-resolve-version")
+                    .and_then(|value| value.to_str().ok()),
+                Some("2")
+            );
             let auth = req
                 .headers()
                 .get(header::AUTHORIZATION)
@@ -1838,20 +1858,16 @@ async fn start_policy_control_plane(upstream_base_url: &str) -> FakeServer {
                 &[],
                 "none",
             );
-            payload["server"]["id"] = json!(if auth.contains("lg_cold_ro") {
-                "srv_cold_ro"
-            } else {
-                "srv_policy"
-            });
+            payload["server"]["id"] = json!("srv_policy");
             payload["server"]["name"] = json!("github");
             payload["tool_policies"] = if auth.contains("lg_union") {
                 json!([
-                    { "includes": ["github:*"], "excludes": ["*:delete_*"], "read_only_only": true },
-                    { "includes": ["github:create_issue"], "excludes": [], "read_only_only": false }
+                    { "includes": ["github:list_*"], "excludes": [] },
+                    { "includes": ["github:create_issue"], "excludes": [] }
                 ])
             } else {
                 json!([
-                    { "includes": ["github:*"], "excludes": ["*:delete_*"], "read_only_only": true }
+                    { "includes": ["github:*"], "excludes": ["*:delete_*", "github:create_*"] }
                 ])
             };
             Response::builder()
@@ -1893,21 +1909,21 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
         "mcp_server_not_allowed"
     );
 
-    // 2. JSON tools/list filters out excluded and non-read-only tools.
-    let ro_list = call(
-        "lg_ro",
+    // 2. JSON tools/list filters out excluded tools.
+    let list_res = call(
+        "lg_filtered",
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
     )
     .await
     .unwrap();
-    assert_eq!(ro_list.status(), StatusCode::OK);
-    let ro_tools: Vec<String> = read_json(ro_list).await["result"]["tools"]
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let visible_tools: Vec<String> = read_json(list_res).await["result"]["tools"]
         .as_array()
         .unwrap()
         .iter()
         .map(|tool| tool["name"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(ro_tools, vec!["list_issues"]);
+    assert_eq!(visible_tools, vec!["list_issues", "unannotated_tool"]);
 
     // 3. SSE tools/list (including priming event) is decoded, filtered, and returned as JSON.
     let sse_list = call(
@@ -1927,7 +1943,7 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(sse_tools, vec!["list_issues"]);
+    assert_eq!(sse_tools, vec!["list_issues", "unannotated_tool"]);
 
     let call_tool = |key: &str, id: i64, name: &str| {
         call(
@@ -1941,7 +1957,7 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
 
     // 4. Pattern-excluded tool is blocked without calling upstream.
     seen_calls.lock().unwrap().clear();
-    let blocked_delete = call_tool("lg_ro", 4, "delete_issue").await.unwrap();
+    let blocked_delete = call_tool("lg_filtered", 4, "delete_issue").await.unwrap();
     assert_eq!(blocked_delete.status(), StatusCode::OK);
     let blocked_delete_json = read_json(blocked_delete).await;
     assert_eq!(blocked_delete_json["error"]["code"], -32602);
@@ -1951,20 +1967,16 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     );
     assert!(seen_calls.lock().unwrap().is_empty());
 
-    // 5. Cold read-only tools/call discovers annotations via upstream tools/list:
-    //    allows readOnlyHint: true and blocks unannotated/write tools.
-    let cold_ok = call_tool("lg_cold_ro", 5, "list_issues").await.unwrap();
-    assert_eq!(cold_ok.status(), StatusCode::OK);
-    assert!(read_json(cold_ok).await["result"].is_object());
+    // 5. Allowed tool passes through; union of policies combines allowed tools.
+    let allowed_call = call_tool("lg_filtered", 5, "list_issues").await.unwrap();
+    assert_eq!(allowed_call.status(), StatusCode::OK);
+    assert!(read_json(allowed_call).await["result"].is_object());
 
-    let cold_blocked = call_tool("lg_cold_ro", 6, "unannotated_tool")
-        .await
-        .unwrap();
-    assert_eq!(cold_blocked.status(), StatusCode::OK);
-    assert_eq!(read_json(cold_blocked).await["error"]["code"], -32602);
-
-    // 6. Union of read_only_only + specific write policy allows create_issue.
-    let union_write = call_tool("lg_union", 7, "create_issue").await.unwrap();
+    let union_write = call_tool("lg_union", 6, "create_issue").await.unwrap();
     assert_eq!(union_write.status(), StatusCode::OK);
     assert!(read_json(union_write).await["result"].is_object());
+
+    let union_blocked = call_tool("lg_union", 7, "unannotated_tool").await.unwrap();
+    assert_eq!(union_blocked.status(), StatusCode::OK);
+    assert_eq!(read_json(union_blocked).await["error"]["code"], -32602);
 }

@@ -38,7 +38,6 @@ export const gatewayMcpAccessPolicyRouter = createTRPCRouter({
       gatewayPolicyOrgInput.extend({
         name: gatewayPolicyNameSchema,
         patterns: GatewayMcpToolPatternsRequiredIncludeSchema,
-        readOnlyOnly: z.boolean().default(false),
         assignments: gatewayAccessPolicyAssignmentsInputSchema,
       }),
     )
@@ -53,7 +52,6 @@ export const gatewayMcpAccessPolicyRouter = createTRPCRouter({
         organizationId: input.orgId,
         name: input.name,
         patterns: input.patterns,
-        readOnlyOnly: input.readOnlyOnly,
         assignments: input.assignments,
         session: ctx.session,
       });
@@ -64,7 +62,6 @@ export const gatewayMcpAccessPolicyRouter = createTRPCRouter({
       gatewayPolicyIdInput.extend({
         name: gatewayPolicyNameSchema,
         patterns: GatewayMcpToolPatternsRequiredIncludeSchema,
-        readOnlyOnly: z.boolean().default(false),
         expectedUpdatedAt: z.date().optional(),
         assignments: gatewayAccessPolicyAssignmentsInputSchema,
       }),
@@ -81,7 +78,6 @@ export const gatewayMcpAccessPolicyRouter = createTRPCRouter({
         id: input.id,
         name: input.name,
         patterns: input.patterns,
-        readOnlyOnly: input.readOnlyOnly,
         expectedUpdatedAt: input.expectedUpdatedAt,
         assignments: input.assignments,
         session: ctx.session,

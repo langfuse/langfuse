@@ -11,7 +11,7 @@ import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
 import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
-import { PolicyToggleRow } from "@/src/features/ai-gateway/components/PolicyToggleRow/PolicyToggleRow";
+import { PolicyToggleRow } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/components/PolicyToggleRow/PolicyToggleRow";
 import type {
   GatewayEveryoneOptionOverride,
   GatewayTargetPicker,

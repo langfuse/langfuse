@@ -25,7 +25,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -625,7 +625,7 @@ function assertModelSlugAllowed(params: {
   keyAllowedModels: readonly string[] | null;
   policyMatcher: ReturnType<typeof compileGatewayModelAccessPolicies>;
 }) {
-  if (!matchesGatewayModelPatterns(params.keyAllowedModels, params.slug)) {
+  if (!matchesGatewayPatterns(params.keyAllowedModels, params.slug)) {
     throw new GatewayControlPlaneError(
       "Model is not allowed for this provider connection",
       403,

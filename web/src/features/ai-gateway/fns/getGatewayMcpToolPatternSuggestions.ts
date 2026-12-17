@@ -30,10 +30,10 @@ export function getGatewayMcpToolPatternSuggestions(
 
   const suggestableTools = catalog.servers.flatMap((server) =>
     server.tools
-      .map((tool) => ({
-        slug: `${server.name}:${tool.name}`,
+      .map((toolName) => ({
+        slug: `${server.name}:${toolName}`,
         serverName: server.name,
-        toolName: tool.name,
+        toolName,
       }))
       .filter((entry) => matchesGatewayPatterns(excludes, entry.slug)),
   );

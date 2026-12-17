@@ -17,7 +17,7 @@ SELECT
     s."organization_id",
     'MCP_ACCESS'::"GatewayPolicyType",
     'Default',
-    '{"patterns":["*"],"readOnlyOnly":false}'::jsonb
+    '{"patterns":["*"]}'::jsonb
 FROM (
     SELECT DISTINCT "organization_id"
     FROM "gateway_mcp_servers"

@@ -7,9 +7,10 @@ import {
   Wrench,
   type IconComponent,
 } from "@langfuse/icons";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
+import type { AsyncAutocompleteNotice } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
@@ -27,7 +28,6 @@ import type {
   GatewayEveryoneOptionOverride,
   GatewayTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
-import { PolicyToggleRow } from "@/src/features/ai-gateway/components/PolicyToggleRow/PolicyToggleRow";
 import { GATEWAY_ACCESS_POLICY_MAX_NAME_LENGTH } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_MCP_TOOL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayMcpToolPatternHelp";
 import {
@@ -53,7 +53,6 @@ const formSchema = z.object({
     .min(1, "Policies need a name")
     .max(GATEWAY_ACCESS_POLICY_MAX_NAME_LENGTH),
   patterns: GatewayMcpToolPatternsRequiredIncludeFormSchema,
-  readOnlyOnly: z.boolean(),
   targets: createGatewayTargetsFormSchema({
     emptyMessage: "Select who this policy applies to",
     maxTargets: GATEWAY_TARGET_MAX_ASSIGNMENTS,
@@ -93,7 +92,6 @@ export function GatewayMcpAccessPolicyFormDialog({
   });
 
   const patterns = form.watch("patterns");
-  const readOnlyOnly = form.watch("readOnlyOnly");
   const resolvedCatalog = catalog ?? EMPTY_CATALOG;
 
   const getSuggestions = useCallback(
@@ -111,20 +109,17 @@ export function GatewayMcpAccessPolicyFormDialog({
     if (!catalog) return undefined;
     const matcher = compileGatewayPatternMatcher(patterns);
     return catalog.servers.flatMap((server) =>
-      server.tools.map((tool) => {
-        const slug = `${server.name}:${tool.name}`;
+      server.tools.map((toolName) => {
+        const slug = `${server.name}:${toolName}`;
         return {
           slug,
-          primaryLabel: tool.name,
+          primaryLabel: toolName,
           secondaryLabel: server.name,
-          allowed:
-            matcher !== null &&
-            (!readOnlyOnly || tool.type === "read_only") &&
-            matcher(slug.toLowerCase()),
+          allowed: matcher !== null && matcher(slug.toLowerCase()),
         };
       }),
     );
-  }, [catalog, patterns, readOnlyOnly]);
+  }, [catalog, patterns]);
 
   const unavailableServerNames = useMemo(
     () =>
@@ -139,10 +134,10 @@ export function GatewayMcpAccessPolicyFormDialog({
       ? `Couldn't list the tools of ${unavailableServerNames.join(", ")}, so they aren't shown below. Assigned callers can still call tools these patterns match.`
       : null;
 
-  const pickerNotice =
-    unavailableServerNames.length > 0 ? (
-      <UnavailableServerToolsNotice serverNames={unavailableServerNames} />
-    ) : undefined;
+  const pickerNotice = useMemo<AsyncAutocompleteNotice | undefined>(
+    () => buildUnavailableServerToolsNotice(unavailableServerNames),
+    [unavailableServerNames],
+  );
 
   const handleValidSubmit = (values: GatewayMcpAccessPolicyFormValues) => {
     onSubmit(values);
@@ -230,23 +225,6 @@ export function GatewayMcpAccessPolicyFormDialog({
             ) : null}
           </div>
 
-          <Controller
-            control={form.control}
-            name="readOnlyOnly"
-            render={({ field, fieldState }) => (
-              <PolicyToggleRow
-                label="Only allow read-only tools"
-                description="Blocks tools that aren't annotated as read-only by the server."
-                name={field.name}
-                checked={field.value}
-                onBlur={field.onBlur}
-                onCheckedChange={field.onChange}
-                ref={field.ref}
-                aria-invalid={Boolean(fieldState.error)}
-              />
-            )}
-          />
-
           <GatewayAppliesToField
             control={form.control}
             name="targets"
@@ -265,26 +243,20 @@ export function GatewayMcpAccessPolicyFormDialog({
   );
 }
 
-function UnavailableServerToolsNotice({
-  serverNames,
-}: {
-  serverNames: readonly string[];
-}) {
+function buildUnavailableServerToolsNotice(
+  serverNames: readonly string[],
+): AsyncAutocompleteNotice | undefined {
+  if (serverNames.length === 0) return undefined;
   const firstServer = serverNames[0] ?? "server";
   const title =
     serverNames.length === 1
       ? `Couldn't list tools for ${firstServer}`
       : `Couldn't list tools for ${serverNames.length} servers`;
-  const body =
+  const description =
     serverNames.length === 1
       ? `Connect or check authentication for ${firstServer} to browse its tools. You can still add patterns like ${firstServer}:*.`
       : `Tools for ${serverNames.join(", ")} couldn't be listed. You can still add patterns like ${firstServer}:*.`;
-
-  return (
-    <Banner variant="info" title={title}>
-      {body}
-    </Banner>
-  );
+  return { variant: "info", title, description };
 }
 
 function describeMcpToolPattern(pattern: string): string {

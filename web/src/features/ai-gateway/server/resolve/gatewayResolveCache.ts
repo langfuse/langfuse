@@ -127,7 +127,6 @@ export const CachedResolveContext = z.object({
     z.object({
       includes: z.array(z.string()),
       excludes: z.array(z.string()),
-      readOnlyOnly: z.boolean(),
     }),
   ),
   /**

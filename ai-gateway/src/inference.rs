@@ -36,7 +36,6 @@ pub struct InferenceService {
     redis: Option<Arc<crate::redis_store::GatewayRedis>>,
     rate_limits: crate::rate_limits::RateLimits,
     spend_limits: crate::spend::SpendLimits,
-    mcp_tool_annotations: Arc<crate::mcp::policy::McpToolAnnotationCache>,
     cpu: CpuWork,
 }
 
@@ -247,7 +246,6 @@ impl InferenceService {
             telemetry: Some(telemetry),
             rate_limits: crate::rate_limits::RateLimits::new(redis.clone()),
             spend_limits: crate::spend::SpendLimits::new(redis.clone(), control_plane),
-            mcp_tool_annotations: Arc::new(crate::mcp::policy::McpToolAnnotationCache::default()),
             redis,
             cpu,
         })
@@ -306,10 +304,6 @@ impl InferenceService {
 
     pub(crate) fn mcp_execution_limits(&self) -> crate::config::ExecutionLimits {
         self.provider.execution_limits()
-    }
-
-    pub(crate) fn mcp_tool_annotations(&self) -> &crate::mcp::policy::McpToolAnnotationCache {
-        &self.mcp_tool_annotations
     }
 
     pub(crate) async fn resolve_mcp(
@@ -669,7 +663,6 @@ impl InferenceService {
             redis: None,
             rate_limits: crate::rate_limits::RateLimits::default(),
             spend_limits: crate::spend::SpendLimits::default(),
-            mcp_tool_annotations: Arc::new(crate::mcp::policy::McpToolAnnotationCache::default()),
             cpu,
         }
     }

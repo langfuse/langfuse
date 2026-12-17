@@ -1,10 +1,8 @@
 import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import type { GatewayModelPatternSuggestion } from "@/src/features/ai-gateway/types/gatewayModelPatternSuggestion";
-import {
-  isGatewayModelExcludePattern,
-  matchesGatewayModelPatterns,
-  toTypedGatewayModelPattern,
-} from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
+import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 import type { GatewayEnabledModel } from "@/src/features/ai-gateway/types/gatewayEnabledModel";
 import type {
   GatewayEnabledModels,
@@ -28,7 +26,7 @@ const toConnectionName = (slug: string) => slug.split(":")[0];
  * available catalog; with only `-`, one `-connection:*` per connection.
  * With a query: matching connections, wildcard/exclude pattern variants for
  * the matching models, then matching models and the query as a pattern
- * (see toTypedGatewayModelPattern). A query of `*` maps to the "All models"
+ * (see toTypedGatewayPattern). A query of `*` maps to the "All models"
  * option instead of a raw `*` pattern; a query with another wildcard is offered
  * first so Enter adds it as typed. Models the current exclude patterns remove
  * are not suggested, nor are connections without any other model. A connection
@@ -42,13 +40,12 @@ export function getGatewayModelPatternSuggestions(
 ): GatewayModelPatternSuggestion[] {
   const canSuggestAllModels =
     patterns.length === 0 || (options?.allowAllModelsWhenNonEmpty ?? false);
-  const excludes = patterns.filter(isGatewayModelExcludePattern);
+  const excludes = patterns.filter(isGatewayExcludePattern);
   const suggestableModels = enabledModels.models.filter((model) =>
-    matchesGatewayModelPatterns(excludes, model.slug),
+    matchesGatewayPatterns(excludes, model.slug),
   );
   const suggestableVirtualModels = (enabledModels.virtualModels ?? []).filter(
-    (virtualModel) =>
-      matchesGatewayModelPatterns(excludes, virtualModel.fullSlug),
+    (virtualModel) => matchesGatewayPatterns(excludes, virtualModel.fullSlug),
   );
   const modelConnectionNames = new Set(
     suggestableModels.map((model) => toConnectionName(model.slug)),
@@ -56,7 +53,7 @@ export function getGatewayModelPatternSuggestions(
   const connectionNames = enabledModels.connections
     .filter((connection) =>
       connection.isCatalogUnknown
-        ? matchesGatewayModelPatterns(excludes, `${connection.name}:*`)
+        ? matchesGatewayPatterns(excludes, `${connection.name}:*`)
         : modelConnectionNames.has(connection.name),
     )
     .map((connection) => connection.name);
@@ -88,7 +85,7 @@ export function getGatewayModelPatternSuggestions(
         : []),
     ];
   }
-  const typedPattern = toTypedGatewayModelPattern(trimmed);
+  const typedPattern = toTypedGatewayPattern(trimmed);
   if (typedPattern === null) return [];
   if (typedPattern === "*" && canSuggestAllModels) {
     return [{ kind: "all-models" as const, pattern: null }];
@@ -152,7 +149,7 @@ export function getGatewayModelPatternSuggestions(
         connections,
         suggestableModels,
         matchingModels,
-        !prefix && patterns.some((p) => !isGatewayModelExcludePattern(p))
+        !prefix && patterns.some((p) => !isGatewayExcludePattern(p))
           ? patterns
           : null,
       );
@@ -291,8 +288,8 @@ function wouldExcludeAny(
 ) {
   const excludesListedModel = models.some(
     (model) =>
-      matchesGatewayModelPatterns(activePatterns, model.slug) &&
-      matchesGatewayModelPatterns([candidatePattern], model.slug),
+      matchesGatewayPatterns(activePatterns, model.slug) &&
+      matchesGatewayPatterns([candidatePattern], model.slug),
   );
   if (excludesListedModel) return true;
   // Unknown-catalog connections have no listed models; check the connection wildcard itself.
@@ -302,8 +299,7 @@ function wouldExcludeAny(
     (model) => toConnectionName(model.slug).toLowerCase() === connectionName,
   );
   return (
-    !hasListedModels &&
-    matchesGatewayModelPatterns(activePatterns, candidatePattern)
+    !hasListedModels && matchesGatewayPatterns(activePatterns, candidatePattern)
   );
 }
 

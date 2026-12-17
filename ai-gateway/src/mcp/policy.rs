@@ -1,21 +1,10 @@
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::{Duration, Instant},
+use std::borrow::Cow;
+
+use serde::{
+    Deserialize, Deserializer,
+    de::{MapAccess, Visitor},
 };
-
-use quick_cache::sync::Cache;
-use serde::Deserialize;
-
-const TOOL_ANNOTATION_CACHE_TTL: Duration = Duration::from_mins(5);
-const TOOL_ANNOTATION_CACHE_MAX_ENTRIES: usize = 4096;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ToolCallVerdict {
-    Allowed,
-    Denied,
-    RequiresReadOnly,
-}
+use serde_json::value::RawValue;
 
 /// Pre-normalized (trimmed, lowercased, split into includes/excludes) by Web `/mcp/resolve`.
 #[derive(Debug, Clone, Deserialize)]
@@ -23,13 +12,11 @@ struct McpToolPolicy {
     includes: Vec<String>,
     #[serde(default)]
     excludes: Vec<String>,
-    #[serde(default)]
-    read_only_only: bool,
 }
 
 impl McpToolPolicy {
     fn is_unrestricted_for(&self, lower_server_name: &str) -> bool {
-        if self.read_only_only || !self.excludes.is_empty() {
+        if !self.excludes.is_empty() {
             return false;
         }
         self.includes.iter().any(|pattern| {
@@ -70,130 +57,165 @@ impl McpToolPolicySet {
             .any(|policy| policy.is_unrestricted_for(&lower_server))
     }
 
-    pub(crate) fn allows_tool(
-        &self,
-        lower_server_name: &str,
-        tool_name: &str,
-        is_read_only: bool,
-    ) -> bool {
-        match self.evaluate_slug(&format!("{lower_server_name}:{}", tool_name.to_lowercase())) {
-            ToolCallVerdict::Allowed => true,
-            ToolCallVerdict::RequiresReadOnly => is_read_only,
-            ToolCallVerdict::Denied => false,
-        }
-    }
-
-    pub(crate) fn evaluate_call(&self, server_name: &str, tool_name: &str) -> ToolCallVerdict {
-        if self.0.is_none() {
-            return ToolCallVerdict::Allowed;
-        }
-        let lower_slug = format!(
-            "{}:{}",
-            server_name.to_lowercase(),
-            tool_name.to_lowercase()
-        );
-        self.evaluate_slug(&lower_slug)
-    }
-
-    fn evaluate_slug(&self, lower_slug: &str) -> ToolCallVerdict {
+    pub(crate) fn allows_tool(&self, lower_server_name: &str, tool_name: &str) -> bool {
         let Some(policies) = &self.0 else {
-            return ToolCallVerdict::Allowed;
+            return true;
         };
-        let mut requires_read_only = false;
-        for policy in policies {
-            if !policy.matches_slug(lower_slug) {
-                continue;
+        let lower_slug = format!("{lower_server_name}:{}", tool_name.to_lowercase());
+        policies
+            .iter()
+            .any(|policy| policy.matches_slug(&lower_slug))
+    }
+
+    /// Evaluates a `tools/call` target name; fails closed when a restricted policy
+    /// receives a call with a missing/blank tool name.
+    pub(crate) fn allows_call(&self, server_name: &str, tool_name: Option<&str>) -> bool {
+        if self.is_unrestricted(server_name) {
+            return true;
+        }
+        tool_name.is_some_and(|name| self.allows_tool(&server_name.to_lowercase(), name))
+    }
+}
+
+/// Filters a `tools/list` JSON-RPC response using borrowed `&RawValue` tool slices
+/// (inspecting only `name` without building a DOM for `inputSchema` or `description`).
+/// Returns `Ok(None)` when all tools are allowed so callers forward original bytes verbatim.
+pub(crate) fn filter_tools_list_bytes(
+    raw_bytes: &[u8],
+    server_name: &str,
+    tool_policy: &McpToolPolicySet,
+) -> Result<Option<Vec<u8>>, ()> {
+    let RawObjectEntries(outer_entries) = serde_json::from_slice(raw_bytes).map_err(|_| ())?;
+    let Some(result_raw) = outer_entries
+        .iter()
+        .find(|(key, _)| key == "result")
+        .map(|(_, value)| *value)
+    else {
+        return Ok(None);
+    };
+    let Ok(RawObjectEntries(result_entries)) = serde_json::from_str(result_raw.get()) else {
+        return Ok(None);
+    };
+    let Some(tools_raw) = result_entries
+        .iter()
+        .find(|(key, _)| key == "tools")
+        .map(|(_, value)| *value)
+    else {
+        return Ok(None);
+    };
+    let Ok(raw_tools) = serde_json::from_str::<Vec<&RawValue>>(tools_raw.get()) else {
+        return Ok(None);
+    };
+
+    let lower_server = server_name.to_lowercase();
+    let kept: Vec<&RawValue> = raw_tools
+        .iter()
+        .copied()
+        .filter(|raw_tool| {
+            let Ok(head) = serde_json::from_str::<ToolNameHead<'_>>(raw_tool.get()) else {
+                return false;
+            };
+            let Some(name) = head
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+            else {
+                return false;
+            };
+            tool_policy.allows_tool(&lower_server, name)
+        })
+        .collect();
+
+    if kept.len() == raw_tools.len() {
+        return Ok(None);
+    }
+
+    let rewritten =
+        rebuild_tools_list_bytes(&outer_entries, &result_entries, &kept, raw_bytes.len())?;
+    Ok(Some(rewritten))
+}
+
+struct RawObjectEntries<'a>(Vec<(Cow<'a, str>, &'a RawValue)>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for RawObjectEntries<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct EntriesVisitor;
+        impl<'de> Visitor<'de> for EntriesVisitor {
+            type Value = RawObjectEntries<'de>;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
             }
-            if !policy.read_only_only {
-                return ToolCallVerdict::Allowed;
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut entries = Vec::with_capacity(map.size_hint().unwrap_or(4));
+                while let Some((key, value)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
+                    entries.push((key, value));
+                }
+                Ok(RawObjectEntries(entries))
             }
-            requires_read_only = true;
         }
-        if requires_read_only {
-            ToolCallVerdict::RequiresReadOnly
+        deserializer.deserialize_map(EntriesVisitor)
+    }
+}
+
+#[derive(Deserialize)]
+struct ToolNameHead<'a> {
+    name: Option<Cow<'a, str>>,
+}
+
+fn rebuild_tools_list_bytes(
+    outer_entries: &[(Cow<'_, str>, &RawValue)],
+    result_entries: &[(Cow<'_, str>, &RawValue)],
+    kept_tools: &[&RawValue],
+    capacity_hint: usize,
+) -> Result<Vec<u8>, ()> {
+    let mut out = Vec::with_capacity(capacity_hint);
+    out.push(b'{');
+    for (index, (key, value)) in outer_entries.iter().enumerate() {
+        if index > 0 {
+            out.push(b',');
+        }
+        serde_json::to_writer(&mut out, key.as_ref()).map_err(|_| ())?;
+        out.push(b':');
+        if key == "result" {
+            write_result_with_filtered_tools(&mut out, result_entries, kept_tools)?;
         } else {
-            ToolCallVerdict::Denied
+            out.extend_from_slice(value.get().as_bytes());
         }
     }
+    out.push(b'}');
+    Ok(out)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct McpToolCacheKey {
-    server_id: String,
-    user_scope: Option<String>,
-}
-
-impl McpToolCacheKey {
-    pub(crate) fn new(server_id: &str, user_scope: Option<&str>) -> Self {
-        Self {
-            server_id: server_id.to_owned(),
-            user_scope: user_scope.map(str::to_owned),
+fn write_result_with_filtered_tools(
+    out: &mut Vec<u8>,
+    result_entries: &[(Cow<'_, str>, &RawValue)],
+    kept_tools: &[&RawValue],
+) -> Result<(), ()> {
+    out.push(b'{');
+    for (index, (key, value)) in result_entries.iter().enumerate() {
+        if index > 0 {
+            out.push(b',');
         }
-    }
-}
-
-struct CachedServerTools {
-    tools: HashMap<String, bool>,
-    complete: bool,
-    expires_at: Instant,
-}
-
-pub(crate) struct McpToolAnnotationCache {
-    entries: Cache<McpToolCacheKey, Arc<CachedServerTools>>,
-}
-
-impl Default for McpToolAnnotationCache {
-    fn default() -> Self {
-        Self {
-            entries: Cache::new(TOOL_ANNOTATION_CACHE_MAX_ENTRIES),
-        }
-    }
-}
-
-impl McpToolAnnotationCache {
-    pub(crate) fn lookup(&self, key: &McpToolCacheKey, tool_name: &str) -> Option<bool> {
-        let entry = self.entries.get(key)?;
-        if entry.expires_at <= Instant::now() {
-            self.entries.remove(key);
-            return None;
-        }
-        if let Some(&is_read_only) = entry.tools.get(tool_name) {
-            return Some(is_read_only);
-        }
-        entry.complete.then_some(false)
-    }
-
-    pub(crate) fn record_tools(
-        &self,
-        key: McpToolCacheKey,
-        tools: impl IntoIterator<Item = (String, bool)>,
-        complete: bool,
-    ) {
-        let now = Instant::now();
-        let (next_tools, expires_at) = if complete {
-            (tools.into_iter().collect(), now + TOOL_ANNOTATION_CACHE_TTL)
-        } else if let Some(existing) = self
-            .entries
-            .get(&key)
-            .filter(|existing| existing.expires_at > now)
-        {
-            // Preserve the original expiry so partial page merges cannot extend
-            // stale annotations from earlier pages indefinitely.
-            let mut merged = existing.tools.clone();
-            merged.extend(tools);
-            (merged, existing.expires_at)
+        serde_json::to_writer(&mut *out, key.as_ref()).map_err(|_| ())?;
+        out.push(b':');
+        if key == "tools" {
+            out.push(b'[');
+            for (tool_index, tool) in kept_tools.iter().enumerate() {
+                if tool_index > 0 {
+                    out.push(b',');
+                }
+                out.extend_from_slice(tool.get().as_bytes());
+            }
+            out.push(b']');
         } else {
-            (tools.into_iter().collect(), now + TOOL_ANNOTATION_CACHE_TTL)
-        };
-        self.entries.insert(
-            key,
-            Arc::new(CachedServerTools {
-                tools: next_tools,
-                complete,
-                expires_at,
-            }),
-        );
+            out.extend_from_slice(value.get().as_bytes());
+        }
     }
+    out.push(b'}');
+    Ok(())
 }
 
 fn is_all_wildcards(value: &str) -> bool {
@@ -231,35 +253,17 @@ mod tests {
             McpToolPolicy {
                 includes: vec!["github:*".to_owned()],
                 excludes: vec!["github:delete_*".to_owned()],
-                read_only_only: true,
             },
             McpToolPolicy {
-                includes: vec!["github:create_issue".to_owned()],
+                includes: vec!["linear:list_*".to_owned()],
                 excludes: vec![],
-                read_only_only: false,
             },
         ]));
 
-        assert_eq!(
-            policy_set.evaluate_call("github", "list_issues"),
-            ToolCallVerdict::RequiresReadOnly
-        );
-        assert_eq!(
-            policy_set.evaluate_call("github", "create_issue"),
-            ToolCallVerdict::Allowed
-        );
-        assert_eq!(
-            policy_set.evaluate_call("github", "delete_repo"),
-            ToolCallVerdict::Denied
-        );
-        assert_eq!(
-            policy_set.evaluate_call("linear", "list_issues"),
-            ToolCallVerdict::Denied
-        );
-
-        assert!(policy_set.allows_tool("github", "list_issues", true));
-        assert!(!policy_set.allows_tool("github", "list_issues", false));
-        assert!(policy_set.allows_tool("github", "create_issue", false));
-        assert!(!policy_set.allows_tool("github", "delete_repo", true));
+        assert!(policy_set.allows_call("github", Some("list_issues")));
+        assert!(!policy_set.allows_call("github", Some("delete_repo")));
+        assert!(policy_set.allows_call("linear", Some("list_issues")));
+        assert!(!policy_set.allows_call("linear", Some("create_issue")));
+        assert!(!policy_set.allows_call("notion", Some("search")));
     }
 }

@@ -143,7 +143,6 @@ function ConnectedMcpPolicyForm({
           orgId: organizationId,
           name: values.name,
           patterns: values.patterns,
-          readOnlyOnly: values.readOnlyOnly,
           assignments,
         });
       } else {
@@ -152,7 +151,6 @@ function ConnectedMcpPolicyForm({
           id: state.policy.id,
           name: values.name,
           patterns: values.patterns,
-          readOnlyOnly: values.readOnlyOnly,
           expectedUpdatedAt: state.policy.updatedAt,
           assignments,
         });
@@ -166,11 +164,10 @@ function ConnectedMcpPolicyForm({
 
   const initialValues: GatewayMcpAccessPolicyFormValues =
     state.mode === "create"
-      ? { name: "", patterns: [], readOnlyOnly: false, targets: [] }
+      ? { name: "", patterns: [], targets: [] }
       : {
           name: state.policy.name,
           patterns: state.policy.patterns,
-          readOnlyOnly: state.policy.readOnlyOnly,
           targets: assignmentsToTargetOptions(state.policy.assignments, {
             everyoneLabel: GATEWAY_DEFAULT_EVERYONE_LABEL,
           }),

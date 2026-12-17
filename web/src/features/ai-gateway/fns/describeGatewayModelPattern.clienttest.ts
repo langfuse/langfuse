@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  describeGatewayModelPattern,
-  matchesGatewayModelPatterns,
-} from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { describeGatewayModelPattern } from "@/src/features/ai-gateway/fns/describeGatewayModelPattern";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 
 const models = [
   "openai:gpt-5",
@@ -14,9 +12,9 @@ const models = [
 ];
 
 const allowed = (patterns: string[] | null) =>
-  models.filter((model) => matchesGatewayModelPatterns(patterns, model));
+  models.filter((model) => matchesGatewayPatterns(patterns, model));
 
-describe("matchesGatewayModelPatterns", () => {
+describe("matchesGatewayPatterns", () => {
   it("allows the union of includes minus excludes on the full connection:model slug", () => {
     expect(allowed(null)).toEqual(models);
     expect(allowed(["openai:gpt-5"])).toEqual(["openai:gpt-5"]);
