@@ -55,6 +55,7 @@ function subscribeSidebarWidth(listener: () => void) {
   sidebarWidthListeners.add(listener);
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === SIDEBAR_WIDTH_STORAGE_KEY) {
+      fallbackSidebarWidthPx = null;
       listener();
     }
   };
@@ -66,17 +67,16 @@ function subscribeSidebarWidth(listener: () => void) {
 }
 
 function readStoredSidebarWidth() {
+  if (fallbackSidebarWidthPx !== null) return fallbackSidebarWidthPx;
   if (typeof window === "undefined") return DEFAULT_SIDEBAR_WIDTH_PX;
   try {
     const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
-    if (!raw) return fallbackSidebarWidthPx ?? DEFAULT_SIDEBAR_WIDTH_PX;
+    if (!raw) return DEFAULT_SIDEBAR_WIDTH_PX;
     const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) {
-      return fallbackSidebarWidthPx ?? DEFAULT_SIDEBAR_WIDTH_PX;
-    }
+    if (!Number.isFinite(parsed)) return DEFAULT_SIDEBAR_WIDTH_PX;
     return clampSidebarWidth(parsed, MAX_SIDEBAR_WIDTH_PX);
   } catch {
-    return fallbackSidebarWidthPx ?? DEFAULT_SIDEBAR_WIDTH_PX;
+    return DEFAULT_SIDEBAR_WIDTH_PX;
   }
 }
 
