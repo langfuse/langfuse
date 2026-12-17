@@ -16,7 +16,7 @@ type EnableAiFeaturesDialogViewProps = Parameters<
 >[0];
 
 const SAMPLE_REQUEST =
-  "Hi! Could you enable AI features for our Langfuse organization? You can turn them on in the organization settings: https://cloud.langfuse.com/organization/demo/settings\n\nData stays within your Langfuse region. It is never used for training AI models and not shared with third parties.\n\nThanks!";
+  "Hi! Could you enable AI features for our Langfuse organization? You can turn them on in the organization settings: https://cloud.langfuse.com/organization/demo/settings\n\nData stays within your Langfuse AWS region. It is never used to train AI models and not shared with third parties.\n\nThanks!";
 
 function EnableAiFeaturesDialogDemo(props: EnableAiFeaturesDialogViewProps) {
   return (
