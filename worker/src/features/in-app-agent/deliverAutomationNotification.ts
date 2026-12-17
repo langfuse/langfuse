@@ -143,12 +143,12 @@ function resolveNotificationLink(link: string | null): string | null {
     return null;
   }
   const baseUrl = env.NEXTAUTH_URL.replace(/\/+$/, "");
-  if (link.startsWith("/") && !link.startsWith("//")) {
-    return `${baseUrl}${link}`;
-  }
   try {
-    const parsedLink = new URL(link);
     const parsedBase = new URL(baseUrl);
+    const parsedLink =
+      link.startsWith("/") && !link.startsWith("//")
+        ? new URL(link, parsedBase)
+        : new URL(link);
     if (
       (parsedLink.protocol === "https:" || parsedLink.protocol === "http:") &&
       parsedLink.origin === parsedBase.origin
@@ -159,6 +159,14 @@ function resolveNotificationLink(link: string | null): string | null {
     return null;
   }
   return null;
+}
+
+function escapeSlackMrkdwnUrl(url: string): string {
+  return url
+    .replace(/\|/g, "%7C")
+    .replace(/</g, "%3C")
+    .replace(/>/g, "%3E")
+    .replace(/&/g, "&amp;");
 }
 
 function buildTableFallbackMrkdwn(
@@ -752,7 +760,7 @@ function buildSlackMessageBlocks(params: {
       type: "section",
       text: {
         type: "mrkdwn",
-        text: `<${params.resolvedLink}|Open in Langfuse>`,
+        text: `<${escapeSlackMrkdwnUrl(params.resolvedLink)}|Open in Langfuse>`,
       },
     });
   }
