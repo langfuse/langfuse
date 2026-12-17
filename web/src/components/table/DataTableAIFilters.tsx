@@ -91,9 +91,12 @@ export function DataTableAIFilters({
         className="min-h-[80px] resize-none"
         disabled={createFilterMutation.isPending}
         onKeyDown={(e) => {
+          // While an IME is composing (Japanese, Chinese, Korean), Enter
+          // commits the composed text and must not submit the prompt.
           if (
             e.key === "Enter" &&
             !e.shiftKey &&
+            !e.nativeEvent.isComposing &&
             !createFilterMutation.isPending
           ) {
             e.preventDefault();
