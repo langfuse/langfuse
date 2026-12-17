@@ -18,7 +18,7 @@ type BuiltInClient = Pick<
  */
 const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
   {
-    // The AI gateway credential helper, ai-gateway/scripts/langfuse-gateway-token.mjs.
+    // Credential helpers that sign in to the AI gateway as the user.
     clientId: "langfuse-ai-gateway",
     name: "Langfuse AI gateway",
     // Native loopback callbacks match on any port (RFC 8252 §7.3).

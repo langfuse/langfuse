@@ -387,7 +387,7 @@ describe("OAuth authorization server", () => {
     const { orgId, user } = await newMember();
     const client = documentClient();
     const consent = await openConsent(client, {
-      scope: "traces:read traces:write gateway:invoke",
+      scope: "prompts:read prompts:write gateway:invoke",
       resource: getMcpResource(),
     });
     // The gateway scope is not for MCP, so it is not asked for.
@@ -396,14 +396,14 @@ describe("OAuth authorization server", () => {
       verified: false,
       clientHost: "client.example",
       redirectTarget: "127.0.0.1",
-      scopes: ["traces:read", "traces:write"],
+      scopes: ["prompts:read", "prompts:write"],
     });
 
     const { tokens } = await approve(client, consent, {
       organizationId: orgId,
       access: "read",
     });
-    expect(tokens).toMatchObject({ scope: "traces:read", expires_in: 900 });
+    expect(tokens).toMatchObject({ scope: "prompts:read", expires_in: 900 });
     expect(tokens.access_token).toMatch(/^lf_oat_/);
     expect(tokens.refresh_token).toMatch(/^lf_ort_/);
 
@@ -415,7 +415,7 @@ describe("OAuth authorization server", () => {
       include: { tokens: true },
     });
     expect(grant).toMatchObject({
-      scopes: ["traces:read"],
+      scopes: ["prompts:read"],
       resources: [getMcpResource()],
     });
     // Only hashes are stored, and the tokens appear nowhere in a row.
@@ -472,7 +472,7 @@ describe("OAuth authorization server", () => {
     const { orgId, projectId, user } = await newMember();
     const client = documentClient();
     const consent = await openConsent(client, {
-      scope: "traces:read traces:write",
+      scope: "prompts:read prompts:write",
       resource: getMcpResource(),
     });
     const { tokens } = await approve(client, consent, {
@@ -482,16 +482,16 @@ describe("OAuth authorization server", () => {
 
     const auth = await authenticateFor(tokens.access_token, getMcpResource());
     if (!auth.success) throw auth.error;
-    const can = (action: "traces:create" | "prompts:read") =>
+    const can = (action: "prompts:CUD" | "traces:read") =>
       authorize(
         auth.context,
         OrganizationId(orgId),
         action,
         ProjectId(projectId),
       ).success;
-    expect(can("traces:create")).toBe(true);
-    // The user could read prompts, the token was not granted it.
-    expect(can("prompts:read")).toBe(false);
+    expect(can("prompts:CUD")).toBe(true);
+    // The user could read traces, the token was not granted it.
+    expect(can("traces:read")).toBe(false);
     expect((await initializeMcp(bearer(tokens.access_token))).status).toBe(200);
 
     // Not an API key: the public API and the gateway refuse it.
