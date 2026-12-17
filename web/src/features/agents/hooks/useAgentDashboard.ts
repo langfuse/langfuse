@@ -117,6 +117,24 @@ function runBuckets(rows: Record<string, unknown>[]) {
   return Array.from(buckets);
 }
 
+/** A bucket's total includes both starts and named traces without a start. */
+function runSeries(
+  buckets: ReturnType<typeof runBuckets>,
+  combined: Record<string, unknown>[],
+) {
+  const starts = new Map(buckets);
+  return combined.flatMap((row) => {
+    const time_dimension = String(row.time_dimension);
+    const bucket = starts.get(time_dimension);
+    const recorded = bucket ? bucket.ok + bucket.error : 0;
+    const inferred = Number(row.count_count ?? 0) - recorded;
+    return [
+      { time_dimension, dimension: RUNS, metric: recorded },
+      { time_dimension, dimension: INFERRED, metric: Math.max(0, inferred) },
+    ];
+  });
+}
+
 /** Calls per tool over the period, most called first. */
 function toolSeries(rows: Record<string, unknown>[]) {
   const calls = new Map<string, number>();
@@ -215,18 +233,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     },
   ];
   const buckets = runBuckets(runRows);
-  const starts = new Map(buckets);
   const totalRuns = sum(combined.data ?? [], "count_count");
-  const totals = (combined.data ?? []).flatMap((row) => {
-    const time_dimension = String(row.time_dimension);
-    const bucket = starts.get(time_dimension);
-    const recorded = bucket ? bucket.ok + bucket.error : 0;
-    const inferred = Number(row.count_count ?? 0) - recorded;
-    return [
-      { time_dimension, dimension: RUNS, metric: recorded },
-      { time_dimension, dimension: INFERRED, metric: Math.max(0, inferred) },
-    ];
-  });
   const costs = costSeries(costRows);
   const toolData = toolSeries(tools.data ?? []);
   const runContent =
@@ -240,7 +247,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     /** The Runs change against the period before, as text; null when it cannot be told. */
     runsChange: change,
     runs: {
-      totals,
+      totals: runSeries(buckets, combined.data ?? []),
       inferred:
         runs.isSuccess && combined.isSuccess
           ? Math.max(0, totalRuns - runCount)
