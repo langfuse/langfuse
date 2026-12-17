@@ -21,10 +21,7 @@ const buttonVariants = cva(
         "destructive-secondary":
           "bg-secondary text-secondary-foreground border border-destructive disabled:hover:bg-secondary disabled:hover:text-secondary-foreground hover:bg-destructive/90 hover:text-destructive-foreground focus-visible:ring-foreground/20",
         outline:
-          // border-contrast, not border-input: on dark surfaces the filled
-          // primary reads optically larger than an outlined twin of the same
-          // geometry — a brighter border lets the shape assert itself.
-          "border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground border focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
+          "border-border-hairline bg-background hover:bg-accent hover:text-accent-foreground border focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         "outline-success":
           "border border-accent-dark-green bg-background text-accent-dark-green hover:bg-accent-light-green hover:text-accent-dark-green dark:border-dark-green dark:text-dark-green dark:hover:bg-light-green dark:hover:text-dark-green focus-visible:ring-foreground/20",
         secondary:
