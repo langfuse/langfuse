@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { Card } from "@/src/components/design-system/Card/Card";
@@ -7,7 +7,10 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
-import { agentTimeFilter } from "../hooks/useAgentDiscovery";
+import {
+  type AgentDiscovery,
+  agentTimeFilter,
+} from "../hooks/useAgentDiscovery";
 import {
   useAgentInventory,
   type ListedAgent,
@@ -72,23 +75,26 @@ function orderAgents<Agent extends { name: string }>(
 
 export function AgentSplitView({
   projectId,
-  scope,
+  discovery,
   range,
   changePeriod,
-  onEmptyChange,
 }: {
   projectId: string;
-  scope: string;
+  discovery: AgentDiscovery;
   range: AbsoluteTimeRange;
   changePeriod?: () => void;
-  /** Tells the page header when there are no agents to lay out. */
-  onEmptyChange?: (empty: boolean) => void;
 }) {
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(PAGE_SIZE);
   const [pointed, setPointed] = useState<string | null>(null);
-  const inventory = useAgentInventory(projectId, scope, range, search, shown);
-  const { discovery, confirmations } = inventory;
+  const inventory = useAgentInventory(
+    projectId,
+    discovery,
+    range,
+    search,
+    shown,
+  );
+  const { confirmations } = inventory;
 
   const confirmationRow = (agent: ListedAgent) => {
     if (isCappedFacetValue(agent.name) && !agent.confirmed) {
@@ -168,9 +174,6 @@ export function AgentSplitView({
     !discovery.isPending &&
     !discovery.failed &&
     discovery.names.length === 0;
-  useEffect(() => {
-    onEmptyChange?.(empty);
-  }, [empty, onEmptyChange]);
   const observed = api.events.countAll.useQuery(
     {
       projectId,
@@ -401,7 +404,7 @@ export function AgentSplitView({
               </p>
             )}
             {more > 0 && (
-              <div className="flex justify-center">
+              <div className="flex">
                 <Button
                   text={"Show more (" + more + ")"}
                   variant="outline"
