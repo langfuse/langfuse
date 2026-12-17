@@ -37,7 +37,9 @@ const providerMocks = vi.hoisted(() => {
     ) => activityQuery,
   );
 
+  const routerPush = vi.fn(() => Promise.resolve(true));
   return {
+    routerPush,
     capture: vi.fn(),
     startRun,
     cancelRun,
@@ -114,7 +116,7 @@ vi.mock("next/router", () => ({
     asPath: "/project/project-1/traces",
     pathname: "/project/[projectId]/traces",
     query: { projectId: "project-1" },
-    push: () => Promise.resolve(true),
+    push: providerMocks.routerPush,
     replace: () => Promise.resolve(true),
     back: () => undefined,
   }),
@@ -137,6 +139,7 @@ vi.mock("next-auth/react", () => ({
 }));
 
 vi.mock("@/src/features/entitlements/hooks", () => ({
+  useEntitlements: () => ["in-app-agent"],
   useHasEntitlement: () => true,
 }));
 
@@ -1286,6 +1289,7 @@ describe("in-app agent concurrent conversations", () => {
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalled();
     });
+    expect(providerMocks.routerPush).not.toHaveBeenCalled();
     await act(async () => undefined);
     expect(screen.getByTestId("messages")).toHaveTextContent(
       JSON.stringify(["New question"]),
@@ -1417,5 +1421,84 @@ describe("in-app agent concurrent conversations", () => {
         ([event]) => event === "in_app_agent:new_chat_started",
       ),
     ).toHaveLength(1);
+  });
+
+  it("reopens in full-page mode after minimizing from full page, and in sidebar mode after docking", () => {
+    function LayoutModeProbe() {
+      const { open, layoutMode, openAssistant, setOpen, setLayoutMode } =
+        useInAppAiAgent();
+
+      return (
+        <div>
+          <output data-testid="layout-state">
+            {open ? "open" : "closed"}:{layoutMode}
+          </output>
+          <button
+            type="button"
+            onClick={() => {
+              setLayoutMode("full");
+            }}
+          >
+            Maximize
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLayoutMode("dock-right");
+            }}
+          >
+            Dock
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+            }}
+          >
+            Minimize
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              openAssistant("top_nav");
+            }}
+          >
+            Launcher
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <InAppAiAgentProvider defaultOpen>
+        <LayoutModeProbe />
+      </InAppAiAgentProvider>,
+    );
+
+    expect(screen.getByTestId("layout-state")).toHaveTextContent(
+      "open:dock-right",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Maximize" }));
+    expect(screen.getByTestId("layout-state")).toHaveTextContent("open:full");
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+    expect(screen.getByTestId("layout-state")).toHaveTextContent(
+      "closed:dock-right",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Launcher" }));
+    expect(screen.getByTestId("layout-state")).toHaveTextContent("open:full");
+
+    fireEvent.click(screen.getByRole("button", { name: "Dock" }));
+    expect(screen.getByTestId("layout-state")).toHaveTextContent(
+      "open:dock-right",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+    fireEvent.click(screen.getByRole("button", { name: "Launcher" }));
+    expect(screen.getByTestId("layout-state")).toHaveTextContent(
+      "open:dock-right",
+    );
   });
 });

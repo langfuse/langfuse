@@ -4,6 +4,8 @@ import PageHeader, {
 import { PageHeaderControlsSlotProvider } from "@/src/components/layouts/page-header-controls-slot";
 import { MobileTopBar } from "@/src/components/layouts/MobileTopBar";
 import { MobilePageTitle } from "@/src/components/layouts/MobilePageTitle";
+import { HaloMobileNavBar } from "@/src/features/in-app-agent/components/HaloWorkspace/HaloMobileNavBar";
+import { useHaloSectionShell } from "@/src/features/in-app-agent/components/HaloWorkspace/HaloSectionShellContext";
 import { useIsMobile } from "@/src/hooks/use-mobile";
 import { cn } from "@/src/utils/tailwind";
 
@@ -26,6 +28,7 @@ const Page = ({
   // controls-slot target for the time-range / refresh portal — two live targets
   // would fight over the single slot node.
   const isMobile = useIsMobile();
+  const haloSectionShell = useHaloSectionShell();
 
   return (
     <PageHeaderControlsSlotProvider>
@@ -40,10 +43,15 @@ const Page = ({
       >
         <header className="sticky top-0 z-50 w-full">
           {isMobile ? (
-            <MobileTopBar
-              showSidebarTrigger={headerProps.showSidebarTrigger}
-              leadingControl={headerProps.leadingControl}
-            />
+            <>
+              <MobileTopBar
+                showSidebarTrigger={headerProps.showSidebarTrigger}
+                leadingControl={headerProps.leadingControl}
+              />
+              {haloSectionShell && (
+                <HaloMobileNavBar onOpen={haloSectionShell.openMobileNav} />
+              )}
+            </>
           ) : (
             <PageHeader
               {...headerProps}
