@@ -79,10 +79,7 @@ import { ConnectedHomeDashboardSelect } from "@/src/features/dashboard/component
 import { HaloHome } from "@/src/features/dashboard/components/HaloHome";
 import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import {
-  useOrgAiFeaturesEnabled,
-  useQueryProjectOrOrganization,
-} from "@/src/features/projects/hooks";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 
 const WIDGET_FILTER_DEBOUNCE_MS = 600;
 
@@ -161,16 +158,12 @@ function HomeDashboardBody({
 // read path — an unresolved session used to read as v3, fire a full wave of
 // legacy-table queries, then re-run the whole dashboard on v4 once the
 // session landed (via the scheduler reset key below). The Home with the Ask
-// box reads nothing by version, so it does not wait for the read path. It
-// does wait for org AI Features: the box stays unmounted until that is on.
+// box reads nothing by version, so it does not wait for the read path. With
+// org AI Features off the box still shows; sending asks to turn them on.
 export default function ProjectHomePage() {
   const { readPath } = useReadPath();
-  const aiFeaturesEnabled = useOrgAiFeaturesEnabled();
   const hasHalo = useIsInAppAgentLauncherVisible();
-  if (aiFeaturesEnabled === undefined) {
-    return <HomePending />;
-  }
-  if (hasHalo && aiFeaturesEnabled) {
+  if (hasHalo) {
     return <HaloHome />;
   }
   if (readPath === "unknown") {
