@@ -2,12 +2,18 @@ import { ReportBlock as ReportBlockView } from "./components/ReportBlock/ReportB
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import { type ReportBlock } from "@/src/features/reports/schema";
+import { type ReportCtaConfig } from "./components/ReportDocument/components/ReportCtaBanner/ReportCtaBanner";
 import { ReportReader } from "./ReportReader";
 
 const meta = preview.meta({
   component: ReportReader,
   parameters: { layout: "fullscreen" },
 });
+
+const defaultStoryCta: ReportCtaConfig = {
+  halo: { status: "ready", onPrefill: fn() },
+  codingAgent: { rememberedTool: "cursor", onOpenIn: fn() },
+};
 
 const issueRows = [
   [
@@ -161,6 +167,7 @@ export const IssueTracker = meta.story({
     return (
       <ReportReader
         reportPath="/project/project-1/reports/support-issues"
+        cta={defaultStoryCta}
         linkContext={{
           projectId: "project-1",
           reportId: "support-issues",
@@ -350,6 +357,7 @@ export const ToolLoopRootCause = meta.story({
   render: () => (
     <ReportReader
       reportPath="/project/project-1/reports/tool-loop-root-cause"
+      cta={defaultStoryCta}
       state={{
         type: "ready",
         history: [
@@ -410,6 +418,7 @@ export const SortReplayPrivacy = meta.story({
       <span>Public report navigation sentinel</span>
       <ReportReader
         reportPath="/report"
+        cta={defaultStoryCta}
         state={{
           type: "ready",
           history: [],
@@ -489,6 +498,7 @@ export const RevisionDocumentLinks = meta.story({
   render: () => (
     <ReportReader
       reportPath="/report"
+      cta={defaultStoryCta}
       state={{
         type: "ready",
         history: [
@@ -578,6 +588,7 @@ export const EntityPillsAndSidebarOverflow = meta.story({
     return (
       <ReportReader
         reportPath="/project/proj-1/reports/rep-1"
+        cta={defaultStoryCta}
         linkContext={{ projectId: "proj-1", reportId: "rep-1" }}
         resolvedEntities={{
           traces: { "trace-1": "checkout-workflow" },
@@ -666,5 +677,134 @@ export const EntityPillsAndSidebarOverflow = meta.story({
     await waitFor(() => {
       expect(canvas.getAllByText(/^\+\d+$/).length).toBeGreaterThan(0);
     });
+  },
+});
+
+const onPrefillHalo = fn();
+const onOpenInAgent = fn();
+
+export const CtaBanners = meta.story({
+  name: "(Test) CTA banners prefill Halo and preview coding-agent prompts",
+  render: () => {
+    const blocks = [
+      {
+        id: "summary",
+        schema: "text@1",
+        props: {},
+        content: [
+          {
+            type: "paragraph" as const,
+            content: [
+              {
+                type: "text" as const,
+                text: "During the 18 Nov rollout, refund chats retried missing order IDs eight times before timing out. Update the prompt instructions in Langfuse and fix the retry mapping in the tool adapter.",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "cta-edit-prompt",
+        schema: "cta@1",
+        props: {
+          title: "Update the refund prompt to confirm missing order IDs",
+          description:
+            "Draft a new version of support/refund-v2 and attach a regression evaluator.",
+          action: {
+            kind: "halo",
+            label: "Edit prompt with Halo",
+            prompt:
+              "Update prompt support/refund-v2 so the assistant asks customers to confirm their order ID when lookup_order returns not_found, then suggest an evaluator to catch retry loops.",
+          },
+        },
+      },
+      {
+        id: "cta-fix-adapter",
+        schema: "cta@1",
+        props: {
+          title: "Treat not_found as terminal in the lookup_order tool adapter",
+          description:
+            "Hand this prompt to your coding agent to update the retry classifier and add a replay test.",
+          action: {
+            kind: "coding_agent",
+            prompt:
+              "In the lookup_order tool adapter, return not_found as a terminal result instead of a retryable error so the order assistant stops looping on missing order IDs. Add a regression test covering missing order, valid order, and timeout cases.",
+          },
+        },
+      },
+    ] satisfies ReportBlock[];
+
+    return (
+      <ReportReader
+        reportPath="/project/proj-1/reports/rep-cta"
+        linkContext={{
+          projectId: "proj-1",
+          reportId: "rep-cta",
+          origin: "https://cloud.langfuse.com",
+        }}
+        cta={{
+          halo: { status: "ready", onPrefill: onPrefillHalo },
+          codingAgent: {
+            rememberedTool: "cursor",
+            onOpenIn: onOpenInAgent,
+          },
+        }}
+        state={{
+          type: "ready",
+          history: [
+            {
+              number: 3,
+              editedAt: new Date("2026-12-17T10:00:00Z"),
+              documentIds: ["main"],
+            },
+          ],
+          report: {
+            title: "Order assistant retry investigation",
+            number: 3,
+            layout: { kind: "default" },
+            documents: [{ documentId: "main", title: "Main", properties: {} }],
+          },
+          document: {
+            id: "main",
+            title: "Order assistant retry investigation",
+            jsonl: blocks.map((block) => JSON.stringify(block)).join("\n"),
+          },
+        }}
+        renderBlock={() => null}
+      />
+    );
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Edit prompt with Halo" }),
+    );
+    await expect(onPrefillHalo).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'Source report: "Order assistant retry investigation" (reportId: rep-cta, documentId: main, revision: 3, https://cloud.langfuse.com/project/proj-1/reports/rep-cta/main)',
+      ),
+    );
+
+    const previewButton = canvas.getByRole("button", {
+      name: "Preview prompt",
+    });
+    await userEvent.click(previewButton);
+    await expect(
+      canvas.getByText(
+        /Reference: Langfuse report "Order assistant retry investigation"/,
+      ),
+    ).toBeVisible();
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Open in Cursor/i }),
+    );
+    await expect(onOpenInAgent).toHaveBeenCalledWith(
+      "cursor",
+      expect.stringContaining(
+        "cursor://anysphere.cursor-deeplink/prompt?text=",
+      ),
+    );
+    await expect(
+      canvas.getByText("Nothing happened? Copy the prompt instead."),
+    ).toBeVisible();
   },
 });

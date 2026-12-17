@@ -12,9 +12,11 @@ import {
   ReportDocument,
   type ReportPeekTarget,
 } from "./components/ReportDocument/ReportDocument";
+import { type ReportCtaConfig } from "./components/ReportDocument/components/ReportCtaBanner/ReportCtaBanner";
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { getReportProperties } from "./fns/getReportProperties";
+import { reportDocumentHref } from "./fns/reportDocumentHref";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
 import { type ReportLinkContext } from "@langfuse/shared";
 
@@ -47,6 +49,7 @@ export function ReportReader({
   revision,
   state,
   renderBlock,
+  cta,
   reportsPath,
   search,
   linkContext,
@@ -57,6 +60,7 @@ export function ReportReader({
   revision?: number;
   state: ReaderState;
   renderBlock: ComponentProps<typeof ReportDocument>["renderBlock"];
+  cta: ReportCtaConfig;
   reportsPath?: string;
   search?: string;
   linkContext?: ReportLinkContext;
@@ -187,6 +191,28 @@ export function ReportReader({
                     key={`${state.report.number}:${state.document.id}`}
                     jsonl={state.document.jsonl}
                     renderBlock={renderBlock}
+                    cta={cta}
+                    promptContext={{
+                      reportId:
+                        linkContext?.reportId ??
+                        reportPath.split("/").filter(Boolean).at(-1) ??
+                        "",
+                      reportTitle: state.report.title,
+                      documentId: state.document.id,
+                      revision: revision ?? state.report.number,
+                      reportUrl: (() => {
+                        const docHref = reportDocumentHref(
+                          reportPath,
+                          state.document.id,
+                          revision,
+                          undefined,
+                        );
+                        if (!linkContext?.origin) return docHref;
+                        const basePath =
+                          linkContext.basePath?.replace(/\/+$/, "") ?? "";
+                        return `${linkContext.origin}${basePath}${docHref}`;
+                      })(),
+                    }}
                     links={{
                       context: linkContext,
                       reportPath,

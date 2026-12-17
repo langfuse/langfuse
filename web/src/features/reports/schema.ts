@@ -339,6 +339,45 @@ const StoredTableBlockSchema = z.strictObject({
   props: z.union([StaticTablePropsSchema, LiveTablePropsSchema]),
 });
 
+const CtaDescriptionSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(400)
+  .refine(hasSupportedReportUnicode, "Unsupported Unicode character.");
+
+const CtaActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("halo"),
+    label: ReportDocumentLabelSchema.optional(),
+    prompt: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4_000)
+      .refine(hasSupportedReportUnicode, "Unsupported Unicode character."),
+  }),
+  z.strictObject({
+    kind: z.literal("coding_agent"),
+    prompt: z
+      .string()
+      .trim()
+      .min(1)
+      .max(8_000)
+      .refine(hasSupportedReportUnicode, "Unsupported Unicode character."),
+  }),
+]);
+
+const StoredCtaBlockSchema = z.strictObject({
+  id: ReportDocumentIdSchema,
+  schema: z.literal("cta@1"),
+  props: z.strictObject({
+    title: ReportDocumentLabelSchema,
+    description: CtaDescriptionSchema.optional(),
+    action: CtaActionSchema,
+  }),
+});
+
 const RowBlockSchema = z.strictObject({
   id: ReportDocumentIdSchema,
   schema: z.literal("row@1"),
@@ -349,6 +388,7 @@ export type ReportBlock =
       | typeof StoredTextBlockSchema
       | typeof StoredChartBlockSchema
       | typeof StoredTableBlockSchema
+      | typeof StoredCtaBlockSchema
     >
   | (z.infer<typeof RowBlockSchema> & {
       props: {
@@ -361,6 +401,7 @@ export const StoredReportBlockSchema: z.ZodType<ReportBlock> =
     StoredTextBlockSchema,
     StoredChartBlockSchema,
     StoredTableBlockSchema,
+    StoredCtaBlockSchema,
     RowBlockSchema.extend({
       props: z.strictObject({
         get children(): z.ZodType<ReportBlock[]> {
