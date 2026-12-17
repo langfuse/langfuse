@@ -1,7 +1,6 @@
 import {
   ArrowDownAz,
   LockIcon,
-  Settings,
   Users,
   PlusIcon,
   Waypoints,
@@ -10,7 +9,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/src/components/ui/card";
@@ -148,10 +146,9 @@ const OrganizationProjectTiles = ({
   );
   const gatewayProjectId =
     gatewayConfigQuery.data?.config?.defaultIngestionProjectId;
-  const lastTraceQuery = api.organizations.lastTraceByProject.useQuery(
-    { orgId: org.id },
-    { enabled: v4UpgradeUiEnabled },
-  );
+  const lastTraceQuery = api.organizations.lastTraceByProject.useQuery({
+    orgId: org.id,
+  });
   const migrationStatusByProjectId = useAccountV4MigrationData({
     organizations: [
       {
@@ -173,10 +170,10 @@ const OrganizationProjectTiles = ({
             ? getProjectMigrationReadiness(migrationStatus)
             : "checking";
 
-          return v4UpgradeUiEnabled ? (
+          return (
             <Card
               key={project.id}
-              className="group hover:bg-muted/50 relative transition-colors"
+              className="group hover:bg-muted/50 relative shadow-none transition-colors"
             >
               {!project.deletedAt && (
                 <Link
@@ -222,38 +219,6 @@ const OrganizationProjectTiles = ({
                 </CardContent>
               )}
               {project.deletedAt && (
-                <CardContent>
-                  <CardDescription>Project is being deleted</CardDescription>
-                </CardContent>
-              )}
-            </Card>
-          ) : (
-            <Card key={project.id}>
-              <CardHeader>
-                <div className="flex min-w-0 items-center gap-2">
-                  {markGatewayProject && project.id === gatewayProjectId && (
-                    <GatewayProjectMark />
-                  )}
-                  <CardTitle
-                    className="truncate text-base"
-                    title={project.name}
-                  >
-                    {project.name}
-                  </CardTitle>
-                </div>
-              </CardHeader>
-              {!project.deletedAt ? (
-                <CardFooter className="gap-2">
-                  <Button asChild variant="secondary">
-                    <Link href={`/project/${project.id}`}>Go to project</Link>
-                  </Button>
-                  <Button asChild variant="ghost">
-                    <Link href={`/project/${project.id}/settings`}>
-                      <Settings size="base" color="default" />
-                    </Link>
-                  </Button>
-                </CardFooter>
-              ) : (
                 <CardContent>
                   <CardDescription>Project is being deleted</CardDescription>
                 </CardContent>
