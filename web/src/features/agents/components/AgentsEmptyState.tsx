@@ -1,13 +1,22 @@
 import { useState } from "react";
+import { Check, Copy } from "@langfuse/icons";
 import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
+import { OpenInAgentButton } from "@/src/features/open-in-agent/components/OpenInAgentButton/OpenInAgentButton";
+import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
+import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { AgentExample } from "./AgentExample";
 
 const SETUP_PROMPT =
   "Inspect this project's existing Langfuse tracing integration. Trace one named agent using gen_ai.agent.name, or its existing agent.name or lc_agent_name convention. Carry the current agent name onto its model calls and tools, changing it when delegating. Run a small example and verify that Langfuse stores the name under attributes.gen_ai.agent.name, attributes.agent.name or lc_agent_name. If the name is missing, suggest the smallest change for this framework.";
+
+const SETUP_PROMPT_ID = "agents-setup";
+
+const DOCS_HREF =
+  "https://langfuse.com/docs/observability/features/metadata#propagated-metadata";
 
 /** A filled agent page, shown under the empty state: set on a panel and faded out, so it reads as a sample. */
 function ExampleAgent() {
@@ -38,6 +47,11 @@ export function AgentsEmptyState({
 }) {
   const { copy, isCopied } = useCopyToClipboard();
   const [copyFailed, setCopyFailed] = useState(false);
+  const projectId = useProjectIdFromURL();
+  const { rememberedTool, openInTool } = useOpenInAgent(
+    projectId ?? "",
+    SETUP_PROMPT_ID,
+  );
   // Without the copy button, the prompt box carries its own copy control.
   const showPeriodButton = emptyPeriod && changePeriod !== undefined;
   return (
@@ -67,21 +81,30 @@ export function AgentsEmptyState({
           </CodeSection>
         </div>
         <EmptyState.Actions>
-          <Button
-            text="Docs"
-            variant="outline"
-            href="https://langfuse.com/docs/observability/features/metadata#propagated-metadata"
-          />
           {showPeriodButton ? (
-            <Button text="Show last 30 days" onClick={changePeriod} />
+            <>
+              <Button text="Docs" variant="outline" href={DOCS_HREF} />
+              <Button text="Show last 30 days" onClick={changePeriod} />
+            </>
           ) : (
-            <Button
-              text={isCopied ? "Copied" : "Copy setup prompt"}
-              onClick={() => {
-                setCopyFailed(false);
-                copy(SETUP_PROMPT).catch(() => setCopyFailed(true));
-              }}
-            />
+            <>
+              <OpenInAgentButton
+                prompt={SETUP_PROMPT}
+                rememberedTool={rememberedTool}
+                onOpenIn={openInTool}
+              />
+              <Button
+                text={isCopied ? "Copied" : "Copy prompt"}
+                icon={isCopied ? Check : Copy}
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCopyFailed(false);
+                  copy(SETUP_PROMPT).catch(() => setCopyFailed(true));
+                }}
+              />
+              <Button text="Docs" variant="ghost" size="sm" href={DOCS_HREF} />
+            </>
           )}
         </EmptyState.Actions>
         {copyFailed && (
