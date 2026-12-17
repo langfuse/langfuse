@@ -40,6 +40,8 @@ type TopicFacetUpdateDialogViewProps = {
     facetIds: readonly string[];
     filters: readonly string[];
   }[];
+  /** Automatic processing is on, which a backfill needs. */
+  processingOn: boolean;
   /** The shared cost estimate, priced for the backfill's traces; null without a map to sample. */
   costEstimate: TopicCostForecast | null;
   submitting: boolean;
@@ -51,6 +53,7 @@ type TopicFacetUpdateDialogViewProps = {
 export function TopicFacetUpdateDialogView({
   updates,
   maps,
+  processingOn,
   costEstimate,
   submitting,
   error,
@@ -77,8 +80,8 @@ export function TopicFacetUpdateDialogView({
     Math.floor(traces / Math.max(1, shownMaps.length)),
   );
   const backfillTraces = perMap * shownMaps.length;
-  const canBackfill = shownMaps.length > 0;
-  // Without a live map using the selection there is nothing to backfill.
+  const canBackfill = processingOn && shownMaps.length > 0;
+  // Without processing or a live map using the selection there is nothing to backfill.
   const mode = canBackfill ? chosenMode : "going_forward";
 
   return (

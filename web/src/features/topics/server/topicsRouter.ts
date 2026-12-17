@@ -609,10 +609,11 @@ export const topicsRouter = createTRPCRouter({
     .mutation(({ input }) => updateTopicFacetOutputConfig(input)),
   /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
   facetUpdates: topicsProcedure.query(async ({ input }) => {
-    const [updates, record, rules] = await Promise.all([
+    const [updates, record, rules, processing] = await Promise.all([
       listTopicFacetUpdates(input.projectId),
       readTopicFacetBackfill(input.projectId),
       listTopicRules(input.projectId, { activeOnly: true }),
+      getEnabledTopicsModels([input.projectId]),
     ]);
     const active = isTopicFacetBackfillActive(record);
     const running = record && active ? record.ruleIds : [];
@@ -620,6 +621,8 @@ export const topicsRouter = createTRPCRouter({
     const lost = !!record && !active && record.status !== "done";
     return {
       updates,
+      // A backfill needs automatic processing on, as applyFacetUpdates checks.
+      canBackfill: processing.has(input.projectId),
       rules: rules
         .filter(
           (rule) =>
