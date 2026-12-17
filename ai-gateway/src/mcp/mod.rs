@@ -1,5 +1,6 @@
 //! Stateless MCP 2026-07-28 Streamable HTTP gateway proxy.
 mod errors;
+pub(crate) mod policy;
 mod protocol;
 mod proxy;
 mod sse;
