@@ -32,7 +32,7 @@ import {
 import { scopedToEvents } from "./events-selects";
 
 /** Match the stored trace name, never the events table's root-name fallback. */
-const matchesRule = scopedToEvents((eb, filter: FilterState) =>
+export const matchesRule = scopedToEvents((eb, filter: FilterState) =>
   eb.and(
     filter.flatMap((item) => {
       const field = traceTranscriptFilterDefinition.columns.find(
@@ -91,7 +91,7 @@ type PreviewInput = {
 
 // Limit the scan even for counts alone. Coverage also builds exact sets and
 // resolves the latest summary per trace; never report a partial result.
-const previewSettings = {
+export const previewSettings = {
   max_threads: 2,
   max_execution_time: 30,
   timeout_overflow_mode: "throw",

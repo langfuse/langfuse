@@ -498,6 +498,7 @@ export { type SdkMetadata } from "./repositories/events";
 export { getLatestSdkVersionInfoFromEvents } from "./repositories/events";
 export { getTracesIdentifierForSessionFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
+export { getSessionSamplesFromEvents } from "./repositories/events-session-samples";
 export {
   getEventsDispatchEventStream,
   getTopicCostEstimateEventStream,
