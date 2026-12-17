@@ -1,25 +1,3 @@
-.dotGridPanel {
-  background-color: hsl(var(--muted));
-  background-image: radial-gradient(
-    circle at 1px 1px,
-    hsl(var(--border-contrast) / 0.7) 1px,
-    transparent 0
-  );
-  background-size: 16px 16px;
-}
-
-.dotGridPanel:hover {
-  background-color: hsl(var(--muted) / 0.75);
-}
-
-:global(.dark) .dotGridPanel {
-  background-color: hsl(var(--surface-sunken));
-}
-
-:global(.dark) .dotGridPanel:hover {
-  background-color: hsl(var(--muted) / 0.65);
-}
-
 .miniBarViolet {
   background: oklch(0.75 0.14 293 / 0.8);
 }
