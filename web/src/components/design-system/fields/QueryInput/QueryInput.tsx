@@ -38,6 +38,7 @@ import {
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { InputControl } from "../internal/InputControl/InputControl";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
@@ -477,9 +478,9 @@ function QueryInputLocked({
   const [shown, setShown] = React.useState<"all" | "first" | "count">("all");
   const [first, ...rest] = locked.tokens;
   const canShorten = first !== undefined && rest.length > 0;
-  // The tokens stay on one line. When the row cannot hold them beside the
-  // query's minimum width they shorten: the first token and a count of the
-  // rest, then a count of all.
+  // Several tokens shorten when the row cannot hold them beside the query's
+  // minimum width: the first token and a count of the rest, then a count of
+  // all. A single token is shown as is.
   React.useLayoutEffect(() => {
     const block = blockRef.current;
     const all = allRef.current;
@@ -495,25 +496,34 @@ function QueryInputLocked({
     )
       return;
     const px = (value: string) => Number.parseFloat(value) || 0;
-    const observer = new ResizeObserver(() => {
+    // Fractional widths: needed rounds up and room rounds down, so a form
+    // that passes never wraps at a sub-pixel boundary.
+    const needed = (element: HTMLElement) =>
+      Math.ceil(element.getBoundingClientRect().width);
+    const measure = () => {
       const rowStyle = getComputedStyle(row);
       const query = block.nextElementSibling;
-      const room =
-        row.clientWidth -
-        px(rowStyle.paddingLeft) -
-        px(rowStyle.paddingRight) -
-        px(rowStyle.columnGap) -
-        px(getComputedStyle(block).paddingRight) -
-        (query ? px(getComputedStyle(query).minWidth) : 0);
-      if (all.offsetWidth <= room) setShown("all");
-      else if (firstAndCount.offsetWidth <= room) setShown("first");
+      const room = Math.floor(
+        row.getBoundingClientRect().width -
+          px(rowStyle.borderLeftWidth) -
+          px(rowStyle.borderRightWidth) -
+          px(rowStyle.paddingLeft) -
+          px(rowStyle.paddingRight) -
+          px(rowStyle.columnGap) -
+          px(getComputedStyle(block).paddingRight) -
+          (query ? px(getComputedStyle(query).minWidth) : 0),
+      );
+      if (needed(all) <= room) setShown("all");
+      else if (needed(firstAndCount) <= room) setShown("first");
       else setShown("count");
-    });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(row);
     observer.observe(all);
     observer.observe(firstAndCount);
     return () => observer.disconnect();
-  }, [canShorten]);
+  }, [canShorten, locked.value]);
 
   const allTokens = (
     <QueryTokens
@@ -565,11 +575,21 @@ function QueryInputLocked({
           {shown === "all" || !canShorten ? (
             allTokens
           ) : (
-            <span className="flex items-baseline gap-1 whitespace-nowrap">
+            <span className="flex items-baseline gap-1 whitespace-pre">
               {shown === "first" && firstToken}
-              <Tooltip label={hiddenText}>
+              <CustomTooltip
+                content={
+                  <div className="ph-no-capture whitespace-pre-line">
+                    {hiddenText}
+                  </div>
+                }
+              >
                 {({ getTriggerProps }) => (
-                  <span {...getTriggerProps()}>
+                  <span
+                    {...getTriggerProps()}
+                    tabIndex={0}
+                    className="focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+                  >
                     {countToken(
                       shown === "first"
                         ? `+${rest.length}`
@@ -577,7 +597,7 @@ function QueryInputLocked({
                     )}
                   </span>
                 )}
-              </Tooltip>
+              </CustomTooltip>
               <span className="sr-only">{hiddenText}</span>
             </span>
           )}
@@ -641,10 +661,7 @@ function QueryInputEditor({
   diagnostics: readonly { message: string }[];
   tokens: readonly QueryToken[];
   /** Tokens shown before the query. They are not part of it and cannot be edited or removed. */
-  locked?: {
-    value: string;
-    tokens: readonly QueryToken[];
-  };
+  locked?: { value: string; tokens: readonly QueryToken[] };
   placeholder: string;
   action?: { label: string; title: string; onClick: () => void };
   /** Invoked before completion callbacks; it need not update React state synchronously. */
