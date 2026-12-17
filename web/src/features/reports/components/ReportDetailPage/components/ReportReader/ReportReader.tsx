@@ -3,7 +3,7 @@ import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureRele
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
-import { type ComponentProps } from "react";
+import { type ComponentProps, useMemo, useRef } from "react";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
@@ -13,7 +13,9 @@ import {
   type ReportPeekTarget,
 } from "./components/ReportDocument/ReportDocument";
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
+import { ReportTableOfContents } from "./components/ReportTableOfContents/ReportTableOfContents";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { extractReportHeadings } from "./fns/extractReportHeadings";
 import { getReportProperties } from "./fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
 import { type ReportLinkContext } from "@langfuse/shared";
@@ -63,6 +65,19 @@ export function ReportReader({
   resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
   onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
+  const scrollContainerRef = useRef<HTMLElement>(null);
+  const documentJsonl =
+    state.type === "ready" ? state.document?.jsonl : undefined;
+  const { headings, headingIdsByPath } = useMemo(
+    () =>
+      documentJsonl
+        ? extractReportHeadings(documentJsonl)
+        : {
+            headings: [],
+            headingIdsByPath: new Map<string, string>(),
+          },
+    [documentJsonl],
+  );
   const headerActions = state.type === "ready" && state.history.length > 0 && (
     <Sheet>
       <SheetTrigger asChild>
@@ -135,68 +150,94 @@ export function ReportReader({
                 />
               )}
             {state.document ? (
-              <article className="@container/report min-h-0 w-full min-w-0 flex-1 overflow-y-auto">
+              <article
+                ref={scrollContainerRef}
+                className="@container/report min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
+              >
                 <div
-                  className={cn(
-                    state.report.layout.kind === "inbox"
-                      ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
-                      : readingColumnClassName,
-                    "py-6 wrap-break-word",
-                  )}
+                  className={
+                    headings.length > 0
+                      ? "flex w-full items-start @[70rem]/report:grid @[70rem]/report:grid-cols-[minmax(0,1fr)_minmax(0,56rem)_minmax(13rem,1fr)]"
+                      : undefined
+                  }
                 >
-                  {(showDocumentTitle || properties.length > 0) && (
-                    <header className="mb-6 space-y-3">
-                      {showDocumentTitle && (
-                        <h2 className="text-2xl leading-tight font-bold wrap-break-word">
-                          {documentTitle}
-                        </h2>
-                      )}
-                      {properties.length > 0 && (
-                        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                          {properties.map(({ key, label, text, tone }) => (
-                            <div
-                              key={key}
-                              className="flex min-w-0 items-baseline gap-1"
-                            >
-                              <dt className="text-muted-foreground shrink-0">
-                                {label}:
-                              </dt>
-                              <dd className="min-w-0 wrap-break-word">
-                                {tone ? (
-                                  <Badge
-                                    size="sm"
-                                    text={text ?? ""}
-                                    color={propertyBadgeColors[tone]}
-                                  />
-                                ) : (
-                                  <span
-                                    className="bg-muted rounded px-1.5"
-                                    title={text}
-                                  >
-                                    {text}
-                                  </span>
-                                )}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-                    </header>
+                  {headings.length > 0 && (
+                    <div
+                      className="hidden @[70rem]/report:block"
+                      aria-hidden="true"
+                    />
                   )}
-                  <ReportDocument
-                    key={`${state.report.number}:${state.document.id}`}
-                    jsonl={state.document.jsonl}
-                    renderBlock={renderBlock}
-                    links={{
-                      context: linkContext,
-                      reportPath,
-                      revision,
-                      search,
-                      documentTitles,
-                      resolvedEntities,
-                      onPeekEntity,
-                    }}
-                  />
+                  <div
+                    className={cn(
+                      state.report.layout.kind === "inbox"
+                        ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
+                        : readingColumnClassName,
+                      headings.length > 0 && "min-w-0 flex-1",
+                      "py-6 wrap-break-word",
+                    )}
+                  >
+                    {(showDocumentTitle || properties.length > 0) && (
+                      <header className="mb-6 space-y-3">
+                        {showDocumentTitle && (
+                          <h2 className="text-2xl leading-tight font-bold wrap-break-word">
+                            {documentTitle}
+                          </h2>
+                        )}
+                        {properties.length > 0 && (
+                          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                            {properties.map(({ key, label, text, tone }) => (
+                              <div
+                                key={key}
+                                className="flex min-w-0 items-baseline gap-1"
+                              >
+                                <dt className="text-muted-foreground shrink-0">
+                                  {label}:
+                                </dt>
+                                <dd className="min-w-0 wrap-break-word">
+                                  {tone ? (
+                                    <Badge
+                                      size="sm"
+                                      text={text ?? ""}
+                                      color={propertyBadgeColors[tone]}
+                                    />
+                                  ) : (
+                                    <span
+                                      className="bg-muted rounded px-1.5"
+                                      title={text}
+                                    >
+                                      {text}
+                                    </span>
+                                  )}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
+                      </header>
+                    )}
+                    <ReportDocument
+                      key={`${state.report.number}:${state.document.id}`}
+                      jsonl={state.document.jsonl}
+                      headingIdsByPath={headingIdsByPath}
+                      renderBlock={renderBlock}
+                      links={{
+                        context: linkContext,
+                        reportPath,
+                        revision,
+                        search,
+                        documentTitles,
+                        resolvedEntities,
+                        onPeekEntity,
+                      }}
+                    />
+                  </div>
+                  {headings.length > 0 && (
+                    <ReportTableOfContents
+                      key={`${state.report.number}:${state.document.id}`}
+                      headings={headings}
+                      scrollContainerRef={scrollContainerRef}
+                    />
+                  )}
                 </div>
               </article>
             ) : (
