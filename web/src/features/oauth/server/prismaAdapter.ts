@@ -13,8 +13,8 @@ type TokenModel = keyof typeof TOKEN_TYPES;
 /**
  * A used-up refresh token presented again this soon is a client retrying a
  * refresh whose response it lost, not a replay, so it may rotate once more.
+ * @internal
  */
-/** @internal */
 export const REFRESH_RETRY_GRACE_MS = 60 * 1000;
 
 /** Used refresh tokens are kept this long, so a late replay still ends the grant. */
