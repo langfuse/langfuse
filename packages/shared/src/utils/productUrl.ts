@@ -509,7 +509,10 @@ function stripBasePathPrefix(
   pathname: string,
   basePath: string | undefined,
 ): string {
-  const normalized = basePath?.trim().replace(/\/+$/, "");
+  let normalized = basePath?.trim() ?? "";
+  while (normalized.endsWith("/")) {
+    normalized = normalized.slice(0, -1);
+  }
   if (!normalized || !normalized.startsWith("/")) return pathname;
   if (pathname === normalized) return "/";
   if (pathname.startsWith(`${normalized}/`)) {
