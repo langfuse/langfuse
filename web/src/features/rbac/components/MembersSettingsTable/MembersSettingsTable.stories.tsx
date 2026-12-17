@@ -111,10 +111,11 @@ export const Default = meta.story({
 });
 
 export const AdminViewingOwner = meta.story({
-  name: "(Test) Admin cannot change an owner",
+  name: "(Test) Admin cannot change or remove an owner",
   args: {
     ...Default.input.args,
     canManageOrgOwnership: false,
+    orgOwnerCount: 2,
     data: {
       status: "success",
       data: [
@@ -148,6 +149,16 @@ export const AdminViewingOwner = meta.story({
     await expect(owner.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.click(owner.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const ownerRow = within(
+      canvas.getByRole("row", { name: /Barbara Liskov/ }),
+    );
+    await userEvent.click(ownerRow.getByRole("button", { name: "Actions" }));
+    const ownerRemoveItem = await screen.findByRole("menuitem", {
+      name: "Remove member",
+    });
+    await expect(ownerRemoveItem).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
 
     const admin = await openRoleDialogFor(/Ada Lovelace/);
     await expect(admin.getByRole("combobox")).toBeEnabled();
