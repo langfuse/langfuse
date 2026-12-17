@@ -1,26 +1,16 @@
 import type { ComponentProps } from "react";
-import type { IconComponent } from "@langfuse/icons";
 
 import { TemplatePreview } from "@/src/components/TemplatePreview/TemplatePreview";
+import {
+  GatewayLogoMark,
+  type GatewayLogo,
+} from "@/src/features/ai-gateway/components/GatewayLogoMark/GatewayLogoMark";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayTemplateCard.module.css";
 
 export type GatewayTemplateCardPreview =
-  | {
-      kind: "icon";
-      icon: IconComponent;
-      colorClassName?: string;
-      /** Adjusts preview box for wide horizontal marks (`wide`) or tall wordmarks like AWS (`wordmark`). */
-      scale?: "default" | "wide" | "wordmark";
-    }
-  | {
-      kind: "image";
-      src: string;
-      /** Optional dark-theme asset for marks whose brand guidelines require a distinct light-on-dark variant. */
-      darkSrc?: string;
-      scale?: "default" | "wide";
-    }
+  | GatewayLogo
   | {
       kind: "chip";
       label: string;
@@ -107,17 +97,6 @@ function CardSurface({
   );
 }
 
-const PREVIEW_ICON_SCALE_CLASS = {
-  default: undefined,
-  wide: "size-10",
-  wordmark: "size-16",
-} as const;
-
-const PREVIEW_IMAGE_SCALE_CLASS = {
-  default: "size-7",
-  wide: "h-7 w-10",
-} as const;
-
 function CardPreviewContent({
   preview,
 }: {
@@ -127,43 +106,5 @@ function CardPreviewContent({
     return <TemplatePreview.Chip label={preview.label} value={preview.value} />;
   }
 
-  if (preview.kind === "image") {
-    const sizeClass = PREVIEW_IMAGE_SCALE_CLASS[preview.scale ?? "default"];
-    return (
-      <>
-        <img
-          src={preview.src}
-          alt=""
-          aria-hidden
-          className={cn(
-            "shrink-0 object-contain",
-            sizeClass,
-            preview.darkSrc && "dark:hidden",
-          )}
-        />
-        {preview.darkSrc ? (
-          <img
-            src={preview.darkSrc}
-            alt=""
-            aria-hidden
-            className={cn(
-              "hidden shrink-0 object-contain dark:block",
-              sizeClass,
-            )}
-          />
-        ) : null}
-      </>
-    );
-  }
-
-  const Icon = preview.icon;
-  return (
-    <span className={preview.colorClassName}>
-      <Icon
-        size="xl"
-        __rawClassName={PREVIEW_ICON_SCALE_CLASS[preview.scale ?? "default"]}
-        aria-hidden
-      />
-    </span>
-  );
+  return <GatewayLogoMark logo={preview} size="preview" />;
 }
