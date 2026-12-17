@@ -615,14 +615,16 @@ function buildCategoryEntries(
       Number.isFinite(row.value) &&
       (!options.positiveOnly || row.value > 0),
   );
-  if (rows.length === 0 || rows.length > MAX_SVG_CATEGORY_ENTRIES) {
-    return null;
-  }
   const ordered = [...rows];
   if (options.sortDescending) {
     ordered.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   }
-  return ordered.map((row, fallbackIndex) => {
+  const rowLimit = ctx.config.display.rowLimit;
+  const limited = rowLimit !== undefined ? ordered.slice(0, rowLimit) : ordered;
+  if (limited.length === 0 || limited.length > MAX_SVG_CATEGORY_ENTRIES) {
+    return null;
+  }
+  return limited.map((row, fallbackIndex) => {
     const entry = byId.get(row.seriesId);
     const index = entry?.index ?? fallbackIndex;
     const label = entry?.series.label ?? row.queryLabel;
