@@ -248,7 +248,9 @@ export const handleBlobStorageIntegrationProjectJob = async (
     },
   );
 
-  if (!blobStorageIntegration) {
+  // A row found by project id always has its project; the check narrows the
+  // optional relation.
+  if (!blobStorageIntegration?.project) {
     logger.warn(
       `[BLOB INTEGRATION] Blob storage integration not found for project ${projectId}`,
     );
@@ -390,6 +392,7 @@ export const handleBlobStorageIntegrationProjectJob = async (
       credentials: usesRole
         ? createBlobStorageRoleCredentials({
             ...blobStorageIntegration,
+            projectId,
             orgId: blobStorageIntegration.project.orgId,
           })
         : undefined,

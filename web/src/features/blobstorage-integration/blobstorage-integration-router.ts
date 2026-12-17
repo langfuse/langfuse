@@ -422,7 +422,7 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           include: { project: { select: { orgId: true } } },
         });
 
-        if (!integration) {
+        if (!integration?.project) {
           throw new TRPCError({
             code: "NOT_FOUND",
             message:

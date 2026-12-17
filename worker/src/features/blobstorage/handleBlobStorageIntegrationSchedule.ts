@@ -137,7 +137,7 @@ const disableUnentitledIntegrations = async <
 export const handleBlobStorageIntegrationSchedule = async () => {
   const now = new Date();
 
-  const allEnabledIntegrations = await prisma.blobStorageIntegration.findMany({
+  const enabledProjectRows = await prisma.blobStorageIntegration.findMany({
     select: {
       lastSyncAt: true,
       backfill: true,
@@ -150,11 +150,14 @@ export const handleBlobStorageIntegrationSchedule = async () => {
     },
     where: {
       enabled: true,
+      scope: "PROJECT",
     },
   });
-
   const enabledIntegrations = await disableUnentitledIntegrations(
-    allEnabledIntegrations,
+    // Project rows always have a project; this narrows the optional relation.
+    enabledProjectRows.flatMap(({ projectId, project, ...rest }) =>
+      projectId && project ? [{ ...rest, projectId, project }] : [],
+    ),
   );
 
   recordExportStaleness({

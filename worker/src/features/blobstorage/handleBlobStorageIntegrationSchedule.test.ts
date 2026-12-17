@@ -130,6 +130,16 @@ describe("handleBlobStorageIntegrationSchedule", () => {
     expect(enqueued).toEqual(["due", "never-synced"]);
   });
 
+  it("selects only enabled project rows", async () => {
+    findMany.mockResolvedValue([]);
+
+    await handleBlobStorageIntegrationSchedule();
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { enabled: true, scope: "PROJECT" } }),
+    );
+  });
+
   it("emits staleness even when nothing is due", async () => {
     findMany.mockResolvedValue([
       {
