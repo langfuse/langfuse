@@ -189,6 +189,11 @@ export const TestPreviewPreservesText = meta.story({
 
 export const Default = meta.story({ tags: ["!test"] });
 
+export const WithLockedTokens = meta.story({
+  tags: ["!test"],
+  args: { locked: { value: "status:=open", tokens: previewTokens } },
+});
+
 export const TestWrappingControl = meta.story({
   name: "(Test) Control grows around wrapped query text",
   args: { value: "status:=open owner:=me ".repeat(8) },
@@ -820,5 +825,29 @@ export const TestCollectionSourceNavigation = TestPreviewEscapeInDialog.extend({
     } finally {
       await page.viewport(viewport.width, viewport.height);
     }
+  },
+});
+
+export const TestLockedTokensStayOutOfQuery = meta.story({
+  name: "(Test) Locked tokens cannot be edited or removed",
+  args: { locked: { value: "status:=open", tokens: previewTokens } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const locked = canvas.getByTestId("search-bar-locked");
+    const input = canvas.getByRole("combobox");
+    const lockedText = () =>
+      (locked.textContent ?? "").split(WORD_JOINER).join("");
+    await expect(lockedText()).toBe("status:=open");
+    await expect(input).not.toContainElement(locked);
+
+    await userEvent.click(locked);
+    await expect(input).toHaveFocus();
+    await userEvent.keyboard("{Backspace}{Backspace}{Delete}");
+    await expect(lockedText()).toBe("status:=open");
+    await expect(args.onRemoveToken).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("x");
+    await expect(args.onValueChange).toHaveBeenLastCalledWith("x");
+    await expect(lockedText()).toBe("status:=open");
   },
 });

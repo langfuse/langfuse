@@ -3,6 +3,7 @@ import posthog from "posthog-js";
 import { env } from "@/src/env.mjs";
 import { isPostHogClientEnabled } from "@/src/features/posthog-analytics/productAnalyticsAvailability";
 import { clearV4BetaEnabledSentryTag } from "@/src/utils/sentryV4BetaTag";
+import { clearAgentNameSnapshots } from "@/src/features/agents/lib/nameSnapshot";
 
 /**
  * Canonical client-side sign-out.
@@ -16,6 +17,7 @@ import { clearV4BetaEnabledSentryTag } from "@/src/utils/sentryV4BetaTag";
  */
 export const signOutCleanly = async () => {
   sessionStorage.clear();
+  clearAgentNameSnapshots();
   // NextAuth redirecting signOut unloads the page before UserTracking can
   // see `unauthenticated`. Drop the pageload cache here so the sign-in
   // hard load is not tagged with the previous user's v4 state.
