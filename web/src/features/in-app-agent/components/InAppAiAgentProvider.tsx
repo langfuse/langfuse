@@ -996,10 +996,12 @@ function InAppAiAgentProviderInner({
           ).catch(() => undefined);
           Promise.resolve(refetchActivity()).catch(() => undefined);
           releaseSubmitLock(conversationId);
-          // Settling reports from the run status and again once the final
-          // transcript is hydrated. Submit refuses the first while the run
-          // still renders as running, so the follow-up comes after the second.
-          sendNextQueuedMessageRef.current(conversationId);
+          // This runs inside the session update, before React renders the
+          // run as finished, and submit's busy guards read that render. Hand
+          // off on the next task, once the settled run has rendered.
+          window.setTimeout(() => {
+            sendNextQueuedMessageRef.current(conversationId);
+          }, 0);
         },
       });
       backgroundSessionRef.current = nextBackgroundSession;

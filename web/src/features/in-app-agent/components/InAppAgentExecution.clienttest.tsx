@@ -1137,6 +1137,7 @@ describe("in-app agent execution", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
+          // The server ends a watch with the terminal status and `done`.
           finishFirstRun = () => {
             controller.enqueue(
               encoder.encode(
@@ -1146,7 +1147,7 @@ describe("in-app agent execution", () => {
                   status: InAppAgentRunStatus.SUCCEEDED,
                   errorCode: null,
                   cancelRequested: false,
-                }),
+                }) + sseFrame({ type: "done" }),
               ),
             );
           };
