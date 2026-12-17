@@ -1,4 +1,8 @@
-import { type prisma, type ReportVersion } from "@langfuse/shared/src/db";
+import {
+  type Prisma,
+  type prisma,
+  type ReportVersion,
+} from "@langfuse/shared/src/db";
 import { LangfuseConflictError, LangfuseNotFoundError } from "@langfuse/shared";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import { findReportBlock } from "../../fns/findReportBlock";
@@ -6,17 +10,27 @@ import { visibleDocuments } from "../../fns/visibleDocuments";
 import { ReportLayoutSchema, StoredReportBlockSchema } from "../../schema";
 import { readRevisionDocuments } from "./reportDocuments";
 
+export function readableReportWhere(
+  projectId: string,
+  viewerId: string,
+): Prisma.ReportWhereInput {
+  return {
+    projectId,
+    OR: [{ visibility: "PROJECT" }, { ownerId: viewerId }],
+  };
+}
+
 type ReportViewRef = {
   projectId: string;
   reportId: string;
-  ownerId: string;
+  viewerId: string;
   documentId?: string;
   revision?: number;
 };
 
 export async function readReportHistory(
   db: typeof prisma,
-  input: Pick<ReportViewRef, "projectId" | "reportId" | "ownerId">,
+  input: Pick<ReportViewRef, "projectId" | "reportId" | "viewerId">,
 ) {
   const revisions = await db.$queryRaw<
     (Pick<ReportVersion, "editedAt" | "layout"> & { number: number })[]
@@ -24,7 +38,9 @@ export async function readReportHistory(
     SELECT r.version AS number, r.edited_at AS "editedAt", r.layout
     FROM report_versions r
     JOIN reports n ON n.id = r.report_id
-    WHERE n.id = ${input.reportId} AND n.project_id = ${input.projectId} AND n.owner_id = ${input.ownerId}
+    WHERE n.id = ${input.reportId}
+      AND n.project_id = ${input.projectId}
+      AND (n.visibility = 'PROJECT' OR n.owner_id = ${input.viewerId})
     ORDER BY r.version DESC
   `;
   return revisions.map(({ layout, ...revision }) => ({
@@ -37,11 +53,19 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
   const report = await db.report.findFirst({
     where: {
       id: input.reportId,
-      projectId: input.projectId,
-      ownerId: input.ownerId,
+      ...readableReportWhere(input.projectId, input.viewerId),
     },
     select: {
       title: true,
+      visibility: true,
+      ownerId: true,
+      owner: {
+        select: {
+          name: true,
+          email: true,
+          image: true,
+        },
+      },
       versions: {
         where:
           input.revision === undefined
@@ -80,6 +104,10 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
   }
   return {
     title: report.title,
+    visibility: report.visibility,
+    isOwner: report.ownerId === input.viewerId,
+    isOrphaned: report.ownerId === null,
+    owner: report.owner,
     number: revision.version,
     layout,
     selected,
@@ -94,13 +122,13 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
 async function readDocument(
   db: typeof prisma,
   key: { reportId: string; version: number; documentId: string },
-  owner: { projectId: string; ownerId: string },
+  viewer: { projectId: string; viewerId: string },
 ) {
   const document = await db.reportVersionDocument.findUnique({
     where: {
       reportId_version_documentId: key,
       reportVersion: {
-        report: { projectId: owner.projectId, ownerId: owner.ownerId },
+        report: readableReportWhere(viewer.projectId, viewer.viewerId),
       },
     },
     select: {

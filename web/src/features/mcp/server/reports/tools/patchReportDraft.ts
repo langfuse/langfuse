@@ -1,3 +1,7 @@
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import { prisma } from "@langfuse/shared/src/db";
+import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
+import { authorize } from "@/src/features/rbac/authorize";
 import {
   reportDraftPatchBaseSchema as baseSchema,
   reportDraftPatchSchema as schema,
@@ -16,11 +20,18 @@ export const [patchReportDraftTool, handlePatchReportDraft] =
     inputSchema: schema,
     annotations: { readOnlyHint: false },
     handler: (input, { projectId, userId, apiKeyId, orgId }) =>
-      withReportToolErrors(() =>
-        patchReportDraft(
+      withReportToolErrors(async () => {
+        const readDecision = authorize(
+          { policies: [await getPoliciesForUser(prisma, userId)] },
+          OrganizationId(orgId),
+          "reports:read",
+          ProjectId(projectId),
+        );
+        if (!readDecision.success) throw readDecision.error;
+        return patchReportDraft(
           input,
           { projectId, ownerId: userId },
           { apiKeyId, orgId },
-        ),
-      ),
+        );
+      }),
   });
