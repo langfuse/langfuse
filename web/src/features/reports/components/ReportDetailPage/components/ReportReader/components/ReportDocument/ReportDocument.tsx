@@ -223,6 +223,8 @@ function getEntityLinkMark(
 function renderContent(
   content: ReportTextNode[] | undefined,
   links: ReportDocumentLinksConfig,
+  headingIdsByPath: ReadonlyMap<string, string>,
+  pathPrefix: string,
 ): ReactNode {
   if (!content) return null;
   const elements: ReactNode[] = [];
@@ -239,7 +241,11 @@ function renderContent(
         continue;
       }
     }
-    elements.push(<Fragment key={index}>{renderText(child, links)}</Fragment>);
+    elements.push(
+      <Fragment key={index}>
+        {renderText(child, links, headingIdsByPath, `${pathPrefix}.${index}`)}
+      </Fragment>,
+    );
   }
   return elements;
 }
@@ -247,9 +253,13 @@ function renderContent(
 function renderText(
   node: ReportTextNode,
   links: ReportDocumentLinksConfig,
+  headingIdsByPath: ReadonlyMap<string, string>,
+  nodePath: string,
 ): ReactNode {
   const children =
-    "content" in node ? renderContent(node.content, links) : undefined;
+    "content" in node
+      ? renderContent(node.content, links, headingIdsByPath, nodePath)
+      : undefined;
   switch (node.type) {
     case "text":
       return (
@@ -271,8 +281,14 @@ function renderText(
       );
     case "paragraph":
       return <p>{children}</p>;
-    case "heading":
-      return createElement(`h${node.attrs.level}`, {}, children);
+    case "heading": {
+      const headingId = headingIdsByPath.get(nodePath);
+      return createElement(
+        `h${node.attrs.level}`,
+        headingId ? { id: headingId, className: "scroll-mt-6" } : {},
+        children,
+      );
+    }
     case "code_block":
       return (
         <pre>
@@ -304,10 +320,12 @@ export function ReportDocument({
   jsonl,
   renderBlock,
   links,
+  headingIdsByPath,
 }: {
   jsonl: string;
   renderBlock: RenderBlock;
   links: ReportDocumentLinksConfig;
+  headingIdsByPath: ReadonlyMap<string, string>;
 }) {
   return (
     <div className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6 [&>section+[data-heading-start]]:mt-4">
@@ -323,6 +341,8 @@ export function ReportDocument({
             value={decoded.value}
             renderBlock={renderBlock}
             links={links}
+            headingIdsByPath={headingIdsByPath}
+            blockPath={String(index)}
           />
         );
       })}
@@ -334,11 +354,15 @@ function DocumentBlock({
   value,
   renderBlock,
   links,
+  headingIdsByPath,
+  blockPath,
   depth = 0,
 }: {
   value: unknown;
   renderBlock: RenderBlock;
   links: ReportDocumentLinksConfig;
+  headingIdsByPath: ReadonlyMap<string, string>;
+  blockPath: string;
   depth?: number;
 }) {
   if (depth > 64) return <p>Unsupported block.</p>;
@@ -380,6 +404,8 @@ function DocumentBlock({
               value={child}
               renderBlock={renderBlock}
               links={links}
+              headingIdsByPath={headingIdsByPath}
+              blockPath={`${blockPath}.${index}`}
               depth={depth + 1}
             />
           </div>
@@ -405,6 +431,8 @@ function DocumentBlock({
           block={parsed.data}
           renderBlock={renderBlock}
           links={links}
+          headingIdsByPath={headingIdsByPath}
+          blockPath={blockPath}
         />
       ) : (
         <p>Unsupported block.</p>
@@ -417,18 +445,24 @@ function DocumentBlockContent({
   block,
   renderBlock,
   links,
+  headingIdsByPath,
+  blockPath,
 }: {
   block:
     | Extract<ReportBlockDefinition, { schema: "text@1" }>
     | DelegatedReportBlock;
   renderBlock: RenderBlock;
   links: ReportDocumentLinksConfig;
+  headingIdsByPath: ReadonlyMap<string, string>;
+  blockPath: string;
 }) {
   if (block.schema === "text@1") {
     return (
       <div className="prose prose-sm dark:prose-invert prose-headings:mb-2 prose-headings:font-bold prose-h1:text-xl prose-h2:text-xl prose-h3:text-lg prose-li:my-1 prose-li:[&>p]:my-1 max-w-none [&>:is(h1,h2,h3,h4,h5,h6)+p]:mt-2 [&>:not(:first-child):is(h1,h2,h3,h4,h5,h6)]:mt-8">
         {block.content.map((node, index) => (
-          <Fragment key={index}>{renderText(node, links)}</Fragment>
+          <Fragment key={index}>
+            {renderText(node, links, headingIdsByPath, `${blockPath}.${index}`)}
+          </Fragment>
         ))}
       </div>
     );
