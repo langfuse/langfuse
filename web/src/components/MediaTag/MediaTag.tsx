@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import * as React from "react";
 import {
   SquareArrowOutUpRight,
@@ -84,6 +83,21 @@ function getMediaKind(contentType: string): MediaKind {
 function getDefaultLabel(contentType: string): string {
   const subtype = contentType.split("/")[1]?.split("+")[0];
   return getMappedMediaLabel(contentType) ?? (subtype || "file").toUpperCase();
+}
+
+function getChipTitle({
+  isOpen,
+  hasGeneratedLabel,
+  contentType,
+  chipLabel,
+}: {
+  isOpen: boolean;
+  hasGeneratedLabel: boolean;
+  contentType: string;
+  chipLabel: string;
+}): string {
+  if (isOpen) return "";
+  return hasGeneratedLabel ? contentType : chipLabel;
 }
 
 function formatFileSize(bytes: number): string {
@@ -366,7 +380,12 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
                 hasGeneratedLabel && "max-w-[10ch]",
               )}
               // Suppress native tooltips while the peek is open.
-              title={isOpen ? "" : hasGeneratedLabel ? contentType : chipLabel}
+              title={getChipTitle({
+                isOpen,
+                hasGeneratedLabel,
+                contentType,
+                chipLabel,
+              })}
             >
               {chipLabel}
             </span>
