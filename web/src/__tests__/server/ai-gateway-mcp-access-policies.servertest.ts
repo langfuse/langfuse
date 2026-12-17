@@ -1,14 +1,13 @@
-import { generateKeyPairSync, randomUUID } from "crypto";
+import { randomUUID } from "node:crypto";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
 import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
-import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
@@ -19,47 +18,6 @@ const originalEnv = {
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
   LANGFUSE_AI_GATEWAY_ENABLED: env.LANGFUSE_AI_GATEWAY_ENABLED,
   LANGFUSE_AI_GATEWAY_DEPLOYED: env.LANGFUSE_AI_GATEWAY_DEPLOYED,
-  LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY: env.LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY,
-  LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY: env.LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY,
-  LANGFUSE_AI_GATEWAY_JWT_KEY_ID: env.LANGFUSE_AI_GATEWAY_JWT_KEY_ID,
-  LANGFUSE_AI_GATEWAY_JWT_ISSUER: env.LANGFUSE_AI_GATEWAY_JWT_ISSUER,
-  LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: env.LANGFUSE_AI_GATEWAY_JWT_AUDIENCE,
-};
-
-const gatewaySigningKeys = generateKeyPairSync("ec", { namedCurve: "P-256" });
-const gatewayPrivateKey = gatewaySigningKeys.privateKey
-  .export({ format: "pem", type: "pkcs8" })
-  .toString();
-const gatewayPublicKey = gatewaySigningKeys.publicKey
-  .export({ format: "pem", type: "spki" })
-  .toString();
-
-const createOrganization = async (
-  cloudConfig: { plan: string } | undefined = { plan: "Enterprise" },
-) => {
-  const organization = await prisma.organization.create({
-    data: {
-      id: randomUUID(),
-      name: "MCP access policy test",
-      ...(cloudConfig ? { cloudConfig } : {}),
-    },
-  });
-  organizationIds.push(organization.id);
-  const project = await prisma.project.create({
-    data: {
-      id: randomUUID(),
-      name: "MCP access policy test project",
-      orgId: organization.id,
-    },
-  });
-  await prisma.gatewayConfig.create({
-    data: {
-      organizationId: organization.id,
-      defaultIngestionProjectId: project.id,
-      ingestionMode: "USAGE",
-    },
-  });
-  return organization.id;
 };
 
 const createUser = async (name: string) => {
@@ -93,39 +51,76 @@ const createGatewayKey = async (orgId: string, userId: string | null) => {
   };
 };
 
-const createCaller = (params: {
-  orgId: string;
-  userId: string;
-  role: Role;
-  plan?: "oss" | "cloud:pro" | "cloud:team" | "cloud:enterprise";
-}) => {
-  const session = createSession({
-    user: { id: params.userId },
-    organizations: [
-      {
-        id: params.orgId,
-        name: "MCP access policy test",
-        role: params.role,
-        ...(params.plan ? { plan: params.plan } : {}),
-      },
-    ],
-  });
-  return appRouter.createCaller(
+const createCaller = (params: { orgId: string; userId: string; role: Role }) =>
+  appRouter.createCaller(
     createInnerTRPCContext({
-      session,
+      session: createSession({
+        user: { id: params.userId },
+        organizations: [
+          {
+            id: params.orgId,
+            name: "MCP access policy test",
+            role: params.role,
+            plan: "cloud:enterprise",
+          },
+        ],
+      }),
       headers: {},
     }),
   );
+
+const setupOrgWithServers = async (serverNames: readonly string[]) => {
+  const org = await prisma.organization.create({
+    data: {
+      id: randomUUID(),
+      name: "MCP access policy test",
+      cloudConfig: { plan: "Enterprise" },
+    },
+  });
+  organizationIds.push(org.id);
+  await prisma.gatewayConfig.create({
+    data: {
+      organizationId: org.id,
+      ingestionMode: "NONE",
+    },
+  });
+
+  const admin = await createUser("Admin");
+  const adminCaller = createCaller({
+    orgId: org.id,
+    userId: admin.id,
+    role: Role.OWNER,
+  });
+
+  for (const name of serverNames) {
+    await adminCaller.aiGateway.mcp.create({
+      orgId: org.id,
+      name,
+      url: `https://1.1.1.1/${name}`,
+    });
+  }
+
+  return { orgId: org.id, admin, adminCaller };
 };
 
 describe("AI Gateway MCP access policies", () => {
+  beforeEach(() => {
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    });
+  });
+
   afterEach(() => {
-    const mutableEnv = env as Record<string, unknown>;
-    Object.assign(mutableEnv, originalEnv);
+    Object.assign(env, originalEnv);
   });
 
   afterAll(async () => {
     if (organizationIds.length > 0) {
+      await prisma.auditLog.deleteMany({
+        where: { orgId: { in: organizationIds } },
+      });
       await prisma.organization.deleteMany({
         where: { id: { in: organizationIds } },
       });
@@ -137,53 +132,15 @@ describe("AI Gateway MCP access policies", () => {
     }
   });
 
-  const enableGatewayMcpEnv = () => {
-    Object.assign(env, {
-      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
-      LANGFUSE_AI_GATEWAY_ENABLED: "true",
-      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
-      LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY: gatewayPrivateKey,
-      LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY: gatewayPublicKey,
-      LANGFUSE_AI_GATEWAY_JWT_KEY_ID: "current",
-      LANGFUSE_AI_GATEWAY_JWT_ISSUER: "test-issuer",
-      LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: "test-audience",
-    });
-  };
-
   it("seeds a Default Everyone policy on first MCP server creation and enforces single-default uniqueness", async () => {
-    enableGatewayMcpEnv();
-    const orgId = await createOrganization();
-    const admin = await createUser("Admin");
-    const adminSession = {
-      ...createSession({
-        user: { id: admin.id },
-        organizations: [{ id: orgId, name: "Test", role: Role.OWNER }],
-      }),
+    const { orgId, adminCaller } = await setupOrgWithServers([
+      "github",
+      "linear",
+    ]);
+
+    const listed = await adminCaller.aiGateway.mcpAccessPolicies.list({
       orgId,
-    };
-
-    const serverService = new GatewayMcpServerService(prisma);
-    await serverService.create({
-      organizationId: orgId,
-      name: "github",
-      url: "https://1.1.1.1/mcp",
-      session: adminSession,
     });
-    await serverService.create({
-      organizationId: orgId,
-      name: "linear",
-      url: "https://1.1.1.1/linear",
-      session: adminSession,
-    });
-
-    const caller = createCaller({
-      orgId,
-      userId: admin.id,
-      role: Role.OWNER,
-      plan: "cloud:enterprise",
-    });
-
-    const listed = await caller.aiGateway.mcpAccessPolicies.list({ orgId });
     expect(listed.policies).toHaveLength(1);
     expect(listed.policies[0]).toMatchObject({
       name: "Default",
@@ -193,7 +150,7 @@ describe("AI Gateway MCP access policies", () => {
 
     // Attempting to assign a second policy to Everyone (default) is rejected.
     await expect(
-      caller.aiGateway.mcpAccessPolicies.create({
+      adminCaller.aiGateway.mcpAccessPolicies.create({
         orgId,
         name: "Second default",
         patterns: ["github:*"],
@@ -203,9 +160,10 @@ describe("AI Gateway MCP access policies", () => {
   });
 
   it("replaces Everyone with specific assignments, unions matching policies, and enforces /mcp/resolve", async () => {
-    enableGatewayMcpEnv();
-    const orgId = await createOrganization();
-    const admin = await createUser("Admin");
+    const { orgId, admin, adminCaller } = await setupOrgWithServers([
+      "github",
+      "linear",
+    ]);
     const member = await createUser("Member");
     await createOrgMembership(prisma, {
       orgId,
@@ -227,20 +185,14 @@ describe("AI Gateway MCP access policies", () => {
       },
     });
 
-    const memberKey = await createGatewayKey(orgId, member.id);
-    const otherKey = await createGatewayKey(orgId, admin.id);
-
-    const adminCaller = createCaller({
-      orgId,
-      userId: admin.id,
-      role: Role.OWNER,
-      plan: "cloud:enterprise",
-    });
+    const [memberKey, adminKey] = await Promise.all([
+      createGatewayKey(orgId, member.id),
+      createGatewayKey(orgId, admin.id),
+    ]);
     const memberCaller = createCaller({
       orgId,
       userId: member.id,
       role: Role.MEMBER,
-      plan: "cloud:enterprise",
     });
 
     // Members cannot list or create MCP access policies.
@@ -255,27 +207,6 @@ describe("AI Gateway MCP access policies", () => {
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toThrow();
-
-    const adminSession = {
-      ...createSession({
-        user: { id: admin.id },
-        organizations: [{ id: orgId, name: "Test", role: Role.OWNER }],
-      }),
-      orgId,
-    };
-    const serverService = new GatewayMcpServerService(prisma);
-    await serverService.create({
-      organizationId: orgId,
-      name: "github",
-      url: "https://1.1.1.1/github",
-      session: adminSession,
-    });
-    await serverService.create({
-      organizationId: orgId,
-      name: "linear",
-      url: "https://1.1.1.1/linear",
-      session: adminSession,
-    });
 
     // Support group gets linear:* minus deletes (replaces Default Everyone=*).
     await adminCaller.aiGateway.mcpAccessPolicies.create({
@@ -293,54 +224,49 @@ describe("AI Gateway MCP access policies", () => {
     });
 
     const resolveService = new GatewayMcpResolveService(prisma);
+    const resolveServer = (fastHashedSecretKey: string, serverName: string) =>
+      resolveService.resolve({
+        fastHashedSecretKey,
+        serverName,
+        requestBytes: 64,
+      });
 
     // Admin (no specific policy) falls back to Default (*) -> can resolve github.
-    const adminGithub = await resolveService.resolve({
-      fastHashedSecretKey: otherKey.fastHashedSecretKey,
-      serverName: "github",
-      requestBytes: 64,
-    });
+    const adminGithub = await resolveServer(
+      adminKey.fastHashedSecretKey,
+      "github",
+    );
     expect(adminGithub.tool_policies).toEqual([
       { includes: ["*"], excludes: [] },
     ]);
 
     // Member in Support group has Default replaced -> github is rejected with 403 mcp_server_not_allowed.
     await expect(
-      resolveService.resolve({
-        fastHashedSecretKey: memberKey.fastHashedSecretKey,
-        serverName: "github",
-        requestBytes: 64,
-      }),
+      resolveServer(memberKey.fastHashedSecretKey, "github"),
     ).rejects.toMatchObject({
       status: 403,
       code: "mcp_server_not_allowed",
     });
 
     // Member resolving linear gets the union of both matching policies.
-    const memberLinear = await resolveService.resolve({
-      fastHashedSecretKey: memberKey.fastHashedSecretKey,
-      serverName: "linear",
-      requestBytes: 64,
-    });
+    const memberLinear = await resolveServer(
+      memberKey.fastHashedSecretKey,
+      "linear",
+    );
     expect(memberLinear.tool_policies).toEqual([
       { includes: ["linear:*"], excludes: ["*:delete_*"] },
       { includes: ["linear:create_issue"], excludes: [] },
     ]);
 
     // Deleting the Default policy denies callers without a specific policy.
-    const listBeforeDelete = await adminCaller.aiGateway.mcpAccessPolicies.list(
-      { orgId },
-    );
+    const { defaultPolicyId } =
+      await adminCaller.aiGateway.mcpAccessPolicies.list({ orgId });
     await adminCaller.aiGateway.mcpAccessPolicies.delete({
       orgId,
-      target: { type: "ids", ids: [listBeforeDelete.defaultPolicyId!] },
+      target: { type: "ids", ids: [defaultPolicyId!] },
     });
     await expect(
-      resolveService.resolve({
-        fastHashedSecretKey: otherKey.fastHashedSecretKey,
-        serverName: "github",
-        requestBytes: 64,
-      }),
+      resolveServer(adminKey.fastHashedSecretKey, "github"),
     ).rejects.toMatchObject({
       status: 403,
       code: "mcp_server_not_allowed",
