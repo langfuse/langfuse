@@ -43,7 +43,12 @@ import {
   AI_GATEWAY_MCP_SERVER_METADATA_PREFIX,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../features/ai-gateway/constants";
-import { compileClickhouseQuery } from "../query-ast/compile";
+import type { StartTimeBounds } from "./events-row-selection";
+import {
+  compileClickhouseQuery,
+  renderClickhouseExpression,
+  type ClickhouseCompilable,
+} from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import type { ClickHouseDatabase } from "../query-ast/schema";
 import { queryClickhouseAst } from "../query-ast/exec";
@@ -362,6 +367,8 @@ type ObservationToolCounts = {
 export type EventsToolData = "full" | "counts" | "none";
 
 type EventsObservationQuery = ObservationTableQuery & {
+  eventKeys?: (bounds: StartTimeBounds) => ClickhouseCompilable;
+  inferredCondition?: Condition;
   extraEventsConditions?: readonly Condition[];
 };
 
@@ -779,7 +786,8 @@ export async function getObservationsWithModelDataFromEventsTable(
   opts: EventsObservationListQuery,
 ): Promise<FullEventsObservations> {
   const observationRecords = await getObservationsFromEventsTableInternal<
-    EventsObservationQueryResult & Partial<IOSizeCapRowFields>
+    EventsObservationQueryResult &
+      Partial<IOSizeCapRowFields> & { is_inferred?: number }
   >({
     ...opts,
     select: "rows",
@@ -796,7 +804,7 @@ export async function getObservationsWithModelDataFromEventsTable(
 
   const enriched = await enrichObservationsWithTraceFields(withModelData);
 
-  if (!opts.ioSizeCap) return enriched;
+  if (!opts.ioSizeCap && !opts.inferredCondition) return enriched;
 
   // Zip the size fields back on BY ROW ORDER: both enrichers above are 1:1
   // order-preserving maps over the records (a documented contract on each).
@@ -808,13 +816,17 @@ export async function getObservationsWithModelDataFromEventsTable(
       "getObservationsWithModelDataFromEventsTable: enrichment changed the row count; the ioSizeCap zip requires 1:1 order-preserving enrichers",
     );
   }
-  const { inlineChars } = opts.ioSizeCap;
   return enriched.map((observation, index) => {
     const record = observationRecords[index];
+    const row = opts.inferredCondition
+      ? { ...observation, isInferred: Boolean(Number(record.is_inferred)) }
+      : observation;
+    if (!opts.ioSizeCap) return row;
+    const { inlineChars } = opts.ioSizeCap;
     const inputLength = Number(record.input_length ?? 0);
     const outputLength = Number(record.output_length ?? 0);
     return {
-      ...observation,
+      ...row,
       inputLength,
       outputLength,
       inputTruncated: inputLength > inlineChars,
@@ -1072,6 +1084,23 @@ async function getObservationsFromEventsTableInternal<T>(
   assertNoScoreFiltersWithPosition(positionFilter, filterGroups);
   for (const condition of topicConditions)
     queryBuilder.whereRaw(condition.query, condition.params);
+
+  if (opts.eventKeys) {
+    const keys = compileClickhouseQuery(
+      opts.eventKeys(rowConditions.startTime),
+      projectId,
+      "event_keys_",
+    );
+    queryBuilder.whereRaw(
+      `(e.trace_id,e.start_time,e.span_id,e.event_ts) IN (${keys.sql})`,
+      keys.params,
+    );
+  }
+  if (opts.select === "rows" && opts.inferredCondition) {
+    queryBuilder.selectRaw(
+      `${renderClickhouseExpression(opts.inferredCondition)} AS is_inferred`,
+    );
+  }
 
   if (opts.select === "count") {
     queryBuilder.selectFieldSet("count");

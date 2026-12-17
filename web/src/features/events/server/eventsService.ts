@@ -27,6 +27,7 @@ import {
   type EventsToolData,
   type ClickhouseQueryOpts,
   agentScopeConditions,
+  agentEventSelection,
 } from "@langfuse/shared/src/server";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -272,7 +273,7 @@ const toScoreTimestampFilters = (
 export async function getEventList(params: GetObservationsListParams) {
   const queryOpts = {
     projectId: params.projectId,
-    extraEventsConditions: agentScopeConditions(params.agentScope),
+    ...agentEventSelection(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -454,7 +455,7 @@ async function getEventListPage(
 export async function getEventCount(params: GetObservationsCountParams) {
   const queryOpts = {
     projectId: params.projectId,
-    extraEventsConditions: agentScopeConditions(params.agentScope),
+    ...agentEventSelection(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
