@@ -28,7 +28,7 @@ export function InAppAgentAiFeaturesOffComposer({
           disabled
           aria-label={label}
           placeholder={label}
-          className="placeholder:text-muted-foreground min-w-0 flex-1 cursor-not-allowed bg-transparent text-sm outline-hidden"
+          className="placeholder:text-muted-foreground min-w-0 flex-1 cursor-not-allowed border-0 bg-transparent px-0 text-sm shadow-none outline-hidden"
         />
         <IconButton
           variant="plain"
