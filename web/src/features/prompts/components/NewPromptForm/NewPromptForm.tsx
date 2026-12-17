@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 /* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import capitalize from "lodash/capitalize";
 import router from "next/router";
@@ -124,6 +123,30 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
     },
   ).data?.name;
 
+  const formId = initialPrompt
+    ? `prompt-edit:${initialPrompt.id}`
+    : "prompt-new";
+
+  const { hadDraft, clearDraft } = useFormPersistence({
+    formId,
+    projectId: projectId ?? "",
+    form,
+    enabled: Boolean(projectId) && !shouldLoadPlaygroundCache,
+    onDraftRestored: (draft) => {
+      // Restore chat messages if present
+      if (
+        draft.chatPrompt &&
+        Array.isArray(draft.chatPrompt) &&
+        draft.chatPrompt.length > 0
+      ) {
+        setInitialMessages(draft.chatPrompt);
+      }
+      if (folderPath && !initialPrompt) {
+        form.setValue("name", `${folderPath}/`);
+      }
+    },
+  });
+
   function onSubmit(values: NewPromptFormSchemaType) {
     capture(
       initialPrompt ? "prompts:update_form_submit" : "prompts:new_form_submit",
@@ -190,30 +213,6 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
     currentName,
     allPrompts,
     form,
-  });
-
-  const formId = initialPrompt
-    ? `prompt-edit:${initialPrompt.id}`
-    : "prompt-new";
-
-  const { hadDraft, clearDraft } = useFormPersistence({
-    formId,
-    projectId: projectId ?? "",
-    form,
-    enabled: Boolean(projectId) && !shouldLoadPlaygroundCache,
-    onDraftRestored: (draft) => {
-      // Restore chat messages if present
-      if (
-        draft.chatPrompt &&
-        Array.isArray(draft.chatPrompt) &&
-        draft.chatPrompt.length > 0
-      ) {
-        setInitialMessages(draft.chatPrompt);
-      }
-      if (folderPath && !initialPrompt) {
-        form.setValue("name", `${folderPath}/`);
-      }
-    },
   });
 
   return (
