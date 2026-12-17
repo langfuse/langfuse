@@ -316,6 +316,7 @@ describe("native Rust trace activity", () => {
         undefined,
         undefined,
         traceIds,
+        true,
       );
       expect(addToQueue).toHaveBeenCalledTimes(records.length);
       expect(recordDistribution).toHaveBeenCalledWith(
@@ -468,6 +469,7 @@ describe("native Rust trace activity", () => {
         })),
         undefined,
         undefined,
+        true,
       );
     } finally {
       for (const upload of uploads) {

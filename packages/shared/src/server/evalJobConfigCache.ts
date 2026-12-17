@@ -1,6 +1,7 @@
 import { logger } from "./logger";
 import { redis } from "./";
 import { invalidateTraceEvalsProcessingActive } from "./evals/traceEvalsProcessingGate";
+import { invalidateSessionEvalsProcessingActive } from "./evals/sessionEvalsProcessingGate";
 import { invalidateTopicsProcessingActive } from "./topics/processing-gate";
 
 /**
@@ -93,7 +94,7 @@ export const clearNoEvalConfigsCache = async (
   }
 };
 
-/** Also clears the Topics and trace evals processing gates, which read the same rules. */
+/** Also clears the Topics, trace evals and session evals processing gates, which read the same rules. */
 export const invalidateProjectEvalConfigCaches = async (
   projectId: string,
 ): Promise<void> => {
@@ -103,5 +104,6 @@ export const invalidateProjectEvalConfigCaches = async (
     clearNoEvalConfigsCache(projectId, "traceTranscriptBased"),
     invalidateTopicsProcessingActive(projectId),
     invalidateTraceEvalsProcessingActive(projectId),
+    invalidateSessionEvalsProcessingActive(projectId),
   ]);
 };

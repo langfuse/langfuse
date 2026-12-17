@@ -269,8 +269,8 @@ pub struct FinalizedOtelBatch {
     pub events: Vec<FinalizedOtelEvent>,
     /// The columns named by `evaluationFilterColumns`, as JSON arrays that together hold one
     /// object per event, in event order. A large batch spans several texts because a single one
-    /// could exceed the longest string JavaScript can hold. The full rows stay in the batch for
-    /// `takeEvaluationRow`.
+    /// could exceed the longest string JavaScript can hold. Unless the batch was completed with
+    /// `filterRowsOnly`, the full rows stay in the batch for `takeEvaluationRow`.
     pub evaluation_filter_rows: Option<Vec<String>>,
 }
 
@@ -287,9 +287,9 @@ struct EvaluationRows {
     memory: Option<Arc<NativeMemory>>,
 }
 
-/// Where finalization keeps the evaluation snapshots, and the columns Node asked for as
-/// filter rows.
-type EvaluationRequest = (Arc<Mutex<EvaluationRows>>, Vec<String>);
+/// Where finalization keeps the evaluation snapshots, if Node may take any, and the columns
+/// Node asked for as filter rows.
+type EvaluationRequest = (Option<Arc<Mutex<EvaluationRows>>>, Vec<String>);
 
 impl Drop for EvaluationRows {
     fn drop(&mut self) {
@@ -376,8 +376,15 @@ impl EarlyOtelBatch {
 }
 
 impl RustOtelBatch {
-    fn evaluation_request(&self, filter_columns: Option<Vec<String>>) -> Option<EvaluationRequest> {
-        filter_columns.map(|filter_columns| (Arc::clone(&self.evaluation_rows), filter_columns))
+    fn evaluation_request(
+        &self,
+        filter_columns: Option<Vec<String>>,
+        filter_rows_only: Option<bool>,
+    ) -> Option<EvaluationRequest> {
+        filter_columns.map(|filter_columns| {
+            let store = (filter_rows_only != Some(true)).then(|| Arc::clone(&self.evaluation_rows));
+            (store, filter_columns)
+        })
     }
 
     fn run<T: Send + ToNapiValue + TypeName + 'static>(
@@ -472,10 +479,11 @@ impl RustOtelBatch {
     }
 
     /// Apply media results and one lookup result per lookup request; return final handles or
-    /// oversized-field upload requests. With `evaluationFilterColumns`, the batch keeps an
-    /// evaluation snapshot of every row and returns those columns of each as filter rows.
+    /// oversized-field upload requests. With `evaluationFilterColumns`, the batch returns those
+    /// columns of every row as filter rows and, unless `filterRowsOnly`, keeps an evaluation
+    /// snapshot of every row for `takeEvaluationRow`.
     #[napi(
-        ts_args_type = "mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[]",
+        ts_args_type = "mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[], filterRowsOnly?: boolean",
         ts_return_type = "Promise<OtelCompletion>"
     )]
     pub fn complete(
@@ -485,6 +493,7 @@ impl RustOtelBatch {
         overflow_limit_bytes: Option<f64>,
         evaluation_filter_columns: Option<Vec<String>>,
         trace_activity_ids: Option<Vec<String>>,
+        filter_rows_only: Option<bool>,
     ) -> AsyncTask<OwnedTask<OtelCompletion>> {
         // The typed arrays in `lookups` remain JavaScript's memory, which it can write to while
         // the task runs off the main thread. The task therefore gets its own copy of them.
@@ -493,7 +502,7 @@ impl RustOtelBatch {
             lengths: lookups.lengths.to_vec(),
             numbers: lookups.numbers.to_vec(),
         };
-        let evaluation = self.evaluation_request(evaluation_filter_columns);
+        let evaluation = self.evaluation_request(evaluation_filter_columns, filter_rows_only);
         self.run(self.shadow_timings.then_some("complete"), move |state| {
             let lookups = lookups::decode(&lookups)?;
             validate_completion(state, &media_results, lookups.len(), overflow_limit_bytes)?;
@@ -528,8 +537,9 @@ impl RustOtelBatch {
         overflow: Vec<OtelMediaResolution>,
         evaluation_filter_columns: Option<Vec<String>>,
         trace_activity_ids: Option<Vec<String>>,
+        filter_rows_only: Option<bool>,
     ) -> AsyncTask<OwnedTask<FinalizedOtelBatch>> {
-        let evaluation = self.evaluation_request(evaluation_filter_columns);
+        let evaluation = self.evaluation_request(evaluation_filter_columns, filter_rows_only);
         self.run(None, move |state| {
             rows::finalize_inner(state, overflow, evaluation, trace_activity_ids)
         })

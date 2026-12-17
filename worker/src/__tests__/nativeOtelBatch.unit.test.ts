@@ -174,6 +174,40 @@ describe("Native OTEL batch NAPI boundary", () => {
     }
   });
 
+  it("returns filter rows without keeping full rows when asked for filter rows only", async () => {
+    const span = {
+      traceId: "a".repeat(32),
+      spanId: spanId(0),
+      name: "filter-only",
+      attributes: [
+        { key: "langfuse.observation.input", value: { stringValue: "input" } },
+        { key: "session.id", value: { stringValue: "session" } },
+      ],
+    };
+    const batch = await prepareOtelJson(
+      Buffer.from(JSON.stringify([{ scopeSpans: [{ spans: [span] }] }])),
+      false,
+    );
+    const { batch: processing } = await batch.process(nativeContext);
+    try {
+      const { finalized } = await processing.complete(
+        [],
+        encodeOtelLookups([]),
+        undefined,
+        observationEvalFilterRecordColumns,
+        undefined,
+        true,
+      );
+      expect(
+        finalized!.evaluationFilterRows!.flatMap((text) => JSON.parse(text)),
+      ).toMatchObject([{ name: "filter-only", session_id: "session" }]);
+      expect(() => processing.takeEvaluationRow(0)).toThrow("unavailable");
+    } finally {
+      await processing.dispose();
+      await batch.dispose();
+    }
+  });
+
   it("matches TypeScript optional experiment fields in evaluation snapshots", async () => {
     const experimentFields = [
       ["id", "experiment_id"],

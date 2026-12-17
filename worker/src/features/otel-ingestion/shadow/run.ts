@@ -266,6 +266,13 @@ function recordEvalWrites(recorded: Recorded, next: EvalWrites): EvalWrites {
         );
       return counted(() => next.recordTraceActivity(projectId, activity));
     },
+    recordSessionActivity: (projectId, activity) => {
+      for (const { sessionId, spanStartTimeISO, ruleIds } of activity)
+        record(
+          `session-activity:${sessionId}@${spanStartTimeISO}:${[...ruleIds].sort().join(",")}`,
+        );
+      return counted(() => next.recordSessionActivity(projectId, activity));
+    },
   };
 }
 
@@ -380,6 +387,7 @@ const dryEvalWrites: EvalWrites = {
   uploadObservationToS3: async () => "otel-shadow-dry-run",
   enqueueEvalJob: async () => {},
   recordTraceActivity: async () => {},
+  recordSessionActivity: async () => {},
 };
 
 /**
