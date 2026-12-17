@@ -140,7 +140,22 @@ async function discover() {
   if (!response.ok) {
     fail(`${host} has no OAuth server (HTTP ${response.status})`);
   }
-  return response.json();
+  const metadata = await response.json();
+  // RFC 8414 §3.3: the document must name the server it came from, and its
+  // endpoints must live there, or another server could collect the code.
+  const { origin } = new URL(host);
+  const endpoints = [
+    metadata.authorization_endpoint,
+    metadata.token_endpoint,
+    metadata.revocation_endpoint,
+  ].filter((endpoint) => endpoint !== undefined);
+  if (
+    metadata.issuer !== host ||
+    endpoints.some((endpoint) => URL.parse(endpoint)?.origin !== origin)
+  ) {
+    fail(`${host} published OAuth metadata for another server`);
+  }
+  return metadata;
 }
 
 async function tokenRequest(metadata, params) {
@@ -169,7 +184,7 @@ function openBrowser(url) {
     process.platform === "darwin"
       ? ["open", [url]]
       : process.platform === "win32"
-        ? ["cmd", ["/c", "start", "", url]]
+        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
         : ["xdg-open", [url]];
   try {
     spawn(bin, binArgs, { stdio: "ignore", detached: true })
@@ -211,7 +226,11 @@ async function login(clientId) {
         return;
       }
       const error = url.searchParams.get("error");
-      const ok = !error && url.searchParams.get("state") === state;
+      // RFC 9207: the answer must come from the server this sign-in started at.
+      const ok =
+        !error &&
+        url.searchParams.get("state") === state &&
+        url.searchParams.get("iss") === metadata.issuer;
       res
         .writeHead(ok ? 200 : 400, {
           "content-type": "text/html; charset=utf-8",
