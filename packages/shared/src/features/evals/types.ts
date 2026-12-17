@@ -133,7 +133,9 @@ export const TRANSCRIPT_TARGET_OBJECTS = [
   EvalTargetObject.SESSION_TRANSCRIPT,
 ] as const;
 
-export function isTranscriptTargetObject(targetObject: string) {
+export function isTranscriptTargetObject(
+  targetObject: string,
+): targetObject is (typeof TRANSCRIPT_TARGET_OBJECTS)[number] {
   return (TRANSCRIPT_TARGET_OBJECTS as readonly string[]).includes(
     targetObject,
   );

@@ -407,13 +407,12 @@ export class RuleService {
         { evaluatorId: input.evaluatorId, variableMapping: null },
       ],
     };
-    const rule =
-      targetObject === EvalTargetObject.EVENT
-        ? await this.create({ ...newRule, targetObject }, createdByUserId)
-        : await this.createTranscriptRule(
-            { ...newRule, targetObject },
-            createdByUserId,
-          );
+    const rule = isTranscriptTargetObject(targetObject)
+      ? await this.createTranscriptRule(
+          { ...newRule, targetObject },
+          createdByUserId,
+        )
+      : await this.create({ ...newRule, targetObject }, createdByUserId);
     return { action: "created" as const, rule };
   }
 
