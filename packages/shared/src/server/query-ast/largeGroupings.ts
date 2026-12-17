@@ -289,7 +289,7 @@ function groupingKeys(select: ClickHouseSelectQueryNode): GroupingKey[] {
 function assertNamesColumn(slot: string, key: OperationNode): void {
   let named = false;
   walkNodes(key, (node) => {
-    if (ReferenceNode.is(node) || ColumnNode.is(node)) named = true;
+    if (ReferenceNode.is(node)) named = true;
     return !named;
   });
   if (!named) {
