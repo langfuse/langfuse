@@ -34,7 +34,6 @@ import {
   Plus,
   UnfoldVertical,
   X,
-  WandSparkles,
   InfoIcon,
 } from "@langfuse/icons";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
@@ -77,10 +76,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
-import { DataTableAIFilters } from "@/src/components/table/DataTableAIFilters";
-import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
+import { DataTableAIFilterButton } from "@/src/components/table/DataTableAIFilterButton";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
-import { useQueryProject } from "@/src/features/projects/hooks";
 import { type FilterState } from "@langfuse/shared";
 
 import { ControlsContext } from "./ControlsContext";
@@ -189,9 +186,7 @@ export function DataTableControls({
 }: DataTableControlsProps) {
   const { setOpen, tableName, isMobile } = useDataTableControls();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
-  const { organization } = useQueryProject();
   const capture = usePostHogClientCapture();
-  const [aiPopoverOpen, setAiPopoverOpen] = useState(false);
   const activeFilterCount = queryFilter.filters.filter(
     (filter) => filter.isActive,
   ).length;
@@ -459,9 +454,6 @@ export function DataTableControls({
         new Set([...currentExpanded, ...columnsToExpand]),
       );
       queryFilter.onExpandedChange(newExpanded);
-
-      // Close popover
-      setAiPopoverOpen(false);
     },
     [queryFilter, capture, tableName, noteSettleBoundary],
   );
@@ -994,44 +986,9 @@ export function DataTableControls({
           </div>
           <div className="flex items-center gap-1">
             {filterWithAI && isLangfuseCloud && (
-              <EnableAiFeaturesDialogController
-                organizationId={organization?.id}
-                requirement="AI filters require AI features to be enabled for this organization."
-                onEnabled={() => setAiPopoverOpen(true)}
-              >
-                {({ openDialog }) => (
-                  <Popover
-                    open={aiPopoverOpen}
-                    onOpenChange={(open) => {
-                      if (open && !organization?.aiFeaturesEnabled) {
-                        openDialog("ai_filters");
-                        return;
-                      }
-                      setAiPopoverOpen(open);
-                    }}
-                  >
-                    <Tooltip label="Filter with AI">
-                      {({ getTriggerProps }) => (
-                        <PopoverTrigger asChild>
-                          <Button
-                            {...getTriggerProps()}
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                          >
-                            <WandSparkles size="base" color="default" />
-                          </Button>
-                        </PopoverTrigger>
-                      )}
-                    </Tooltip>
-                    <PopoverContent align="center" className="w-[400px]">
-                      <DataTableAIFilters
-                        onFiltersGenerated={handleFiltersGenerated}
-                      />
-                    </PopoverContent>
-                  </Popover>
-                )}
-              </EnableAiFeaturesDialogController>
+              <DataTableAIFilterButton
+                onFiltersGenerated={handleFiltersGenerated}
+              />
             )}
             {/* Expand/collapse all facets — same affordance and icons as
                 the trace tree/timeline header. Label and action both read the
