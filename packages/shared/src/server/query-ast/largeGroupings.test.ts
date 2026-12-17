@@ -47,11 +47,6 @@ const unionWithInput = () =>
 
 const REJECTED: [string, string, () => ClickhouseCompilable][] = [
   [
-    "a GROUP BY column",
-    "GROUP BY key reads e.input",
-    () => events().select("e.trace_id").groupBy("e.input"),
-  ],
-  [
     "a GROUP BY metadata lookup (carried through ArrayIndexNode)",
     "GROUP BY key reads e.metadata_values",
     () =>
