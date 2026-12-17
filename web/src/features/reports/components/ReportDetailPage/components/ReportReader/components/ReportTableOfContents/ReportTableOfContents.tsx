@@ -219,7 +219,7 @@ export function ReportTableOfContents({
   };
 
   return (
-    <aside className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+    <aside className="pointer-events-none absolute inset-y-0 right-0 flex flex-col items-end py-4 pr-3 before:min-h-0 before:flex-1 before:content-[''] after:min-h-0 after:flex-[2] after:content-['']">
       <nav
         aria-label="Table of contents"
         onMouseEnter={() => setIsHovered(true)}
@@ -228,7 +228,7 @@ export function ReportTableOfContents({
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         onWheel={handleWheel}
-        className="pointer-events-auto max-h-[calc(100%-2rem)] overflow-y-auto py-2"
+        className="pointer-events-auto min-h-0 overflow-y-auto py-2"
       >
         <ul className="flex flex-col items-end">
           {headings.map((heading) => {
