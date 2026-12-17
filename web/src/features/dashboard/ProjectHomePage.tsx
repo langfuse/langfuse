@@ -92,6 +92,67 @@ function HomePending() {
   );
 }
 
+function HomeDashboardBody({
+  isLoading,
+  isPeekNotFound,
+  isError,
+  isRetrying,
+  isPeek,
+  onClearPeek,
+  onRetry,
+  dashboardName,
+  gridProps,
+}: {
+  isLoading: boolean;
+  isPeekNotFound: boolean;
+  isError: boolean;
+  isRetrying: boolean;
+  isPeek: boolean;
+  onClearPeek: () => void;
+  onRetry: () => void;
+  dashboardName: string;
+  gridProps: ComponentProps<typeof DashboardWidgetsGrid>["gridProps"];
+}) {
+  if (isLoading) {
+    return (
+      <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+        <div className="bg-skeleton h-full w-full rounded-md" />
+      </div>
+    );
+  }
+  if (isPeekNotFound) {
+    return (
+      <div className="flex h-64 flex-col items-center justify-center gap-3">
+        <InlineErrorState
+          message="Dashboard not found"
+          description="This dashboard doesn't exist or was deleted."
+        />
+        <Button variant="outline" size="sm" onClick={onClearPeek}>
+          Show default home
+        </Button>
+      </div>
+    );
+  }
+  if (isError) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <InlineErrorState
+          message={
+            isPeek
+              ? "Couldn't load this dashboard"
+              : "Couldn't load your home dashboard"
+          }
+          onRetry={onRetry}
+          isRetrying={isRetrying}
+        />
+      </div>
+    );
+  }
+  return (
+    <DashboardWidgetsGrid dashboardName={dashboardName} gridProps={gridProps} />
+  );
+}
+
 // Controller: no widget query may fire before the session resolves the v3/v4
 // read path — an unresolved session used to read as v3, fire a full wave of
 // legacy-table queries, then re-run the whole dashboard on v4 once the
@@ -402,6 +463,21 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     });
   };
 
+  const hasDashboardError =
+    activeDashboardQuery.isError && !activeDashboardQuery.data;
+  const dashboardState: ComponentProps<
+    typeof DashboardBlocksProvider
+  >["dashboardState"] = (() => {
+    if (isResolvingDashboard) return { status: "loading" };
+    if (hasDashboardError) {
+      return {
+        status: "error",
+        retry: () => activeDashboardQuery.refetch(),
+      };
+    }
+    return { status: "ready" };
+  })();
+
   return (
     <DashboardQuerySchedulerProvider
       store={schedulerStore}
@@ -628,78 +704,34 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           dateRange={absoluteTimeRange}
           filterState={gridFilterState}
           widgets={definition.widgets}
-          dashboardState={(() => {
-            if (isResolvingDashboard) return { status: "loading" };
-            if (activeDashboardQuery.isError && !activeDashboardQuery.data)
-              return {
-                status: "error",
-                retry: () => activeDashboardQuery.refetch(),
-              };
-            return { status: "ready" };
-          })()}
+          dashboardState={dashboardState}
         >
-          {(() => {
-            if (!isDashboardDataReady || isResolvingDashboard) {
-              return (
-                <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-                  <div className="bg-skeleton h-full w-full rounded-md" />
-                </div>
-              );
-            }
-            if (isPeekNotFound) {
-              return (
-                <div className="flex h-64 flex-col items-center justify-center gap-3">
-                  <InlineErrorState
-                    message="Dashboard not found"
-                    description="This dashboard doesn't exist or was deleted."
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPeekId(null)}
-                  >
-                    Show default home
-                  </Button>
-                </div>
-              );
-            }
-            if (activeDashboardQuery.isError && !activeDashboardQuery.data) {
-              return (
-                <div className="flex h-64 items-center justify-center">
-                  <InlineErrorState
-                    message={
-                      peekId
-                        ? "Couldn't load this dashboard"
-                        : "Couldn't load your home dashboard"
-                    }
-                    onRetry={() => {
-                      activeDashboardQuery.refetch();
-                    }}
-                    isRetrying={activeDashboardQuery.isFetching}
-                  />
-                </div>
-              );
-            }
-            return (
-              <DashboardWidgetsGrid
-                dashboardName={dashboardName}
-                gridProps={{
-                  widgets: definition.widgets,
-                  onChange: () => undefined,
-                  canEdit: false,
-                  dashboardId,
-                  projectId,
-                  readPath,
-                  dateRange: absoluteTimeRange,
-                  filterState: gridFilterState,
-                  onDeleteWidget: () => undefined,
-                  dashboardOwner,
-                  getWidgetSchedulerId,
-                  readOnly: true,
-                }}
-              />
-            );
-          })()}
+          <HomeDashboardBody
+            isLoading={!isDashboardDataReady || isResolvingDashboard}
+            isPeekNotFound={isPeekNotFound}
+            isError={hasDashboardError}
+            isRetrying={activeDashboardQuery.isFetching}
+            isPeek={Boolean(peekId)}
+            onClearPeek={() => setPeekId(null)}
+            onRetry={() => {
+              activeDashboardQuery.refetch();
+            }}
+            dashboardName={dashboardName}
+            gridProps={{
+              widgets: definition.widgets,
+              onChange: () => undefined,
+              canEdit: false,
+              dashboardId,
+              projectId,
+              readPath,
+              dateRange: absoluteTimeRange,
+              filterState: gridFilterState,
+              onDeleteWidget: () => undefined,
+              dashboardOwner,
+              getWidgetSchedulerId,
+              readOnly: true,
+            }}
+          />
         </DashboardBlocksProvider>
       </Page>
     </DashboardQuerySchedulerProvider>
