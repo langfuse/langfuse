@@ -59,7 +59,8 @@ const MARK_COLORS = {
 
 function createAgentMark(displayName: string, paths: ReactNode): IconComponent {
   const Mark = forwardRef<SVGSVGElement, IconProps>(function Mark(props, ref) {
-    const { size = "base", color = "inherit", ...rest } = props;
+    const size = props.size ?? "base";
+    const color = props.color ?? "inherit";
     const pixels = MARK_PIXELS[size];
     return (
       <svg
@@ -68,8 +69,15 @@ function createAgentMark(displayName: string, paths: ReactNode): IconComponent {
         width={pixels}
         height={pixels}
         fill="currentColor"
-        style={{ flexShrink: 0, color: MARK_COLORS[color] }}
-        {...rest}
+        aria-hidden={props["aria-hidden"]}
+        aria-label={props["aria-label"]}
+        role={props.role}
+        className={props.__rawClassName}
+        style={{
+          flexShrink: 0,
+          color: MARK_COLORS[color],
+          ...props.__rawStyle,
+        }}
       >
         {paths}
       </svg>
