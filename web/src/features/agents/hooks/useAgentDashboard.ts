@@ -50,8 +50,7 @@ export function useAgentWidget(
       projectId: props.projectId,
       agentScope: {
         name: props.name,
-        ...((recipe !== "traces" && AGENT_RUN_RECIPES.has(recipe)) ||
-        props.requireRun
+        ...(AGENT_RUN_RECIPES.has(recipe) || props.requireRun
           ? { requireRun: true }
           : {}),
       },
@@ -212,13 +211,13 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       busy: runs.isPending,
     },
   ];
-  const buckets = runBuckets(runRows);
   const showTraceActivity =
     summary.data?.total === 0 &&
     runs.isSuccess &&
     runCount === 0 &&
     traces.isSuccess &&
     Boolean(traces.data?.some((row) => Number(row.uniq_traceId) > 0));
+  const buckets = runBuckets(runRows);
   const costs = costSeries(costRows);
   const toolData = toolSeries(tools.data ?? []);
   const runContent =

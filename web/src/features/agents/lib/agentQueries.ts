@@ -17,7 +17,6 @@ export type AgentRecipe =
 export const AGENT_RUN_RECIPES: ReadonlySet<AgentRecipe> = new Set([
   "runs",
   "runsByLevel",
-  "traces",
   "latency",
   "latencySeries",
 ]);
@@ -152,7 +151,9 @@ export function agentQuery(
     })().map((metric) => ({ ...metric })),
     filters: toChartFilters([
       ...filters,
-      ...(AGENT_RUN_RECIPES.has(kind) ? AGENT_TRACE_ID_FILTER : []),
+      ...(kind === "traces" || AGENT_RUN_RECIPES.has(kind)
+        ? AGENT_TRACE_ID_FILTER
+        : []),
       ...(AGENT_COST_RECIPES.has(kind) ? AGENT_MODEL_FILTER : []),
       ...(kind === "tools" ? AGENT_TOOL_FILTER : []),
     ]),

@@ -115,14 +115,14 @@ export function AgentStatChartView({
           selected={selected}
           onSelect={onSelect}
         />
-        <div className="relative h-64 px-4 pt-8 pb-4">
-          {selected === "Runs" && showTraceActivity && (
-            <p className="text-muted-foreground absolute top-2 text-xs">
-              No recorded runs. Showing traces with this agent.
-            </p>
-          )}
+        <div className="h-64 px-4 pt-8 pb-4">
           <div className="relative size-full">
             <div className="absolute inset-0">
+              {selected === "Runs" && showTraceActivity && (
+                <p className="text-muted-foreground absolute -top-6 text-xs">
+                  No recorded runs. Showing traces with this agent.
+                </p>
+              )}
               <AgentChart key={selected} {...chart} />
             </div>
           </div>
