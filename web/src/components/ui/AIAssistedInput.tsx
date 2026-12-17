@@ -28,7 +28,11 @@ export function AIAssistedInput({
   value,
   ...inputProps
 }: AIAssistedInputProps) {
-  const hasButton = aiAssistance.state !== "unavailable";
+  // A read-only field offers no way to enable AI features.
+  const hasButton =
+    aiAssistance.state === "idle" ||
+    aiAssistance.state === "generating" ||
+    (aiAssistance.state === "aiFeaturesOff" && !disabled);
   const isGenerating = aiAssistance.state === "generating";
   const generateLabel = value
     ? `Regenerate ${fieldName} with AI`
@@ -57,7 +61,7 @@ export function AIAssistedInput({
           </span>
         </span>
       ) : null}
-      {aiAssistance.state === "aiFeaturesOff" ? (
+      {aiAssistance.state === "aiFeaturesOff" && !disabled ? (
         <span className="absolute top-1 right-1 flex">
           <AiFeaturesOffHint
             organizationId={aiAssistance.organizationId}
