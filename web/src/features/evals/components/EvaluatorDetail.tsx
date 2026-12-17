@@ -1,6 +1,7 @@
 import * as React from "react";
-import { api } from "@/src/utils/api";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 import { useRouter } from "next/router";
+import { ErrorPage } from "@/src/components/ErrorPage";
 import EvalLogTable from "@/src/features/evals/components/EvalLogTable";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
@@ -21,10 +22,17 @@ export const EvaluatorDetail = () => {
   const evaluatorId = router.query.evaluatorId as string;
 
   // get the current template by id
-  const evaluator = api.evals.configById.useQuery({
-    projectId: projectId,
-    id: evaluatorId,
-  });
+  const evaluator = api.evals.configById.useQuery(
+    {
+      projectId: projectId,
+      id: evaluatorId,
+    },
+    {
+      enabled: Boolean(projectId && evaluatorId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
+  );
 
   const lazyExecutionCounts = useLazyEvaluatorExecutionCounts({
     projectId,
@@ -49,21 +57,89 @@ export const EvaluatorDetail = () => {
       name: evaluator.data?.evalTemplate?.name ?? "",
     },
     {
-      enabled: !evaluator.isPending && !evaluator.isError,
+      enabled: Boolean(evaluator.data?.evalTemplate?.name),
     },
   );
 
-  if (
-    evaluator.isPending ||
-    !evaluator.data ||
-    allTemplates.isLoading ||
-    !allTemplates.data
-  ) {
+  if (evaluator.isPending) {
     return <div className="p-3">Loading...</div>;
   }
 
-  if (evaluator.data && evaluator.data.evalTemplate === null) {
-    return <div>Evaluator not found</div>;
+  if (evaluator.isError) {
+    const httpStatus = evaluator.error.data?.httpStatus;
+    const code = evaluator.error.data?.code;
+    if (
+      httpStatus === 401 ||
+      httpStatus === 403 ||
+      code === "UNAUTHORIZED" ||
+      code === "FORBIDDEN"
+    ) {
+      return (
+        <ErrorPage
+          title="Access denied"
+          message="You don't have access to this evaluator."
+          additionalButton={{
+            label: "Back to evaluators",
+            variant: "secondary",
+            href: `/project/${projectId}/evals/legacy`,
+          }}
+        />
+      );
+    }
+
+    if (httpStatus === 404 || code === "NOT_FOUND") {
+      return (
+        <ErrorPage
+          title="Evaluator not found"
+          message="This evaluator doesn't exist or has been deleted."
+          additionalButton={{
+            label: "Back to evaluators",
+            variant: "primary",
+            href: `/project/${projectId}/evals/legacy`,
+          }}
+        />
+      );
+    }
+
+    return (
+      <ErrorPage
+        title="Couldn't load evaluator"
+        message="Something went wrong while loading this evaluator. Please try again."
+        additionalButtons={[
+          {
+            label: "Retry",
+            variant: "primary",
+            isLoading: evaluator.isFetching,
+            onClick: () => {
+              evaluator.refetch();
+            },
+          },
+          {
+            label: "Back to evaluators",
+            variant: "secondary",
+            href: `/project/${projectId}/evals/legacy`,
+          },
+        ]}
+      />
+    );
+  }
+
+  if (!evaluator.data || evaluator.data.evalTemplate === null) {
+    return (
+      <ErrorPage
+        title="Evaluator not found"
+        message="This evaluator doesn't exist or has been deleted."
+        additionalButton={{
+          label: "Back to evaluators",
+          variant: "primary",
+          href: `/project/${projectId}/evals/legacy`,
+        }}
+      />
+    );
+  }
+
+  if (allTemplates.isLoading || !allTemplates.data) {
+    return <div className="p-3">Loading...</div>;
   }
 
   const existingEvaluator =

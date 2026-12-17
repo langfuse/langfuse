@@ -46,7 +46,12 @@ import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallb
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
-import { api, reportNonTrpcError } from "@/src/utils/api";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
+import { formatReactivationError } from "@/src/features/evals/utils/formatReactivationError";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
@@ -347,8 +352,34 @@ export function EvaluatorSetupPage(
   const hasRequestedName = useRef(false);
   const saveInFlightRef = useRef(false);
   const hasCreatedRef = useRef(false);
+  const savedConfirmationTimerRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
   const [saveInFlight, setSaveInFlight] = useState(false);
+  const [isRecentlySaved, setIsRecentlySaved] = useState(false);
+  const [reactivationError, setReactivationError] = useState<string | null>(
+    null,
+  );
   const [historyOpen, setHistoryOpen] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (savedConfirmationTimerRef.current) {
+        clearTimeout(savedConfirmationTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showSavedConfirmation = () => {
+    if (savedConfirmationTimerRef.current) {
+      clearTimeout(savedConfirmationTimerRef.current);
+    }
+    setIsRecentlySaved(true);
+    savedConfirmationTimerRef.current = setTimeout(() => {
+      savedConfirmationTimerRef.current = null;
+      setIsRecentlySaved(false);
+    }, 2_500);
+  };
   const [savedEvaluator, setSavedEvaluator] = useState<{
     id: string;
     name: string;
@@ -416,12 +447,7 @@ export function EvaluatorSetupPage(
   });
   const reactivate = api.evalsV2.reactivate.useMutation({
     onSuccess: async () => {
-      showSuccessToast({
-        operation: "evaluator.reactivate",
-        title: "Evaluator reactivated",
-        description:
-          "The model test succeeded and the evaluator is active again.",
-      });
+      setReactivationError(null);
       if (initialEvaluator) {
         await utils.evalsV2.get.invalidate({
           projectId,
@@ -430,11 +456,8 @@ export function EvaluatorSetupPage(
       }
     },
     onError: (error) => {
-      showErrorToast(
-        "Reactivation failed",
-        error.message,
-        classifyTrpcToastError(error, "evaluator.reactivate"),
-      );
+      setReactivationError(formatReactivationError(error));
+      reportTrpcErrorWithoutToast(error, "evals");
     },
   });
   const deleteEvaluator = api.evalsV2.delete.useMutation({
@@ -594,6 +617,7 @@ export function EvaluatorSetupPage(
     if (saveInFlightRef.current || hasCreatedRef.current) return;
     saveInFlightRef.current = true;
     setSaveInFlight(true);
+    setIsRecentlySaved(false);
     try {
       let state = evaluatorSetupStore.getState();
       const metadata = await prepareEvaluatorMetadataForSave({
@@ -698,12 +722,8 @@ export function EvaluatorSetupPage(
             ? getJudgePromptAnalyticsProperties(definition.promptMessages)
             : {}),
         });
-        showSuccessToast({
-          operation: "evaluator.save",
-          title: "Evaluator saved",
-          description: "Your evaluator changes are saved.",
-        });
         initialSnapshot.current = getCurrentSnapshot(state);
+        showSavedConfirmation();
         utils.evalsV2.get.setData(
           { projectId, evaluatorId: evaluator.id },
           (current) =>
@@ -748,7 +768,13 @@ export function EvaluatorSetupPage(
           offerRuleAttachment(evaluator, overrideRules);
           return;
         }
-        await router.push(`/project/${projectId}/evals/${evaluator.id}`);
+        const canonicalPath = `/project/${projectId}/evals/${evaluator.id}`;
+        if (
+          router.pathname !== "/project/[projectId]/evals/[evaluatorId]" ||
+          router.query.evaluatorId !== evaluator.id
+        ) {
+          await router.push(canonicalPath);
+        }
         return;
       }
 
@@ -852,6 +878,16 @@ export function EvaluatorSetupPage(
       startTime: selectedObservation.startTime,
     });
   };
+
+  const reactivationDisabledReason = (() => {
+    if (!canReactivate) {
+      return "You don't have permission to reactivate this evaluator.";
+    }
+    if (initialEvaluator?.type === "CODE") {
+      return "Code evaluators can't be reactivated with a model test. Update and save the evaluator instead.";
+    }
+    return null;
+  })();
 
   const evaluatorEditor = (
     <DefaultModelChangeConfirmationDialog
@@ -1084,7 +1120,10 @@ export function EvaluatorSetupPage(
                       blockMessage={initialEvaluator.blockMessage}
                       canReactivate={canReactivate}
                       reactivationPending={reactivate.isPending}
+                      reactivationDisabledReason={reactivationDisabledReason}
+                      reactivationError={reactivationError}
                       onReactivate={() => {
+                        setReactivationError(null);
                         capture("evaluators:reactivate", {
                           blockReason:
                             initialEvaluator.blockReason ??
@@ -1140,6 +1179,7 @@ export function EvaluatorSetupPage(
                         suggestName.isPending ||
                         suggestDescription.isPending
                       }
+                      isRecentlySaved={isRecentlySaved}
                       nameAIAssistanceAvailable={nameAIAssistanceAvailable}
                       codeValidation={
                         codeDraft.type === "CODE"

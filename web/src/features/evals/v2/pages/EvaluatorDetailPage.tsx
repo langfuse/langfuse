@@ -1,8 +1,14 @@
 import { useRouter } from "next/router";
 import type { EvalTemplateType } from "@langfuse/shared";
+import { ErrorPage } from "@/src/components/ErrorPage";
 import { EvaluatorSetupLoadingPage } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupLoadingPage/EvaluatorSetupLoadingPage";
 import { useEvaluatorInitialTargetObject } from "@/src/features/evals/v2/hooks/useEvaluatorInitialTargetObject";
-import { api, type RouterOutputs } from "@/src/utils/api";
+import {
+  api,
+  shouldRetryResourceQuery,
+  type APIError,
+  type RouterOutputs,
+} from "@/src/utils/api";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
 import { EvaluatorSetupPage } from "./EvaluatorSetupPage";
 
@@ -45,13 +51,89 @@ function toSetupDefinition(
   }
 }
 
+function EvaluatorNotFoundPage({ projectId }: { projectId: string }) {
+  return (
+    <ErrorPage
+      title="Evaluator not found"
+      message="This evaluator doesn't exist or has been deleted."
+      additionalButton={{
+        label: "Back to evaluators",
+        variant: "primary",
+        href: `/project/${projectId}/evals`,
+      }}
+    />
+  );
+}
+
+function EvaluatorLoadErrorPage({
+  projectId,
+  error,
+  isRetrying,
+  onRetry,
+}: {
+  projectId: string;
+  error: APIError;
+  isRetrying: boolean;
+  onRetry: () => void;
+}) {
+  const httpStatus = error.data?.httpStatus;
+  const code = error.data?.code;
+
+  if (
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    code === "UNAUTHORIZED" ||
+    code === "FORBIDDEN"
+  ) {
+    return (
+      <ErrorPage
+        title="Access denied"
+        message="You don't have access to this evaluator."
+        additionalButton={{
+          label: "Back to evaluators",
+          variant: "secondary",
+          href: `/project/${projectId}/evals`,
+        }}
+      />
+    );
+  }
+
+  if (httpStatus === 404 || code === "NOT_FOUND") {
+    return <EvaluatorNotFoundPage projectId={projectId} />;
+  }
+
+  return (
+    <ErrorPage
+      title="Couldn't load evaluator"
+      message="Something went wrong while loading this evaluator. Please try again."
+      additionalButtons={[
+        {
+          label: "Retry",
+          variant: "primary",
+          isLoading: isRetrying,
+          onClick: onRetry,
+        },
+        {
+          label: "Back to evaluators",
+          variant: "secondary",
+          href: `/project/${projectId}/evals`,
+        },
+      ]}
+    />
+  );
+}
+
 export default function EvaluatorDetailPage() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
   const evaluatorId = router.query.evaluatorId as string;
   const evaluator = api.evalsV2.get.useQuery(
     { projectId, evaluatorId },
-    { enabled: Boolean(projectId && evaluatorId) },
+    {
+      enabled: Boolean(projectId && evaluatorId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
 
   const target = useEvaluatorInitialTargetObject({
@@ -60,11 +142,29 @@ export default function EvaluatorDetailPage() {
     evaluatorType: evaluator.data?.type,
   });
 
-  if (evaluator.isPending || target.isPending) {
+  if (!router.isReady || evaluator.isPending) {
     return <EvaluatorSetupLoadingPage mode="edit" projectId={projectId} />;
   }
+
+  if (evaluator.isError) {
+    return (
+      <EvaluatorLoadErrorPage
+        projectId={projectId}
+        error={evaluator.error}
+        isRetrying={evaluator.isFetching}
+        onRetry={() => {
+          evaluator.refetch();
+        }}
+      />
+    );
+  }
+
   if (!evaluator.data?.versions[0] || evaluator.data.type === "FACET") {
-    return <div className="p-6">Evaluator not found</div>;
+    return <EvaluatorNotFoundPage projectId={projectId} />;
+  }
+
+  if (target.isPending) {
+    return <EvaluatorSetupLoadingPage mode="edit" projectId={projectId} />;
   }
 
   const latest = evaluator.data.versions[0];
