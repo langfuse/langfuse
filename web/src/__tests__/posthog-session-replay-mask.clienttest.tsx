@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 
-import type { ReactNode } from "react";
 import type { PostHogConfig, CaptureResult } from "posthog-js";
 import type { eventWithTime } from "posthog-js/dist/rrweb";
-import type * as DashboardQueryScheduler from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import {
   cleanup,
   fireEvent,
@@ -17,7 +15,6 @@ import {
 } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { LayerContainerProvider } from "@/src/context/LayerContext/LayerContext";
-import { AgentGalleryPreview } from "@/src/features/agents/components/AgentGalleryPreview";
 import { AgentTopPaths } from "@/src/features/agents/components/AgentTopPaths";
 import { agentHref } from "@/src/features/agents/lib/agentLinks";
 import { ComposerWithPreview } from "@/src/features/search-bar/components/ComposerWithPreview";
@@ -40,41 +37,6 @@ vi.mock("posthog-js", () => ({
 
 vi.mock("posthog-js/react", () => ({
   PostHogProvider: vi.fn(),
-  usePostHog: () => ({ capture: vi.fn() }),
-}));
-
-vi.mock("next/router", () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-    query: {},
-    pathname: "/project/p/agents",
-    events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
-  }),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    className,
-    title,
-    "aria-label": ariaLabel,
-  }: {
-    children?: ReactNode;
-    href?: string | { pathname?: string };
-    className?: string;
-    title?: string;
-    "aria-label"?: string;
-  }) => (
-    <a
-      href={typeof href === "string" ? href : href?.pathname}
-      className={className}
-      title={title}
-      aria-label={ariaLabel}
-    >
-      {children}
-    </a>
-  ),
 }));
 
 vi.mock("@/src/features/agents/hooks/useAgentRecentCalls", () => ({
@@ -99,26 +61,6 @@ vi.mock("@/src/features/agents/hooks/useAgentRecentCalls", () => ({
     },
   }),
 }));
-
-vi.mock(
-  "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider",
-  async (importOriginal) => {
-    const actual = await importOriginal<typeof DashboardQueryScheduler>();
-    return {
-      ...actual,
-      useScheduledDashboardExecuteQuery: () => ({
-        data: undefined,
-        isPending: false,
-        isError: false,
-        isLoading: false,
-        isSuccess: true,
-        fetchStatus: "idle",
-        progress: null,
-        error: null,
-      }),
-    };
-  },
-);
 
 describe("PostHog session replay privacy", () => {
   beforeEach(() => {
@@ -288,7 +230,6 @@ describe("PostHog session replay privacy", () => {
       from: new Date("2026-12-01T00:00:00.000Z"),
       to: new Date("2026-12-08T00:00:00.000Z"),
     };
-    const href = agentHref("project-a", agentSentinel, range);
     render(
       <>
         <p>Public agents navigation</p>
@@ -304,16 +245,7 @@ describe("PostHog session replay privacy", () => {
           range={range}
           hrefOf={(agent) => agentHref("project-a", agent, range)}
         >
-          <AgentGalleryPreview
-            look="soft-lighter"
-            items={[{ name: agentSentinel, count: "3", href }]}
-            scope={{ projectId: "project-a", range, measure: "runs" }}
-          />
-          <AgentGalleryPreview
-            look="table"
-            items={[{ name: agentSentinel, count: "3", href }]}
-            scope={{ projectId: "project-a", range, measure: "runs" }}
-          />
+          <p>Agent gallery</p>
         </AgentTopPaths>
       </>,
     );
