@@ -1,7 +1,7 @@
 import { clsx } from "clsx";
 import { type ReactNode } from "react";
 import { ChevronDown, TriangleAlert } from "@langfuse/icons";
-import { WORD_JOINER, QUERY_LABEL_COLORS } from "./QueryTokens.constants";
+import { WORD_JOINER, QUERY_LABEL_COLORS } from "./QueryTokens.constants.pure";
 
 const tokenStyles = {
   filter:
