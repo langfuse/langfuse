@@ -171,8 +171,7 @@ export function useGatewayPages(): GatewayPageEntry[] {
         access.showMcp &&
         showsOverviewHeaderControls &&
         !showsNotSetUpNotice &&
-        access.isRecording !== false &&
-        !showsFirstKeyPlaceholder
+        access.isRecording !== false
           ? buildGatewayOverviewTabs(organization.id, overviewTab)
           : undefined,
       scrollable: true,
