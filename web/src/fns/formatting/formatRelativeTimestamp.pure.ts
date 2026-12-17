@@ -1,5 +1,8 @@
-export const getRelativeTimestampFromNow = (timestamp: Date): string => {
-  const diffInMs = Math.max(0, new Date().getTime() - timestamp.getTime());
+export const formatRelativeTimestamp = (
+  timestamp: Date,
+  now: number,
+): string => {
+  const diffInMs = Math.max(0, now - timestamp.getTime());
   const diffInMinutes = diffInMs / (1000 * 60);
   const diffInHours = diffInMinutes / 60;
   const diffInDays = diffInHours / 24;
