@@ -66,8 +66,8 @@ import {
   getCachedInputCost,
   getCachedInputMetric,
 } from "@langfuse/shared";
-import { formatIntervalSeconds } from "@/src/utils/dates";
 import { buildEventsTableTracePath } from "@/src/features/events/lib/eventsTablePaths";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";

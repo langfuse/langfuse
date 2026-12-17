@@ -1,7 +1,7 @@
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type RowData } from "@tanstack/react-table";
 
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import {
   createTableColumn,
   type TableColumnOptions,
