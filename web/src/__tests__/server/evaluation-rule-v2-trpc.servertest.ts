@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Session } from "next-auth";
-import { EvalTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, type FilterState } from "@langfuse/shared";
 import {
   JobConfigState,
   prisma,
@@ -444,6 +444,65 @@ describe("evaluation rule v2 tRPC", () => {
     ).resolves.toMatchObject({
       assignments: [expect.objectContaining({ evaluatorId: first.id })],
     });
+  });
+
+  it("hides session rules without session evals access and manages them with it", async () => {
+    const rule = await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "Session rule",
+        status: JobConfigState.INACTIVE,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+      },
+    });
+    await expect(caller.evalsV2.rules.list({ projectId })).resolves.toEqual({
+      rules: [],
+      totalItems: 0,
+    });
+    await expect(
+      caller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const sessionEvalsCaller = callerFor(
+      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+    );
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.list({
+        projectId,
+        targetObjects: [EvalTargetObject.SESSION_TRANSCRIPT],
+      }),
+    ).resolves.toMatchObject({
+      rules: [expect.objectContaining({ id: rule.id })],
+      totalItems: 1,
+    });
+    const filter: FilterState = [
+      {
+        type: "stringOptions",
+        column: "traceName",
+        operator: "any of",
+        value: ["checkout"],
+      },
+    ];
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.update({
+        projectId,
+        ruleId: rule.id,
+        filter,
+      }),
+    ).resolves.toMatchObject({
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      filter,
+    });
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      prisma.evaluationRule.count({ where: { id: rule.id } }),
+    ).resolves.toBe(0);
   });
 
   it("saves the project idle time on Cloud and self-hosted, only inside the idle bounds", async () => {
