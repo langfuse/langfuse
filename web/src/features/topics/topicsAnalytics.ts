@@ -30,6 +30,16 @@ type TopicsGroupKind = "label" | "parent" | "other";
 /** The visualization a topic was picked in; handheld screens have their own. */
 type TopicsMapView = "treemap" | "scatter" | "mobile_treemap" | "mobile_map";
 
+type FacetUpdateMode = "going_forward" | "backfill";
+
+export const FACET_UPDATE_TARGET_VERSION = 2;
+
+type FacetUpdateProperties = {
+  targetVersion: typeof FACET_UPDATE_TARGET_VERSION;
+  /** Offered facets for views and opens; submitted facets for successful updates. */
+  facetCount: number;
+};
+
 type TopicsEventProperties = {
   /** Once per page mount, as soon as the page knows what it shows. */
   "topics:page_viewed": {
@@ -93,6 +103,15 @@ type TopicsEventProperties = {
     summarizeCount: number;
   };
   "topics:map_selected": { mapKind: TopicsMapKind; mapCount: number };
+  /** Once per page mount, when the update button is in view. */
+  "topics:facet_update_offer_viewed": FacetUpdateProperties;
+  "topics:facet_update_dialog_opened": FacetUpdateProperties;
+  "topics:facet_update_applied": FacetUpdateProperties & {
+    /** Submitted choice, even when no live map remains to backfill. */
+    requestedMode: FacetUpdateMode;
+    /** Server-confirmed outcome; backfill means queued, not completed. */
+    mode: FacetUpdateMode;
+  };
   "topics:topic_selected": {
     view: TopicsMapView;
     surface: "tile" | "row" | "map";
@@ -128,6 +147,19 @@ export type TopicsEventInput<E extends TopicsEventName> =
 export type TopicsEventMap = {
   [E in TopicsEventName]: TopicsEventProperties[E] & TopicsAnalyticsContext;
 };
+
+export function facetUpdateAppliedProperties(
+  input: { mode: FacetUpdateMode },
+  result: { backfill: boolean },
+  facetCount: number,
+): TopicsEventInput<"topics:facet_update_applied"> {
+  return {
+    targetVersion: FACET_UPDATE_TARGET_VERSION,
+    facetCount,
+    requestedMode: input.mode,
+    mode: result.backfill ? "backfill" : "going_forward",
+  };
+}
 
 /** Metadata-only payload for `topics:map_refreshed` from a live map's config. */
 export function mapRefreshedProperties(
