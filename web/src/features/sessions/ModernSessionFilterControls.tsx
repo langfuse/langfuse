@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type FilterState,
   type TableViewPresetState,
@@ -81,6 +81,27 @@ export function ModernSessionFilterControls({
   const [filtersToSave, setFiltersToSave] = useState<FilterState>([]);
   const [saveViewError, setSaveViewError] = useState<string | null>(null);
   const [updateViewError, setUpdateViewError] = useState<string | null>(null);
+  const filterDialogOpenRef = useRef(false);
+  const filterDialogSessionRef = useRef(0);
+  const pendingUpdateSessionRef = useRef(0);
+  const saveViewDialogOpenRef = useRef(false);
+  const saveViewDialogSessionRef = useRef(0);
+  const pendingCreateSessionRef = useRef(0);
+
+  useEffect(() => {
+    filterDialogOpenRef.current = filterDialogOpen;
+    return () => {
+      filterDialogOpenRef.current = false;
+    };
+  }, [filterDialogOpen]);
+
+  useEffect(() => {
+    saveViewDialogOpenRef.current = saveViewDialogOpen;
+    return () => {
+      saveViewDialogOpenRef.current = false;
+    };
+  }, [saveViewDialogOpen]);
+
   const activeFilterCount = filterState.length;
   const { TableViewPresetsList } = useViewData({
     tableName: TableViewPresetTableName.SessionDetail,
@@ -95,14 +116,26 @@ export function ModernSessionFilterControls({
     applyViewState: viewControllers.applyViewState,
     onError: (error, action) => {
       if (action === "create") {
+        const isInlineVisible =
+          saveViewDialogOpenRef.current &&
+          pendingCreateSessionRef.current === saveViewDialogSessionRef.current;
+        if (!isInlineVisible) return false;
         setSaveViewError(
           formatActionError(error, "Couldn't save view. Try again."),
         );
-      } else if (action === "update") {
+        return true;
+      }
+      if (action === "update") {
+        const isInlineVisible =
+          filterDialogOpenRef.current &&
+          pendingUpdateSessionRef.current === filterDialogSessionRef.current;
+        if (!isInlineVisible) return false;
         setUpdateViewError(
           formatActionError(error, "Couldn't update view. Try again."),
         );
+        return true;
       }
+      return false;
     },
   });
 
@@ -121,6 +154,7 @@ export function ModernSessionFilterControls({
 
   const openFilterDialog = () => {
     setUpdateViewError(null);
+    filterDialogOpenRef.current = true;
     setFilterDialogOpen(true);
     capture("table:filter_builder_open", {
       tableName: "session-detail",
@@ -168,6 +202,7 @@ export function ModernSessionFilterControls({
 
   const saveView = (name: string) => {
     setSaveViewError(null);
+    pendingCreateSessionRef.current = saveViewDialogSessionRef.current;
     capture("saved_views:create", {
       tableName: TableViewPresetTableName.SessionDetail,
     });
@@ -185,6 +220,8 @@ export function ModernSessionFilterControls({
       {
         onSuccess: () => {
           setSaveViewError(null);
+          saveViewDialogOpenRef.current = false;
+          saveViewDialogSessionRef.current += 1;
           setSaveViewDialogOpen(false);
         },
       },
@@ -195,6 +232,7 @@ export function ModernSessionFilterControls({
     if (!updateView) return;
 
     setUpdateViewError(null);
+    pendingUpdateSessionRef.current = filterDialogSessionRef.current;
     capture("saved_views:update_config", {
       tableName: TableViewPresetTableName.SessionDetail,
       viewId: updateView.id,
@@ -224,6 +262,8 @@ export function ModernSessionFilterControls({
         onSuccess: () => {
           setUpdateViewError(null);
           onChange(filters);
+          filterDialogOpenRef.current = false;
+          filterDialogSessionRef.current += 1;
           setFilterDialogOpen(false);
         },
       },
@@ -234,7 +274,10 @@ export function ModernSessionFilterControls({
     setSaveViewError(null);
     setUpdateViewError(null);
     setFiltersToSave(filters);
+    filterDialogOpenRef.current = false;
+    filterDialogSessionRef.current += 1;
     setFilterDialogOpen(false);
+    saveViewDialogOpenRef.current = true;
     setSaveViewDialogOpen(true);
   };
 
@@ -321,7 +364,11 @@ export function ModernSessionFilterControls({
       <Dialog
         open={filterDialogOpen}
         onOpenChange={(open) => {
-          if (!open) setUpdateViewError(null);
+          filterDialogOpenRef.current = open;
+          if (!open) {
+            filterDialogSessionRef.current += 1;
+            setUpdateViewError(null);
+          }
           setFilterDialogOpen(open);
         }}
       >
@@ -333,6 +380,8 @@ export function ModernSessionFilterControls({
             viewActions={filterDialogViewActions}
             error={updateViewError ?? undefined}
             onCancel={() => {
+              filterDialogOpenRef.current = false;
+              filterDialogSessionRef.current += 1;
               setUpdateViewError(null);
               setFilterDialogOpen(false);
             }}
@@ -344,9 +393,16 @@ export function ModernSessionFilterControls({
       <Dialog
         open={saveViewDialogOpen}
         onOpenChange={(open) => {
-          if (!open) setSaveViewError(null);
+          saveViewDialogOpenRef.current = open;
+          if (!open) {
+            saveViewDialogSessionRef.current += 1;
+            setSaveViewError(null);
+          }
           setSaveViewDialogOpen(open);
-          if (!open) setFilterDialogOpen(true);
+          if (!open) {
+            filterDialogOpenRef.current = true;
+            setFilterDialogOpen(true);
+          }
         }}
       >
         {saveViewDialogOpen ? (

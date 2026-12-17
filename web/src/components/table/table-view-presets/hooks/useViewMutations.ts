@@ -1,4 +1,4 @@
-import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+import { api, reportTrpcError } from "@/src/utils/api";
 import type { TableViewPresetState } from "@langfuse/shared";
 
 export type SavedViewMutationAction =
@@ -11,7 +11,11 @@ export type SavedViewMutationAction =
 type UseViewMutationsProps = {
   handleSetViewId: (viewId: string | null) => void;
   applyViewState: (view: TableViewPresetState) => void;
-  onError?: (error: unknown, action: SavedViewMutationAction) => void;
+  /**
+   * Handles a mutation failure inline. Return `false` when the inline surface
+   * is no longer visible so the failure falls back to an error toast.
+   */
+  onError?: (error: unknown, action: SavedViewMutationAction) => boolean | void;
 };
 
 export const useViewMutations = ({
@@ -25,8 +29,10 @@ export const useViewMutations = ({
     onError
       ? {
           onError: (error: unknown) => {
-            reportTrpcErrorWithoutToast(error, "saved_views");
-            onError(error, action);
+            const handledInline = onError(error, action) !== false;
+            reportTrpcError(error, "saved_views", {
+              showToast: !handledInline,
+            });
           },
         }
       : {};

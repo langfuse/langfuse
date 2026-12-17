@@ -1,10 +1,14 @@
-import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+import { api, reportTrpcError } from "@/src/utils/api";
 import { type DefaultViewScope } from "@langfuse/shared/src/server";
 
 interface UseDefaultViewMutationsProps {
   tableName: string;
   projectId: string;
-  onError?: (error: unknown, action: "set" | "clear") => void;
+  /**
+   * Handles a mutation failure inline. Return `false` when the inline surface
+   * is no longer visible so the failure falls back to an error toast.
+   */
+  onError?: (error: unknown, action: "set" | "clear") => boolean | void;
 }
 
 export function useDefaultViewMutations({
@@ -13,6 +17,18 @@ export function useDefaultViewMutations({
   onError,
 }: UseDefaultViewMutationsProps) {
   const utils = api.useUtils();
+
+  const errorOption = (action: "set" | "clear") =>
+    onError
+      ? {
+          onError: (error: unknown) => {
+            const handledInline = onError(error, action) !== false;
+            reportTrpcError(error, "saved_views", {
+              showToast: !handledInline,
+            });
+          },
+        }
+      : {};
 
   const setAsDefault = api.TableViewPresets.setAsDefault.useMutation({
     onSuccess: () => {
@@ -25,10 +41,7 @@ export function useDefaultViewMutations({
         viewName: tableName,
       });
     },
-    onError: (error) => {
-      reportTrpcErrorWithoutToast(error, "saved_views");
-      onError?.(error, "set");
-    },
+    ...errorOption("set"),
   });
 
   const clearDefault = api.TableViewPresets.clearDefault.useMutation({
@@ -42,10 +55,7 @@ export function useDefaultViewMutations({
         viewName: tableName,
       });
     },
-    onError: (error) => {
-      reportTrpcErrorWithoutToast(error, "saved_views");
-      onError?.(error, "clear");
-    },
+    ...errorOption("clear"),
   });
 
   const setViewAsDefault = (viewId: string, scope: DefaultViewScope) => {

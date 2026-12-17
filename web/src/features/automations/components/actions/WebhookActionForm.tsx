@@ -21,13 +21,9 @@ import {
   WebhookDefaultHeaders,
   WebhookProtectedHeaders,
 } from "@langfuse/shared";
-import {
-  api,
-  reportNonTrpcError,
-  reportTrpcErrorWithoutToast,
-} from "@/src/utils/api";
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogBody,
@@ -308,6 +304,16 @@ const RegenerateWebhookSecretButton = ({
     null,
   );
   const [regenerateError, setRegenerateError] = useState<string | null>(null);
+  const isPopoverOpenRef = useRef(false);
+  const popoverSessionRef = useRef(0);
+  const pendingSessionRef = useRef(0);
+
+  useEffect(() => {
+    isPopoverOpenRef.current = showConfirmPopover;
+    return () => {
+      isPopoverOpenRef.current = false;
+    };
+  }, [showConfirmPopover]);
 
   const utils = api.useUtils();
   const regenerateSecretMutation =
@@ -319,13 +325,20 @@ const RegenerateWebhookSecretButton = ({
         utils.automations.invalidate();
       },
       onError: (error) => {
-        reportTrpcErrorWithoutToast(error, "automations");
-        setRegenerateError(
-          formatActionError(
-            error,
-            "Couldn't regenerate webhook secret. Try again.",
-          ),
-        );
+        const isInlineVisible =
+          isPopoverOpenRef.current &&
+          pendingSessionRef.current === popoverSessionRef.current;
+        reportTrpcError(error, "automations", {
+          showToast: !isInlineVisible,
+        });
+        if (isInlineVisible) {
+          setRegenerateError(
+            formatActionError(
+              error,
+              "Couldn't regenerate webhook secret. Try again.",
+            ),
+          );
+        }
       },
     });
 
@@ -333,11 +346,14 @@ const RegenerateWebhookSecretButton = ({
   const handleRegenerateSecret = async () => {
     if (!action?.id) return;
     setRegenerateError(null);
+    pendingSessionRef.current = popoverSessionRef.current;
     try {
       await regenerateSecretMutation.mutateAsync({
         projectId,
         actionId: action.id,
       });
+      isPopoverOpenRef.current = false;
+      popoverSessionRef.current += 1;
       setShowConfirmPopover(false);
     } catch (error) {
       reportNonTrpcError(error, "automations");
@@ -349,8 +365,10 @@ const RegenerateWebhookSecretButton = ({
       <Popover
         open={showConfirmPopover}
         onOpenChange={(open) => {
+          isPopoverOpenRef.current = open;
           setShowConfirmPopover(open);
           if (!open) {
+            popoverSessionRef.current += 1;
             setRegenerateError(null);
           }
         }}
@@ -388,6 +406,8 @@ const RegenerateWebhookSecretButton = ({
               type="button"
               variant="outline"
               onClick={() => {
+                isPopoverOpenRef.current = false;
+                popoverSessionRef.current += 1;
                 setRegenerateError(null);
                 setShowConfirmPopover(false);
               }}

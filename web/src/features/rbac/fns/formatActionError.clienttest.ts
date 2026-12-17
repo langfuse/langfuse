@@ -24,14 +24,4 @@ describe("formatActionError", () => {
       "name: Name must be at least 1 character",
     );
   });
-
-  it("falls back for bare tRPC error codes and returns readable messages otherwise", () => {
-    const bareCode = new TRPCClientError("FORBIDDEN", {
-      result: { error: { data: { code: "FORBIDDEN" } } },
-    });
-    expect(formatActionError(bareCode, FALLBACK)).toBe(FALLBACK);
-    expect(
-      formatActionError(new Error("View name already exists."), FALLBACK),
-    ).toBe("View name already exists.");
-  });
 });

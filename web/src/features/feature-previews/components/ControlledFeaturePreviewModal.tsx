@@ -1,5 +1,5 @@
 /* eslint-disable no-nested-ternary */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -8,7 +8,7 @@ import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { belongsToSessionEvalsProject } from "@/src/features/evals/sessionEvalsAccess";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
-import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+import { api, reportTrpcError } from "@/src/utils/api";
 
 import {
   FeaturePreviewModal,
@@ -33,6 +33,22 @@ export function ControlledFeaturePreviewModal({
     flag: PreviewFlag;
     message: string;
   } | null>(null);
+  const isOpenRef = useRef(open);
+  const wasOpenRef = useRef(open);
+  const modalSessionRef = useRef(0);
+  const pendingSessionRef = useRef(0);
+
+  useEffect(() => {
+    if (wasOpenRef.current && !open) {
+      modalSessionRef.current += 1;
+    }
+    wasOpenRef.current = open;
+    isOpenRef.current = open;
+    return () => {
+      isOpenRef.current = false;
+    };
+  }, [open]);
+
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
@@ -45,19 +61,27 @@ export function ControlledFeaturePreviewModal({
         });
       },
       onError: (error, variables) => {
-        reportTrpcErrorWithoutToast(error, "feature_previews");
-        setToggleError({
-          flag: variables.flag,
-          message: formatActionError(
-            error,
-            "Couldn't update feature preview. Try again.",
-          ),
+        const isInlineVisible =
+          isOpenRef.current &&
+          pendingSessionRef.current === modalSessionRef.current;
+        reportTrpcError(error, "feature_previews", {
+          showToast: !isInlineVisible,
         });
+        if (isInlineVisible) {
+          setToggleError({
+            flag: variables.flag,
+            message: formatActionError(
+              error,
+              "Couldn't update feature preview. Try again.",
+            ),
+          });
+        }
       },
     });
 
   const onToggle = (flag: PreviewFlag) => (enabled: boolean) => {
     setToggleError(null);
+    pendingSessionRef.current = modalSessionRef.current;
     setFeaturePreviewEnabled.mutate({ flag, enabled });
   };
 
@@ -136,7 +160,10 @@ export function ControlledFeaturePreviewModal({
     <FeaturePreviewModal
       open={open}
       onOpenChange={(nextOpen) => {
+        isOpenRef.current = nextOpen;
         if (!nextOpen) {
+          wasOpenRef.current = false;
+          modalSessionRef.current += 1;
           setToggleError(null);
         }
         onOpenChange(nextOpen);

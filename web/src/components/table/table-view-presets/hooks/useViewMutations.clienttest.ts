@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useViewMutations } from "./useViewMutations";
 
 const mocks = vi.hoisted(() => ({
-  reportTrpcErrorWithoutToast: vi.fn(),
+  reportTrpcError: vi.fn(),
   capturedOptions: {} as Record<string, Record<string, unknown>>,
 }));
 
@@ -17,7 +17,7 @@ vi.mock("@/src/utils/api", () => {
   });
 
   return {
-    reportTrpcErrorWithoutToast: mocks.reportTrpcErrorWithoutToast,
+    reportTrpcError: mocks.reportTrpcError,
     api: {
       useUtils: () => ({
         TableViewPresets: {
@@ -61,8 +61,11 @@ describe("useViewMutations", () => {
     }
   });
 
-  it("reports without toast and forwards action metadata when onError is provided", () => {
-    const onError = vi.fn();
+  it("suppresses toast when handled inline and falls back to toast when onError returns false", () => {
+    const onError = vi
+      .fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false);
     renderHook(() =>
       useViewMutations({
         handleSetViewId: vi.fn(),
@@ -76,11 +79,20 @@ describe("useViewMutations", () => {
       error: unknown,
     ) => void;
     createOnError(err);
+    createOnError(err);
 
-    expect(mocks.reportTrpcErrorWithoutToast).toHaveBeenCalledWith(
+    expect(onError).toHaveBeenNthCalledWith(1, err, "create");
+    expect(mocks.reportTrpcError).toHaveBeenNthCalledWith(
+      1,
       err,
       "saved_views",
+      { showToast: false },
     );
-    expect(onError).toHaveBeenCalledWith(err, "create");
+    expect(mocks.reportTrpcError).toHaveBeenNthCalledWith(
+      2,
+      err,
+      "saved_views",
+      { showToast: true },
+    );
   });
 });

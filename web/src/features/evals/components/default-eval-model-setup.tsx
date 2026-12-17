@@ -5,16 +5,12 @@ import { CardContent, Card } from "@/src/components/ui/card";
 import { useModelParams } from "@/src/features/playground/page/hooks/useModelParams";
 import { Button } from "@/src/components/ui/button";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
-import {
-  api,
-  reportNonTrpcError,
-  reportTrpcErrorWithoutToast,
-} from "@/src/utils/api";
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useEvaluationModel } from "@/src/features/evals/hooks/useEvaluationModel";
 import { DeleteEvaluationModelButton } from "@/src/components/deleteButton";
 import { ManageDefaultEvalModel } from "@/src/features/evals/components/ManageDefaultEvalModel";
-import { useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   DialogContent,
   DialogTitle,
@@ -28,12 +24,25 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 function useDefaultEvalModelSetup({
   projectId,
   onSuccess,
+  isInlineVisibleRef,
+  surfaceSessionRef,
 }: {
   projectId: string;
   onSuccess?: () => void;
+  isInlineVisibleRef?: RefObject<boolean>;
+  surfaceSessionRef?: RefObject<number>;
 }) {
   const utils = api.useUtils();
   const [formError, setFormError] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+  const pendingSessionRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const hasWriteAccess = useHasProjectAccess({
     projectId,
@@ -63,18 +72,28 @@ function useDefaultEvalModelSetup({
         onSuccess?.();
       },
       onError: (error) => {
-        reportTrpcErrorWithoutToast(error, "evals");
-        setFormError(
-          formatActionError(
-            error,
-            "Couldn't save default evaluation model. Try again.",
-          ),
-        );
+        const isInlineVisible = isInlineVisibleRef
+          ? isInlineVisibleRef.current &&
+            (!surfaceSessionRef ||
+              pendingSessionRef.current === surfaceSessionRef.current)
+          : isMountedRef.current;
+        reportTrpcError(error, "evals", { showToast: !isInlineVisible });
+        if (isInlineVisible) {
+          setFormError(
+            formatActionError(
+              error,
+              "Couldn't save default evaluation model. Try again.",
+            ),
+          );
+        }
       },
     });
 
   const executeUpsertMutation = async () => {
     setFormError(null);
+    if (surfaceSessionRef) {
+      pendingSessionRef.current = surfaceSessionRef.current;
+    }
     await upsertDefaultModel({
       projectId,
       provider: modelParams.provider.value,
@@ -138,9 +157,23 @@ export function DefaultEvalModelSetup({
   onSuccess?: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
+  const isEditingRef = useRef(false);
+  const editSessionRef = useRef(0);
+
+  useEffect(() => {
+    isEditingRef.current = isEditing;
+    return () => {
+      isEditingRef.current = false;
+    };
+  }, [isEditing]);
+
   const setup = useDefaultEvalModelSetup({
     projectId,
+    isInlineVisibleRef: isEditingRef,
+    surfaceSessionRef: editSessionRef,
     onSuccess: () => {
+      isEditingRef.current = false;
+      editSessionRef.current += 1;
       setIsEditing(false);
       onSuccess?.();
     },
@@ -191,8 +224,10 @@ export function DefaultEvalModelSetup({
         <Dialog
           open={isEditing}
           onOpenChange={(open) => {
+            isEditingRef.current = open;
             setIsEditing(open);
             if (!open) {
+              editSessionRef.current += 1;
               setup.setFormError(null);
             }
           }}
@@ -201,6 +236,7 @@ export function DefaultEvalModelSetup({
             <Button
               disabled={!setup.hasWriteAccess}
               onClick={() => {
+                isEditingRef.current = true;
                 setIsEditing(true);
               }}
             >
@@ -215,7 +251,15 @@ export function DefaultEvalModelSetup({
             <div className="flex flex-col gap-2">
               <DefaultEvalModelFields setup={setup} />
               <div className="mt-2 flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setIsEditing(false)}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    isEditingRef.current = false;
+                    editSessionRef.current += 1;
+                    setup.setFormError(null);
+                    setIsEditing(false);
+                  }}
+                >
                   Cancel
                 </Button>
                 {setup.selectedModel ? (

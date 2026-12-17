@@ -21,6 +21,7 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 }));
 vi.mock("@/src/utils/api", () => ({
   getTrpcErrorCode: () => undefined,
+  reportTrpcError: vi.fn(),
   reportTrpcErrorWithoutToast: vi.fn(),
   api: {
     userAccount: {
