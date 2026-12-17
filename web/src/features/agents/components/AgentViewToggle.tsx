@@ -5,10 +5,10 @@ import { agentViewOf } from "../lib/agentViewSwitches";
 const LOOK_VIEWS = new Map([
   ["side", "list"],
   ["table", "table"],
-  ["plus", "tableplus"],
+  ["plus", "table"],
 ]);
 
-/** Switches All agents between the cards, the list beside the call flow and the two tables. */
+/** Switches All agents between the cards, the list beside the call flow and the table. */
 export function AgentViewToggle() {
   const router = useRouter();
   const requested =
@@ -39,7 +39,6 @@ export function AgentViewToggle() {
         <Tabs.Trigger value="cards" label="Cards" />
         <Tabs.Trigger value="list" label="Sankey" />
         <Tabs.Trigger value="table" label="Table" />
-        <Tabs.Trigger value="tableplus" label="Sortable table" />
       </Tabs.List>
     </Tabs>
   );

@@ -9,7 +9,6 @@ import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { formatDateRange } from "@/src/utils/date-range-utils";
 import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
 import { type AgentPath, topAgentPaths } from "../lib/agentPaths";
-import { AGENT_TABLE_WIDTH } from "../lib/agentViewSwitches";
 import { agentAvatarSrc } from "../marks/agentAvatars";
 
 const MAX_PATHS = 7;
@@ -114,20 +113,17 @@ function PathsCard({
   );
 }
 
-/** The agent cards, with the agent sequences recent traces run through most beside them. */
+/** The agents, with the agent sequences recent traces run through most beside them. */
 export function AgentTopPaths({
   projectId,
   range,
   hrefOf,
-  fill = false,
   children,
 }: {
   projectId: string;
   range: AbsoluteTimeRange;
   hrefOf: (agent: string) => string;
-  /** For a table that scrolls in its own box: takes the height left on the page, and seven tenths of a wide one. */
-  fill?: boolean;
-  /** The agents, as cards or a table. */
+  /** The agents. */
   children: ReactNode;
 }) {
   const query = useAgentRecentCalls(projectId, range);
@@ -169,31 +165,10 @@ export function AgentTopPaths({
     );
   }
   return (
-    <div
-      className={"@container" + (fill ? " flex min-h-0 flex-1 flex-col" : "")}
-    >
-      <div
-        className={
-          "flex flex-col gap-3 @5xl:flex-row" +
-          (fill
-            ? " @5xl:min-h-0 @5xl:flex-1 " + AGENT_TABLE_WIDTH
-            : " @5xl:items-start")
-        }
-      >
-        <div
-          className={
-            "min-w-0 flex-1" + (fill ? " flex flex-col @5xl:min-h-0" : "")
-          }
-        >
-          {children}
-        </div>
-        <div
-          className={
-            "@5xl:w-96 @5xl:shrink-0" + (fill ? " @5xl:overflow-y-auto" : "")
-          }
-        >
-          {renderSidebar()}
-        </div>
+    <div className="@container">
+      <div className="flex flex-col gap-3 @5xl:flex-row @5xl:items-start">
+        <div className="min-w-0 flex-1">{children}</div>
+        <div className="@5xl:w-96 @5xl:shrink-0">{renderSidebar()}</div>
       </div>
     </div>
   );

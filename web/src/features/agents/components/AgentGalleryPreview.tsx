@@ -1,12 +1,7 @@
-import { createContext, type PointerEvent, use, useId, useMemo } from "react";
+import { type PointerEvent, useId, useMemo } from "react";
 import Link from "next/link";
-import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { ChartMarkTooltip } from "@/src/components/design-system/charts/ChartMarkTooltip/ChartMarkTooltip";
-import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
-import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
-import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { TableCard } from "@/src/components/TableCard/TableCard";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { prepareTimeAxis } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
@@ -26,7 +21,7 @@ import { type AgentListMeasure } from "../hooks/useAgentListCounts";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentMarkTile } from "./AgentMarkTile";
 
-type GalleryLook = "soft-lighter" | "side" | "table" | "plus";
+type GalleryLook = "soft-lighter" | "side" | "plus";
 const LINE_HEIGHTS = {
   lg: "h-16",
   md: "h-12",
@@ -45,7 +40,6 @@ type ItemProps = { item: GalleryItem; scope: GalleryScope };
 
 const LINK =
   "ph-no-capture focus-visible:ring-ring hover:bg-muted/50 rounded-md focus-visible:ring-2 focus-visible:outline-hidden ";
-const UNIT = { traces: "Traces", runs: "Runs" } as const;
 
 /** The agent's traces or runs per interval, read once the item nears the viewport. */
 function useAgentTrend(scope: GalleryScope, name: string) {
@@ -217,7 +211,6 @@ function TrendHover({
 
 const FAINT_SIZES = {
   wide: "h-8 w-full",
-  row: "h-6 w-full",
   inline: "h-6 w-32 shrink-0",
   mini: "h-6 w-20 shrink-0",
 };
@@ -373,108 +366,6 @@ type GalleryProps = {
   scope: GalleryScope;
 };
 type PointAt = (name: string | null) => void;
-const TableScope = createContext<GalleryScope | null>(null);
-function useTableScope() {
-  const scope = use(TableScope);
-  if (!scope) throw new Error("The agent table cells need their scope");
-  return scope;
-}
-
-function NameCell({ item }: { item: GalleryItem }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <AgentMarkTile name={item.name} size="lg" kind="avatar" />
-      <Link
-        href={item.href}
-        prefetch={false}
-        className="ph-no-capture truncate font-bold hover:underline"
-        title={item.name}
-      >
-        {item.name}
-      </Link>
-    </span>
-  );
-}
-
-function UnitHeader() {
-  return UNIT[useTableScope().measure];
-}
-
-function CostCell({ name }: { name: string }) {
-  const scope = useTableScope();
-  const { ref, visible } = useNearViewport();
-  const cost = useAgentCost(scope, name, visible);
-  return <div ref={ref}>{cost ?? <EmptyValue />}</div>;
-}
-
-function TrendCell({ name }: { name: string }) {
-  const scope = useTableScope();
-  const trend = useAgentTrend(scope, name);
-  return (
-    <div ref={trend.ref} className="w-full">
-      <FaintTrend values={trend.values} size="row" scope={scope} />
-    </div>
-  );
-}
-
-const TABLE_COLUMNS = [
-  createTableColumn<GalleryItem, string>({
-    accessorKey: "name",
-    header: "Agent",
-    size: 220,
-    loadingCell: <SkeletonText length={16} />,
-    renderCell: (_, { row }) => <NameCell item={row.original} />,
-  }),
-  createTableColumn<GalleryItem, string>({
-    accessorKey: "count",
-    header: () => <UnitHeader />,
-    size: 76,
-    loadingCell: <SkeletonText length={8} />,
-    renderCell: (count) => (count ? <span>{count}</span> : <EmptyValue />),
-  }),
-  createTableColumn<GalleryItem, string>({
-    accessorFn: (row) => row.name,
-    id: "cost",
-    header: "Cost",
-    size: 96,
-    loadingCell: <SkeletonText length={8} />,
-    renderCell: (name) => (name ? <CostCell name={name} /> : <EmptyValue />),
-  }),
-  createTableColumn<GalleryItem, string>({
-    accessorFn: (row) => row.name,
-    id: "trend",
-    header: () => <span className="sr-only">Trend</span>,
-    size: 104,
-    loadingCell: <SkeletonText length={16} />,
-    renderCell: (name) => (name ? <TrendCell name={name} /> : <EmptyValue />),
-  }),
-];
-
-/** One row per agent in the shared table card; a row opens the agent. */
-function TableLook({ items, scope }: Omit<GalleryProps, "look">) {
-  const router = useRouter();
-  const signature = JSON.stringify(items);
-  const rows = useMemo(
-    () => JSON.parse(signature) as GalleryItem[],
-    [signature],
-  );
-  return (
-    <TableScope value={scope}>
-      <TableCard
-        tableName="agents"
-        height="fill"
-        columns={TABLE_COLUMNS}
-        data={{ status: "success", data: rows }}
-        enableColumnResizing={false}
-        onRowClick={(row) => {
-          router.push(row.href);
-        }}
-        getRowLabel={(row) => row.name}
-      />
-    </TableScope>
-  );
-}
-
 function CompactItem({
   item,
   scope,
@@ -525,7 +416,6 @@ function useAgentRows(scope: GalleryScope, name: string, kind: AgentRecipe) {
   return query.data;
 }
 
-/** The numbers under an agent's name in the table+ look; mounted once the row is near the viewport. */
 /** Fixed cells, so each number starts at the same place in every row. */
 const PLUS_CELLS = {
   count: "w-20 shrink-0",
@@ -533,6 +423,7 @@ const PLUS_CELLS = {
   latency: "w-20 shrink-0",
 };
 
+/** The numbers under an agent's name in the table; mounted once the row is near the viewport. */
 function PlusNumbers({ item, scope }: ItemProps) {
   const cost = useAgentCost(scope, item.name, true);
   const latency = useAgentRows(scope, item.name, "latency");
@@ -601,7 +492,6 @@ export function AgentGalleryPreview({
   scope,
   onPoint,
 }: GalleryProps & { onPoint?: PointAt }) {
-  if (look === "table") return <TableLook items={items} scope={scope} />;
   if (look === "plus")
     return (
       <Card>

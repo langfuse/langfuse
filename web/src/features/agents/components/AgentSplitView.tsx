@@ -20,8 +20,6 @@ import { useHeldAgentOrder } from "../hooks/useHeldAgentOrder";
 import { useAgentSortValues } from "../hooks/useAgentSortValues";
 import { agentHref } from "../lib/agentLinks";
 import {
-  AGENT_PLUS_WIDTH,
-  AGENT_TABLE_WIDTH,
   type AgentSort,
   agentBoxedOf,
   agentSortOf,
@@ -49,14 +47,8 @@ function nameLookupMessage(partial: boolean, limited: boolean) {
 const VIEW_LOOKS = {
   cards: "soft-lighter",
   list: "side",
-  table: "table",
-  tableplus: "plus",
+  table: "plus",
 } as const;
-
-const LOOK_WIDTHS: Partial<Record<string, string>> = {
-  table: AGENT_TABLE_WIDTH,
-  plus: AGENT_PLUS_WIDTH,
-};
 
 /** The list in the picked order; a value still loading, or missing for an agent, keeps the trace order. */
 function orderAgents<Agent extends { name: string }>(
@@ -160,8 +152,8 @@ export function AgentSplitView({
     range,
     measure,
   );
-  // Sorting is the table+ view's; cost and last run are read for the listed agents once picked.
-  const sort = view === "tableplus" ? agentSortOf(router.query) : "traces";
+  // Sorting is the table's; cost and last run are read for the listed agents once picked.
+  const sort = view === "table" ? agentSortOf(router.query) : "traces";
   const sortValues = useAgentSortValues(
     projectId,
     agents.map((agent) => agent.name),
@@ -230,11 +222,7 @@ export function AgentSplitView({
       fill={gallery === "side"}
     />
   );
-  const paths =
-    gallery !== "side" &&
-    gallery !== "plus" &&
-    !loadingAgents &&
-    agents.length > 0;
+  const paths = view === "table" && !loadingAgents && agents.length > 0;
   const galleryItems = !loadingAgents && agents.length > 0 && (
     <AgentGalleryPreview
       look={gallery}
@@ -303,15 +291,9 @@ export function AgentSplitView({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
             {gallery !== "side" && (
-              <div className="@container">
-                <div
-                  className={
-                    "flex items-center gap-2 " + (LOOK_WIDTHS[gallery] ?? "")
-                  }
-                >
-                  <div className="min-w-0 flex-1">{searchInput}</div>
-                  {gallery === "plus" && <AgentSortMenu />}
-                </div>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">{searchInput}</div>
+                {view === "table" && <AgentSortMenu />}
               </div>
             )}
             {counts.isError && (
@@ -385,11 +367,7 @@ export function AgentSplitView({
                 </div>
               </div>
             )}
-            {gallery === "plus" && (
-              <div className="@container">
-                <div className={AGENT_PLUS_WIDTH}>{galleryItems}</div>
-              </div>
-            )}
+            {view === "cards" && galleryItems}
             {paths && (
               <AgentTopPaths
                 projectId={projectId}
@@ -397,7 +375,6 @@ export function AgentSplitView({
                 hrefOf={(agent) =>
                   keepSwitches(agentHref(projectId, agent, range))
                 }
-                fill={gallery === "table"}
               >
                 {galleryItems}
               </AgentTopPaths>
