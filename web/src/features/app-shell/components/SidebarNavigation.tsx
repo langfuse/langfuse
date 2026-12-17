@@ -77,7 +77,7 @@ function NavigationEntry({
 }
 
 /**
- * `left-3.75` is half the 30px icon lane, so the guide line runs under the parent icon.
+ * `left-3.5` puts the guide line 1px left of the centre of the 30px icon lane, under the parent icon.
  * The clipping wrapper is 2px larger than the list so the rows' focus ring fits inside it.
  */
 function NavigationSubLinks({
@@ -102,7 +102,7 @@ function NavigationSubLinks({
           "-mx-0.5 -mb-0.5 px-0.5 pb-0.5",
         )}
       >
-        <ul className="ph-no-capture before:border-sidebar-border relative mt-0.5 flex flex-col gap-0.5 before:pointer-events-none before:absolute before:inset-y-0 before:left-3.75 before:border-l before:mask-y-from-85%">
+        <ul className="ph-no-capture before:border-sidebar-border relative mt-0.5 flex flex-col gap-0.5 before:pointer-events-none before:absolute before:inset-y-0 before:left-3.5 before:border-l before:mask-y-from-85%">
           {links.map((link) => (
             <li key={link.url}>
               <SidebarNavItem
