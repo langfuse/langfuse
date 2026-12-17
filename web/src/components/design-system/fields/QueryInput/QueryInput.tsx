@@ -2116,6 +2116,8 @@ function QueryInputAction({
   // The wrapper takes the corner, so the button keeps its place and size.
   return (
     <div
+      // A press here leaves focus in the editor, as the enabled button does.
+      onMouseDown={(event) => event.preventDefault()}
       className={clsx(
         "absolute right-2 z-20 flex",
         size === "large" ? "top-1.25" : "top-0.75",

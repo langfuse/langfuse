@@ -328,9 +328,8 @@ traces table). Self-hosted uses Ask AI on this bar only.
   to autocomplete navigation, so forward-tab just moves focus from the field
   onto the button. `EventsSearchBarRow` owns the `'grammar' | 'ai'` mode and
   gates availability on `organization.aiFeaturesEnabled` (the server enforces it
-  too). `SearchComposer` only takes an `onActivateAi` callback
-  - renders the affordance; it stays grammar-only. When only that organization
-    setting is off, the button shows disabled inside `AiFeaturesOffHint`.
+  too). `SearchComposer` takes an `onActivateAi` callback
+  - renders the affordance; it stays grammar-only. It also takes `aiFeaturesOffOrganizationId`: when only that organization setting is off, the button shows disabled inside `AiFeaturesOffHint`.
 - **The component.** `components/SearchBarAiPrompt.tsx` — a plain NL input (not
   the contenteditable). Enter generates; Esc or the back arrow exits (no
   blur-to-exit — leaving is explicit so a stray click never loses your prompt).
