@@ -1,12 +1,14 @@
 import { cva } from "class-variance-authority";
-import { Check, ChevronDown } from "@langfuse/icons";
+import { Check, ChevronDown, type IconComponent } from "@langfuse/icons";
 
 import {
   DropdownMenu,
   type DropdownMenuItemDefinition,
 } from "../DropdownMenu/DropdownMenu.pure";
+import { ClaudeMark } from "../internal/ClaudeMark/ClaudeMark.pure";
+import { CursorMark } from "../internal/CursorMark/CursorMark.pure";
+import { OpenAiMark } from "../internal/OpenAiMark/OpenAiMark.pure";
 import {
-  AGENT_TOOL_MARKS,
   AGENT_TOOL_ORDER,
   isAgentTool,
   type AgentTool,
@@ -17,6 +19,13 @@ import {
 } from "./fns/buildAgentToolLink.pure";
 
 export { isAgentTool, type AgentTool };
+
+const AGENT_TOOL_MARKS: Record<AgentTool, IconComponent> = {
+  cursor: CursorMark,
+  claudeCode: ClaudeMark,
+  claudeDesktop: ClaudeMark,
+  codex: OpenAiMark,
+};
 
 type OpenInAgentButtonProps = {
   prompt: string;
