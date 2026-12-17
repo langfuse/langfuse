@@ -130,6 +130,9 @@ const searchPanelTheme = EditorView.theme({
     outline: "none",
     cursor: "pointer",
   },
+  ".cm-panel.cm-search input[type=checkbox]:hover:not(:disabled)": {
+    borderColor: "hsl(var(--control-fill))",
+  },
   "&.cm-keyboard-navigation .cm-panel.cm-search input[type=checkbox]:focus": {
     outline: "2px solid hsl(var(--ring))",
     outlineOffset: "2px",
