@@ -36,7 +36,7 @@ export function NewDashboardDialog({
       >)
     | ({ status: "aiFeaturesOff" } & Pick<
         ComponentProps<typeof InAppAgentAiFeaturesOffComposer>,
-        "onOpenSettings"
+        "organizationId"
       >);
   templates: { id: string; name: string }[];
   /** True while a dashboard is being created. */
@@ -67,7 +67,8 @@ export function NewDashboardDialog({
               <InAppAgentAiFeaturesOffComposer
                 label="Describe the dashboard you want"
                 submitLabel="Create with Langfuse Halo"
-                onOpenSettings={halo.onOpenSettings}
+                organizationId={halo.organizationId}
+                entryPoint="new_dashboard"
               />
             )}
             {templates.length > 0 && (

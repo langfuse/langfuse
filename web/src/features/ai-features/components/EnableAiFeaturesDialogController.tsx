@@ -1,40 +1,47 @@
 import { useState, type ReactNode } from "react";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { InAppAgentDisabledDialog } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialog";
-import { type InAppAgentEntryPoint } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import {
+  type AiFeaturesEntryPoint,
+  EnableAiFeaturesDialog,
+} from "@/src/features/ai-features/components/EnableAiFeaturesDialog";
+import { HALO_REQUIREMENT } from "@/src/features/ai-features/components/EnableAiFeaturesDialogView";
 
 /**
- * Opens from any Halo entry point while the organization has AI features off.
+ * Opens from any AI feature while the organization has AI features off.
  * Stays open while AI features are being enabled.
  */
-export function InAppAgentDisabledDialogController({
+export function EnableAiFeaturesDialogController({
   organizationId,
+  requirement = HALO_REQUIREMENT,
   onEnabled,
   children,
 }: {
   organizationId: string | undefined;
+  /** One sentence naming what needs AI features. Names Halo by default. */
+  requirement?: string;
   /** Called once AI features are on and the session knows it. */
-  onEnabled: () => void;
+  onEnabled?: () => void;
   children: (control: {
-    openDialog: (entryPoint: InAppAgentEntryPoint) => void;
+    openDialog: (entryPoint: AiFeaturesEntryPoint) => void;
   }) => ReactNode;
 }) {
   // Covers the session refresh after the mutation as well.
   const [isEnabling, setIsEnabling] = useState(false);
 
   return (
-    <DialogController<InAppAgentEntryPoint>
+    <DialogController<AiFeaturesEntryPoint>
       onBeforeClose={() => !isEnabling}
       renderDialog={({ state: entryPoint, closeDialog }) => (
-        <InAppAgentDisabledDialog
+        <EnableAiFeaturesDialog
           organizationId={organizationId}
           entryPoint={entryPoint}
+          requirement={requirement}
           isEnabling={isEnabling}
           onEnablingChange={setIsEnabling}
           onEnabled={() => {
             closeDialog();
-            onEnabled();
+            onEnabled?.();
           }}
         />
       )}

@@ -76,7 +76,7 @@ import {
 } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { evaluateSetStateAction } from "@/src/utils/evaluate-set-state-action";
-import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
+import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   getCompletedToolCalls,
@@ -1690,7 +1690,7 @@ function InAppAiAgentProviderInner({
           onDelivered={markDelivered}
           onOpenConversation={openConversationFromActivity}
         />
-        <InAppAgentDisabledDialogController
+        <EnableAiFeaturesDialogController
           organizationId={organization?.id}
           onEnabled={() => {
             setAgentOpen(true);
@@ -1700,7 +1700,7 @@ function InAppAiAgentProviderInner({
             openEnableDialogRef.current = openDialog;
             return null;
           }}
-        </InAppAgentDisabledDialogController>
+        </EnableAiFeaturesDialogController>
       </InAppAiAgentContext.Provider>
     </InAppAiAgentAvailabilityContext.Provider>
   );
