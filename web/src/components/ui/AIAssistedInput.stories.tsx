@@ -1,4 +1,4 @@
-import { expect, fn, userEvent } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
 import { AIAssistedInput } from "./AIAssistedInput";
@@ -43,6 +43,34 @@ export const Unavailable = meta.story({
     placeholder: "Evaluator name",
     onChange: fn(),
     aiAssistance: { state: "unavailable" },
+  },
+});
+
+export const AiFeaturesOff = meta.story({
+  name: "(Test) AI features off",
+  args: {
+    id: "ai-features-off-name",
+    value: "",
+    placeholder: "Evaluator name",
+    onChange: fn(),
+    aiAssistance: { state: "aiFeaturesOff", organizationId: "org-1" },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByRole("button", { name: "Generate name with AI" }),
+    ).toBeDisabled();
+
+    await userEvent.hover(
+      canvas.getByRole("group", { name: "Generate name with AI" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(
+      () =>
+        expect(
+          body.getByText("AI features are disabled for this organization."),
+        ).toBeVisible(),
+      { timeout: 2000 },
+    );
   },
 });
 
