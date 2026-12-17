@@ -95,7 +95,7 @@ describe("DetailAttributesTab metadata expansion", () => {
   );
 
   it("keeps observation attributes and model parameters visible when metadata fails to load", () => {
-    render(
+    const { rerender } = render(
       <DetailAttributesTab
         observation={{
           attributes: { model: "gpt-4o" },
@@ -103,9 +103,7 @@ describe("DetailAttributesTab metadata expansion", () => {
           modelParameters: { temperature: 0.7 },
         }}
         metadata={undefined}
-        metadataError={
-          <p role="status">This observation is too large to show here</p>
-        }
+        metadataError={{ kind: "too-large" }}
         objectId="obs-1"
         projectId="project"
         currentView="pretty"
@@ -119,8 +117,29 @@ describe("DetailAttributesTab metadata expansion", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "This observation is too large to show here",
     );
+
+    rerender(
+      <DetailAttributesTab
+        observation={{
+          attributes: {},
+          attributesAnchorTime: new Date("2026-01-01T00:00:00.000Z"),
+          modelParameters: null,
+        }}
+        metadata={undefined}
+        metadataError={{ kind: "too-large" }}
+        objectId="obs-1"
+        projectId="project"
+        currentView="pretty"
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This observation is too large to show here",
+    );
     expect(
-      screen.queryByText("No attributes or metadata available"),
+      screen.queryByText(
+        "No attributes, model parameters or metadata on this observation.",
+      ),
     ).not.toBeInTheDocument();
   });
 });

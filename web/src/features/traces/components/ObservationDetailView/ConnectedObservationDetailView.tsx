@@ -314,20 +314,26 @@ export function ConnectedObservationDetailView({
       : undefined;
 
   const showObservationError = isObservationError && !observationWithIO;
-  const observationErrorContent = isObservationTooLarge ? (
-    <p role="status" className="text-muted-foreground text-center text-sm">
-      This observation is too large to show here
-    </p>
-  ) : (
-    <InlineErrorState
-      message="Couldn't load this observation"
-      onRetry={refetchObservation}
-      isRetrying={isRetryingObservation}
-    />
-  );
+  const observationErrorPayload = isObservationTooLarge
+    ? ({ kind: "too-large" } as const)
+    : ({
+        kind: "error",
+        onRetry: refetchObservation,
+        isRetrying: isRetryingObservation,
+      } as const);
   const observationErrorState = (
     <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center p-6">
-      {observationErrorContent}
+      {isObservationTooLarge ? (
+        <p role="status" className="text-muted-foreground text-center text-sm">
+          This observation is too large to show here
+        </p>
+      ) : (
+        <InlineErrorState
+          message="Couldn't load this observation"
+          onRetry={refetchObservation}
+          isRetrying={isRetryingObservation}
+        />
+      )}
     </div>
   );
   const hasBaseAttributes =
@@ -610,7 +616,7 @@ export function ConnectedObservationDetailView({
                 }}
                 metadata={observationWithIOCompat.data?.metadata ?? undefined}
                 metadataError={
-                  showObservationError ? observationErrorContent : undefined
+                  showObservationError ? observationErrorPayload : undefined
                 }
                 parsedMetadata={parsedMetadata}
                 objectId={observation.id}
