@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { Card } from "@/src/components/design-system/Card/Card";
@@ -75,11 +75,14 @@ export function AgentSplitView({
   scope,
   range,
   changePeriod,
+  onEmptyChange,
 }: {
   projectId: string;
   scope: string;
   range: AbsoluteTimeRange;
   changePeriod?: () => void;
+  /** Tells the page header when there are no agents to lay out. */
+  onEmptyChange?: (empty: boolean) => void;
 }) {
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -165,6 +168,9 @@ export function AgentSplitView({
     !discovery.isPending &&
     !discovery.failed &&
     discovery.names.length === 0;
+  useEffect(() => {
+    onEmptyChange?.(empty);
+  }, [empty, onEmptyChange]);
   const observed = api.events.countAll.useQuery(
     {
       projectId,

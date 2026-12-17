@@ -307,7 +307,11 @@ async function prepareExistingReportRevision(
     },
     data: { updatedAt: new Date() },
   });
-  return { reportId: ref.reportId, number: latest.version + 1 };
+  return {
+    reportId: ref.reportId,
+    number: latest.version + 1,
+    title: report.title,
+  };
 }
 
 async function prepareFirstReportRevision(
@@ -319,7 +323,7 @@ async function prepareFirstReportRevision(
     throw new InvalidRequestError("A report title is required.");
   }
   const report = await tx.report.create({ data: { ...owner, title } });
-  return { reportId: report.id, number: 1 };
+  return { reportId: report.id, number: 1, title: report.title };
 }
 
 export async function saveDraft(
@@ -338,7 +342,7 @@ export async function saveDraft(
   }
   const documents = await validateDraft(input.draft, input.projectId);
   return prisma.$transaction(async (tx) => {
-    const { reportId, number } = input.reportId
+    const { reportId, number, title } = input.reportId
       ? await prepareExistingReportRevision(
           tx,
           {
@@ -397,7 +401,7 @@ export async function saveDraft(
       },
       tx,
     );
-    return { reportId, revision: number };
+    return { reportId, revision: number, title };
   });
 }
 

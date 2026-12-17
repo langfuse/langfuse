@@ -148,6 +148,14 @@ const adapterEvents = vi.hoisted(() => ({
   }),
 }));
 
+const { createToolSearchTool } = vi.hoisted(() => ({
+  createToolSearchTool: () => ({
+    type: "provider",
+    id: "anthropic.tool_search_bm25_20251119",
+    args: {},
+  }),
+}));
+
 const bedrockMocks = vi.hoisted(() => ({
   streamParts: [] as unknown[],
   doGenerate: vi.fn(),
@@ -336,8 +344,47 @@ vi.mock("ai-sdk-anthropic-v4", () => {
   }
 
   return {
-    createAnthropic: vi.fn(
-      () => (modelId: string) => new AnthropicMessagesLanguageModel(modelId),
+    createAnthropic: vi.fn(() =>
+      Object.assign(
+        (modelId: string) => new AnthropicMessagesLanguageModel(modelId),
+        { tools: { toolSearchBm25_20251119: createToolSearchTool } },
+      ),
+    ),
+  };
+});
+
+vi.mock("ai-sdk-amazon-bedrock-v4/anthropic", () => {
+  class BedrockAnthropicMessagesLanguageModel {
+    specificationVersion = "v3";
+    modelId: string;
+
+    constructor(modelId: string) {
+      this.modelId = modelId;
+    }
+
+    get provider() {
+      return "bedrock.anthropic.messages";
+    }
+
+    get supportedUrls() {
+      return {};
+    }
+
+    doGenerate(options: unknown) {
+      return bedrockMocks.doGenerate(options);
+    }
+
+    doStream(options: unknown) {
+      return bedrockMocks.doStream(options);
+    }
+  }
+
+  return {
+    createBedrockAnthropic: vi.fn(() =>
+      Object.assign(
+        (modelId: string) => new BedrockAnthropicMessagesLanguageModel(modelId),
+        { tools: { toolSearchBm25_20251119: createToolSearchTool } },
+      ),
     ),
   };
 });
@@ -364,6 +411,7 @@ vi.mock("@mastra/mcp", () => ({
               annotations: { destructiveHint: true },
             },
             search: { server: "langfuse" },
+            queryMetrics: { server: "langfuse" },
             upsertDataset: {
               server: "langfuse",
               annotations: { destructiveHint: false },
@@ -840,7 +888,7 @@ describe("createAgUiStream", () => {
     ).toHaveBeenNthCalledWith(2, finishPart);
   });
 
-  it("adds Bedrock cache points to Claude model prompts so later steps can reuse prior turns", async () => {
+  it("adds Anthropic cacheControl to Claude on Bedrock prompts so later steps can reuse prior turns", async () => {
     await initializeBasicTracedAgent(
       "run-bedrock-prompt-cache",
       testBedrockModel("eu.anthropic.claude-opus-4-8"),
@@ -872,7 +920,9 @@ describe("createAgUiStream", () => {
       {
         role: "system",
         content: "You are the Langfuse assistant.",
-        providerOptions: { bedrock: { cachePoint: { type: "default" } } },
+        providerOptions: {
+          anthropic: { cacheControl: { type: "ephemeral" } },
+        },
       },
       { role: "user", content: [{ type: "text", text: "hello" }] },
       {
@@ -882,7 +932,9 @@ describe("createAgUiStream", () => {
       {
         role: "tool",
         content: [{ type: "tool-result", toolCallId: "call-1" }],
-        providerOptions: { bedrock: { cachePoint: { type: "default" } } },
+        providerOptions: {
+          anthropic: { cacheControl: { type: "ephemeral" } },
+        },
       },
     ];
     expect(bedrockMocks.doStream).toHaveBeenCalledWith({
@@ -1439,16 +1491,25 @@ describe("createAgUiStream", () => {
     expect(agentConfig?.defaultOptions).toMatchObject({
       maxSteps: IN_APP_AGENT_MAX_STEPS,
       providerOptions: {
-        bedrock: {
-          additionalModelRequestFields: {
-            thinking: { type: "adaptive", display: "summarized" },
-            output_config: { effort: "medium" },
-          },
+        anthropic: {
+          thinking: { type: "adaptive", display: "summarized" },
+          effort: "medium",
         },
       },
     });
     const agentTools = getAgentTools(agentConfig);
     expect(agentTools).not.toHaveProperty("langfuse_search");
+    // Tool search loads deferred tools on demand. Tools the policy marks
+    // eager, and Halo's own tools, stay loaded.
+    expect(agentTools?.toolSearch).toMatchObject({
+      type: "provider",
+      id: "anthropic.tool_search_bm25_20251119",
+    });
+    const deferred = { providerOptions: { anthropic: { deferLoading: true } } };
+    expect(agentTools?.langfuse_getHealth).toMatchObject(deferred);
+    expect(agentTools?.langfuseDocs_search).toMatchObject(deferred);
+    expect(agentTools?.langfuse_queryMetrics).not.toMatchObject(deferred);
+    expect(agentTools?.getValidProductUrl).not.toMatchObject(deferred);
     expect(agentTools?.langfuse_getHealth).not.toHaveProperty(
       "requireApproval",
     );

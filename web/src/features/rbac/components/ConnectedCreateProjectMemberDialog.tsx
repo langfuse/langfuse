@@ -186,10 +186,12 @@ export function ConnectedCreateProjectMemberDialog({
         });
       }}
       onAllInvited={(result) => {
-        showSuccessToast({
-          operation: "members.create",
-          ...describeInvitesSent(result),
-        });
+        if (surface !== "members_settings") {
+          showSuccessToast({
+            operation: "members.create",
+            ...describeInvitesSent(result),
+          });
+        }
         closeDialog();
       }}
       onBeforeOpenBilling={(chipCount) => {

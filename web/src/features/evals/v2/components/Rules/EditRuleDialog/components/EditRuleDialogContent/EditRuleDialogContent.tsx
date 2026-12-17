@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
   EvalTargetObject,
   EvalTemplateType,
@@ -135,11 +134,6 @@ export function EditRuleDialogContent({
         evaluatorTypes: [...new Set(detachedTypes)],
       });
     }
-    showSuccessToast({
-      operation: "evaluation_rule.update",
-      title: "Rule saved",
-      description: "Your changes have been saved.",
-    });
     await Promise.all([
       utils.evalsV2.rules.list.invalidate({ projectId }),
       utils.evalsV2.rules.filterOptions.invalidate({ projectId }),

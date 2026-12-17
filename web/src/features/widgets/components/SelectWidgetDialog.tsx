@@ -140,8 +140,8 @@ export function SelectWidgetDialog({
       availability={availability}
       onOpenChange={onOpenChange}
       halo={
-        halo.status === "ready"
-          ? { openAssistant: halo.openAssistant, submit: halo.submit }
+        halo.status === "ready" || halo.status === "aiFeaturesOff"
+          ? halo
           : undefined
       }
       chartTypes={[

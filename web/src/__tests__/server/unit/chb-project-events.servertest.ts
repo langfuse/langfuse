@@ -166,6 +166,7 @@ describe("chbProjectEvents", () => {
     ["EU", "eu-west-1", "eu"],
     ["HIPAA", "us-west-2", "hipaa"],
     ["JP", "ap-northeast-1", "jp"],
+    ["IN", "ap-south-1", "in"],
     ["STAGING", "eu-west-1", "staging"],
   ])("locates cell %s in %s", async (cloudRegion, awsRegion, cell) => {
     mocks.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = cloudRegion;

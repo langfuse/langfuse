@@ -156,3 +156,33 @@ export const DismissAction = meta.story({
     await expect(args.onDismiss).toHaveBeenCalledOnce();
   },
 });
+
+export const DisabledActionWithTooltip = meta.story({
+  name: "(Test) Disabled Action Tooltip",
+  args: {
+    variant: "warning",
+    title: "Evaluator paused",
+    children: "Update the evaluator configuration before reactivating.",
+    actions: [
+      {
+        text: "Reactivate",
+        disabled: true,
+        disabledReason:
+          "You don't have permission to reactivate this evaluator.",
+        onClick: fn(),
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "Reactivate" });
+
+    await expect(button).toBeDisabled();
+    await userEvent.tab();
+    await expect(
+      within(document.body).findByRole("tooltip"),
+    ).resolves.toHaveTextContent(
+      "You don't have permission to reactivate this evaluator.",
+    );
+  },
+});
