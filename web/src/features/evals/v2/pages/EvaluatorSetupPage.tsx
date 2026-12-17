@@ -53,7 +53,10 @@ import {
 } from "@/src/utils/api";
 import { EvaluatorRefreshErrorBanner } from "@/src/features/evals/components/EvaluatorRefreshErrorBanner";
 import type { EvaluatorRefreshError } from "@/src/features/evals/utils/evaluatorDetailLoadState";
-import { formatReactivationError } from "@/src/features/evals/utils/formatReactivationError";
+import {
+  formatReactivationError,
+  shouldReportReactivationError,
+} from "@/src/features/evals/utils/formatReactivationError";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
@@ -467,7 +470,9 @@ export function EvaluatorSetupPage(
     },
     onError: (error) => {
       setReactivationError(formatReactivationError(error));
-      reportTrpcErrorWithoutToast(error, "evals");
+      if (shouldReportReactivationError(error)) {
+        reportTrpcErrorWithoutToast(error, "evals");
+      }
     },
   });
   const deleteEvaluator = api.evalsV2.delete.useMutation({

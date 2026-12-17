@@ -1,7 +1,10 @@
 import { TRPCClientError } from "@trpc/client";
 import { describe, expect, it } from "vitest";
 
-import { formatReactivationError } from "./formatReactivationError";
+import {
+  formatReactivationError,
+  shouldReportReactivationError,
+} from "./formatReactivationError";
 
 function makeTrpcError(params: {
   message: string;
@@ -81,6 +84,44 @@ describe("formatReactivationError", () => {
 
     expect(formatReactivationError(error)).toBe(
       "Couldn't reactivate this evaluator right now. Please try again.",
+    );
+  });
+});
+
+describe("shouldReportReactivationError", () => {
+  it("skips Sentry reporting for expected 412 precondition failures and reports unexpected ones", () => {
+    expect(
+      shouldReportReactivationError(
+        makeTrpcError({
+          code: "PRECONDITION_FAILED",
+          httpStatus: 412,
+          message: "No default model or custom model configured",
+        }),
+      ),
+    ).toBe(false);
+
+    expect(
+      shouldReportReactivationError(
+        makeTrpcError({
+          code: "CONFLICT",
+          httpStatus: 409,
+          message: "Version conflict",
+        }),
+      ),
+    ).toBe(true);
+
+    expect(
+      shouldReportReactivationError(
+        makeTrpcError({
+          code: "INTERNAL_SERVER_ERROR",
+          httpStatus: 500,
+          message: "Unexpected error",
+        }),
+      ),
+    ).toBe(true);
+
+    expect(shouldReportReactivationError(new Error("network failure"))).toBe(
+      true,
     );
   });
 });

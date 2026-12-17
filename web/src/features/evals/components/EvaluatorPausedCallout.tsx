@@ -1,7 +1,10 @@
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { env } from "@/src/env.mjs";
-import { formatReactivationError } from "@/src/features/evals/utils/formatReactivationError";
+import {
+  formatReactivationError,
+  shouldReportReactivationError,
+} from "@/src/features/evals/utils/formatReactivationError";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { formatDistanceToNow } from "date-fns";
 import {
@@ -65,7 +68,9 @@ export function EvaluatorPausedCallout({
     },
     onError: (error) => {
       setReactivationError(formatReactivationError(error));
-      reportTrpcErrorWithoutToast(error, "evals");
+      if (shouldReportReactivationError(error)) {
+        reportTrpcErrorWithoutToast(error, "evals");
+      }
     },
   });
 

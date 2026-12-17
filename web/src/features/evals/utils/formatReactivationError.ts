@@ -114,3 +114,18 @@ export function formatReactivationError(error: unknown): string {
 
   return GENERIC_SERVER_ERROR;
 }
+
+export function shouldReportReactivationError(error: unknown): boolean {
+  if (!(error instanceof TRPCClientError)) {
+    return true;
+  }
+
+  const code =
+    typeof error.data?.code === "string" ? error.data.code : undefined;
+  const httpStatus =
+    typeof error.data?.httpStatus === "number"
+      ? error.data.httpStatus
+      : undefined;
+
+  return httpStatus !== 412 && code !== "PRECONDITION_FAILED";
+}
