@@ -233,21 +233,28 @@ export function getBedrockReasoningProviderOptions(modelId: string) {
 /**
  * Anthropic's server-side tool search for Claude on Bedrock and the Anthropic
  * API. Tools marked `providerOptions.anthropic.deferLoading` stay out of the
- * context until this tool returns them. Other providers get no search tool.
+ * context until this tool returns them. Returns the tool with the name the
+ * agent registers it under; other providers get no search tool.
  */
 export function getInAppAgentToolSearchTool(config: InAppAgentModelConfig) {
   if (
     config.provider === "bedrock" &&
     config.modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART)
   ) {
-    return createBedrockAnthropic().tools.toolSearchBm25_20251119();
+    return {
+      name: "toolSearch",
+      tool: createBedrockAnthropic().tools.toolSearchBm25_20251119(),
+    };
   }
 
   if (
     config.provider === "anthropic" &&
     config.modelId.includes(ANTHROPIC_CLAUDE_MODEL_ID_PART)
   ) {
-    return createAnthropic().tools.toolSearchBm25_20251119();
+    return {
+      name: "toolSearch",
+      tool: createAnthropic().tools.toolSearchBm25_20251119(),
+    };
   }
 
   return undefined;

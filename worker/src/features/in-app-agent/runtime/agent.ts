@@ -1029,8 +1029,6 @@ export async function createAgUiStream(params: {
   });
 }
 
-const IN_APP_AGENT_TOOL_SEARCH_TOOL_NAME = "toolSearch";
-
 // Deferred tools stay out of the model context until the provider's tool
 // search returns them. Bedrock rejects a tool that has both `defer_loading`
 // and `cache_control`, so these tools must never carry a cache marker.
@@ -1389,8 +1387,8 @@ async function createMastraAdapter(params: {
     const tools: typeof availableTools = toolSearchTool
       ? {
           ...availableTools,
-          [IN_APP_AGENT_TOOL_SEARCH_TOOL_NAME]:
-            toolSearchTool as unknown as (typeof availableTools)[string],
+          [toolSearchTool.name]:
+            toolSearchTool.tool as unknown as (typeof availableTools)[string],
         }
       : availableTools;
     params.onToolsAvailable?.(tools);
