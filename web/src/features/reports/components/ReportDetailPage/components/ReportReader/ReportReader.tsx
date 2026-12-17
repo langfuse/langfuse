@@ -84,7 +84,7 @@ export function ReportReader({
   renderBlock: ComponentProps<typeof ReportDocument>["renderBlock"];
   reportsPath?: string;
   search?: string;
-  share?: ReportShareConfig;
+  share: ReportShareConfig | null;
   linkContext?: ReportLinkContext;
   resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
   onPeekEntity?: (target: ReportPeekTarget) => void;

@@ -118,7 +118,7 @@ export function ConnectedReportReader({
 
   const share = ((): ComponentProps<typeof ReportReader>["share"] => {
     const report = view.data;
-    if (!report || view.isPending) return undefined;
+    if (!report || view.isPending) return null;
     const isPending = shareMutation.isPending || unshareMutation.isPending;
 
     if (report.isOwner && (canCud || report.visibility === "PROJECT")) {
@@ -141,7 +141,7 @@ export function ConnectedReportReader({
       };
     }
 
-    return undefined;
+    return null;
   })();
 
   const resolvedEntities =

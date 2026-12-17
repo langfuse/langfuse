@@ -162,6 +162,7 @@ export const IssueTracker = meta.story({
     return (
       <ReportReader
         reportPath="/project/project-1/reports/support-issues"
+        share={null}
         linkContext={{
           projectId: "project-1",
           reportId: "support-issues",
@@ -352,6 +353,7 @@ export const ToolLoopRootCause = meta.story({
   render: () => (
     <ReportReader
       reportPath="/project/project-1/reports/tool-loop-root-cause"
+      share={null}
       state={{
         type: "ready",
         history: [
@@ -413,6 +415,7 @@ export const SortReplayPrivacy = meta.story({
       <span>Public report navigation sentinel</span>
       <ReportReader
         reportPath="/report"
+        share={null}
         state={{
           type: "ready",
           history: [],
@@ -493,6 +496,7 @@ export const RevisionDocumentLinks = meta.story({
   render: () => (
     <ReportReader
       reportPath="/report"
+      share={null}
       state={{
         type: "ready",
         history: [
@@ -635,6 +639,7 @@ export const EntityPillsAndSidebarOverflow = meta.story({
     return (
       <ReportReader
         reportPath="/project/proj-1/reports/rep-1"
+        share={null}
         linkContext={{ projectId: "proj-1", reportId: "rep-1" }}
         resolvedEntities={{
           traces: { "trace-1": "checkout-workflow" },
