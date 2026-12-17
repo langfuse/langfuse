@@ -99,8 +99,9 @@ describe("agent name snapshots", () => {
     expect(() => clearAgentNameSnapshots()).not.toThrow();
   });
 
-  it("remembers a lookup without names for a week, and one with names not at all", () => {
-    createNameSnapshotWriter(localStorage, "empty")([], NOW);
+  it("remembers a lookup that found no names for a week, and no other lookup", () => {
+    createNameSnapshotWriter(localStorage, "empty")([], NOW, true);
+    createNameSnapshotWriter(localStorage, "filtered")([], NOW);
     createNameSnapshotWriter(localStorage, "named")(["Researcher"], NOW);
     const day = 24 * 60 * 60_000;
 
@@ -110,6 +111,7 @@ describe("agent name snapshots", () => {
     expect(isNameSnapshotEmpty(localStorage, "empty", NOW + 7 * day)).toBe(
       false,
     );
+    expect(isNameSnapshotEmpty(localStorage, "filtered", NOW)).toBe(false);
     expect(isNameSnapshotEmpty(localStorage, "named", NOW)).toBe(false);
     expect(isNameSnapshotEmpty(localStorage, "unseen", NOW)).toBe(false);
   });

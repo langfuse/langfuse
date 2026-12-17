@@ -45,20 +45,20 @@ type DiscoveryCycle = {
   order: string[];
   knownEmpty: boolean;
   successful: Map<AgentNameKey, NameFacet[]>;
-  persist: (names: string[]) => void;
+  persist: (names: string[], empty: boolean) => void;
   generation: number;
 };
 
 function createDiscoveryCycle(scope: string, snapshot: boolean) {
   let order: string[] = [];
   let knownEmpty = false;
-  let persist = (_names: string[]) => {};
+  let persist = (_names: string[], _empty: boolean) => {};
   if (snapshot)
     try {
       order = readNameSnapshot(localStorage, scope, Date.now());
       knownEmpty = isNameSnapshotEmpty(localStorage, scope, Date.now());
       const write = createNameSnapshotWriter(localStorage, scope);
-      persist = (names) => write(names, Date.now());
+      persist = (names, empty) => write(names, Date.now(), empty);
     } catch {
       /* SSR and blocked browser storage use a cold visit. */
     }
@@ -138,6 +138,7 @@ export function useAgentDiscovery(
           ).map((agent) => agent.name);
           cycle.persist(
             cycle.order.filter((name) => !isCappedFacetValue(name)),
+            cycle.order.length === 0,
           );
         }
         return values;
