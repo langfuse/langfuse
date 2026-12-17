@@ -15,10 +15,8 @@ import {
   getScoreDataTypeExplanation,
   splitScoreDataTypeIcon,
 } from "@/src/features/scores/lib/scoreColumns";
-import {
-  formatScoreColumnAggregate,
-  formatScoreValue,
-} from "@/src/features/experiments/fns/formatScoreColumnAggregate";
+import { formatScoreColumnAggregate } from "@/src/features/experiments/fns/formatScoreColumnAggregate";
+import { formatScoreValue } from "@/src/features/experiments/fns/formatScoreValue";
 import {
   summariseScoreColumn,
   type ScoreColumnDataType,
