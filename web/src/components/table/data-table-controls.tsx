@@ -140,7 +140,6 @@ export function useDataTableControls() {
   return context;
 }
 
-/** @internal */
 export interface QueryFilter {
   filters: UIFilter[];
   expanded: string[];
@@ -525,6 +524,7 @@ export function DataTableControls({
           hasLoadError={filter.hasLoadError}
           isRetrying={filter.isRetrying}
           onRetry={filter.onRetry}
+          noCapture={filter.noCapture}
         />
       );
     }
@@ -1231,6 +1231,7 @@ interface CategoricalFacetProps extends BaseFacetProps {
   hasLoadError?: boolean;
   isRetrying?: boolean;
   onRetry?: () => void;
+  noCapture?: boolean;
   textFilters?: TextFilterEntry[];
   onTextFilterAdd?: (
     operator: "contains" | "does not contain",
@@ -1317,6 +1318,8 @@ interface FilterAccordionItemProps {
   disabledReason?: string;
   readOnly?: boolean;
   onReset?: () => void;
+  /** Keeps the facet, values included, out of session replay. */
+  noCapture?: boolean;
 }
 
 function FilterAccordionItem({
@@ -1330,10 +1333,12 @@ function FilterAccordionItem({
   disabledReason,
   readOnly,
   onReset,
+  noCapture,
 }: FilterAccordionItemProps) {
   return (
     <FilterAccordionItemPrimitive
       value={filterKey}
+      className={noCapture ? "ph-no-capture" : undefined}
       // No padding here: the row rhythm lives on the STICKY header instead, so
       // a header keeps the same gap above it pinned as it had at rest — padding
       // on this wrapper scrolls away with it and the gap would shift.
@@ -1436,6 +1441,7 @@ export function CategoricalFacet({
   hasLoadError,
   isRetrying,
   onRetry,
+  noCapture,
 }: CategoricalFacetProps) {
   const capture = usePostHogClientCapture();
   const { tableName } = useContext(ControlsContext) ?? {};
@@ -1496,6 +1502,7 @@ export function CategoricalFacet({
       disabledReason={disabledReason}
       readOnly={conditionCount !== undefined}
       onReset={onReset}
+      noCapture={noCapture}
     >
       {conditionCount !== undefined ? (
         <p className="text-muted-foreground px-3 py-1 text-xs">

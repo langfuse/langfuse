@@ -4,7 +4,10 @@ import { eventsSearchRegistry } from "../config/eventsSearchRegistry";
 import { withKeyedFieldOptions } from "@/src/features/search-bar/lib/fields";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
+import { AgentNamesProvider } from "@/src/features/agents/components/AgentNamesProvider";
 import { AgentSearchBarRow } from "@/src/features/agents/components/AgentSearchBarRow";
+import { AgentSidebarControls } from "@/src/features/agents/components/AgentSidebarControls";
+import { activeAgentFacetColumns } from "@/src/features/agents/lib/agentSidebarFacets";
 import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
 import {
   agentChartSearchFieldReason,
@@ -24,10 +27,7 @@ import { EmptyValue } from "@/src/components/design-system/table/components/Empt
 import { DataTable } from "@/src/components/table/data-table";
 import { TRACING_PAGE_SIZE_OPTIONS } from "@/src/components/table/DataTablePagination";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
-import {
-  DataTableControlsProvider,
-  DataTableControls,
-} from "@/src/components/table/data-table-controls";
+import { DataTableControlsProvider } from "@/src/components/table/data-table-controls";
 import { ResizableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import isEqual from "lodash/isEqual";
@@ -681,6 +681,18 @@ export default function ObservationsEventsTable({
     [onAppRootExplicitFilterStateChange, resetPin],
   );
 
+  // Grammar search bar: an additional editor that coexists with the facet
+  // sidebar, and the two stay in sync. The sidebar's FilterState (+ the table's
+  // full-text search) remains the single source of truth — the bar reads from
+  // and writes to it. Only the legacy toolbar search field is replaced
+  // (full-text search — bare text and content:/input:/output: — goes inline in
+  // the bar); the sidebar and time/refresh controls stay.
+  const searchBarMode = showSearchBar && !externalFilterState;
+  const canViewAgents = useCanViewAgents(projectId);
+  const agentSearchEnabled = canViewAgents && Boolean(onAgentScopeChange);
+  // The sidebar shows the agent scope wherever the search bar accepts it.
+  const agentSidebarEnabled = agentSearchEnabled && searchBarMode;
+
   // Route-state half of the sidebar filters, ahead of the facet-options query
   // so the same state that scopes the rows can refine the counts (LFE-14489).
   const filterStateOptions: UseSidebarFilterStateOptions = useMemo(() => {
@@ -688,6 +700,9 @@ export default function ObservationsEventsTable({
       implicitDefaultConfig: implicitEnvironmentConfig(showAllEnvironments),
       defaultExplicitFilterState: appRootDefault.defaultExplicitFilterState,
       onExplicitFilterStateChange,
+      externallyActiveColumns: agentSidebarEnabled
+        ? activeAgentFacetColumns(agentScope)
+        : undefined,
     };
 
     if (peekContext) {
@@ -718,6 +733,7 @@ export default function ObservationsEventsTable({
   }, [
     tableStatePolicy.filterStateLocation,
     agentScope,
+    agentSidebarEnabled,
     peekContext,
     projectId,
     userId,
@@ -730,7 +746,6 @@ export default function ObservationsEventsTable({
     eventsFilterConfig,
     filterStateOptions,
   );
-  const canViewAgents = useCanViewAgents(projectId);
   // Older pilot links may store the virtual run selection in `filter`.
   // Absorb it into the request scope before any native filter reaches a read.
   const legacyAgentSelection = splitAgentSearchFilters(
@@ -875,14 +890,6 @@ export default function ObservationsEventsTable({
     requestColumns(queryFilter.expanded);
   }, [queryFilter.expanded, requestColumns]);
 
-  // Grammar search bar: an additional editor that coexists with the facet
-  // sidebar, and the two stay in sync. The sidebar's FilterState (+ the table's
-  // full-text search) remains the single source of truth — the bar reads from
-  // and writes to it. Only the legacy toolbar search field is replaced
-  // (full-text search — bare text and content:/input:/output: — goes inline in
-  // the bar); the sidebar and time/refresh controls stay.
-  const searchBarMode = showSearchBar && !externalFilterState;
-  const agentSearchEnabled = canViewAgents && Boolean(onAgentScopeChange);
   const searchRegistry = useMemo(() => {
     const base = eventsSearchRegistry(
       [
@@ -2224,7 +2231,8 @@ export default function ObservationsEventsTable({
       (queryFilter.explicitFilterState ?? []).map((filter) => filter.column),
     ).size +
     (searchQuery && searchQuery.trim().length > 0 ? 1 : 0) +
-    (agentSearchEnabled && effectiveAgentScope ? 1 : 0);
+    (agentSearchEnabled && effectiveAgentScope?.name ? 1 : 0) +
+    (agentSearchEnabled && effectiveAgentScope?.requireRun ? 1 : 0);
 
   const noResultsMessage = useMemo(() => {
     if (effectiveAgentScope?.requireRun === true)
@@ -2232,7 +2240,7 @@ export default function ObservationsEventsTable({
     return undefined;
   }, [effectiveAgentScope?.requireRun]);
 
-  return (
+  const table = (
     <DataTableControlsProvider tableName={eventsFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
         {showControlsInPageHeader && showToolbar && !isMobile && (
@@ -2267,12 +2275,6 @@ export default function ObservationsEventsTable({
                 (searchBarMode ? (
                   <div className="flex min-w-0 flex-col gap-2">
                     <AgentSearchBarRow
-                      agentEnabled={agentSearchEnabled}
-                      dateRange={chartTimeWindow}
-                      rangeToken={rangeToString(timeRange)}
-                      agentScope={effectiveAgentScope}
-                      onAgentScopeChange={onAgentScopeChange}
-                      dropdownPlacement="inline"
                       size={showControlsInPageHeader ? "large" : "default"}
                       key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                       registry={searchRegistry}
@@ -2378,8 +2380,10 @@ export default function ObservationsEventsTable({
               }
               facets={
                 showFilterSidebar && (
-                  <DataTableControls
+                  <AgentSidebarControls
                     key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
+                    agentScope={effectiveAgentScope}
+                    onAgentScopeChange={onAgentScopeChange}
                     queryFilter={queryFilter}
                     filterWithAI={sidebarAiFiltersEnabled}
                     blockedColumnReason={
@@ -2421,16 +2425,6 @@ export default function ObservationsEventsTable({
               <div className="flex min-w-0 items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <AgentSearchBarRow
-                    agentEnabled={agentSearchEnabled}
-                    dateRange={chartTimeWindow}
-                    rangeToken={rangeToString(timeRange)}
-                    agentScope={effectiveAgentScope}
-                    onAgentScopeChange={onAgentScopeChange}
-                    dropdownPlacement={
-                      showControlsInPageHeader && showToolbar
-                        ? "header"
-                        : "none"
-                    }
                     size={showControlsInPageHeader ? "large" : "default"}
                     key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                     registry={searchRegistry}
@@ -2682,8 +2676,10 @@ export default function ObservationsEventsTable({
               so it is not rendered inline here (leaving only the table content
               in the layout). */}
           {showFilterSidebar && !isMobile && (
-            <DataTableControls
+            <AgentSidebarControls
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
+              agentScope={effectiveAgentScope}
+              onAgentScopeChange={onAgentScopeChange}
               queryFilter={queryFilter}
               filterWithAI={sidebarAiFiltersEnabled}
               // In chart mode, block filters the chart can't apply — active or
@@ -2903,6 +2899,17 @@ export default function ObservationsEventsTable({
         />
       )}
     </DataTableControlsProvider>
+  );
+
+  return (
+    <AgentNamesProvider
+      projectId={projectId}
+      enabled={agentSidebarEnabled}
+      dateRange={chartTimeWindow}
+      rangeToken={rangeToString(timeRange)}
+    >
+      {table}
+    </AgentNamesProvider>
   );
 }
 

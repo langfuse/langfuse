@@ -38,7 +38,38 @@ export type AgentDiscoveryOptions = {
   snapshot?: boolean;
 };
 
-/** One mounted discovery cycle owns display order; successful facets never move an existing link. */
+type DiscoveryCycle = {
+  scope: string;
+  snapshot: boolean;
+  order: string[];
+  successful: Map<AgentNameKey, NameFacet[]>;
+  persist: (names: string[]) => void;
+  generation: number;
+};
+
+function createDiscoveryCycle(scope: string, snapshot: boolean) {
+  let order: string[] = [];
+  let persist = (_names: string[]) => {};
+  if (snapshot)
+    try {
+      order = readNameSnapshot(localStorage, scope, Date.now());
+      const write = createNameSnapshotWriter(localStorage, scope);
+      persist = (names) => write(names, Date.now());
+    } catch {
+      /* SSR and blocked browser storage use a cold visit. */
+    }
+  const cycle: DiscoveryCycle = {
+    scope,
+    snapshot,
+    order,
+    successful: new Map(),
+    persist,
+    generation: 0,
+  };
+  return cycle;
+}
+
+/** One discovery cycle per scope owns display order; successful facets never move an existing link. */
 export function useAgentDiscovery(
   projectId: string,
   scope: string,
@@ -47,24 +78,16 @@ export function useAgentDiscovery(
 ) {
   const utils = api.useUtils();
   const queryClient = useQueryClient();
-  const [cycle] = useState(() => {
-    let order: string[] = [];
-    let persist = (_names: string[]) => {};
-    if (snapshot)
-      try {
-        order = readNameSnapshot(localStorage, scope, Date.now());
-        const write = createNameSnapshotWriter(localStorage, scope);
-        persist = (names) => write(names, Date.now());
-      } catch {
-        /* SSR and blocked browser storage use a cold visit. */
-      }
-    return {
-      order,
-      successful: new Map<AgentNameKey, NameFacet[]>(),
-      persist,
-      generation: 0,
-    };
-  });
+  const [mounted, setCycle] = useState(() =>
+    createDiscoveryCycle(scope, snapshot),
+  );
+  // An owner that stays mounted across scopes starts a new cycle; reads
+  // already in flight keep the cycle they started with.
+  const cycle =
+    mounted.scope === scope && mounted.snapshot === snapshot
+      ? mounted
+      : createDiscoveryCycle(scope, snapshot);
+  if (cycle !== mounted) setCycle(cycle);
   const queryKeys = AGENT_NAME_KEYS.map((key) => [
     "agents.names",
     scope,
