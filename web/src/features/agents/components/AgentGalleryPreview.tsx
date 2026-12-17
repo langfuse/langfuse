@@ -1,14 +1,11 @@
-import { type PointerEvent, useId, useMemo } from "react";
+import { useId } from "react";
 import Link from "next/link";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
-import { ChartMarkTooltip } from "@/src/components/design-system/charts/ChartMarkTooltip/ChartMarkTooltip";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { prepareTimeAxis } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 import { formatLatency } from "@/src/fns/formatting/formatLatency.pure";
 import { formatDistanceToNow } from "date-fns";
 import { Card } from "@/src/components/design-system/Card/Card";
 import {
-  activityTimes,
   activityValues,
   agentCostText,
   AGENT_RUN_RECIPES,
@@ -129,86 +126,6 @@ function smoothed(values: number[] | null) {
   return { points, line };
 }
 
-/** Inside a trend drawing: the chart tooltip, hover line and dot for the interval under the pointer. */
-function TrendHover({
-  points,
-  values,
-  scope,
-}: {
-  points: { x: number; y: number }[];
-  values: number[];
-  scope: GalleryScope;
-}) {
-  const { times, formatTooltip } = useMemo(() => {
-    const times = activityTimes(scope.range);
-    return { times, formatTooltip: prepareTimeAxis(times).formatTooltip };
-  }, [scope.range]);
-  return (
-    <ChartMarkTooltip>
-      {({ activeIndex, hideTooltip, getMarkProps }) => {
-        const active =
-          activeIndex === undefined ? undefined : points[activeIndex];
-        const track = (event: PointerEvent<SVGRectElement>) => {
-          const bounds = event.currentTarget.getBoundingClientRect();
-          const index = Math.min(
-            points.length - 1,
-            Math.max(
-              0,
-              Math.round(
-                ((event.clientX - bounds.left) / bounds.width) *
-                  (points.length - 1),
-              ),
-            ),
-          );
-          const point = points[index];
-          const time = times[index];
-          if (!point) return;
-          getMarkProps({
-            index,
-            heading: time !== undefined ? formatTooltip(time) : undefined,
-            point,
-            label: scope.measure === "runs" ? "Runs" : "Traces",
-            value: (values[index] ?? 0).toLocaleString(),
-          }).onPointerMove(event);
-        };
-        return (
-          <>
-            {active && (
-              <g className="text-foreground" pointerEvents="none">
-                <line
-                  x1={active.x}
-                  x2={active.x}
-                  y1={0}
-                  y2={32}
-                  stroke="currentColor"
-                  strokeOpacity={0.35}
-                  strokeDasharray="3 3"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <path
-                  d={"M" + active.x + "," + active.y + " h0.01"}
-                  stroke="currentColor"
-                  strokeWidth={6}
-                  strokeLinecap="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </g>
-            )}
-            <rect
-              width={100}
-              height={32}
-              fill="transparent"
-              onPointerEnter={track}
-              onPointerMove={track}
-              onPointerLeave={hideTooltip}
-            />
-          </>
-        );
-      }}
-    </ChartMarkTooltip>
-  );
-}
-
 const FAINT_SIZES = {
   wide: "h-8 w-full",
   inline: "h-6 w-32 shrink-0",
@@ -219,11 +136,8 @@ const FAINT_SIZES = {
 function FaintTrend({
   values,
   size,
-  scope,
 }: TrendValues & {
   size: keyof typeof FAINT_SIZES;
-  /** Given, the trend answers the pointer with the interval under it. */
-  scope?: GalleryScope;
 }) {
   const { points, line } = smoothed(values);
   return (
@@ -244,9 +158,6 @@ function FaintTrend({
           vectorEffect="non-scaling-stroke"
         />
       )}
-      {scope && values && points.length > 1 && (
-        <TrendHover points={points} values={values} scope={scope} />
-      )}
     </svg>
   );
 }
@@ -262,11 +173,9 @@ function LineTrend({
   values,
   tone,
   height,
-  scope,
 }: TrendValues & {
   tone: keyof typeof LINE_TONES;
   height: LineHeight;
-  scope: GalleryScope;
 }) {
   const id = "agent-trend-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const { points, line } = smoothed(values);
@@ -311,9 +220,6 @@ function LineTrend({
           />
         </g>
       )}
-      {values && points.length > 1 && (
-        <TrendHover points={points} values={values} scope={scope} />
-      )}
     </svg>
   );
 }
@@ -349,12 +255,7 @@ function SoftItem({ item, scope }: ItemProps) {
             <Metrics item={item} scope={scope} cost={cost} />
           </span>
         </span>
-        <LineTrend
-          tone="lighter"
-          values={trend.values}
-          height="xs"
-          scope={scope}
-        />
+        <LineTrend tone="lighter" values={trend.values} height="xs" />
       </Link>
     </div>
   );
@@ -391,7 +292,7 @@ function CompactItem({
           </span>
           <Metrics item={item} scope={scope} cost={cost} />
         </span>
-        <FaintTrend values={trend.values} size="mini" scope={scope} />
+        <FaintTrend values={trend.values} size="mini" />
       </Link>
     </div>
   );
@@ -474,12 +375,7 @@ function PlusRow({ item, scope }: ItemProps) {
           </div>
         </div>
         <div className="w-48 shrink-0">
-          <LineTrend
-            values={trend.values}
-            tone="light"
-            height="sm"
-            scope={scope}
-          />
+          <LineTrend values={trend.values} tone="light" height="sm" />
         </div>
       </Link>
     </li>
