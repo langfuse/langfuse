@@ -74,17 +74,11 @@ struct BufferedResponseContext<'a> {
     is_sse: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TelemetryCaptureMode {
-    Disabled,
-    UsageOnly,
-    Full,
-}
-
 #[derive(Clone, Copy)]
 struct BufferedResponseOptions {
     is_success_status: bool,
-    telemetry_mode: TelemetryCaptureMode,
+    needs_telemetry: bool,
+    include_content: bool,
 }
 
 pub(crate) async fn handle_mcp_post(
@@ -563,7 +557,8 @@ async fn handle_buffered_upstream_response(
 
     let options = BufferedResponseOptions {
         is_success_status: upstream_status.is_success(),
-        telemetry_mode: telemetry_capture_mode(&telemetry_session),
+        needs_telemetry: telemetry_session.is_active(),
+        include_content: telemetry_session.is_full_ingestion(),
     };
     let body_len = body_bytes.len();
     let method_owned = ctx.method.to_owned();
@@ -618,16 +613,6 @@ async fn handle_buffered_upstream_response(
         ctx.execution_limits.stall_timeout,
         reservation,
     )
-}
-
-fn telemetry_capture_mode(telemetry_session: &McpTelemetrySession) -> TelemetryCaptureMode {
-    if !telemetry_session.is_active() {
-        TelemetryCaptureMode::Disabled
-    } else if telemetry_session.is_full_ingestion() {
-        TelemetryCaptureMode::Full
-    } else {
-        TelemetryCaptureMode::UsageOnly
-    }
 }
 
 #[expect(
@@ -722,11 +707,9 @@ fn process_buffered_response(
     if body_bytes.is_empty() {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
-    let needs_telemetry = options.telemetry_mode != TelemetryCaptureMode::Disabled;
-    let include_content = options.telemetry_mode == TelemetryCaptureMode::Full;
     let filter_required =
         options.is_success_status && needs_response_filtering(method, server, tool_policy);
-    if !filter_required && !needs_telemetry {
+    if !filter_required && !options.needs_telemetry {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
     let Ok(mut json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
@@ -750,9 +733,9 @@ fn process_buffered_response(
     } else {
         body_bytes
     };
-    let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
+    let (rpc_is_error, rpc_error_message, output) = if options.needs_telemetry {
         let (is_error, error_message, output) =
-            extract_response_outcome(&mut json_value, include_content);
+            extract_response_outcome(&mut json_value, options.include_content);
         let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
             .then_some(output)
             .flatten();
