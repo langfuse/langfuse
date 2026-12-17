@@ -35,7 +35,7 @@ export function AgentGalleryCard({
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId,
-      agentScope: { name: agent.name, requireRun: true },
+      agentScope: { name: agent.name, selection: "runs" },
       version: "v2",
       query: agentQuery(range, "runs"),
     },

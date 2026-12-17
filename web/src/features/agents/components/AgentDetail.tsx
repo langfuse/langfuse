@@ -42,11 +42,6 @@ const SEARCH_REGISTRY = {
 const SCOPE_REGISTRY = withAgentSearchField(SEARCH_REGISTRY);
 const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
 const PAGE_SIZE = 20;
-type Rows = "runs" | "observations";
-
-/** Runs are recorded execution starts; observations are everything carrying the agent's name. */
-const scopeOf = (rows: Rows, name: string): AgentScope =>
-  rows === "runs" ? { name, requireRun: true } : { name };
 
 /** One agent: its card, its numbers with a chart, and its runs or observations as a searchable list. */
 export function AgentDetail({
@@ -73,7 +68,6 @@ export function AgentDetail({
     stateLocation: "url",
   });
   const search = useFullTextSearch();
-  const scope = scopeOf(rows, name);
   const filters = useMemo(
     () => splitAgentSearchFilters(core.filterState, false).filters,
     [core.filterState],
@@ -82,13 +76,21 @@ export function AgentDetail({
     () => agentDashboardFilters(filters, cardPick),
     [filters, cardPick],
   );
+  const picked = agentDrilldownPick(filters);
+  const scope: AgentScope = { name };
+  if (rows === "runs") scope.selection = "runs";
+  else if (
+    (cardPick === "model" || cardPick === "tool") &&
+    picked[cardPick] !== null
+  )
+    scope.selection = "attributed";
   const listFilters = useMemo(
     () => [...filters, ...(rows === "runs" ? AGENT_TRACE_ID_FILTER : [])],
     [filters, rows],
   );
   const options = useEventsFilterOptions({
     projectId,
-    agentScope: scope,
+    agentScope: { name },
     startTimeFilter: agentTimeFilter(range),
     refiningFilter: filters,
     lazy: true,
@@ -101,11 +103,8 @@ export function AgentDetail({
   // The scope is shown in the bar, locked.
   const scopeQuery = useMemo(
     () =>
-      lockedQuery(
-        projectAgentSearchFilters([], name, rows === "runs"),
-        SCOPE_REGISTRY,
-      ),
-    [name, rows],
+      lockedQuery(projectAgentSearchFilters([], name, false), SCOPE_REGISTRY),
+    [name],
   );
   // A changed list starts at its first page with no row open.
   const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
@@ -136,7 +135,7 @@ export function AgentDetail({
           ),
       }}
       mark={mark}
-      picked={agentDrilldownPick(filters)}
+      picked={picked}
       onPick={togglePick}
     >
       <div className="flex items-center gap-3">
@@ -199,9 +198,19 @@ export function AgentDetail({
           />
         </div>
         <Button
-          text="Open Tracing"
+          text={
+            scope.selection === "attributed"
+              ? "All named observations"
+              : "Open Tracing"
+          }
           variant="outline"
-          href={agentRowsHref(projectId, scope, range, listFilters, search)}
+          href={agentRowsHref(
+            projectId,
+            scope,
+            range,
+            scope.selection === "attributed" ? dashboardFilters : listFilters,
+            search,
+          )}
         />
       </div>
       <div className="grid flex-1 grid-cols-1">

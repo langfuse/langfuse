@@ -7,6 +7,7 @@ import {
 export type FanOutMeasure = "traces" | "runs";
 /** What one trace shows: the agents it enters through and each caller and callee pair, once, with their runs. */
 export type FanOutTrace = {
+  inferred?: boolean;
   entries: Array<{ name: string; runs: number }>;
   pairs: Array<{ from: string; to: string; runs: number }>;
 };

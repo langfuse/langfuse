@@ -1,3 +1,4 @@
+import { useSession } from "next-auth/react";
 import { useQuery } from "@tanstack/react-query";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { readRecentAgentCalls } from "../lib/nativeAgentReads";
@@ -8,9 +9,11 @@ export function useAgentRecentCalls(
   range: AbsoluteTimeRange,
 ) {
   const reader = useNativeAgentReader();
+  const { data } = useSession();
   return useQuery({
     queryKey: [
       "agents.calls.native",
+      data?.user?.id,
       projectId,
       range.from.toISOString(),
       range.to.toISOString(),

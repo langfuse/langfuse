@@ -135,7 +135,7 @@ export function AgentSplitView({
   const agents = page.filter(openable);
   const unresolved = page.filter((agent) => !openable(agent));
   const router = useRouter();
-  const measure = router.query.count === "runs" ? "runs" : "traces";
+  const measure = router.query.count === "traces" ? "traces" : "runs";
   const data = typeof router.query.data === "string" ? router.query.data : "";
   const view = agentViewOf(router.query);
   const boxed = agentBoxedOf(router.query);
@@ -148,7 +148,7 @@ export function AgentSplitView({
       ? "&sort=" + encodeURIComponent(router.query.sort)
       : "") +
     (data ? "&data=" + encodeURIComponent(data) : "") +
-    (measure === "runs" ? "&count=runs" : "");
+    (measure === "traces" ? "&count=traces" : "");
   const counts = useAgentListCounts(
     projectId,
     agents.map((agent) => agent.name),

@@ -75,7 +75,11 @@ export function AgentStatChart({
       label: "Latency",
       unit: "milliseconds",
       missingValue: "gap",
-      content: agentQueryContent(latency, context.unsupported),
+      content:
+        agentQueryContent(latency, context.unsupported) ??
+        (dashboard.runs.recorded === 0
+          ? { type: "empty", message: "Latency requires recorded runs" }
+          : undefined),
     },
     Cost: {
       chartType: "BAR_TIME_SERIES",
@@ -104,8 +108,20 @@ export function AgentStatChart({
           selected={selected}
           onSelect={setSelected}
         />
-        <div className="h-64 px-4 pt-8 pb-4">
-          <div className="relative size-full">
+        <div className="flex h-64 flex-col px-4 pt-2 pb-4">
+          <div className="text-muted-foreground min-h-6 text-xs">
+            {selected === "Runs" && Boolean(dashboard.runs.inferred) && (
+              <span>
+                {dashboard.runs.inferred} inferred · One per trace without a
+                recorded start in this period
+              </span>
+            )}
+            {(selected === "Latency p95" || selected === "Error rate") &&
+              Boolean(dashboard.runs.inferred) &&
+              "Recorded runs only"}
+            {selected === "Cost" && "Recorded generation costs only"}
+          </div>
+          <div className="relative min-h-0 flex-1">
             <div className="absolute inset-0">
               <AgentChart key={selected} {...chart} />
             </div>

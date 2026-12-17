@@ -34,7 +34,10 @@ export function AgentSortMenu() {
       items={SORT_OPTIONS.map((option) => ({
         type: "radio" as const,
         id: option.value,
-        title: option.label,
+        title:
+          option.value === "traces" && router.query.count !== "traces"
+            ? "Runs"
+            : option.label,
         checked: value === option.value,
         onSelect: () => pick(option.value),
       }))}

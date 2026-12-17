@@ -23,7 +23,7 @@ export function orderByAgentCount<T extends { name: string }>(
 
 /**
  * Whole-period number per agent name, read up front so a list can sort by it:
- * distinct traces, or recorded execution starts.
+ * distinct traces, or recorded and inferred runs.
  */
 export function useAgentListCounts(
   projectId: string,
@@ -55,7 +55,7 @@ export function useAgentListCounts(
             {
               projectId,
               agentScope:
-                measure === "runs" ? { name, requireRun: true } : { name },
+                measure === "runs" ? { name, selection: "runs" } : { name },
               filter: [...agentTimeFilter(range), ...AGENT_TRACE_ID_FILTER],
               searchQuery: null,
               searchType: ["id", "content"],

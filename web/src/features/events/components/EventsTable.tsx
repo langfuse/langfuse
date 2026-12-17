@@ -752,10 +752,13 @@ export default function ObservationsEventsTable({
     externalFilterState ?? filterCore.filterState,
     canViewAgents,
   );
-  const effectiveAgentScope = agentScopeFromSelection(
-    agentScope?.name ?? legacyAgentSelection.agentName,
-    agentScope?.requireRun === true || legacyAgentSelection.requireRun === true,
-  );
+  const effectiveAgentScope = agentScope?.selection
+    ? agentScope
+    : agentScopeFromSelection(
+        agentScope?.name ?? legacyAgentSelection.agentName,
+        agentScope?.requireRun === true ||
+          legacyAgentSelection.requireRun === true,
+      );
 
   // Embed scoping (user detail tabs, prompt linked generations): these
   // conditions bound the row query, so they refine the facet counts too.
@@ -842,7 +845,9 @@ export default function ObservationsEventsTable({
     requestColumns,
   } = useEventsFilterOptions({
     projectId,
-    agentScope: effectiveAgentScope,
+    agentScope: effectiveAgentScope?.selection
+      ? { name: effectiveAgentScope.name }
+      : effectiveAgentScope,
     startTimeFilter: facetStartTimeFilter,
     refiningFilter: facetRefiningFilter,
     // "Total ≈ X" rides the facet scan (uniq(span_id) over facetRefiningFilter); skip for embedded/preview tables.
@@ -2131,16 +2136,25 @@ export default function ObservationsEventsTable({
               spanId: observation.id, // span_id maps to id
               parentSpanId: observation.parentObservationId ?? undefined,
               startTime: observation.startTime,
-              endTime: observation.endTime ?? undefined,
+              endTime: observation.isInferred
+                ? undefined
+                : (observation.endTime ?? undefined),
               timeToFirstToken: observation.timeToFirstToken ?? undefined,
               scores: observation.scores ?? {},
-              latency: observation.latency ?? undefined,
+              latency: observation.isInferred
+                ? undefined
+                : (observation.latency ?? undefined),
               totalCost: observation.totalCost ?? undefined,
               cost: {
                 inputCost: observation.inputCost ?? undefined,
                 outputCost: observation.outputCost ?? undefined,
               },
-              name: observation.name ?? undefined,
+              name: observation.isInferred
+                ? "Inferred · " +
+                  (observation.traceName ||
+                    observation.name ||
+                    observation.traceId)
+                : (observation.name ?? undefined),
               version: observation.version ?? "",
               release: observation.release ?? "",
               providedModelName: observation.model ?? "",

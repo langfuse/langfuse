@@ -4,6 +4,7 @@ type Traces = Awaited<ReturnType<typeof readRecentAgentCalls>>["traces"];
 export type AgentPath = {
   agents: string[];
   traces: number;
+  inferred: number;
   example: { traceId: string; observationId: string; startTime: string };
 };
 
@@ -19,9 +20,11 @@ export function topAgentPaths(traces: Traces, limit: number) {
       const path = counts.get(key) ?? {
         agents,
         traces: 0,
+        inferred: 0,
         example: { traceId: trace.traceId, observationId, startTime },
       };
       path.traces++;
+      if (trace.inferred) path.inferred++;
       counts.set(key, path);
     }
   }

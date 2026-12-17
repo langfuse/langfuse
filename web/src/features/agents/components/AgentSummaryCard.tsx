@@ -123,6 +123,10 @@ export function AgentSummaryCard({
                 formatUsd(cost.total, { style: "adaptive" })}
           </span>
         </div>
+        <p className="text-muted-foreground text-xs">
+          Recorded costs for named model calls and calls beneath a named agent,
+          directly or through one step.
+        </p>
         {priced && (
           <span
             aria-hidden

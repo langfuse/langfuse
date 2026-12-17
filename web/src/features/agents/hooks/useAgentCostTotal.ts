@@ -40,7 +40,7 @@ export function useAgentCostTotal(
             utils.dashboard.executeQuery.fetch(
               {
                 projectId,
-                agentScope: { name },
+                agentScope: { name, selection: "attributed" },
                 version: "v2",
                 query: agentQuery(range, "cost"),
               },

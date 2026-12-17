@@ -54,7 +54,7 @@ function useAgentTrend(scope: GalleryScope, name: string) {
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId: scope.projectId,
-      agentScope: runs ? { name, requireRun: true } : { name },
+      agentScope: runs ? { name, selection: "runs" } : { name },
       version: "v2",
       query: agentQuery(scope.range, runs ? "runs" : "traces"),
     },
@@ -79,7 +79,7 @@ function useAgentCost(scope: GalleryScope, name: string, enabled: boolean) {
   const cost = useScheduledDashboardExecuteQuery(
     {
       projectId: scope.projectId,
-      agentScope: { name },
+      agentScope: { name, selection: "attributed" },
       version: "v2",
       query: agentQuery(scope.range, "cost"),
     },
@@ -516,7 +516,7 @@ function useAgentRows(scope: GalleryScope, name: string, kind: AgentRecipe) {
     {
       projectId: scope.projectId,
       agentScope: AGENT_RUN_RECIPES.has(kind)
-        ? { name, requireRun: true }
+        ? { name, selection: "recorded" }
         : { name },
       version: "v2",
       query: agentQuery(scope.range, kind),
