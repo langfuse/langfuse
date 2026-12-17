@@ -406,6 +406,7 @@ const events = {
   // props carry user content.
   version_update: ["banner_shown", "reload_clicked", "dismissed"],
   notification: ["click_link", "dismiss_notification"],
+  reports: ["export_markdown"],
   // User-visible toast denominator. Metadata only: `path` is a static tRPC
   // procedure, `operation` is a static action id, and `errorId` is the opaque
   // ID shown in the toast. Never send toast text or error payloads.

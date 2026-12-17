@@ -226,6 +226,11 @@ export const IssueTracker = meta.story({
             jsonl: issueBlocks.map((block) => JSON.stringify(block)).join("\n"),
           },
         }}
+        exportActions={{
+          status: "idle",
+          onDownloadMarkdown: () => {},
+          onCopyMarkdown: () => {},
+        }}
         renderBlock={(block) =>
           block.schema === "table@1" && !("source" in block.props) ? (
             <ReportBlockView
@@ -372,6 +377,11 @@ export const ToolLoopRootCause = meta.story({
             .map((block) => JSON.stringify(block))
             .join("\n"),
         },
+      }}
+      exportActions={{
+        status: "idle",
+        onDownloadMarkdown: () => {},
+        onCopyMarkdown: () => {},
       }}
       renderBlock={(block) =>
         block.schema === "table@1" && !("source" in block.props) ? (
