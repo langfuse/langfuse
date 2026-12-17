@@ -262,6 +262,7 @@ function ExperimentsMultiSelectActionMenu({
     <>
       {queuedEvaluation.status.kind === "started" ? (
         <QueuedEvaluationStatus
+          ref={queuedEvaluation.setStatusRef}
           projectId={projectId}
           label={queuedEvaluation.status.label}
           onDismiss={queuedEvaluation.dismiss}

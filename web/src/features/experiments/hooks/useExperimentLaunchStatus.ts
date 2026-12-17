@@ -13,11 +13,61 @@ type ScopedExperimentLaunch = {
   href?: string;
 };
 
+const FOCUSABLE_SELECTOR = [
+  "button:not([disabled])",
+  "a[href]",
+  'input:not([disabled]):not([type="hidden"])',
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+function isFocusableCandidate(candidate: Element): candidate is HTMLElement {
+  if (!(candidate instanceof HTMLElement)) return false;
+  if (candidate.closest('[inert], [aria-hidden="true"]')) return false;
+  if (candidate.getClientRects().length === 0) return false;
+  return window.getComputedStyle(candidate).visibility !== "hidden";
+}
+
+function findNearestFocusableOutside(
+  statusEl: HTMLElement,
+): HTMLElement | null {
+  let ancestor = statusEl.parentElement;
+  while (
+    ancestor &&
+    ancestor !== document.body &&
+    ancestor !== document.documentElement
+  ) {
+    const candidates = Array.from(
+      ancestor.querySelectorAll(FOCUSABLE_SELECTOR),
+    ).filter(
+      (node): node is HTMLElement =>
+        !statusEl.contains(node) &&
+        !node.contains(statusEl) &&
+        isFocusableCandidate(node),
+    );
+
+    if (candidates.length > 0) {
+      const preceding = candidates.filter(
+        (candidate) =>
+          candidate.compareDocumentPosition(statusEl) ===
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      return preceding.at(-1) ?? candidates[0] ?? null;
+    }
+
+    ancestor = ancestor.parentElement;
+  }
+
+  return null;
+}
+
 export function useExperimentLaunchStatus(scopeKey: string | undefined) {
   const [launched, setLaunched] = useState<ScopedExperimentLaunch | null>(null);
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusElementRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const hasTriggerRef = useRef(false);
   const shouldRestoreTriggerFocusRef = useRef(false);
   const shouldFocusStatusOnMountRef = useRef(false);
 
@@ -31,13 +81,16 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
   const captureFocusBeforeHide = () => {
     shouldFocusStatusOnMountRef.current = false;
     const active = document.activeElement;
-    if (
-      active instanceof Node &&
-      statusElementRef.current !== null &&
-      statusElementRef.current.contains(active)
-    ) {
+    const statusEl = statusElementRef.current;
+    if (!(active instanceof Node) || statusEl === null) return;
+    if (!statusEl.contains(active)) return;
+
+    if (hasTriggerRef.current) {
       shouldRestoreTriggerFocusRef.current = true;
+      return;
     }
+
+    findNearestFocusableOutside(statusEl)?.focus();
   };
 
   const scheduleResetTimer = () => {
@@ -65,6 +118,9 @@ export function useExperimentLaunchStatus(scopeKey: string | undefined) {
 
   const setTriggerRef = useCallback((node: HTMLButtonElement | null) => {
     triggerRef.current = node;
+    if (node) {
+      hasTriggerRef.current = true;
+    }
     if (node && shouldRestoreTriggerFocusRef.current) {
       shouldRestoreTriggerFocusRef.current = false;
       node.focus();

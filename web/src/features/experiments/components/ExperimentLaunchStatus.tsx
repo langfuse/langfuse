@@ -39,7 +39,7 @@ export function ExperimentLaunchStatus({
   label,
   title,
   href,
-  linkText = "View",
+  linkText = "View experiment",
   isPending = true,
   size = "default",
   onDismiss,
@@ -48,11 +48,13 @@ export function ExperimentLaunchStatus({
 }: ExperimentLaunchStatusProps) {
   const isPointerOverRef = useRef(false);
   const isChildFocusedRef = useRef(false);
+  const hasExpandedLabel = Boolean(title && title !== label);
 
   return (
     <div
       ref={ref}
       role="status"
+      aria-label={hasExpandedLabel ? title : undefined}
       tabIndex={-1}
       className={launchStatusVariants({ size })}
       onMouseEnter={() => {
@@ -95,7 +97,14 @@ export function ExperimentLaunchStatus({
         )}
       </span>
       <span className="min-w-0 truncate" title={title ?? label}>
-        {label}
+        {hasExpandedLabel ? (
+          <>
+            <span aria-hidden="true">{label}</span>
+            <span className="sr-only">{title}</span>
+          </>
+        ) : (
+          label
+        )}
       </span>
       {href ? (
         <span className="inline-flex shrink-0 items-center">

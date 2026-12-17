@@ -2572,6 +2572,7 @@ export default function ObservationsEventsTable({
                   queuedEvaluation.status.kind === "started" ? (
                     <QueuedEvaluationStatus
                       key="queued-evaluation-status"
+                      ref={queuedEvaluation.setStatusRef}
                       projectId={projectId}
                       label={queuedEvaluation.status.label}
                       onDismiss={queuedEvaluation.dismiss}

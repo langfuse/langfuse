@@ -2,6 +2,7 @@ import {
   type BatchEvalSourceTable,
   BatchEvalSourceTable as SourceTable,
 } from "@langfuse/shared";
+import { type Ref } from "react";
 
 import { ExperimentLaunchStatus } from "@/src/features/experiments/components/ExperimentLaunchStatus";
 
@@ -31,6 +32,7 @@ export function formatQueuedEvaluationMessage(
 }
 
 type QueuedEvaluationStatusProps = {
+  ref?: Ref<HTMLDivElement>;
   projectId: string;
   label: string;
   onDismiss: () => void;
@@ -39,6 +41,7 @@ type QueuedEvaluationStatusProps = {
 };
 
 export function QueuedEvaluationStatus({
+  ref,
   projectId,
   label,
   onDismiss,
@@ -47,6 +50,7 @@ export function QueuedEvaluationStatus({
 }: QueuedEvaluationStatusProps) {
   return (
     <ExperimentLaunchStatus
+      ref={ref}
       isPending={false}
       label={label}
       href={`/project/${projectId}/settings/batch-actions`}

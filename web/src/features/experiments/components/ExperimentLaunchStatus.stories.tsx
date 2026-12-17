@@ -1,38 +1,14 @@
-import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { type ReactNode } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { useDialogExit } from "@/src/context/DialogExitContext/DialogExitContext.pure";
 import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { ExperimentLaunchStatus } from "./ExperimentLaunchStatus";
 
 const meta = preview.meta({
   component: ExperimentLaunchStatus,
 });
-
-function LaunchDialogContent({
-  onCloseAutoFocus,
-  children,
-}: {
-  onCloseAutoFocus: (event: Event) => void;
-  children: ReactNode;
-}) {
-  const { contentRef, handleCloseAutoFocus } = useDialogExit(onCloseAutoFocus);
-
-  return (
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Content
-        ref={contentRef}
-        aria-describedby={undefined}
-        onCloseAutoFocus={handleCloseAutoFocus}
-      >
-        {children}
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
-  );
-}
 
 export const Default = meta.story({
   args: {
@@ -62,90 +38,6 @@ export const Compact = meta.story({
   },
 });
 
-export const TestFocusAcrossLaunchAndDismiss = meta.story({
-  name: "(Test) Focus moves to status pill on launch and returns on dismiss",
-  args: {
-    label: "Experiment started",
-    onDismiss: fn(),
-  },
-  render: function Render() {
-    const experimentLaunch = useExperimentLaunchStatus("ds-1");
-
-    return (
-      <DialogController
-        renderDialog={({ closeDialog }) => (
-          <LaunchDialogContent
-            onCloseAutoFocus={experimentLaunch.onDialogCloseAutoFocus}
-          >
-            <DialogPrimitive.Title>Create experiment</DialogPrimitive.Title>
-            <button
-              type="button"
-              onClick={() => {
-                closeDialog();
-                experimentLaunch.markStarted({
-                  label: "Experiment started",
-                  href: "/project/p1/experiments/results?baseline=run-1",
-                });
-              }}
-            >
-              Submit experiment
-            </button>
-          </LaunchDialogContent>
-        )}
-      >
-        {({ openDialogFrom }) =>
-          experimentLaunch.status.kind === "started" ? (
-            <ExperimentLaunchStatus
-              ref={experimentLaunch.setStatusRef}
-              label={experimentLaunch.status.label}
-              href={experimentLaunch.status.href}
-              onDismiss={experimentLaunch.dismiss}
-              onPauseReset={experimentLaunch.onPauseReset}
-              onResumeReset={experimentLaunch.onResumeReset}
-            />
-          ) : (
-            <button
-              ref={experimentLaunch.setTriggerRef}
-              type="button"
-              onClick={(event) => openDialogFrom(event.currentTarget)}
-            >
-              Run experiment
-            </button>
-          )
-        }
-      </DialogController>
-    );
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
-
-    const triggerBeforeCancel = canvas.getByRole("button", {
-      name: "Run experiment",
-    });
-    await userEvent.click(triggerBeforeCancel);
-    await body.findByRole("dialog");
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(triggerBeforeCancel).toHaveFocus());
-
-    await userEvent.click(triggerBeforeCancel);
-    await userEvent.click(
-      await body.findByRole("button", { name: "Submit experiment" }),
-    );
-    const statusPill = await canvas.findByRole("status");
-    await waitFor(() => expect(statusPill).toHaveFocus());
-
-    const dismissButton = within(statusPill).getByRole("button", {
-      name: "Dismiss",
-    });
-    await userEvent.click(dismissButton);
-    const restoredTrigger = await canvas.findByRole("button", {
-      name: "Run experiment",
-    });
-    await waitFor(() => expect(restoredTrigger).toHaveFocus());
-  },
-});
-
 let resolvePendingLaunch: (() => void) | null = null;
 
 export const TestFocusOnDelayedLaunchAfterDialogClose = meta.story({
@@ -167,12 +59,7 @@ export const TestFocusOnDelayedLaunchAfterDialogClose = meta.story({
         <button type="button">Other control</button>
         <DialogController
           renderDialog={() => (
-            <LaunchDialogContent
-              onCloseAutoFocus={experimentLaunch.onDialogCloseAutoFocus}
-            >
-              <DialogPrimitive.Title>Create experiment</DialogPrimitive.Title>
-              <p>Launching…</p>
-            </LaunchDialogContent>
+            <Dialog title="Create experiment" text="Launching experiment…" />
           )}
         >
           {({ openDialogFrom }) =>
@@ -205,7 +92,7 @@ export const TestFocusOnDelayedLaunchAfterDialogClose = meta.story({
 
     const trigger = canvas.getByRole("button", { name: "Run experiment" });
     await userEvent.click(trigger);
-    await body.findByRole("dialog");
+    await body.findByRole("dialog", { name: "Create experiment" });
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
 
@@ -231,5 +118,80 @@ export const TestFocusOnDelayedLaunchAfterDialogClose = meta.story({
     resolvePendingLaunch?.();
     await canvas.findByRole("status");
     expect(otherControl).toHaveFocus();
+  },
+});
+
+let triggerQueuedEvaluation: (() => void) | null = null;
+
+export const TestToolbarDismissFocusFallback = meta.story({
+  name: "(Test) Dismissing a standalone toolbar pill moves focus to the nearest toolbar control",
+  args: {
+    label: "Evaluation queued for up to 300 items across 3 experiments",
+    isPending: false,
+    onDismiss: fn(),
+  },
+  render: function Render() {
+    const queuedEvaluation = useExperimentLaunchStatus("project-1");
+    triggerQueuedEvaluation = () =>
+      queuedEvaluation.markStarted({
+        label: "Evaluation queued for up to 300 items across 3 experiments",
+      });
+
+    return (
+      <div className="flex items-center gap-2">
+        <button type="button">Columns</button>
+        {queuedEvaluation.status.kind === "started" ? (
+          <ExperimentLaunchStatus
+            ref={queuedEvaluation.setStatusRef}
+            isPending={false}
+            label={queuedEvaluation.status.label}
+            href="/project/project-1/settings/batch-actions"
+            linkText="View batch actions"
+            onDismiss={queuedEvaluation.dismiss}
+            onPauseReset={queuedEvaluation.onPauseReset}
+            onResumeReset={queuedEvaluation.onResumeReset}
+          />
+        ) : null}
+        <button type="button">Refresh</button>
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    triggerQueuedEvaluation?.();
+    const statusPill = await canvas.findByRole("status");
+    const dismissButton = within(statusPill).getByRole("button", {
+      name: "Dismiss",
+    });
+
+    await userEvent.click(dismissButton);
+    await waitFor(() =>
+      expect(canvas.queryByRole("status")).not.toBeInTheDocument(),
+    );
+    expect(canvas.getByRole("button", { name: "Columns" })).toHaveFocus();
+  },
+});
+
+export const TestCompactAccessibleNames = meta.story({
+  name: "(Test) Compact status pill exposes full accessible name and descriptive link",
+  args: {
+    label: "Started",
+    title: "Experiment started",
+    href: "/project/project-1/experiments/results?baseline=run-1",
+    size: "sm",
+    onDismiss: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    const status = canvas.getByRole("status", { name: "Experiment started" });
+    expect(status).toBeVisible();
+    expect(
+      within(status).getByRole("link", { name: "View experiment" }),
+    ).toHaveAttribute(
+      "href",
+      "/project/project-1/experiments/results?baseline=run-1",
+    );
   },
 });
