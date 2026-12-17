@@ -697,9 +697,9 @@ export const eventsRouter = createTRPCRouter({
     },
   ),
   /**
-   * The most recently active sessions in the time frame that a session rule's
-   * filter selects, for the evaluator test panel. As when the rule runs, one
-   * observation must meet every condition.
+   * Sessions with an observation in the time frame that meets every condition
+   * of a session rule's filter, as when the rule runs, for the evaluator test
+   * panel. Ordered by each session's latest matching observation.
    */
   sessionSamples: auditedQuery(
     protectedProjectProcedure.input(SessionSamplesInput),

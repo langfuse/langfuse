@@ -32,7 +32,7 @@ import {
 import { scopedToEvents } from "./events-selects";
 
 /** Match the stored trace name, never the events table's root-name fallback. */
-export const matchesRule = scopedToEvents((eb, filter: FilterState) =>
+const matchesRule = scopedToEvents((eb, filter: FilterState) =>
   eb.and(
     filter.flatMap((item) => {
       const field = traceTranscriptFilterDefinition.columns.find(
@@ -91,7 +91,7 @@ type PreviewInput = {
 
 // Limit the scan even for counts alone. Coverage also builds exact sets and
 // resolves the latest summary per trace; never report a partial result.
-export const previewSettings = {
+const previewSettings = {
   max_threads: 2,
   max_execution_time: 30,
   timeout_overflow_mode: "throw",
@@ -124,17 +124,21 @@ function assertPreviewInput({
   }
 }
 
-function matchingObservations({ window, filter }: PreviewInput) {
+/** Observations in the window that meet every rule condition on their own, as dispatch matches them. */
+export function matchingObservations(
+  { window, filter }: Pick<PreviewInput, "window" | "filter">,
+  unit: "e.trace_id" | "e.session_id",
+) {
   return getClickhouseKysely()
     .selectFrom("events as e")
     .where("e.start_time", ">=", window.from)
     .where("e.start_time", "<", window.to)
-    .where("e.trace_id", "!=", literal(""))
+    .where(unit, "!=", literal(""))
     .$call(excludeInternalEvalEnvironments((eb) => eb.ref("e.environment")))
     .$if(filter.length > 0, (qb) => qb.where((eb) => matchesRule(eb, filter)));
 }
 
-function previewOptions(projectId: string, route: string) {
+export function previewOptions(projectId: string, route: string) {
   return {
     projectId,
     preferredClickhouseService: "EventsReadOnly" as const,
@@ -148,7 +152,7 @@ async function estimateCounts(input: PreviewInput) {
   const { sampling = 1 } = input;
   // uniqCombined uses 64-bit hashes for String IDs. Neither aggregate stores
   // one entry per matching trace at high cardinality.
-  const query = matchingObservations(input)
+  const query = matchingObservations(input, "e.trace_id")
     .select((eb) => uniqCombined(eb.ref("e.trace_id")).as("matched"))
     .$if(sampling < 1, (qb) =>
       qb.select((eb) =>
@@ -169,7 +173,7 @@ async function estimateCounts(input: PreviewInput) {
 }
 
 function sampledObservations(input: PreviewInput) {
-  return matchingObservations(input)
+  return matchingObservations(input, "e.trace_id")
     .where((eb) => sampled(eb, input.sampling ?? 1))
     .select("e.trace_id");
 }
