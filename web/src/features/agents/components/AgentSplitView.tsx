@@ -20,6 +20,7 @@ import { useHeldAgentOrder } from "../hooks/useHeldAgentOrder";
 import { useAgentSortValues } from "../hooks/useAgentSortValues";
 import { agentHref } from "../lib/agentLinks";
 import {
+  AGENT_VIEW_KEY,
   type AgentSort,
   agentBoxedOf,
   agentSortOf,
@@ -139,7 +140,7 @@ export function AgentSplitView({
   const gallery = VIEW_LOOKS[view];
   const keepSwitches = (href: string) =>
     href +
-    (view === "cards" ? "" : "&view=" + view) +
+    (view === "cards" ? "" : "&" + AGENT_VIEW_KEY + "=" + view) +
     (boxed ? "&surface=boxes" : "") +
     (typeof router.query.sort === "string"
       ? "&sort=" + encodeURIComponent(router.query.sort)

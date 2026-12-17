@@ -23,6 +23,7 @@ import {
   type AgentDiscovery,
   useAgentDiscovery,
 } from "./hooks/useAgentDiscovery";
+import { AGENT_SWITCH_KEYS } from "./lib/agentViewSwitches";
 import { agentNameSnapshotScope } from "./lib/nameSnapshot";
 import { resolvePeriodRange } from "./lib/periodRange";
 import { AgentGallery } from "./components/AgentGallery";
@@ -103,7 +104,7 @@ function AgentsWorkspace({
   const all = name === undefined && !cards;
   // An agent's page has no heading of its own, so the top bar names the way back.
   const backParams = new URLSearchParams();
-  for (const key of ["dateRange", "view"]) {
+  for (const key of ["dateRange", ...AGENT_SWITCH_KEYS]) {
     const value = query[key];
     if (typeof value === "string") backParams.set(key, value);
   }

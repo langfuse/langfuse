@@ -1,33 +1,22 @@
 import { useRouter } from "next/router";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { agentViewOf } from "../lib/agentViewSwitches";
-
-const LOOK_VIEWS = new Map([
-  ["side", "list"],
-  ["table", "table"],
-  ["plus", "table"],
-]);
+import { AGENT_VIEW_KEY, agentViewOf } from "../lib/agentViewSwitches";
 
 /** Switches All agents between the cards, the list beside the call flow and the table. */
 export function AgentViewToggle() {
   const router = useRouter();
-  const requested =
-    typeof router.query.gallery === "string" ? router.query.gallery : "";
-  const value = requested
-    ? (LOOK_VIEWS.get(requested) ?? "cards")
-    : agentViewOf(router.query);
   return (
     <Tabs
-      value={value}
+      value={agentViewOf(router.query)}
       onValueChange={(next) => {
         const kept = Object.entries(router.query).filter(
-          ([key]) => key !== "gallery" && key !== "view",
+          ([key]) => key !== AGENT_VIEW_KEY,
         );
         router.replace(
           {
             pathname: router.pathname,
             query: Object.fromEntries(
-              next === "cards" ? kept : [...kept, ["view", next]],
+              next === "cards" ? kept : [...kept, [AGENT_VIEW_KEY, next]],
             ),
           },
           undefined,
