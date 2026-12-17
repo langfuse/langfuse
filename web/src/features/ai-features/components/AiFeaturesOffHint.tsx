@@ -1,6 +1,6 @@
-import { type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
-import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
+import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { type AiFeaturesEntryPoint } from "@/src/features/ai-features/components/EnableAiFeaturesDialog";
@@ -34,20 +34,28 @@ export function AiFeaturesOffHint({
   /** The disabled control. It takes no pointer events itself. */
   children: ReactNode;
 }) {
+  const [isCardOpen, setIsCardOpen] = useState(false);
+
   return (
     <EnableAiFeaturesDialogController
       organizationId={organizationId}
       requirement={requirement}
     >
       {({ openDialog }) => (
-        <HoverCard
+        <ControlledHoverCard
+          open={isCardOpen}
+          onOpenChange={(nextOpen) => setIsCardOpen(nextOpen)}
           placement="bottom-start"
           content={
             <div className="text-muted-foreground flex max-w-lg flex-wrap items-center gap-x-1.5 gap-y-0.5 px-3 py-2 text-xs">
               <span>AI features are disabled for this organization.</span>
               <InlineButton
                 text="Enable AI features"
-                onClick={() => openDialog(entryPoint)}
+                onClick={() => {
+                  // The card would otherwise stay on top of the dialog while the pointer rests in it.
+                  setIsCardOpen(false);
+                  openDialog(entryPoint);
+                }}
               />
               {info ? (
                 <InfoHint label={info.label} content={info.content} />
@@ -69,7 +77,7 @@ export function AiFeaturesOffHint({
               <span className="pointer-events-none contents">{children}</span>
             </span>
           )}
-        </HoverCard>
+        </ControlledHoverCard>
       )}
     </EnableAiFeaturesDialogController>
   );
