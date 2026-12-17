@@ -8,6 +8,7 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
 import type {
   GatewayMcpAuthType,
   GatewayMcpServerRow,
@@ -84,6 +85,7 @@ export function GatewayMcpServersTable({
   onDeleteServer,
 }: GatewayMcpServersTableProps) {
   const isFiltered = search.value.trim().length > 0;
+  const handleRowClick = createGatewayTableRowClickHandler(onRowClick);
 
   return (
     <TableCard
@@ -91,7 +93,7 @@ export function GatewayMcpServersTable({
       height="fill"
       columns={[selectColumn, ...STATIC_COLUMNS]}
       data={data}
-      onRowClick={onRowClick}
+      onRowClick={handleRowClick}
       primaryAction={(row) => {
         const needsUserAuth =
           (row.authType === "API_KEY_USER" || row.authType === "OAUTH_USER") &&
