@@ -115,7 +115,11 @@ const primaryActionVariants = cva(
   "flex min-w-0 flex-1 cursor-pointer items-center pr-2",
   {
     variants: {
-      inset: { default: "py-1.5 pl-2", tile: "py-2 pl-2" },
+      inset: {
+        default: "py-1.5 pl-2",
+        described: "pt-1.5 pb-2 pl-2",
+        tile: "py-2 pl-2",
+      },
     },
     defaultVariants: { inset: "default" },
   },
@@ -409,6 +413,10 @@ function DropdownMenuNode({
   open: isOpen,
 }: React.ComponentProps<typeof ControlledDropdownMenu>) {
   const hasHeader = Boolean(title) || internal || Boolean(headerAction);
+  // A menu whose rows all carry a description reads as a list of things: bold titles, roomier rows.
+  const isDescribedList =
+    items.length > 0 &&
+    items.every((item) => item.type === "item" && Boolean(item.description));
   const HeaderActionIcon = headerAction?.icon;
   const [searchQuery, setSearchQuery] = React.useState("");
   const bodyItems = React.useMemo(() => {
@@ -750,6 +758,11 @@ function DropdownMenuNode({
 
     const ItemIcon = item.icon;
     const variant = item.type === "item" ? item.variant : undefined;
+    const isDescribedRow =
+      isDescribedList && item.type === "item" && Boolean(item.description);
+    let primaryActionInset: "default" | "described" | "tile" = "default";
+    if (item.type === "entity") primaryActionInset = "tile";
+    else if (isDescribedRow) primaryActionInset = "described";
     labelsRef.current[index] = item.title;
     const itemIconNode = ItemIcon ? (
       <ItemIcon
@@ -770,7 +783,7 @@ function DropdownMenuNode({
           <span
             className={clsx(
               "overflow-hidden text-ellipsis whitespace-nowrap",
-              item.type === "entity" && "font-bold",
+              (item.type === "entity" || isDescribedRow) && "font-bold",
             )}
             title={item.disabled?.reason ?? item.title}
           >
@@ -918,7 +931,7 @@ function DropdownMenuNode({
             aria-disabled={item.disabled ? "true" : undefined}
             tabIndex={item.disabled ? -1 : undefined}
             className={primaryActionVariants({
-              inset: item.type === "entity" ? "tile" : "default",
+              inset: primaryActionInset,
             })}
             onClick={(event) => {
               if (item.disabled) {
@@ -940,7 +953,7 @@ function DropdownMenuNode({
             disabled={Boolean(item.disabled)}
             data-primary-action=""
             className={primaryActionVariants({
-              inset: item.type === "entity" ? "tile" : "default",
+              inset: primaryActionInset,
             })}
             onClick={() => {
               tree?.events.emit("click");
