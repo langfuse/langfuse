@@ -22,7 +22,10 @@ import {
   isGatewayEnabledForOrganization,
 } from "@/src/features/ai-gateway/server/availability";
 import { env } from "@/src/env.mjs";
-import { createProjectMembershipsOnSignup } from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
+import {
+  createProjectMembershipsOnSignup,
+  processMembershipInvitations,
+} from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
 import { getSessionLoginAt } from "@/src/features/auth/lib/sessionExpiration";
 import {
   captureSignupStep,
@@ -875,6 +878,16 @@ export async function getAuthOptions(
       },
       async jwt({ token, user }) {
         if (user) {
+          if (user.id && user.email) {
+            try {
+              await processMembershipInvitations(user.email, user.id);
+            } catch (error) {
+              logger.error(
+                "Error processing pending membership invitations on sign-in",
+                { userId: user.id, error },
+              );
+            }
+          }
           const loginAt = await getSessionLoginAt(token.email!);
           token.loginAt = loginAt.getTime();
         }

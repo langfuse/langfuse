@@ -879,6 +879,40 @@ describe("membership role assignments", () => {
       ).toBe(0);
     });
 
+    it("accepts other invitations without rolling back when one duplicates an existing org membership", async () => {
+      mutableEnv.LANGFUSE_DEFAULT_ORG_ID = [orgId];
+      mutableEnv.LANGFUSE_DEFAULT_ORG_ROLE = Role.VIEWER;
+      const otherOrg = await prisma.organization.create({
+        data: { name: randomUUID() },
+      });
+      const user = await createUser();
+      await prisma.membershipInvitation.createMany({
+        data: [
+          {
+            email: user.email!,
+            orgId,
+            orgRole: Role.MEMBER,
+          },
+          {
+            email: user.email!,
+            orgId: otherOrg.id,
+            orgRole: Role.AI_GATEWAY,
+          },
+        ],
+      });
+
+      await createProjectMembershipsOnSignup(user);
+
+      expect(await rolesOf(user.id)).toEqual(
+        sorted([org(orgId, "VIEWER"), org(otherOrg.id, "AI_GATEWAY")]),
+      );
+      expect(
+        await prisma.membershipInvitation.count({
+          where: { email: user.email! },
+        }),
+      ).toBe(0);
+    });
+
     it("assigns OWNER on a provisioned starter organization", async () => {
       const user = await createUser();
 

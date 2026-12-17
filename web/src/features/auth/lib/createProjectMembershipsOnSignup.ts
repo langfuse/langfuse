@@ -22,8 +22,6 @@ import { provisionStarterOrganizationForNewUser } from "@/src/features/onboardin
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { type SignupAttribution } from "@/src/features/auth/lib/signupAttribution";
 import {
-  createOrgMembership,
-  createProjectMembership,
   findOrCreateOrgMembership,
   findOrCreateProjectMembership,
 } from "@langfuse/shared/memberships";
@@ -268,7 +266,10 @@ export function isProductionCloudRegion() {
   return region !== undefined && !["STAGING", "DEV"].includes(region);
 }
 
-async function processMembershipInvitations(email: string, userId: string) {
+export async function processMembershipInvitations(
+  email: string,
+  userId: string,
+) {
   const invitationsForUser = await prisma.membershipInvitation.findMany({
     where: {
       email: email.toLowerCase(),
@@ -295,11 +296,11 @@ async function processMembershipInvitations(email: string, userId: string) {
     },
   );
 
-  await prisma.$transaction(async (tx) => {
+  const deletedCount = await prisma.$transaction(async (tx) => {
     for (const invitation of invitationsForUser) {
       await acceptInvitation(tx, invitation, userId);
     }
-    await tx.membershipInvitation.deleteMany({
+    const deleted = await tx.membershipInvitation.deleteMany({
       where: {
         id: {
           in: invitationsForUser.map((invitation) => invitation.id),
@@ -307,7 +308,9 @@ async function processMembershipInvitations(email: string, userId: string) {
         email: email.toLowerCase(),
       },
     });
+    return deleted.count;
   });
+  if (deletedCount === 0) return joinedRealOrganizationViaInvitation;
   captureInvitationsAccepted(userId, invitationsForUser);
 
   // SFDC: link the freshly-created lead to each org as an org-member.
@@ -331,14 +334,16 @@ async function acceptInvitation(
   invitation: MembershipInvitation,
   userId: string,
 ) {
-  const orgMembership = await createOrgMembership(tx, {
+  // Keep any existing org/project role instead of failing on duplicates (e.g.
+  // the Cloud demo org, default orgs, or SCIM) and rolling back other invites.
+  const orgMembership = await findOrCreateOrgMembership(tx, {
     userId,
     orgId: invitation.orgId,
     role: invitation.orgRole,
   });
   if (!invitation.projectId || !invitation.projectRole) return;
   try {
-    await createProjectMembership(tx, {
+    await findOrCreateProjectMembership(tx, {
       orgId: invitation.orgId,
       userId,
       orgMembershipId: orgMembership.id,
