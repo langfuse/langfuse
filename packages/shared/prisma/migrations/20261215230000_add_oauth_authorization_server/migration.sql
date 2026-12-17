@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "OAuthClientRegistration" AS ENUM ('ADMIN', 'CIMD');
+CREATE TYPE "OAuthClientRegistration" AS ENUM ('CIMD', 'BUILT_IN');
 
 -- CreateEnum
 CREATE TYPE "OAuthTokenType" AS ENUM ('ACCESS', 'REFRESH');
@@ -10,10 +10,8 @@ CREATE TABLE "oauth_clients" (
     "client_id" TEXT NOT NULL,
     "registration" "OAuthClientRegistration" NOT NULL,
     "name" TEXT NOT NULL,
-    "client_secret_hash" TEXT,
     "redirect_uris" TEXT[],
     "allowed_scopes" TEXT[],
-    "is_verified" BOOLEAN NOT NULL DEFAULT false,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
