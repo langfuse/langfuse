@@ -12,7 +12,7 @@ import { showSuccessToast } from "@/src/features/notifications/showSuccessToast"
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
-export const EXPORT_CONFIRMATION_DURATION_MS = 6_000;
+const EXPORT_CONFIRMATION_DURATION_MS = 6_000;
 
 export type BatchExportFeedbackState =
   | { kind: "idle" }
@@ -20,7 +20,7 @@ export type BatchExportFeedbackState =
   | { kind: "queued"; exportsHref: string }
   | { kind: "error"; message: string; exportsHref?: string };
 
-export type FormattedBatchExportError = {
+type FormattedBatchExportError = {
   message: string;
   isConflict: boolean;
 };
@@ -50,9 +50,7 @@ const getErrorToastDescription = (
   return formatted.message;
 };
 
-export function formatBatchExportError(
-  error: unknown,
-): FormattedBatchExportError {
+function formatBatchExportError(error: unknown): FormattedBatchExportError {
   if (error instanceof TRPCClientError) {
     const code =
       typeof error.data?.code === "string" ? error.data.code : undefined;

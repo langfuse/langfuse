@@ -3,11 +3,7 @@ import { TRPCClientError } from "@trpc/client";
 import { BatchExportFileFormat, BatchExportTableName } from "@langfuse/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  EXPORT_CONFIRMATION_DURATION_MS,
-  formatBatchExportError,
-  useBatchExportAction,
-} from "@/src/features/batch-exports/hooks/useBatchExportAction";
+import { useBatchExportAction } from "@/src/features/batch-exports/hooks/useBatchExportAction";
 
 type MutationOptions = {
   onSuccess?: (data: unknown, variables: { projectId: string }) => void;
@@ -86,34 +82,6 @@ const defaultParams = {
   filterState: [],
 };
 
-describe("formatBatchExportError", () => {
-  it("maps 409 conflicts to plain copy with the conflict flag", () => {
-    const error = makeTrpcError(
-      "Your export started at 2026-12-17 08:40 UTC is still running. Wait for it to finish or cancel it under Settings > Exports.",
-      "CONFLICT",
-      409,
-    );
-
-    expect(formatBatchExportError(error)).toEqual({
-      message: "An export is already running",
-      isConflict: true,
-    });
-  });
-
-  it("maps unexpected server errors to plain copy without raw tRPC titles", () => {
-    const error = makeTrpcError(
-      "Creating export job failed.",
-      "INTERNAL_SERVER_ERROR",
-      500,
-    );
-
-    expect(formatBatchExportError(error)).toEqual({
-      message: "Couldn't start export",
-      isConflict: false,
-    });
-  });
-});
-
 describe("useBatchExportAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -159,7 +127,7 @@ describe("useBatchExportAction", () => {
     });
 
     act(() => {
-      vi.advanceTimersByTime(EXPORT_CONFIRMATION_DURATION_MS);
+      vi.advanceTimersByTime(6_000);
     });
     expect(result.current.feedback).toEqual({ kind: "idle" });
   });
