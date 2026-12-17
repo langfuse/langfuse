@@ -1831,12 +1831,6 @@ async fn start_policy_control_plane(upstream_base_url: &str) -> FakeServer {
         let upstream_json_url = upstream_json_url.clone();
         let upstream_sse_url = upstream_sse_url.clone();
         async move {
-            assert_eq!(
-                req.headers()
-                    .get("langfuse-gateway-resolve-version")
-                    .and_then(|value| value.to_str().ok()),
-                Some("2")
-            );
             let auth = req
                 .headers()
                 .get(header::AUTHORIZATION)

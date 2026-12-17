@@ -1,7 +1,6 @@
 import { prisma } from "@langfuse/shared/src/db";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-import type { GatewayResolveVersion } from "@/src/features/ai-gateway/server/provider/registry";
 import { handleGatewayResolveApiError } from "@/src/features/ai-gateway/server/resolve/gatewayResolveApiHandler";
 import {
   GatewayMcpResolveResponseSchema,
@@ -13,14 +12,12 @@ export async function gatewayMcpResolveApiHandler({
   fastHashedSecretKey,
   serverName,
   requestBytes,
-  resolveVersion = 1,
 }: {
   req: NextApiRequest;
   res: NextApiResponse;
   fastHashedSecretKey: string;
   serverName: string;
   requestBytes: number;
-  resolveVersion?: GatewayResolveVersion;
 }) {
   try {
     const service = new GatewayMcpResolveService(prisma);
@@ -28,7 +25,6 @@ export async function gatewayMcpResolveApiHandler({
       fastHashedSecretKey,
       serverName,
       requestBytes,
-      resolveVersion,
     });
     return res.status(200).json(GatewayMcpResolveResponseSchema.parse(result));
   } catch (error) {

@@ -316,26 +316,11 @@ describe("AI Gateway MCP access policies", () => {
       code: "mcp_server_not_allowed",
     });
 
-    // Member resolving linear on an older gateway (resolveVersion 1) fails closed because
-    // tool-level exclusions cannot be enforced without resolve protocol v2.
-    await expect(
-      resolveService.resolve({
-        fastHashedSecretKey: memberKey.fastHashedSecretKey,
-        serverName: "linear",
-        requestBytes: 64,
-        resolveVersion: 1,
-      }),
-    ).rejects.toMatchObject({
-      status: 403,
-      code: "mcp_server_not_allowed",
-    });
-
-    // Member resolving linear on resolveVersion 2 gets the union of both matching policies.
+    // Member resolving linear gets the union of both matching policies.
     const memberLinear = await resolveService.resolve({
       fastHashedSecretKey: memberKey.fastHashedSecretKey,
       serverName: "linear",
       requestBytes: 64,
-      resolveVersion: 2,
     });
     expect(memberLinear.tool_policies).toEqual([
       { includes: ["linear:*"], excludes: ["*:delete_*"] },

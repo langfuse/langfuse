@@ -121,9 +121,7 @@ type GatewayModelsHandler = (
 
 type GatewayMcpResolveHandler = (
   params: GatewayControlPlaneHandlerParams &
-    z.infer<typeof mcpResolveBodySchema> & {
-      resolveVersion: GatewayResolveVersion;
-    },
+    z.infer<typeof mcpResolveBodySchema>,
 ) => Promise<unknown>;
 
 function verifyGatewayRequestSignatureAndHashApiKey(input: {
@@ -225,14 +223,7 @@ export function withGatewayMcpResolveSignatureVerification(
   handler: GatewayMcpResolveHandler,
 ) {
   return withGatewayControlPlaneAuth(
-    ({ body, ...params }) =>
-      handler({
-        ...params,
-        ...body,
-        resolveVersion: parseGatewayResolveVersion(
-          params.req.headers[GATEWAY_RESOLVE_VERSION_HEADER],
-        ),
-      }),
+    ({ body, ...params }) => handler({ ...params, ...body }),
     mcpResolveBodySchema,
   );
 }

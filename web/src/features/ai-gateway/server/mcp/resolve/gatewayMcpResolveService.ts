@@ -3,7 +3,6 @@ import { z } from "zod/v4";
 
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { canGatewayPatternsMatchServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/canGatewayPatternsMatchServer";
-import { isGatewayPolicyUnrestrictedForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayPolicyUnrestrictedForServer";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -13,7 +12,6 @@ import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oau
 import { GatewayMcpServerRepository } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import {
   GatewayResolveBaseAttributionSchema,
-  type GatewayResolveVersion,
   gatewayResolveIngestionFields,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
@@ -141,9 +139,7 @@ export class GatewayMcpResolveService {
     fastHashedSecretKey: string;
     serverName: string;
     requestBytes: number;
-    resolveVersion?: GatewayResolveVersion;
   }): Promise<GatewayMcpResolveResponse> {
-    const resolveVersion = params.resolveVersion ?? 1;
     const context = await this.authenticator.authenticateKey({
       fastHashedSecretKey: params.fastHashedSecretKey,
       apiFormat: "openai.responses",
@@ -192,21 +188,6 @@ export class GatewayMcpResolveService {
     if (matchingToolPolicies.length === 0) {
       throw new GatewayControlPlaneError(
         `MCP server '${server.name}' is not allowed by your access policy`,
-        403,
-        "mcp_server_not_allowed",
-      );
-    }
-
-    // Gateways below resolve protocol v2 drop `tool_policies` on decode, so fail
-    // closed when tool-level restrictions are active during rolling deploys.
-    if (
-      resolveVersion < 2 &&
-      !matchingToolPolicies.some((policy) =>
-        isGatewayPolicyUnrestrictedForServer(policy, server.name),
-      )
-    ) {
-      throw new GatewayControlPlaneError(
-        "MCP tool access policies require an updated AI Gateway",
         403,
         "mcp_server_not_allowed",
       );
