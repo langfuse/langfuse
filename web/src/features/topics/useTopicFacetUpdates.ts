@@ -1,8 +1,11 @@
 import { useCallback, useRef } from "react";
 import { api } from "@/src/utils/api";
+import {
+  FACET_UPDATE_TARGET_VERSION,
+  facetUpdateAppliedProperties,
+} from "./topicsAnalytics";
 import { useTopicsCapture } from "./useTopicsCapture";
 
-const TARGET_VERSION = 2;
 const POLL_MS = 5_000;
 const ACTIVE = ["selecting", "summarizing", "fitting"] as const;
 type ActivePhase = (typeof ACTIVE)[number];
@@ -24,8 +27,9 @@ export function useTopicFacetUpdates(projectId: string) {
   const capture = useTopicsCapture();
   const data = query.data;
   const offered =
-    data?.updates.filter((update) => update.latestVersion === TARGET_VERSION) ??
-    [];
+    data?.updates.filter(
+      (update) => update.latestVersion === FACET_UPDATE_TARGET_VERSION,
+    ) ?? [];
   const { offerRef, recordDialogOpen } = useFacetUpdateOffer(
     offered.length,
     capture,
@@ -36,14 +40,12 @@ export function useTopicFacetUpdates(projectId: string) {
       facetCount: offered.filter(({ facetId }) => facetIds.includes(facetId))
         .length,
     }),
-    onSuccess: ({ backfill }, { mode: requestedMode }, context) => {
+    onSuccess: (result, input, context) => {
       if (context && context.facetCount > 0) {
-        capture("topics:facet_update_applied", {
-          targetVersion: TARGET_VERSION,
-          facetCount: context.facetCount,
-          requestedMode,
-          mode: backfill ? "backfill" : "going_forward",
-        });
+        capture(
+          "topics:facet_update_applied",
+          facetUpdateAppliedProperties(input, result, context.facetCount),
+        );
       }
       return Promise.all([
         utils.topics.facetUpdates.invalidate({ projectId }),
@@ -95,7 +97,7 @@ function useFacetUpdateOffer(
     if (seen.current || facetCount === 0) return;
     seen.current = true;
     capture("topics:facet_update_offer_viewed", {
-      targetVersion: TARGET_VERSION,
+      targetVersion: FACET_UPDATE_TARGET_VERSION,
       facetCount,
     });
   }, [capture, facetCount]);
@@ -113,7 +115,7 @@ function useFacetUpdateOffer(
     // A click can precede the first observer callback.
     recordView();
     capture("topics:facet_update_dialog_opened", {
-      targetVersion: TARGET_VERSION,
+      targetVersion: FACET_UPDATE_TARGET_VERSION,
       facetCount,
     });
   }
