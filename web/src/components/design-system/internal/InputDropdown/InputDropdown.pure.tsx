@@ -33,6 +33,8 @@ const contentVariants = cva(
           "min-w-32 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-(--radix-select-trigger-width)",
         "select-wide":
           "min-w-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-[min(max(24rem,var(--radix-select-trigger-width)),var(--radix-select-content-available-width))]",
+        "select-medium":
+          "min-w-56 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-(--radix-select-trigger-width)",
       },
     },
   },

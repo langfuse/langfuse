@@ -34,8 +34,9 @@ type SelectInputProps<V extends string> = Pick<
   search?: { placeholder: string };
   /** Popup alignment for searchable selects. */
   align?: React.ComponentProps<typeof ControlledSelectInput<V>>["align"];
+  /** `medium` needs a list without `search`; with it the list falls back to `trigger`. */
   dropdownWidth?: React.ComponentProps<
-    typeof ControlledSelectInput<V>
+    typeof SelectDropdown<V>
   >["dropdownWidth"];
   /** Keeps the portaled option list out of session replay. */
   noCapture?: boolean;
@@ -98,6 +99,7 @@ export function SelectInput<V extends string>({
         value={value}
         options={options}
         customOption={additionalOption}
+        dropdownWidth={dropdownWidth}
         openState={openState}
         onValueChange={onValueChange}
         emptyMessage={emptyMessage}
@@ -179,7 +181,7 @@ export function SelectInput<V extends string>({
       placeholder={placeholder}
       emptyMessage={emptyMessage}
       align={align}
-      dropdownWidth={dropdownWidth}
+      dropdownWidth={dropdownWidth === "medium" ? "trigger" : dropdownWidth}
       search={{
         placeholder: search.placeholder,
         value: searchValue,

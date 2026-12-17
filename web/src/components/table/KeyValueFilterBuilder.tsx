@@ -76,46 +76,40 @@ type KeyedFilterEntry =
   | BooleanKeyValueFilterEntry
   | StringKeyValueFilterEntry;
 
-// Map operators to human-readable labels
-const NUMERIC_OPERATOR_LABELS = {
-  "=": "equals",
-  ">": "greater than",
-  "<": "less than",
-  ">=": "greater than or equals",
-  "<=": "less than or equals",
-} as const;
+// `label` is the short form the closed dropdown shows; `secondaryLabel` spells
+// it out in the open list.
+const NUMERIC_OPERATOR_OPTIONS = [
+  { value: "=", label: "=", secondaryLabel: "equals" },
+  { value: ">", label: ">", secondaryLabel: "greater than" },
+  { value: "<", label: "<", secondaryLabel: "less than" },
+  { value: ">=", label: "≥", secondaryLabel: "greater than or equals" },
+  { value: "<=", label: "≤", secondaryLabel: "less than or equals" },
+] as const;
 
-const STRING_OPERATOR_LABELS = {
-  "=": "equals",
-  contains: "contains",
-  "does not contain": "does not contain",
-  "is set": "is set",
-  "is not set": "is not set",
-} as const;
+const STRING_OPERATOR_OPTIONS = [
+  { value: "=", label: "=", secondaryLabel: "equals" },
+  { value: "contains", label: "contains" },
+  {
+    value: "does not contain",
+    label: "excludes",
+    secondaryLabel: "does not contain",
+  },
+  { value: "is set", label: "is set" },
+  { value: "is not set", label: "is not set" },
+] as const;
 
-type StringOperator = keyof typeof STRING_OPERATOR_LABELS;
-
-const BOOLEAN_OPERATOR_LABELS = {
-  "=": "equals",
-  "<>": "does not equal",
-} as const;
+const BOOLEAN_OPERATOR_OPTIONS = [
+  { value: "=", label: "=", secondaryLabel: "equals" },
+  { value: "<>", label: "≠", secondaryLabel: "does not equal" },
+] as const;
 
 const CATEGORICAL_OPERATOR_OPTIONS = [
   { value: "any of", label: "any of" },
   { value: "none of", label: "none of" },
 ];
 
-const NUMERIC_OPERATOR_OPTIONS = Object.entries(NUMERIC_OPERATOR_LABELS).map(
-  ([value, label]) => ({ value, label }),
-);
-const BOOLEAN_OPERATOR_OPTIONS = Object.entries(BOOLEAN_OPERATOR_LABELS).map(
-  ([value, label]) => ({ value, label }),
-);
-const STRING_OPERATOR_OPTIONS = Object.entries(STRING_OPERATOR_LABELS).map(
-  ([value, label]) => ({ value, label }),
-);
-
-type NumericOperator = keyof typeof NUMERIC_OPERATOR_LABELS;
+type StringOperator = (typeof STRING_OPERATOR_OPTIONS)[number]["value"];
+type NumericOperator = (typeof NUMERIC_OPERATOR_OPTIONS)[number]["value"];
 
 /** @internal */
 export const stringRowOperatorOptions = (numericValues: boolean) =>
@@ -409,6 +403,25 @@ function SuggestingInput({
 }
 
 /**
+ * The operator at its own width, the value in the rest of the row. The value
+ * wraps to its own line when the sidebar is too narrow for both.
+ */
+function OperatorValueRow({
+  operator,
+  value,
+}: {
+  operator: React.ReactNode;
+  value: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-start gap-2">
+      <div className="shrink-0">{operator}</div>
+      {value ? <div className="min-w-28 flex-1">{value}</div> : null}
+    </div>
+  );
+}
+
+/**
  * Rows of key/operator/value conditions for one keyed facet (metadata,
  * scores). Complete rows go to `onChange`; incomplete ones (no key, no value,
  * a numeric value that is not a number) stay local drafts.
@@ -612,140 +625,153 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
             </div>
 
             {mode === "categorical" && (
-              <>
-                {/* Operator select */}
-                <SelectInput
-                  value={filter.operator}
-                  options={CATEGORICAL_OPERATOR_OPTIONS}
-                  placeholder="Operator"
-                  onValueChange={(value) =>
-                    handleFilterChange(index, {
-                      operator: value as "any of" | "none of",
-                    })
-                  }
-                />
-
-                {/* Values multi-select */}
-                <MultiSelectInput
-                  placeholder="Select"
-                  selectedLabel={`${(filter.value as string[]).length} selected`}
-                  searchPlaceholder="Values"
-                  emptyMessage="No results found."
-                  selectAllLabel="Select All"
-                  options={Array.from(
-                    new Set([
-                      ...availableValuesForKey,
-                      ...(filter.value as string[]),
-                    ]),
-                  )
-                    .filter((value) => value.length > 0)
-                    .map((value) => ({
-                      value,
-                      label: displayByKeyValue?.[filter.key]?.[value] ?? value,
-                    }))}
-                  value={filter.value as string[]}
-                  onValueChange={(values) =>
-                    handleFilterChange(index, { value: values })
-                  }
-                  disabled={!filter.key}
-                />
-              </>
-            )}
-            {mode === "numeric" && (
-              <>
-                {/* Numeric operator select */}
-                <SelectInput
-                  value={filter.operator}
-                  options={NUMERIC_OPERATOR_OPTIONS}
-                  placeholder="Operator"
-                  onValueChange={(value) =>
-                    handleFilterChange(index, {
-                      operator: value as "=" | ">" | "<" | ">=" | "<=",
-                    })
-                  }
-                />
-
-                {/* Numeric value input */}
-                <Input
-                  type="number"
-                  placeholder="Value"
-                  value={(filter as NumericKeyValueFilterEntry).value}
-                  onChange={(e) =>
-                    handleFilterChange(index, {
-                      value:
-                        e.target.value === "" ? "" : parseFloat(e.target.value),
-                    })
-                  }
-                  disabled={!filter.key}
-                />
-              </>
-            )}
-            {mode === "boolean" && (
-              <>
-                <SelectInput
-                  value={filter.operator}
-                  options={BOOLEAN_OPERATOR_OPTIONS}
-                  placeholder="Operator"
-                  onValueChange={(value) =>
-                    handleFilterChange(index, {
-                      operator: value as "=" | "<>",
-                    })
-                  }
-                />
-
-                <SelectInput
-                  value={
-                    typeof filter.value === "boolean"
-                      ? String(filter.value)
-                      : ""
-                  }
-                  options={BOOLEAN_VALUE_OPTIONS}
-                  placeholder="Value"
-                  onValueChange={(value) =>
-                    handleFilterChange(index, {
-                      value: value === "true",
-                    })
-                  }
-                  disabled={!filter.key}
-                />
-              </>
-            )}
-            {mode === "string" && (
-              <>
-                {/* String operator select */}
-                <SelectInput
-                  value={stringRowOperatorValue(
-                    filter as StringKeyValueFilterEntry,
-                  )}
-                  options={stringRowOperatorOptions(numericValues)}
-                  placeholder="Operator"
-                  onValueChange={(value) =>
-                    handleFilterChange(index, stringRowOperatorUpdate(value))
-                  }
-                />
-
-                {/* String value input, hidden for value-less presence operators */}
-                {isStringPresenceOperator(filter.operator) ? null : (
-                  <SuggestingInput
-                    value={valueText}
-                    error={numericRowError(
-                      filter as StringKeyValueFilterEntry,
-                      valueText,
-                    )}
-                    onChange={(value) => {
-                      if (isNumericRow) {
-                        setTypedNumbers({ ...typedNumbers, [index]: value });
-                      }
-                      handleFilterChange(index, { value });
-                    }}
-                    suggestions={
-                      filter.key ? (valueOptions?.[filter.key] ?? []) : []
+              <OperatorValueRow
+                operator={
+                  <SelectInput
+                    value={filter.operator}
+                    options={CATEGORICAL_OPERATOR_OPTIONS}
+                    placeholder="Operator"
+                    dropdownWidth="medium"
+                    onValueChange={(value) =>
+                      handleFilterChange(index, {
+                        operator: value as "any of" | "none of",
+                      })
                     }
-                    placeholder={isNumericRow ? "Number" : "Value"}
+                  />
+                }
+                value={
+                  <MultiSelectInput
+                    placeholder="Select"
+                    selectedLabel={`${(filter.value as string[]).length} selected`}
+                    searchPlaceholder="Values"
+                    emptyMessage="No results found."
+                    selectAllLabel="Select All"
+                    options={Array.from(
+                      new Set([
+                        ...availableValuesForKey,
+                        ...(filter.value as string[]),
+                      ]),
+                    )
+                      .filter((value) => value.length > 0)
+                      .map((value) => ({
+                        value,
+                        label:
+                          displayByKeyValue?.[filter.key]?.[value] ?? value,
+                      }))}
+                    value={filter.value as string[]}
+                    onValueChange={(values) =>
+                      handleFilterChange(index, { value: values })
+                    }
                     disabled={!filter.key}
                   />
-                )}
-              </>
+                }
+              />
+            )}
+            {mode === "numeric" && (
+              <OperatorValueRow
+                operator={
+                  <SelectInput
+                    value={filter.operator}
+                    options={NUMERIC_OPERATOR_OPTIONS}
+                    placeholder="Operator"
+                    dropdownWidth="medium"
+                    onValueChange={(value) =>
+                      handleFilterChange(index, {
+                        operator: value as "=" | ">" | "<" | ">=" | "<=",
+                      })
+                    }
+                  />
+                }
+                value={
+                  <Input
+                    type="number"
+                    placeholder="Value"
+                    value={(filter as NumericKeyValueFilterEntry).value}
+                    onChange={(e) =>
+                      handleFilterChange(index, {
+                        value:
+                          e.target.value === ""
+                            ? ""
+                            : parseFloat(e.target.value),
+                      })
+                    }
+                    disabled={!filter.key}
+                  />
+                }
+              />
+            )}
+            {mode === "boolean" && (
+              <OperatorValueRow
+                operator={
+                  <SelectInput
+                    value={filter.operator}
+                    options={BOOLEAN_OPERATOR_OPTIONS}
+                    placeholder="Operator"
+                    dropdownWidth="medium"
+                    onValueChange={(value) =>
+                      handleFilterChange(index, {
+                        operator: value as "=" | "<>",
+                      })
+                    }
+                  />
+                }
+                value={
+                  <SelectInput
+                    value={
+                      typeof filter.value === "boolean"
+                        ? String(filter.value)
+                        : ""
+                    }
+                    options={BOOLEAN_VALUE_OPTIONS}
+                    placeholder="Value"
+                    onValueChange={(value) =>
+                      handleFilterChange(index, {
+                        value: value === "true",
+                      })
+                    }
+                    disabled={!filter.key}
+                  />
+                }
+              />
+            )}
+            {mode === "string" && (
+              <OperatorValueRow
+                operator={
+                  <SelectInput
+                    value={stringRowOperatorValue(
+                      filter as StringKeyValueFilterEntry,
+                    )}
+                    options={stringRowOperatorOptions(numericValues)}
+                    placeholder="Operator"
+                    dropdownWidth="medium"
+                    onValueChange={(value) =>
+                      handleFilterChange(index, stringRowOperatorUpdate(value))
+                    }
+                  />
+                }
+                value={
+                  isStringPresenceOperator(filter.operator) ? null : (
+                    <SuggestingInput
+                      value={valueText}
+                      error={numericRowError(
+                        filter as StringKeyValueFilterEntry,
+                        valueText,
+                      )}
+                      onChange={(value) => {
+                        if (isNumericRow) {
+                          setTypedNumbers({ ...typedNumbers, [index]: value });
+                        }
+                        handleFilterChange(index, { value });
+                      }}
+                      suggestions={
+                        filter.key ? (valueOptions?.[filter.key] ?? []) : []
+                      }
+                      placeholder={isNumericRow ? "Number" : "Value"}
+                      disabled={!filter.key}
+                    />
+                  )
+                }
+              />
             )}
           </div>
         );

@@ -1,6 +1,10 @@
 import { operatorSelectValue } from "./operatorSelectValue";
 
-type OperatorOption<T extends string> = { value: T; label: string };
+type OperatorOption<T extends string> = {
+  value: T;
+  label: string;
+  secondaryLabel?: string;
+};
 
 /**
  * The text options, then the numeric ones. The numeric `=` ("equals
@@ -17,6 +21,7 @@ export const textAndNumericOperatorOptions = <T extends string>(
   ...numericOptions
     .filter((option) => option.value !== "=" || offerNumericEquals)
     .map((option) => ({
+      ...option,
       value: operatorSelectValue(true, option.value),
       label: option.value === "=" ? `${option.label} (number)` : option.label,
     })),

@@ -1521,13 +1521,13 @@ describe("DataTableControls facet-name search", () => {
     // Radix Tabs commit on mouse-down; jsdom needs both events.
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Text" }));
     fireEvent.click(screen.getByRole("tab", { name: "Text" }));
-    const draft = screen.getByPlaceholderText("Enter value...");
+    const draft = screen.getByPlaceholderText("Value");
     fireEvent.change(draft, { target: { value: "half-typed" } });
 
     searchFor("token");
     expect(screen.getByText("Environment")).not.toBeVisible();
     // Same input node, same value: not remounted, not reset.
-    expect(screen.getByPlaceholderText("Enter value...")).toBe(draft);
+    expect(screen.getByPlaceholderText("Value")).toBe(draft);
     expect(draft).toHaveValue("half-typed");
 
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Plus } from "@langfuse/icons";
 import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import { FilterValueInput } from "./FilterValueInput";
@@ -43,6 +44,30 @@ export const TestSubmitsOnEnter = meta.story({
       name: "Filter value",
     });
     await userEvent.type(input, "checkout{Enter}");
+    await expect(args.onSubmit).toHaveBeenCalledWith("checkout");
+  },
+});
+
+export const WithSubmitAction = meta.story({
+  args: {
+    submitAction: { label: "Add", icon: Plus },
+  },
+});
+
+export const TestSubmitActionSubmits = meta.story({
+  name: "(Test) Submit Action Submits",
+  args: {
+    submitAction: { label: "Add", icon: Plus },
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const action = canvas.getByRole("button", { name: "Add" });
+    await expect(action).toBeDisabled();
+    await userEvent.type(
+      canvas.getByRole("textbox", { name: "Filter value" }),
+      "checkout",
+    );
+    await userEvent.click(action);
     await expect(args.onSubmit).toHaveBeenCalledWith("checkout");
   },
 });

@@ -226,6 +226,26 @@ const modelOptions = [
   { value: "gpt-4.1-mini", label: "GPT-4.1 mini" },
 ] satisfies ComponentProps<typeof SelectInput>["options"];
 
+/** A narrow trigger shows the short label; the list spells it out. */
+export const WithSecondaryLabels = meta.story({
+  args: {
+    value: ">=",
+    placeholder: "Operator",
+    dropdownWidth: "medium",
+    options: [
+      { value: "=", label: "=", secondaryLabel: "equals" },
+      { value: ">=", label: "≥", secondaryLabel: "greater than or equals" },
+      { value: "contains", label: "contains" },
+    ],
+    onValueChange: fn(),
+  },
+  render: (args) => (
+    <div className="w-fit">
+      <SelectInput {...args} />
+    </div>
+  ),
+});
+
 export const WithoutSelection = meta.story({
   args: {
     value: "",
