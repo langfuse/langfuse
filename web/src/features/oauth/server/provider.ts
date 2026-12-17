@@ -82,12 +82,10 @@ function allowedScopes(client: {
 const CLIENT_DOCUMENT_LOG_CONTEXT = "OAuth client metadata document";
 
 /**
- * fetchClientMetadataDocument refuses internal addresses before connecting;
- * the provider's own guard only closes the socket once it is connected.
- * Hostnames are checked as they resolve, so DNS rebinding is covered, but a
- * literal address is never looked up and is checked here. The provider's
- * dispatcher is dropped, as addSecureOutboundConnectionValidation keeps one it
- * is given.
+ * fetchClientMetadataDocument refuses internal addresses before connecting,
+ * where the provider's own guard only closes the socket once connected:
+ * hostnames are checked as they resolve, literal addresses here. The
+ * provider's dispatcher gives way to ours.
  */
 async function fetchClientMetadataDocument(
   url: string | URL | Request,
@@ -148,21 +146,7 @@ async function createProvider(): Promise<Provider> {
       response_types: ["code"],
       id_token_signed_response_alg: "ES256",
     },
-    extraClientMetadata: {
-      properties: [ALLOWED_SCOPES_METADATA],
-      validator(_ctx, key, value) {
-        if (
-          key === ALLOWED_SCOPES_METADATA &&
-          value !== undefined &&
-          (!Array.isArray(value) ||
-            !value.every((s) => typeof s === "string" && isApiScope(s)))
-        ) {
-          throw new errors.InvalidClientMetadata(
-            `${ALLOWED_SCOPES_METADATA} must list Langfuse API scopes`,
-          );
-        }
-      },
-    },
+    extraClientMetadata: { properties: [ALLOWED_SCOPES_METADATA] },
     clientAuthMethods: ["none"],
     routes: {
       authorization: "/authorize",
@@ -302,6 +286,6 @@ let callback: ReturnType<Provider["callback"]> | undefined;
 /** getOAuthCallback is the provider's request handler, built once: Koa composes its middleware on every callback() call. */
 export async function getOAuthCallback() {
   const provider = await getOAuthProvider();
-  callback ??= provider.callback();
+  if (callback === undefined) callback = provider.callback();
   return callback;
 }

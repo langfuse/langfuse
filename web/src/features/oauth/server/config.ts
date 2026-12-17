@@ -14,9 +14,9 @@ export const OAUTH_MOUNT_PATH = "/api/oauth";
 export const OAUTH_GRANT_KEY_PREFIX = "oauth-grant:";
 
 /**
- * hashOAuthCredential is how tokens, codes and client secrets are stored: the
- * salted SHA-256 API keys use, which the AI gateway also derives. They are 256
- * random bits, so a fast hash cannot be brute-forced.
+ * hashOAuthCredential is how tokens and codes are stored: the salted SHA-256
+ * API keys use, which the AI gateway also derives. They are 256 random bits,
+ * so a fast hash cannot be brute-forced.
  */
 export function hashOAuthCredential(value: string): string {
   return createShaHash(value, env.SALT);
