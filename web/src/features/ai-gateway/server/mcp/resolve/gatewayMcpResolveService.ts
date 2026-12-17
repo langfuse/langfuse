@@ -3,6 +3,7 @@ import { z } from "zod/v4";
 
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { canGatewayPatternsMatchServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/canGatewayPatternsMatchServer";
+import { isGatewayExcludePattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/isGatewayExcludePattern";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -83,7 +84,8 @@ const GatewayMcpAuthHeaderWireSchema = z
 
 const GatewayMcpToolPolicyWireSchema = z
   .object({
-    patterns: z.array(z.string()),
+    includes: z.array(z.string()),
+    excludes: z.array(z.string()),
     read_only_only: z.boolean(),
   })
   .strict();
@@ -217,10 +219,7 @@ export class GatewayMcpResolveService {
             >,
         ),
       },
-      tool_policies: matchingToolPolicies.map((policy) => ({
-        patterns: policy.patterns,
-        read_only_only: policy.readOnlyOnly,
-      })),
+      tool_policies: matchingToolPolicies.map(toWireToolPolicy),
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,
@@ -413,6 +412,29 @@ export class GatewayMcpResolveService {
     });
     return encryptedCredential;
   }
+}
+
+function toWireToolPolicy(policy: {
+  patterns: readonly string[];
+  readOnlyOnly: boolean;
+}): z.infer<typeof GatewayMcpToolPolicyWireSchema> {
+  const includes: string[] = [];
+  const excludes: string[] = [];
+  for (const raw of policy.patterns) {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized.length === 0) continue;
+    if (isGatewayExcludePattern(normalized)) {
+      const term = normalized.slice(1);
+      if (term.length > 0) excludes.push(term);
+    } else {
+      includes.push(normalized);
+    }
+  }
+  return {
+    includes,
+    excludes,
+    read_only_only: policy.readOnlyOnly,
+  };
 }
 
 function buildSetupUrl(

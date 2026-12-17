@@ -10,13 +10,6 @@ use serde::Deserialize;
 const TOOL_ANNOTATION_CACHE_TTL: Duration = Duration::from_mins(5);
 const TOOL_ANNOTATION_CACHE_MAX_ENTRIES: usize = 4096;
 
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct WireMcpToolPolicy {
-    pub(crate) patterns: Vec<String>,
-    #[serde(default)]
-    pub(crate) read_only_only: bool,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolCallVerdict {
     Allowed,
@@ -24,38 +17,17 @@ pub(crate) enum ToolCallVerdict {
     RequiresReadOnly,
 }
 
-#[derive(Debug, Clone)]
-struct CompiledMcpToolPolicy {
-    includes: Vec<String>,
-    excludes: Vec<String>,
-    read_only_only: bool,
+/// Pre-normalized (trimmed, lowercased, split into includes/excludes) by Web `/mcp/resolve`.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct McpToolPolicy {
+    pub(crate) includes: Vec<String>,
+    #[serde(default)]
+    pub(crate) excludes: Vec<String>,
+    #[serde(default)]
+    pub(crate) read_only_only: bool,
 }
 
-impl CompiledMcpToolPolicy {
-    fn from_wire(wire: WireMcpToolPolicy) -> Option<Self> {
-        let mut includes = Vec::new();
-        let mut excludes = Vec::new();
-        for raw in wire.patterns {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let lower = trimmed.to_lowercase();
-            if let Some(excluded) = lower.strip_prefix('-') {
-                if !excluded.is_empty() {
-                    excludes.push(excluded.to_owned());
-                }
-            } else {
-                includes.push(lower);
-            }
-        }
-        (!includes.is_empty()).then_some(Self {
-            includes,
-            excludes,
-            read_only_only: wire.read_only_only,
-        })
-    }
-
+impl McpToolPolicy {
     fn is_unrestricted_for(&self, lower_server_name: &str) -> bool {
         if self.read_only_only || !self.excludes.is_empty() {
             return false;
@@ -84,7 +56,7 @@ impl CompiledMcpToolPolicy {
 #[derive(Debug, Clone)]
 pub(crate) struct McpToolPolicySet {
     unrestricted: bool,
-    policies: Vec<CompiledMcpToolPolicy>,
+    policies: Vec<McpToolPolicy>,
 }
 
 impl McpToolPolicySet {
@@ -95,16 +67,13 @@ impl McpToolPolicySet {
         }
     }
 
-    pub(crate) fn from_wire(policies: Option<Vec<WireMcpToolPolicy>>) -> Self {
-        let Some(wire_policies) = policies else {
-            return Self::unrestricted();
-        };
-        Self {
-            unrestricted: false,
-            policies: wire_policies
-                .into_iter()
-                .filter_map(CompiledMcpToolPolicy::from_wire)
-                .collect(),
+    pub(crate) fn from_wire(policies: Option<Vec<McpToolPolicy>>) -> Self {
+        match policies {
+            Some(policies) => Self {
+                unrestricted: false,
+                policies,
+            },
+            None => Self::unrestricted(),
         }
     }
 
@@ -282,12 +251,14 @@ mod tests {
     #[test]
     fn glob_and_policy_union_semantics() {
         let policy_set = McpToolPolicySet::from_wire(Some(vec![
-            WireMcpToolPolicy {
-                patterns: vec!["github:*".to_owned(), "-github:delete_*".to_owned()],
+            McpToolPolicy {
+                includes: vec!["github:*".to_owned()],
+                excludes: vec!["github:delete_*".to_owned()],
                 read_only_only: true,
             },
-            WireMcpToolPolicy {
-                patterns: vec!["github:create_issue".to_owned()],
+            McpToolPolicy {
+                includes: vec!["github:create_issue".to_owned()],
+                excludes: vec![],
                 read_only_only: false,
             },
         ]));

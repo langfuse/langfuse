@@ -2,7 +2,7 @@ use axum::http::{HeaderName, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
-use crate::mcp::policy::{McpToolPolicySet, WireMcpToolPolicy};
+use crate::mcp::policy::{McpToolPolicy, McpToolPolicySet};
 
 use super::{
     ResolutionError,
@@ -131,7 +131,7 @@ struct WireMcpResolutionResponse {
     version: u8,
     server: McpServerTarget,
     #[serde(default)]
-    tool_policies: Option<Vec<WireMcpToolPolicy>>,
+    tool_policies: Option<Vec<McpToolPolicy>>,
     attribution: GatewayAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,

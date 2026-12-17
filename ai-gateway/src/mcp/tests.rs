@@ -1846,12 +1846,12 @@ async fn start_policy_control_plane(upstream_base_url: &str) -> FakeServer {
             payload["server"]["name"] = json!("github");
             payload["tool_policies"] = if auth.contains("lg_union") {
                 json!([
-                    { "patterns": ["github:*", "-*:delete_*"], "read_only_only": true },
-                    { "patterns": ["github:create_issue"], "read_only_only": false }
+                    { "includes": ["github:*"], "excludes": ["*:delete_*"], "read_only_only": true },
+                    { "includes": ["github:create_issue"], "excludes": [], "read_only_only": false }
                 ])
             } else {
                 json!([
-                    { "patterns": ["github:*", "-*:delete_*"], "read_only_only": true }
+                    { "includes": ["github:*"], "excludes": ["*:delete_*"], "read_only_only": true }
                 ])
             };
             Response::builder()

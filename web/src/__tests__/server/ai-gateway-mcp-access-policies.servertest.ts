@@ -306,7 +306,7 @@ describe("AI Gateway MCP access policies", () => {
       requestBytes: 64,
     });
     expect(adminGithub.tool_policies).toEqual([
-      { patterns: ["*"], read_only_only: false },
+      { includes: ["*"], excludes: [], read_only_only: false },
     ]);
 
     // Member in Support group has Default replaced -> github is rejected with 403 mcp_server_not_allowed.
@@ -328,8 +328,16 @@ describe("AI Gateway MCP access policies", () => {
       requestBytes: 64,
     });
     expect(memberLinear.tool_policies).toEqual([
-      { patterns: ["linear:*", "-*:delete_*"], read_only_only: true },
-      { patterns: ["linear:create_issue"], read_only_only: false },
+      {
+        includes: ["linear:*"],
+        excludes: ["*:delete_*"],
+        read_only_only: true,
+      },
+      {
+        includes: ["linear:create_issue"],
+        excludes: [],
+        read_only_only: false,
+      },
     ]);
 
     // Deleting the Default policy denies callers without a specific policy.
