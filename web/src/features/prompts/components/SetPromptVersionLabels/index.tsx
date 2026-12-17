@@ -19,6 +19,7 @@ import {
   PopoverTrigger,
 } from "@/src/components/ui/popover";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { pinLockedPromptLabels } from "@/src/features/prompts/fns/pinLockedPromptLabels";
 import { usePromptVersionLabels } from "@/src/features/prompts/hooks/usePromptVersionLabels";
 import {
   isReservedPromptLabel,
@@ -58,6 +59,7 @@ export function SetPromptVersionLabels({
     usedLabels,
     protectedLabelSet,
     isLoadingProtectedLabels,
+    protectedLabelsError,
     isPending,
     submitError,
     clearError,
@@ -73,9 +75,6 @@ export function SetPromptVersionLabels({
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [createdLabels, setCreatedLabels] = useState<string[]>([]);
   const [searchValue, setSearchValue] = useState("");
-  const labelsChanged =
-    JSON.stringify([...selectedLabels].sort()) !==
-    JSON.stringify([...prompt.labels].sort());
   const customLabelScrollRef = useRef<HTMLDivElement | null>(null);
   const previousIsOpenRef = useRef(false);
   const previousPromptIdRef = useRef(prompt.id);
@@ -98,16 +97,31 @@ export function SetPromptVersionLabels({
   const isLabelLocked = (label: string) =>
     !hasProtectedLabelAccess && protectedLabelSet.has(label);
 
+  const isLabelEditingBlocked =
+    isLoadingProtectedLabels || Boolean(protectedLabelsError);
+
+  const effectiveSelectedLabels = pinLockedPromptLabels({
+    currentLabels: prompt.labels,
+    selectedLabels,
+    protectedLabels: protectedLabelSet,
+    hasProtectedLabelAccess,
+  });
+
+  const labelsChanged =
+    JSON.stringify([...effectiveSelectedLabels].sort()) !==
+    JSON.stringify([...prompt.labels].sort());
+
   const isPromotingToProduction =
     !prompt.labels.includes(PRODUCTION_LABEL) &&
-    selectedLabels.includes(PRODUCTION_LABEL);
+    effectiveSelectedLabels.includes(PRODUCTION_LABEL);
 
   const isDemotingFromProduction =
     prompt.labels.includes(PRODUCTION_LABEL) &&
-    !selectedLabels.includes(PRODUCTION_LABEL);
+    !effectiveSelectedLabels.includes(PRODUCTION_LABEL);
 
   const handleSubmitLabels = () => {
-    saveLabels(selectedLabels);
+    if (isLabelEditingBlocked) return;
+    saveLabels(effectiveSelectedLabels);
   };
 
   const handleOnOpenChange = (open: boolean) => {
@@ -139,16 +153,17 @@ export function SetPromptVersionLabels({
   );
   const editableFilteredCustomLabelSet = new Set(editableFilteredCustomLabels);
   const filteredUnselectedCount = editableFilteredCustomLabels.filter(
-    (l) => !selectedLabels.includes(l),
+    (l) => !effectiveSelectedLabels.includes(l),
   ).length;
   const hasFilteredSelection = editableFilteredCustomLabels.some((l) =>
-    selectedLabels.includes(l),
+    effectiveSelectedLabels.includes(l),
   );
 
   // Validate new label creation from search input
   const trimmedSearch = searchValue.trim();
   const isNewLabelProtected = isLabelLocked(trimmedSearch);
   const isValidNewLabel =
+    !isLabelEditingBlocked &&
     trimmedSearch.length > 0 &&
     !isReservedPromptLabel(trimmedSearch) &&
     !isNewLabelProtected &&
@@ -246,10 +261,10 @@ export function SetPromptVersionLabels({
               <InputCommandSeparator />
               <InputCommandGroup heading="Promote to production?">
                 <LabelCommandItem
-                  selectedLabels={selectedLabels}
+                  selectedLabels={effectiveSelectedLabels}
                   setSelectedLabels={setSelectedLabels}
                   label={PRODUCTION_LABEL}
-                  disabled={productionLocked}
+                  disabled={productionLocked || isLabelEditingBlocked}
                   disabledReason={
                     productionLocked ? PROTECTED_LABEL_TOOLTIP : undefined
                   }
@@ -278,10 +293,13 @@ export function SetPromptVersionLabels({
                       type="button"
                       className={cn(
                         "text-primary text-xs underline-offset-2 hover:underline",
-                        filteredUnselectedCount === 0 &&
+                        (filteredUnselectedCount === 0 ||
+                          isLabelEditingBlocked) &&
                           "text-muted-foreground cursor-default no-underline opacity-50",
                       )}
-                      disabled={filteredUnselectedCount === 0}
+                      disabled={
+                        filteredUnselectedCount === 0 || isLabelEditingBlocked
+                      }
                       onClick={() => {
                         clearError();
                         setSelectedLabels((prev) => [
@@ -301,10 +319,10 @@ export function SetPromptVersionLabels({
                       type="button"
                       className={cn(
                         "text-primary text-xs underline-offset-2 hover:underline",
-                        !hasFilteredSelection &&
+                        (!hasFilteredSelection || isLabelEditingBlocked) &&
                           "text-muted-foreground cursor-default no-underline opacity-50",
                       )}
-                      disabled={!hasFilteredSelection}
+                      disabled={!hasFilteredSelection || isLabelEditingBlocked}
                       onClick={() => {
                         clearError();
                         setSelectedLabels((prev) =>
@@ -331,10 +349,10 @@ export function SetPromptVersionLabels({
                     return (
                       <LabelCommandItem
                         key={label}
-                        selectedLabels={selectedLabels}
+                        selectedLabels={effectiveSelectedLabels}
                         setSelectedLabels={setSelectedLabels}
                         label={label}
-                        disabled={locked}
+                        disabled={locked || isLabelEditingBlocked}
                         disabledReason={
                           locked ? PROTECTED_LABEL_TOOLTIP : undefined
                         }
@@ -360,7 +378,7 @@ export function SetPromptVersionLabels({
             </InputCommandList>
           </InputCommand>
           <div className="flex flex-col gap-2">
-            <FormError message={submitError} announce />
+            <FormError message={protectedLabelsError ?? submitError} announce />
             <Button
               type="button"
               variant={
@@ -369,7 +387,7 @@ export function SetPromptVersionLabels({
                   : "default"
               }
               loading={isPending}
-              disabled={!labelsChanged || isLoadingProtectedLabels}
+              disabled={!labelsChanged || isLabelEditingBlocked}
               className="w-full"
               onClick={handleSubmitLabels}
             >

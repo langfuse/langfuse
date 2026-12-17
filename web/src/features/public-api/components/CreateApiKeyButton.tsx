@@ -33,6 +33,7 @@ export function CreateApiKeyButton(props: {
     });
 
   const handleOpenChange = (newOpen: boolean) => {
+    if (!newOpen && isPending) return;
     setOpen(newOpen);
     if (!newOpen) {
       setCreatedKey(null);

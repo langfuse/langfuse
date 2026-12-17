@@ -153,7 +153,9 @@ export const AdminViewingOwner = meta.story({
     const ownerRow = within(
       canvas.getByRole("row", { name: /Barbara Liskov/ }),
     );
-    await userEvent.click(ownerRow.getByRole("button", { name: "Actions" }));
+    await userEvent.click(
+      ownerRow.getByRole("button", { name: "Open actions menu" }),
+    );
     const ownerRemoveItem = await screen.findByRole("menuitem", {
       name: "Remove member",
     });

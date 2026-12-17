@@ -3,15 +3,9 @@ import {
   type ApiKeyCreateErrors,
 } from "@/src/features/public-api/constants/apiKeyCreateErrors";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
-import { getTrpcErrorCode } from "@/src/utils/api";
 import { getTrpcZodFieldErrors } from "@/src/utils/trpcValidationError";
 
 const DEFAULT_CREATE_ERROR = "Couldn't create API key. Try again.";
-
-const GENERIC_FORBIDDEN_MESSAGES = new Set([
-  "Forbidden, user does not have access to this resource or action",
-  "User does not have access to this resource or action",
-]);
 
 function ensureSentence(message: string): string {
   const trimmed = message.trim();
@@ -49,21 +43,11 @@ export function parseApiKeyCreateError(error: unknown): ApiKeyCreateErrors {
     return { expirationError, nameError, formError };
   }
 
-  if (
-    getTrpcErrorCode(error) === "FORBIDDEN" &&
-    error instanceof Error &&
-    GENERIC_FORBIDDEN_MESSAGES.has(error.message.trim())
-  ) {
-    return {
-      expirationError: null,
-      nameError: null,
-      formError: "You don't have permission to create API keys.",
-    };
-  }
-
   return {
     expirationError: null,
     nameError: null,
-    formError: formatActionError(error, DEFAULT_CREATE_ERROR),
+    formError: formatActionError(error, DEFAULT_CREATE_ERROR, {
+      forbiddenMessage: "You don't have permission to create API keys.",
+    }),
   };
 }

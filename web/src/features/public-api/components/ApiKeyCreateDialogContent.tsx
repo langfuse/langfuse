@@ -180,7 +180,12 @@ function ApiKeyCreateForm({
   const SelectedRoleIcon = selectedRole.Icon;
 
   return (
-    <DialogContent closeOnInteractionOutside={!isPending}>
+    <DialogContent
+      closeOnInteractionOutside={!isPending}
+      onEscapeKeyDown={(event) => {
+        if (isPending) event.preventDefault();
+      }}
+    >
       <DialogHeader>
         <DialogTitle>Create API key</DialogTitle>
       </DialogHeader>

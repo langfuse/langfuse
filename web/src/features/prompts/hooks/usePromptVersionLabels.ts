@@ -3,31 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import {
-  api,
-  getTrpcErrorCode,
-  reportNonTrpcError,
-  reportTrpcError,
-} from "@/src/utils/api";
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
 
 const DEFAULT_LABELS_ERROR = "Couldn't update prompt labels. Try again.";
-
-const GENERIC_FORBIDDEN_MESSAGES = new Set([
-  "Forbidden, user does not have access to this resource or action",
-  "User does not have access to this resource or action",
-]);
-
-function formatSetLabelsError(error: unknown): string {
-  if (
-    getTrpcErrorCode(error) === "FORBIDDEN" &&
-    error instanceof Error &&
-    GENERIC_FORBIDDEN_MESSAGES.has(error.message.trim())
-  ) {
-    return "You don't have permission to update prompt labels.";
-  }
-
-  return formatActionError(error, DEFAULT_LABELS_ERROR);
-}
+const FORBIDDEN_LABELS_ERROR =
+  "You don't have permission to update prompt labels.";
 
 export function usePromptVersionLabels({
   projectId,
@@ -69,11 +49,13 @@ export function usePromptVersionLabels({
     },
   );
 
+  const isProtectedLabelsEnabled =
+    Boolean(projectId) && hasAccess && !hasProtectedLabelAccess && isOpen;
+
   const protectedLabelsQuery = api.prompts.getProtectedLabels.useQuery(
     { projectId: projectId as string },
     {
-      enabled:
-        Boolean(projectId) && hasAccess && !hasProtectedLabelAccess && isOpen,
+      enabled: isProtectedLabelsEnabled,
       meta: { silentAllErrors: true },
     },
   );
@@ -82,6 +64,14 @@ export function usePromptVersionLabels({
     () => new Set(protectedLabelsQuery.data ?? []),
     [protectedLabelsQuery.data],
   );
+
+  const isLoadingProtectedLabels =
+    isProtectedLabelsEnabled && protectedLabelsQuery.isPending;
+
+  const protectedLabelsError =
+    isProtectedLabelsEnabled && Boolean(protectedLabelsQuery.isError)
+      ? "Couldn't load protected labels. Reopen this menu to try again."
+      : null;
 
   const mutatePromptVersionLabels = api.prompts.setLabels.useMutation({
     onSuccess: () => {
@@ -93,7 +83,9 @@ export function usePromptVersionLabels({
       if (isInlineVisible) {
         setErrorState({
           promptId,
-          message: formatSetLabelsError(error),
+          message: formatActionError(error, DEFAULT_LABELS_ERROR, {
+            forbiddenMessage: FORBIDDEN_LABELS_ERROR,
+          }),
         });
       }
       reportTrpcError(error, "prompts", { showToast: !isInlineVisible });
@@ -147,8 +139,8 @@ export function usePromptVersionLabels({
     hasProtectedLabelAccess,
     usedLabels: usedLabelsInProject.data ?? [],
     protectedLabelSet,
-    isLoadingProtectedLabels:
-      hasAccess && !hasProtectedLabelAccess && protectedLabelsQuery.isLoading,
+    isLoadingProtectedLabels,
+    protectedLabelsError,
     isPending: mutatePromptVersionLabels.isPending,
     submitError,
     clearError,

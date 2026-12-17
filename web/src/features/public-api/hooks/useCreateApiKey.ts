@@ -94,13 +94,11 @@ export function useCreateApiKey({
               expiresAt: values.expiresAt,
             });
 
-      if (dialogSessionRef.current === requestSession) {
-        onCreated({
-          entityId: targetEntityId,
-          secretKey: created.secretKey,
-          role: values.role,
-        });
-      }
+      onCreated({
+        entityId: targetEntityId,
+        secretKey: created.secretKey,
+        role: values.role,
+      });
       capture(`${scope}_settings:api_key_create`, {
         role: values.role,
         expiresAt: values.expiresAt?.toISOString() ?? null,

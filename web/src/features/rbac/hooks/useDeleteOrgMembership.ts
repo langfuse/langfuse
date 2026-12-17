@@ -2,38 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
-import {
-  api,
-  getTrpcErrorCode,
-  reportNonTrpcError,
-  reportTrpcError,
-} from "@/src/utils/api";
-
-const GENERIC_FORBIDDEN_MESSAGES = new Set([
-  "Forbidden, user does not have access to this resource or action",
-  "User does not have access to this resource or action",
-  "You do not have access to delete organization members",
-]);
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
 
 function formatDeleteMembershipError(
   error: unknown,
   isCurrentUser: boolean,
 ): string {
-  const fallback = isCurrentUser
-    ? "Couldn't leave organization. Try again."
-    : "Couldn't remove member. Try again.";
-
-  if (
-    getTrpcErrorCode(error) === "FORBIDDEN" &&
-    error instanceof Error &&
-    GENERIC_FORBIDDEN_MESSAGES.has(error.message.trim())
-  ) {
-    return isCurrentUser
-      ? "You don't have permission to leave this organization."
-      : "You don't have permission to remove this member.";
-  }
-
-  return formatActionError(error, fallback);
+  return formatActionError(
+    error,
+    isCurrentUser
+      ? "Couldn't leave organization. Try again."
+      : "Couldn't remove member. Try again.",
+    {
+      forbiddenMessage: isCurrentUser
+        ? "You don't have permission to leave this organization."
+        : "You don't have permission to remove this member.",
+    },
+  );
 }
 
 export function useDeleteOrgMembership({ orgId }: { orgId: string }) {
