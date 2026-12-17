@@ -301,9 +301,12 @@ function carriedRead(
     const column = node.column.column.name;
     if (column === "*") throw unresolved("*");
     const qualifier = node.table?.table.identifier.name;
-    return qualifier === undefined
-      ? resolveUnqualified(column, resolution)
-      : resolveQualified(qualifier, column, resolution);
+    if (qualifier === undefined) return resolveUnqualified(column, resolution);
+    // A tuple element of a lambda parameter (`skill.skillName`): like the
+    // parameter, it carries nothing; its array argument is checked where it
+    // is passed.
+    if (resolution.lambdaParams.has(qualifier)) return undefined;
+    return resolveQualified(qualifier, column, resolution);
   }
   if (ColumnNode.is(node)) {
     return resolveUnqualified(node.column.name, resolution);

@@ -21,6 +21,7 @@ import {
   metadataValue,
   rollup,
   toBool,
+  tupleElement,
 } from "./extensions";
 import { LargeGroupingPlugin } from "./largeGroupings";
 import { applyPassOnly } from "./__tests__/passHarness";
@@ -312,6 +313,19 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
             (name) =>
               arrayFilter((tag) => eb(tag, "=", name), [eb.ref("e.tags")]),
             [eb.ref("e.metadata_names")],
+          ),
+        ),
+  ],
+  [
+    "a tuple element of a lambda parameter",
+    () =>
+      events()
+        .select("e.trace_id")
+        .groupBy((eb) =>
+          arrayMap(
+            (skill) => tupleElement<string>(skill, "skillName"),
+            [eb.ref("e.skills_resource_loaded")],
+            { params: ["skill"] },
           ),
         ),
   ],
