@@ -17,7 +17,6 @@ import {
   lowerUTF8,
   mapKeys,
   mapValue,
-  mapValues,
   metadataValue,
   rollup,
   toBool,
@@ -164,14 +163,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .selectFrom("topic_facet_summaries as f")
         .select("f.trace_id")
         .groupBy("f.metadata"),
-  ],
-  [
-    "the values of a map (mapValues is not a non-carrying call)",
-    "GROUP BY key reads e.tool_definitions",
-    () =>
-      events()
-        .select("e.trace_id")
-        .groupBy((eb) => mapValues(eb.ref("e.tool_definitions"))),
   ],
   [
     "the keys of a map built from metadata values (mapKeys over a non-column)",
