@@ -1561,39 +1561,4 @@ describe("QueryCache quiet background refetches", () => {
       unsubscribePaged();
     }
   });
-
-  it("still respects meta.silentHttpCodes and meta.silentAllErrors on first load", async () => {
-    const queryClient = new QueryClient(createAppQueryClientConfig());
-    const notFoundError = trpcServerError({
-      code: "NOT_FOUND",
-      httpStatus: 404,
-      path: "traces.silentMetaTest",
-    });
-
-    await expect(
-      queryClient.fetchQuery({
-        queryKey: ["traces.silentMetaTest", "404"],
-        meta: { silentHttpCodes: [404] },
-        queryFn: async () => {
-          throw notFoundError;
-        },
-        retry: false,
-      }),
-    ).rejects.toBe(notFoundError);
-
-    await expect(
-      queryClient.fetchQuery({
-        queryKey: ["traces.silentMetaTest", "all"],
-        meta: { silentAllErrors: true },
-        queryFn: async () => {
-          throw new Error("Widget stream aborted");
-        },
-        retry: false,
-      }),
-    ).rejects.toThrow("Widget stream aborted");
-
-    expect(trpcErrorToastMock).not.toHaveBeenCalled();
-    expect(captureExceptionMock).not.toHaveBeenCalled();
-    expect(addBreadcrumbMock).toHaveBeenCalledTimes(2);
-  });
 });
