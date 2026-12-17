@@ -1,5 +1,6 @@
 //! Dual-era MCP Streamable HTTP gateway proxy (2026-07-28 and 2025-11-25).
 mod errors;
+mod legacy_session;
 pub(crate) mod policy;
 mod protocol;
 mod proxy;
@@ -56,7 +57,7 @@ pub(crate) async fn handle_mcp(
     } else {
         match prepare_mcp_request(&state, request.headers()) {
             Ok((inference, gateway_key)) if *request.method() == Method::DELETE => {
-                proxy::handle_mcp_delete(
+                legacy_session::handle_mcp_delete(
                     &inference,
                     &gateway_key,
                     &server_name,
