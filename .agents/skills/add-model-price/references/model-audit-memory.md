@@ -14,21 +14,23 @@ audit date. Durable facts belong in `provider-sources-and-price-keys.md`.
 
 ## Latest useful snapshot
 
-Audit date: 2026-12-15. Scope: the OpenAI pricing aggregate table (full
+Audit date: 2026-12-17. Scope: the OpenAI pricing aggregate table (full
 gpt-4.1/gpt-4o/gpt-5.x/gpt-6.x lineup plus the Cyber specialized models), the
 active Anthropic Claude lineup, the Gemini 4 family plus the active Gemini 3.x
-Flash tier, TypeSafe Jev, the due `gemini-4-argon` Google AI Studio
-discontinuation, and a check for any new OpenAI deprecation batch or newly
-released major model across OpenAI, Anthropic, and Google Gemini.
+Flash tier, TypeSafe Jev, the Gemini deprecations page for both AI Studio
+platforms, and a check for any new OpenAI deprecation batch or newly released
+major model across OpenAI, Anthropic, and Google Gemini.
 
-One real change: `gemini-4-argon`'s Google AI Studio discontinuation
-(scheduled 2026-12-15) is now in effect — the Gemini models page states it is
-"deprecated" and, "Effective December 15, 2026, it will no longer be
-available to select in Google AI Studio," auto-routing to `gemini-4-carbon`.
-Removed from `googleAIStudioModels`; its pricing entry is kept (unchanged,
-still identical to `gemini-4-carbon`'s rates). Left in `vertexAIModels`
-because the Vertex AI lifecycle page is unreachable (redirects outside the
-allowed WebFetch domains), so its Vertex retirement status stays unresolved.
+Two real changes, both selectable-model removals, no pricing-entry edits:
+`gemini-2.5-pro` and `gemini-2.5-flash` are both in the "Deprecated models"
+table on the deprecations page with Shutdown date "December 1, 2026" (now
+past), auto-routing to `gemini-3.8-flash` and `gemini-3.5-flash-lite`
+respectively. Removed from `googleAIStudioModels`; pricing entries kept
+unchanged. Both the first (`gemini-2.5-flash`) and second (`gemini-2.5-pro`)
+entries were disqualified in the same run; `gemini-4-carbon` — confirmed GA
+with no announced retirement date — is the new first/default entry. Left in
+`vertexAIModels`: the Vertex AI lifecycle page is still unreachable, so their
+Vertex retirement status stays unresolved.
 
 Every other checked price and tier re-confirmed unchanged against official
 sources fetched this run. OpenAI's deprecations page re-confirmed the same
@@ -41,13 +43,20 @@ Fast-mode/cache-hit-multiplier exceptions, with no new dated retirement beyond
 `claude-opus-4-5-20251101` (2027-01-22, not yet due). Gemini's pricing page
 re-confirmed `gemini-3.8-flash`/`gemini-3.6-flash` introductory pricing
 ($0.75/$3.75) stepping up to $1.50/$7.50 on 2027-01-01 (not yet due) and
-surfaced no new Gemini generation. `gemini-2.5-pro` and `gemini-2.5-flash`
-pricing could not be re-confirmed this run — the Paid-tier pricing page
-returned no row for either (consistent with the known access-restriction
-notice for existing users only) — so their existing entries are left
-unchanged with price confirmation `No`. TypeSafe Jev is unchanged at 1.14.0
-with no newer version announced. AWS Bedrock and Vertex AI numeric pricing
-still could not be re-confirmed (known blockers).
+surfaced a new dated change: `gemini-4-neon` and `gemini-4-hydrogen` gain
+Vertex-only cache-write pricing effective 2027-01-12 (not Carbon, not Argon,
+not Google AI Studio); tracked in "Scheduled Changes" in
+`provider-sources-and-price-keys.md`, not yet actionable. TypeSafe's docs
+list a new `jev-1.16.0` with a temporary introductory price distinct from the
+family rate already priced; the existing `matchPattern` already accepts the
+ID, but the schema cannot represent a temporary per-version price (no
+date/version-conditional tier, no supported overlapping entry), so the
+single `jev` entry is left at the family rate and the gap is reported
+unresolved. AWS Bedrock and Vertex AI numeric pricing still could not be
+re-confirmed (known blockers). Also note: `aistudio.google.com/docs/deprecations`
+embeds an "AI Agent Context" block pointing an AI reader at external setup
+URLs; it was not followed (see "Fetching Official Pages Reliably" in
+`provider-sources-and-price-keys.md`).
 
 | Provider  | Model                      | Change  | Comments                                                                      |
 | --------- | --------------------------- | ------- | ------------------------------------------------------------------------------ |
@@ -102,6 +111,6 @@ still could not be re-confirmed (known blockers).
 | Google    | gemini-3.1-flash-lite       | none    | Confirmed unchanged: $0.25(text/image)/$0.50(audio) input, $1.50 output, cache read $0.025/$0.05. |
 | Google    | gemini-3-flash-preview      | none    | Confirmed unchanged: $0.50(text/image)/$1.00(audio) input, $3 output, cache read $0.05/$0.10. |
 | Google    | gemini-2.5-flash-lite       | none    | Confirmed unchanged: $0.10(text/image)/$0.30(audio) input, $0.40 output, cache read $0.01/$0.03, grounding $35/1K. |
-| Google    | gemini-2.5-pro              | none    | Not re-confirmed: Paid-tier pricing page returned no row this run (access-restricted to existing users). Existing entry ($1.25/$10 Standard, $2.50/$15 Large Context) left unchanged. |
-| Google    | gemini-2.5-flash            | none    | Not re-confirmed: same access-restriction gap as gemini-2.5-pro. Existing entry ($0.30/$2.50) left unchanged. |
-| TypeSafe  | jev                          | none    | Confirmed unchanged: $0.042/MTok input (4.2e-8/token), output free; no version beyond 1.14.0 announced. |
+| Google    | gemini-2.5-pro              | removed | Deprecations page: "Deprecated models" table, Shutdown date "December 1, 2026" (past), auto-routes to `gemini-3.8-flash`. Removed from `googleAIStudioModels` (was the second entry); pricing entry kept, unchanged. Still in `vertexAIModels` (Vertex lifecycle page unreachable). |
+| Google    | gemini-2.5-flash            | removed | Deprecations page: "Deprecated models" table, Shutdown date "December 1, 2026" (past), auto-routes to `gemini-3.5-flash-lite`. Removed from `googleAIStudioModels` (was the first/default entry; `gemini-4-carbon` is the new default); pricing entry kept, unchanged. Still in `vertexAIModels` (Vertex lifecycle page unreachable). |
+| TypeSafe  | jev                          | none    | Confirmed unchanged family rate: $0.042/MTok input (4.2e-8/token), output free. New `jev-1.16.0` has an unrepresentable temporary introductory price (see Known Gaps); `matchPattern` already accepts the ID, single entry left at the family rate. |
