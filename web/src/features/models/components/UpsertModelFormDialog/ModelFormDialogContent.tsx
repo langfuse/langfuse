@@ -225,7 +225,7 @@ export function ModelFormDialogContent({
         {formError ? (
           <div className="shrink-0 px-4 pt-3">
             <Banner variant="error" title="Error">
-              {formError}
+              <p className="ph-no-capture">{formError}</p>
             </Banner>
           </div>
         ) : null}
