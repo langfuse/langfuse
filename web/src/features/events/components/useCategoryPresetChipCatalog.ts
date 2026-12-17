@@ -8,7 +8,7 @@ import {
 import { useViewData } from "@/src/components/table/table-view-presets/hooks/useViewData";
 import type { RouterOutput } from "@/src/utils/types";
 
-export type CategoryPresetChipItem = {
+type CategoryPresetChipItem = {
   id: string;
   name: string;
   description?: string;
