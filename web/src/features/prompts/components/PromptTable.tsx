@@ -46,6 +46,8 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 
 import { PROMPTS_FIELD_REGISTRY } from "@/src/features/prompts/constants/promptsSearchRegistry";
+import { getPromptObservationCountCell } from "@/src/features/prompts/fns/getPromptObservationCountCell";
+import { usePromptMetrics } from "@/src/features/prompts/hooks/usePromptMetrics";
 
 type PromptTableRow = {
   id: string;
@@ -80,17 +82,6 @@ function createRow(
 export function PromptTable() {
   const projectId = useProjectIdFromURL() ?? "";
   const { setDetailPageList } = useDetailPageLists();
-  const promptMetricsTimeWindow = useMemo(() => {
-    const today = new Date();
-
-    const fromTimestamp = new Date(today);
-    fromTimestamp.setDate(fromTimestamp.getDate() - 7);
-    fromTimestamp.setHours(0, 0, 0, 0);
-
-    const toTimestamp = today;
-
-    return { fromTimestamp, toTimestamp };
-  }, []);
 
   const [filterState] = useQueryFilterState([], "prompts", projectId);
 
@@ -140,25 +131,14 @@ export function PromptTable() {
       },
     },
   );
-  const promptMetrics = api.prompts.metrics.useQuery(
-    {
-      projectId,
-      promptNames:
-        prompts.data?.prompts.map((p) =>
-          buildFullPath(currentFolderPath, p.name),
-        ) ?? [],
-      ...promptMetricsTimeWindow,
-    },
-    {
-      enabled:
-        Boolean(projectId) && prompts.data && prompts.data.totalCount > 0,
-      trpc: {
-        context: {
-          skipBatch: true,
-        },
-      },
-    },
-  );
+  const promptMetrics = usePromptMetrics({
+    projectId,
+    promptNames:
+      prompts.data?.prompts.map((p) =>
+        buildFullPath(currentFolderPath, p.name),
+      ) ?? [],
+    enabled: Boolean(prompts.data && prompts.data.totalCount > 0),
+  });
   type CoreOutput = RouterOutput["prompts"]["all"]["prompts"][number];
   type MetricsOutput = RouterOutput["prompts"]["metrics"][number];
 
@@ -358,24 +338,13 @@ export function PromptTable() {
       header: "Number of Observations (7d)",
       size: 170,
       hideBelowMd: true,
-      getCell: (numberOfObservations, { row }) => {
-        if (row.original.type === "folder") return undefined;
-        if (!promptMetrics.isSuccess) {
-          return { type: "loading", skeleton: "half-width" };
-        }
-
-        const promptPath = row.original.fullPath;
-        const filter = encodeURIComponent(
-          `promptName;stringOptions;;any of;${promptPath}`,
-        );
-        return {
-          type: "link",
-          props: {
-            path: `/project/${projectId}/observations?filter=${numberOfObservations ? filter : ""}`,
-            value: numberOfObservations?.toLocaleString() ?? "",
-          },
-        };
-      },
+      getCell: (numberOfObservations, { row }) =>
+        getPromptObservationCountCell({
+          projectId,
+          row: row.original,
+          numberOfObservations,
+          metricsStatus: promptMetrics.status,
+        }),
     }),
     {
       accessorKey: "tags",
