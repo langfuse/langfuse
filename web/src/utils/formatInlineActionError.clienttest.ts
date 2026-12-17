@@ -39,13 +39,42 @@ describe("formatInlineActionError", () => {
     ).toBe(FALLBACK);
   });
 
-  it("maps FORBIDDEN to plain permission copy without saying Forbidden", () => {
+  it("maps generic FORBIDDEN errors to plain permission copy while keeping specific reasons", () => {
     expect(
       formatInlineActionError(
         makeTrpcError("Forbidden: missing scope", "FORBIDDEN"),
         FALLBACK,
       ),
     ).toBe("You don't have permission to do that.");
+    expect(
+      formatInlineActionError(
+        makeTrpcError(
+          "User does not have access to this resource or action",
+          "FORBIDDEN",
+        ),
+        FALLBACK,
+      ),
+    ).toBe("You don't have permission to do that.");
+    expect(
+      formatInlineActionError(
+        makeTrpcError(
+          "Unauthorized, user does not have access to entitlement: prompt-protected-labels",
+          "FORBIDDEN",
+        ),
+        FALLBACK,
+      ),
+    ).toBe("You don't have permission to do that.");
+    expect(
+      formatInlineActionError(
+        makeTrpcError(
+          "You do not have permission to mutate protected skill labels: production, staging",
+          "FORBIDDEN",
+        ),
+        FALLBACK,
+      ),
+    ).toBe(
+      "You do not have permission to mutate protected skill labels: production, staging",
+    );
   });
 
   it("falls back on raw status titles and opaque JSON payloads", () => {

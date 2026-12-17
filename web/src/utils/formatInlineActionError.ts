@@ -26,6 +26,11 @@ const OPAQUE_TRPC_CODES = new Set([
   "UNAUTHORIZED",
 ]);
 
+const FORBIDDEN_FALLBACK = "You don't have permission to do that.";
+
+const OPAQUE_FORBIDDEN_RE =
+  /^(?:forbidden\b|unauthorized\b|user does not have access\b|access denied\b)/i;
+
 const VALIDATION_PATH_RE = /^[A-Za-z0-9_.$[\]-]+$/;
 
 function formatValidationField(path: string): string {
@@ -135,7 +140,17 @@ export function formatInlineActionError(
   const trpcCode = getTrpcErrorCode(error);
   if (error instanceof TRPCClientError && !trpcCode) return fallback;
   if (trpcCode === "FORBIDDEN") {
-    return "You don't have permission to do that.";
+    const message = error.message.trim();
+    if (
+      !message ||
+      message === trpcCode ||
+      RAW_ERROR_TITLES.has(message.toLowerCase()) ||
+      OPAQUE_FORBIDDEN_RE.test(message) ||
+      (message.startsWith("[") && message.endsWith("]"))
+    ) {
+      return FORBIDDEN_FALLBACK;
+    }
+    return message;
   }
   if (trpcCode && OPAQUE_TRPC_CODES.has(trpcCode)) return fallback;
 
