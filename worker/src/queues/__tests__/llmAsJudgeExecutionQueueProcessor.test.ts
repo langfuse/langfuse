@@ -648,17 +648,6 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
       expect(traceException).toHaveBeenCalledWith(unexpectedError);
     });
 
-    it("should rethrow unexpected errors for BullMQ retry", async () => {
-      const unexpectedError = new Error("Network timeout");
-      (processEval as Mock).mockRejectedValue(unexpectedError);
-
-      const job = createMockJob();
-
-      await expect(llmAsJudgeExecutionQueueProcessor(job)).rejects.toThrow(
-        "Network timeout",
-      );
-    });
-
     it.each([
       { error: new Error("Database connection failed"), reason: "unexpected" },
       {
