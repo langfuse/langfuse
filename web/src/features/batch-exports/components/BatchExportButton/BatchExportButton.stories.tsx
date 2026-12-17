@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../../.storybook/preview";
 import { type BatchExportFeedbackState } from "../../hooks/useBatchExportAction";
@@ -119,6 +119,7 @@ export const TestInlineConfirmationAndDismiss = meta.story({
 
     await expect(onExportSpy).toHaveBeenCalledWith("CSV");
     const status = canvas.getByRole("status");
+    await waitFor(() => expect(status).toHaveFocus());
     await expect(within(status).getByText("Export queued")).toBeVisible();
     await expect(
       within(status).getByRole("link", { name: "View exports" }),
@@ -162,6 +163,8 @@ export const TestConflictErrorDismissReturnsToButton = meta.story({
     await userEvent.click(
       within(alert).getByRole("button", { name: "Dismiss" }),
     );
-    await expect(canvas.getByRole("button", { name: "Export" })).toBeVisible();
+    const exportButton = canvas.getByRole("button", { name: "Export" });
+    await expect(exportButton).toBeVisible();
+    await expect(exportButton).toHaveFocus();
   },
 });

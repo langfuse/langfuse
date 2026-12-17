@@ -11,8 +11,14 @@ import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatTrpcZodValidationDescription } from "@/src/utils/trpcValidationError";
 
 const EXPORT_CONFIRMATION_DURATION_MS = 6_000;
+
+const GENERIC_EXPORT_ERROR: FormattedBatchExportError = {
+  message: "Couldn't start export",
+  isConflict: false,
+};
 
 export type BatchExportFeedbackState =
   | { kind: "idle" }
@@ -44,59 +50,68 @@ const getErrorToastDescription = (
   if (formatted.isConflict) {
     return "Wait for it to finish or cancel it under Settings > Exports.";
   }
-  if (formatted.message === "Couldn't start export") {
+  if (formatted.message === GENERIC_EXPORT_ERROR.message) {
     return "Please try again.";
   }
   return formatted.message;
 };
 
 function formatBatchExportError(error: unknown): FormattedBatchExportError {
-  if (error instanceof TRPCClientError) {
-    const code =
-      typeof error.data?.code === "string" ? error.data.code : undefined;
-    const httpStatus =
-      typeof error.data?.httpStatus === "number"
-        ? error.data.httpStatus
-        : undefined;
+  if (!(error instanceof TRPCClientError)) {
+    return GENERIC_EXPORT_ERROR;
+  }
 
-    if (code === "CONFLICT" || httpStatus === 409) {
-      return {
-        message: "An export is already running",
-        isConflict: true,
-      };
-    }
+  const code =
+    typeof error.data?.code === "string" ? error.data.code : undefined;
+  const httpStatus =
+    typeof error.data?.httpStatus === "number"
+      ? error.data.httpStatus
+      : undefined;
 
-    if (code === "FORBIDDEN" || httpStatus === 403) {
-      const message = error.message.trim();
-      if (
-        message &&
-        !/^forbidden$/i.test(message) &&
-        !/user does not have access/i.test(message)
-      ) {
-        return { message, isConflict: false };
-      }
+  if (code === "CONFLICT" || httpStatus === 409) {
+    return {
+      message: "An export is already running",
+      isConflict: true,
+    };
+  }
+
+  if (code === "FORBIDDEN" || httpStatus === 403) {
+    const message = error.message.trim();
+    const hasSpecificMessage =
+      message.length > 0 &&
+      !/^forbidden$/i.test(message) &&
+      !/user does not have access/i.test(message);
+
+    return {
+      message: hasSpecificMessage
+        ? message
+        : "You don't have permission to export",
+      isConflict: false,
+    };
+  }
+
+  if (code === "BAD_REQUEST" || httpStatus === 400) {
+    const validationMessage = formatTrpcZodValidationDescription(error);
+    if (validationMessage) {
       return {
-        message: "You don't have permission to export",
+        message: validationMessage.replace(/\n+/g, "; "),
         isConflict: false,
       };
     }
 
-    if (code === "BAD_REQUEST" || httpStatus === 400) {
-      const message = error.message.trim();
-      if (
-        message &&
-        !/^bad request$/i.test(message) &&
-        !message.startsWith("[")
-      ) {
-        return { message, isConflict: false };
-      }
-    }
+    const message = error.message.trim();
+    const hasSpecificMessage =
+      message.length > 0 &&
+      !/^bad request$/i.test(message) &&
+      !message.startsWith("[");
+
+    return {
+      message: hasSpecificMessage ? message : GENERIC_EXPORT_ERROR.message,
+      isConflict: false,
+    };
   }
 
-  return {
-    message: "Couldn't start export",
-    isConflict: false,
-  };
+  return GENERIC_EXPORT_ERROR;
 }
 
 export function useBatchExportAction(params: UseBatchExportActionParams) {

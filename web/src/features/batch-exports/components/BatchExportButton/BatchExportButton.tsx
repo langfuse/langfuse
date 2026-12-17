@@ -1,6 +1,7 @@
 import { cva } from "class-variance-authority";
 import { Check, CircleAlert, Download, X } from "@langfuse/icons";
 import { exportOptions, type BatchExportFileFormat } from "@langfuse/shared";
+import { useEffect, useRef } from "react";
 
 import {
   DropdownMenu,
@@ -12,7 +13,7 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { type BatchExportFeedbackState } from "@/src/features/batch-exports/hooks/useBatchExportAction";
 
 const feedbackVariants = cva(
-  "inline-flex h-8 max-w-full items-center gap-2 rounded-md px-2.5 text-xs",
+  "focus-visible:ring-ring inline-flex h-8 max-w-full items-center gap-2 rounded-md px-2.5 text-xs focus:outline-hidden focus-visible:ring-2",
   {
     variants: {
       intent: {
@@ -56,46 +57,99 @@ export function BatchExportButton({
   onExport,
   onDismissFeedback,
 }: BatchExportButtonProps) {
-  if (feedback.kind === "pending") {
-    return (
-      <div role="status" className={feedbackVariants({ intent: "pending" })}>
-        <Spinner size="xs" variant="muted" />
-        <span className="whitespace-nowrap">Exporting…</span>
-      </div>
-    );
-  }
+  const isIdle = feedback.kind === "idle";
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const wasIdleRef = useRef(isIdle);
+  const shouldFocusFeedbackRef = useRef(false);
+  const isFocusWithinFeedbackRef = useRef(false);
+  const shouldReturnFocusToTriggerRef = useRef(false);
 
-  if (feedback.kind === "queued") {
-    return (
-      <div role="status" className={feedbackVariants({ intent: "queued" })}>
-        <span className={feedbackIconVariants({ intent: "queued" })}>
-          <Check size="base" color="inherit" aria-hidden="true" />
-        </span>
-        <span className="whitespace-nowrap">Export queued</span>
-        <InlineButton text="View exports" href={feedback.exportsHref} />
-      </div>
-    );
-  }
+  useEffect(() => {
+    const wasIdle = wasIdleRef.current;
+    wasIdleRef.current = isIdle;
 
-  if (feedback.kind === "error") {
+    if (!isIdle && shouldFocusFeedbackRef.current) {
+      const frame = requestAnimationFrame(() => {
+        shouldFocusFeedbackRef.current = false;
+        feedbackRef.current?.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+
+    if (
+      !wasIdle &&
+      isIdle &&
+      (shouldReturnFocusToTriggerRef.current ||
+        isFocusWithinFeedbackRef.current)
+    ) {
+      shouldReturnFocusToTriggerRef.current = false;
+      isFocusWithinFeedbackRef.current = false;
+      triggerRef.current?.focus();
+    }
+  }, [isIdle]);
+
+  const handleExport = (format: BatchExportFileFormat) => {
+    shouldFocusFeedbackRef.current = true;
+    onExport(format);
+  };
+
+  const handleDismissFeedback = () => {
+    shouldReturnFocusToTriggerRef.current = true;
+    onDismissFeedback();
+  };
+
+  if (feedback.kind !== "idle") {
     return (
-      <div role="alert" className={feedbackVariants({ intent: "error" })}>
-        <span className={feedbackIconVariants({ intent: "error" })}>
-          <CircleAlert size="base" color="inherit" aria-hidden="true" />
-        </span>
-        <span className="min-w-0 truncate" title={feedback.message}>
-          {feedback.message}
-        </span>
-        {feedback.exportsHref ? (
-          <InlineButton text="View exports" href={feedback.exportsHref} />
+      <div
+        ref={feedbackRef}
+        tabIndex={-1}
+        role={feedback.kind === "error" ? "alert" : "status"}
+        className={feedbackVariants({ intent: feedback.kind })}
+        onFocus={() => {
+          isFocusWithinFeedbackRef.current = true;
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            isFocusWithinFeedbackRef.current = false;
+          }
+        }}
+      >
+        {feedback.kind === "pending" ? (
+          <>
+            <Spinner size="xs" variant="muted" />
+            <span className="whitespace-nowrap">Exporting…</span>
+          </>
         ) : null}
-        <IconButton
-          icon={X}
-          label="Dismiss"
-          size="xs"
-          variant="plain"
-          onClick={onDismissFeedback}
-        />
+        {feedback.kind === "queued" ? (
+          <>
+            <span className={feedbackIconVariants({ intent: "queued" })}>
+              <Check size="base" color="inherit" aria-hidden="true" />
+            </span>
+            <span className="whitespace-nowrap">Export queued</span>
+            <InlineButton text="View exports" href={feedback.exportsHref} />
+          </>
+        ) : null}
+        {feedback.kind === "error" ? (
+          <>
+            <span className={feedbackIconVariants({ intent: "error" })}>
+              <CircleAlert size="base" color="inherit" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 truncate" title={feedback.message}>
+              {feedback.message}
+            </span>
+            {feedback.exportsHref ? (
+              <InlineButton text="View exports" href={feedback.exportsHref} />
+            ) : null}
+            <IconButton
+              icon={X}
+              label="Dismiss"
+              size="xs"
+              variant="plain"
+              onClick={handleDismissFeedback}
+            />
+          </>
+        ) : null}
       </div>
     );
   }
@@ -132,7 +186,7 @@ export function BatchExportButton({
           type: "item",
           id: key,
           title: `As ${options.label}`,
-          onClick: () => onExport(key as BatchExportFileFormat),
+          onClick: () => handleExport(key as BatchExportFileFormat),
         }),
       ),
     ];
@@ -148,7 +202,7 @@ export function BatchExportButton({
     >
       {({ getTriggerProps }) => (
         <IconButton
-          {...getTriggerProps()}
+          {...getTriggerProps({ ref: triggerRef })}
           icon={Download}
           label="Export"
           title="Export"

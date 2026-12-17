@@ -186,6 +186,54 @@ describe("useBatchExportAction", () => {
     });
   });
 
+  it("surfaces Zod validation messages on BAD_REQUEST errors inline", () => {
+    const { result } = renderHook(() => useBatchExportAction(defaultParams));
+    const positionInTraceError = makeTrpcError(
+      JSON.stringify([
+        {
+          code: "custom",
+          path: ["query", "filter"],
+          message:
+            "The 'Position in trace' filter is not supported for exports. Remove it and export again.",
+        },
+      ]),
+      "BAD_REQUEST",
+      400,
+    );
+
+    act(() => {
+      capturedMutationOptions.current?.onError?.(positionInTraceError, {
+        projectId: "proj-1",
+      });
+    });
+
+    expect(mockShowErrorToast).not.toHaveBeenCalled();
+    expect(result.current.feedback).toEqual({
+      kind: "error",
+      message:
+        "query.filter: The 'Position in trace' filter is not supported for exports. Remove it and export again.",
+      exportsHref: undefined,
+    });
+
+    const prefixedZodError = makeTrpcError(
+      `Invalid input, ${JSON.stringify([{ code: "too_small", path: ["name"], message: "Name is required" }])}`,
+      "BAD_REQUEST",
+      400,
+    );
+
+    act(() => {
+      capturedMutationOptions.current?.onError?.(prefixedZodError, {
+        projectId: "proj-1",
+      });
+    });
+
+    expect(result.current.feedback).toEqual({
+      kind: "error",
+      message: "name: Name is required",
+      exportsHref: undefined,
+    });
+  });
+
   it("falls back to a toast if the button unmounts before the response arrives", () => {
     const { unmount } = renderHook(() => useBatchExportAction(defaultParams));
 
