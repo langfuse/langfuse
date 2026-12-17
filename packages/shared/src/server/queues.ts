@@ -92,6 +92,10 @@ export const InAppAgentRunQueueEventSchema = z.object({
   runId: z.string(),
   automationRunId: z.string().optional(),
 });
+export const HaloAutomationNotificationQueueEventSchema = z.object({
+  projectId: z.string(),
+  automationRunId: z.string(),
+});
 export const CloudSpendAlertJobSchema = z.object({
   orgId: z.string(),
 });
@@ -467,6 +471,9 @@ export type BatchExportJobType = z.infer<typeof BatchExportJobSchema>;
 export type InAppAgentRunQueueEventType = z.infer<
   typeof InAppAgentRunQueueEventSchema
 >;
+export type HaloAutomationNotificationQueueEventType = z.infer<
+  typeof HaloAutomationNotificationQueueEventSchema
+>;
 export type CloudSpendAlertJobType = z.infer<typeof CloudSpendAlertJobSchema>;
 export type TraceQueueEventType = z.infer<typeof TraceQueueEventSchema>;
 export type TracesQueueEventType = z.infer<typeof TracesQueueEventSchema>;
@@ -553,6 +560,7 @@ export enum QueueName {
   NotificationQueue = "notification-queue",
   MonitorQueue = "monitor-queue",
   InAppAgentRunQueue = "in-app-agent-run-queue",
+  HaloAutomationNotificationQueue = "halo-automation-notification-queue",
   V4LegacyApiUsageQueue = "v4-legacy-api-usage-queue",
   TopicsTrace = "topics-trace-queue",
   EventsDispatch = "events-dispatch-queue",
@@ -598,6 +606,7 @@ export enum QueueJobs {
   NotificationJob = "notification-job",
   MonitorJob = "monitor-job",
   InAppAgentRunJob = "in-app-agent-run-job",
+  HaloAutomationNotificationJob = "halo-automation-notification-job",
   V4LegacyApiUsageJob = "v4-legacy-api-usage-job",
   TopicsTraceJob = "topics-trace-job",
   EventsDispatchJob = "events-dispatch-job",
@@ -876,5 +885,11 @@ export type TQueueJobTypes = {
     id: string;
     payload: InAppAgentRunQueueEventType;
     name: QueueJobs.InAppAgentRunJob;
+  };
+  [QueueName.HaloAutomationNotificationQueue]: {
+    timestamp: Date;
+    id: string;
+    payload: HaloAutomationNotificationQueueEventType;
+    name: QueueJobs.HaloAutomationNotificationJob;
   };
 };
