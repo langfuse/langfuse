@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+/** @internal */
 export const EXPERIMENT_LAUNCH_RESET_MS = 12_000;
 
 type ExperimentLaunchState =
