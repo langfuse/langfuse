@@ -77,8 +77,12 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
         organizationId={organizationId}
         gatewayBaseUrl={table.servers.data.gatewayBaseUrl}
       >
-        {({ openDialog }) => (
-          <GatewayMcpServersEmptyState mode="manage" onAddServer={openDialog} />
+        {({ openDialog, openTemplateDialog }) => (
+          <GatewayMcpServersEmptyState
+            mode="manage"
+            onAddServer={openDialog}
+            onSelectTemplate={openTemplateDialog}
+          />
         )}
       </GatewayMcpServerDialogController>
     );

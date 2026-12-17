@@ -16,10 +16,10 @@ import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedr
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
   type GatewayApiFormat,
   gatewayApiFormats,
-  gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
@@ -55,7 +55,7 @@ export class GatewayModelsService {
     const [connections, virtualModels] = await Promise.all([
       this.repository.getConnections({
         organizationId: params.context.organizationId,
-        providers: gatewayProviders.filter((provider) =>
+        providers: GATEWAY_PROVIDER_NAMES.filter((provider) =>
           providerListsModelsFor(provider, params.apiFormat),
         ) as GatewayProvider[],
       }),
@@ -277,7 +277,7 @@ function toVirtualModelCatalogEntries(params: {
 // Like `modelMatchesApiFormat`: OpenAI listings arrive as `openai.responses`,
 // so a provider serving only Chat Completions must still be listed.
 function providerListsModelsFor(
-  provider: (typeof gatewayProviders)[number],
+  provider: (typeof GATEWAY_PROVIDER_NAMES)[number],
   apiFormat: GatewayApiFormat,
 ) {
   if (apiFormat === "anthropic.messages") {

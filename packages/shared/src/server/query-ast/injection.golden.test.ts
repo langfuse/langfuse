@@ -3,11 +3,10 @@
 // with the input confined to the one literal or name it was passed as.
 
 import { type Expression, type SelectQueryBuilder } from "kysely";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
 import {
-  clickhouseFormatAvailable,
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   formatSql,
 } from "../repositories/__tests__/goldenHarness";
@@ -26,17 +25,6 @@ const db = getClickhouseKysely();
  */
 const inlined = <T extends string | number | bigint>(value: T) =>
   literal(value as never) as ChExpression<T>;
-
-const describeWithClickhouse =
-  clickhouseFormatAvailable() && clickhouseLocalAvailable()
-    ? describe
-    : describe.skip;
-
-if (!clickhouseFormatAvailable() || !clickhouseLocalAvailable()) {
-  console.warn(
-    "[injection] `clickhouse format` / `clickhouse local` unavailable — skipping SQL injection tests.",
-  );
-}
 
 // A string literal as `clickhouse format` prints it: quoted, `\`-escaped.
 const STRING_TOKEN = /^'(?:[^'\\]|\\.)*'$/;
@@ -125,7 +113,7 @@ const HOSTILE_STRINGS: [string, string][] = [
   ["a long string of quotes", "'".repeat(1000)],
 ];
 
-describeWithClickhouse("SQL injection through literal(...)", () => {
+describeGolden("SQL injection through literal(...)", { needs: "both" }, () => {
   it.each(HOSTILE_STRINGS)(
     "keeps %s inside one string literal",
     (_name, value) => {
@@ -197,7 +185,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
   });
 });
 
-describeWithClickhouse("SQL injection through bound values", () => {
+describeGolden("SQL injection through bound values", { needs: "both" }, () => {
   // A bound value never reaches the SQL text, so one hostile input covers it.
   it("binds a hostile value and project id as parameters, never as SQL text", () => {
     const value = "' or 1=1 --";
@@ -263,7 +251,7 @@ const KEYWORDS = [
   "desc",
 ];
 
-describeWithClickhouse("SQL injection through names", () => {
+describeGolden("SQL injection through names", { needs: "both" }, () => {
   const sameTreeWithName = (
     build: (name: string) => SelectQueryBuilder<any, any, any>,
     name: string,

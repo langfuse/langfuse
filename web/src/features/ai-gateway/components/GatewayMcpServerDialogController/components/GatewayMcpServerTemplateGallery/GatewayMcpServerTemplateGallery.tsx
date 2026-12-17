@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Plug } from "@langfuse/icons";
+import { Braces, Plug, type IconComponent } from "@langfuse/icons";
 
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -12,6 +12,7 @@ import {
   type GatewayMcpServerTemplateCategory,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
+import { toGatewayMcpServerLogo } from "@/src/features/ai-gateway/fns/toGatewayMcpServerLogo";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayMcpServerTemplateGallery.module.css";
@@ -38,39 +39,10 @@ const MOBILE_CATEGORY_OPTIONS = SIDEBAR_ITEMS.map((item) => ({
   label: `${item.label} (${item.count})`,
 }));
 
-/**
- * Brand tints for single-color Simple Icons marks. Static SVGs carry their own
- * fills, and officially monochrome brands (github, notion, vercel, square, wix)
- * intentionally inherit `currentColor` for light/dark theme contrast.
- */
-const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
-  linear: styles.linear,
-  slack: styles.slack,
-  sentry: styles.sentry,
-  stripe: styles.stripe,
-  cloudflare: styles.cloudflare,
-  clerk: styles.clerk,
-  prisma: styles.prisma,
-  hubspot: styles.hubspot,
-  asana: styles.asana,
-  paypal: styles.paypal,
-  intercom: styles.intercom,
-  box: styles.box,
-  netlify: styles.netlify,
-  upstash: styles.upstash,
+const START_OPTION_TONE_CLASSES: Record<StartOptionTone, string> = {
+  violet: "bg-light-violet text-dark-violet",
+  yellow: "bg-light-yellow text-dark-yellow",
 };
-
-/** Horizontal marks whose ~2:1 aspect ratio needs a wider box to match square icons' visual weight. */
-const WIDE_ICON_IDS = new Set([
-  "langfuse",
-  "langfuse-docs",
-  "cloudflare",
-  "posthog",
-  "semgrep",
-  "monday",
-  "box",
-  "wix",
-]);
 
 export type GatewayMcpServerTemplateGalleryTab =
   | "all"
@@ -83,6 +55,7 @@ export type GatewayMcpServerTemplateGalleryProps = {
   onSearchChange: (search: string) => void;
   onSelectTemplate: (template: GatewayMcpServerTemplate) => void;
   onSelectCustom: () => void;
+  onSelectImportJson: () => void;
 };
 
 /** Preconfigured remote MCP server template picker with a category rail, rendered inside `Dialog`. */
@@ -93,6 +66,7 @@ export function GatewayMcpServerTemplateGallery({
   onSearchChange,
   onSelectTemplate,
   onSelectCustom,
+  onSelectImportJson,
 }: GatewayMcpServerTemplateGalleryProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const trimmedSearch = search.trim();
@@ -143,7 +117,10 @@ export function GatewayMcpServerTemplateGallery({
             >
               <div className="flex flex-col gap-10 p-5">
                 {showStartFromScratch ? (
-                  <StartFromScratchSection onSelectCustom={onSelectCustom} />
+                  <StartFromScratchSection
+                    onSelectCustom={onSelectCustom}
+                    onSelectImportJson={onSelectImportJson}
+                  />
                 ) : null}
                 {hasTemplates ? (
                   sections.map((section) => (
@@ -269,39 +246,79 @@ function SidebarCategoryButton({
 
 type StartFromScratchSectionProps = {
   onSelectCustom: () => void;
+  onSelectImportJson: () => void;
 };
 
 function StartFromScratchSection({
   onSelectCustom,
+  onSelectImportJson,
 }: StartFromScratchSectionProps) {
   return (
     <section className="flex flex-col gap-3">
       <h4 className="text-foreground text-base font-bold">
         Start from scratch
       </h4>
-      <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
-        <button
-          type="button"
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 @2xl:grid-cols-3">
+        <StartOptionCard
+          icon={Plug}
+          tone="violet"
+          title="Remote server"
+          description="Enter URL and authentication yourself."
           onClick={onSelectCustom}
-          className={cn(
-            styles.startCard,
-            "bg-popover focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-shadow focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
-          )}
-        >
-          <span className="bg-light-violet text-dark-violet inline-flex size-10 shrink-0 items-center justify-center rounded-md">
-            <Plug size="base" aria-hidden />
-          </span>
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-foreground text-sm font-bold">
-              Remote server
-            </span>
-            <span className="text-muted-foreground text-xs leading-snug">
-              Enter URL and authentication yourself.
-            </span>
-          </span>
-        </button>
+        />
+        <StartOptionCard
+          icon={Braces}
+          tone="yellow"
+          title="Import JSON"
+          description="Paste an mcpServers config from any client."
+          onClick={onSelectImportJson}
+        />
       </div>
     </section>
+  );
+}
+
+type StartOptionTone = "violet" | "yellow";
+
+type StartOptionCardProps = {
+  icon: IconComponent;
+  tone: StartOptionTone;
+  title: string;
+  description: string;
+  onClick: () => void;
+};
+
+function StartOptionCard({
+  icon: Icon,
+  tone,
+  title,
+  description,
+  onClick,
+}: StartOptionCardProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        styles.startCard,
+        "bg-popover focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-shadow focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+      )}
+    >
+      <span
+        className={cn(
+          START_OPTION_TONE_CLASSES[tone],
+          "inline-flex size-10 shrink-0 items-center justify-center rounded-md",
+        )}
+      >
+        <Icon size="base" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-foreground text-sm font-bold">{title}</span>
+        <span className="text-muted-foreground text-xs leading-snug">
+          {description}
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -339,28 +356,13 @@ type McpTemplateCardProps = {
 
 function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
   const handleSelect = () => onSelect(template);
-  const scale = WIDE_ICON_IDS.has(template.id) ? "wide" : "default";
 
   return (
     <GatewayTemplateCard
       name={template.name}
       description={template.description}
       previewHue="neutral"
-      preview={
-        template.logo.kind === "image"
-          ? {
-              kind: "image",
-              src: template.logo.src,
-              darkSrc: template.logo.darkSrc,
-              scale,
-            }
-          : {
-              kind: "icon",
-              icon: template.logo.icon,
-              colorClassName: ICON_COLOR_CLASSES[template.id],
-              scale,
-            }
-      }
+      preview={toGatewayMcpServerLogo(template)}
       onSelect={handleSelect}
     />
   );

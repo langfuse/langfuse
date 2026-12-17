@@ -59,10 +59,12 @@ function StoryMcpServerFormDialog({
     gatewayBaseUrl,
   });
 
+  const usesBodyDescription = Boolean(docsUrl || onBack);
+
   return (
     <Dialog
       title={title}
-      description={docsUrl ? undefined : description}
+      description={usesBodyDescription ? undefined : description}
       size="xl"
       noCapture
       back={
@@ -88,7 +90,7 @@ function StoryMcpServerFormDialog({
         oauthCallbackUrl={oauthCallbackUrl}
         requiresSharedApiKey={requiresSharedApiKey}
         requiresOAuthClientSecret={requiresOAuthClientSecret}
-        description={docsUrl ? description : undefined}
+        description={usesBodyDescription ? description : undefined}
         setupNote={setupNote}
         docsUrl={docsUrl}
         errorMessage={errorMessage}
@@ -134,6 +136,25 @@ export const PrefilledFromTemplate = meta.story({
     docsUrl: GITHUB_TEMPLATE.docsUrl,
     onBack: fn(),
     initialValues: toGatewayMcpServerTemplateFormValues(GITHUB_TEMPLATE),
+  },
+});
+
+export const ImportedFromJson = meta.story({
+  args: {
+    title: "Imported server",
+    description:
+      'Imported "grafana" from JSON. The Authorization header became a shared credential.',
+    onBack: fn(),
+    initialValues: {
+      name: "grafana",
+      url: "https://grafana-mcp.internal.example.com/mcp",
+      authType: "API_KEY_SHARED",
+      authHeaderName: "Authorization",
+      authHeaderPrefix: "Bearer",
+      authHeaderValue: "glsa_xxxxxxxxxxxxxxxx",
+      ...BASE_OAUTH_FORM_FIELDS,
+      disabledCapabilities: [],
+    },
   },
 });
 

@@ -30,24 +30,93 @@ export const TestPagerSwitchesTheSlide = meta.story({
   name: "(Test) The pager switches the slide",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const firstDot = canvas.getByRole("button", { name: "Slide 1 of 2" });
+    const secondDot = canvas.getByRole("button", { name: "Slide 2 of 2" });
 
-    await expect(
-      canvas.getByRole("link", { name: /Use Langfuse with coding agents/ }),
-    ).toBeVisible();
+    await expect(firstDot).toHaveAttribute("aria-current", "true");
 
-    await userEvent.click(canvas.getByRole("button", { name: "Slide 2 of 2" }));
+    // The pager follows the track's scroll position, so it only moves once
+    // the track has scrolled to the slide.
+    await userEvent.click(secondDot);
     await waitFor(() =>
-      expect(canvas.getByRole("link", { name: /Topics/ })).toBeVisible(),
+      expect(secondDot).toHaveAttribute("aria-current", "true"),
     );
-    await expect(
-      canvas.queryByRole("link", { name: /Use Langfuse with coding agents/ }),
-    ).not.toBeInTheDocument();
+    await expect(firstDot).not.toHaveAttribute("aria-current");
 
-    await userEvent.click(canvas.getByRole("button", { name: "Slide 1 of 2" }));
+    await userEvent.click(firstDot);
+    await waitFor(() =>
+      expect(firstDot).toHaveAttribute("aria-current", "true"),
+    );
+  },
+});
+
+export const TestFocusMovesWithTheSlide = meta.story({
+  name: "(Test) Focus moves with the slide when the track scrolls",
+  play: async ({ canvasElement }) => {
+    // Only a real key press scrolls the track under the focused card.
+    if (!("__vitest_browser__" in globalThis)) return;
+    const { userEvent: browserUserEvent } = await import("vitest/browser");
+    const canvas = within(canvasElement);
+
+    canvas
+      .getByRole("link", { name: /Use Langfuse with coding agents/ })
+      .focus();
+    await browserUserEvent.keyboard("{ArrowRight}");
     await waitFor(() =>
       expect(
-        canvas.getByRole("link", { name: /Use Langfuse with coding agents/ }),
-      ).toBeVisible(),
+        canvas.getByRole("button", { name: "Slide 2 of 2" }),
+      ).toHaveAttribute("aria-current", "true"),
     );
+    await expect(
+      canvas.getByRole("link", { name: /Introducing Topics/ }),
+    ).toHaveFocus();
+  },
+});
+
+export const TestArrowsShowOnHoverAndSwitchTheSlide = meta.story({
+  name: "(Test) The arrows show on hover and switch the slide",
+  play: async ({ canvasElement }) => {
+    // Simulated pointer events do not activate CSS :hover, which reveals the
+    // arrows; this needs the real pointer of a browser test.
+    if (!("__vitest_browser__" in globalThis)) return;
+    const { page, userEvent: browserUserEvent } =
+      await import("vitest/browser");
+    const originalViewport = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    await page.viewport(1024, 768);
+    try {
+      const canvas = within(canvasElement);
+      const previous = canvas.getByRole("button", { name: "Previous slide" });
+      const next = canvas.getByRole("button", { name: "Next slide" });
+      const secondDot = canvas.getByRole("button", { name: "Slide 2 of 2" });
+
+      await expect(next).not.toBeVisible();
+      await browserUserEvent.hover(
+        canvas.getByRole("link", { name: /Use Langfuse with coding agents/ }),
+      );
+      await waitFor(() => expect(next).toBeVisible());
+      await expect(previous).toBeVisible();
+
+      await browserUserEvent.click(next);
+      await waitFor(() =>
+        expect(secondDot).toHaveAttribute("aria-current", "true"),
+      );
+
+      // Past the last slide the arrows wrap around.
+      await browserUserEvent.click(next);
+      await waitFor(() =>
+        expect(
+          canvas.getByRole("button", { name: "Slide 1 of 2" }),
+        ).toHaveAttribute("aria-current", "true"),
+      );
+      await browserUserEvent.click(previous);
+      await waitFor(() =>
+        expect(secondDot).toHaveAttribute("aria-current", "true"),
+      );
+    } finally {
+      await page.viewport(originalViewport.width, originalViewport.height);
+    }
   },
 });

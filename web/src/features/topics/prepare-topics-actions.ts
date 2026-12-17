@@ -127,7 +127,7 @@ export function prepareTopicsActions({
   const menu: TopicAction[] = [
     {
       id: "history",
-      label: "History",
+      label: "Snapshot history",
       icon: History,
       onSelect: onHistory,
     },

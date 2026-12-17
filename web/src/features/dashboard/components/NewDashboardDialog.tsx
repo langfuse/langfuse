@@ -16,6 +16,7 @@ const THUMBNAIL_CHART_TYPES = [
 const headingClassName = "text-muted-foreground mb-2 text-xs font-bold";
 
 export function NewDashboardDialog({
+  pending = false,
   halo,
   templates,
   disabled,
@@ -24,6 +25,8 @@ export function NewDashboardDialog({
   onCreateBlank,
   onCancel,
 }: {
+  /** Body waits; the prompt must not render before org AI Features is known. */
+  pending?: boolean;
   /** Shows the Halo prompt field; left out when the assistant is unavailable. */
   halo?: Pick<
     ComponentProps<typeof InAppAgentDashboardComposer>,
@@ -40,42 +43,48 @@ export function NewDashboardDialog({
   return (
     <Dialog title="New dashboard" size="md" noCapture>
       <Dialog.Body separators="both">
-        <div className="flex flex-col gap-6">
-          {halo && (
-            <InAppAgentDashboardComposer
-              {...halo}
-              disabled={disabled}
-              onSubmitted={onHaloSubmitted}
-            />
-          )}
-          {templates.length > 0 && (
+        {pending ? (
+          <p className="text-muted-foreground py-8" role="status">
+            Loading dashboard options…
+          </p>
+        ) : (
+          <div className="flex flex-col gap-6">
+            {halo && (
+              <InAppAgentDashboardComposer
+                {...halo}
+                disabled={disabled}
+                onSubmitted={onHaloSubmitted}
+              />
+            )}
+            {templates.length > 0 && (
+              <section>
+                <h3 className={headingClassName}>Start from a template</h3>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {templates.map((template) => (
+                    <ListCard
+                      key={template.id}
+                      thumbnail={THUMBNAIL_CHART_TYPES}
+                      title={template.name}
+                      disabled={disabled}
+                      onClick={() => onSelectTemplate(template.id)}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
             <section>
-              <h3 className={headingClassName}>Start from a template</h3>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {templates.map((template) => (
-                  <ListCard
-                    key={template.id}
-                    thumbnail={THUMBNAIL_CHART_TYPES}
-                    title={template.name}
-                    disabled={disabled}
-                    onClick={() => onSelectTemplate(template.id)}
-                  />
-                ))}
+              <h3 className={headingClassName}>Start from scratch</h3>
+              <div className="flex">
+                <ListCard
+                  icon={Plus}
+                  title="Blank dashboard"
+                  disabled={disabled}
+                  onClick={onCreateBlank}
+                />
               </div>
             </section>
-          )}
-          <section>
-            <h3 className={headingClassName}>Start from scratch</h3>
-            <div className="flex">
-              <ListCard
-                icon={Plus}
-                title="Blank dashboard"
-                disabled={disabled}
-                onClick={onCreateBlank}
-              />
-            </div>
-          </section>
-        </div>
+          </div>
+        )}
       </Dialog.Body>
       <div className="flex shrink-0 justify-end p-4">
         <Button variant="outline" text="Cancel" onClick={onCancel} />

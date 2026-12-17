@@ -30,12 +30,12 @@ import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/provide
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
   type GatewayApiFormat,
   type GatewayMetadata,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
-  gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
@@ -834,7 +834,7 @@ function toResolveSpendLimit(
 }
 
 function supportedProviders(apiFormat: GatewayApiFormat): GatewayProvider[] {
-  return gatewayProviders.filter((provider) =>
+  return GATEWAY_PROVIDER_NAMES.filter((provider) =>
     providerSupportsApiFormat(provider, apiFormat),
   ) as GatewayProvider[];
 }

@@ -1,10 +1,10 @@
 // Runs `dedup(…, "latest")` on ReplacingMergeTree tables whose rows have
 // unmerged versions, and pins that it returns the rows FINAL returns.
 
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
 import {
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   substituteNamedParams,
 } from "../repositories/__tests__/goldenHarness";
@@ -19,16 +19,6 @@ import {
 } from "./extensions";
 import type { LatestDedupTable } from "./schema";
 import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
-
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseLocalAvailable()) {
-  console.warn(
-    "[dedup] `clickhouse local` unavailable — skipping row-level dedup checks.",
-  );
-}
 
 // One INSERT per version, merges stopped, so every version stays in its own
 // part and only FINAL or the lowering collapses them. Project `q` writes a
@@ -205,8 +195,9 @@ const SHAPES: ReadonlyArray<
   ],
 ];
 
-describeWithClickhouseLocal(
+describeGolden(
   'dedup(…, "latest") returns the rows FINAL returns',
+  { needs: "local" },
   () => {
     it.each(SHAPES)("%s", (_shape, build, rows) => {
       expect(rowsOf(build("final"))).toEqual(rows);

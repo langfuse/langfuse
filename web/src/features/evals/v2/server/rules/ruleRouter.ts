@@ -1,14 +1,19 @@
 import {
+  SESSION_IDLE_MS_MAX,
+  SESSION_IDLE_MS_MIN,
   TRACE_IDLE_MS_MAX,
   TRACE_IDLE_MS_MIN,
   getTracingReadinessSettings,
   saveTracingReadinessSettings as persistTracingReadinessSettings,
+  type TracingReadinessSettings,
 } from "@langfuse/shared/src/server";
 import { EvalTargetObject } from "@langfuse/shared";
 import { z } from "zod";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
+import { canViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { throwIfTraceTranscriptEvalsUnavailable } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
@@ -35,7 +40,7 @@ import {
   UpdateRuleSchema,
 } from "./ruleTypes";
 
-/** Opts into trace transcript rules only when the session passes the evals gate. */
+/** Opts into each transcript target only when the session passes its evals gate. */
 function serviceForContext(ctx: ProjectAuthedContext) {
   return new RuleService(
     ctx.prisma,
@@ -51,8 +56,33 @@ function serviceForContext(ctx: ProjectAuthedContext) {
         ctx.session,
         ctx.session.projectId,
       ),
+      includeSessionTranscriptRules: canViewSessionEvals(
+        ctx.session,
+        ctx.session.projectId,
+      ),
     },
   );
+}
+
+async function saveReadinessSettings(
+  ctx: ProjectAuthedContext,
+  settings: Partial<TracingReadinessSettings>,
+) {
+  const before = await getTracingReadinessSettings(ctx.session.projectId);
+  const saved = await persistTracingReadinessSettings(
+    ctx.session.projectId,
+    settings,
+    { userId: ctx.session.user.id },
+  );
+  await auditLog({
+    session: ctx.session,
+    resourceType: "project",
+    resourceId: ctx.session.projectId,
+    action: "update",
+    before,
+    after: saved,
+  });
+  return saved;
 }
 
 export const ruleRouter = createTRPCRouter({
@@ -223,7 +253,7 @@ export const ruleRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "evaluationRule:CUD",
       });
-      // Trace transcript access is enforced on the stored rule via requireRule's visibility.
+      // Transcript access is enforced on the stored rule via requireRule's visibility.
       return serviceForContext(ctx).update({
         ...input,
         projectId: ctx.session.projectId,
@@ -345,7 +375,7 @@ export const ruleRouter = createTRPCRouter({
           .max(TRACE_IDLE_MS_MAX),
       }),
     )
-    .mutation(async ({ input, ctx }) => {
+    .mutation(({ input, ctx }) => {
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: ctx.session.projectId,
@@ -355,20 +385,29 @@ export const ruleRouter = createTRPCRouter({
         ctx.session,
         ctx.session.projectId,
       );
-      const before = await getTracingReadinessSettings(ctx.session.projectId);
-      const saved = await persistTracingReadinessSettings(
-        ctx.session.projectId,
-        { traceIdleMs: input.traceIdleMs },
-        { userId: ctx.session.user.id },
-      );
-      await auditLog({
+      return saveReadinessSettings(ctx, { traceIdleMs: input.traceIdleMs });
+    }),
+
+  saveSessionIdleTime: protectedProjectProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        sessionIdleMs: z
+          .number()
+          .int()
+          .min(SESSION_IDLE_MS_MIN)
+          .max(SESSION_IDLE_MS_MAX),
+      }),
+    )
+    .mutation(({ input, ctx }) => {
+      throwIfNoProjectAccess({
         session: ctx.session,
-        resourceType: "project",
-        resourceId: ctx.session.projectId,
-        action: "update",
-        before,
-        after: saved,
+        projectId: ctx.session.projectId,
+        scope: "evaluationRule:CUD",
       });
-      return saved;
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      return saveReadinessSettings(ctx, {
+        sessionIdleMs: input.sessionIdleMs,
+      });
     }),
 });

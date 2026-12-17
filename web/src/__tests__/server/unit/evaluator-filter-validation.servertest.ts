@@ -176,4 +176,32 @@ describe("validateEvaluatorFiltersForTarget", () => {
     expect(result.isValid).toBe(false);
     expect(result.issues.map((issue) => issue.index)).toEqual([0, 1, 2]);
   });
+
+  it("accepts trace columns on session transcript rules but not session or experiment columns", () => {
+    const result = validateEvaluatorFiltersForTarget({
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      filter: [
+        {
+          type: "stringOptions",
+          column: "traceName",
+          operator: "any of",
+          value: ["checkout"],
+        },
+        { type: "string", column: "sessionId", operator: "=", value: "s-1" },
+        {
+          type: "stringOptions",
+          column: "experimentId",
+          operator: "any of",
+          value: ["experiment-1"],
+        },
+      ] satisfies FilterState,
+    });
+
+    expect(result.issues.map(({ code, column }) => ({ code, column }))).toEqual(
+      [
+        { code: "unsupported_column", column: "sessionId" },
+        { code: "unsupported_column", column: "experimentId" },
+      ],
+    );
+  });
 });
