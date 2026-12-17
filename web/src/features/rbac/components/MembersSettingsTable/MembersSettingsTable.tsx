@@ -93,9 +93,17 @@ type MembersSettingsTableProps = Pick<
   showFeaturePreviews: boolean;
   updatingOrgRoleMembershipIds: ReadonlySet<string>;
   updatingProjectRoleMembershipIds: ReadonlySet<string>;
+  orgRoleErrors?: ReadonlyMap<string, string>;
+  projectRoleErrors?: ReadonlyMap<string, string>;
   onDelete: (member: MembersSettingsTableRow) => void;
-  onUpdateOrgRole: (member: MembersSettingsTableRow, role: Role) => void;
-  onUpdateProjectRole: (member: MembersSettingsTableRow, role: Role) => void;
+  onUpdateOrgRole: (
+    member: MembersSettingsTableRow,
+    role: Role,
+  ) => Promise<boolean | void> | void;
+  onUpdateProjectRole: (
+    member: MembersSettingsTableRow,
+    role: Role,
+  ) => Promise<boolean | void> | void;
   search: {
     value: string;
     onChange: (value: string) => void;
@@ -299,6 +307,8 @@ export function MembersSettingsTable({
   showFeaturePreviews,
   updatingOrgRoleMembershipIds,
   updatingProjectRoleMembershipIds,
+  orgRoleErrors,
+  projectRoleErrors,
   onDelete,
   onUpdateOrgRole,
   onUpdateProjectRole,
@@ -359,6 +369,8 @@ export function MembersSettingsTable({
             projectRolesEntitlement,
             updatingOrgRoleMembershipIds,
             updatingProjectRoleMembershipIds,
+            orgRoleErrors,
+            projectRoleErrors,
             onUpdateOrgRole,
             onUpdateProjectRole,
           })),
@@ -383,7 +395,9 @@ export function MembersSettingsTable({
       onUpdateOrgRole,
       onUpdateProjectRole,
       orgId,
+      orgRoleErrors,
       project,
+      projectRoleErrors,
       projectRolesEntitlement,
       showFeaturePreviews,
       updatingOrgRoleMembershipIds,

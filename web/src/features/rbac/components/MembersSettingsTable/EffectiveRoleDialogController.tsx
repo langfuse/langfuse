@@ -9,6 +9,7 @@ import {
   type AccessLevel,
 } from "@langfuse/shared/rbac";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -25,6 +26,7 @@ import { RoleField } from "@/src/features/rbac/components/RoleField";
 import { RolePermissionsLink } from "@/src/features/rbac/components/RolePermissionsLink";
 import { roleName } from "@/src/features/rbac/components/roleDisplay";
 import { byPermissionCount } from "@/src/features/rbac/utils/byPermissionCount";
+import { reportNonTrpcError } from "@/src/utils/api";
 import { type MemberGroupRole } from "./MembersSettingsTable";
 
 function levelNote(
@@ -220,7 +222,7 @@ export type DirectRoleEditor = {
   isProjectRole: boolean;
   disabledReason?: string;
   optionDisabledReason: (role: Role) => string | undefined;
-  onChange: (role: Role) => void;
+  onChange: (role: Role) => Promise<boolean | void> | void;
 };
 
 type EffectiveRoleSourceProps = {
@@ -351,6 +353,8 @@ function RoleDialog({
 }: EffectiveRoleSourceProps & { onDone: () => void }) {
   const onProject = Boolean(projectId);
   const [selected, setSelected] = useState<Role>(editor.value);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   // Previews the role being picked, before it is saved.
   const effective =
     selected === editor.value
@@ -390,8 +394,11 @@ function RoleDialog({
       variant="inline"
       roles={editor.roles}
       value={selected}
-      onChange={setSelected}
-      disabled={editor.disabledReason !== undefined}
+      onChange={(role) => {
+        setSelected(role);
+        setSaveError(null);
+      }}
+      disabled={editor.disabledReason !== undefined || isSaving}
       noneDescription={
         editor.isProjectRole ? inheritNoneDescription(orgRole) : undefined
       }
@@ -411,16 +418,34 @@ function RoleDialog({
       actions={[
         {
           label: "Save",
+          loading: isSaving,
           disabled:
             editor.disabledReason !== undefined || selected === editor.value,
-          onClick: () => {
-            editor.onChange(selected);
-            onDone();
+          onClick: async () => {
+            if (isSaving) return;
+            setIsSaving(true);
+            setSaveError(null);
+            try {
+              const result = await editor.onChange(selected);
+              if (result !== false) {
+                onDone();
+              }
+            } catch (error) {
+              setSaveError(
+                error instanceof Error
+                  ? error.message
+                  : "Couldn't save role. Try again.",
+              );
+              reportNonTrpcError(error, "members");
+            } finally {
+              setIsSaving(false);
+            }
           },
         },
       ]}
     >
       <Dialog.Body separators="both">
+        {saveError && <Banner variant="error">{saveError}</Banner>}
         <section className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="font-bold">

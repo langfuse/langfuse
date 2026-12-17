@@ -1,4 +1,4 @@
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 /** useDeleteGroup deletes a group with its role assignments. */
 export function useDeleteGroup() {
@@ -8,5 +8,6 @@ export function useDeleteGroup() {
       utils.groups.invalidate().catch(() => undefined);
       utils.members.invalidate().catch(() => undefined);
     },
+    onError: (error) => reportTrpcErrorWithoutToast(error, "groups"),
   });
 }

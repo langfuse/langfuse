@@ -195,6 +195,7 @@ describe("member invite errors", () => {
     invite.mockReset();
     captureExceptionMock.mockClear();
     trpcErrorToastMock.mockClear();
+    successToastMock.mockClear();
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
@@ -282,7 +283,7 @@ describe("a retry after some addresses failed", () => {
     successToastMock.mockClear();
   });
 
-  it("counts the earlier send's invites in the toast", async () => {
+  it("retries only the failed addresses and closes without a success toast", async () => {
     invite
       .mockResolvedValueOnce({
         invited: ["ada@example.com"],
@@ -306,16 +307,15 @@ describe("a retry after some addresses failed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await vi.waitFor(() =>
-      expect(successToastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "2 invites sent" }),
-      ),
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+    expect(successToastMock).not.toHaveBeenCalled();
     expect(invite).toHaveBeenLastCalledWith(
       expect.objectContaining({ emails: ["bob@example.com"] }),
     );
   });
 
-  it("still counts the earlier send's invites after the list is edited", async () => {
+  it("closes without a success toast after editing and sending the remaining list", async () => {
     invite
       .mockResolvedValueOnce({
         invited: ["ada@example.com"],
@@ -345,10 +345,9 @@ describe("a retry after some addresses failed", () => {
     sendInvites();
 
     await vi.waitFor(() =>
-      expect(successToastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "2 invites sent" }),
-      ),
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+    expect(successToastMock).not.toHaveBeenCalled();
     expect(invite).toHaveBeenLastCalledWith(
       expect.objectContaining({ emails: ["bob@example.com"] }),
     );

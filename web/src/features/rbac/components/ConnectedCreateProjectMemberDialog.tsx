@@ -15,8 +15,6 @@ import { CreateProjectMemberDialog } from "@/src/features/rbac/components/Create
 import { getSeatState } from "@/src/features/rbac/fns/getSeatState";
 import type { MemberInviteSurface } from "@/src/features/rbac/types/memberInviteAnalytics";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { describeInvitesSent } from "@/src/features/rbac/fns/describeInvitesSent";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { useOrganization } from "@/src/features/organizations/hooks";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -185,13 +183,7 @@ export function ConnectedCreateProjectMemberDialog({
             values.projectRole === "NONE" ? undefined : values.projectRole,
         });
       }}
-      onAllInvited={(result) => {
-        showSuccessToast({
-          operation: "members.create",
-          ...describeInvitesSent(result),
-        });
-        closeDialog();
-      }}
+      onAllInvited={closeDialog}
       onBeforeOpenBilling={(chipCount) => {
         capture("members:invite_upgrade_click", {
           surface,

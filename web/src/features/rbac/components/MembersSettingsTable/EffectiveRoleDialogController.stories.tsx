@@ -351,3 +351,29 @@ export const TestProjectGroupLinksToProject = meta.story({
     );
   },
 });
+
+export const TestSaveErrorStaysOpen = meta.story({
+  name: "(Test) A failed role save keeps the dialog open with an inline error",
+  args: {
+    ...InNoGroup.input.args,
+    editor: {
+      ...InNoGroup.input.args.editor,
+      onChange: fn(() =>
+        Promise.reject(
+          new Error("Cannot remove the last owner of an organization."),
+        ),
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { body, dialog } = await openDialog(canvasElement);
+    await userEvent.click(dialog.getByRole("combobox"));
+    await userEvent.click(await body.findByRole("option", { name: /^Admin/ }));
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    await expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Cannot remove the last owner of an organization.",
+    );
+    await expect(body.getByRole("dialog")).toBeVisible();
+  },
+});

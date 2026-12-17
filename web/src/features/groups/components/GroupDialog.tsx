@@ -32,9 +32,9 @@ export function GroupDialog({
     organizationId: orgId,
   });
   const orgMembers = useGroupOrgMembers(orgId, canManageMembers);
-  const addMembers = useAddGroupMembers(group?.displayName ?? "Group");
-  const removeMember = useRemoveGroupMember(group?.displayName ?? "Group");
-  const setOrgRole = useSetGroupOrgRole(group?.displayName ?? "Group");
+  const addMembers = useAddGroupMembers();
+  const removeMember = useRemoveGroupMember();
+  const setOrgRole = useSetGroupOrgRole();
 
   if (!group) {
     if (groups.error)
@@ -62,7 +62,9 @@ export function GroupDialog({
       orgRole={group.orgRole}
       isAiGatewayEnabled={isAiGatewayEnabled}
       disabledReason={canEdit ? undefined : NO_GROUP_EDIT_REASON}
-      onChange={(role) => setOrgRole.mutate({ orgId, groupId: group.id, role })}
+      onChange={(role) =>
+        setOrgRole.mutateAsync({ orgId, groupId: group.id, role })
+      }
       onDone={onDone}
     >
       <GroupMembersSection
@@ -75,19 +77,27 @@ export function GroupDialog({
                   .map(toMemberOption),
                 isLoadingCandidates: orgMembers.isLoading,
                 isAdding: addMembers.isPending,
-                onAdd: (userIds) =>
-                  addMembers.mutateAsync({ orgId, groupId: group.id, userIds }),
+                onAdd: (userIds) => {
+                  removeMember.reset();
+                  return addMembers.mutateAsync({
+                    orgId,
+                    groupId: group.id,
+                    userIds,
+                  });
+                },
               }
             : undefined
         }
         onRemove={
           canManageMembers
-            ? (member) =>
+            ? (member) => {
+                addMembers.reset();
                 removeMember.mutate({
                   orgId,
                   groupId: group.id,
                   userId: member.userId,
-                })
+                });
+              }
             : undefined
         }
         error={addMembers.error?.message ?? removeMember.error?.message}
