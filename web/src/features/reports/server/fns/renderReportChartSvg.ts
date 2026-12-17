@@ -1,5 +1,5 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
-import { renderReportChartSvg as renderSharedReportChartSvg } from "@langfuse/shared/reports";
+import { renderReportChartSvg as renderSharedReportChartSvg } from "@langfuse/shared/reports/renderReportChartSvg";
 import { type applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
 import { multiQueryFormatter } from "@/src/features/dashboard-blocks/multi-query/multiQueryPresentation";
 import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";

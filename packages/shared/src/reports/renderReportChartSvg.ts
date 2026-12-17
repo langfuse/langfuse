@@ -65,9 +65,9 @@ const FILL_COLORS = [
 
 export const REPORT_SVG_FONT_FAMILY =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-export const REPORT_SVG_SURFACE_BG = "#ffffff";
+const REPORT_SVG_SURFACE_BG = "#ffffff";
 export const REPORT_SVG_BORDER_COLOR = "#e2e8f0";
-export const REPORT_SVG_GRID_COLOR = "#e2e8f0";
+const REPORT_SVG_GRID_COLOR = "#e2e8f0";
 export const REPORT_SVG_TEXT_PRIMARY = "#0f172a";
 export const REPORT_SVG_TEXT_MUTED = "#64748b";
 export const REPORT_SVG_WIDTH = 720;

@@ -283,9 +283,13 @@
       "import": "./dist/src/server/topics/index.js",
       "require": "./dist/src/server/topics/index.js"
     },
-    "./reports": {
-      "import": "./dist/src/reports/index.js",
-      "require": "./dist/src/reports/index.js"
+    "./reports/renderReportChartSvg": {
+      "import": "./dist/src/reports/renderReportChartSvg.js",
+      "require": "./dist/src/reports/renderReportChartSvg.js"
+    },
+    "./reports/renderReportTableSvg": {
+      "import": "./dist/src/reports/renderReportTableSvg.js",
+      "require": "./dist/src/reports/renderReportTableSvg.js"
     }
   },
   "scripts": {

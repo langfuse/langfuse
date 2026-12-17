@@ -18,11 +18,11 @@ import {
 import { executeQuery } from "@langfuse/shared/query/server";
 import {
   renderReportChartSvg,
-  renderReportTableSvg,
   type ReportChartSvgResult,
   type ReportChartSvgSeries,
   type ReportChartSvgValue,
-} from "@langfuse/shared/reports";
+} from "@langfuse/shared/reports/renderReportChartSvg";
+import { renderReportTableSvg } from "@langfuse/shared/reports/renderReportTableSvg";
 import {
   HaloAutomationNotificationDestinationResultSchema,
   HaloAutomationNotificationReportBlockRefSchema,
@@ -89,13 +89,24 @@ const ChartBlockPropsSchema = z.object({
   }),
 });
 
-export type RenderedReportBlockAttachment = {
+type RenderedReportBlockAttachment = {
   blockId: string;
   title: string;
   filename: string;
   pngBuffer: Buffer | null;
   fallbackMrkdwn: string;
 };
+
+function parseFiniteNumber(rawVal: unknown): number | null {
+  if (typeof rawVal === "number") {
+    return Number.isFinite(rawVal) ? rawVal : null;
+  }
+  if (typeof rawVal === "string" && rawVal.trim() !== "") {
+    const parsed = Number(rawVal);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
 
 async function rasterizeSvgToPng(svg: string): Promise<Buffer> {
   return sharp(Buffer.from(svg, "utf8"), { density: 144 }).png().toBuffer();
@@ -254,12 +265,6 @@ async function resolveChartBlock(params: {
 
         for (const row of rows) {
           const rawVal = row[metricKey] ?? row[metric.measure];
-          const numericVal =
-            typeof rawVal === "number"
-              ? rawVal
-              : typeof rawVal === "string" && rawVal.trim() !== ""
-                ? Number(rawVal)
-                : null;
           const timeVal =
             typeof row.time_dimension === "string" ? row.time_dimension : null;
           if (timeVal) bucketTimeSet.add(timeVal);
@@ -268,10 +273,7 @@ async function resolveChartBlock(params: {
             queryId: querySpec.id,
             queryLabel: querySpec.label ?? querySpec.id,
             time: timeVal,
-            value:
-              numericVal !== null && Number.isFinite(numericVal)
-                ? numericVal
-                : null,
+            value: parseFiniteNumber(rawVal),
           });
         }
       } else {
@@ -299,12 +301,6 @@ async function resolveChartBlock(params: {
 
           for (const row of dimRows) {
             const rawVal = row[metricKey] ?? row[metric.measure];
-            const numericVal =
-              typeof rawVal === "number"
-                ? rawVal
-                : typeof rawVal === "string" && rawVal.trim() !== ""
-                  ? Number(rawVal)
-                  : null;
             const timeVal =
               typeof row.time_dimension === "string"
                 ? row.time_dimension
@@ -315,10 +311,7 @@ async function resolveChartBlock(params: {
               queryId: querySpec.id,
               queryLabel: dimLabel,
               time: timeVal,
-              value:
-                numericVal !== null && Number.isFinite(numericVal)
-                  ? numericVal
-                  : null,
+              value: parseFiniteNumber(rawVal),
             });
           }
         }
