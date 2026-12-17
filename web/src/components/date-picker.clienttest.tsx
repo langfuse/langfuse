@@ -6,7 +6,7 @@ import {
   isRangeWithinMaxDuration,
   nextRangeForDayClick,
 } from "@/src/components/date-picker";
-import { setEndOfDay } from "@/src/utils/dates";
+import { setEndOfDay } from "@/src/fns/dates/setEndOfDay.pure";
 import { setBeginningOfDay } from "@/src/fns/dates/setBeginningOfDay.pure";
 
 /**
