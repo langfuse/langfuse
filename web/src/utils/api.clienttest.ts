@@ -1645,9 +1645,9 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
     // If a 4th query fails >10s later while the merged toast is still open,
     // it merges into the open toast so the Retry action and prior keys aren't lost.
     vi.advanceTimersByTime(QUERY_ERROR_MERGE_WINDOW_MS + 1);
-    let failD = true;
+    let shouldFailD = true;
     const fnD = vi.fn(async () => {
-      if (failD) {
+      if (shouldFailD) {
         throw trpcServerError({
           code: "INTERNAL_SERVER_ERROR",
           httpStatus: 500,
@@ -1671,7 +1671,7 @@ describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
     // id (avoiding Sonner's 200ms exit-animation collision) and isn't suppressed.
     shouldFail.b = false;
     shouldFail.c = false;
-    failD = false;
+    shouldFailD = false;
 
     stillMerged.options?.action?.onClick();
     await vi.runAllTimersAsync();
