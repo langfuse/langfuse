@@ -307,6 +307,222 @@ async function runBounded<T>(
   );
 }
 
+async function loadReportRevision({
+  db,
+  projectId,
+  reportId,
+  ownerId,
+  revision,
+}: {
+  db: typeof prisma;
+  projectId: string;
+  reportId: string;
+  ownerId: string;
+  revision: number | undefined;
+}): Promise<{
+  title: string;
+  version: number;
+  editedAt: Date | null;
+  layout: ReportLayout;
+}> {
+  const report = await db.report.findFirst({
+    where: {
+      id: reportId,
+      projectId,
+      ownerId,
+    },
+    select: {
+      title: true,
+      versions: {
+        where: revision === undefined ? undefined : { version: revision },
+        orderBy: { version: "desc" },
+        take: 1,
+        select: {
+          version: true,
+          editedAt: true,
+          layout: true,
+        },
+      },
+    },
+  });
+  const version = report?.versions[0];
+  if (!report || !version) throw new LangfuseNotFoundError("Report not found.");
+
+  return {
+    title: report.title,
+    version: version.version,
+    editedAt: version.editedAt,
+    layout: ReportLayoutSchema.parse(version.layout),
+  };
+}
+
+function toExportDocument(doc: RevisionDocument): ReportExportDocument {
+  return {
+    documentId: doc.documentId,
+    title: doc.title,
+    properties: doc.properties,
+    blocks: Array.isArray(doc.blocks) ? doc.blocks : [],
+    resolvedBlocks: {},
+  };
+}
+
+async function loadSelectedExportDocuments({
+  db,
+  reportId,
+  version,
+  layout,
+  target,
+}: {
+  db: typeof prisma;
+  reportId: string;
+  version: number;
+  layout: ReportLayout;
+  target: ReportExportTarget;
+}): Promise<[ReportExportDocument, ...ReportExportDocument[]]> {
+  const rawDocuments = await readRevisionDocuments(
+    db,
+    reportId,
+    version,
+    true,
+    target.kind === "single" ? target.documentId : undefined,
+  );
+  const byId = new Map(rawDocuments.map((doc) => [doc.documentId, doc]));
+  const visible = visibleDocuments(layout).flatMap((id) => {
+    const doc = byId.get(id);
+    return doc ? [doc] : [];
+  });
+  const [firstDoc, ...restDocs] = selectExportDocuments(
+    visible,
+    layout,
+    target,
+  );
+  return [toExportDocument(firstDoc), ...restDocs.map(toExportDocument)];
+}
+
+function collectExportLiveBlockTasks(
+  exportDocuments: ReportExportDocument[],
+): LiveBlockTask[] {
+  const tasks: LiveBlockTask[] = [];
+  for (const [documentIndex, doc] of exportDocuments.entries()) {
+    for (const block of doc.blocks) {
+      collectLiveBlocks(block, 0, documentIndex, tasks);
+    }
+  }
+  return tasks;
+}
+
+function partitionRunnableTasks({
+  tasks,
+  exportDocuments,
+  liveAccessEnabled,
+  hasMetricsRead,
+  hasTracesRead,
+}: {
+  tasks: LiveBlockTask[];
+  exportDocuments: ReportExportDocument[];
+  liveAccessEnabled: boolean;
+  hasMetricsRead: boolean;
+  hasTracesRead: boolean;
+}): LiveBlockTask[] {
+  // Filter out blocks blocked by v3 mode or missing RBAC before applying the
+  // query budget so unexecuted blocks never consume live-query slots.
+  const eligibleTasks: LiveBlockTask[] = [];
+  for (const task of tasks) {
+    const failure = getPreconditionFailure(task.block, {
+      liveAccessEnabled,
+      hasMetricsRead,
+      hasTracesRead,
+    });
+    if (failure) {
+      exportDocuments[task.documentIndex]!.resolvedBlocks[task.block.id] =
+        failure;
+      continue;
+    }
+    eligibleTasks.push(task);
+  }
+
+  const runnableTasks = eligibleTasks.slice(0, MAX_EXPORT_LIVE_BLOCKS);
+  for (const { documentIndex, block } of eligibleTasks.slice(
+    MAX_EXPORT_LIVE_BLOCKS,
+  )) {
+    exportDocuments[documentIndex]!.resolvedBlocks[block.id] =
+      getBudgetExceededResult(block);
+  }
+  return runnableTasks;
+}
+
+async function resolveLiveBlocks({
+  tasks,
+  exportDocuments,
+  projectId,
+  reportId,
+  plan,
+}: {
+  tasks: LiveBlockTask[];
+  exportDocuments: ReportExportDocument[];
+  projectId: string;
+  reportId: string;
+  plan: Plan | null;
+}): Promise<{
+  queried: boolean;
+  refs: AuditLogResourceRef[];
+  resultCount: number;
+}> {
+  const collectedRefs: AuditLogResourceRef[] = [];
+  let totalObservationRows = 0;
+  let queriedObservations = false;
+
+  const createTableAuditRecorder = (): AccessAuditRecorder => ({
+    refs: (refs) => {
+      for (const ref of refs) {
+        if (namesPossibleId(ref)) collectedRefs.push(ref);
+      }
+    },
+    count: (count) => {
+      totalObservationRows += count;
+    },
+  });
+
+  await runBounded(
+    tasks,
+    MAX_LIVE_BLOCK_CONCURRENCY,
+    async ({ documentIndex, block }) => {
+      const targetDoc = exportDocuments[documentIndex]!;
+      if (block.schema === "chart@1") {
+        targetDoc.resolvedBlocks[block.id] = await resolveChartBlock({
+          projectId,
+          reportId,
+          documentId: targetDoc.documentId,
+          block,
+          plan,
+        });
+        return;
+      }
+
+      if (block.schema === "table@1") {
+        queriedObservations = true;
+        targetDoc.resolvedBlocks[block.id] = await resolveLiveTableBlock({
+          projectId,
+          reportId,
+          documentId: targetDoc.documentId,
+          block,
+          plan,
+          audit: createTableAuditRecorder(),
+        });
+        return;
+      }
+
+      assertUnreachable(block);
+    },
+  );
+
+  return {
+    queried: queriedObservations,
+    refs: collectedRefs,
+    resultCount: totalObservationRows,
+  };
+}
+
 /**
  * Resolves a report revision's visible documents and live ClickHouse-backed blocks
  * into an export-ready snapshot shared across export formats (Markdown, PDF).
@@ -341,153 +557,48 @@ export async function resolveReportExportSnapshot({
     resultCount: number;
   };
 }> {
-  const report = await db.report.findFirst({
-    where: {
-      id: reportId,
-      projectId,
-      ownerId,
-    },
-    select: {
-      title: true,
-      versions: {
-        where: revision === undefined ? undefined : { version: revision },
-        orderBy: { version: "desc" },
-        take: 1,
-        select: {
-          version: true,
-          editedAt: true,
-          layout: true,
-        },
-      },
-    },
+  const reportRevision = await loadReportRevision({
+    db,
+    projectId,
+    reportId,
+    ownerId,
+    revision,
   });
-  const version = report?.versions[0];
-  if (!report || !version) throw new LangfuseNotFoundError("Report not found.");
-
-  const layout = ReportLayoutSchema.parse(version.layout);
-  const rawDocuments = await readRevisionDocuments(
+  const exportDocuments = await loadSelectedExportDocuments({
     db,
     reportId,
-    version.version,
-    true,
-    target.kind === "single" ? target.documentId : undefined,
-  );
-  const byId = new Map(rawDocuments.map((doc) => [doc.documentId, doc]));
-  const visible = visibleDocuments(layout).flatMap((id) => {
-    const doc = byId.get(id);
-    return doc ? [doc] : [];
+    version: reportRevision.version,
+    layout: reportRevision.layout,
+    target,
   });
-  const selectedDocuments = selectExportDocuments(visible, layout, target);
-
-  const [firstDoc, ...restDocs] = selectedDocuments;
-  const toExportDocument = (doc: RevisionDocument): ReportExportDocument => ({
-    documentId: doc.documentId,
-    title: doc.title,
-    properties: doc.properties,
-    blocks: Array.isArray(doc.blocks) ? doc.blocks : [],
-    resolvedBlocks: {},
+  const tasks = collectExportLiveBlockTasks(exportDocuments);
+  const runnableTasks = partitionRunnableTasks({
+    tasks,
+    exportDocuments,
+    liveAccessEnabled,
+    hasMetricsRead,
+    hasTracesRead,
   });
-  const exportDocuments: [ReportExportDocument, ...ReportExportDocument[]] = [
-    toExportDocument(firstDoc),
-    ...restDocs.map(toExportDocument),
-  ];
-
-  const tasks: LiveBlockTask[] = [];
-  for (const [documentIndex, doc] of exportDocuments.entries()) {
-    for (const block of doc.blocks) {
-      collectLiveBlocks(block, 0, documentIndex, tasks);
-    }
-  }
-
-  // Filter out blocks blocked by v3 mode or missing RBAC before applying the
-  // query budget so unexecuted blocks never consume live-query slots.
-  const eligibleTasks: LiveBlockTask[] = [];
-  for (const task of tasks) {
-    const failure = getPreconditionFailure(task.block, {
-      liveAccessEnabled,
-      hasMetricsRead,
-      hasTracesRead,
-    });
-    if (failure) {
-      exportDocuments[task.documentIndex]!.resolvedBlocks[task.block.id] =
-        failure;
-      continue;
-    }
-    eligibleTasks.push(task);
-  }
-
-  const runnableTasks = eligibleTasks.slice(0, MAX_EXPORT_LIVE_BLOCKS);
-  for (const { documentIndex, block } of eligibleTasks.slice(
-    MAX_EXPORT_LIVE_BLOCKS,
-  )) {
-    exportDocuments[documentIndex]!.resolvedBlocks[block.id] =
-      getBudgetExceededResult(block);
-  }
-
-  const collectedRefs: AuditLogResourceRef[] = [];
-  let totalObservationRows = 0;
-  let queriedObservations = false;
-
-  const createTableAuditRecorder = (): AccessAuditRecorder => ({
-    refs: (refs) => {
-      for (const ref of refs) {
-        if (namesPossibleId(ref)) collectedRefs.push(ref);
-      }
-    },
-    count: (count) => {
-      totalObservationRows += count;
-    },
+  const observationAudit = await resolveLiveBlocks({
+    tasks: runnableTasks,
+    exportDocuments,
+    projectId,
+    reportId,
+    plan,
   });
-
-  await runBounded(
-    runnableTasks,
-    MAX_LIVE_BLOCK_CONCURRENCY,
-    async ({ documentIndex, block }) => {
-      const targetDoc = exportDocuments[documentIndex]!;
-      if (block.schema === "chart@1") {
-        targetDoc.resolvedBlocks[block.id] = await resolveChartBlock({
-          projectId,
-          reportId,
-          documentId: targetDoc.documentId,
-          block,
-          plan,
-        });
-        return;
-      }
-
-      if (block.schema === "table@1") {
-        queriedObservations = true;
-        targetDoc.resolvedBlocks[block.id] = await resolveLiveTableBlock({
-          projectId,
-          reportId,
-          documentId: targetDoc.documentId,
-          block,
-          plan,
-          audit: createTableAuditRecorder(),
-        });
-        return;
-      }
-
-      assertUnreachable(block);
-    },
-  );
 
   return {
     snapshot: {
       projectId,
       reportId,
-      title: report.title,
-      revision: version.version,
-      editedAt: version.editedAt,
+      title: reportRevision.title,
+      revision: reportRevision.version,
+      editedAt: reportRevision.editedAt,
       appOrigin: getReportAppOrigin(),
       basePath: env.NEXT_PUBLIC_BASE_PATH ?? "",
-      layout,
+      layout: reportRevision.layout,
       documents: exportDocuments,
     },
-    observationAudit: {
-      queried: queriedObservations,
-      refs: collectedRefs,
-      resultCount: totalObservationRows,
-    },
+    observationAudit,
   };
 }
