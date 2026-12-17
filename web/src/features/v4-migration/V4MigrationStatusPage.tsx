@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
-import { ArrowRight } from "@langfuse/icons";
+import { ArrowRight, Check } from "@langfuse/icons";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { Card } from "@/src/components/ui/card";
 import { Table } from "@/src/components/design-system/table/Table";
@@ -469,7 +469,11 @@ export default function V4MigrationStatusPage() {
 
 function V4MigrationStatusPageContent() {
   const session = useSession();
-  const handleCopyPrompt = useCopyMigrationPrompt();
+  const {
+    copyPrompt: handleCopyPrompt,
+    copyStatus: promptCopyStatus,
+    isCopied: isPromptCopied,
+  } = useCopyMigrationPrompt();
   const hasDeadline = useHasV4MigrationDeadline();
   const title = useV4MigrationTitle();
 
@@ -552,6 +556,20 @@ function V4MigrationStatusPageContent() {
           >
             one prompt
           </button>
+          {isPromptCopied && (
+            <span
+              role="status"
+              className="text-muted-foreground ml-1 inline-flex items-center gap-0.5 text-xs"
+            >
+              <Check size="sm" color="default" />
+              Copied
+            </span>
+          )}
+          {promptCopyStatus.kind === "failed" && (
+            <span role="status" className="text-destructive ml-1 text-xs">
+              (couldn&apos;t copy)
+            </span>
+          )}
           : the agent updates your SDK and evals, and migrates your API calls,
           checking with you before it changes anything.
         </>

@@ -1,20 +1,22 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { useLogViewDownload } from "./useLogViewDownload";
 import { type ObservationIOData } from "./useLogViewAllObservationsIO";
 
-const { copyTextToClipboard } = vi.hoisted(() => ({
-  copyTextToClipboard: vi.fn(),
+const { toastCustom, toastWarning, toastError } = vi.hoisted(() => ({
+  toastCustom: vi.fn(),
+  toastWarning: vi.fn(),
+  toastError: vi.fn(),
 }));
 
-vi.mock("@/src/utils/clipboard", () => ({ copyTextToClipboard }));
 vi.mock("sonner", () => ({
   toast: {
-    custom: vi.fn(),
+    custom: toastCustom,
     dismiss: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
+    warning: toastWarning,
+    error: toastError,
   },
 }));
 
@@ -31,35 +33,67 @@ const observations: ObservationIOData[] = [
   },
 ];
 
-function renderDownloadHook() {
-  return renderHook(() =>
-    useLogViewDownload({
-      isCacheOnly: false,
-      allObservationsData: observations,
-      isLoadingAllData: false,
-      failedObservationIds: [],
-      loadAllData: async () => observations,
-      buildDataFromCache: () => observations,
-    }),
+function renderDownloadHook(overrides?: { isCacheOnly?: boolean }) {
+  return renderHook(
+    () =>
+      useLogViewDownload({
+        isCacheOnly: overrides?.isCacheOnly ?? false,
+        allObservationsData: observations,
+        isLoadingAllData: false,
+        failedObservationIds: [],
+        loadAllData: async () => observations,
+        buildDataFromCache: () => observations,
+      }),
+    { wrapper: ClipboardProvider },
   );
 }
 
 describe("useLogViewDownload", () => {
+  const originalClipboard = navigator.clipboard;
+  const writeText = vi.fn();
+
   beforeEach(() => {
-    copyTextToClipboard.mockClear();
+    vi.clearAllMocks();
+    writeText.mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
   });
 
-  it("decodes \\uXXXX escapes in the copied JSON", async () => {
+  afterEach(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: originalClipboard,
+    });
+  });
+
+  it("decodes \\uXXXX escapes in the copied JSON and confirms in place without a toast", async () => {
     const { result } = renderDownloadHook();
 
     await act(async () => {
       await result.current.handleCopyJson();
     });
 
-    expect(copyTextToClipboard).toHaveBeenCalledTimes(1);
-    const copied = copyTextToClipboard.mock.calls[0][0] as string;
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copied = writeText.mock.calls[0]?.[0] as string;
     expect(copied).toContain("こんにちは");
     expect(copied).toContain("ありがとう");
     expect(copied).not.toContain("\\u3053");
+    expect(result.current.copyStatus.kind).toBe("copied");
+    expect(toastCustom).not.toHaveBeenCalled();
+  });
+
+  it("reports failure inline without toasting when clipboard write rejects", async () => {
+    writeText.mockRejectedValueOnce(new Error("permission denied"));
+    const { result } = renderDownloadHook();
+
+    await act(async () => {
+      await result.current.handleCopyJson();
+    });
+
+    expect(result.current.copyStatus.kind).toBe("failed");
+    expect(toastCustom).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
   });
 });

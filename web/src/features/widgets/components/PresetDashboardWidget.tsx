@@ -1,9 +1,13 @@
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useEffect, useMemo, useRef } from "react";
 import { useMediaQuery } from "react-responsive";
-import { CopyIcon, CopyPlusIcon, PencilIcon, TrashIcon } from "@langfuse/icons";
+import {
+  Check,
+  CopyIcon,
+  CopyPlusIcon,
+  PencilIcon,
+  TrashIcon,
+} from "@langfuse/icons";
 import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -17,7 +21,7 @@ import {
 } from "@/src/features/dashboard/components/home-preset-registry";
 import { useDashboardAgentScope } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { buildPresetExport } from "@/src/features/dashboard/utils/dashboard-import-export";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { UNAVAILABLE_WIDGET_TITLE } from "./InvalidWidgetCard";
 import {
@@ -38,6 +42,12 @@ export interface PresetPlacement {
   x_size: number;
   y_size: number;
   type: "preset";
+}
+
+function getCopyCardTitle(status: "idle" | "copied" | "failed"): string {
+  if (status === "copied") return "Copied";
+  if (status === "failed") return "Couldn't copy";
+  return "Copy card";
 }
 
 export function PresetDashboardWidget({
@@ -213,9 +223,12 @@ export function PresetDashboardWidget({
   };
 
   const capture = usePostHogClientCapture();
+  const { copy, copyStatus, isCopied } = useCopyToClipboard({
+    successDuration: 2_000,
+  });
   const handleCopyToClipboard = async (selection: PresetSelection) => {
     try {
-      await copyTextToClipboard(
+      await copy(
         JSON.stringify(
           buildPresetExport(placement.presetId, selection),
           null,
@@ -228,17 +241,8 @@ export function PresetDashboardWidget({
         preset_id: placement.presetId,
         dashboard_id: dashboardId,
       });
-      showSuccessToast({
-        operation: "dashboard_card.copy",
-        title: "Card copied",
-        description: "Paste it on any dashboard with Cmd/Ctrl+V.",
-      });
     } catch {
-      showErrorToast("Copy failed", "Could not write to the clipboard.", {
-        operation: "dashboard_card.copy",
-        errorOrigin: "frontend",
-        errorCategory: "permission",
-      });
+      // Clipboard failure is reflected inline on the menu item.
     }
   };
 
@@ -277,8 +281,11 @@ export function PresetDashboardWidget({
         {
           type: "item",
           id: "copy",
-          title: "Copy card",
-          icon: CopyIcon,
+          title: getCopyCardTitle(copyStatus.kind),
+          description:
+            copyStatus.kind === "failed" ? "Clipboard unavailable" : undefined,
+          icon: isCopied ? Check : CopyIcon,
+          shouldKeepOpen: true,
           onClick: () => handleCopyToClipboard(selection),
         },
         ...(!showDuplicateButton && duplicate
