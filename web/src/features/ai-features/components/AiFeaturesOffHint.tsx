@@ -1,7 +1,6 @@
 import { type ReactNode, useState } from "react";
 
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
-import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { type AiFeaturesEntryPoint } from "@/src/features/ai-features/components/EnableAiFeaturesDialog";
 import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
@@ -18,7 +17,6 @@ export function AiFeaturesOffHint({
   requirement,
   label,
   layout = "inline",
-  info,
   children,
 }: {
   organizationId: string | undefined;
@@ -29,8 +27,6 @@ export function AiFeaturesOffHint({
   label: string;
   /** "block" fills the row; "inline" hugs the control. */
   layout?: "inline" | "block";
-  /** Extra hint shown behind an info icon. */
-  info?: { label: string; content: string };
   /** The disabled control. It takes no pointer events itself. */
   children: ReactNode;
 }) {
@@ -57,9 +53,6 @@ export function AiFeaturesOffHint({
                   openDialog(entryPoint);
                 }}
               />
-              {info ? (
-                <InfoHint label={info.label} content={info.content} />
-              ) : null}
             </div>
           }
         >

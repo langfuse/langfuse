@@ -26,11 +26,6 @@ export function InAppAgentAiFeaturesOffComposer({
       entryPoint={entryPoint}
       label={label}
       layout="block"
-      info={{
-        label: "Use the Langfuse MCP server instead",
-        content:
-          "You can also create dashboards and widgets from your own coding agent through the Langfuse MCP server.",
-      }}
     >
       <div className="min-w-0 flex-1">
         <Input
