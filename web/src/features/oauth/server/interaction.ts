@@ -9,12 +9,7 @@ import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { authorize } from "@/src/features/rbac/authorize";
 
-import {
-  type AccessLevel,
-  GATEWAY_SCOPE,
-  MCP_SCOPES,
-  scopesForAccessLevel,
-} from "../scopes";
+import { GATEWAY_SCOPE, MCP_SCOPES } from "../scopes";
 import { consentPagePath } from "./config";
 import { createGrant } from "./grants";
 import { getOAuthProvider } from "./provider";
@@ -33,7 +28,8 @@ export type ConsentRequest = {
 
 export type ConsentDecision =
   | { approve: false }
-  | { approve: true; organizationId: string; access: AccessLevel };
+  /** scopes are the requested scopes the user kept; any others are declined. */
+  | { approve: true; organizationId: string; scopes: string[] };
 
 /** InteractionMismatchError means the browser's interaction cookie belongs to another request or account than the page. */
 export class InteractionMismatchError extends Error {}
@@ -191,8 +187,8 @@ async function clientRowId(client: {
 
 /**
  * decideInteraction records the user's answer. Approving binds the grant to
- * the user's membership in the picked organization, with the scopes of the
- * picked access level. What a token can do in each project still follows the
+ * the user's membership in the picked organization, with the requested scopes
+ * the user kept. What a token can do in each project still follows the
  * user's roles at request time.
  */
 export async function decideInteraction(
@@ -221,13 +217,13 @@ export async function decideInteraction(
       Object.entries(requested)
         .map(([resource, scopes]) => [
           resource,
-          scopesForAccessLevel(scopes, decision.access),
+          scopes.filter((scope) => decision.scopes.includes(scope)),
         ])
         .filter(([, scopes]) => scopes.length > 0),
     ) as Record<string, string[]>;
     const scopes = [...new Set(Object.values(resourceScopes).flat())];
     if (scopes.length === 0) {
-      throw new ForbiddenError("Read only access leaves nothing to grant");
+      throw new ForbiddenError("Pick at least one permission to grant");
     }
     const orgId = decision.organizationId;
     await assertCanGrant(userId, orgId, scopes);
@@ -275,7 +271,7 @@ export async function decideInteraction(
       resourceType: "oauthGrant",
       resourceId: grantId,
       action: "create",
-      after: { clientId, scopes, access: decision.access },
+      after: { clientId, scopes },
     });
     result = { consent: { grantId } };
   }
