@@ -1,6 +1,15 @@
 import { toast } from "sonner";
-import { ErrorNotification } from "@/src/features/notifications/ErrorNotification";
+import {
+  ErrorNotification,
+  type ErrorNotificationAction,
+} from "@/src/features/notifications/ErrorNotification";
 import { type ToastErrorAnalytics } from "@/src/features/notifications/toastAnalytics";
+
+export interface ShowErrorToastOptions {
+  id?: string | number;
+  onDismiss?: () => void;
+  action?: ErrorNotificationAction;
+}
 
 const toastErrorStyleProps = {
   border: "1px solid hsl(var(--destructive))",
@@ -25,6 +34,7 @@ export const showErrorToast = (
   path?: string,
   traceId?: string,
   source: "application" | "trpc" = "application",
+  options?: ShowErrorToastOptions,
 ) => {
   return toast.custom(
     (t) => (
@@ -36,11 +46,17 @@ export const showErrorToast = (
         path={path}
         traceId={traceId ?? analytics.errorId}
         analytics={analytics}
-        dismissToast={toast.dismiss}
+        action={options?.action}
+        dismissToast={(toastId) => {
+          options?.onDismiss?.();
+          toast.dismiss(toastId);
+        }}
         toast={t}
       />
     ),
     {
+      id: options?.id,
+      onDismiss: options?.onDismiss,
       duration: Infinity,
       style: {
         padding: "1rem",

@@ -1,10 +1,13 @@
 // @vitest-environment node
 
+import { keepPreviousData, QueryObserver } from "@tanstack/react-query";
 import { TRPCClientError } from "@trpc/client";
 import { observable } from "@trpc/server/observable";
 import { vi } from "vitest";
+import type { ShowErrorToastOptions } from "@/src/features/notifications/showErrorToast";
 import type { AppRouter } from "@/src/server/api/root";
 import {
+  createAppQueryClient,
   EXPECTED_TRPC_CONFLICT_PATHS,
   EXPECTED_TRPC_ERROR_CODES,
   buildIdLink,
@@ -18,6 +21,8 @@ import {
   isNetworkConnectivityError,
   isTrpcResponseParseError,
   MAX_TRPC_GET_URL_BYTES,
+  QUERY_ERROR_MERGE_WINDOW_MS,
+  QUERY_ERROR_TOAST_ID,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
   shouldRetryQuery,
@@ -35,12 +40,12 @@ import {
 const {
   captureExceptionMock,
   addBreadcrumbMock,
-  trpcErrorToastMock,
+  showErrorToastMock,
   showVersionUpdateToastMock,
 } = vi.hoisted(() => ({
   captureExceptionMock: vi.fn(),
   addBreadcrumbMock: vi.fn(),
-  trpcErrorToastMock: vi.fn(),
+  showErrorToastMock: vi.fn(),
   showVersionUpdateToastMock: vi.fn(),
 }));
 
@@ -49,8 +54,8 @@ vi.mock("@sentry/nextjs", () => ({
   addBreadcrumb: addBreadcrumbMock,
 }));
 
-vi.mock("@/src/utils/trpcErrorToast", () => ({
-  trpcErrorToast: trpcErrorToastMock,
+vi.mock("@/src/features/notifications/showErrorToast", () => ({
+  showErrorToast: showErrorToastMock,
 }));
 
 // Tripwire for the deleted `showVersionUpdateToast` path: 400/404 plus a
@@ -1020,7 +1025,7 @@ describe("reportTrpcErrorWithoutToast", () => {
   beforeEach(() => {
     captureExceptionMock.mockClear();
     addBreadcrumbMock.mockClear();
-    trpcErrorToastMock.mockClear();
+    showErrorToastMock.mockClear();
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
@@ -1256,7 +1261,7 @@ describe("reportTrpcErrorWithoutToast", () => {
     );
     reportTrpcErrorWithoutToast(new Error("boom"), "projects");
 
-    expect(trpcErrorToastMock).not.toHaveBeenCalled();
+    expect(showErrorToastMock).not.toHaveBeenCalled();
   });
 });
 
@@ -1266,7 +1271,7 @@ describe("reportNonTrpcError", () => {
   beforeEach(() => {
     captureExceptionMock.mockClear();
     addBreadcrumbMock.mockClear();
-    trpcErrorToastMock.mockClear();
+    showErrorToastMock.mockClear();
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
@@ -1285,7 +1290,7 @@ describe("reportNonTrpcError", () => {
     );
 
     expect(captureExceptionMock).not.toHaveBeenCalled();
-    expect(trpcErrorToastMock).not.toHaveBeenCalled();
+    expect(showErrorToastMock).not.toHaveBeenCalled();
   });
 
   // Negative fixture: a genuine non-tRPC failure (post-success callback,
@@ -1308,7 +1313,7 @@ describe("400/404 tRPC errors must not be remapped to a version-update toast", (
   beforeEach(() => {
     captureExceptionMock.mockClear();
     addBreadcrumbMock.mockClear();
-    trpcErrorToastMock.mockClear();
+    showErrorToastMock.mockClear();
     showVersionUpdateToastMock.mockClear();
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubEnv("NEXT_PUBLIC_BUILD_ID", "running-build");
@@ -1357,5 +1362,434 @@ describe("400/404 tRPC errors must not be remapped to a version-update toast", (
     expect(showVersionUpdateToastMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(addBreadcrumbMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("QueryCache error handling (quiet refetches & pile-up guard)", () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    captureExceptionMock.mockClear();
+    addBreadcrumbMock.mockClear();
+    showErrorToastMock.mockClear();
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    warnSpy.mockRestore();
+  });
+
+  const lastToastCall = () => {
+    const call = showErrorToastMock.mock.calls.at(-1);
+    expect(call).toBeDefined();
+    return {
+      title: call![0] as string,
+      description: call![1] as string,
+      type: call![3] as "WARNING" | "ERROR",
+      path: call![4] as string | undefined,
+      options: call![7] as ShowErrorToastOptions | undefined,
+    };
+  };
+
+  it("toasts once on a first-load query error and captures to Sentry", async () => {
+    const queryClient = createAppQueryClient();
+    const error = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.all",
+      message: "Database unavailable",
+    });
+
+    await expect(
+      queryClient.fetchQuery({
+        queryKey: ["traces.all", { page: 0 }],
+        queryFn: async () => {
+          throw error;
+        },
+        retry: false,
+      }),
+    ).rejects.toBe(error);
+
+    expect(showErrorToastMock).toHaveBeenCalledTimes(1);
+    const toast = lastToastCall();
+    expect(toast.title).toBe("Internal Server Error");
+    expect(toast.path).toBe("traces.all");
+    expect(toast.options?.id).toBe(QUERY_ERROR_TOAST_ID);
+    expect(toast.options?.action).toBeUndefined();
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("silences refetch errors when cached data is already on screen while still capturing to Sentry", async () => {
+    const queryClient = createAppQueryClient();
+    const queryKey = ["scores.getScoreColumns", { projectId: "proj_1" }];
+    let shouldFail = false;
+
+    const queryFn = vi.fn(async () => {
+      if (shouldFail) {
+        throw trpcServerError({
+          code: "INTERNAL_SERVER_ERROR",
+          httpStatus: 500,
+          path: "scores.getScoreColumns",
+          message: "Temporary error",
+        });
+      }
+      return { columns: ["accuracy"] };
+    });
+
+    await expect(
+      queryClient.fetchQuery({ queryKey, queryFn, retry: false }),
+    ).resolves.toEqual({ columns: ["accuracy"] });
+
+    shouldFail = true;
+    await queryClient.refetchQueries({ queryKey, exact: true });
+
+    expect(showErrorToastMock).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(queryKey)).toEqual({
+      columns: ["accuracy"],
+    });
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+
+    // Non-tRPC refetch error over stale data must also still capture to Sentry
+    // (not be treated like `meta.silentAllErrors`).
+    const nonTrpcKey = ["custom.widget"];
+    let failNonTrpc = false;
+    await queryClient.fetchQuery({
+      queryKey: nonTrpcKey,
+      queryFn: async () => {
+        if (failNonTrpc) throw new Error("unexpected parse failure");
+        return { rows: [1, 2, 3] };
+      },
+      retry: false,
+    });
+
+    failNonTrpc = true;
+    await queryClient.refetchQueries({ queryKey: nonTrpcKey, exact: true });
+
+    expect(showErrorToastMock).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(nonTrpcKey)).toEqual({ rows: [1, 2, 3] });
+    expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("silences subsequent failures on an infinite query once a page has loaded", async () => {
+    const queryClient = createAppQueryClient();
+    const queryKey = ["events.listCursor", { projectId: "proj_1" }];
+    let attempt = 0;
+
+    await queryClient.fetchInfiniteQuery({
+      queryKey,
+      initialPageParam: 0,
+      getNextPageParam: () => 1,
+      retry: false,
+      queryFn: async ({ pageParam }) => {
+        attempt += 1;
+        if (attempt > 1) {
+          throw trpcServerError({
+            code: "INTERNAL_SERVER_ERROR",
+            httpStatus: 500,
+            path: "events.listCursor",
+          });
+        }
+        return { items: [`page-${pageParam}`] };
+      },
+    });
+
+    await queryClient.refetchQueries({ queryKey, exact: true });
+
+    expect(showErrorToastMock).not.toHaveBeenCalled();
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(queryKey)).toEqual({
+      pages: [{ items: ["page-0"] }],
+      pageParams: [0],
+    });
+  });
+
+  it("treats initialData as having data, while a failing new key with keepPreviousData still toasts", async () => {
+    const queryClient = createAppQueryClient();
+
+    // initialData populates query.state.data immediately -> refetch failure is silent.
+    await expect(
+      queryClient.fetchQuery({
+        queryKey: ["traces.hasTracingConfigured", { projectId: "proj_1" }],
+        initialData: true,
+        staleTime: 0,
+        retry: false,
+        queryFn: async () => {
+          throw trpcServerError({
+            code: "INTERNAL_SERVER_ERROR",
+            httpStatus: 500,
+            path: "traces.hasTracingConfigured",
+          });
+        },
+      }),
+    ).rejects.toThrow();
+
+    expect(showErrorToastMock).not.toHaveBeenCalled();
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+
+    // keepPreviousData/placeholderData only displays while status === "pending";
+    // once a new key fails, TanStack Query clears placeholderData so no data
+    // remains on screen and the failure must still toast.
+    await queryClient.fetchQuery({
+      queryKey: ["traces.all", { page: 0 }],
+      queryFn: async () => ({ traces: [{ id: "t1" }] }),
+      retry: false,
+    });
+
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["traces.all", { page: 0 }],
+      queryFn: async () => ({ traces: [{ id: "t1" }] }),
+      placeholderData: keepPreviousData,
+      retry: false,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    expect(observer.getCurrentResult().data).toEqual({
+      traces: [{ id: "t1" }],
+    });
+
+    observer.setOptions({
+      queryKey: ["traces.all", { page: 1 }],
+      queryFn: async () => {
+        throw trpcServerError({
+          code: "INTERNAL_SERVER_ERROR",
+          httpStatus: 500,
+          path: "traces.all",
+        });
+      },
+      placeholderData: keepPreviousData,
+      retry: false,
+    });
+
+    await vi.waitFor(() => {
+      expect(observer.getCurrentResult().isError).toBe(true);
+    });
+    unsubscribe();
+
+    expect(observer.getCurrentResult().data).toBeUndefined();
+    expect(showErrorToastMock).toHaveBeenCalledTimes(1);
+    expect(lastToastCall().options?.id).toBe(QUERY_ERROR_TOAST_ID);
+  });
+
+  it("merges 3 quick query errors into one toast with Retry and refetches all failed keys on Retry", async () => {
+    vi.useFakeTimers();
+    const queryClient = createAppQueryClient();
+    const shouldFail = { a: true, b: true, c: true };
+
+    const makeQueryFn = (key: "a" | "b" | "c", path: string) =>
+      vi.fn(async () => {
+        if (shouldFail[key]) {
+          throw trpcServerError({
+            code: "INTERNAL_SERVER_ERROR",
+            httpStatus: 500,
+            path,
+            message: `${path} failed`,
+          });
+        }
+        return { ok: key };
+      });
+
+    const fnA = makeQueryFn("a", "TableViewPresets.getByTableName");
+    const fnB = makeQueryFn("b", "batchExport.rowLimits");
+    const fnC = makeQueryFn("c", "topics.filterOptions");
+
+    await Promise.allSettled([
+      queryClient.fetchQuery({
+        queryKey: ["presets"],
+        queryFn: fnA,
+        retry: false,
+      }),
+      queryClient.fetchQuery({
+        queryKey: ["rowLimits"],
+        queryFn: fnB,
+        retry: false,
+      }),
+      queryClient.fetchQuery({
+        queryKey: ["topics"],
+        queryFn: fnC,
+        retry: false,
+      }),
+    ]);
+
+    // Every toast update targets the same Sonner toast id -> at most 1 toast on screen.
+    const toastIds = new Set(
+      showErrorToastMock.mock.calls.map(
+        (call) => (call[7] as ShowErrorToastOptions | undefined)?.id,
+      ),
+    );
+    expect(toastIds).toEqual(new Set([QUERY_ERROR_TOAST_ID]));
+
+    const merged = lastToastCall();
+    expect(merged.title).toBe("Some data on this page couldn't load");
+    expect(merged.type).toBe("ERROR");
+    expect(merged.path).toBeUndefined();
+    expect(merged.options?.action?.label).toBe("Retry");
+
+    // Backend recovers; clicking Retry refetches all 3 failed queries.
+    shouldFail.a = false;
+    shouldFail.b = false;
+    shouldFail.c = false;
+
+    merged.options?.action?.onClick();
+    await vi.runAllTimersAsync();
+
+    expect(fnA).toHaveBeenCalledTimes(2);
+    expect(fnB).toHaveBeenCalledTimes(2);
+    expect(fnC).toHaveBeenCalledTimes(2);
+    expect(queryClient.getQueryData(["presets"])).toEqual({ ok: "a" });
+    expect(queryClient.getQueryData(["rowLimits"])).toEqual({ ok: "b" });
+    expect(queryClient.getQueryData(["topics"])).toEqual({ ok: "c" });
+  });
+
+  it("does not merge the same single query failing twice, and resets after 10s or dismissal", async () => {
+    vi.useFakeTimers();
+    const queryClient = createAppQueryClient();
+    const errorA = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.all",
+    });
+    const errorB = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.countAll",
+    });
+
+    await Promise.allSettled([
+      queryClient.fetchQuery({
+        queryKey: ["traces.all"],
+        queryFn: async () => {
+          throw errorA;
+        },
+        retry: false,
+      }),
+    ]);
+    expect(showErrorToastMock).toHaveBeenCalledTimes(1);
+
+    // Same query failing again within 10s stays a single toast (no duplicate, no merge).
+    await queryClient.refetchQueries({ queryKey: ["traces.all"], exact: true });
+    expect(showErrorToastMock).toHaveBeenCalledTimes(1);
+
+    // After the 10s merge window elapses, a new query error replaces the single
+    // toast (same id) without merging the stale error.
+    vi.advanceTimersByTime(QUERY_ERROR_MERGE_WINDOW_MS + 1);
+    await Promise.allSettled([
+      queryClient.fetchQuery({
+        queryKey: ["traces.countAll"],
+        queryFn: async () => {
+          throw errorB;
+        },
+        retry: false,
+      }),
+    ]);
+    expect(showErrorToastMock).toHaveBeenCalledTimes(2);
+    expect(lastToastCall().title).toBe("Internal Server Error");
+    expect(lastToastCall().path).toBe("traces.countAll");
+    expect(lastToastCall().options?.id).toBe(QUERY_ERROR_TOAST_ID);
+
+    // Dismissing clears the batch so an error 1s later starts fresh instead of merging.
+    lastToastCall().options?.onDismiss?.();
+    vi.advanceTimersByTime(1_000);
+    await queryClient.refetchQueries({ queryKey: ["traces.all"], exact: true });
+    expect(showErrorToastMock).toHaveBeenCalledTimes(3);
+    expect(lastToastCall().title).toBe("Internal Server Error");
+    expect(lastToastCall().path).toBe("traces.all");
+  });
+
+  it("leaves mutation error toasts unchanged and independent of the query pile-up guard", async () => {
+    const queryClient = createAppQueryClient();
+    const queryError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "traces.all",
+    });
+    const mutationError = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "prompts.create",
+      message: "Could not save prompt",
+    });
+
+    await Promise.allSettled([
+      queryClient.fetchQuery({
+        queryKey: ["traces.all"],
+        queryFn: async () => {
+          throw queryError;
+        },
+        retry: false,
+      }),
+    ]);
+
+    const mutation = queryClient.getMutationCache().build(queryClient, {
+      ...queryClient.getDefaultOptions().mutations,
+      mutationFn: async () => {
+        throw mutationError;
+      },
+    });
+    await expect(mutation.execute(undefined)).rejects.toBe(mutationError);
+
+    expect(showErrorToastMock).toHaveBeenCalledTimes(2);
+    const mutationToast = lastToastCall();
+    expect(mutationToast.title).toBe("Internal Server Error");
+    expect(mutationToast.path).toBe("prompts.create");
+    expect(mutationToast.options).toBeUndefined();
+  });
+
+  it("respects meta.silentHttpCodes, meta.silentAllErrors, and network connectivity errors", async () => {
+    const queryClient = createAppQueryClient();
+
+    await Promise.allSettled([
+      queryClient.fetchQuery({
+        queryKey: ["silenced-404"],
+        meta: { silentHttpCodes: [404] },
+        retry: false,
+        queryFn: async () => {
+          throw trpcServerError({
+            code: "NOT_FOUND",
+            httpStatus: 404,
+            path: "traces.byId",
+          });
+        },
+      }),
+      queryClient.fetchQuery({
+        queryKey: ["silenced-all"],
+        meta: { silentAllErrors: true },
+        retry: false,
+        queryFn: async () => {
+          throw trpcServerError({
+            code: "INTERNAL_SERVER_ERROR",
+            httpStatus: 500,
+            path: "events.all",
+          });
+        },
+      }),
+      queryClient.fetchQuery({
+        queryKey: ["offline"],
+        retry: false,
+        queryFn: async () => {
+          throw TRPCClientError.from(new TypeError("Failed to fetch"));
+        },
+      }),
+    ]);
+
+    expect(showErrorToastMock).not.toHaveBeenCalled();
+
+    // A single unsilenced error afterward should NOT merge with the silenced ones.
+    await Promise.allSettled([
+      queryClient.fetchQuery({
+        queryKey: ["unsilenced"],
+        retry: false,
+        queryFn: async () => {
+          throw trpcServerError({
+            code: "INTERNAL_SERVER_ERROR",
+            httpStatus: 500,
+            path: "traces.countAll",
+          });
+        },
+      }),
+    ]);
+
+    expect(showErrorToastMock).toHaveBeenCalledTimes(1);
+    expect(lastToastCall().title).toBe("Internal Server Error");
+    expect(lastToastCall().path).toBe("traces.countAll");
   });
 });

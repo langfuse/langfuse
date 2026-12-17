@@ -16,7 +16,12 @@ import {
   type Operation,
   type TRPCLink,
 } from "@trpc/client";
-import { QueryCache } from "@tanstack/react-query";
+import {
+  QueryCache,
+  QueryClient,
+  type Query,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { createTRPCNext } from "@trpc/next";
 import { type inferRouterInputs, type inferRouterOutputs } from "@trpc/server";
 import { observable } from "@trpc/server/observable";
@@ -35,7 +40,11 @@ import {
   trpcCorrelationTags,
 } from "@/src/utils/trpcCorrelation";
 import { EXPECTED_TRPC_BAD_REQUEST_PATHS } from "@/src/utils/trpcErrorClassification";
-import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
+import {
+  getTrpcErrorToastType,
+  trpcErrorToast,
+  trpcMergedQueryErrorToast,
+} from "@/src/utils/trpcErrorToast";
 import {
   createToastOperationMutationCache,
   getTrpcToastOperation,
@@ -514,11 +523,7 @@ const shouldShowToast = (error: unknown): boolean => {
   return true;
 };
 
-const handleTrpcError = (
-  error: unknown,
-  operation: ToastOperation,
-  shouldSilenceError = false,
-) => {
+const reportTrpcClientError = (error: unknown, shouldSilenceError = false) => {
   if (error instanceof TRPCClientError) {
     const httpStatus: number =
       typeof error.data?.httpStatus === "number" ? error.data.httpStatus : 500;
@@ -602,6 +607,14 @@ const handleTrpcError = (
     // For non-TRPC errors, still send to Sentry (coerced to a real Error).
     reportError(error, { area: "trpc" });
   }
+};
+
+const handleTrpcError = (
+  error: unknown,
+  operation: ToastOperation,
+  shouldSilenceError = false,
+) => {
+  reportTrpcClientError(error, shouldSilenceError);
 
   if (!shouldSilenceError && shouldShowToast(error)) {
     trpcErrorToast(error, operation);
@@ -818,6 +831,135 @@ export const shouldRetryResourceQuery = (
 /** APIError is returned by api.*.*.useQuery */
 export type APIError = TRPCClientErrorLike<AppRouter>;
 
+/** @internal */
+export const QUERY_ERROR_TOAST_ID = "trpc-query-error";
+
+/** @internal */
+export const QUERY_ERROR_MERGE_WINDOW_MS = 10_000;
+
+type QueryErrorToastBatch = {
+  lastErrorAt: number;
+  failedQueryKeys: Map<string, QueryKey>;
+  hasServerError: boolean;
+  isMerged: boolean;
+};
+
+/** @internal */
+export const createAppQueryClient = (): QueryClient => {
+  let activeQueryErrorBatch: QueryErrorToastBatch | null = null;
+
+  const clearBatchIfCurrent = (targetBatch: QueryErrorToastBatch) => {
+    if (activeQueryErrorBatch === targetBatch) {
+      activeQueryErrorBatch = null;
+    }
+  };
+
+  const retryFailedQueries = (
+    targetBatch: QueryErrorToastBatch,
+    client: QueryClient,
+  ) => {
+    const queryKeys = Array.from(targetBatch.failedQueryKeys.values());
+    clearBatchIfCurrent(targetBatch);
+    for (const queryKey of queryKeys) {
+      client.refetchQueries({ queryKey, exact: true }).catch(() => {});
+    }
+  };
+
+  const handleQueryError = (
+    error: Error,
+    query: Query<unknown, unknown, unknown, QueryKey>,
+    client: QueryClient,
+  ) => {
+    const isSilenced = shouldSilenceError(query.meta ?? {}, error);
+    reportTrpcClientError(error, isSilenced);
+
+    // Keep refetches quiet while stale cached data is still on screen.
+    if (isSilenced || query.state.data !== undefined) {
+      return;
+    }
+
+    const now = Date.now();
+    const operation = resolveToastOperation(error, query.meta, "query.execute");
+    const errorToastType = getTrpcErrorToastType(error);
+    const isWithinMergeWindow =
+      activeQueryErrorBatch !== null &&
+      now - activeQueryErrorBatch.lastErrorAt <= QUERY_ERROR_MERGE_WINDOW_MS;
+
+    if (activeQueryErrorBatch !== null && isWithinMergeWindow) {
+      const currentBatch = activeQueryErrorBatch;
+      const isSameSingleQuery =
+        !currentBatch.isMerged &&
+        currentBatch.failedQueryKeys.size === 1 &&
+        currentBatch.failedQueryKeys.has(query.queryHash);
+
+      currentBatch.lastErrorAt = now;
+
+      if (isSameSingleQuery) {
+        return;
+      }
+
+      currentBatch.failedQueryKeys.set(query.queryHash, query.queryKey);
+      currentBatch.hasServerError =
+        currentBatch.hasServerError || errorToastType === "ERROR";
+      currentBatch.isMerged = true;
+
+      trpcMergedQueryErrorToast(
+        error,
+        currentBatch.hasServerError ? "ERROR" : "WARNING",
+        {
+          id: QUERY_ERROR_TOAST_ID,
+          onDismiss: () => clearBatchIfCurrent(currentBatch),
+          action: {
+            label: "Retry",
+            onClick: () => retryFailedQueries(currentBatch, client),
+          },
+        },
+      );
+      return;
+    }
+
+    const nextBatch: QueryErrorToastBatch = {
+      lastErrorAt: now,
+      failedQueryKeys: new Map([[query.queryHash, query.queryKey]]),
+      hasServerError: errorToastType === "ERROR",
+      isMerged: false,
+    };
+    activeQueryErrorBatch = nextBatch;
+
+    trpcErrorToast(error, operation, {
+      id: QUERY_ERROR_TOAST_ID,
+      onDismiss: () => clearBatchIfCurrent(nextBatch),
+    });
+  };
+
+  const queryClient: QueryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        // react query defaults to `online`, but we want to disable it as it caused issues for some users
+        networkMode: "always",
+        retry: shouldRetryQuery,
+      },
+      mutations: {
+        onError: (error) =>
+          handleTrpcError(
+            error,
+            resolveToastOperation(error, undefined, "mutation.execute"),
+          ),
+        // react query defaults to `online`, but we want to disable it as it caused issues for some users
+        networkMode: "always",
+      },
+    },
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        handleQueryError(error, query, queryClient);
+      },
+    }),
+    mutationCache: createToastOperationMutationCache(),
+  });
+
+  return queryClient;
+};
+
 /** A set of type-safe react-query hooks for your tRPC API. */
 export const api = createTRPCNext<AppRouter>({
   config() {
@@ -867,34 +1009,7 @@ export const api = createTRPCNext<AppRouter>({
           }),
         }),
       ],
-      queryClientConfig: {
-        defaultOptions: {
-          queries: {
-            // react query defaults to `online`, but we want to disable it as it caused issues for some users
-            networkMode: "always",
-            retry: shouldRetryQuery,
-          },
-          mutations: {
-            onError: (error) =>
-              handleTrpcError(
-                error,
-                resolveToastOperation(error, undefined, "mutation.execute"),
-              ),
-            // react query defaults to `online`, but we want to disable it as it caused issues for some users
-            networkMode: "always",
-          },
-        },
-        queryCache: new QueryCache({
-          onError: (error, query) => {
-            handleTrpcError(
-              error,
-              resolveToastOperation(error, query.meta, "query.execute"),
-              shouldSilenceError(query.meta ?? {}, error),
-            );
-          },
-        }),
-        mutationCache: createToastOperationMutationCache(),
-      },
+      queryClient: createAppQueryClient(),
     };
   },
   /**

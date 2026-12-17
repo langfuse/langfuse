@@ -1,5 +1,8 @@
 import { TRPCClientError } from "@trpc/client";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import {
+  showErrorToast,
+  type ShowErrorToastOptions,
+} from "@/src/features/notifications/showErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { isTrpcNonJsonBodyError } from "@/src/utils/trpcResponseParseError";
 import { formatTrpcZodValidationDescription } from "@/src/utils/trpcValidationError";
@@ -82,7 +85,43 @@ const getErrorDescription = (httpStatus: number) => {
   }
 };
 
-export const trpcErrorToast = (error: unknown, operation: ToastOperation) => {
+const MERGED_QUERY_ERROR_TOAST_TITLE = "Some data on this page couldn't load";
+
+const MERGED_QUERY_ERROR_TOAST_DESCRIPTION =
+  "Try again, or refresh the page if this persists.";
+
+export const getTrpcErrorToastType = (error: unknown): "WARNING" | "ERROR" => {
+  if (!(error instanceof TRPCClientError)) return "ERROR";
+  if (isTrpcNonJsonBodyError(error)) return "WARNING";
+  const httpStatus =
+    typeof error.data?.httpStatus === "number" ? error.data.httpStatus : 500;
+  return httpStatus >= 500 && httpStatus < 600 ? "ERROR" : "WARNING";
+};
+
+export const trpcMergedQueryErrorToast = (
+  error: unknown,
+  type: "WARNING" | "ERROR",
+  options: ShowErrorToastOptions,
+) => {
+  showErrorToast(
+    MERGED_QUERY_ERROR_TOAST_TITLE,
+    MERGED_QUERY_ERROR_TOAST_DESCRIPTION,
+    classifyTrpcToastError(error, "query.execute"),
+    type,
+    undefined,
+    undefined,
+    "trpc",
+    options,
+  );
+};
+
+export const trpcErrorToast = (
+  error: unknown,
+  operation: ToastOperation,
+  options?: ShowErrorToastOptions,
+) => {
+  const extraArgs = options ? ([options] as const) : ([] as const);
+
   if (error instanceof TRPCClientError) {
     // Non-JSON bodies (gateway HTML, empty 431, Safari's DOMException from
     // Response.json()) are transport failures. The copy stays generic — the
@@ -96,6 +135,7 @@ export const trpcErrorToast = (error: unknown, operation: ToastOperation) => {
         undefined,
         undefined,
         "trpc",
+        ...extraArgs,
       );
       return;
     }
@@ -121,6 +161,7 @@ export const trpcErrorToast = (error: unknown, operation: ToastOperation) => {
       path,
       traceId,
       "trpc",
+      ...extraArgs,
     );
   } else {
     showErrorToast(
@@ -131,6 +172,7 @@ export const trpcErrorToast = (error: unknown, operation: ToastOperation) => {
       undefined,
       undefined,
       "trpc",
+      ...extraArgs,
     );
   }
 };
