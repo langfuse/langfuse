@@ -3,12 +3,6 @@ import {
   type Accuracy,
 } from "@/src/fns/formatting/formatLocalIsoDate.pure";
 
-export const setEndOfDay = (date: Date) => {
-  const newDate = new Date(date);
-  newDate.setHours(23, 59, 59, 999);
-  return newDate;
-};
-
 export const formatIntervalSeconds = (seconds: number, scale = 2) => {
   const hrs = Math.floor(seconds / 3600);
   const mins = Math.floor((seconds % 3600) / 60);
