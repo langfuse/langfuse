@@ -132,13 +132,18 @@ async function writeModelsAndReadiness<T>(
   traceIdleMs: number,
   writeRule: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
-  const saved = await prisma.$transaction(async (tx) => {
+  const { saved, readiness } = await prisma.$transaction(async (tx) => {
     const saved = await writeRule(tx);
     await writeTopicsModelSettings(projectId, models, { userId, tx });
-    await writeTracingReadinessSettings(tx, projectId, { traceIdleMs }, userId);
-    return saved;
+    const readiness = await writeTracingReadinessSettings(
+      tx,
+      projectId,
+      { traceIdleMs },
+      userId,
+    );
+    return { saved, readiness };
   });
-  await cacheTracingReadinessSettings(projectId, { traceIdleMs });
+  await cacheTracingReadinessSettings(projectId, readiness);
   await invalidateProjectEvalConfigCaches(projectId);
   return saved;
 }

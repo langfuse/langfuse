@@ -7,11 +7,12 @@ import {
   type Prisma,
   type Role,
 } from "@langfuse/shared/src/db";
-import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
+import { createOrgProjectAndApiKey, redis } from "@langfuse/shared/src/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const orgIds: string[] = [];
@@ -33,6 +34,7 @@ function callerFor(callerSession: Session) {
 function sessionWithProjectRole(
   role: Role,
   environment: Partial<Session["environment"]> = {},
+  { sessionEvals = false }: { sessionEvals?: boolean } = {},
 ) {
   return createSession({
     user: {
@@ -40,6 +42,7 @@ function sessionWithProjectRole(
       name: "Rule tester",
       canCreateOrganizations: false,
       v4BetaEnabled: false,
+      featureFlags: testFeatureFlags({ sessionTranscriptEvals: sessionEvals }),
     },
     organizations: [
       {
@@ -53,6 +56,7 @@ function sessionWithProjectRole(
             role,
             name: firstProject.name,
             createdAt: firstProject.createdAt.toISOString(),
+            sessionEvalsEnabled: sessionEvals,
           },
         ],
       },
@@ -469,10 +473,10 @@ describe("evaluation rule v2 tRPC", () => {
           projectId,
           traceIdleMs: 120_000,
         }),
-      ).resolves.toEqual({ traceIdleMs: 120_000 });
+      ).resolves.toEqual({ traceIdleMs: 120_000, sessionIdleMs: null });
       await expect(
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
-      ).resolves.toEqual({ traceIdleMs: 120_000 });
+      ).resolves.toEqual({ traceIdleMs: 120_000, sessionIdleMs: null });
       const log = await prisma.auditLog.findFirst({
         where: {
           projectId,
@@ -489,10 +493,10 @@ describe("evaluation rule v2 tRPC", () => {
           projectId,
           traceIdleMs: 300_000,
         }),
-      ).resolves.toEqual({ traceIdleMs: 300_000 });
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: null });
       await expect(
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
-      ).resolves.toEqual({ traceIdleMs: 300_000 });
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: null });
     } finally {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
       await prisma.tracingReadinessSettings.deleteMany({
@@ -501,6 +505,98 @@ describe("evaluation rule v2 tRPC", () => {
       await prisma.auditLog.deleteMany({
         where: { projectId, resourceType: "project", resourceId: projectId },
       });
+    }
+  });
+
+  it("rejects saving the session idle time without session evals access", async () => {
+    await expect(
+      caller.evalsV2.rules.saveSessionIdleTime({
+        projectId,
+        sessionIdleMs: 1_800_000,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("saves the session idle time inside its bounds and keeps it when the trace idle time is saved", async () => {
+    const sessionEvalsCaller = callerFor(
+      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+    );
+    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    const cachedSettings = async () =>
+      JSON.parse((await redis?.get(cacheKey)) ?? "null");
+    try {
+      // No row exists yet, so this value can only come from the cache.
+      await redis?.set(
+        cacheKey,
+        JSON.stringify({ traceIdleMs: 600_000 }),
+        "EX",
+        300,
+      );
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 600_000, sessionIdleMs: null });
+
+      for (const sessionIdleMs of [59_999, 7_140_001]) {
+        await expect(
+          sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+            projectId,
+            sessionIdleMs,
+          }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      }
+
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+          projectId,
+          sessionIdleMs: 7_140_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: null, sessionIdleMs: 7_140_000 });
+      expect(await cachedSettings()).toEqual({
+        traceIdleMs: null,
+        sessionIdleMs: 7_140_000,
+      });
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 300_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
+      expect(await cachedSettings()).toEqual({
+        traceIdleMs: 300_000,
+        sessionIdleMs: 7_140_000,
+      });
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
+    } finally {
+      await redis?.del(cacheKey);
+      await prisma.tracingReadinessSettings.deleteMany({
+        where: { projectId },
+      });
+      await prisma.auditLog.deleteMany({
+        where: { projectId, resourceType: "project", resourceId: projectId },
+      });
+    }
+  });
+
+  it("reads cached settings that carry a field from a newer release", async () => {
+    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    try {
+      await redis?.set(
+        cacheKey,
+        JSON.stringify({
+          traceIdleMs: 600_000,
+          sessionIdleMs: 2_700_000,
+          futureIdleMs: 900_000,
+        }),
+        "EX",
+        300,
+      );
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 600_000, sessionIdleMs: 2_700_000 });
+    } finally {
+      await redis?.del(cacheKey);
     }
   });
 
