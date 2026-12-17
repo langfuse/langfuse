@@ -43,6 +43,14 @@ export function shouldSkipScoresDedup(projectId: string): boolean {
 }
 
 /**
+ * Whether this project's dashboard queries may group by metadata values and
+ * other large payload values (`allowLargeGroupings`, DR-012 in the query AST).
+ */
+export function shouldAllowLargeGroupings(projectId: string): boolean {
+  return env.LANGFUSE_METADATA_BREAKDOWN_PROJECT_IDS.has(projectId);
+}
+
+/**
  * The `withoutDedup` reason of a scores read that skips FINAL because
  * {@link shouldSkipScoresDedup} holds for its project.
  */

@@ -8,6 +8,7 @@ import { QueryBuilder } from "./queryBuilder";
 vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
+  shouldAllowLargeGroupings: vi.fn().mockReturnValue(false),
 }));
 
 const usageByTypeTimeseries = {

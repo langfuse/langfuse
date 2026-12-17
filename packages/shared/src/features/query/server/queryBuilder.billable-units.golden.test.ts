@@ -53,6 +53,7 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
 vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
+  shouldAllowLargeGroupings: vi.fn().mockReturnValue(false),
 }));
 
 import { executeQuery } from "./queryExecutor";

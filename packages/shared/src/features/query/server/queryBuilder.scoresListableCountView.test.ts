@@ -21,6 +21,7 @@ vi.mock("../../../server/clickhouse/queryOptions", async (importOriginal) => ({
   ).SKIP_SCORES_DEDUP_REASON,
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
+  shouldAllowLargeGroupings: vi.fn().mockReturnValue(false),
 }));
 
 const baseQuery = {
