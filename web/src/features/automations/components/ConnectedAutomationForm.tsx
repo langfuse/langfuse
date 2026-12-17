@@ -429,7 +429,7 @@ export const ConnectedAutomationForm = ({
       setFormError(
         formatActionError(
           error,
-          isEditing
+          isEditing && automation
             ? "Couldn't update automation. Try again."
             : "Couldn't save automation. Try again.",
         ),

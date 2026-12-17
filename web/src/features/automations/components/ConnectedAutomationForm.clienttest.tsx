@@ -176,10 +176,8 @@ describe("ConnectedAutomationForm webhook API version", () => {
     );
   });
 
-  it("renders an inline form error when saving fails", async () => {
-    createAutomationMutateAsync.mockRejectedValueOnce(
-      new Error("Webhook host blocked"),
-    );
+  it("renders an inline form error with the save fallback when creating fails", async () => {
+    createAutomationMutateAsync.mockRejectedValueOnce(new Error(""));
     render(
       <ConnectedAutomationForm
         projectId="p1"
@@ -201,7 +199,9 @@ describe("ConnectedAutomationForm webhook API version", () => {
       expect(
         screen
           .getAllByRole("alert")
-          .some((node) => node.textContent?.includes("Webhook host blocked")),
+          .some((node) =>
+            node.textContent?.includes("Couldn't save automation. Try again."),
+          ),
       ).toBe(true);
     });
   });
