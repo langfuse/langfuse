@@ -45,12 +45,11 @@ export function TraceDetailActions({
   const projectId = trace?.projectId ?? "";
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const { isSessionScope } = resolveTraceScope({
-    unifiedTraceSessionViewEnabled,
+    sessionTimelineEnabled,
     isV4,
     isProjectMember,
     sessionId: trace?.sessionId,

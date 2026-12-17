@@ -20,8 +20,9 @@ use crate::{
 };
 
 use super::protocol::{
-    MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_ID_HEADER,
-    McpProtocolEra, SUPPORTED_MCP_PROTOCOL_VERSIONS, jsonrpc_error, jsonrpc_result,
+    JSONRPC_INVALID_PARAMS, MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER,
+    MCP_SESSION_ID_HEADER, McpProtocolEra, SUPPORTED_MCP_PROTOCOL_VERSIONS, jsonrpc_error,
+    jsonrpc_result,
 };
 
 const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
@@ -532,6 +533,37 @@ fn build_unauthenticated_initialize_result(server: &McpServerTarget, instruction
         },
         "instructions": instructions,
     })
+}
+
+pub(super) fn tool_not_allowed_error_response(
+    server_name: &str,
+    request_id: &Value,
+    tool_name: &str,
+    protocol_version: Option<&'static str>,
+    correlation: &RequestCorrelation,
+) -> (String, Response) {
+    let message = if tool_name.is_empty() {
+        "Tool call is not allowed by your MCP access policy".to_owned()
+    } else {
+        format!("Tool '{tool_name}' is not allowed by your MCP access policy")
+    };
+    correlation
+        .observation()
+        .record_error(ErrorOrigin::Client, "mcp_tool_not_allowed");
+    let body = jsonrpc_error(
+        request_id,
+        JSONRPC_INVALID_PARAMS,
+        &message,
+        Some(json!({
+            "code": "mcp_tool_not_allowed",
+            "server": server_name,
+            "tool": tool_name,
+        })),
+    );
+    (
+        message,
+        json_mcp_response(StatusCode::OK, body, protocol_version),
+    )
 }
 
 fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {

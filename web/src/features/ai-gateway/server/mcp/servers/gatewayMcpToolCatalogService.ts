@@ -152,6 +152,31 @@ export class GatewayMcpToolCatalogService {
     this.customFetchFn = fetchFn;
   }
 
+  /**
+   * Reads already-cached tool names for a server from Redis without hitting the
+   * upstream MCP server. Returns `null` on cache miss.
+   */
+  async readCachedToolNames(params: {
+    organizationId: string;
+    userId: string;
+    server: {
+      id: string;
+      authType: GatewayMcpServerWithCredentialsRecord["authType"];
+      updatedAt: Date;
+    };
+  }): Promise<string[] | null> {
+    const isUserScoped =
+      params.server.authType === "API_KEY_USER" ||
+      params.server.authType === "OAUTH_USER";
+    const cached = await this.readCache(
+      params.organizationId,
+      params.server.id,
+      params.server.updatedAt.getTime(),
+      isUserScoped ? params.userId : undefined,
+    );
+    return cached ? cached.tools.map(({ name }) => name) : null;
+  }
+
   async listTools(params: {
     organizationId: string;
     serverId: string;

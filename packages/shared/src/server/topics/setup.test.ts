@@ -73,6 +73,8 @@ describe("Topics setup", () => {
   });
 
   it("creates the built-in facets and one rule for the enabled ones", async () => {
+    const storedReadiness = { traceIdleMs: 120_000, sessionIdleMs: 2_700_000 };
+    mocks.writeReadiness.mockResolvedValue(storedReadiness);
     await saveTopicsSetup(projectId, setup, "user-a");
 
     expect(mocks.prepareModels).toHaveBeenCalledWith(projectId, {
@@ -101,9 +103,10 @@ describe("Topics setup", () => {
       "user-a",
     );
     expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith(projectId);
-    expect(mocks.cacheReadiness).toHaveBeenCalledWith(projectId, {
-      traceIdleMs: 120_000,
-    });
+    expect(mocks.cacheReadiness).toHaveBeenCalledWith(
+      projectId,
+      storedReadiness,
+    );
   });
 
   it("enables the models only after the rule is saved", async () => {

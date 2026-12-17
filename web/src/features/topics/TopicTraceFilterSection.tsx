@@ -130,7 +130,9 @@ export function TopicTraceFilterSection({
             hiddenFilters={model.search.hiddenFilters}
             observed={model.observed}
             erroredColumns={model.erroredColumns}
+            retryingColumns={model.retryingColumns}
             onRequestColumns={model.requestColumns}
+            onRetryColumn={model.retryColumn}
             registry={topicsFilterRegistry}
             onApplyFilters={model.search.applyFilters}
             spacing="flush"

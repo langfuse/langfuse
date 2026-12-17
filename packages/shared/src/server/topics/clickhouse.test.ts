@@ -288,9 +288,11 @@ describe("Topics clustering capacity", () => {
       yield row;
       yield { ...row, traceId: "trace-b" };
     });
+    // A fit holds each vector as float32.
+    const embedding = Float32Array.from(summaryFixture.embedding);
     expect(await getTopicClusteringSummaries(...args, limits)).toEqual([
-      summaryFixture,
-      { ...summaryFixture, traceId: "trace-b" },
+      { ...summaryFixture, embedding },
+      { ...summaryFixture, traceId: "trace-b", embedding },
     ]);
     const { query, params, clickhouseSettings } =
       mocks.queryStream.mock.calls[0][0];
@@ -754,7 +756,13 @@ describe("Topics summary storage", () => {
           timeRange,
           { maxRows: 2, maxBytes: 100_000 },
         ),
-      ).toEqual([{ ...summary, traceName: inserted.trace_name }]);
+      ).toEqual([
+        {
+          ...summary,
+          traceName: inserted.trace_name,
+          embedding: Float32Array.from(summary.embedding),
+        },
+      ]);
     },
   );
 });

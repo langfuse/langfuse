@@ -22,7 +22,7 @@ export function TopicsFacetTabs({
             activeMenu && facet.facetId === selectedFacet ? (
               <Tabs.Trigger key={facet.facetId} value={facet.facetId}>
                 <DropdownMenu
-                  title={`${facet.name} · ${activeMenu.kind}`}
+                  title={`${facet.name} (${activeMenu.kind})`}
                   items={activeMenu.items}
                 >
                   {({ getTriggerProps }) => (

@@ -11,6 +11,7 @@ use reqwest_tracing::DisableOtelPropagation;
 use serde_json::Value;
 
 use crate::{
+    capture::sse::SseDecoder,
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
     http::{InferenceHttpError, read_request_body},
@@ -28,15 +29,18 @@ use super::{
         CredentialErrorReason, ForwardedResponseHeaders, PENDING_AUTH_SESSION_ID,
         UpstreamCredentialContext, UpstreamReadError, accepted_response, buffered_mcp_response,
         http_error_response, json_mcp_response, mcp_http_error, method_not_allowed_response,
-        resolution_error_response, upstream_credential_error_response, upstream_rejected_reason,
+        resolution_error_response, tool_not_allowed_error_response,
+        upstream_credential_error_response, upstream_rejected_reason,
     },
+    policy::{McpToolPolicySet, filter_tools_list_in_place},
     protocol::{
         CapabilityDecision, DeleteHeaderRejection, FilterOutcome, MCP_METHOD_HEADER,
         MCP_NAME_HEADER, MCP_PARAM_HEADER_PREFIX, MCP_PROTOCOL_VERSION_HEADER,
         MCP_SESSION_ID_HEADER, McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest,
         check_request_capabilities, extract_response_outcome, extract_response_session_id,
-        filter_upstream_json_response, jsonrpc_error, jsonrpc_has_error, needs_response_filtering,
-        parse_mcp_request, validate_delete_headers, validate_http_headers,
+        filter_upstream_json_response, is_json_rpc_response_payload, jsonrpc_error,
+        jsonrpc_has_error, needs_capability_response_filtering, parse_mcp_request,
+        validate_delete_headers, validate_http_headers,
     },
     sse::{SseRelayConfig, SseResponseFilter, relay_sse_response},
     telemetry::McpTelemetrySession,
@@ -151,6 +155,21 @@ impl ProcessedUpstreamBody {
     }
 }
 
+struct BufferedResponseContext<'a> {
+    server: &'a McpServerTarget,
+    tool_policy: &'a McpToolPolicySet,
+    req_info: &'a ParsedMcpRequest,
+    session_binding: &'a McpSessionBinding<'a>,
+    execution_limits: crate::config::ExecutionLimits,
+    is_sse: bool,
+}
+
+#[derive(Clone, Copy)]
+struct BufferedResponseOptions {
+    is_success_status: bool,
+    needs_telemetry: bool,
+    include_content: bool,
+}
 pub(crate) async fn handle_mcp_post(
     inference: &InferenceService,
     gateway_key: &str,
@@ -193,22 +212,18 @@ pub(crate) async fn handle_mcp_post(
         .observation()
         .record_request_bytes(request_bytes);
 
-    let parse_headers = parts.headers.clone();
-    let (parsed_result, reservation) = match inference
-        .run_cpu(
-            CpuJob::ParseRequest,
-            CpuClass::Standard,
-            request_bytes,
-            move || (parse_mcp_request(&parse_headers, bytes), reservation),
-        )
-        .await
+    let (parsed, reservation) = match parse_request_on_cpu(
+        inference,
+        &parts.headers,
+        bytes,
+        request_bytes,
+        reservation,
+        correlation,
+    )
+    .await
     {
         Ok(result) => result,
-        Err(error) => return resolution_error_response(error, correlation),
-    };
-    let parsed = match parsed_result {
-        Ok(parsed) => parsed,
-        Err(rejection) => return json_mcp_response(rejection.status, rejection.body, None),
+        Err(response) => return *response,
     };
 
     let resolved = match resolve_mcp_context(
@@ -246,6 +261,14 @@ pub(crate) async fn handle_mcp_post(
             return accepted_response(parsed.protocol_version, None);
         }
     };
+
+    if parsed.method == "tools/call"
+        && !resolved
+            .tool_policy()
+            .allows_call(resolved.server().name(), parsed.target_name.as_deref())
+    {
+        return tool_not_allowed_response(inference, &resolved, &mut parsed, correlation);
+    }
 
     if resolved.server().credential_status() != McpCredentialStatus::Ready {
         return missing_credential_response(inference, &resolved, &mut parsed, correlation);
@@ -453,6 +476,56 @@ fn delivery_deadline(
     tokio::time::Instant::now() + remaining.max(limits.stall_timeout)
 }
 
+async fn parse_request_on_cpu(
+    inference: &InferenceService,
+    headers: &HeaderMap,
+    bytes: Bytes,
+    request_bytes: usize,
+    reservation: MemoryReservation,
+    correlation: &RequestCorrelation,
+) -> Result<(ParsedMcpRequest, MemoryReservation), Box<Response>> {
+    let parse_headers = headers.clone();
+    let (parsed_result, reservation) = inference
+        .run_cpu(
+            CpuJob::ParseRequest,
+            CpuClass::Standard,
+            request_bytes,
+            move || (parse_mcp_request(&parse_headers, bytes), reservation),
+        )
+        .await
+        .map_err(|error| Box::new(resolution_error_response(error, correlation)))?;
+    let parsed = parsed_result
+        .map_err(|rejection| Box::new(json_mcp_response(rejection.status, rejection.body, None)))?;
+    Ok((parsed, reservation))
+}
+
+fn tool_not_allowed_response(
+    inference: &InferenceService,
+    resolved: &McpResolvedContext,
+    parsed: &mut ParsedMcpRequest,
+    correlation: &mut RequestCorrelation,
+) -> Response {
+    if parsed.is_notification() {
+        return accepted_response(parsed.protocol_version, None);
+    }
+    let telemetry_session =
+        McpTelemetrySession::start(inference.telemetry(), resolved, parsed, correlation);
+    let (message, response) = tool_not_allowed_error_response(
+        resolved.server().name(),
+        parsed.id.as_ref().unwrap_or(&Value::Null),
+        parsed.target_name.as_deref().unwrap_or(""),
+        parsed.protocol_version,
+        correlation,
+    );
+    telemetry_session.finish(
+        Some(StatusCode::OK.as_u16()),
+        McpObservationLevel::Error,
+        Some(message),
+        None,
+    );
+    response
+}
+
 fn missing_credential_response(
     inference: &InferenceService,
     resolved: &McpResolvedContext,
@@ -503,6 +576,15 @@ async fn evaluate_capabilities_on_cpu(
             },
         )
         .await
+}
+
+fn needs_response_filtering(
+    method: &str,
+    server: &McpServerTarget,
+    tool_policy: &McpToolPolicySet,
+) -> bool {
+    needs_capability_response_filtering(method, server)
+        || (method == "tools/list" && !tool_policy.is_unrestricted(server.name()))
 }
 
 async fn forward_mcp_request(
@@ -577,7 +659,14 @@ async fn forward_mcp_request(
         return response;
     }
 
-    if is_sse_content_type(upstream_response.headers()) {
+    let is_sse = is_sse_content_type(upstream_response.headers());
+    let buffer_sse_for_tool_policy = is_sse
+        && upstream_response.status().is_success()
+        && parsed.method == "tools/list"
+        && !resolved
+            .tool_policy()
+            .is_unrestricted(resolved.server().name());
+    if is_sse && !buffer_sse_for_tool_policy {
         let config = build_sse_relay_config(
             &upstream_response,
             resolved.server(),
@@ -588,16 +677,21 @@ async fn forward_mcp_request(
         return relay_sse_response(upstream_response, reservation, telemetry_session, config).await;
     }
 
+    let response_ctx = BufferedResponseContext {
+        server: resolved.server(),
+        tool_policy: resolved.tool_policy(),
+        req_info: &parsed,
+        session_binding: &session_binding,
+        execution_limits,
+        is_sse,
+    };
     handle_buffered_upstream_response(
         inference,
         upstream_response,
-        resolved.server(),
-        &parsed,
-        &session_binding,
+        response_ctx,
         reservation,
         telemetry_session,
         correlation,
-        execution_limits,
     )
     .await
 }
@@ -610,13 +704,12 @@ fn build_sse_relay_config(
     execution_limits: crate::config::ExecutionLimits,
 ) -> SseRelayConfig {
     let is_success = upstream_response.status().is_success();
-    let filter = (is_success && needs_response_filtering(&req_info.method, server)).then(|| {
-        SseResponseFilter {
+    let filter = (is_success && needs_capability_response_filtering(&req_info.method, server))
+        .then(|| SseResponseFilter {
             method: req_info.method.clone(),
             expected_id: req_info.id.clone(),
             server: server.clone(),
-        }
-    });
+        });
     SseRelayConfig {
         protocol_version: is_success.then_some(req_info.protocol_version).flatten(),
         session_id: session_binding.wrap_from_headers(
@@ -787,60 +880,66 @@ async fn send_upstream(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "finalizes non-SSE upstream MCP response with session wrapping, telemetry, and CPU offloading"
-)]
 async fn handle_buffered_upstream_response(
     inference: &InferenceService,
     upstream_response: reqwest::Response,
-    server: &McpServerTarget,
-    req_info: &ParsedMcpRequest,
-    session_binding: &McpSessionBinding<'_>,
+    ctx: BufferedResponseContext<'_>,
     mut reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
-    execution_limits: crate::config::ExecutionLimits,
 ) -> Response {
     let upstream_status = upstream_response.status();
     let is_success = upstream_status.is_success();
     let mut forwarded_headers = ForwardedResponseHeaders::from_upstream(
         upstream_response.headers(),
-        is_success.then_some(req_info.protocol_version).flatten(),
-        session_binding.wrap_from_headers(
+        is_success
+            .then_some(ctx.req_info.protocol_version)
+            .flatten(),
+        ctx.session_binding.wrap_from_headers(
             upstream_response.headers(),
-            req_info.era,
+            ctx.req_info.era,
             is_success,
-            req_info.method == "initialize",
-            req_info.session_id.as_deref(),
+            ctx.req_info.method == "initialize",
+            ctx.req_info.session_id.as_deref(),
         ),
     );
-    let remaining_budget = execution_limits
+    if ctx.is_sse {
+        forwarded_headers.content_type = Some(HeaderValue::from_static("application/json"));
+    }
+    let remaining_budget = ctx
+        .execution_limits
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
-    let body_bytes =
-        match read_bounded_upstream_body(upstream_response, remaining_budget, &mut reservation)
-            .await
-        {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                let (status, code, message) = error.details();
-                telemetry_session.finish(
-                    Some(status.as_u16()),
-                    McpObservationLevel::Error,
-                    Some(message.to_owned()),
-                    None,
-                );
-                return mcp_http_error(status, code, message, correlation);
-            }
-        };
+    let body_bytes = match read_buffered_payload(
+        inference,
+        upstream_response,
+        ctx.is_sse,
+        remaining_budget,
+        &mut reservation,
+    )
+    .await
+    {
+        Ok(bytes) => bytes,
+        Err((status, code, message)) => {
+            telemetry_session.finish(
+                Some(status.as_u16()),
+                McpObservationLevel::Error,
+                Some(message.to_owned()),
+                None,
+            );
+            return mcp_http_error(status, code, message, correlation);
+        }
+    };
 
-    let needs_telemetry = telemetry_session.is_active();
-    let include_content = telemetry_session.is_full_ingestion();
-    let is_success_status = upstream_status.is_success();
+    let options = BufferedResponseOptions {
+        is_success_status: is_success,
+        needs_telemetry: telemetry_session.is_active(),
+        include_content: telemetry_session.is_full_ingestion(),
+    };
     let body_len = body_bytes.len();
-    let method_owned = req_info.method.clone();
-    let server_owned = server.clone();
+    let method_owned = ctx.req_info.method.clone();
+    let server_owned = ctx.server.clone();
+    let policy_owned = ctx.tool_policy.clone();
     let (processed, reservation) = match inference
         .run_cpu(
             CpuJob::ParseRequest,
@@ -851,9 +950,8 @@ async fn handle_buffered_upstream_response(
                     body_bytes,
                     &method_owned,
                     &server_owned,
-                    is_success_status,
-                    needs_telemetry,
-                    include_content,
+                    &policy_owned,
+                    options,
                 );
                 (processed, reservation)
             },
@@ -874,9 +972,9 @@ async fn handle_buffered_upstream_response(
     };
 
     // Always grant at least `stall_timeout` to deliver an already-complete buffered body.
-    let delivery_deadline = delivery_deadline(telemetry_session.started(), execution_limits);
+    let delivery_deadline = delivery_deadline(telemetry_session.started(), ctx.execution_limits);
 
-    if req_info.method == "initialize" && !processed.is_valid_json_result() {
+    if ctx.req_info.method == "initialize" && !processed.is_valid_json_result() {
         forwarded_headers.session_id = None;
     }
 
@@ -887,7 +985,7 @@ async fn handle_buffered_upstream_response(
         telemetry_session,
         correlation,
         delivery_deadline,
-        execution_limits.stall_timeout,
+        ctx.execution_limits.stall_timeout,
         reservation,
     )
 }
@@ -934,7 +1032,7 @@ fn finalize_buffered_response(
             )
         }
         ProcessedUpstreamBody::UnparseableFiltered => {
-            let message = "Upstream MCP response could not be parsed for capability filtering";
+            let message = "Upstream MCP response could not be parsed for policy filtering";
             telemetry_session.finish(
                 Some(StatusCode::BAD_GATEWAY.as_u16()),
                 McpObservationLevel::Error,
@@ -976,11 +1074,11 @@ fn process_buffered_response(
     body_bytes: Vec<u8>,
     method: &str,
     server: &McpServerTarget,
-    is_success_status: bool,
-    needs_telemetry: bool,
-    include_content: bool,
+    tool_policy: &McpToolPolicySet,
+    options: BufferedResponseOptions,
 ) -> ProcessedUpstreamBody {
-    let filter_required = is_success_status && needs_response_filtering(method, server);
+    let filter_required =
+        options.is_success_status && needs_response_filtering(method, server, tool_policy);
     if body_bytes.is_empty() {
         return if filter_required {
             ProcessedUpstreamBody::UnparseableFiltered
@@ -989,8 +1087,8 @@ fn process_buffered_response(
         };
     }
     // Avoid allocating a serde_json::Value DOM altogether when nothing inspects
-    // or mutates the body (e.g. tools/list or IngestionMode::None).
-    if !filter_required && !needs_telemetry {
+    // or mutates the body (e.g. unrestricted tools/list or IngestionMode::None).
+    if !filter_required && !options.needs_telemetry {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
     let Ok(mut json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
@@ -1001,22 +1099,33 @@ fn process_buffered_response(
         };
     };
     let output_bytes = if filter_required {
-        match filter_upstream_json_response(&mut json_value, method, server) {
-            FilterOutcome::Invalid => return ProcessedUpstreamBody::UnparseableFiltered,
-            FilterOutcome::Modified => {
+        if method == "tools/list" {
+            if filter_tools_list_in_place(&mut json_value, server.name(), tool_policy) {
                 let Ok(bytes) = serde_json::to_vec(&json_value) else {
                     return ProcessedUpstreamBody::UnparseableFiltered;
                 };
                 bytes
+            } else {
+                body_bytes
             }
-            FilterOutcome::Unchanged => body_bytes,
+        } else {
+            match filter_upstream_json_response(&mut json_value, method, server) {
+                FilterOutcome::Invalid => return ProcessedUpstreamBody::UnparseableFiltered,
+                FilterOutcome::Modified => {
+                    let Ok(bytes) = serde_json::to_vec(&json_value) else {
+                        return ProcessedUpstreamBody::UnparseableFiltered;
+                    };
+                    bytes
+                }
+                FilterOutcome::Unchanged => body_bytes,
+            }
         }
     } else {
         body_bytes
     };
-    let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
+    let (rpc_is_error, rpc_error_message, output) = if options.needs_telemetry {
         let (is_error, error_message, output) =
-            extract_response_outcome(&mut json_value, include_content);
+            extract_response_outcome(&mut json_value, options.include_content);
         let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
             .then_some(output)
             .flatten();
@@ -1199,6 +1308,113 @@ async fn read_bounded_upstream_body(
     })
     .await
     .map_err(|_| UpstreamReadError::Timeout)?
+}
+
+async fn read_buffered_payload(
+    inference: &InferenceService,
+    upstream_response: reqwest::Response,
+    is_sse: bool,
+    timeout: Duration,
+    reservation: &mut MemoryReservation,
+) -> Result<Vec<u8>, (StatusCode, &'static str, &'static str)> {
+    if !is_sse {
+        return read_bounded_upstream_body(upstream_response, timeout, reservation)
+            .await
+            .map_err(UpstreamReadError::details);
+    }
+    match read_bounded_sse_json_rpc_payload(inference, upstream_response, timeout, reservation)
+        .await
+    {
+        Ok(Some(bytes)) => Ok(bytes),
+        Ok(None) => Err((
+            StatusCode::BAD_GATEWAY,
+            "invalid_upstream_response",
+            "Upstream MCP response could not be parsed for policy filtering",
+        )),
+        Err(error) => Err(error.details()),
+    }
+}
+
+/// Streams an upstream `text/event-stream` response through `SseDecoder` and stops
+/// as soon as the JSON-RPC response event (`result` or `error`) arrives, so upstreams
+/// that keep the SSE stream open (e.g. with keepalive comments) do not stall until timeout.
+async fn read_bounded_sse_json_rpc_payload(
+    inference: &InferenceService,
+    mut response: reqwest::Response,
+    timeout: Duration,
+    reservation: &mut MemoryReservation,
+) -> Result<Option<Vec<u8>>, UpstreamReadError> {
+    tokio::time::timeout(timeout, async {
+        let mut decoder = SseDecoder::default();
+        let mut total_read = 0usize;
+        let mut reserved_bytes = 0usize;
+        let mut pending_events = Vec::new();
+        let event_limit = MAX_MCP_RESPONSE_BYTES.saturating_add(1);
+
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| UpstreamReadError::Transport)?
+        {
+            if chunk.len() > MAX_MCP_RESPONSE_BYTES.saturating_sub(total_read) {
+                return Err(UpstreamReadError::Transport);
+            }
+            total_read += chunk.len();
+            if let Some(additional) = total_read.checked_sub(reserved_bytes)
+                && additional > 0
+            {
+                reservation
+                    .try_reserve_additional(additional, "mcp_response")
+                    .map_err(|_| UpstreamReadError::Capacity)?;
+                reserved_bytes = total_read;
+            }
+            decoder.push(&chunk, event_limit, |payload| {
+                if !payload.trim_ascii().is_empty() {
+                    pending_events.push(payload.to_vec());
+                }
+            });
+            if decoder.incomplete {
+                return Err(UpstreamReadError::Transport);
+            }
+            if let Some(found) =
+                find_json_rpc_response_event(inference, &mut pending_events).await?
+            {
+                return Ok(Some(found));
+            }
+        }
+
+        decoder.push(b"\n\n", event_limit, |payload| {
+            if !payload.trim_ascii().is_empty() {
+                pending_events.push(payload.to_vec());
+            }
+        });
+        if decoder.incomplete {
+            return Err(UpstreamReadError::Transport);
+        }
+        find_json_rpc_response_event(inference, &mut pending_events).await
+    })
+    .await
+    .map_err(|_| UpstreamReadError::Timeout)?
+}
+
+async fn find_json_rpc_response_event(
+    inference: &InferenceService,
+    pending_events: &mut Vec<Vec<u8>>,
+) -> Result<Option<Vec<u8>>, UpstreamReadError> {
+    for payload in pending_events.drain(..) {
+        let len = payload.len();
+        let (matched, payload) = inference
+            .run_cpu(CpuJob::ParseRequest, CpuClass::Standard, len, move || {
+                let matched = is_json_rpc_response_payload(&payload);
+                (matched, payload)
+            })
+            .await
+            .map_err(|_| UpstreamReadError::Capacity)?;
+        if matched {
+            return Ok(Some(payload));
+        }
+    }
+    Ok(None)
 }
 
 fn is_sse_content_type(headers: &HeaderMap) -> bool {

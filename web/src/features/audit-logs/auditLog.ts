@@ -78,6 +78,8 @@ type AuditableResource =
   | "gatewaySpendLimit"
   | "gatewayGuardrail"
   | "gatewayModelAccessPolicy"
+  | "gatewayMcpAccessPolicy"
+  | "gatewayRateLimitPolicy"
   | "gatewayVirtualModel"
   | "gatewayMcpServer"
   | "gatewayMcpUserCredential"

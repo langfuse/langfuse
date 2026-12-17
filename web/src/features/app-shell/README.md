@@ -24,8 +24,10 @@ Authenticated pages use this shell. Project discovery, organization overview, an
 ## Contracts
 
 - `menuNode({ isCollapsed })` gives custom menu controls the same rail layout without duplicating their state, dialogs or switch IDs.
+- A navigation item's `sidebarLinks` render as an indented list beneath it in expanded and mobile modes and fold away on the collapsed rail; the command menu ignores them. On organization pages, Projects lists the organization's first five projects this way, in the projects page's default order.
 - Collapsed tooltips use the navigation label by default. Controls can provide an explanatory description, visible on hover or focus in every mode. The original link or button owns focus and actions.
 - Desktop uses the classic sidebar's 204px expanded width and 32px navigation rows. The 48px collapsed rail retains the same icon positions; mobile stays full width with 44px touch targets. Row consumers can override `--sidebar-nav-row-height` and `--sidebar-nav-leading-width`.
+- When the navigation overflows and the platform draws a space-taking scrollbar, the collapsed rail and its gutter widen by that scrollbar's width, so the icons keep their column and the navigation never scrolls sideways.
 - Page chrome owns the primary desktop expansion control and mobile hamburger. The sidebar's right border is a secondary desktop toggle (hover line, west/east resize cursor, not in the tab order) and is absent in mobile mode. The mobile panel owns its close control.
 - All three modes retain the same panel and control DOM nodes. Mode changes alter layout and modality rather than mounting separate render trees.
 - The passive gutter owns `data-sidebar="sidebar"`: desktop peeks reserve its animated width, while mobile measures zero.

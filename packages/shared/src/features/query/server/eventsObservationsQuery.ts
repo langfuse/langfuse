@@ -23,12 +23,14 @@ import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import {
   arrayJoin,
   arrayJoinElements,
-  useFinal,
+  dedup,
+  withoutDedup,
 } from "../../../server/query-ast/extensions";
 import {
   type Condition,
   lowerEventsFieldCondition,
 } from "../../../server/repositories/events-predicate";
+import { SKIP_SCORES_DEDUP_REASON } from "../../../server/clickhouse/queryOptions";
 import type { EventsFieldLowering } from "../../../server/repositories/events-predicate-fields";
 import {
   eventsObservationsArrayDimension,
@@ -193,9 +195,11 @@ function astObservationsSource({
       )
       .where("scores.timestamp", ">=", from)
       .where("scores.timestamp", "<=", to);
-    return skipScoresFinal
-      ? withScores
-      : withScores.$call(useFinal(["scores"]));
+    return withScores.$call(
+      skipScoresFinal
+        ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+        : dedup(["scores"], "final"),
+    );
   });
 
   if (!pairDimension) return joined;

@@ -1,3 +1,4 @@
+import { InAppAgentReportCard } from "./InAppAgentReportCard/InAppAgentReportCard";
 import { InAppAgentWidgetCard } from "./InAppAgentWidgetCard/InAppAgentWidgetCard";
 import { useState } from "react";
 import { ChevronRight } from "@langfuse/icons";
@@ -276,6 +277,17 @@ export function InAppAgentConversationMessages({
           return (
             <li key={item.key} className="w-full">
               <InAppAgentWidgetCard payload={item.payload} />
+            </li>
+          );
+        }
+
+        if (item.type === "report") {
+          return (
+            <li key={item.key} className="w-full">
+              <InAppAgentReportCard
+                title={item.report.title}
+                href={item.report.url}
+              />
             </li>
           );
         }

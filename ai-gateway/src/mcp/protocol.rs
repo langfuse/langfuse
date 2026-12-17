@@ -24,7 +24,7 @@ const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
-const JSONRPC_INVALID_PARAMS: i64 = -32602;
+pub(crate) const JSONRPC_INVALID_PARAMS: i64 = -32602;
 const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
@@ -627,7 +627,7 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {
+pub(crate) fn needs_capability_response_filtering(method: &str, server: &McpServerTarget) -> bool {
     method == "initialize" || (method == "server/discover" && server.has_disabled_capabilities())
 }
 
@@ -701,6 +701,22 @@ pub(crate) fn filter_upstream_json_response(
     }
 
     FilterOutcome::Unchanged
+}
+
+#[derive(Deserialize)]
+struct RawRpcProbe<'a> {
+    #[serde(borrow)]
+    result: Option<&'a RawValue>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+}
+
+/// Returns `true` when an SSE event's `data` payload is a JSON-RPC response
+/// (`result` or `error`), ignoring empty priming events and notifications.
+pub(crate) fn is_json_rpc_response_payload(payload: &[u8]) -> bool {
+    !payload.trim_ascii().is_empty()
+        && serde_json::from_slice::<RawRpcProbe<'_>>(payload)
+            .is_ok_and(|probe| probe.result.is_some() || probe.error.is_some())
 }
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of

@@ -108,6 +108,9 @@ export function TraceGraphDataProvider({
     refetchOnMount: false,
     refetchOnReconnect: false,
     staleTime: 50 * 60 * 1000, // 50 minutes
+    meta: {
+      silentHttpCodes: [422],
+    },
   };
 
   // Beta OFF: Query from observations table (existing behavior)

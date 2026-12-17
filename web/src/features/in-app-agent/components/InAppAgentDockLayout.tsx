@@ -11,10 +11,16 @@ import {
 } from "react";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import {
+  APP_SHELL_CHROME_ROW_CLASS,
+  APP_SHELL_CHROME_ROW_TEST_ID,
+} from "@/src/components/layouts/app-shell-chrome";
+import BreadcrumbComponent from "@/src/components/layouts/breadcrumb";
+import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
 import { Drawer, DrawerContent, DrawerTitle } from "@/src/components/ui/drawer";
 import { PageAreaContext } from "@/src/context/PageAreaContext/PageAreaContext";
 import { ControlledInAppAgentWindow } from "@/src/features/in-app-agent/components/ControlledInAppAgentWindow";
-import type { InAppAgentWindowConversation } from "@/src/features/in-app-agent/components/InAppAgentWindow";
+import { ConnectedHaloFullPageSecondaryNav } from "@/src/features/in-app-agent/components/HaloWorkspace/ConnectedHaloFullPageSecondaryNav";
 import { InAppAgentWindowFrame } from "@/src/features/in-app-agent/components/InAppAgentWindowFrame";
 import {
   useInAppAiAgent,
@@ -147,6 +153,29 @@ function InAppAgentHandheldDrawer({
   );
 }
 
+function HaloFullPageSidebarTopBar() {
+  const appNavigation = useAppNavigation();
+  const SidebarControl = appNavigation?.SidebarControl ?? null;
+
+  return (
+    <div
+      data-testid={APP_SHELL_CHROME_ROW_TEST_ID}
+      className={cn("bg-sidebar shrink-0", APP_SHELL_CHROME_ROW_CLASS)}
+    >
+      <div className="flex h-full w-full items-center gap-2 overflow-hidden px-3 leading-none">
+        {SidebarControl ? (
+          <div className="relative z-10 flex shrink-0 items-center">
+            <SidebarControl />
+          </div>
+        ) : null}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+          <BreadcrumbComponent />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** The window: inline beside or in place of the page, or the phone drawer. */
 function InAppAgentWindowHost({
   inlineLayoutMode,
@@ -175,7 +204,7 @@ function InAppAgentWindowHost({
   };
 
   return (
-    <ConfirmationDialogController<InAppAgentWindowConversation>
+    <ConfirmationDialogController<{ id: string }>
       title="Delete conversation"
       text="This removes the conversation from your recent conversations. This action cannot be undone."
       confirmLabel="Delete conversation"
@@ -189,6 +218,9 @@ function InAppAgentWindowHost({
         const renderWindow = (isExpanded: boolean) => (
           <ControlledInAppAgentWindow
             isExpanded={isExpanded}
+            showHeaderTitle={!isExpanded}
+            showConversationHistory={!isExpanded}
+            showNewConversationButton={!isExpanded}
             onDeleteConversation={(conversation) => {
               deleteConversationDialog.openDialog(conversation);
             }}
@@ -205,11 +237,39 @@ function InAppAgentWindowHost({
           );
         }
 
-        return inlineLayoutMode ? (
+        if (!inlineLayoutMode) {
+          return null;
+        }
+
+        if (inlineLayoutMode === "full") {
+          return (
+            <InAppAgentWindowFrame ref={frameRef} layoutMode="full">
+              <div className="flex h-full min-h-0 flex-1 overflow-hidden">
+                <aside className="hidden w-60 shrink-0 border-r md:flex md:min-h-0 md:flex-col">
+                  <HaloFullPageSidebarTopBar />
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <ConnectedHaloFullPageSecondaryNav
+                      onDeleteConversation={(conversation) => {
+                        deleteConversationDialog.openDialog({
+                          id: conversation.id,
+                        });
+                      }}
+                    />
+                  </div>
+                </aside>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  {renderWindow(true)}
+                </div>
+              </div>
+            </InAppAgentWindowFrame>
+          );
+        }
+
+        return (
           <InAppAgentWindowFrame ref={frameRef} layoutMode={inlineLayoutMode}>
-            {renderWindow(inlineLayoutMode === "full")}
+            {renderWindow(false)}
           </InAppAgentWindowFrame>
-        ) : null;
+        );
       }}
     </ConfirmationDialogController>
   );

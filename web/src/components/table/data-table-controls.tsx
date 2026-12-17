@@ -13,7 +13,6 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   facetNameRank,
   getFacetSummary,
-  getFacetSummaryValue,
   rankFacetsByName,
 } from "@/src/features/filters/lib/facet-display";
 import {
@@ -54,6 +53,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { FilterValueInput } from "@/src/components/design-system/fields/FilterValueInput/FilterValueInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -140,7 +140,6 @@ export function useDataTableControls() {
   return context;
 }
 
-/** @internal */
 export interface QueryFilter {
   filters: UIFilter[];
   expanded: string[];
@@ -493,7 +492,6 @@ export function DataTableControls({
     const facetDisabled = filter.isDisabled || blockedReason !== null;
     const facetDisabledReason = blockedReason ?? filter.disabledReason;
     if (filter.type === "categorical") {
-      const summaryValue = getFacetSummaryValue(filter);
       return (
         <CategoricalFacet
           key={filter.column}
@@ -501,12 +499,6 @@ export function DataTableControls({
           label={filter.label}
           tooltip={filter.tooltip}
           help={filter.help}
-          summary={getFacetSummary(filter)}
-          summaryIcon={
-            summaryValue !== null
-              ? filter.renderIcon?.(summaryValue)
-              : undefined
-          }
           isV4={queryFilter.isV4 ?? false}
           expanded={filter.expanded}
           options={filter.options}
@@ -529,6 +521,10 @@ export function DataTableControls({
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
           conditionCount={filter.conditionCount}
+          hasLoadError={filter.hasLoadError}
+          isRetrying={filter.isRetrying}
+          onRetry={filter.onRetry}
+          noCapture={filter.noCapture}
         />
       );
     }
@@ -541,7 +537,6 @@ export function DataTableControls({
           label={filter.label}
           tooltip={filter.tooltip}
           help={filter.help}
-          summary={getFacetSummary(filter)}
           expanded={filter.expanded}
           loading={filter.loading}
           min={filter.min}
@@ -568,7 +563,6 @@ export function DataTableControls({
           label={filter.label}
           tooltip={filter.tooltip}
           help={filter.help}
-          summary={getFacetSummary(filter)}
           expanded={filter.expanded}
           loading={filter.loading}
           value={filter.value}
@@ -589,7 +583,6 @@ export function DataTableControls({
           label={filter.label}
           tooltip={filter.tooltip}
           help={filter.help}
-          summary={getFacetSummary(filter)}
           expanded={filter.expanded}
           loading={filter.loading}
           keyOptions={filter.keyOptions}
@@ -614,7 +607,6 @@ export function DataTableControls({
           label={filter.label}
           tooltip={filter.tooltip}
           help={filter.help}
-          summary={getFacetSummary(filter)}
           expanded={filter.expanded}
           loading={filter.loading}
           keyOptions={filter.keyOptions}
@@ -637,7 +629,6 @@ export function DataTableControls({
           label={filter.label}
           tooltip={filter.tooltip}
           help={filter.help}
-          summary={getFacetSummary(filter)}
           expanded={filter.expanded}
           loading={filter.loading}
           keyOptions={filter.keyOptions}
@@ -660,7 +651,6 @@ export function DataTableControls({
           label={filter.label}
           tooltip={filter.tooltip}
           help={filter.help}
-          summary={getFacetSummary(filter)}
           expanded={filter.expanded}
           loading={filter.loading}
           keyOptions={filter.keyOptions}
@@ -1214,8 +1204,6 @@ interface BaseFacetProps {
     description: React.ReactNode;
     href?: string;
   };
-  /** One-line "what is selected?" header summary; see getFacetSummary. */
-  summary?: string | null;
   filterKey: string;
   expanded?: boolean;
   loading?: boolean;
@@ -1227,8 +1215,6 @@ interface BaseFacetProps {
 
 interface CategoricalFacetProps extends BaseFacetProps {
   conditionCount?: number;
-  /** Color-coded icon of the single value the summary names (renderIcon). */
-  summaryIcon?: React.ReactNode;
   /** v3-vs-v4 analytics dimension of the surface (Rule 4). */
   isV4?: boolean;
   options: string[];
@@ -1242,6 +1228,10 @@ interface CategoricalFacetProps extends BaseFacetProps {
   getOptionTitle?: (value: string, displayLabel: string) => string;
   operator?: "any of" | "all of" | "none of";
   onOperatorChange?: (operator: "any of" | "all of" | "none of") => void;
+  hasLoadError?: boolean;
+  isRetrying?: boolean;
+  onRetry?: () => void;
+  noCapture?: boolean;
   textFilters?: TextFilterEntry[];
   onTextFilterAdd?: (
     operator: "contains" | "does not contain",
@@ -1321,10 +1311,6 @@ interface FilterAccordionItemProps {
     description: React.ReactNode;
     href?: string;
   };
-  /** One-line "what is selected?" summary rendered in the header. */
-  summary?: string | null;
-  /** Color-coded icon of the single value the summary names. */
-  summaryIcon?: React.ReactNode;
   filterKey: string;
   children: React.ReactNode;
   isActive?: boolean;
@@ -1332,14 +1318,14 @@ interface FilterAccordionItemProps {
   disabledReason?: string;
   readOnly?: boolean;
   onReset?: () => void;
+  /** Keeps the facet, values included, out of session replay. */
+  noCapture?: boolean;
 }
 
 function FilterAccordionItem({
   label,
   tooltip,
   help,
-  summary,
-  summaryIcon,
   filterKey,
   children,
   isActive,
@@ -1347,10 +1333,12 @@ function FilterAccordionItem({
   disabledReason,
   readOnly,
   onReset,
+  noCapture,
 }: FilterAccordionItemProps) {
   return (
     <FilterAccordionItemPrimitive
       value={filterKey}
+      className={noCapture ? "ph-no-capture" : undefined}
       // No padding here: the row rhythm lives on the STICKY header instead, so
       // a header keeps the same gap above it pinned as it had at rest — padding
       // on this wrapper scrolls away with it and the gap would shift.
@@ -1362,8 +1350,6 @@ function FilterAccordionItem({
         <AccordionPrimitive.Trigger asChild>
           <FacetHeader
             label={label}
-            summary={summary}
-            summaryIcon={summaryIcon}
             isActive={Boolean(isActive)}
             isDisabled={Boolean(isDisabled)}
             onReset={onReset}
@@ -1430,8 +1416,6 @@ export function CategoricalFacet({
   label,
   tooltip,
   help,
-  summary,
-  summaryIcon,
   isV4,
   filterKey,
   expanded: _expanded,
@@ -1454,6 +1438,10 @@ export function CategoricalFacet({
   textFilters,
   onTextFilterAdd,
   onTextFilterRemove,
+  hasLoadError,
+  isRetrying,
+  onRetry,
+  noCapture,
 }: CategoricalFacetProps) {
   const capture = usePostHogClientCapture();
   const { tableName } = useContext(ControlsContext) ?? {};
@@ -1493,19 +1481,28 @@ export function CategoricalFacet({
     });
   };
 
+  // An empty Select list has nothing to switch away from, unless a text
+  // filter is applied and needs its way back.
+  const hidesModeTabs =
+    !hasTextFilters &&
+    filterMode === "select" &&
+    !loading &&
+    !hasLoadError &&
+    options.length === 0 &&
+    !value.some((option) => option.length > 0);
+
   return (
     <FilterAccordionItem
       label={label}
       tooltip={tooltip}
       help={help}
-      summary={summary}
-      summaryIcon={summaryIcon}
       filterKey={filterKey}
       isActive={isActive}
       isDisabled={isDisabled}
       disabledReason={disabledReason}
       readOnly={conditionCount !== undefined}
       onReset={onReset}
+      noCapture={noCapture}
     >
       {conditionCount !== undefined ? (
         <p className="text-muted-foreground px-3 py-1 text-xs">
@@ -1514,28 +1511,45 @@ export function CategoricalFacet({
       ) : (
         <div className="flex flex-col">
           {/* Tab switcher - only show when text filtering is supported */}
-          {onTextFilterAdd && (
+          {onTextFilterAdd && !hidesModeTabs && (
             <FilterModeTabs mode={filterMode} onModeChange={handleModeChange} />
           )}
 
           {/* SELECT MODE: checkboxes with optional counts */}
           {filterMode === "select" && (
-            <CategoricalFilterSelect
-              tableName={tableName}
-              filterKey={filterKey}
-              loading={loading}
-              options={options}
-              counts={counts}
-              displayByValue={displayByValue}
-              value={value}
-              onChange={onChange}
-              onOnlyChange={onOnlyChange}
-              renderIcon={renderIcon}
-              renderOptionSuffix={renderOptionSuffix}
-              getOptionTitle={getOptionTitle}
-              operator={operator}
-              onOperatorChange={onOperatorChange}
-            />
+            <>
+              {hasLoadError ? (
+                <div className="px-2 py-1">
+                  {onRetry ? (
+                    <InlineErrorState
+                      message="Couldn't load values"
+                      onRetry={onRetry}
+                      isRetrying={isRetrying}
+                    />
+                  ) : (
+                    <InlineErrorState message="Couldn't load values" />
+                  )}
+                </div>
+              ) : null}
+              {!(hasLoadError && options.length === 0 && value.length === 0) ? (
+                <CategoricalFilterSelect
+                  tableName={tableName}
+                  filterKey={filterKey}
+                  loading={loading}
+                  options={options}
+                  counts={counts}
+                  displayByValue={displayByValue}
+                  value={value}
+                  onChange={onChange}
+                  onOnlyChange={onOnlyChange}
+                  renderIcon={renderIcon}
+                  renderOptionSuffix={renderOptionSuffix}
+                  getOptionTitle={getOptionTitle}
+                  operator={operator}
+                  onOperatorChange={onOperatorChange}
+                />
+              ) : null}
+            </>
           )}
 
           {/* TEXT MODE: Contains/Does Not Contain filters */}
@@ -1558,7 +1572,6 @@ function NumericFacet({
   label,
   tooltip,
   help,
-  summary,
   filterKey,
   expanded: _expanded,
   loading,
@@ -1656,7 +1669,6 @@ function NumericFacet({
       label={label}
       tooltip={tooltip}
       help={help}
-      summary={summary}
       filterKey={filterKey}
       isActive={isActive}
       isDisabled={isDisabled}
@@ -1763,7 +1775,6 @@ function StringFacet({
   label,
   tooltip,
   help,
-  summary,
   filterKey,
   expanded: _expanded,
   loading,
@@ -1817,7 +1828,6 @@ function StringFacet({
       label={label}
       tooltip={tooltip}
       help={help}
-      summary={summary}
       filterKey={filterKey}
       isActive={isActive}
       isDisabled={isDisabled}
@@ -1846,7 +1856,6 @@ function KeyValueFacet({
   label,
   tooltip,
   help,
-  summary,
   filterKey,
   expanded: _expanded,
   loading,
@@ -1866,7 +1875,6 @@ function KeyValueFacet({
       label={label}
       tooltip={tooltip}
       help={help}
-      summary={summary}
       filterKey={filterKey}
       isActive={isActive}
       isDisabled={isDisabled}
@@ -1897,7 +1905,6 @@ function NumericKeyValueFacet({
   label,
   tooltip,
   help,
-  summary,
   filterKey,
   expanded: _expanded,
   loading,
@@ -1915,7 +1922,6 @@ function NumericKeyValueFacet({
       label={label}
       tooltip={tooltip}
       help={help}
-      summary={summary}
       filterKey={filterKey}
       isActive={isActive}
       isDisabled={isDisabled}
@@ -1944,7 +1950,6 @@ function BooleanKeyValueFacet({
   label,
   tooltip,
   help,
-  summary,
   filterKey,
   expanded: _expanded,
   loading,
@@ -1962,7 +1967,6 @@ function BooleanKeyValueFacet({
       label={label}
       tooltip={tooltip}
       help={help}
-      summary={summary}
       filterKey={filterKey}
       isActive={isActive}
       isDisabled={isDisabled}
@@ -1991,7 +1995,6 @@ function StringKeyValueFacet({
   label,
   tooltip,
   help,
-  summary,
   filterKey,
   expanded: _expanded,
   loading,
@@ -2011,7 +2014,6 @@ function StringKeyValueFacet({
       label={label}
       tooltip={tooltip}
       help={help}
-      summary={summary}
       filterKey={filterKey}
       isActive={isActive}
       isDisabled={isDisabled}

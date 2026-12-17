@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { Session } from "next-auth";
-import { EvalTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, type FilterState } from "@langfuse/shared";
 import {
   JobConfigState,
   prisma,
   type Prisma,
   type Role,
 } from "@langfuse/shared/src/db";
-import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
+import { createOrgProjectAndApiKey, redis } from "@langfuse/shared/src/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const orgIds: string[] = [];
@@ -33,6 +34,7 @@ function callerFor(callerSession: Session) {
 function sessionWithProjectRole(
   role: Role,
   environment: Partial<Session["environment"]> = {},
+  { sessionEvals = false }: { sessionEvals?: boolean } = {},
 ) {
   return createSession({
     user: {
@@ -40,6 +42,7 @@ function sessionWithProjectRole(
       name: "Rule tester",
       canCreateOrganizations: false,
       v4BetaEnabled: false,
+      featureFlags: testFeatureFlags({ sessionTranscriptEvals: sessionEvals }),
     },
     organizations: [
       {
@@ -53,6 +56,7 @@ function sessionWithProjectRole(
             role,
             name: firstProject.name,
             createdAt: firstProject.createdAt.toISOString(),
+            sessionEvalsEnabled: sessionEvals,
           },
         ],
       },
@@ -123,7 +127,20 @@ afterAll(async () => {
   await prisma.user.deleteMany({ where: { id: userId } });
 });
 
-function createEvaluator(name: string) {
+const threadsMapping = [
+  {
+    templateVariable: "output",
+    selectedColumnId: "threads",
+    jsonSelector: null,
+  },
+];
+
+function createEvaluator(
+  name: string,
+  variableMapping: Prisma.InputJsonValue = [
+    { templateVariable: "output", selectedColumnId: "output" },
+  ],
+) {
   return prisma.evaluator.create({
     data: {
       projectId,
@@ -134,9 +151,7 @@ function createEvaluator(name: string) {
           version: 1,
           prompt: "Judge {{output}}",
           vars: ["output"],
-          variableMapping: [
-            { templateVariable: "output", selectedColumnId: "output" },
-          ],
+          variableMapping,
         },
       },
     },
@@ -442,6 +457,176 @@ describe("evaluation rule v2 tRPC", () => {
     });
   });
 
+  it("hides session rules without session evals access and manages them with it", async () => {
+    const rule = await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "Session rule",
+        status: JobConfigState.INACTIVE,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+      },
+    });
+    await expect(caller.evalsV2.rules.list({ projectId })).resolves.toEqual({
+      rules: [],
+      totalItems: 0,
+    });
+    await expect(
+      caller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const sessionEvalsCaller = callerFor(
+      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+    );
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.list({
+        projectId,
+        targetObjects: [EvalTargetObject.SESSION_TRANSCRIPT],
+      }),
+    ).resolves.toMatchObject({
+      rules: [expect.objectContaining({ id: rule.id })],
+      totalItems: 1,
+    });
+    const filter: FilterState = [
+      {
+        type: "stringOptions",
+        column: "traceName",
+        operator: "any of",
+        value: ["checkout"],
+      },
+    ];
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.update({
+        projectId,
+        ruleId: rule.id,
+        filter,
+      }),
+    ).resolves.toMatchObject({
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      filter,
+    });
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.delete({ projectId, ruleId: rule.id }),
+    ).resolves.toEqual({ success: true });
+    await expect(
+      prisma.evaluationRule.count({ where: { id: rule.id } }),
+    ).resolves.toBe(0);
+  });
+
+  describe("session rule creation", () => {
+    let sessionEvalsCaller: ReturnType<typeof callerFor>;
+
+    beforeAll(() => {
+      sessionEvalsCaller = callerFor(
+        sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+      );
+    });
+
+    it("creates a threads-mapped session rule only with session evals access", async () => {
+      const evaluator = await createEvaluator("Session evaluator");
+      const sessionRuleInput = {
+        ...ruleInput(),
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        evaluatorAssignments: [
+          { evaluatorId: evaluator.id, variableMapping: threadsMapping },
+        ],
+      };
+
+      await expect(
+        caller.evalsV2.rules.createSessionTranscriptRule(sessionRuleInput),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.createSessionTranscriptRule(
+          sessionRuleInput,
+        ),
+      ).resolves.toMatchObject({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        enabled: true,
+        assignments: [
+          expect.objectContaining({
+            evaluatorId: evaluator.id,
+            variableMapping: threadsMapping,
+          }),
+        ],
+      });
+    });
+
+    it("creates a session rule with a code evaluator", async () => {
+      const codeEvaluator = await prisma.evaluator.create({
+        data: {
+          projectId,
+          name: "Session code evaluator",
+          type: "CODE",
+          versions: {
+            create: {
+              version: 1,
+              sourceCode: "function evaluate() { return { scores: [] }; }",
+              sourceCodeLanguage: "TYPESCRIPT",
+            },
+          },
+        },
+      });
+
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.createSessionTranscriptRule({
+          ...ruleInput(codeEvaluator.id),
+          targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        }),
+      ).resolves.toMatchObject({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        assignments: [
+          expect.objectContaining({
+            evaluatorId: codeEvaluator.id,
+            variableMapping: null,
+          }),
+        ],
+      });
+    });
+
+    it("suggests a name and creates a rule from evaluator filters for sessions only with session evals access", async () => {
+      const evaluator = await createEvaluator(
+        "Session evaluator",
+        threadsMapping,
+      );
+      const sessionTarget = {
+        projectId,
+        filter: [],
+        sampling: 1,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      };
+
+      await expect(
+        caller.evalsV2.rules.suggestName(sessionTarget),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        caller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
+          ...sessionTarget,
+          evaluatorId: evaluator.id,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      // The test organization has AI features disabled, so no name is generated.
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.suggestName(sessionTarget),
+      ).resolves.toBeNull();
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
+          ...sessionTarget,
+          evaluatorId: evaluator.id,
+        }),
+      ).resolves.toMatchObject({
+        action: "created",
+        rule: {
+          name: "All sessions",
+          targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        },
+      });
+    });
+  });
+
   it("saves the project idle time on Cloud and self-hosted, only inside the idle bounds", async () => {
     const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
     try {
@@ -469,10 +654,10 @@ describe("evaluation rule v2 tRPC", () => {
           projectId,
           traceIdleMs: 120_000,
         }),
-      ).resolves.toEqual({ traceIdleMs: 120_000 });
+      ).resolves.toEqual({ traceIdleMs: 120_000, sessionIdleMs: null });
       await expect(
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
-      ).resolves.toEqual({ traceIdleMs: 120_000 });
+      ).resolves.toEqual({ traceIdleMs: 120_000, sessionIdleMs: null });
       const log = await prisma.auditLog.findFirst({
         where: {
           projectId,
@@ -489,10 +674,10 @@ describe("evaluation rule v2 tRPC", () => {
           projectId,
           traceIdleMs: 300_000,
         }),
-      ).resolves.toEqual({ traceIdleMs: 300_000 });
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: null });
       await expect(
         caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
-      ).resolves.toEqual({ traceIdleMs: 300_000 });
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: null });
     } finally {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
       await prisma.tracingReadinessSettings.deleteMany({
@@ -501,6 +686,98 @@ describe("evaluation rule v2 tRPC", () => {
       await prisma.auditLog.deleteMany({
         where: { projectId, resourceType: "project", resourceId: projectId },
       });
+    }
+  });
+
+  it("rejects saving the session idle time without session evals access", async () => {
+    await expect(
+      caller.evalsV2.rules.saveSessionIdleTime({
+        projectId,
+        sessionIdleMs: 1_800_000,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("saves the session idle time inside its bounds and keeps it when the trace idle time is saved", async () => {
+    const sessionEvalsCaller = callerFor(
+      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+    );
+    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    const cachedSettings = async () =>
+      JSON.parse((await redis?.get(cacheKey)) ?? "null");
+    try {
+      // No row exists yet, so this value can only come from the cache.
+      await redis?.set(
+        cacheKey,
+        JSON.stringify({ traceIdleMs: 600_000 }),
+        "EX",
+        300,
+      );
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 600_000, sessionIdleMs: null });
+
+      for (const sessionIdleMs of [59_999, 7_140_001]) {
+        await expect(
+          sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+            projectId,
+            sessionIdleMs,
+          }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      }
+
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+          projectId,
+          sessionIdleMs: 7_140_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: null, sessionIdleMs: 7_140_000 });
+      expect(await cachedSettings()).toEqual({
+        traceIdleMs: null,
+        sessionIdleMs: 7_140_000,
+      });
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 300_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
+      expect(await cachedSettings()).toEqual({
+        traceIdleMs: 300_000,
+        sessionIdleMs: 7_140_000,
+      });
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 300_000, sessionIdleMs: 7_140_000 });
+    } finally {
+      await redis?.del(cacheKey);
+      await prisma.tracingReadinessSettings.deleteMany({
+        where: { projectId },
+      });
+      await prisma.auditLog.deleteMany({
+        where: { projectId, resourceType: "project", resourceId: projectId },
+      });
+    }
+  });
+
+  it("reads cached settings that carry a field from a newer release", async () => {
+    const cacheKey = `langfuse:tracing-readiness-settings:${projectId}`;
+    try {
+      await redis?.set(
+        cacheKey,
+        JSON.stringify({
+          traceIdleMs: 600_000,
+          sessionIdleMs: 2_700_000,
+          futureIdleMs: 900_000,
+        }),
+        "EX",
+        300,
+      );
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 600_000, sessionIdleMs: 2_700_000 });
+    } finally {
+      await redis?.del(cacheKey);
     }
   });
 

@@ -28,19 +28,18 @@ import {
   readTopicMapAssignments,
   getTopicClusteringSummaries,
   getSampledTopicClusteringSummaries,
+  type TopicClusteringSummary,
   summarizedTopicMatchesQuery,
   saveTopicRun,
   checkUnsetTopicModelParams,
   getTopicsModels,
   type TopicsModels,
-  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   type TopicEmbeddingConfig,
   type TopicExecution,
   type TopicFacet,
   type TopicFacetVersion,
-  type TopicSummary,
   type TopicRun,
   type TopicRule,
   type TopicFacetProgress,
@@ -67,7 +66,7 @@ import {
 import {
   buildTopicPrototypes,
   buildNamingEvidence,
-  classifyTopic,
+  createTopicClassifier,
   retainPopulatedTopics,
   topicHash,
 } from "./classifier";
@@ -79,18 +78,20 @@ import {
   partitionClusterSettings,
   runTopicClustering,
   SINGLE_TOPIC_PARTITION_SIZE,
+  TopicsFitKilled,
   TopicsFitTimeout,
   type TopicFitProfile,
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
-import { env as sharedEnv } from "@langfuse/shared/src/env";
+import { topicRefitsStopping } from "./refitShutdown";
 import {
   carryClaimedTopics,
   type ClaimBase,
   type ClaimCarryCounts,
   type ClaimTopicState,
   collapsedFit,
+  COLLAPSE_CHECK_VERSION,
   type CollapsedFit,
   evaluateClaimBase,
   matchTopicContinuity,
@@ -128,12 +129,23 @@ type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig">;
 const MAX_CLUSTERING_ROWS = 20_000;
 // Share of a run's sources that must be readable before its map is published.
 const ASSIGNMENT_COVERAGE = 0.99;
-const MAX_CLUSTERING_BYTES = 256 * 1024 * 1024;
+// Sized so a full cohort keeps the per-row room it had at 10,000 summaries.
+const MAX_CLUSTERING_BYTES = 512 * 1024 * 1024;
 /** Naming calls in flight per map; first maps and rebuilds name hundreds of topics. */
 const NAMING_CONCURRENCY = 4;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
+class TopicsRefitStopped extends Error {}
+/** Ends a rule refit between steps once the worker shuts down; called only before its topics are saved. */
+function stopForShutdown(scope: Pick<FitScope, "ruleId">) {
+  if (scope.ruleId !== null && topicRefitsStopping())
+    throw new TopicsRefitStopped("Topics rule refit stopped for shutdown");
+}
+/** A deploy stops the worker and its fit process together; the run saved no topics yet. */
+const interruptedByShutdown = (error: unknown) =>
+  error instanceof TopicsRefitStopped ||
+  (error instanceof TopicsFitKilled && topicRefitsStopping());
 const isExecutionFailure = (error: unknown) =>
   error instanceof TopicsProviderUnavailable;
 async function saveProgress(
@@ -151,7 +163,7 @@ async function saveProgress(
 
 function countSummaries(
   progress: TopicFacetProgress,
-  summaries: TopicSummary[],
+  summaries: TopicClusteringSummary[],
 ) {
   progress.counts.complete = summaries.filter(
     (row) => row.state === "complete",
@@ -164,7 +176,7 @@ function countSummaries(
   ).length;
 }
 
-function summaryTimeRange(summaries: TopicSummary[]): TopicTimeRange {
+function summaryTimeRange(summaries: TopicClusteringSummary[]): TopicTimeRange {
   let from = Infinity;
   let to = -Infinity;
   for (const summary of summaries) {
@@ -180,7 +192,7 @@ async function assignSummaries(
   scope: AssignmentScope,
   facet: TopicFacetVersion,
   progress: TopicFacetProgress,
-  summaries: TopicSummary[],
+  summaries: TopicClusteringSummary[],
   run: TopicRun,
   coordinates: Map<string, [number, number]> = new Map(),
   createdAt = new Date().toISOString(),
@@ -278,14 +290,11 @@ function recordFitProfile(
   });
 }
 
+// Continued maps keep every previous topic and add only novel fit topics.
 function evaluateClaimCarry(
-  projectId: string,
   previous: TopicRun | null,
   compatiblePrevious: boolean,
 ): { applied: true } | { applied: false; reason: TopicClaimSkipReason } {
-  // Continued maps keep every previous topic and add only novel fit topics; experimental projects only.
-  if (!sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(projectId))
-    return { applied: false, reason: "not_allowlisted" };
   if (previous === null)
     return { applied: false, reason: "no_previous_topics" };
   if (!compatiblePrevious) return { applied: false, reason: "incompatible" };
@@ -357,6 +366,8 @@ function resolveClaim(input: {
   claimBase: ClaimBase | undefined;
   /** A carried map was replaced by this fresh fit. */
   rebased?: true;
+  /** Carried through an unusable fit before the current collapse check judged it. */
+  unchecked?: true;
 } {
   const {
     scope,
@@ -370,11 +381,7 @@ function resolveClaim(input: {
     freshTopics,
     publishableFreshFit,
   } = input;
-  const eligibility = evaluateClaimCarry(
-    scope.projectId,
-    previous,
-    compatiblePrevious,
-  );
+  const eligibility = evaluateClaimCarry(previous, compatiblePrevious);
   const freshBase: ClaimBase = { cohort: fittedRows, runId, numericVersion };
   if (!eligibility.applied || previous === null)
     return { claim: eligibility, claimBase: freshBase };
@@ -402,6 +409,7 @@ function resolveClaim(input: {
     return {
       claim: { applied: true },
       claimBase: decision.previousBase ?? undefined,
+      ...(decision.reason === "collapse_unchecked" && { unchecked: true }),
     };
 
   logger.info("Topics claim rule rebased map", {
@@ -464,11 +472,7 @@ async function carryAbsentLabels(input: {
   ].filter((label) => !presentLabels.includes(label));
   for (const label of labels) {
     const absent = labelMap(previous!, label, 0, input.exploratory);
-    const eligibility = evaluateClaimCarry(
-      scope.projectId,
-      absent,
-      input.compatiblePrevious,
-    );
+    const eligibility = evaluateClaimCarry(absent, input.compatiblePrevious);
     let kept: TopicDefinition[] = [];
     if (eligibility.applied) {
       const carried = await carryClaimedTopics(
@@ -537,7 +541,7 @@ async function clusterFacet(
   facet: TopicFacetVersion,
   definition: TopicFacet | undefined,
   progress: TopicFacetProgress,
-  summaries: TopicSummary[],
+  summaries: TopicClusteringSummary[],
   attempt: TopicRun | null,
   previousMap: TopicRun | null,
 ) {
@@ -549,9 +553,8 @@ async function clusterFacet(
     ...previousMap,
     topics: previousMap.topics.filter((topic) => topic.type !== "parent"),
   };
-  // Per label only when labels ship and the facet asks for it; otherwise one fit across all summaries.
+  // Per label only when the facet asks for it; otherwise one fit across all summaries.
   const perLabel =
-    facetLabelsEnabled(scope.projectId) &&
     topicFacetLabelValues(facet.outputDefinition).length > 0 &&
     definition?.outputConfig.clustering.mode === "per_label";
   // A map fit in the other clustering mode is not continued: the refit starts from scratch.
@@ -564,7 +567,11 @@ async function clusterFacet(
     ? summaries.length < topicClusterSettings(false).minimumCount
     : scope.exploratory;
   const numericConfig = {
-    ...topicClusterSettings(exploratory, scope.minimumTraceCount),
+    ...topicClusterSettings(
+      exploratory,
+      scope.minimumTraceCount,
+      summaries.length,
+    ),
     numericVersion: TOPICS_NUMERIC_VERSION,
   };
   const config = {
@@ -584,6 +591,7 @@ async function clusterFacet(
     ...(scope.provisional ? { provisional: true } : {}),
     // Interrupted fits read it back to count the right trigger.
     ...(attempt?.config.refresh === true ? { refresh: true } : {}),
+    ...(attempt?.config.manualRefresh === true ? { manualRefresh: true } : {}),
   };
   let run =
     attempt?.status === "pending"
@@ -623,7 +631,7 @@ async function clusterFacet(
       scope.embeddingConfig.embeddingDimensions,
     );
     const fit = (
-      rows: TopicSummary[],
+      rows: TopicClusteringSummary[],
       settings: Parameters<typeof runTopicClustering>[1],
       label?: string,
     ) =>
@@ -637,6 +645,7 @@ async function clusterFacet(
             ...(label ? { "langfuse.topics.clustering.label": label } : {}),
           });
           try {
+            stopForShutdown(scope);
             const result = await metrics.measure(
               "clustering",
               () =>
@@ -661,7 +670,7 @@ async function clusterFacet(
       );
     const coordinates = new Map<string, [number, number]>();
     const setCoordinates = (
-      rows: TopicSummary[],
+      rows: TopicClusteringSummary[],
       points: readonly [number, number][],
     ) =>
       rows.forEach((row, index) => {
@@ -878,6 +887,10 @@ async function clusterFacet(
       ...run,
       config: {
         ...run.config,
+        // A map carried before the current check judged it stays unchecked until a usable fit replaces it.
+        collapseCheck: resolved.some((entry) => entry.unchecked)
+          ? previous?.config.collapseCheck
+          : COLLAPSE_CHECK_VERSION,
         ...(perLabel
           ? labelConfig
           : {
@@ -1020,12 +1033,13 @@ async function clusterFacet(
         topicVersionId: string | null;
       }[] = [];
       const yieldIfNeeded = createEventLoopYielder();
+      const classify = labelClassifier(prototypes, perLabel);
       for (const summary of summaries) {
         if (summary.traceId === null)
           throw new Error("Topics processing requires a trace summary.");
         candidateMemberships.push({
           traceId: summary.traceId,
-          topicVersionId: classifyWithinLabel(summary, prototypes, perLabel),
+          topicVersionId: classify(summary),
         });
         const pause = yieldIfNeeded();
         if (pause) await pause;
@@ -1260,6 +1274,12 @@ async function clusterFacet(
       unnamed.map((group) =>
         limit(async () => {
           if (fatal.length > 0) return;
+          try {
+            stopForShutdown(scope);
+          } catch (error) {
+            fatal.push(error);
+            return;
+          }
           await nameGroup(group).then(
             (result) => results.set(group.id, result),
             (error: unknown) => fatal.push(error),
@@ -1330,48 +1350,39 @@ async function clusterFacet(
         metrics.result("naming", "name_kept");
     }
     // Topics of labels absent from this window have no members to judge; they join after merging.
-    if (
-      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
-        scope.projectId,
-      )
-    ) {
-      const merged = await mergeDuplicateLeaves({
-        models,
-        runId: run.id,
-        createdAt: run.createdAt,
-        facetName,
-        topics,
-        perLabel,
-        members: new Map(
-          topics.map((topic) => [
-            topic.topicId,
-            evidence.find((group) => group.id === topic.topicVersionId)
-              ?.members ?? [],
-          ]),
-        ),
-        otherNames: absentTopics.map((topic) => topic.name),
-        previousVerdicts:
-          (previous?.config.mergeVerdicts as
-            | Record<string, MergeVerdict>
-            | undefined) ?? {},
-      });
-      topics = merged.topics;
-      run = {
-        ...run,
-        config: {
-          ...run.config,
-          mergeVerdicts: merged.verdicts,
-          merge: merged.stats,
-        },
-      };
-    }
-    if (
-      !perLabel &&
-      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
-        scope.projectId,
-      )
-    ) {
+    stopForShutdown(scope);
+    const merged = await mergeDuplicateLeaves({
+      models,
+      runId: run.id,
+      createdAt: run.createdAt,
+      facetName,
+      topics,
+      perLabel,
+      members: new Map(
+        topics.map((topic) => [
+          topic.topicId,
+          evidence.find((group) => group.id === topic.topicVersionId)
+            ?.members ?? [],
+        ]),
+      ),
+      otherNames: absentTopics.map((topic) => topic.name),
+      previousVerdicts:
+        (previous?.config.mergeVerdicts as
+          | Record<string, MergeVerdict>
+          | undefined) ?? {},
+    });
+    topics = merged.topics;
+    run = {
+      ...run,
+      config: {
+        ...run.config,
+        mergeVerdicts: merged.verdicts,
+        merge: merged.stats,
+      },
+    };
+    if (!perLabel) {
       const counts = new Map(evidence.map((group) => [group.id, group.count]));
+      stopForShutdown(scope);
       const built = await buildTopicHierarchy({
         models,
         runId: run.id,
@@ -1396,6 +1407,7 @@ async function clusterFacet(
         run = { ...run, config: { ...run.config, hierarchy: built.stats } };
     }
     topics.push(...absentTopics);
+    stopForShutdown(scope);
     run = await saveTopicRun({
       ...run,
       config: { ...run.config, ...(perLabel ? labelConfig : {}) },
@@ -1448,6 +1460,8 @@ async function clusterFacet(
     progress.error = run.error;
   } catch (error) {
     if (error instanceof LangfuseNotFoundError) throw error;
+    // The rule refit puts its run back to pending instead.
+    if (scope.ruleId !== null && interruptedByShutdown(error)) throw error;
     try {
       await saveTopicRun({
         ...run,
@@ -1715,6 +1729,21 @@ async function isDeletedExecution(
   );
 }
 
+async function fittingModels(projectId: string): Promise<TopicsModels> {
+  const models = await getTopicsModels(projectId);
+  if (!models)
+    throw new TopicsProviderUnavailable(
+      "Choose Topics models for this project before running Topics.",
+      "configuration",
+    );
+  if (models.blockedAt)
+    throw new TopicsProviderUnavailable(
+      "Topics processing is blocked. Check the project's model connections.",
+      "configuration",
+    );
+  return models;
+}
+
 /** Fits a snapshot's facets over its window; Postgres owns its progress. */
 export async function processTopicUpdateExecution({
   projectId,
@@ -1752,12 +1781,7 @@ export async function processTopicUpdateExecution({
     throw error;
   }
   try {
-    const models = await getTopicsModels(projectId);
-    if (!models)
-      throw new TopicsProviderUnavailable(
-        "Choose Topics models for this project before running Topics.",
-        "configuration",
-      );
+    const models = await fittingModels(projectId);
     if (
       execution.input.embeddingConfig.embeddingModel !== models.embedding.model
     )
@@ -1814,12 +1838,19 @@ export async function processTopicUpdateExecution({
  * nightly refit retries a failed check.
  */
 async function scheduledModels(
-  projectId: string,
+  run: TopicRun,
+  rule: TopicRule,
   embeddingConfig: TopicEmbeddingConfig,
-): Promise<TopicsModels> {
-  const models = await getTopicsModels(projectId);
+): Promise<TopicsModels | null> {
+  const models = await fittingModels(run.projectId);
+  // `refresh` allows small samples on scheduled fits too; only a manual start
+  // may proceed while automatic processing is off. Check before model probes.
   if (
-    !models ||
+    rule.enabled === false ||
+    (!models.enabled && run.config.manualRefresh !== true)
+  )
+    return null;
+  if (
     models.embedding.model !== embeddingConfig.embeddingModel ||
     models.embedding.dimensions !== embeddingConfig.embeddingDimensions
   )
@@ -1851,7 +1882,10 @@ async function refitCohort({
   facet: TopicFacetVersion;
   embeddingConfig: TopicEmbeddingConfig;
   scheduled: TopicTimeRange;
-}): Promise<{ summaries: TopicSummary[]; timeRange: TopicTimeRange }> {
+}): Promise<{
+  summaries: TopicClusteringSummary[];
+  timeRange: TopicTimeRange;
+}> {
   const { summaries, timeRange } = await getSampledTopicClusteringSummaries(
     projectId,
     facet,
@@ -1897,10 +1931,11 @@ export async function processTopicRuleRefit({
 }: {
   projectId: string;
   runId: string;
-}): Promise<void> {
+}): Promise<"interrupted" | void> {
   const run = await getTopicRun(projectId, runId);
   // Rule and its runs may have been deleted while this job was queued.
   if (!run?.ruleId) return;
+  const trigger = run.config.manualRefresh === true ? "manual" : "automatic";
   if (run.status === "running") {
     // A replayed job would rename the saved topics; the next slot refits instead.
     // Only a run still running is failed and counted, never one that finished meanwhile.
@@ -1912,11 +1947,7 @@ export async function processTopicRuleRefit({
         finishedAt: new Date(),
       },
     });
-    if (count)
-      new TopicMetrics().ruleFit(
-        "interrupted",
-        run.config.refresh === true ? "manual" : "automatic",
-      );
+    if (count) new TopicMetrics().ruleFit("interrupted", trigger);
     return;
   }
   if (run.status !== "pending") return;
@@ -1925,6 +1956,8 @@ export async function processTopicRuleRefit({
   const startedAt = performance.now();
   let failure: unknown;
   let deleted = false;
+  let skipped = false;
+  let interrupted = false;
   const progress: TopicFacetProgress = {
     facetId: run.facetId,
     facetVersion: run.facetVersion,
@@ -1961,7 +1994,18 @@ export async function processTopicRuleRefit({
           embeddingModel: String(run.config.embeddingModel),
           embeddingDimensions: Number(run.config.dimensions),
         };
-        const models = await scheduledModels(projectId, embeddingConfig);
+        const models = await scheduledModels(run, rule, embeddingConfig);
+        if (!models) {
+          await saveTopicRun({
+            ...run,
+            status: "skipped",
+            error: "Processing was paused before this fit started.",
+            finishedAt: new Date().toISOString(),
+          });
+          skipped = true;
+          span.setAttribute("langfuse.topics.facet_outcome", "skipped");
+          return;
+        }
         const facet = await getTopicFacetVersion(
           projectId,
           run.facetId,
@@ -2015,13 +2059,23 @@ export async function processTopicRuleRefit({
           deleted = true;
           return;
         }
+        const latest = await getTopicRun(projectId, runId);
+        if (interruptedByShutdown(error) && latest?.status === "running") {
+          await saveTopicRun({ ...latest, status: "pending" });
+          interrupted = true;
+          logger.warn("Topics rule refit interrupted by shutdown, retrying", {
+            projectId,
+            ruleId,
+            runId,
+          });
+          return;
+        }
         progress.outcome = "failed";
         failure = error;
         metrics.error("execution", error);
         if (isRejectedConnection(error))
           await pauseForRejectedConnection(projectId, error);
         // clusterFacet fails the run once fitting starts; earlier failures land here.
-        const latest = await getTopicRun(projectId, runId);
         if (latest?.status === "pending" || latest?.status === "running") {
           try {
             await saveTopicRun({
@@ -2054,10 +2108,11 @@ export async function processTopicRuleRefit({
       span.setAttribute("langfuse.topics.facet_outcome", progress.outcome);
     },
   );
+  if (interrupted) return "interrupted";
   if (deleted) return;
   metrics.ruleFit(
-    progress.outcome,
-    run.config.refresh === true ? "manual" : "automatic",
+    skipped ? "skipped" : progress.outcome,
+    trigger,
     performance.now() - startedAt,
     failure,
   );
@@ -2070,7 +2125,7 @@ type LabeledPrototype = Awaited<
 /** One fit: the whole map, or one label's partition of a per-label map. */
 type FitUnit = {
   label: string | null;
-  summaries: TopicSummary[];
+  summaries: TopicClusteringSummary[];
   prototypes: LabeledPrototype[];
   collapse: CollapsedFit | null;
   /** A small label kept as one topic, without a fit. */
@@ -2079,10 +2134,10 @@ type FitUnit = {
 
 /** Summaries grouped by label, in the facet's option order; unlabeled ones are left out. */
 function partitionSummariesByLabel(
-  summaries: readonly TopicSummary[],
+  summaries: readonly TopicClusteringSummary[],
   labels: readonly string[],
-): { label: string; summaries: TopicSummary[] }[] {
-  const buckets = new Map<string, TopicSummary[]>();
+): { label: string; summaries: TopicClusteringSummary[] }[] {
+  const buckets = new Map<string, TopicClusteringSummary[]>();
   for (const summary of summaries) {
     const label = primaryTopicLabel(summary.labels);
     if (!label) continue;
@@ -2098,16 +2153,27 @@ function partitionSummariesByLabel(
 }
 
 /** The nearest topic, only among topics of the summary's label on per-label maps. */
-function classifyWithinLabel(
-  summary: TopicSummary,
+function labelClassifier(
   prototypes: readonly LabeledPrototype[],
   perLabel: boolean,
-): string | null {
-  const label = primaryTopicLabel(summary.labels);
-  const candidates = perLabel
-    ? prototypes.filter((prototype) => prototype.labels[0] === label)
-    : prototypes;
-  return candidates.length > 0
-    ? classifyTopic(summary.embedding, [...candidates]).topicId
-    : null;
+) {
+  const classifiers = new Map<
+    string | null,
+    ReturnType<typeof createTopicClassifier>["classify"] | null
+  >();
+  return (summary: TopicClusteringSummary): string | null => {
+    const label = perLabel ? primaryTopicLabel(summary.labels) : null;
+    let classify = classifiers.get(label);
+    if (classify === undefined) {
+      const candidates = perLabel
+        ? prototypes.filter((prototype) => prototype.labels[0] === label)
+        : prototypes;
+      classify =
+        candidates.length > 0
+          ? createTopicClassifier(candidates).classify
+          : null;
+      classifiers.set(label, classify);
+    }
+    return classify ? classify(summary.embedding).topicId : null;
+  };
 }

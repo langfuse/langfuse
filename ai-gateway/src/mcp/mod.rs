@@ -1,5 +1,6 @@
 //! Dual-era MCP Streamable HTTP gateway proxy (2026-07-28 and 2025-11-25).
 mod errors;
+pub(crate) mod policy;
 mod protocol;
 mod proxy;
 mod sse;
