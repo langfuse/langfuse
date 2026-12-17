@@ -56,8 +56,6 @@ type EvalRuleResolution = {
   traceDispatchSamplingRate: number;
   sessionDispatchSamplingRate: number;
   sampledTraceIds: string[];
-  /** Rows of these traces carry `serializedEventBytes` for activity recording. */
-  measuredTraceIds: string[];
   evalConfigs: EvalRules;
 };
 
@@ -169,9 +167,6 @@ function fetchSampledEvalRules(
         traceDispatchSamplingRate,
         sessionDispatchSamplingRate,
         sampledTraceIds,
-        // Session IDs are known only after `complete`, so session recording measures every row.
-        measuredTraceIds:
-          sessionDispatchSamplingRate > 0 ? traceIds : sampledTraceIds,
         evalConfigs,
       };
     },
@@ -197,7 +192,7 @@ async function completeOrFinalizeBatch(
   {
     evalConfigs,
     sessionDispatchSamplingRate,
-    measuredTraceIds,
+    sampledTraceIds,
   }: EvalRuleResolution,
   projectId: string,
   writes: RustOtelWrites,
@@ -214,8 +209,10 @@ async function completeOrFinalizeBatch(
     sessionDispatchSamplingRate > 0
       ? observationEvalFilterRecordColumns
       : undefined;
+  // Only observation rules take full rows; transcript matching reads the filter rows.
+  const filterRowsOnly = evalConfigs.observationRules.length === 0;
   const traceActivityIds =
-    measuredTraceIds.length > 0 ? measuredTraceIds : undefined;
+    sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
   const encodedLookups = encodeOtelLookups(lookups);
   const finishComplete = startShadowStage(shadowTimings, "complete");
   const completion = await processing.complete(
@@ -224,6 +221,7 @@ async function completeOrFinalizeBatch(
     overflowLimitBytes,
     evaluationFilterColumns,
     traceActivityIds,
+    filterRowsOnly,
   );
   finishComplete?.();
   if (completion.finalized) {
@@ -240,6 +238,7 @@ async function completeOrFinalizeBatch(
     overflowResults,
     evaluationFilterColumns,
     traceActivityIds,
+    filterRowsOnly,
   );
 }
 
@@ -447,15 +446,10 @@ async function writeRecordsAndScheduleEvals(
             serializedEventBytes: record.serializedEventBytes,
           });
         }
-        if (
-          session &&
-          schedulerDeps &&
-          record.serializedEventBytes !== undefined
-        ) {
+        if (session && schedulerDeps) {
           schedulerDeps.collectSessionActivity({
             ...session,
             spanStartTimeISO: record.startTimeIso,
-            serializedEventBytes: record.serializedEventBytes,
           });
         }
       } catch (error) {

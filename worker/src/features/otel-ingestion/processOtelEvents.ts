@@ -215,24 +215,20 @@ export async function processOtelEvents({
           const traceRuleIds = matched?.traceRuleIds;
           const session = matched?.session;
           // Record activity only after the event writer accepts the span.
-          if (schedulerDeps && (traceRuleIds || session)) {
-            const serializedEventBytes =
-              persistedRecord.event_bytes ??
-              Buffer.byteLength(JSON.stringify(persistedRecord), "utf8");
-            if (traceActivity && traceRuleIds) {
-              schedulerDeps.collectTraceActivity({
-                ...traceActivity,
-                ruleIds: traceRuleIds,
-                serializedEventBytes,
-              });
-            }
-            if (session) {
-              schedulerDeps.collectSessionActivity({
-                ...session,
-                spanStartTimeISO: eventInput.startTimeISO,
-                serializedEventBytes,
-              });
-            }
+          if (traceActivity && schedulerDeps && traceRuleIds !== undefined) {
+            schedulerDeps.collectTraceActivity({
+              ...traceActivity,
+              ruleIds: traceRuleIds,
+              serializedEventBytes:
+                persistedRecord.event_bytes ??
+                Buffer.byteLength(JSON.stringify(persistedRecord), "utf8"),
+            });
+          }
+          if (session && schedulerDeps) {
+            schedulerDeps.collectSessionActivity({
+              ...session,
+              spanStartTimeISO: eventInput.startTimeISO,
+            });
           }
         } catch (error) {
           traceException(error);

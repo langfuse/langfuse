@@ -1,6 +1,9 @@
-import { logger, recordIncrement } from "@langfuse/shared/src/server";
+import {
+  getSessionEvalsProcessingSampling,
+  logger,
+  recordIncrement,
+} from "@langfuse/shared/src/server";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
-import { getSessionEvalsProcessingSampling } from "./sessionEvalsProcessingGate";
 
 /** The share of the project's sessions that ingestion records for session evals. */
 export async function resolveSessionDispatchSamplingRate(

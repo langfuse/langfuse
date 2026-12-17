@@ -3,8 +3,6 @@ export type SessionSpanActivity = {
   spanStartTimeISO: string;
   /** Already filtered and sampled; [] still records activity. */
   ruleIds: readonly string[];
-  /** Estimated bytes for dispatch after the writer accepts the post-overflow row. */
-  serializedEventBytes: number;
 };
 
 type RecordSessionActivity = (

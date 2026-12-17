@@ -71,6 +71,7 @@ export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
 export * from "./evals/traceEvalsProcessingGate";
 export * from "./evals/sessionEvalsConfig";
+export * from "./evals/sessionEvalsProcessingGate";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
 export * from "./utils/traceId";

@@ -16,6 +16,8 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   createEvent,
   createOrgProjectAndApiKey,
+  getSessionEvalsProcessingSampling,
+  invalidateProjectEvalConfigCaches,
   recordIncrement,
   type OtelIngestionProcessor,
 } from "@langfuse/shared/src/server";
@@ -27,13 +29,17 @@ import type { SessionSpanActivity } from "../features/sessionDispatch/sessionRec
 import type { IngestionService } from "../services/IngestionService";
 
 // Shared code reads its own env copy at load, so the allowlist is set before any import.
-const allowlistedProjectId = vi.hoisted(() => {
-  const projectId = crypto.randomUUID();
+const allowlist = vi.hoisted(() => {
+  const ingestion = crypto.randomUUID();
+  const invalidation = crypto.randomUUID();
   vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "DEV");
-  vi.stubEnv("LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS", projectId);
+  vi.stubEnv(
+    "LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS",
+    `${ingestion},${invalidation}`,
+  );
   vi.stubEnv("LANGFUSE_EVENTS_DISPATCH_ENABLED", "true");
   vi.stubEnv("LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED", "false");
-  return projectId;
+  return { ingestion, invalidation };
 });
 afterAll(() => vi.unstubAllEnvs());
 
@@ -43,10 +49,10 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
 }));
 
 const spans = [
-  { sessionId: "session-a", name: "match", bytes: 11 },
-  { sessionId: "session-a", name: "other", bytes: 22 },
-  { sessionId: null, name: "match", bytes: 33 },
-  { sessionId: "s".repeat(201), name: "match", bytes: 44 },
+  { sessionId: "session-a", name: "match" },
+  { sessionId: "session-a", name: "other" },
+  { sessionId: null, name: "match" },
+  { sessionId: "s".repeat(201), name: "match" },
 ].map((span, index) => ({
   ...span,
   spanId: `span-${index}`,
@@ -87,11 +93,7 @@ const ingestTypeScript: Ingest = async (projectId, evalWrites) => {
           projectId,
           spans.find((span) => span.spanId === spanId)!,
         ),
-      writeEventRecord: async (record: { span_id: string }) => ({
-        ...record,
-        event_bytes: spans.find((span) => span.spanId === record.span_id)!
-          .bytes,
-      }),
+      writeEventRecord: async (record: unknown) => record,
     } as unknown as IngestionService,
     resourceSpans: [],
     projectId,
@@ -100,14 +102,13 @@ const ingestTypeScript: Ingest = async (projectId, evalWrites) => {
   });
 };
 
-/** Native rows carry bytes only for the requested traces, and filter rows only when columns are requested. */
+/** Native returns filter rows only when columns are requested. */
 const ingestRust: Ingest = async (projectId, evalWrites) => {
   const complete = async (
     _media: unknown,
     _lookups: unknown,
     _overflowLimit: unknown,
     filterColumns?: string[],
-    measuredTraceIds?: string[],
   ) => ({
     finalized: {
       events: spans.map((span) => ({
@@ -121,9 +122,6 @@ const ingestRust: Ingest = async (projectId, evalWrites) => {
         traceId: span.traceId,
         startTimeIso: span.startTimeISO,
         environment: "production",
-        serializedEventBytes: measuredTraceIds?.includes(span.traceId)
-          ? span.bytes
-          : undefined,
       })),
       evaluationFilterRows: filterColumns && [
         JSON.stringify(
@@ -195,7 +193,7 @@ async function createProjectWithSessionRule(id?: string) {
 describe("session recording at ingestion", () => {
   let allowlisted: Awaited<ReturnType<typeof createProjectWithSessionRule>>;
   beforeAll(async () => {
-    allowlisted = await createProjectWithSessionRule(allowlistedProjectId);
+    allowlisted = await createProjectWithSessionRule(allowlist.ingestion);
   });
   afterEach(() => vi.clearAllMocks());
 
@@ -231,13 +229,11 @@ describe("session recording at ingestion", () => {
           sessionId: "session-a",
           spanStartTimeISO: spans[0].startTimeISO,
           ruleIds: [allowlisted.ruleId],
-          serializedEventBytes: spans[0].bytes,
         },
         {
           sessionId: "session-a",
           spanStartTimeISO: spans[1].startTimeISO,
           ruleIds: [],
-          serializedEventBytes: spans[1].bytes,
         },
       ]);
       expect(
@@ -255,4 +251,19 @@ describe("session recording at ingestion", () => {
       ]);
     },
   );
+
+  it("drops the cached gate answer when a rule change invalidates eval configs", async () => {
+    const { projectId, ruleId } = await createProjectWithSessionRule(
+      allowlist.invalidation,
+    );
+    expect(await getSessionEvalsProcessingSampling(projectId)).toBe(1);
+
+    await prisma.evaluationRule.update({
+      where: { id: ruleId },
+      data: { status: JobConfigState.INACTIVE },
+    });
+    await invalidateProjectEvalConfigCaches(projectId);
+
+    expect(await getSessionEvalsProcessingSampling(projectId)).toBe(0);
+  });
 });

@@ -5,6 +5,7 @@
 //! `finalize_inner` applies overflow-upload results and returns `PreparedEvent` handles
 //! plus requested evaluation snapshots.
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -238,16 +239,32 @@ pub(super) fn finalize_inner(
         "incomplete overflow results",
     )?;
     let rows = state.rows.ready()?;
-    let evaluation = match evaluation {
-        Some((store, filter_columns)) => Some((store, filter_columns, evaluation_rows(rows)?)),
-        None => None,
+    let (evaluation, evaluation_filter_rows) = match evaluation {
+        Some((Some(store), filter_columns)) => {
+            let snapshots = rows
+                .iter()
+                .flatten()
+                .map(evaluation_row)
+                .collect::<NativeResult<Vec<_>>>()?;
+            let filter_rows = evaluation_filter_rows(
+                snapshots.iter().map(Ok),
+                &filter_columns,
+                EVALUATION_FILTER_TEXT_BYTES,
+            )?;
+            (Some((store, filter_columns, snapshots)), Some(filter_rows))
+        }
+        // Without snapshots, each row's evaluation value lives only while its filter columns
+        // are serialized.
+        Some((None, filter_columns)) => (
+            None,
+            Some(evaluation_filter_rows(
+                rows.iter().flatten().map(evaluation_row),
+                &filter_columns,
+                EVALUATION_FILTER_TEXT_BYTES,
+            )?),
+        ),
+        None => (None, None),
     };
-    let evaluation_filter_rows = evaluation
-        .as_ref()
-        .map(|(_, filter_columns, rows)| {
-            evaluation_filter_rows(rows, filter_columns, EVALUATION_FILTER_TEXT_BYTES)
-        })
-        .transpose()?;
     let BatchRows::Ready(mut rows) = std::mem::replace(&mut state.rows, BatchRows::Finalized)
     else {
         unreachable!("ready rows checked")
@@ -345,14 +362,18 @@ const EVALUATION_FILTER_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
 /// Serialize `columns` of each row as JSON arrays of consecutive rows. A new array starts when
 /// the next row would take the current one past `text_bytes`.
-fn evaluation_filter_rows(
-    rows: &[serde_json::Value],
+fn evaluation_filter_rows<R: Borrow<serde_json::Value>>(
+    rows: impl IntoIterator<Item = NativeResult<R>>,
     columns: &[String],
     text_bytes: usize,
 ) -> NativeResult<Vec<String>> {
     let mut texts: Vec<String> = Vec::new();
     for row in rows {
-        let row = serde_json::to_string(&EvaluationFilterRow { row, columns }).map_err(failure)?;
+        let row = serde_json::to_string(&EvaluationFilterRow {
+            row: row?.borrow(),
+            columns,
+        })
+        .map_err(failure)?;
         match texts.last_mut() {
             // Count the separating comma and the closing bracket.
             Some(text) if text.len() + row.len() + 2 <= text_bytes => {
@@ -368,26 +389,21 @@ fn evaluation_filter_rows(
     Ok(texts)
 }
 
-fn evaluation_rows(rows: &[Option<EnrichedStorageRow>]) -> NativeResult<Vec<serde_json::Value>> {
-    rows.iter()
-        .flatten()
-        .map(|row| {
-            let mut value = row.row.evaluation_value().map_err(failure)?;
-            // Evaluation snapshots carry model parameters as JavaScript parses them, so
-            // integers beyond its exact range are doubles.
-            if let Some(text) = value["model_parameters"].as_str() {
-                if let Ok(parsed) = Value::parse(text) {
-                    value["model_parameters"] = parsed.into_serde_lossy();
-                }
-            }
-            if let Some(fields) = &row.evaluation_fields {
-                for (column, original) in fields.iter() {
-                    value[column.as_str()] = original.clone().into_serde_lossy();
-                }
-            }
-            Ok(value)
-        })
-        .collect()
+fn evaluation_row(row: &EnrichedStorageRow) -> NativeResult<serde_json::Value> {
+    let mut value = row.row.evaluation_value().map_err(failure)?;
+    // Evaluation snapshots carry model parameters as JavaScript parses them, so
+    // integers beyond its exact range are doubles.
+    if let Some(text) = value["model_parameters"].as_str() {
+        if let Ok(parsed) = Value::parse(text) {
+            value["model_parameters"] = parsed.into_serde_lossy();
+        }
+    }
+    if let Some(fields) = &row.evaluation_fields {
+        for (column, original) in fields.iter() {
+            value[column.as_str()] = original.clone().into_serde_lossy();
+        }
+    }
+    Ok(value)
 }
 
 pub(super) fn needs_lookup(event: &OwnedEvent) -> bool {
@@ -422,11 +438,11 @@ mod tests {
             .collect();
 
         let columns = ["span_id".to_owned()];
-        let one = evaluation_filter_rows(&rows, &columns, usize::MAX).unwrap();
+        let one = evaluation_filter_rows(rows.iter().map(Ok), &columns, usize::MAX).unwrap();
         assert_eq!(one.len(), 1);
 
         // One row takes 20 bytes, so 45 bytes hold two rows with brackets and a comma.
-        let texts = evaluation_filter_rows(&rows, &columns, 45).unwrap();
+        let texts = evaluation_filter_rows(rows.iter().map(Ok), &columns, 45).unwrap();
         assert_eq!(texts.len(), 3);
         assert!(texts.iter().all(|text| text.len() <= 45));
         for texts in [one, texts] {

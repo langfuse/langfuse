@@ -1,17 +1,13 @@
-import {
-  EvalTargetObject,
-  JobConfigState,
-  TRACE_TRANSCRIPT_EVAL_TYPES,
-  withTimeout,
-} from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
-import {
-  isSessionEvalsProjectEnabled,
-  logger,
-  redis,
-} from "@langfuse/shared/src/server";
+import { JobConfigState, prisma } from "../../db";
+import { TRACE_TRANSCRIPT_EVAL_TYPES } from "../../features/evals/traceTranscriptEval";
+import { EvalTargetObject } from "../../features/evals/types";
+import { withTimeout } from "../../utils/withTimeout";
+import { logger } from "../logger";
+import { redis } from "../redis/redis";
+import { isSessionEvalsProjectEnabled } from "./sessionEvalsConfig";
 
-// Rule saves do not clear this answer, so a rule change applies within the TTL.
+// Rule saves delete the key; the TTL bounds a missed delete or a fill
+// that read Postgres before a concurrent save committed.
 const CACHE_TTL_SECONDS = 300;
 // Ingestion awaits these lookups, so a slow or unreachable Postgres must not hold it.
 const LOOKUP_TIMEOUT_MS = 2_000;
@@ -75,6 +71,20 @@ export async function getSessionEvalsProcessingSampling(
   );
   await writeCache(projectId, sampling, CACHE_TTL_SECONDS);
   return sampling;
+}
+
+/** Call after a committed change to the project's evaluation rules or evaluators. */
+export async function invalidateSessionEvalsProcessingActive(
+  projectId: string,
+): Promise<void> {
+  try {
+    await redis?.del(cacheKey(projectId));
+  } catch (error) {
+    logger.warn("Failed to invalidate session evals processing state", {
+      projectId,
+      error,
+    });
+  }
 }
 
 async function readCache(projectId: string): Promise<number | null> {

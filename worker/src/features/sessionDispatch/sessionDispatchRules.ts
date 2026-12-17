@@ -1,73 +1,36 @@
 import {
   EvalTargetObject,
-  coerceLegacyEmptyMetadataFilters,
-  evalFilterEmptyEqualsNullColumns,
-  mapEventEvalFilterColumnIdToField,
-  sessionTranscriptFilterDefinition,
-  validateEvaluatorFiltersForTarget,
-  type FilterState,
   type ObservationEvalFilterFields,
 } from "@langfuse/shared";
 import {
-  InMemoryFilterService,
-  logger,
+  findActiveSessionRules,
   recordIncrement,
 } from "@langfuse/shared/src/server";
 import {
   getDeterministicSamplingValue,
   shouldSampleEvaluation,
 } from "../evaluation/deterministicSampling";
-import { findActiveSessionRules } from "./sessionEvalsProcessingGate";
+import {
+  matchTranscriptDispatchRuleIds,
+  prepareTranscriptDispatchRule,
+  type TranscriptDispatchRule,
+} from "../evaluation/transcriptDispatchRules";
 
 const MAX_SESSION_ID_LENGTH = 200;
-
-type SessionDispatchRule = {
-  id: string;
-  projectId: string;
-  filter: FilterState;
-  sampling: number;
-};
 
 /** Active session rules of the project, with predicates validated once per batch. */
 export async function fetchSessionDispatchRules(
   projectId: string,
-): Promise<SessionDispatchRule[]> {
+): Promise<TranscriptDispatchRule[]> {
   const rules = await findActiveSessionRules(projectId);
-  return rules.flatMap((rule) => {
-    const validation = validateEvaluatorFiltersForTarget({
-      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
-      filter: coerceLegacyEmptyMetadataFilters(rule.filter),
-    });
-    if (!validation.isValid) {
-      logger.warn("Skipping session rule with unsupported filters", {
+  return rules.flatMap(
+    (rule) =>
+      prepareTranscriptDispatchRule(
         projectId,
-        ruleId: rule.id,
-        issues: validation.issues,
-      });
-      return [];
-    }
-
-    return [
-      {
-        id: rule.id,
-        projectId,
-        sampling: Number(rule.sampling),
-        filter: validation.validatedFilters.map((filter) => {
-          const column = sessionTranscriptFilterDefinition.columns.find(
-            (column) =>
-              column.id === filter.column ||
-              column.name === filter.column ||
-              column.aliases?.includes(filter.column),
-          )!;
-          // SQL-compatible string options on tags mean array membership in memory.
-          return filter.type === "stringOptions" &&
-            column.type === "arrayOptions"
-            ? { ...filter, column: column.id, type: "arrayOptions" as const }
-            : { ...filter, column: column.id };
-        }),
-      },
-    ];
-  });
+        rule,
+        EvalTargetObject.SESSION_TRANSCRIPT,
+      ) ?? [],
+  );
 }
 
 /**
@@ -78,7 +41,7 @@ export async function fetchSessionDispatchRules(
 export function selectSessionDispatchRules(
   observation: ObservationEvalFilterFields,
   samplingRate: number,
-  rules: SessionDispatchRule[],
+  rules: TranscriptDispatchRule[],
 ): { sessionId: string; ruleIds: string[] } | undefined {
   const sessionId = observation.session_id;
   if (!sessionId) return undefined;
@@ -95,19 +58,8 @@ export function selectSessionDispatchRules(
   if (!shouldSampleEvaluation({ samplingValue, samplingRate })) {
     return undefined;
   }
-
-  const ruleIds = rules
-    .filter(
-      (rule) =>
-        rule.projectId === observation.project_id &&
-        InMemoryFilterService.evaluateFilter(
-          observation,
-          rule.filter,
-          mapEventEvalFilterColumnIdToField,
-          { emptyEqualsNullColumns: evalFilterEmptyEqualsNullColumns },
-        ) &&
-        shouldSampleEvaluation({ samplingValue, samplingRate: rule.sampling }),
-    )
-    .map((rule) => rule.id);
-  return { sessionId, ruleIds };
+  return {
+    sessionId,
+    ruleIds: matchTranscriptDispatchRuleIds(observation, rules, samplingValue),
+  };
 }
