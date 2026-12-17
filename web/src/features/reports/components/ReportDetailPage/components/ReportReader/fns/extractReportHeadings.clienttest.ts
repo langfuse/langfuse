@@ -132,6 +132,11 @@ describe("extractReportHeadings", () => {
           {
             type: "heading",
             attrs: { level: 3 },
+            content: [{ type: "text", text: "Summary 2" }],
+          },
+          {
+            type: "heading",
+            attrs: { level: 3 },
             content: [{ type: "text", text: "---" }],
           },
         ],
@@ -143,7 +148,8 @@ describe("extractReportHeadings", () => {
     expect(headings).toEqual([
       { id: "report-heading-summary", text: "Summary", level: 2 },
       { id: "report-heading-summary-2", text: "Summary", level: 3 },
-      { id: "report-heading-3", text: "---", level: 3 },
+      { id: "report-heading-summary-2-2", text: "Summary 2", level: 3 },
+      { id: "report-heading-4", text: "---", level: 3 },
     ]);
   });
 

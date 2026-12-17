@@ -46,7 +46,7 @@ function collectHeadingsFromNodes(
   pathPrefix: string,
   headings: ReportHeading[],
   headingIdsByPath: Map<string, string>,
-  seenBaseIds: Map<string, number>,
+  usedIds: Set<string>,
 ) {
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index];
@@ -55,9 +55,13 @@ function collectHeadingsFromNodes(
       const text = extractInlineText(node.content);
       if (!text) continue;
       const baseId = `report-heading-${createHeadingSlug(text, headings.length + 1)}`;
-      const count = (seenBaseIds.get(baseId) ?? 0) + 1;
-      seenBaseIds.set(baseId, count);
-      const id = count === 1 ? baseId : `${baseId}-${count}`;
+      let id = baseId;
+      let suffix = 2;
+      while (usedIds.has(id)) {
+        id = `${baseId}-${suffix}`;
+        suffix += 1;
+      }
+      usedIds.add(id);
       headings.push({
         id,
         text,
@@ -77,7 +81,7 @@ function collectHeadingsFromNodes(
         nodePath,
         headings,
         headingIdsByPath,
-        seenBaseIds,
+        usedIds,
       );
     }
   }
@@ -89,7 +93,7 @@ function collectHeadingsFromBlock(
   depth: number,
   headings: ReportHeading[],
   headingIdsByPath: Map<string, string>,
-  seenBaseIds: Map<string, number>,
+  usedIds: Set<string>,
 ) {
   if (depth > MAX_REPORT_NESTING) return;
   const rowChildren =
@@ -113,7 +117,7 @@ function collectHeadingsFromBlock(
         depth + 1,
         headings,
         headingIdsByPath,
-        seenBaseIds,
+        usedIds,
       );
     }
     return;
@@ -127,14 +131,14 @@ function collectHeadingsFromBlock(
     blockPath,
     headings,
     headingIdsByPath,
-    seenBaseIds,
+    usedIds,
   );
 }
 
 export function extractReportHeadings(jsonl: string): ExtractedReportHeadings {
   const headings: ReportHeading[] = [];
   const headingIdsByPath = new Map<string, string>();
-  const seenBaseIds = new Map<string, number>();
+  const usedIds = new Set<string>();
 
   const lines = jsonl.split("\n");
   for (let index = 0; index < lines.length; index++) {
@@ -146,7 +150,7 @@ export function extractReportHeadings(jsonl: string): ExtractedReportHeadings {
       0,
       headings,
       headingIdsByPath,
-      seenBaseIds,
+      usedIds,
     );
   }
 
