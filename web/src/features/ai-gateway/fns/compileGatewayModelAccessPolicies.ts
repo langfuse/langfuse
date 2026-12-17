@@ -2,7 +2,6 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
   GATEWAY_REASONING_LEVELS,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
 import type {
   GatewayPolicyRequestOptions,
@@ -164,7 +163,7 @@ function rawPatternsMatchSlug(
   for (const pattern of patterns) {
     if (pattern.length === 0) continue;
     const lower = pattern.toLowerCase();
-    if (isGatewayModelExcludePattern(lower)) {
+    if (lower.startsWith("-")) {
       const term = lower.slice(1);
       if (term.length > 0 && matchesGatewayGlob(term, lowerSlug)) {
         return false;
@@ -194,7 +193,7 @@ function compilePolicies(
     const globExcludes: string[] = [];
     for (const pattern of patterns) {
       const lower = pattern.toLowerCase();
-      if (isGatewayModelExcludePattern(lower)) {
+      if (lower.startsWith("-")) {
         const term = lower.slice(1);
         if (term.length === 0) continue;
         if (term.includes("*")) {
