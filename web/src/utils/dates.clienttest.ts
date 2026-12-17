@@ -3,7 +3,7 @@
 // @vitest-environment jsdom
 
 import { describe, it, expect } from "vitest";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 
 describe("formatCompactRelativeTime", () => {
