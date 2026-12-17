@@ -123,6 +123,25 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
     },
   ).data?.name;
 
+  const hasInitializedMessages = useRef(false);
+  useEffect(() => {
+    if (hasInitializedMessages.current) return;
+    hasInitializedMessages.current = true;
+
+    if (shouldLoadPlaygroundCache && playgroundCache) {
+      form.setValue("type", PromptType.Chat);
+      setInitialMessages(playgroundCache.messages);
+    } else if (initialPrompt?.type === PromptType.Chat) {
+      setInitialMessages(initialPrompt.prompt);
+    }
+  }, [playgroundCache, initialPrompt, form, shouldLoadPlaygroundCache]);
+
+  usePromptNameValidation({
+    currentName,
+    allPrompts,
+    form,
+  });
+
   const formId = initialPrompt
     ? `prompt-edit:${initialPrompt.id}`
     : "prompt-new";
@@ -147,7 +166,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
     },
   });
 
-  function onSubmit(values: NewPromptFormSchemaType) {
+  const onSubmit = (values: NewPromptFormSchemaType) => {
     capture(
       initialPrompt ? "prompts:update_form_submit" : "prompts:new_form_submit",
       {
@@ -194,26 +213,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
         }
       })
       .catch((error) => reportTrpcErrorWithoutToast(error, "prompts"));
-  }
-
-  const hasInitializedMessages = useRef(false);
-  useEffect(() => {
-    if (hasInitializedMessages.current) return;
-    hasInitializedMessages.current = true;
-
-    if (shouldLoadPlaygroundCache && playgroundCache) {
-      form.setValue("type", PromptType.Chat);
-      setInitialMessages(playgroundCache.messages);
-    } else if (initialPrompt?.type === PromptType.Chat) {
-      setInitialMessages(initialPrompt.prompt);
-    }
-  }, [playgroundCache, initialPrompt, form, shouldLoadPlaygroundCache]);
-
-  usePromptNameValidation({
-    currentName,
-    allPrompts,
-    form,
-  });
+  };
 
   return (
     <Form {...form}>
