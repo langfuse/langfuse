@@ -48,7 +48,6 @@ import { useStore } from "zustand";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
 import type { TableAction } from "@/src/features/table/types";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { Pen, Trash } from "@langfuse/icons";
 
 type DatasetTableRow = {
@@ -131,14 +130,6 @@ function DatasetsMultiSelectActionMenu({
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
   const deleteManyMutation = api.datasets.deleteMany.useMutation({
-    onSuccess: () => {
-      showSuccessToast({
-        operation: "dataset.bulk_delete",
-        title: "Datasets deleted",
-        description:
-          "Selected datasets will be deleted. Associated run items and media links are cleaned up asynchronously.",
-      });
-    },
     onSettled: () => {
       utils.datasets.invalidate();
     },

@@ -70,7 +70,6 @@ import type { RouterOutput } from "@/src/utils/types";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { cn } from "@/src/utils/tailwind";
 import { BatchExportTableButton } from "@/src/components/BatchExportTableButton";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
 import type { TableAction } from "@/src/features/table/types";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
@@ -371,14 +370,6 @@ export default function ScoresTable({
   });
 
   const scoreDeleteMutation = api.scores.deleteMany.useMutation({
-    onSuccess: () => {
-      showSuccessToast({
-        operation: "score.bulk_delete",
-        title: "Scores deleted",
-        description:
-          "Selected scores will be deleted. Scores are removed asynchronously and may continue to be visible for up to 15 minutes.",
-      });
-    },
     onSettled: () => {
       utils.scores.all.invalidate();
       utils.scores.allFromEvents.invalidate();

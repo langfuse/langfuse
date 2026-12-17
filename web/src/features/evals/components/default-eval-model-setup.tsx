@@ -4,9 +4,13 @@ import { ModelParameters } from "@/src/components/ModelParameters";
 import { CardContent, Card } from "@/src/components/ui/card";
 import { useModelParams } from "@/src/features/playground/page/hooks/useModelParams";
 import { Button } from "@/src/components/ui/button";
-import { api } from "@/src/utils/api";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import type { ToastOperation } from "@/src/features/notifications/toastAnalytics";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useEvaluationModel } from "@/src/features/evals/hooks/useEvaluationModel";
 import { DeleteEvaluationModelButton } from "@/src/components/deleteButton";
 import { ManageDefaultEvalModel } from "@/src/features/evals/components/ManageDefaultEvalModel";
@@ -21,20 +25,12 @@ import { getFinalModelParams } from "@/src/utils/getFinalModelParams";
 import { Pencil } from "@langfuse/icons";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 
-type DefaultEvalModelSuccessMessage = {
-  operation: ToastOperation;
-  title: string;
-  description: string;
-};
-
 function useDefaultEvalModelSetup({
   projectId,
   onSuccess,
-  successMessage,
 }: {
   projectId: string;
   onSuccess?: () => void;
-  successMessage: DefaultEvalModelSuccessMessage;
 }) {
   const utils = api.useUtils();
   const [formError, setFormError] = useState<string | null>(null);
@@ -62,18 +58,23 @@ function useDefaultEvalModelSetup({
   const { mutateAsync: upsertDefaultModel, isPending: isUpsertLoading } =
     api.defaultLlmModel.upsertDefaultModel.useMutation({
       onSuccess: () => {
-        showSuccessToast(successMessage);
-
         utils.defaultLlmModel.fetchDefaultModel.invalidate({ projectId });
         setFormError(null);
         onSuccess?.();
       },
       onError: (error) => {
-        setFormError(error.message);
+        reportTrpcErrorWithoutToast(error, "evals");
+        setFormError(
+          formatActionError(
+            error,
+            "Couldn't save default evaluation model. Try again.",
+          ),
+        );
       },
     });
 
   const executeUpsertMutation = async () => {
+    setFormError(null);
     await upsertDefaultModel({
       projectId,
       provider: modelParams.provider.value,
@@ -122,11 +123,9 @@ function DefaultEvalModelFields({
       <p className="text-muted-foreground text-xs">
         Select a model which supports function calling.
       </p>
-      {setup.formError ? (
-        <p className={errorClassName}>
-          <span className="font-bold">Error:</span> {setup.formError}
-        </p>
-      ) : null}
+      <div className={errorClassName}>
+        <FormError message={setup.formError} announce />
+      </div>
     </>
   );
 }
@@ -144,11 +143,6 @@ export function DefaultEvalModelSetup({
     onSuccess: () => {
       setIsEditing(false);
       onSuccess?.();
-    },
-    successMessage: {
-      operation: "evaluation_model.update",
-      title: "Default evaluation model updated",
-      description: "All running evaluators will use the new model.",
     },
   });
 
@@ -229,6 +223,7 @@ export function DefaultEvalModelSetup({
                     projectId={projectId}
                     isLoading={setup.isUpsertLoading}
                     error={setup.formError ?? undefined}
+                    onAfterDismiss={() => setup.setFormError(null)}
                     executeUpsertMutation={setup.executeUpsertMutation}
                   />
                 ) : (
@@ -236,7 +231,11 @@ export function DefaultEvalModelSetup({
                     disabled={
                       !setup.hasWriteAccess || !setup.modelParams.provider.value
                     }
-                    onClick={setup.executeUpsertMutation}
+                    onClick={() => {
+                      setup.executeUpsertMutation().catch((error) => {
+                        reportNonTrpcError(error, "evals");
+                      });
+                    }}
                   >
                     Save
                   </Button>
@@ -260,11 +259,6 @@ export function InlineDefaultEvalModelSetup({
   const setup = useDefaultEvalModelSetup({
     projectId,
     onSuccess,
-    successMessage: {
-      operation: "evaluation_model.set",
-      title: "Default evaluation model set",
-      description: "LLM-as-a-judge evaluators can now use this model.",
-    },
   });
 
   if (setup.isDefaultModelLoading) {
@@ -283,7 +277,11 @@ export function InlineDefaultEvalModelSetup({
         <Button
           loading={setup.isUpsertLoading}
           disabled={!setup.hasWriteAccess || !setup.modelParams.provider.value}
-          onClick={setup.executeUpsertMutation}
+          onClick={() => {
+            setup.executeUpsertMutation().catch((error) => {
+              reportNonTrpcError(error, "evals");
+            });
+          }}
         >
           Save and continue
         </Button>
@@ -296,11 +294,13 @@ function UpdateButton({
   projectId,
   isLoading,
   error,
+  onAfterDismiss,
   executeUpsertMutation,
 }: {
   projectId: string;
   isLoading: boolean;
   error?: string;
+  onAfterDismiss: () => void;
   executeUpsertMutation: () => Promise<void>;
 }) {
   const hasWriteAccess = useHasProjectAccess({
@@ -317,6 +317,7 @@ function UpdateButton({
       variant="default"
       loading={isLoading}
       error={error}
+      onAfterDismiss={onAfterDismiss}
       onConfirm={executeUpsertMutation}
     >
       {({ openDialog }) => (
