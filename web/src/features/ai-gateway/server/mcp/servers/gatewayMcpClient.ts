@@ -123,6 +123,7 @@ export async function withGatewayMcpClient<T>(
     const method = (init?.method ?? "GET").toUpperCase();
     // Skip idle standalone GET SSE streams during short-lived discovery/verification.
     if (method === "GET") return new Response(null, { status: 405 });
+    if (method !== "DELETE" && terminal.error) throw terminal.error;
 
     // Best-effort DELETE teardown uses its own live signal because the SDK
     // closes its transport AbortController when initialization fails.
@@ -186,7 +187,7 @@ export async function withGatewayMcpClient<T>(
     // During negotiation, skip legacy fallback on gateway self-loops, modern
     // header-metadata errors (-32020/-32021), or -32022 listing 2026-07-28.
     if (!connected && bounded.status === 400) {
-      const text = await bounded.text().catch(() => "");
+      const text = await bounded.text();
       if (isNonFallback400(text)) {
         fail(
           { kind: "http", status: 400 },
