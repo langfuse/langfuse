@@ -1,24 +1,42 @@
 import { Check } from "@langfuse/icons";
 
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { cn } from "@/src/utils/tailwind";
+import { SETUP_STEP_LABELS } from "../../constants/setupSteps";
 
-const STEPS = ["Pick target", "Set up", "First trace"] as const;
+type SetupStepsProps =
+  | { isLoading: true }
+  | {
+      isLoading: false;
+      /** 1 while choosing what to trace, 2 while setting up; once set up, the third step says it waits for the first trace. */
+      current: 1 | 2;
+      /** Set once a target is picked: step 1 becomes a button back to the choice. */
+      onBack?: () => void;
+    };
 
-type SetupStepsProps = {
-  /** 1 while choosing what to trace, 2 while setting up; once set up, the third step says it waits for the first trace. */
-  current: 1 | 2;
-  /** Set once a target is picked: step 1 becomes a button back to the choice. */
-  onBack?: () => void;
-};
-
-/** Three quiet steps to a first trace; the last one carries the still "waiting" status. */
-export function SetupSteps({ current, onBack }: SetupStepsProps) {
+/** Three quiet steps to a first trace; the last one carries the still "waiting" status. While loading, the same strip in grey. */
+export function SetupSteps(props: SetupStepsProps) {
   return (
     <ol
-      aria-label="Your first trace"
+      aria-label={props.isLoading ? undefined : "Your first trace"}
+      aria-hidden={props.isLoading}
       className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-x-0"
     >
-      {STEPS.map((label, index) => {
+      {SETUP_STEP_LABELS.map((label, index) => {
+        if (props.isLoading) {
+          return (
+            <li key={label} className="flex items-center">
+              {index > 0 ? (
+                <span className="bg-border mx-1.5 hidden h-px w-3 sm:block" />
+              ) : null}
+              <span className="inline-flex h-7 items-center gap-1.5 text-xs">
+                <span className="bg-skeleton size-5 rounded-sm" />
+                <SkeletonText text={label} />
+              </span>
+            </li>
+          );
+        }
+        const { current, onBack } = props;
         const number = index + 1;
         const isDone = number < current;
         const isCurrent = number === current;

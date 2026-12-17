@@ -78,7 +78,8 @@ type TracingSetupActions = {
   onAfterManualLinkClick: (link: GuideLink) => void;
 };
 
-export type TracingSetupProps = {
+/** What the setup shows once it is known to be the screen to show. */
+export type ReadyTracingSetupProps = {
   state: TracingSetupState;
   /** The project's id, which is also its public key. */
   projectId: string;
@@ -97,9 +98,14 @@ export type TracingSetupProps = {
   actions: TracingSetupActions;
 };
 
+/** Loading stands in for the choice only, so it takes no state, keys or actions. */
+export type TracingSetupProps =
+  | { isLoading: true }
+  | ({ isLoading: false } & ReadyTracingSetupProps);
+
 /** What a step list gets: the setup's props with the state narrowed to the setup step. */
 export type SetupStepsProps = Pick<
-  TracingSetupProps,
+  ReadyTracingSetupProps,
   | "projectId"
   | "keys"
   | "baseUrl"

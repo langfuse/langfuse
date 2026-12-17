@@ -23,4 +23,18 @@ describe("setupVisitStore", () => {
       isFirstTraceReported: true,
     });
   });
+
+  it("waits from a project's first check start on every page, apart per project", () => {
+    const { actions } = useSetupVisitStore.getState();
+    actions.startCheck("p1", 1_000);
+    actions.startCheck("p1", 2_500);
+    actions.startCheck("p2", 2_000);
+    const state = useSetupVisitStore.getState();
+    expect(selectVisit("p1")(state).checkStartedAt).toBe(1_000);
+    expect(selectVisit("p2")(state).checkStartedAt).toBe(2_000);
+    actions.endCheck("p1");
+    expect(
+      selectVisit("p1")(useSetupVisitStore.getState()).checkStartedAt,
+    ).toBeNull();
+  });
 });

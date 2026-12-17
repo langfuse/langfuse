@@ -9,7 +9,11 @@ import { INITIAL_TRACING_SETUP } from "./constants/initialTracingSetup";
 import { tracingSetupReducer } from "./fns/tracingSetupReducer";
 import Page from "@/src/components/layouts/Page";
 import { TracingSetup } from "./TracingSetup";
-import type { ProjectKeys, TracingSetupState } from "./types";
+import type {
+  ProjectKeys,
+  TracingSetupProps,
+  TracingSetupState,
+} from "./types";
 
 const keyHint = (roleSelectionEnabled: boolean) => ({
   ...onboardingApiKeyHint(roleSelectionEnabled),
@@ -31,6 +35,7 @@ const actions = {
 const PROJECT_ID = "cm1c3c3684project";
 
 const base = {
+  isLoading: false as const,
   projectId: PROJECT_ID,
   keys: { status: "none" } as ProjectKeys,
   baseUrl: "https://cloud.langfuse.com",
@@ -58,6 +63,12 @@ const READY: ProjectKeys = {
     publicKey: PROJECT_ID,
     secretKey: "sk-lf-e53b07a1-4c2b-6a09",
   },
+};
+
+/** Every story but Loading renders the ready setup. */
+const ready = (args: TracingSetupProps) => {
+  if (args.isLoading) throw new Error("This story renders the ready setup.");
+  return args;
 };
 
 const meta = preview.meta({ component: TracingSetup });
@@ -97,7 +108,8 @@ export const Playground = meta.story({
     manageKeysHref: { table: { disable: true } },
     actions: { table: { disable: true } },
   },
-  render: function Render(args) {
+  render: function Render(storyArgs) {
+    const args = ready(storyArgs);
     const [state, dispatch] = useReducer(
       tracingSetupReducer,
       INITIAL_TRACING_SETUP,
@@ -140,6 +152,10 @@ export const Playground = meta.story({
       />
     );
   },
+});
+
+export const Loading = meta.story({
+  args: { isLoading: true },
 });
 
 export const Choice = meta.story({
@@ -236,9 +252,9 @@ export const KeysNoAccess = meta.story({
 export const KeysReadFailed = meta.story({
   name: "(Test) A failed key read offers Try again",
   args: { ...base, state: setup({}), keys: { status: "error" } },
-  play: async ({ canvas, userEvent, args }) => {
+  play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-    await expect(args.actions.onRetryKeys).toHaveBeenCalled();
+    await expect(actions.onRetryKeys).toHaveBeenCalled();
   },
 });
 
@@ -300,7 +316,8 @@ export const InTracesPage = meta.story({
 export const TestWalkthrough = meta.story({
   name: "(Test) From the choice to the keys",
   args: { ...base, state: INITIAL_TRACING_SETUP },
-  render: function Render(args) {
+  render: function Render(storyArgs) {
+    const args = ready(storyArgs);
     const [state, dispatch] = useReducer(
       tracingSetupReducer,
       INITIAL_TRACING_SETUP,
@@ -328,7 +345,7 @@ export const TestWalkthrough = meta.story({
       />
     );
   },
-  play: async ({ canvas, canvasElement, userEvent, args }) => {
+  play: async ({ canvas, canvasElement, userEvent }) => {
     await userEvent.click(
       canvas.getByRole("button", { name: "Set up tracing" }),
     );
@@ -415,7 +432,7 @@ export const TestWalkthrough = meta.story({
     await waitFor(() =>
       expect(canvas.getByText("~/.codex/langfuse.json")).toBeVisible(),
     );
-    await expect(args.actions.onOpenIn).not.toHaveBeenCalled();
+    await expect(actions.onOpenIn).not.toHaveBeenCalled();
   },
 });
 
@@ -466,15 +483,67 @@ export const TestSecretStaysMasked = meta.story({
 export const TestOpenInRemembered = meta.story({
   name: "(Test) The remembered tool opens in one click",
   args: { ...base, state: setup({}), keys: READY, rememberedTool: "cursor" },
-  play: async ({ canvas, userEvent, args }) => {
+  play: async ({ canvas, userEvent }) => {
     await userEvent.click(
       canvas.getByRole("button", { name: "Open in Cursor" }),
     );
-    await expect(args.actions.onOpenIn).toHaveBeenCalledWith(
+    await expect(actions.onOpenIn).toHaveBeenCalledWith(
       "cursor",
       expect.stringMatching(
         /^cursor:\/\/anysphere\.cursor-deeplink\/prompt\?text=Install%2520the%2520Langfuse/,
       ),
     );
+  },
+});
+
+/** The blocks a viewer would see jump if the loading state and the choice disagreed. */
+const CHOICE_BLOCKS = [
+  "header h2",
+  "header div > p",
+  "header ol",
+  "section > div.grid",
+  "article:nth-of-type(1)",
+  "div.grid > article:last-child",
+];
+
+const offsetIn = (section: Element, selector: string) => {
+  const box = section.querySelector(selector)?.getBoundingClientRect();
+  const origin = section.getBoundingClientRect();
+  if (!box) throw new Error(`no ${selector}`);
+  return {
+    x: box.x - origin.x,
+    y: box.y - origin.y,
+    width: box.width,
+    height: box.height,
+  };
+};
+
+export const TestLoadingLinesUpWithTheChoice = meta.story({
+  name: "(Test) Loading lines up with the choice, block by block",
+  args: { ...base, state: INITIAL_TRACING_SETUP },
+  render: (args) => (
+    <div className="grid">
+      <div className="col-start-1 row-start-1" data-loading>
+        <TracingSetup isLoading />
+      </div>
+      <div className="invisible col-start-1 row-start-1" data-choice>
+        <TracingSetup {...args} />
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const loading = canvasElement.querySelector("[data-loading] section");
+    const choice = canvasElement.querySelector("[data-choice] section");
+    if (!loading || !choice) throw new Error("both sections render");
+    for (const block of CHOICE_BLOCKS) {
+      const want = offsetIn(choice, block);
+      const got = offsetIn(loading, block);
+      for (const side of ["x", "y", "width", "height"] as const) {
+        await expect(
+          Math.abs(got[side] - want[side]),
+          `${block} ${side}`,
+        ).toBeLessThan(1);
+      }
+    }
   },
 });
