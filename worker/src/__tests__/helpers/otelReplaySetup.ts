@@ -96,6 +96,8 @@ export function configureDefaultOtelReplayMocks(): void {
     collectTraceActivity: vi.fn(),
     flushTraceActivity: vi.fn().mockResolvedValue(undefined),
     traceTranscriptRules: Promise.resolve([]),
+    collectSessionActivity: vi.fn(),
+    flushSessionActivity: vi.fn().mockResolvedValue(undefined),
   }));
   otelReplayMocks.scheduleObservationEvals.mockResolvedValue(undefined);
 }
