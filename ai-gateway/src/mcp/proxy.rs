@@ -42,7 +42,7 @@ use super::{
         jsonrpc_has_error, jsonrpc_has_result, needs_capability_response_filtering,
         parse_mcp_request, validate_delete_headers, validate_http_headers,
     },
-    sse::{SseRelayConfig, SseResponseFilter, relay_sse_response},
+    sse::{SseRelayConfig, relay_sse_response},
     telemetry::McpTelemetrySession,
 };
 
@@ -713,21 +713,17 @@ async fn forward_mcp_request(
     }
 
     let is_sse = is_sse_content_type(upstream_response.headers());
-    let buffer_sse_for_tool_policy = is_sse
-        && upstream_response.status().is_success()
-        && parsed.method == "tools/list"
-        && !resolved
-            .tool_policy()
-            .is_unrestricted(resolved.server().name());
-    if is_sse && !buffer_sse_for_tool_policy {
+    if is_sse
+        && (!upstream_response.status().is_success()
+            || !needs_response_filtering(&parsed.method, resolved.server(), resolved.tool_policy()))
+    {
         let config = build_sse_relay_config(
             &upstream_response,
-            resolved.server(),
             &parsed,
             &session_binding,
             execution_limits,
         );
-        return relay_sse_response(upstream_response, reservation, telemetry_session, config).await;
+        return relay_sse_response(upstream_response, reservation, telemetry_session, config);
     }
 
     let response_ctx = BufferedResponseContext {
@@ -751,18 +747,11 @@ async fn forward_mcp_request(
 
 fn build_sse_relay_config(
     upstream_response: &reqwest::Response,
-    server: &McpServerTarget,
     req_info: &ParsedMcpRequest,
     session_binding: &McpSessionBinding<'_>,
     execution_limits: crate::config::ExecutionLimits,
 ) -> SseRelayConfig {
     let is_success = upstream_response.status().is_success();
-    let filter = (is_success && needs_capability_response_filtering(&req_info.method, server))
-        .then(|| SseResponseFilter {
-            method: req_info.method.clone(),
-            expected_id: req_info.id.clone(),
-            server: server.clone(),
-        });
     SseRelayConfig {
         protocol_version: is_success.then_some(req_info.protocol_version).flatten(),
         session_id: session_binding.wrap_for_post(
@@ -770,7 +759,6 @@ fn build_sse_relay_config(
             req_info,
             is_success,
         ),
-        filter,
         max_execution_time: execution_limits.max_execution_time,
         stall_timeout: execution_limits.stall_timeout,
     }
@@ -943,6 +931,7 @@ async fn handle_buffered_upstream_response(
         inference,
         upstream_response,
         ctx.is_sse,
+        ctx.req_info.id.as_ref(),
         remaining_budget(telemetry_session.started(), ctx.execution_limits),
         &mut reservation,
     )
@@ -1349,6 +1338,7 @@ async fn read_buffered_payload(
     inference: &InferenceService,
     upstream_response: reqwest::Response,
     is_sse: bool,
+    expected_id: Option<&Value>,
     timeout: Duration,
     reservation: &mut MemoryReservation,
 ) -> Result<Vec<u8>, (StatusCode, &'static str, &'static str)> {
@@ -1357,8 +1347,14 @@ async fn read_buffered_payload(
             .await
             .map_err(UpstreamReadError::details);
     }
-    match read_bounded_sse_json_rpc_payload(inference, upstream_response, timeout, reservation)
-        .await
+    match read_bounded_sse_json_rpc_payload(
+        inference,
+        upstream_response,
+        expected_id,
+        timeout,
+        reservation,
+    )
+    .await
     {
         Ok(Some(bytes)) => Ok(bytes),
         Ok(None) => Err((
@@ -1376,6 +1372,7 @@ async fn read_buffered_payload(
 async fn read_bounded_sse_json_rpc_payload(
     inference: &InferenceService,
     mut response: reqwest::Response,
+    expected_id: Option<&Value>,
     timeout: Duration,
     reservation: &mut MemoryReservation,
 ) -> Result<Option<Vec<u8>>, UpstreamReadError> {
@@ -1412,7 +1409,7 @@ async fn read_bounded_sse_json_rpc_payload(
                 return Err(UpstreamReadError::Transport);
             }
             if let Some(found) =
-                find_json_rpc_response_event(inference, &mut pending_events).await?
+                find_json_rpc_response_event(inference, &mut pending_events, expected_id).await?
             {
                 return Ok(Some(found));
             }
@@ -1426,7 +1423,7 @@ async fn read_bounded_sse_json_rpc_payload(
         if decoder.incomplete {
             return Err(UpstreamReadError::Transport);
         }
-        find_json_rpc_response_event(inference, &mut pending_events).await
+        find_json_rpc_response_event(inference, &mut pending_events, expected_id).await
     })
     .await
     .map_err(|_| UpstreamReadError::Timeout)?
@@ -1435,12 +1432,14 @@ async fn read_bounded_sse_json_rpc_payload(
 async fn find_json_rpc_response_event(
     inference: &InferenceService,
     pending_events: &mut Vec<Vec<u8>>,
+    expected_id: Option<&Value>,
 ) -> Result<Option<Vec<u8>>, UpstreamReadError> {
     for payload in pending_events.drain(..) {
         let len = payload.len();
+        let expected_id_owned = expected_id.cloned();
         let (matched, payload) = inference
             .run_cpu(CpuJob::ParseRequest, CpuClass::Standard, len, move || {
-                let matched = is_json_rpc_response_payload(&payload);
+                let matched = is_json_rpc_response_payload(&payload, expected_id_owned.as_ref());
                 (matched, payload)
             })
             .await

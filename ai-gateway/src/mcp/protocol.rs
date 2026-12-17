@@ -714,6 +714,7 @@ pub(crate) fn filter_upstream_json_response(
 
 #[derive(Deserialize)]
 struct RawRpcProbe<'a> {
+    id: Option<Value>,
     #[serde(borrow)]
     result: Option<&'a RawValue>,
     #[serde(borrow)]
@@ -721,11 +722,15 @@ struct RawRpcProbe<'a> {
 }
 
 /// Returns `true` when an SSE event's `data` payload is a JSON-RPC response
-/// (`result` or `error`), ignoring empty priming events and notifications.
-pub(crate) fn is_json_rpc_response_payload(payload: &[u8]) -> bool {
+/// (`result` or `error`) matching `expected_id` when supplied, ignoring empty
+/// priming events, notifications, and unrelated response IDs.
+pub(crate) fn is_json_rpc_response_payload(payload: &[u8], expected_id: Option<&Value>) -> bool {
     !payload.trim_ascii().is_empty()
-        && serde_json::from_slice::<RawRpcProbe<'_>>(payload)
-            .is_ok_and(|probe| probe.result.is_some() || probe.error.is_some())
+        && serde_json::from_slice::<RawRpcProbe<'_>>(payload).is_ok_and(|probe| {
+            let has_outcome = probe.result.is_some_and(|raw| raw.get() != "null")
+                || probe.error.is_some_and(|raw| raw.get() != "null");
+            has_outcome && expected_id.is_none_or(|id| probe.id.as_ref() == Some(id))
+        })
 }
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of

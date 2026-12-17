@@ -1840,16 +1840,6 @@ fn header_str(headers: &axum::http::HeaderMap, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-async fn read_sse_json(response: reqwest::Response) -> Value {
-    let text = response.text().await.unwrap();
-    let line = text
-        .lines()
-        .filter_map(|line| line.strip_prefix("data: "))
-        .find(|line| line.contains("result") || line.contains("error"))
-        .unwrap();
-    serde_json::from_str(line).unwrap()
-}
-
 struct McpTestClient {
     http: reqwest::Client,
     endpoint: String,
@@ -2592,13 +2582,18 @@ async fn hardens_sse_filtering_legacy_client_responses_version_downgrades_and_ga
     let gateway = TestGateway::start(&web.url).await;
     let mcp = McpTestClient::new(&gateway.url);
 
-    // 1. SSE initialize strips disabled prompts, keeps tools + HMAC-wrapped Mcp-Session-Id.
+    // 1. SSE initialize is decoded via the shared SSE reader, strips disabled prompts,
+    //    keeps tools, and emits an HMAC-wrapped Mcp-Session-Id.
     let sse_init = mcp
         .init("lg_test_key", json!("sse-ok"), "2025-11-25", None)
         .await;
     let wrapped_sse_sid = header_str(sse_init.headers(), "mcp-session-id").unwrap();
     assert!(wrapped_sse_sid.starts_with("lf1.") && wrapped_sse_sid.ends_with(".sess-sse-1"));
-    let sse_caps = read_sse_json(sse_init).await["result"]["capabilities"].clone();
+    assert_eq!(
+        sse_init.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/json"
+    );
+    let sse_caps = read_json(sse_init).await["result"]["capabilities"].clone();
     assert!(sse_caps.get("tools").is_some() && sse_caps.get("prompts").is_none());
 
     // 2. Legacy client JSON-RPC response forwards unwrapped Mcp-Session-Id (202); modern rejects (400).
@@ -2636,27 +2631,22 @@ async fn hardens_sse_filtering_legacy_client_responses_version_downgrades_and_ga
         read_json(mcp.init("lg_test_key", json!(2), "2025-06-18", None).await).await["error"]["code"],
         -32022
     );
-    for (id, is_sse) in [
-        ("downgrade", false),
-        ("downgrade-sse", true),
-        ("bom-init-sse", true),
-        ("null-err-init", false),
+    for id in [
+        "downgrade",
+        "downgrade-sse",
+        "bom-init-sse",
+        "null-err-init",
     ] {
         let res = mcp.init("lg_test_key", json!(id), "2025-11-25", None).await;
         assert!(res.headers().get("mcp-session-id").is_none());
-        let body = if is_sse {
-            read_sse_json(res).await
-        } else {
-            read_json(res).await
-        };
-        assert_eq!(body["error"]["code"], -32022);
+        assert_eq!(read_json(res).await["error"]["code"], -32022);
     }
     for (id, expected_status) in [
         ("non-2xx", StatusCode::INTERNAL_SERVER_ERROR),
         ("empty-200", StatusCode::BAD_GATEWAY),
         ("array-200", StatusCode::BAD_GATEWAY),
         ("dup-sid", StatusCode::OK),
-        ("oversized-sse", StatusCode::OK),
+        ("oversized-sse", StatusCode::BAD_GATEWAY),
         ("decoy-sse", StatusCode::OK),
     ] {
         let res = mcp.init("lg_test_key", json!(id), "2025-11-25", None).await;
@@ -2669,7 +2659,7 @@ async fn hardens_sse_filtering_legacy_client_responses_version_downgrades_and_ga
         .await;
     assert!(primed.headers().get("mcp-session-id").is_some());
     assert!(
-        read_sse_json(primed).await["result"]["capabilities"]
+        read_json(primed).await["result"]["capabilities"]
             .get("prompts")
             .is_none()
     );
@@ -2682,7 +2672,7 @@ async fn hardens_sse_filtering_legacy_client_responses_version_downgrades_and_ga
             &json!({"jsonrpc": "2.0", "id": "discover-sse", "method": "server/discover"}),
         )
         .await;
-    let discover_caps = read_sse_json(discover_sse).await["result"]["capabilities"].clone();
+    let discover_caps = read_json(discover_sse).await["result"]["capabilities"].clone();
     assert!(discover_caps.get("tools").is_some() && discover_caps.get("prompts").is_none());
 
     assert_protocol_and_completion_gates(&mcp).await;
