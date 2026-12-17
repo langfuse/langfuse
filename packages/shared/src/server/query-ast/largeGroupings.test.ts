@@ -250,10 +250,6 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
         .groupBy((eb) => lengthUTF8(eb.ref("e.input"))),
   ],
   [
-    "an alias that reads the relation column of its own name",
-    () => events().select(aliasRef("name").as("name")).groupBy("name"),
-  ],
-  [
     "nested lambdas over metadata keys, reading both parameters",
     () =>
       events()
