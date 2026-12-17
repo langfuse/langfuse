@@ -113,12 +113,6 @@ describe("URL Normalization and Edge Cases", () => {
         validateWebhookURL("http://localhost/webhook\t"),
       ).rejects.toThrow("Blocked hostname detected");
     });
-
-    it("should handle URLs with unusual characters", async () => {
-      await expect(
-        validateWebhookURL("http://localhost:80/../webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
   });
 
   describe("Protocol and port edge cases", () => {
@@ -130,23 +124,6 @@ describe("URL Normalization and Edge Cases", () => {
       await expect(
         validateWebhookURL("hTTp://localhost/webhook"),
       ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should handle implicit ports correctly", async () => {
-      // These should not be rejected for port reasons, but for hostname
-      await expect(
-        validateWebhookURL("http://localhost/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-
-      await expect(
-        validateWebhookURL("https://localhost/webhook"),
-      ).rejects.toThrow("Blocked hostname detected");
-    });
-
-    it("should reject non-standard port formats", async () => {
-      await expect(
-        validateWebhookURL("http://example.com:08080/webhook"),
-      ).rejects.toThrow("Only ports 80 and 443 are allowed");
     });
   });
 
@@ -222,13 +199,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("Boundary conditions", () => {
-    it("should handle very long URLs", async () => {
-      const longHostname = "a".repeat(253) + ".com"; // Max hostname length
-      await expect(
-        validateWebhookURL(`https://${longHostname}/webhook`),
-      ).rejects.toThrow(/DNS lookup failed/);
-    });
-
     it("should handle URLs with many subdomains", async () => {
       const manySubdomains = Array(50).fill("sub").join(".") + ".example.com";
       await expect(

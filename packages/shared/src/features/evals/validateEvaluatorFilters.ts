@@ -41,6 +41,7 @@ const TARGET_LABELS: Record<EvalTargetObjectType, string> = {
   [EvalTargetObject.EVENT]: "observation",
   [EvalTargetObject.EXPERIMENT]: "experiment",
   [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "session",
   [EvalTargetObject.TRACE]: "legacy trace",
   [EvalTargetObject.DATASET]: "legacy dataset",
 };
@@ -55,6 +56,8 @@ const getFilterDefinitionForTarget = (
       return { columns: evalDatasetFormFilterCols };
     case EvalTargetObject.TRACE_TRANSCRIPT:
       return traceTranscriptFilterDefinition;
+    case EvalTargetObject.SESSION_TRANSCRIPT:
+      return { columns: [] };
     case EvalTargetObject.EVENT:
       return eventFilterDefinition;
     case EvalTargetObject.EXPERIMENT:

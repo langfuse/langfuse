@@ -610,11 +610,31 @@ describe("GatewayMcpToolCatalogService", () => {
     }
   });
 
-  it("blocks downgraded non-invoke user-scoped fetches", async () => {
+  it("blocks non-admin M2M cold-cache fetches and downgraded non-invoke user-scoped fetches", async () => {
     const fetchFn = vi.fn();
     const { prisma, setServer } = createFakePrisma();
     const { redis } = createFakeRedis();
     const service = new GatewayMcpToolCatalogService(prisma, redis, fetchFn);
+
+    setServer({
+      ...BASE_SERVER,
+      authType: "OAUTH_CLIENT_CREDENTIALS",
+      encryptedCredential: encrypt("m2m-secret"),
+    });
+    await expect(
+      service.listTools({
+        organizationId: "org-1",
+        serverId: "srv-1",
+        userId: "viewer-1",
+        canInvoke: false,
+      }),
+    ).resolves.toEqual({
+      tools: [],
+      syncedAt: null,
+      error:
+        "Tools for this server load after an organization admin refreshes them.",
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
 
     setServer({
       ...BASE_SERVER,
@@ -625,6 +645,7 @@ describe("GatewayMcpToolCatalogService", () => {
         organizationId: "org-1",
         serverId: "srv-1",
         userId: "downgraded-viewer",
+        canManage: false,
         canInvoke: false,
       }),
     ).resolves.toEqual({

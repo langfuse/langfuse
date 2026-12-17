@@ -1,7 +1,7 @@
 import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { limitBy } from "../query-ast/extensions";
+import { dedup } from "../query-ast/extensions";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
@@ -288,13 +288,7 @@ export const getTraceNamesByIds = async (
     .select(["t.id as id", "t.name as name"])
     .where("t.id", "in", traceIds)
     .$if(timestamp != null, (qb) => qb.where("t.timestamp", ">=", timestamp!))
-    .orderBy("t.event_ts", "desc")
-    .$call(
-      limitBy({
-        count: 1,
-        columns: (eb) => [eb.ref("t.id"), eb.ref("t.project_id")],
-      }),
-    );
+    .$call(dedup(["traces"], "latest"));
 
   return queryClickhouseAst(builder, {
     projectId,

@@ -23,8 +23,6 @@ Internal personal previews are registered in `internalFeaturePreviewFlags`; the 
 
 `sessionTranscriptEvals` (Session evals) is an internal personal preview listed only for users who belong to at least one project on the session evals allowlist (`LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS`, Langfuse Cloud only; see `belongsToSessionEvalsProject`). Those users can turn it on and off themselves. Internal view shows it as enabled and disables editing. The self-toggle mutation refuses it to everyone else without Internal view or an existing personal grant.
 
-Unified Trace and Session View uses the same Internal view or existing personal grant access for its preview toggle. It remains an explicit opt-in, including in Internal view and experimental deployments, and requires the events-backed read path.
-
 Organization defaults are evaluated only for the active project or
 organization. They are never copied into users and never unioned across all of
 a user's memberships. A `feature-preview:<flag>:disabled` entry in

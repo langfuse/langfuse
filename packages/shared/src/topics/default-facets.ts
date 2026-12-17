@@ -122,7 +122,14 @@ Examples:
         },
         outputConfig: {
           clustering: { mode: "per_label" },
-          display: { hiddenLabels: ["Neutral"] },
+          display: {
+            hiddenLabels: ["Neutral"],
+            labelColors: {
+              Negative: "pink",
+              Positive: "green",
+              Neutral: "blue",
+            },
+          },
         },
         prompt: `Describe how the end user felt about the responses they got, from an assistant, agent or application, and how they expressed it. Do not describe what the conversation was about.
 
@@ -241,7 +248,17 @@ Examples:
         },
         outputConfig: {
           clustering: { mode: "per_label" },
-          display: { hiddenLabels: ["Completed"] },
+          display: {
+            hiddenLabels: ["Completed"],
+            labelColors: {
+              "Not supported": "violet",
+              Partial: "amber",
+              "Needs input": "blue",
+              Unconfirmed: "teal",
+              Completed: "green",
+              "Not completed": "pink",
+            },
+          },
         },
         prompt: `Describe where this run ended: what was delivered or done, and whether the transcript confirms it.
 

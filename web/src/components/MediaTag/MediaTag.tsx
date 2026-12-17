@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import * as React from "react";
 import {
   SquareArrowOutUpRight,
@@ -259,6 +258,10 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
     const isControlled = open !== undefined;
     const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
     const isOpen = isControlled ? open : uncontrolledOpen;
+    const chipTitle = (() => {
+      if (isOpen) return "";
+      return hasGeneratedLabel ? contentType : chipLabel;
+    })();
 
     const setOpen = React.useCallback(
       (nextOpen: boolean) => {
@@ -366,7 +369,7 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
                 hasGeneratedLabel && "max-w-[10ch]",
               )}
               // Suppress native tooltips while the peek is open.
-              title={isOpen ? "" : hasGeneratedLabel ? contentType : chipLabel}
+              title={chipTitle}
             >
               {chipLabel}
             </span>

@@ -212,6 +212,11 @@ export const GatewayMcpOAuthScopesSchema = z
     "Scopes must be space-separated RFC 6749 scope tokens (printable ASCII without quotes or backslashes).",
   );
 
+export const GatewayMcpOAuthTokenUrlSchema = createHttpUrlSchema(
+  "Token URL",
+  true,
+);
+
 export const GatewayMcpServerAuthInputSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("NONE") }),
   z.object({
@@ -232,6 +237,13 @@ export const GatewayMcpServerAuthInputSchema = z.discriminatedUnion("type", [
     clientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
     scopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
   }),
+  z.object({
+    type: z.literal("OAUTH_CLIENT_CREDENTIALS"),
+    clientId: GatewayMcpOAuthClientIdSchema.optional(),
+    clientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
+    tokenUrl: GatewayMcpOAuthTokenUrlSchema.nullable().optional(),
+    scopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
+  }),
 ]);
 export type GatewayMcpServerAuthInput = z.infer<
   typeof GatewayMcpServerAuthInputSchema
@@ -243,6 +255,7 @@ export const GatewayMcpStoredOAuthConfigSchema = z.object({
   clientId: z.string().min(1).nullable().default(null),
   hasClientSecret: z.boolean().default(false),
   scopes: z.string().min(1).nullable().default(null),
+  tokenUrlOverride: z.string().min(1).nullable().default(null),
   tokenEndpointAuthMethod:
     GatewayMcpOAuthTokenAuthMethodSchema.nullable().default(null),
   revocationEndpointAuthMethod:
@@ -265,6 +278,7 @@ export type GatewayMcpPublicOAuthConfig = {
   clientId: string | null;
   hasClientSecret: boolean;
   scopes: string | null;
+  tokenUrlOverride: string | null;
 };
 
 export type GatewayMcpServerRow = {

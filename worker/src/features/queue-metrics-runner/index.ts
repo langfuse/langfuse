@@ -33,8 +33,10 @@ async function emitPendingHeadAge(
   queue: Queue,
   metricBase: string,
 ): Promise<void> {
-  // Read at most one ID per state and only its timestamp, never the job payload.
+  // Read at most one ID per state and only its times, never the job payload.
   // Retries can re-enter behind newer jobs; this is head age, not a global minimum timestamp.
+  // Measured from the job's last pickup, else from when it was added: a job that
+  // delays itself, as a setup tick does, would otherwise report its whole lifetime.
   const ids = await queue.getRanges(
     ["wait", "prioritized", "paused", "delayed", "active"],
     0,
@@ -42,15 +44,16 @@ async function emitPendingHeadAge(
     true,
   );
   const client = await queue.client;
-  const timestamps = await Promise.all(
-    ids.map((id) => client.hget(queue.toKey(id), "timestamp")),
+  const times = await Promise.all(
+    ids.map((id) => client.hmget(queue.toKey(id), "processedOn", "timestamp")),
   );
   const now = Date.now();
-  const ages = timestamps.flatMap((timestamp) =>
-    timestamp !== null && Number.isFinite(Number(timestamp))
-      ? [now - Number(timestamp)]
-      : [],
-  );
+  const ages = times.flatMap(([processedOn, timestamp]) => {
+    const since = processedOn ?? timestamp;
+    return since !== null && Number.isFinite(Number(since))
+      ? [now - Number(since)]
+      : [];
+  });
   recordGauge(metricBase + ".pending_head_age_ms", Math.max(0, ...ages), {
     unit: "milliseconds",
   });

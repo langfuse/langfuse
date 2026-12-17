@@ -1,3 +1,4 @@
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { useCallback, useMemo } from "react";
 import { Download, SquareArrowOutUpRight } from "@langfuse/icons";
 
@@ -9,7 +10,9 @@ import { createBadgeTableColumn } from "@/src/components/design-system/table/col
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type RouterOutputs } from "@/src/utils/api";
-import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
+
+const formatInvoiceAmount = (amount: number) =>
+  formatUsd(amount, { style: "adaptive" });
 
 export type BillingInvoiceRow = Omit<
   RouterOutputs["cloudBilling"]["getInvoices"]["invoices"][number],
@@ -61,28 +64,28 @@ export function BillingInvoiceTable({
               id: "subscription",
               header: "Subscription",
               size: 110,
-              formatter: costFormatter,
+              formatter: formatInvoiceAmount,
             }),
             createNumberTableColumn<BillingInvoiceRow>({
               accessorFn: (row) => (row.breakdown?.usageCents ?? 0) / 100,
               id: "usage",
               header: "Usage",
               size: 90,
-              formatter: costFormatter,
+              formatter: formatInvoiceAmount,
             }),
             createNumberTableColumn<BillingInvoiceRow>({
               accessorFn: (row) => (row.breakdown?.discountCents ?? 0) / 100,
               id: "discounts",
               header: "Discounts",
               size: 100,
-              formatter: costFormatter,
+              formatter: formatInvoiceAmount,
             }),
             createNumberTableColumn<BillingInvoiceRow>({
               accessorFn: (row) => (row.breakdown?.taxCents ?? 0) / 100,
               id: "tax",
               header: "Tax",
               size: 90,
-              formatter: costFormatter,
+              formatter: formatInvoiceAmount,
             }),
           ]
         : []),
@@ -91,7 +94,7 @@ export function BillingInvoiceTable({
         id: "total",
         header: "Total",
         size: 90,
-        formatter: costFormatter,
+        formatter: formatInvoiceAmount,
       }),
     ],
     [showBreakdownColumns],

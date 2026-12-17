@@ -1775,7 +1775,8 @@ function useCanUseInAppAgent() {
 /** Whether to show Assistant entry points (nav launcher, v4/eval CTAs).
  * Looser than useCanUseInAppAgent: with org AI Features off they still
  * show, and clicking opens the dialog that turns it on. Hidden entirely
- * when the instance-wide switch is off. */
+ * when the instance-wide switch is off. Dashboard prompts (home, new
+ * dashboard, add widget) stay hidden until AI Features is on. */
 export function useIsInAppAgentLauncherVisible() {
   const isAvailable = useContext(InAppAiAgentAvailabilityContext);
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");

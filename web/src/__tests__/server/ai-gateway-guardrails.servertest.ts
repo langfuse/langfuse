@@ -2515,6 +2515,7 @@ describe("aiGateway guardrails tRPC", () => {
     const otherOrgId = await createOrganization();
     const owner = await createUser("Owner");
     const memberInGroup = await createUser("In Group");
+    const memberGroupOnly = await createUser("Group Only");
     const memberOutside = await createUser("Outside Group");
 
     const ownerCaller = createCaller({
@@ -2536,10 +2537,15 @@ describe("aiGateway guardrails tRPC", () => {
       plan: "cloud:enterprise",
     });
 
-    const [inGroupMembership] = await Promise.all([
+    const [inGroupMembership, groupOnlyMembership] = await Promise.all([
       createOrgMembership(prisma, {
         orgId,
         userId: memberInGroup.id,
+        role: Role.MEMBER,
+      }),
+      createOrgMembership(prisma, {
+        orgId,
+        userId: memberGroupOnly.id,
         role: Role.MEMBER,
       }),
       createOrgMembership(prisma, {
@@ -2554,7 +2560,12 @@ describe("aiGateway guardrails tRPC", () => {
         orgId,
         displayName: "Engineering",
         source: "MANUAL",
-        members: { create: [{ orgMembershipId: inGroupMembership.id }] },
+        members: {
+          create: [
+            { orgMembershipId: inGroupMembership.id },
+            { orgMembershipId: groupOnlyMembership.id },
+          ],
+        },
       },
     });
     const otherOrgGroup = await prisma.group.create({
@@ -2570,7 +2581,7 @@ describe("aiGateway guardrails tRPC", () => {
       searchQuery: "Eng",
     });
     expect(search.groups).toEqual([
-      { id: group.id, name: "Engineering", memberCount: 1 },
+      { id: group.id, name: "Engineering", memberCount: 2 },
     ]);
 
     // Non-entitled plans cannot search or assign groups.
@@ -2639,31 +2650,42 @@ describe("aiGateway guardrails tRPC", () => {
       }),
     );
 
-    // Matches once even when both GROUP and USER assignments match, skips outsiders and service keys.
-    const [inGroupKey, outsideKey, serviceKey] = await Promise.all([
-      createKey(orgId, memberInGroup.id),
-      createKey(orgId, memberOutside.id),
-      createKey(orgId, null),
-    ]);
+    // Matches for group-only members, deduplicates GROUP + USER matches, and skips outsiders and service keys.
+    const [inGroupKey, groupOnlyKey, outsideKey, serviceKey] =
+      await Promise.all([
+        createKey(orgId, memberInGroup.id),
+        createKey(orgId, memberGroupOnly.id),
+        createKey(orgId, memberOutside.id),
+        createKey(orgId, null),
+      ]);
     const service = new GatewayGuardrailService(prisma);
-    const [forMember, forOutsider, forService] = await Promise.all([
-      service.resolveForKey({
-        organizationId: orgId,
-        apiKeyId: inGroupKey,
-        userId: memberInGroup.id,
-      }),
-      service.resolveForKey({
-        organizationId: orgId,
-        apiKeyId: outsideKey,
-        userId: memberOutside.id,
-      }),
-      service.resolveForKey({
-        organizationId: orgId,
-        apiKeyId: serviceKey,
-        userId: null,
-      }),
-    ]);
+    const [forMember, forGroupOnlyMember, forOutsider, forService] =
+      await Promise.all([
+        service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: inGroupKey,
+          userId: memberInGroup.id,
+        }),
+        service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: groupOnlyKey,
+          userId: memberGroupOnly.id,
+        }),
+        service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: outsideKey,
+          userId: memberOutside.id,
+        }),
+        service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: serviceKey,
+          userId: null,
+        }),
+      ]);
     expect(forMember.map(({ name }) => name)).toEqual(["Engineering PII"]);
+    expect(forGroupOnlyMember.map(({ name }) => name)).toEqual([
+      "Engineering PII",
+    ]);
     expect(forOutsider).toEqual([]);
     expect(forService).toEqual([]);
   });

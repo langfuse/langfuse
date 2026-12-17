@@ -178,6 +178,7 @@ function TopicFacetPageContent({
       utils.topics.facets.invalidate({ projectId }),
       utils.topics.maps.invalidate({ projectId }),
       utils.topics.currentResults.invalidate({ projectId }),
+      utils.topics.forTrace.invalidate({ projectId }),
       utils.topics.facetUpdates.invalidate({ projectId }),
     ]);
 

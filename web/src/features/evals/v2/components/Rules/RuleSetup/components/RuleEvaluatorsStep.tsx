@@ -18,7 +18,7 @@ import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 
 const RULE_TRACE_UNAVAILABLE_MESSAGES: Record<
@@ -134,7 +134,11 @@ export function RuleEvaluatorsStep({
         <div>
           <div className="flex items-center justify-end gap-1.5">
             <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
-              ≈ {usdFormatter(totalCostUsd, 2, 2)}
+              ≈{" "}
+              {formatUsd(totalCostUsd, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </p>
             <InfoHint
               label="About total estimated LLM costs"

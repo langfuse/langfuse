@@ -9,6 +9,6 @@ Copy from these reads in `clickhouse.ts`:
 - `hasStoredTopicSummaries`: an existence check with `clickhouseSettings`.
 - `getTopicTraceUnitTimeRange`: aggregates (`count()`, `min`, `max`) read as epoch milliseconds. `min` and `max` over zero rows return the epoch, not NULL, so the read returns null when `count()` is 0.
 
-The project filter comes from `queryClickhouseAst`'s `projectId`; never write `project_id = …` yourself. `topics` and `topic_facet_summaries` have no dedup in the registry (`schema.ts`), so a read that needs each row's latest version deduplicates itself (`limitBy`).
+The project filter comes from `queryClickhouseAst`'s `projectId`; never write `project_id = …` yourself. The Topics tables are `perRead` ReplacingMergeTrees in the registry (`schema.ts`), so every select that reads one states its dedup or the compile throws: `dedup([table], "final")`, `dedup(["topics"], "latest")` (only `topics` declares a latest key), or `withoutDedup([table], "<why old versions are fine here>")`. A read that collapses versions itself with `limitBy` still states `withoutDedup`, with the `limitBy` as its reason (`latestTopicVersions`).
 
 Pin each new read's SQL with a case in `clickhouse.golden.test.ts`.

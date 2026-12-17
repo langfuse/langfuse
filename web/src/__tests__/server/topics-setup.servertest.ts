@@ -331,7 +331,7 @@ describe("setTopicsAutomaticProcessing", () => {
     });
   });
 
-  it("turns off and clears a pause without testing the models", async () => {
+  it("dismisses the notice without lifting a provider block or bypassing the next model test", async () => {
     modelsFail();
     const { projectId, setup } = await topicsProject({
       enabled: false,
@@ -344,8 +344,12 @@ describe("setTopicsAutomaticProcessing", () => {
     expect(mocks.generateTopicText).not.toHaveBeenCalled();
     expect(await storedConfig(projectId)).toMatchObject({
       enabled: false,
-      ...clearedBlock,
+      ...pause,
+      blockMessage: null,
     });
+    await expect(
+      setTopicsAutomaticProcessing(projectId, { enabled: true }),
+    ).rejects.toThrow("Invalid API key.");
   });
 
   it("writes sampling only to the named rule", async () => {
