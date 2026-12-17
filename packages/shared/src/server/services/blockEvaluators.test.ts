@@ -1,5 +1,7 @@
 import { EvaluatorBlockReason } from "@prisma/client";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { env } from "../../env";
 
 import {
   blockEvaluator,
@@ -91,6 +93,48 @@ describe("blockEvaluator", () => {
         }),
       }),
     );
+  });
+
+  describe("resolution link", () => {
+    const originalNextAuthUrl = env.NEXTAUTH_URL;
+
+    afterEach(() => {
+      env.NEXTAUTH_URL = originalNextAuthUrl;
+    });
+
+    const notifiedUrl = async () => {
+      updateMany.mockResolvedValue({ count: 1 });
+      await blockEvaluator(params);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(dispatchProjectNotification).toHaveBeenCalledTimes(1);
+      return dispatchProjectNotification.mock.calls[0][0].event.url;
+    };
+
+    it("links to the resolution page", async () => {
+      env.NEXTAUTH_URL = "https://cloud.langfuse.com";
+      expect(await notifiedUrl()).toBe(
+        "https://cloud.langfuse.com/project/project-1/settings/llm-connections",
+      );
+    });
+
+    it("keeps the base path when NEXTAUTH_URL ends in /api/auth", async () => {
+      env.NEXTAUTH_URL = "https://example.com/langfuse/api/auth";
+      expect(await notifiedUrl()).toBe(
+        "https://example.com/langfuse/project/project-1/settings/llm-connections",
+      );
+    });
+
+    it("keeps the base path when NEXTAUTH_URL ends in /api/auth/", async () => {
+      env.NEXTAUTH_URL = "https://example.com/langfuse/api/auth/";
+      expect(await notifiedUrl()).toBe(
+        "https://example.com/langfuse/project/project-1/settings/llm-connections",
+      );
+    });
+
+    it("omits the link when NEXTAUTH_URL is unset", async () => {
+      env.NEXTAUTH_URL = undefined;
+      expect(await notifiedUrl()).toBeUndefined();
+    });
   });
 
   it("stays silent when the evaluator was already blocked", async () => {

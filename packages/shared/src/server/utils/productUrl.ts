@@ -16,7 +16,8 @@ export * from "../../utils/productUrl";
 
 type ProductUrlQuery = Record<string, string | string[] | null | undefined>;
 
-const buildProductUrl = (path: string, query?: ProductUrlQuery) => {
+/** buildProductUrl prefixes an app path (starting with "/") with the product base URL, keeping any base path. */
+export const buildProductUrl = (path: string, query?: ProductUrlQuery) => {
   const baseUrl = getProductBaseUrl();
   const basePath = baseUrl.pathname.replace(/\/$/, "");
   const url = new URL(`${basePath}${path}`, baseUrl);

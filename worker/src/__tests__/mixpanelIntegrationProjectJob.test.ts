@@ -145,6 +145,9 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   classifyCustomerFault: (
     await importOriginal<typeof import("@langfuse/shared/src/server")>()
   ).classifyCustomerFault,
+  // Base-path handling is tested in shared; here we only check the link goes
+  // through buildProductUrl rather than raw NEXTAUTH_URL.
+  buildProductUrl: (path: string) => `https://example.com/langfuse${path}`,
   QueueName: { MixpanelIntegrationProcessingQueue: "mixpanel" },
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
   recordIncrement: vi.fn(),
@@ -380,6 +383,28 @@ describe("handleMixpanelIntegrationProjectJob customer-fault auto-disable", () =
         message: expect.stringContaining(expectedError),
       }),
     });
+  });
+
+  it("builds the notification link from the product base URL", async () => {
+    (env as any).NEXTAUTH_URL = "https://example.com/langfuse/api/auth";
+    try {
+      h.flushError.value = new MixpanelApiError(
+        403,
+        "Forbidden",
+        "wrong region",
+      );
+
+      await handleMixpanelIntegrationProjectJob(makeJob());
+
+      expect(h.dispatchProjectNotification).toHaveBeenCalledWith({
+        projectId: "project-1",
+        event: expect.objectContaining({
+          url: "https://example.com/langfuse/project/project-1/settings/integrations/mixpanel",
+        }),
+      });
+    } finally {
+      delete (env as any).NEXTAUTH_URL;
+    }
   });
 
   it("skips the disable and the notification when the config changed mid-run", async () => {

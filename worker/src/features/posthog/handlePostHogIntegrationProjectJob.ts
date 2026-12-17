@@ -1,6 +1,7 @@
 import { Job } from "bullmq";
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  buildProductUrl,
   QueueName,
   TQueueJobTypes,
   PostHogIntegrationProcessingQueue,
@@ -677,9 +678,7 @@ async function notifyPostHogExportFailed(
         resourceId: projectId,
         resourceName: host || "PostHog integration",
         message: `The PostHog export for project "${projectName}" has been disabled after a configuration fault. This usually means the PostHog host is no longer reachable or valid, or PostHog rejected the API key. Once you have fixed it, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
-        url: env.NEXTAUTH_URL
-          ? `${env.NEXTAUTH_URL}${settingsPath}`
-          : undefined,
+        url: env.NEXTAUTH_URL ? buildProductUrl(settingsPath) : undefined,
         disabled: true,
       },
     });
