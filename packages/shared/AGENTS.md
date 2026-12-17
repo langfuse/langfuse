@@ -141,7 +141,7 @@
   units; the reader validates the stored version and restores message dates, and
   throws `UnsupportedTraceTranscriptVersionError` for a newer version, which
   callers treat as retryable. Same-revision PUTs may overwrite.
-  Objects live under `TRACE_TRANSCRIPT_PREFIX` for `TRACE_TRANSCRIPT_RETENTION_MS` (three days). The worker events-dispatch transcript cleaner deletes expired objects; trace and project deletion do not.
+  Objects live under `TRACE_TRANSCRIPT_PREFIX`, or `SESSION_TRANSCRIPT_PREFIX` when `put` gets a session reference (same envelope), for `TRACE_TRANSCRIPT_RETENTION_MS` (three days). The worker events-dispatch transcript cleaner deletes expired objects under both prefixes; trace and project deletion do not.
   `src/server/eventsDispatch/versions/v1.ts` freezes the complete envelope, including
   transcript and trace context, without importing live schemas; `serialization.ts` owns the typed
   transcript adapters and `storage-schema.ts` only probes the version. Compatible

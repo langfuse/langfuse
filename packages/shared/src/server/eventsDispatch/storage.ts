@@ -23,6 +23,12 @@ export type TraceTranscriptReference = {
   revision: string;
 };
 
+type SessionTranscriptReference = {
+  projectId: string;
+  sessionId: string;
+  revision: string;
+};
+
 export type TraceTranscriptData = {
   transcript: Transcript | null;
   /** Empty when there is no transcript. */
@@ -38,9 +44,10 @@ export interface TraceTranscriptStorage {
   /**
    * Ordinary PUT: retries using the same revision can replace the saved input.
    * `stored` includes the object key. `too_large` uploads nothing.
+   * Trace and session references are stored under their own prefix.
    */
   put(
-    reference: TraceTranscriptReference,
+    reference: TraceTranscriptReference | SessionTranscriptReference,
     inputs: TraceTranscriptData,
   ): Promise<TraceTranscriptPutResult>;
   /**
@@ -80,10 +87,11 @@ export function getTraceTranscriptMaxCharacters(): number {
 export const TRACE_TRANSCRIPT_MAX_CHARACTERS =
   getTraceTranscriptMaxCharacters();
 
-/** After `LANGFUSE_S3_EVENT_UPLOAD_PREFIX`. The events-dispatch transcript cleaner lists this prefix. */
+/** After `LANGFUSE_S3_EVENT_UPLOAD_PREFIX`. The events-dispatch transcript cleaner lists both prefixes. */
 export const TRACE_TRANSCRIPT_PREFIX = "events-dispatch/trace-transcript/";
+export const SESSION_TRANSCRIPT_PREFIX = "events-dispatch/session-transcript/";
 
-/** Trace transcripts expire after three days, matching span-eval inputs. */
+/** Trace and session transcripts expire after three days, matching span-eval inputs. */
 export const TRACE_TRANSCRIPT_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 
 let storage: StorageService | undefined;
@@ -121,7 +129,7 @@ export function createTraceTranscriptStorage(): TraceTranscriptStorage {
         serializeTraceTranscriptInputs(inputs);
       if (tooLarge) return { outcome: "too_large", jsonLength };
 
-      const key = getTraceTranscriptKey(reference);
+      const key = getTranscriptKey(reference);
       await getStorage().uploadFile({
         fileName: key,
         fileType: "application/json",
@@ -166,17 +174,17 @@ function getStorage(): StorageService {
   return storage;
 }
 
-function getTraceTranscriptKey({
-  projectId,
-  traceId,
-  revision,
-}: TraceTranscriptReference): string {
+function getTranscriptKey(
+  reference: TraceTranscriptReference | SessionTranscriptReference,
+): string {
+  const [prefix, id] =
+    "traceId" in reference
+      ? [TRACE_TRANSCRIPT_PREFIX, reference.traceId]
+      : [SESSION_TRANSCRIPT_PREFIX, reference.sessionId];
+  const { projectId, revision } = reference;
   const safeProjectId = safeBlobKeySegment(projectId);
-  const safeTraceId = safeBlobKeySegment(traceId);
+  const safeId = safeBlobKeySegment(id);
   const safeRevision = safeBlobFilenameStem(revision, ".json");
-  const hash = createW3CTraceId(JSON.stringify([projectId, traceId])).slice(
-    0,
-    3,
-  );
-  return `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${TRACE_TRANSCRIPT_PREFIX}${hash}/${safeProjectId}/${safeTraceId}/${safeRevision}.json`;
+  const hash = createW3CTraceId(JSON.stringify([projectId, id])).slice(0, 3);
+  return `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${prefix}${hash}/${safeProjectId}/${safeId}/${safeRevision}.json`;
 }

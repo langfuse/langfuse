@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getS3EventStorageClient,
+  SESSION_TRANSCRIPT_PREFIX,
   TRACE_TRANSCRIPT_PREFIX,
 } from "@langfuse/shared/src/server";
 import { env } from "../../env";
@@ -47,22 +48,28 @@ describe("EventsDispatchTranscriptCleaner", () => {
       data: "{}",
     });
 
-  it("deletes expired transcripts across list pages and keeps newer ones", async () => {
-    const prefix = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${TRACE_TRANSCRIPT_PREFIX}`;
-    const expired = ["a1", "a2", "a3"].map((name) => `${prefix}${name}.json`);
-    const fresh = `${prefix}b.json`;
+  it("deletes expired trace and session transcripts across list pages and keeps newer ones", async () => {
+    const prefixes = [TRACE_TRANSCRIPT_PREFIX, SESSION_TRANSCRIPT_PREFIX].map(
+      (prefix) => `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${prefix}`,
+    );
+    const expired = prefixes.flatMap((prefix) =>
+      ["a1", "a2", "a3"].map((name) => `${prefix}${name}.json`),
+    );
+    const fresh = prefixes.map((prefix) => `${prefix}b.json`);
 
     await Promise.all(expired.map(upload));
     // Object timestamps have one-second precision.
     await sleep(1_100);
     const cutoff = Date.now();
     await sleep(1_100);
-    await upload(fresh);
+    await Promise.all(fresh.map(upload));
 
     retention.ms = Date.now() - cutoff;
     await new EventsDispatchTranscriptCleaner().processBatch();
 
-    const remaining = await storage.listFiles(prefix);
-    expect(remaining.map((f) => f.file)).toEqual([fresh]);
+    const remaining = await Promise.all(
+      prefixes.map((prefix) => storage.listFiles(prefix)),
+    );
+    expect(remaining.flat().map((f) => f.file)).toEqual(fresh);
   });
 });

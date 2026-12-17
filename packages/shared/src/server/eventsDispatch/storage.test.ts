@@ -139,6 +139,31 @@ describe("trace transcript storage", () => {
     expect(storage.download).toHaveBeenLastCalledWith(storedKey);
   });
 
+  it("writes a session reference under the session prefix and reads it from the returned key", async () => {
+    const key =
+      "test/events-dispatch/session-transcript/78d/project/session/revision.json";
+    const inputs = {
+      transcript: transcript(),
+      executionIssues: [],
+      traceContext: { ...traceContext, sessionId: "session" },
+    };
+
+    await expect(
+      inputStorage.put(
+        { projectId: "project", sessionId: "session", revision: "revision" },
+        inputs,
+      ),
+    ).resolves.toMatchObject({ outcome: "stored", key });
+    const upload = storage.uploadFile.mock.calls[0][0];
+    expect(upload.fileName).toBe(key);
+
+    let json = "";
+    for await (const chunk of upload.data) json += chunk;
+    storage.download.mockResolvedValueOnce(json);
+    expect(await inputStorage.get(key)).toEqual(inputs);
+    expect(storage.download).toHaveBeenCalledWith(key);
+  });
+
   it("reads an explicitly stored null transcript", async () => {
     storage.download.mockResolvedValueOnce(
       JSON.stringify({ schemaVersion: 1, transcript: null, traceContext }),

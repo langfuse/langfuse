@@ -2,6 +2,7 @@ import {
   getS3EventStorageClient,
   logger,
   recordIncrement,
+  SESSION_TRANSCRIPT_PREFIX,
   TRACE_TRANSCRIPT_PREFIX,
   TRACE_TRANSCRIPT_RETENTION_MS,
 } from "@langfuse/shared/src/server";
@@ -10,7 +11,12 @@ import { PeriodicExclusiveRunner } from "../../utils/PeriodicExclusiveRunner";
 
 const METRIC_PREFIX = "langfuse.events_dispatch.transcript_cleaner";
 
-/** Pause after a full pass of the prefix. */
+const TRANSCRIPT_PREFIXES = [
+  TRACE_TRANSCRIPT_PREFIX,
+  SESSION_TRANSCRIPT_PREFIX,
+];
+
+/** Pause after a full pass of the prefixes. */
 const INTERVAL_MS = 60 * 60 * 1000;
 
 /** Expired objects deleted per run. Checked between pages, so a run can exceed it by up to one list page. */
@@ -23,10 +29,12 @@ const MAX_PAGES_PER_RUN = 50;
  * Deletes stored events-dispatch transcripts older than the retention window.
  *
  * These objects are not blob-storage references, so project and trace deletion
- * do not remove them. One worker holds the lock, pages through the event-upload
- * prefix, and deletes a bounded batch with the shared event storage client.
+ * do not remove them. One worker holds the lock, pages through the transcript
+ * prefixes, and deletes a bounded batch with the shared event storage client.
  */
 export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
+  /** Where an unfinished pass resumes. */
+  private prefixIndex = 0;
   private continuationToken: string | undefined;
 
   protected get defaultIntervalMs(): number {
@@ -56,7 +64,7 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
     const nextDelay = await this.withLock(
       async () => {
         const deleted = await this.deleteExpiredBatch();
-        if (this.continuationToken) return 0;
+        if (this.prefixIndex > 0 || this.continuationToken) return 0;
         if (deleted === 0) {
           logger.info(`${this.instanceName}: No expired transcripts`);
         }
@@ -75,7 +83,6 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
     const storage = getS3EventStorageClient(
       env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
     );
-    const prefix = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${TRACE_TRANSCRIPT_PREFIX}`;
     const cutoff = Date.now() - TRACE_TRANSCRIPT_RETENTION_MS;
     let deleted = 0;
 
@@ -85,6 +92,7 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
       page++
     ) {
       await this.extendLockOnProgress();
+      const prefix = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${TRANSCRIPT_PREFIXES[this.prefixIndex]}`;
       const requestedToken = this.continuationToken;
       const listed = await storage.listFilePage({
         prefix,
@@ -107,7 +115,9 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
       const nextToken = listed.continuationToken;
       if (!nextToken || nextToken === requestedToken) {
         this.continuationToken = undefined;
-        break;
+        this.prefixIndex = (this.prefixIndex + 1) % TRANSCRIPT_PREFIXES.length;
+        if (this.prefixIndex === 0) break;
+        continue;
       }
       this.continuationToken = nextToken;
     }

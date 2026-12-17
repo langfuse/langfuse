@@ -184,6 +184,7 @@ export { getTraceTranscriptMaxCharacters } from "./eventsDispatch/storage";
 export { serializeTraceTranscriptInputs } from "./eventsDispatch/storage";
 export { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "./eventsDispatch/storage";
 export { TRACE_TRANSCRIPT_PREFIX } from "./eventsDispatch/storage";
+export { SESSION_TRANSCRIPT_PREFIX } from "./eventsDispatch/storage";
 export { TRACE_TRANSCRIPT_RETENTION_MS } from "./eventsDispatch/storage";
 export { UnsupportedTraceTranscriptVersionError } from "./eventsDispatch/storage";
 export { type TraceTranscriptReference } from "./eventsDispatch/storage";
