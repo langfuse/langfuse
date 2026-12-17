@@ -1,7 +1,7 @@
 import { type OrderByState } from "@langfuse/shared";
 import { useState } from "react";
 import preview from "../../../../.storybook/preview";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Table } from "./Table";
 import { createBadgeTableColumn } from "./columns/createBadgeTableColumn";
@@ -254,4 +254,50 @@ export const StickyActions = meta.story({
       <TableStory {...args} />
     </div>
   ),
+});
+
+function KeepOpenRowActionTableStory() {
+  const [copiedRowName, setCopiedRowName] = useState<string | null>(null);
+
+  return (
+    <TableStory
+      tableName="design-system-table-keep-open-story"
+      columns={columns}
+      data={{ status: "success", data: sortableRows }}
+      actions={(row) => [
+        {
+          id: "copy",
+          type: "item",
+          title: copiedRowName === row.name ? "Copied" : "Copy row",
+          onClick: () => {
+            setCopiedRowName(row.name);
+            return false;
+          },
+        },
+      ]}
+    />
+  );
+}
+
+export const TestKeepOpenRowAction = meta.story({
+  name: "(Test) Row action stays open across action updates when onClick returns false",
+  render: () => <KeepOpenRowActionTableStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(
+      canvas.getAllByRole("button", { name: "Open actions menu" })[0],
+    );
+    const menu = await body.findByRole("menu");
+    await waitFor(() => expect(menu).toBeVisible());
+
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: "Copy row" }),
+    );
+    await expect(menu).toBeVisible();
+    await expect(
+      within(menu).getByRole("menuitem", { name: "Copied" }),
+    ).toBeVisible();
+  },
 });

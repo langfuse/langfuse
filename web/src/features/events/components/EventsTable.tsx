@@ -1,9 +1,17 @@
+import { agentScopeFromSelection } from "@/src/features/agents/lib/agentScope";
 /* eslint-disable no-nested-ternary, @repo/component-file-structure, react/no-unstable-nested-components */
 import { eventsSearchRegistry } from "../config/eventsSearchRegistry";
 import { withKeyedFieldOptions } from "@/src/features/search-bar/lib/fields";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
-import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
+import { AgentSearchBarRow } from "@/src/features/agents/components/AgentSearchBarRow";
+import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
+import {
+  agentChartSearchFieldReason,
+  projectAgentSearchFilters,
+  splitAgentSearchFilters,
+  withAgentSearchField,
+} from "@/src/features/agents/lib/agentSearch";
 import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
 import {
   observedScoreNamesFromOptions,
@@ -53,11 +61,13 @@ import {
   type TimeFilter,
   type TracingSearchType,
   type ScoreAggregate,
-  buildTracePath,
+  type AgentScope,
+  type AbsoluteTimeRange,
   getCachedInputCost,
   getCachedInputMetric,
 } from "@langfuse/shared";
 import { formatIntervalSeconds } from "@/src/utils/dates";
+import { buildEventsTableTracePath } from "@/src/features/events/lib/eventsTablePaths";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
@@ -96,6 +106,7 @@ import {
 import {
   type TableDateRange,
   TABLE_AGGREGATION_OPTIONS,
+  rangeToString,
 } from "@/src/utils/date-range-utils";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 import { TimeRangePicker } from "@/src/components/date-picker";
@@ -192,9 +203,9 @@ import { EventsChartView } from "@/src/features/chart-view/EventsChartView";
 import { ViewModeToggle } from "@/src/features/chart-view/components/ViewModeToggle";
 import { useChartViewState } from "@/src/features/chart-view/lib/useChartViewState";
 import { EventsOutlierStrip } from "@/src/features/events/components/outlier-strip/EventsOutlierStrip";
+import { canApplyOutlierStripFilters } from "@/src/features/events/components/outlier-strip/lib/filterCompatibility";
 import {
   chartFacetExclusionReason,
-  chartSearchFieldReason,
   CHART_SEARCH_QUERY_REASON,
 } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { getEventsTableStatePolicy } from "@/src/features/events/lib/eventsTableStatePolicy";
@@ -278,6 +289,13 @@ export type EventsTableRow = {
 
 export type EventsTableProps = {
   projectId: string;
+  /** Immutable server-owned membership, applied before paging and aggregation. */
+  agentScope?: AgentScope;
+  /** Backend-native predicates fixed by the embedding surface. */
+  requiredFilterState?: FilterState;
+  /** Fixed predicates supplied by the owning view, carried through every table read. */
+  /** URL-owned selection on the native Tracing page. */
+  onAgentScopeChange?: (scope: AgentScope | undefined) => void;
   userId?: string;
   promptName?: string;
   promptVersion?: number;
@@ -290,7 +308,11 @@ export type EventsTableProps = {
   // External control props for embedded preview tables
   externalFilterState?: FilterState;
   externalDateRange?: TableDateRange;
+  /** Applies a pulse zoom to the owner of a controlled date range. */
+  onDateRangeChange?: (range: AbsoluteTimeRange) => void;
   limitRows?: number;
+  /** Rows per page until the user picks another size. */
+  defaultPageSize?: number;
   /**
    * When true, render the time-range picker and auto-refresh button in the
    * page header (next to the title) via the header controls slot, instead of
@@ -338,6 +360,9 @@ const toStartTimeFilterState = (range?: TableDateRange): TimeFilter[] =>
 
 export default function ObservationsEventsTable({
   projectId,
+  agentScope,
+  requiredFilterState,
+  onAgentScopeChange,
   userId,
   promptName,
   promptVersion,
@@ -349,7 +374,9 @@ export default function ObservationsEventsTable({
   showPeekPanel = true,
   externalFilterState,
   externalDateRange,
+  onDateRangeChange,
   limitRows,
+  defaultPageSize = 50,
   showControlsInPageHeader = false,
   enableAppRootDefault = false,
   isolateTableState = false,
@@ -391,8 +418,9 @@ export default function ObservationsEventsTable({
       peekContext || userId || promptName || promptVersion,
     ),
   });
-  const categoryPresetChipsEnabled =
-    showToolbar && !tableStatePolicy.disableSavedViews;
+  const disableSavedViews =
+    tableStatePolicy.disableSavedViews || Boolean(agentScope);
+  const categoryPresetChipsEnabled = showToolbar && !disableSavedViews;
   const categoryPresetChipCatalog = useCategoryPresetChipCatalog(
     projectId,
     categoryPresetChipsEnabled,
@@ -416,7 +444,10 @@ export default function ObservationsEventsTable({
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
   const [showAddToDatasetDialog, setShowAddToDatasetDialog] = useState(false);
 
-  const [paginationState, setPaginationState] = usePaginationState(1, 50);
+  const [paginationState, setPaginationState] = usePaginationState(
+    1,
+    defaultPageSize,
+  );
 
   const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     "observations",
@@ -551,6 +582,7 @@ export default function ObservationsEventsTable({
   // between anchors, or invert once the user picks a range shorter than the time
   // since the last refresh.
   const chartTimeWindow = useMemo(() => {
+    if (dateRange?.to) return { from: dateRange.from, to: dateRange.to };
     const anchorMs = anchoredTo?.getTime();
     const fromMs = dateRange?.from.getTime();
     const lengthMs =
@@ -595,7 +627,7 @@ export default function ObservationsEventsTable({
   const dateRangeFilter: FilterState = toStartTimeFilterState(rowsDateRange);
 
   const appRootDefault = useAppRootDefault({
-    enabled: enableAppRootDefault,
+    enabled: enableAppRootDefault && !agentScope,
     projectId,
   });
 
@@ -682,13 +714,16 @@ export default function ObservationsEventsTable({
     return {
       ...baseOptions,
       stateLocation: "urlAndSessionStorage",
-      sessionFilterContextId: buildSidebarFilterSessionContextId(
-        projectId,
-        userId ? "user" : undefined,
-      ),
+      sessionFilterContextId: agentScope
+        ? `${projectId}:agent:${encodeURIComponent(agentScope.name ?? "")}`
+        : buildSidebarFilterSessionContextId(
+            projectId,
+            userId ? "user" : undefined,
+          ),
     };
   }, [
     tableStatePolicy.filterStateLocation,
+    agentScope,
     peekContext,
     projectId,
     userId,
@@ -701,11 +736,23 @@ export default function ObservationsEventsTable({
     eventsFilterConfig,
     filterStateOptions,
   );
+  const canViewAgents = useCanViewAgents(projectId);
+  // Older pilot links may store the virtual run selection in `filter`.
+  // Absorb it into the request scope before any native filter reaches a read.
+  const legacyAgentSelection = splitAgentSearchFilters(
+    externalFilterState ?? filterCore.filterState,
+    canViewAgents,
+  );
+  const effectiveAgentScope = agentScopeFromSelection(
+    agentScope?.name ?? legacyAgentSelection.agentName,
+    agentScope?.requireRun === true || legacyAgentSelection.requireRun === true,
+  );
 
   // Embed scoping (user detail tabs, prompt linked generations): these
   // conditions bound the row query, so they refine the facet counts too.
   const embedScopeFilterState: FilterState = useMemo(
     () => [
+      ...(requiredFilterState ?? []),
       ...(userId
         ? [
             {
@@ -752,14 +799,15 @@ export default function ObservationsEventsTable({
           ]
         : []),
     ],
-    [userId, promptName, promptVersion, skill],
+    [userId, promptName, promptVersion, skill, requiredFilterState],
   );
 
   const facetRefiningFilter = useMemo(
     () =>
-      externalFilterState ??
-      filterCore.filterState.concat(embedScopeFilterState),
-    [externalFilterState, filterCore.filterState, embedScopeFilterState],
+      externalFilterState
+        ? splitAgentSearchFilters(externalFilterState).filters
+        : legacyAgentSelection.filters.concat(embedScopeFilterState),
+    [externalFilterState, legacyAgentSelection.filters, embedScopeFilterState],
   );
   // Same anchored window as the rows: the facets no longer need a tick-decoupled
   // range to survive an auto refresh, because the window itself no longer moves
@@ -785,6 +833,7 @@ export default function ObservationsEventsTable({
     requestColumns,
   } = useEventsFilterOptions({
     projectId,
+    agentScope: effectiveAgentScope,
     startTimeFilter: facetStartTimeFilter,
     refiningFilter: facetRefiningFilter,
     // "Total ≈ X" rides the facet scan (uniq(span_id) over facetRefiningFilter); skip for embedded/preview tables.
@@ -839,6 +888,7 @@ export default function ObservationsEventsTable({
   // (full-text search — bare text and content:/input:/output: — goes inline in
   // the bar); the sidebar and time/refresh controls stay.
   const searchBarMode = showSearchBar && !externalFilterState;
+  const agentSearchEnabled = canViewAgents && Boolean(onAgentScopeChange);
   const searchRegistry = useMemo(() => {
     const base = eventsSearchRegistry(
       [
@@ -850,9 +900,11 @@ export default function ObservationsEventsTable({
       tableStatePolicy.useHostSearchScopes,
       showTopicFilter,
     );
-    return showTopicFilter && topicFilterOptions
-      ? withKeyedFieldOptions(base, "topics", topicFilterOptions)
-      : base;
+    const registry =
+      showTopicFilter && topicFilterOptions
+        ? withKeyedFieldOptions(base, "topics", topicFilterOptions)
+        : base;
+    return agentSearchEnabled ? withAgentSearchField(registry) : registry;
   }, [
     eventsFilterConfig.omittedFilterColumns,
     userId,
@@ -861,9 +913,10 @@ export default function ObservationsEventsTable({
     tableStatePolicy.useHostSearchScopes,
     showTopicFilter,
     topicFilterOptions,
+    agentSearchEnabled,
   ]);
   const sidebarAiFiltersEnabled =
-    !searchBarMode || !searchRegistry.aiFilterPrompt;
+    !agentSearchEnabled && (!searchBarMode || !searchRegistry.aiFilterPrompt);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -873,6 +926,43 @@ export default function ObservationsEventsTable({
     (filters: FilterState) =>
       queryFilterRef.current?.setFilterState(filters, { origin: "user" }),
     [],
+  );
+  // The bar projects the host's scope as a virtual field. Only ordinary
+  // filters enter the sidebar/backend FilterState; the URL owns the agent.
+  const setSearchBarFilters = (filters: FilterState) => {
+    if (!agentSearchEnabled) {
+      setFiltersWrapper(filters);
+      return;
+    }
+    const next = splitAgentSearchFilters(filters);
+    setFiltersWrapper(next.filters);
+    onAgentScopeChange?.(
+      agentScopeFromSelection(next.agentName, next.requireRun),
+    );
+  };
+  const projectSearchBarFilters = (filters: FilterState) =>
+    agentSearchEnabled
+      ? projectAgentSearchFilters(
+          filters,
+          effectiveAgentScope?.name ?? null,
+          effectiveAgentScope?.requireRun,
+        )
+      : filters;
+  const searchBarFilters = useMemo(
+    () =>
+      agentSearchEnabled
+        ? projectAgentSearchFilters(
+            queryFilter.searchBarFilterState,
+            effectiveAgentScope?.name,
+            effectiveAgentScope?.requireRun,
+          )
+        : queryFilter.searchBarFilterState,
+    [
+      agentSearchEnabled,
+      effectiveAgentScope?.name,
+      effectiveAgentScope?.requireRun,
+      queryFilter.searchBarFilterState,
+    ],
   );
   const setSavedViewFiltersWrapper = useCallback(
     (filters: FilterState) =>
@@ -917,17 +1007,17 @@ export default function ObservationsEventsTable({
     tableName: eventsFilterConfig.tableName,
     enabled: searchBarMode,
     registry: searchRegistry,
-    filterState: queryFilter.searchBarFilterState,
+    filterState: searchBarFilters,
     searchQuery,
     searchType,
     observed: observedOptions,
-    setFilterState: setFiltersWrapper,
+    setFilterState: setSearchBarFilters,
     setSearchQuery: handleSearchQueryChange,
     setSearchType: handleSearchTypeChange,
   });
   resetSearchBarDraftRef.current = (filters) => {
     resetSearchBarDraft({
-      filters: projectFiltersForSearchBar(filters),
+      filters: projectSearchBarFilters(projectFiltersForSearchBar(filters)),
       searchQuery,
       searchType,
     });
@@ -982,8 +1072,10 @@ export default function ObservationsEventsTable({
   // The sidebar's effective filter state is the single source of truth in both
   // modes — the search bar syncs into it, and the facet counts above refine
   // from the same state + embed scoping (LFE-14489).
-  const combinedFilterState = queryFilter.effectiveFilterState
-    .concat(dateRangeFilter)
+  const combinedFilterState = splitAgentSearchFilters(
+    queryFilter.effectiveFilterState,
+  )
+    .filters.concat(dateRangeFilter)
     .concat(embedScopeFilterState);
 
   // Use external filter state if provided, otherwise use combined filter
@@ -991,20 +1083,28 @@ export default function ObservationsEventsTable({
   // callers that pass an externalDateRange (e.g. the eval preview's "last 24
   // hours" window) have it honored for the row query, not just score columns.
   const filterState = externalFilterState
-    ? externalFilterState.concat(dateRangeFilter)
+    ? splitAgentSearchFilters(externalFilterState).filters.concat(
+        dateRangeFilter,
+      )
     : combinedFilterState;
 
   // Offer the chart on the full (v4) surface — not embedded or user
   // scoped. Unlike the old gate, an unsupported filter no longer HIDES the
   // chart: the chart forwards what it can and the sidebar + search bar mark the
   // rest as "not applied" (see chartFilterExclusions below).
-  const chartEnabled = showToolbar && !userId && !skill;
+  const chartSurfaceEnabled = showToolbar && !userId && !skill;
+  const chartEnabled =
+    chartSurfaceEnabled &&
+    (!effectiveAgentScope ||
+      (!searchQuery?.trim() &&
+        canApplyOutlierStripFilters(filterState, false)));
 
   // Hide the strip where it would silently diverge from the table: prompt-version scope (not forwardable, no "not applied" affordance) or external date/filter pins.
   const outlierStripEnabled =
-    chartEnabled &&
+    chartSurfaceEnabled &&
+    (!effectiveAgentScope || !searchQuery?.trim()) &&
     promptVersion === undefined &&
-    !externalDateRange &&
+    (!externalDateRange || Boolean(effectiveAgentScope && onDateRangeChange)) &&
     !externalFilterState;
 
   // The chart is actually on screen (not just enabled). Only then do we mark
@@ -1013,8 +1113,9 @@ export default function ObservationsEventsTable({
   // chartSearchFieldReason) — a filter deactivates in the sidebar and its
   // search-bar pill identically.
   const chartActive = chartEnabled && chartViewMode === "chart";
-  // Free-text search is never applied to the chart (it has no aggregate form).
-  const chartFreeTextIgnored = chartActive && Boolean(searchQuery);
+  // Agent charts forward text search through the events query predicate.
+  const chartFreeTextIgnored =
+    chartActive && Boolean(searchQuery) && !effectiveAgentScope;
   // A facet reads blocked when its column is unsupported OR when it holds a
   // condition the chart drops (a metadata filter outside its keyed shape, a
   // presence check), so the sidebar can never show a filter as applied that the
@@ -1041,12 +1142,14 @@ export default function ObservationsEventsTable({
     usedAppRootFallback,
   } = useEventsTableData({
     projectId,
+    agentScope: effectiveAgentScope,
     filterState,
     tableDataScope: {
       projectId,
-      filter:
-        externalFilterState ??
-        queryFilter.effectiveFilterState.concat(embedScopeFilterState),
+      agentScope: effectiveAgentScope,
+      filter: splitAgentSearchFilters(
+        externalFilterState ?? queryFilter.effectiveFilterState,
+      ).filters.concat(embedScopeFilterState),
       searchQuery,
       searchType,
       timeRange: externalDateRange ?? timeRange,
@@ -1071,7 +1174,7 @@ export default function ObservationsEventsTable({
     ),
   });
 
-  const showPulseStrip = outlierStripEnabled && chartViewMode !== "chart";
+  const showPulseStrip = outlierStripEnabled && !chartActive;
   const topicStripe = useTopicStripe({
     projectId,
     enabled: showTopicFilter && showPulseStrip,
@@ -1388,7 +1491,9 @@ export default function ObservationsEventsTable({
   const enableSorting = showToolbar;
 
   const baseColumns: LangfuseColumnDef<EventsTableRow>[] = [
-    ...(showToolbar && !isMobile ? [selectActionColumn] : []),
+    ...(showToolbar && !isMobile && !effectiveAgentScope
+      ? [selectActionColumn]
+      : []),
     createDateTableColumn<EventsTableRow>({
       accessorKey: "startTime",
       header: getEventsColumnName("startTime"),
@@ -1956,7 +2061,7 @@ export default function ObservationsEventsTable({
       appRootDefault.isAutoManaged,
     ),
     currentExpandedFilters: queryFilter.expanded,
-    disabled: tableStatePolicy.disableSavedViews,
+    disabled: disableSavedViews,
     allowBackendSystemPresets: true,
     onViewSelected: () => {
       resetPin();
@@ -2123,7 +2228,15 @@ export default function ObservationsEventsTable({
   const mobileActiveFilterCount =
     new Set(
       (queryFilter.explicitFilterState ?? []).map((filter) => filter.column),
-    ).size + (searchQuery && searchQuery.trim().length > 0 ? 1 : 0);
+    ).size +
+    (searchQuery && searchQuery.trim().length > 0 ? 1 : 0) +
+    (agentSearchEnabled && effectiveAgentScope ? 1 : 0);
+
+  const noResultsMessage = useMemo(() => {
+    if (effectiveAgentScope?.requireRun === true)
+      return <strong>No data</strong>;
+    return undefined;
+  }, [effectiveAgentScope?.requireRun]);
 
   return (
     <DataTableControlsProvider tableName={eventsFilterConfig.tableName}>
@@ -2146,6 +2259,8 @@ export default function ObservationsEventsTable({
               resultCount={totalCount}
               onClearAll={() => {
                 queryFilter.clearAll();
+                if (agentSearchEnabled && effectiveAgentScope)
+                  onAgentScopeChange?.(undefined);
                 handleSearchQueryChange("");
                 resetSearchBarDraft({
                   filters: projectFiltersForSearchBar([]),
@@ -2157,7 +2272,13 @@ export default function ObservationsEventsTable({
                 showSearchBar &&
                 (searchBarMode ? (
                   <div className="flex min-w-0 flex-col gap-2">
-                    <EventsSearchBarRow
+                    <AgentSearchBarRow
+                      agentEnabled={agentSearchEnabled}
+                      dateRange={chartTimeWindow}
+                      rangeToken={rangeToString(timeRange)}
+                      agentScope={effectiveAgentScope}
+                      onAgentScopeChange={onAgentScopeChange}
+                      dropdownPlacement="inline"
                       size={showControlsInPageHeader ? "large" : "default"}
                       key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                       registry={searchRegistry}
@@ -2176,7 +2297,7 @@ export default function ObservationsEventsTable({
                       fieldReason={
                         chartActive
                           ? (name, filter) =>
-                              chartSearchFieldReason(
+                              agentChartSearchFieldReason(
                                 name,
                                 searchRegistry,
                                 filter,
@@ -2188,7 +2309,9 @@ export default function ObservationsEventsTable({
                           ? CHART_SEARCH_QUERY_REASON
                           : undefined
                       }
-                      onApplyFilters={searchBarApplyFilters}
+                      onApplyFilters={(filters) =>
+                        searchBarApplyFilters(projectSearchBarFilters(filters))
+                      }
                       onRequestColumns={requestColumns}
                       onRetryColumn={retryColumn}
                       aiDataContext={aiDataContext}
@@ -2209,7 +2332,7 @@ export default function ObservationsEventsTable({
               }
               headerControls={
                 showToolbar && (
-                  <div className="flex min-w-0 items-center gap-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1">
                     <TimeRangePicker
                       compact
                       timeRange={timeRange}
@@ -2229,7 +2352,7 @@ export default function ObservationsEventsTable({
               }
               presets={
                 !showToolbar ||
-                tableStatePolicy.disableSavedViews ||
+                disableSavedViews ||
                 !categoryPresetChipCatalog ? undefined : (
                   <CategoryPresetChips
                     catalog={categoryPresetChipCatalog}
@@ -2244,8 +2367,7 @@ export default function ObservationsEventsTable({
                 )
               }
               savedViews={
-                !showToolbar ||
-                tableStatePolicy.disableSavedViews ? undefined : (
+                !showToolbar || disableSavedViews ? undefined : (
                   <TableViewPresetsDrawer
                     viewConfig={{
                       tableName: TableViewPresetTableName.ObservationsEvents,
@@ -2306,7 +2428,17 @@ export default function ObservationsEventsTable({
             {searchBarMode && (
               <div className="flex min-w-0 items-center gap-2">
                 <div className="min-w-0 flex-1">
-                  <EventsSearchBarRow
+                  <AgentSearchBarRow
+                    agentEnabled={agentSearchEnabled}
+                    dateRange={chartTimeWindow}
+                    rangeToken={rangeToString(timeRange)}
+                    agentScope={effectiveAgentScope}
+                    onAgentScopeChange={onAgentScopeChange}
+                    dropdownPlacement={
+                      showControlsInPageHeader && showToolbar
+                        ? "header"
+                        : "none"
+                    }
                     size={showControlsInPageHeader ? "large" : "default"}
                     key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                     registry={searchRegistry}
@@ -2325,7 +2457,11 @@ export default function ObservationsEventsTable({
                     fieldReason={
                       chartActive
                         ? (name, filter) =>
-                            chartSearchFieldReason(name, searchRegistry, filter)
+                            agentChartSearchFieldReason(
+                              name,
+                              searchRegistry,
+                              filter,
+                            )
                         : undefined
                     }
                     freeTextReason={
@@ -2333,7 +2469,9 @@ export default function ObservationsEventsTable({
                         ? CHART_SEARCH_QUERY_REASON
                         : undefined
                     }
-                    onApplyFilters={searchBarApplyFilters}
+                    onApplyFilters={(filters) =>
+                      searchBarApplyFilters(projectSearchBarFilters(filters))
+                    }
                     onRequestColumns={requestColumns}
                     onRetryColumn={retryColumn}
                     aiDataContext={aiDataContext}
@@ -2393,9 +2531,15 @@ export default function ObservationsEventsTable({
                 rowHeight={rowHeight}
                 setRowHeight={setRowHeight}
                 customRowHeight={customRowHeightMenu(rowHeights)}
-                timeRange={showControlsInPageHeader ? undefined : timeRange}
+                timeRange={
+                  showControlsInPageHeader || externalDateRange
+                    ? undefined
+                    : timeRange
+                }
                 setTimeRange={
-                  showControlsInPageHeader ? undefined : setTimeRange
+                  showControlsInPageHeader || externalDateRange
+                    ? undefined
+                    : setTimeRange
                 }
                 viewModeToggle={
                   chartEnabled ? (
@@ -2409,7 +2553,7 @@ export default function ObservationsEventsTable({
                   showControlsInPageHeader ? undefined : refreshConfig
                 }
                 actionButtons={[
-                  hasBatchExportAccess ? (
+                  hasBatchExportAccess && !effectiveAgentScope ? (
                     <BatchExportTableButton
                       {...{
                         projectId,
@@ -2428,6 +2572,7 @@ export default function ObservationsEventsTable({
                     />
                   ) : null,
                   !chartActive &&
+                  !effectiveAgentScope &&
                   (selectedObservationIds.length > 0 || selectAll) ? (
                     <ConnectedAddTracesToAnnotationQueueDialogController
                       key="observations-multi-select-actions"
@@ -2481,7 +2626,7 @@ export default function ObservationsEventsTable({
                 // menu (incl. Delete) operable. The selection is preserved and
                 // reappears on switching back to Table.
                 multiSelect={
-                  chartActive
+                  chartActive || effectiveAgentScope
                     ? undefined
                     : {
                         selectAll,
@@ -2503,8 +2648,7 @@ export default function ObservationsEventsTable({
                 // left-aligned, so they sit on the same line as the right-aligned
                 // Columns/Export controls.
                 leadingControls={
-                  !showToolbar ||
-                  tableStatePolicy.disableSavedViews ? undefined : (
+                  !showToolbar || disableSavedViews ? undefined : (
                     <div className="flex flex-wrap items-center gap-2">
                       {categoryPresetChipCatalog && (
                         <CategoryPresetChips
@@ -2566,17 +2710,19 @@ export default function ObservationsEventsTable({
             {showPulseStrip && (
               <EventsOutlierStrip
                 projectId={projectId}
+                agentScope={effectiveAgentScope}
                 filterState={filterState}
                 fromTimestamp={chartTimeWindow.from}
                 toTimestamp={chartTimeWindow.to}
-                searchIgnored={Boolean(searchQuery)}
-                onSelectRange={setTimeRangeTransient}
+                searchIgnored={!effectiveAgentScope && Boolean(searchQuery)}
+                onSelectRange={onDateRangeChange ?? setTimeRangeTransient}
                 topicStripe={topicStripe}
               />
             )}
             {chartEnabled && chartViewMode === "chart" ? (
               <EventsChartView
                 projectId={projectId}
+                agentScope={effectiveAgentScope}
                 filterState={filterState}
                 fromTimestamp={chartTimeWindow.from}
                 toTimestamp={chartTimeWindow.to}
@@ -2592,6 +2738,7 @@ export default function ObservationsEventsTable({
                 columns={columns}
                 peekView={peekConfig}
                 isFetching={isFetching}
+                noResultsMessage={noResultsMessage}
                 errorMessage={errorMessage}
                 errorDescription={(() => {
                   if (errorHttpStatus === 422) {
@@ -2628,7 +2775,7 @@ export default function ObservationsEventsTable({
                     : {
                         totalCount,
                         hasNextPage: hasMore,
-                        hideTotalCount: true,
+                        hideTotalCount: !effectiveAgentScope,
                         canJumpPages: false,
                         // Approx observation count ("Total ≈ X"), rides the filter-options scan (async).
                         approxTotalCount,
@@ -2689,11 +2836,13 @@ export default function ObservationsEventsTable({
                     const timestamp = row.timestamp;
 
                     if (traceId) {
-                      const observationUrl = buildTracePath({
+                      const observationUrl = buildEventsTableTracePath({
                         projectId,
                         traceId,
                         observationId,
                         timestamp,
+                        agentScope: effectiveAgentScope,
+                        dateRange: chartTimeWindow,
                       });
 
                       window.open(
@@ -2717,7 +2866,7 @@ export default function ObservationsEventsTable({
         )}
       </div>
 
-      {showRunEvaluationDialog && (
+      {showRunEvaluationDialog && !effectiveAgentScope && (
         <RunEvaluationDialog
           projectId={projectId}
           selectedObservationIds={selectedObservationIds}
@@ -2740,7 +2889,7 @@ export default function ObservationsEventsTable({
         />
       )}
 
-      {showAddToDatasetDialog && (
+      {showAddToDatasetDialog && !effectiveAgentScope && (
         <AddObservationsToDatasetDialog
           isV4
           projectId={projectId}

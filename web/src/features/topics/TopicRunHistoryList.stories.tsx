@@ -307,7 +307,9 @@ export const RetriesAfterLoadError = meta.story({
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText("Couldn’t load run history")).toBeVisible();
+    await expect(
+      canvas.getByText("Couldn’t load snapshot history"),
+    ).toBeVisible();
     await expect(canvas.getByText("Request timed out.")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect(args.onRetry).toHaveBeenCalledOnce();

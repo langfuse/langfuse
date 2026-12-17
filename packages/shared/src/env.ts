@@ -91,16 +91,6 @@ const EnvSchema = z.object({
         .map((id) => id.trim())
         .filter(Boolean),
     ),
-  // Projects that get experimental Topics features (clustering, facet labels) before they ship to everyone.
-  LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS: z
-    .string()
-    .default("")
-    .transform((value) =>
-      value
-        .split(",")
-        .map((id) => id.trim())
-        .filter(Boolean),
-    ),
   // NextAuth.js falls back to VERCEL_URL when NEXTAUTH_URL is unset; the
   // shared base-URL helper mirrors that (see web/src/env.mjs preprocess).
   VERCEL_URL: z.string().optional(),
@@ -303,13 +293,13 @@ const EnvSchema = z.object({
     .positive()
     .default(1),
   // The worker schedules nightly Topics refits from it; web shows the daily time.
-  // 04:00 UTC is early morning in Europe and late evening in the Americas.
+  // Unset, Langfuse Cloud regions use their workers' hour and others 04:00 UTC.
   LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: z.coerce
     .number()
     .int()
     .min(0)
     .max(23)
-    .default(4),
+    .optional(),
   // Max UTF-16 length of the stored events-dispatch V1 trace transcript JSON envelope.
   // Shared by worker (events-dispatch, Topics cost estimate) and web (trace eval test).
   LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: z.coerce

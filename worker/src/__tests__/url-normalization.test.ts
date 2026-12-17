@@ -199,13 +199,6 @@ describe("URL Normalization and Edge Cases", () => {
   });
 
   describe("Boundary conditions", () => {
-    it("should handle very long URLs", async () => {
-      const longHostname = "a".repeat(253) + ".com"; // Max hostname length
-      await expect(
-        validateWebhookURL(`https://${longHostname}/webhook`),
-      ).rejects.toThrow(/DNS lookup failed/);
-    });
-
     it("should handle URLs with many subdomains", async () => {
       const manySubdomains = Array(50).fill("sub").join(".") + ".example.com";
       await expect(

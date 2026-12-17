@@ -6,7 +6,7 @@
 // their AND, and `requireRun: false` the same SQL as no scope. The snapshots
 // pin the dashboard SQL of a run scope and a name plus run scope; the
 // row-selection snapshots live in `events.golden.test.ts`.
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { type AgentScope, agentScopeSchema } from "../agentScope";
 import type { FilterStateCondition } from "../../../query-ast/filterStateCodec";
@@ -14,8 +14,7 @@ import type { QueryType } from "../../query/types";
 import { compileEventsRowConditions } from "../../../server/queries/clickhouse-sql/events-observation-row-selection";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   normalizeCapturedQueries,
   resetCaptures,
@@ -66,14 +65,6 @@ const typedPlaceholders = (sql: string) =>
     (placeholder, type: string) => `CAST(${placeholder} AS ${type})`,
   );
 
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-const describeWithClickhouseFormat = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
 describe("agent scope schema", () => {
   // A stripped unknown key would parse as `{}` and return every row.
   it("rejects an unknown key instead of reading it as no scope", () => {
@@ -84,7 +75,7 @@ describe("agent scope schema", () => {
   });
 });
 
-describeWithClickhouseLocal("agent scope row selection", () => {
+describeGolden("agent scope row selection", { needs: "local" }, () => {
   it("keeps exact membership separate from verified runs before paging and aggregation", () => {
     const nameKey = "attributes.agent.name";
     const langchainKey = "lc_agent_name";
@@ -311,7 +302,7 @@ describeWithClickhouseLocal("agent scope row selection", () => {
   });
 });
 
-describeWithClickhouseLocal("agent scope dashboard", () => {
+describeGolden("agent scope dashboard", { needs: "local" }, () => {
   it("applies the scope before either dashboard aggregation plan", async () => {
     const source = `SELECT '${PROJECT_ID}' AS project_id, 'one-trace' AS trace_id,
       observation.1 AS span_id, observation.2 AS metadata_names, observation.3 AS metadata_values, observation.4 AS scope_name,
@@ -348,11 +339,7 @@ describeWithClickhouseLocal("agent scope dashboard", () => {
   });
 });
 
-describeWithClickhouseFormat("agent scope dashboard SQL", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("agent scope dashboard SQL", () => {
   afterAll(() => {
     resetCaptures();
   });

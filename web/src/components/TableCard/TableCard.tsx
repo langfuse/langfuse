@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { cva } from "class-variance-authority";
 import {
@@ -156,7 +155,7 @@ export function TableCard<TData extends object>({
       ? search.value
       : searchDraft.value;
 
-  const hasFilters = Boolean(filters?.length);
+  const hasFilters = (filters?.length ?? 0) > 0;
   const hasToolbar = Boolean(
     search ||
     hasFilters ||

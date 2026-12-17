@@ -1,3 +1,5 @@
+import { AgentFilter } from "@/src/features/agents/components/AgentFilter";
+import { useAgentFilterSelection } from "@/src/features/agents/hooks/useAgentFilterSelection";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
@@ -28,6 +30,7 @@ import {
 import { StringParam, useQueryParam } from "use-query-params";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
+  rangeToString,
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
@@ -68,29 +71,41 @@ import { ConnectedHomeDashboardSelect } from "@/src/features/dashboard/component
 import { HaloHome } from "@/src/features/dashboard/components/HaloHome";
 import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
+import {
+  useOrgAiFeaturesEnabled,
+  useQueryProjectOrOrganization,
+} from "@/src/features/projects/hooks";
 
 const WIDGET_FILTER_DEBOUNCE_MS = 600;
+
+function HomePending() {
+  return (
+    <Page withPadding scrollable headerProps={{ title: "Home" }}>
+      <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+        <div className="bg-skeleton h-full w-full rounded-md" />
+      </div>
+    </Page>
+  );
+}
 
 // Controller: no widget query may fire before the session resolves the v3/v4
 // read path — an unresolved session used to read as v3, fire a full wave of
 // legacy-table queries, then re-run the whole dashboard on v4 once the
 // session landed (via the scheduler reset key below). The Home with the Ask
-// box reads nothing by version, so it does not wait for the read path.
+// box reads nothing by version, so it does not wait for the read path. It
+// does wait for org AI Features: the box stays unmounted until that is on.
 export default function ProjectHomePage() {
   const { readPath } = useReadPath();
+  const aiFeaturesEnabled = useOrgAiFeaturesEnabled();
   const hasHalo = useIsInAppAgentLauncherVisible();
-  if (hasHalo) {
+  if (aiFeaturesEnabled === undefined) {
+    return <HomePending />;
+  }
+  if (hasHalo && aiFeaturesEnabled) {
     return <HaloHome />;
   }
   if (readPath === "unknown") {
-    return (
-      <Page withPadding scrollable headerProps={{ title: "Home" }}>
-        <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-          <div className="bg-skeleton h-full w-full rounded-md" />
-        </div>
-      </Page>
-    );
+    return <HomePending />;
   }
   return <HomeDashboard readPath={readPath} />;
 }
@@ -104,6 +119,8 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     false,
   );
   const projectId = router.query.projectId as string;
+  const { agentName, agentScope, setAgentName, setRequireRun } =
+    useAgentFilterSelection(projectId);
   const { project } = useQueryProjectOrOrganization();
   const { hasTracingConfigured, isTracingCheckLoading } =
     useTracingCheck(projectId);
@@ -364,6 +381,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   return (
     <DashboardQuerySchedulerProvider
       store={schedulerStore}
+      agentScope={agentScope}
       keepsToPlanHistory
       shouldBucketQueriesByTimeRange={!("from" in timeRange)}
     >
@@ -534,6 +552,18 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
         }}
       >
         <PageHeaderControlsPortal>
+          {absoluteTimeRange && (
+            <AgentFilter
+              projectId={projectId}
+              dateRange={absoluteTimeRange}
+              rangeToken={rangeToString(timeRange)}
+
+              value={agentName}
+              onValueChange={setAgentName}
+              requireRun={agentScope?.requireRun === true}
+              onRequireRunChange={setRequireRun}
+            />
+          )}
           <TimeRangePicker
             presetLockedOn={presetLockedOn}
             presetsFooter={

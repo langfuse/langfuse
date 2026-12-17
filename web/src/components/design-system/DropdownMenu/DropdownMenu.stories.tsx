@@ -1,5 +1,5 @@
-import { PlusIcon, Settings } from "@langfuse/icons";
-import { type ComponentProps } from "react";
+import { Check, Copy, PlusIcon, Settings } from "@langfuse/icons";
+import { type ComponentProps, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
@@ -632,5 +632,59 @@ export const TestClearsTheSearch = meta.story({
     await expect(body.getByRole("menu", { name: "Actions" })).toBeVisible();
     await expect(body.getByRole("menuitem", { name: "Help" })).toBeVisible();
     await expect(search).toHaveFocus();
+  },
+});
+
+function KeepOpenCopyMenuStory() {
+  const [isCopied, setIsCopied] = useState(false);
+
+  return (
+    <DropdownMenu
+      title="Actions"
+      items={[
+        {
+          type: "item",
+          id: "copy",
+          title: isCopied ? "Copied" : "Copy link",
+          icon: isCopied ? Check : Copy,
+          onClick: () => {
+            setIsCopied(true);
+            return false;
+          },
+        },
+        {
+          type: "item",
+          id: "other",
+          title: "Other action",
+          onClick: fn(),
+        },
+      ]}
+    >
+      {({ getTriggerProps }) => (
+        <button type="button" {...getTriggerProps()}>
+          Open menu
+        </button>
+      )}
+    </DropdownMenu>
+  );
+}
+
+export const TestKeepOpenItem = meta.story({
+  name: "(Test) Item keeps menu open when onClick returns false",
+  render: () => <KeepOpenCopyMenuStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const menu = body.getByRole("menu", { name: "Actions" });
+    await waitFor(() => expect(menu).toBeVisible());
+
+    await userEvent.click(body.getByRole("menuitem", { name: "Copy link" }));
+    await expect(menu).toBeVisible();
+    await expect(body.getByRole("menuitem", { name: "Copied" })).toBeVisible();
+
+    await userEvent.click(body.getByRole("menuitem", { name: "Other action" }));
+    await expect(body.queryByRole("menu", { name: "Actions" })).toBeNull();
   },
 });
