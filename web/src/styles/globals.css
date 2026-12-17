@@ -185,8 +185,9 @@
   --color-json-value-boolean: var(--json-value-boolean);
   --color-json-value-nullish: var(--json-value-nullish);
 
-  /* --border-line is set per element; see "Hairline dividers" below. */
-  --color-border: hsl(var(--border-line, var(--border)));
+  --color-border: hsl(var(--border));
+  /* Border and divide colours only; --border-line is set per element, see "Hairline dividers" below. */
+  --border-color-border: hsl(var(--border-line, var(--border)));
   --color-border-hairline: hsl(var(--border-hairline));
   --color-border-contrast: hsl(var(--border-contrast));
   --color-line-dotted: hsl(var(--line-dotted));
@@ -220,7 +221,8 @@
   --color-sidebar-primary-foreground: hsl(var(--sidebar-primary-foreground));
   --color-sidebar-accent: hsl(var(--sidebar-accent));
   --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
-  --color-sidebar-border: hsl(var(--border-line, var(--sidebar-border)));
+  --color-sidebar-border: hsl(var(--sidebar-border));
+  --border-color-sidebar-border: hsl(var(--border-line, var(--sidebar-border)));
   --color-sidebar-ring: hsl(var(--sidebar-ring));
 
   --color-find-match-background: hsl(var(--find-match-background));
@@ -869,8 +871,10 @@
   Hairline dividers. On screens with 2x density or more, a line on one side of
   an element (border-t/r/b/l/x/y, divide-*, 1px separators) is 0.5px wide and
   the `border` colour resolves to --border-hairline there. Full boxes
-  (`border`: cards, fields, buttons) and `bg-border` fills keep 1px and
-  --border. A 1x screen rounds 0.5px up to 1px, so it keeps 1px in --border.
+  (`border`: cards, fields, buttons) keep 1px and --border; fills, strokes and
+  rings in the `border` colour keep --border. A box drawn with `@apply border`
+  has no `.border` class and sets --border-w and --border-line itself. A 1x
+  screen rounds 0.5px up to 1px, so it keeps 1px in --border.
 */
 @layer base {
   @media (min-resolution: 2dppx) {
@@ -882,8 +886,7 @@
     }
 
     .border,
-    .border-2,
-    .bg-border:not(.h-px, .w-px) {
+    .border-2 {
       --border-line: initial;
     }
 
@@ -901,6 +904,10 @@
 
     :is(.bg-border, .bg-border-contrast).w-px {
       width: 0.5px;
+    }
+
+    .bg-border:is(.h-px, .w-px) {
+      background-color: hsl(var(--border-hairline));
     }
   }
 }
