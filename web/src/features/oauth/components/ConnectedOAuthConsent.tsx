@@ -1,19 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Form } from "@/src/components/design-system/Form/Form";
-import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { env } from "@/src/env.mjs";
 import { OAuthConsentCard } from "@/src/features/oauth/components/OAuthConsentCard";
+import { OAuthConsentError } from "@/src/features/oauth/components/OAuthConsentError";
 import {
-  type AccessLevel,
   GATEWAY_SCOPE,
-  offersReadOnly,
-  scopesForAccessLevel,
+  groupScopes,
+  presetLevel,
+  scopesForLevels,
 } from "@/src/features/oauth/scopes";
 import {
   type ConsentDecision,
@@ -29,10 +29,12 @@ const ERROR_MESSAGES: Record<InteractionErrorCode, string> = {
   failed: "Something went wrong. Try again.",
 };
 
-const ACCESS_OPTIONS: { value: AccessLevel; label: string }[] = [
-  { value: "read", label: "Read only" },
-  { value: "write", label: "Read and write" },
-];
+/** whyBlocked says what the user still has to do before authorizing, or null. */
+function whyBlocked(organizationId: string, scopes: string[]): string | null {
+  if (organizationId === "") return "Select an organization to continue";
+  if (scopes.length === 0) return "Grant at least one permission";
+  return null;
+}
 
 function errorMessage(code: unknown): string {
   return typeof code === "string" && Object.hasOwn(ERROR_MESSAGES, code)
@@ -73,9 +75,14 @@ export function ConnectedOAuthConsent({ uid }: { uid: string }) {
 
   if (request.isError) {
     return (
-      <p role="alert" className="text-destructive text-center text-sm">
-        {request.error.message}
-      </p>
+      <OAuthConsentError
+        title={
+          request.error.message === ERROR_MESSAGES.expired
+            ? "Request expired"
+            : "Cannot continue"
+        }
+        message={request.error.message}
+      />
     );
   }
   if (!request.data) {
@@ -97,13 +104,25 @@ function ConsentForm({
 }) {
   const session = useSession();
   const router = useRouter();
-  const [organizationId, setOrganizationId] = useState("");
-  const [access, setAccess] = useState<AccessLevel>("read");
+  const [pickedOrganizationId, setOrganizationId] = useState("");
+  const groups = useMemo(() => groupScopes(request.scopes), [request.scopes]);
+  // Read access by default: the user opts in to writes.
+  const [levels, setLevels] = useState(() =>
+    Object.fromEntries(groups.map((g) => [g.key, presetLevel(g, "read")])),
+  );
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const forGateway = request.scopes.includes(GATEWAY_SCOPE);
-  const canChoose = offersReadOnly(request.scopes);
-  const level = canChoose ? access : "write";
+  const scopes = scopesForLevels(groups, levels);
+
+  const organizationOptions = (session.data?.user?.organizations ?? []).map(
+    (organization) => ({ value: organization.id, label: organization.name }),
+  );
+  // With a single organization there is nothing to pick.
+  const organizationId =
+    pickedOrganizationId ||
+    (organizationOptions.length === 1 ? organizationOptions[0]!.value : "");
+  const blockedReason = whyBlocked(organizationId, scopes);
 
   const decide = async (approve: boolean) => {
     setPending(approve ? "approve" : "deny");
@@ -112,9 +131,7 @@ function ConsentForm({
       const { redirectTo } = await callInteraction<{ redirectTo: string }>(
         uid,
         "decision",
-        approve
-          ? { approve, organizationId, access: level }
-          : { approve: false },
+        approve ? { approve, organizationId, scopes } : { approve: false },
       );
       await router.push(redirectTo);
     } catch (decisionError) {
@@ -127,9 +144,6 @@ function ConsentForm({
     }
   };
 
-  const organizationOptions = (session.data?.user?.organizations ?? []).map(
-    (organization) => ({ value: organization.id, label: organization.name }),
-  );
   return (
     <OAuthConsentCard
       clientName={request.clientName}
@@ -137,10 +151,12 @@ function ConsentForm({
       clientHost={request.clientHost}
       redirectTarget={request.redirectTarget}
       userEmail={session.data?.user?.email ?? null}
-      scopes={scopesForAccessLevel(request.scopes, level)}
+      groups={groups}
+      levels={levels}
+      onLevelsChange={setLevels}
       onDecide={decide}
       pending={pending}
-      canApprove={organizationId !== ""}
+      blockedReason={blockedReason}
       error={error}
     >
       <Form.Field
@@ -148,7 +164,7 @@ function ConsentForm({
         description={
           forGateway
             ? "Gateway requests use this organization's models and count towards your budget there."
-            : "Access covers the projects of this organization your role lets you use."
+            : undefined
         }
       >
         {(field) => (
@@ -164,27 +180,6 @@ function ConsentForm({
           />
         )}
       </Form.Field>
-      {canChoose ? (
-        <Form.Field
-          label="Access"
-          description={
-            access === "read"
-              ? "It can look at your data but not change it."
-              : "It can also create, change and delete data."
-          }
-        >
-          {(field) => (
-            <RadioCardGroup
-              id={field.id}
-              aria-label="Access"
-              aria-describedby={field.inputDescribedById}
-              options={ACCESS_OPTIONS}
-              value={access}
-              onValueChange={setAccess}
-            />
-          )}
-        </Form.Field>
-      ) : null}
     </OAuthConsentCard>
   );
 }
