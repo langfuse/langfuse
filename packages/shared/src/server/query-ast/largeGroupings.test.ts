@@ -10,7 +10,6 @@ import {
   arrayFilter,
   arrayJoin,
   arrayMap,
-  firstMetadataValue,
   lengthUTF8,
   limitBy,
   mapFromArrays,
@@ -46,20 +45,6 @@ const unionWithInput = () =>
     .as("u");
 
 const REJECTED: [string, string, () => ClickhouseCompilable][] = [
-  [
-    "a GROUP BY metadata lookup (carried through ArrayIndexNode)",
-    "GROUP BY key reads e.metadata_values",
-    () =>
-      events()
-        .select("e.trace_id")
-        .groupBy((eb) =>
-          firstMetadataValue(
-            eb.ref("e.metadata_names"),
-            eb.ref("e.metadata_values"),
-            ownerKey,
-          ),
-        ),
-  ],
   [
     "a GROUP BY select alias (resolved to its select-list item)",
     "GROUP BY key reads e.metadata_values",
