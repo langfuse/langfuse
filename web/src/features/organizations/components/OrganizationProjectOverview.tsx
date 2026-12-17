@@ -33,7 +33,7 @@ import { type Session } from "next-auth";
 import { AgentToolsBanner } from "@/src/features/developer-tools/components/AgentToolsBanner";
 import { V4MigrationProjectChip } from "@/src/features/v4-migration/V4MigrationProjectChip";
 import { api } from "@/src/utils/api";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useAccountV4MigrationData } from "@/src/features/v4-migration/hooks/useV4MigrationData";
 import { getProjectMigrationReadiness } from "@/src/features/v4-migration/migrationData";
