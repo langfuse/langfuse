@@ -2984,7 +2984,6 @@ model Report {
   versions   ReportVersion[]
 
   @@index([projectId, ownerId])
-  @@index([projectId, visibility])
   @@map("reports")
 }
 
