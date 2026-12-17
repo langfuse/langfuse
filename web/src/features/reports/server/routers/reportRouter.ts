@@ -38,7 +38,7 @@ import {
   resolveReportEntityLinks,
 } from "../services/reportEntityLinksService";
 
-import { readableReportWhere } from "../fns/readableReportWhere";
+import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
 import {
   readReport,
   readReportBlock,
@@ -127,7 +127,7 @@ function getProjectPlan(
 export const reportRouter = createTRPCRouter({
   list: read.query(({ ctx, input }) =>
     ctx.prisma.report.findMany({
-      where: readableReportWhere(input.projectId, ctx.session.user.id),
+      where: buildReadableReportWhere(input.projectId, ctx.session.user.id),
       select: {
         id: true,
         title: true,

@@ -24,7 +24,7 @@ import {
 } from "../../schema";
 import { readLatestDraft, saveDraft } from "./reportService";
 import { readRevisionDocuments } from "./reportDocuments";
-import { readableReportWhere } from "../fns/readableReportWhere";
+import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
 
 type ReportOwner = { projectId: string; ownerId: string };
 type ReportViewer = { projectId: string; viewerId: string };
@@ -39,7 +39,7 @@ export async function getReportOverview({
   const revision = await prisma.reportVersion.findFirst({
     where: {
       reportId,
-      report: readableReportWhere(projectId, viewerId),
+      report: buildReadableReportWhere(projectId, viewerId),
     },
     orderBy: { version: "desc" },
     select: {
@@ -104,7 +104,7 @@ export async function getReportDocumentSlice(
     where: {
       reportId,
       ...(revision !== undefined && { version: revision }),
-      report: readableReportWhere(projectId, viewerId),
+      report: buildReadableReportWhere(projectId, viewerId),
     },
     orderBy: { version: "desc" },
     select: {

@@ -4,7 +4,7 @@ import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import { findReportBlock } from "../../fns/findReportBlock";
 import { visibleDocuments } from "../../fns/visibleDocuments";
 import { ReportLayoutSchema, StoredReportBlockSchema } from "../../schema";
-import { readableReportWhere } from "../fns/readableReportWhere";
+import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
 import { readRevisionDocuments } from "./reportDocuments";
 
 type ReportViewRef = {
@@ -40,7 +40,7 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
   const report = await db.report.findFirst({
     where: {
       id: input.reportId,
-      ...readableReportWhere(input.projectId, input.viewerId),
+      ...buildReadableReportWhere(input.projectId, input.viewerId),
     },
     select: {
       title: true,
@@ -115,7 +115,7 @@ async function readDocument(
     where: {
       reportId_version_documentId: key,
       reportVersion: {
-        report: readableReportWhere(viewer.projectId, viewer.viewerId),
+        report: buildReadableReportWhere(viewer.projectId, viewer.viewerId),
       },
     },
     select: {

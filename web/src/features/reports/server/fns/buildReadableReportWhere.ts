@@ -1,6 +1,6 @@
 import { type Prisma } from "@langfuse/shared/src/db";
 
-export function readableReportWhere(
+export function buildReadableReportWhere(
   projectId: string,
   viewerId: string,
 ): Prisma.ReportWhereInput {

@@ -36,7 +36,7 @@ import {
 } from "../../schema";
 import { getReportAppOrigin } from "./reportEntityLinksService";
 import { readRevisionDocuments } from "./reportDocuments";
-import { readableReportWhere } from "../fns/readableReportWhere";
+import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
 
 type Draft = z.output<typeof ReportDraftSchema>;
 type ReportOwner = { projectId: string; ownerId: string };
@@ -553,7 +553,7 @@ export async function readLatestDraft(ref: DraftReadRef) {
   const reportWhere =
     ref.access === "owner"
       ? { projectId: ref.projectId, ownerId: ref.ownerId }
-      : readableReportWhere(ref.projectId, ref.viewerId);
+      : buildReadableReportWhere(ref.projectId, ref.viewerId);
   const revision = await prisma.reportVersion.findFirst({
     where: {
       reportId: ref.reportId,
