@@ -647,8 +647,10 @@ function KeepOpenCopyMenuStory() {
           id: "copy",
           title: isCopied ? "Copied" : "Copy link",
           icon: isCopied ? Check : Copy,
-          shouldKeepOpen: true,
-          onClick: () => setIsCopied(true),
+          onClick: () => {
+            setIsCopied(true);
+            return false;
+          },
         },
         {
           type: "item",
@@ -668,7 +670,7 @@ function KeepOpenCopyMenuStory() {
 }
 
 export const TestKeepOpenItem = meta.story({
-  name: "(Test) Item with shouldKeepOpen stays open after click",
+  name: "(Test) Item keeps menu open when onClick returns false",
   render: () => <KeepOpenCopyMenuStory />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

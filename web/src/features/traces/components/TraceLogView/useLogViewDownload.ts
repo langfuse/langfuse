@@ -40,6 +40,7 @@ export function useLogViewDownload({
   buildDataFromCache,
 }: UseLogViewDownloadParams) {
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [hasLoadFailed, setHasLoadFailed] = useState(false);
   const { copy, copyStatus } = useCopyToClipboard({ successDuration: 2_000 });
 
   // Copy JSON handler - uses cache only or loads all based on threshold.
@@ -48,6 +49,8 @@ export function useLogViewDownload({
   // ingested with Python ensure_ascii=True) are decoded to real characters,
   // matching the server-side trace download route.
   const handleCopyJson = useCallback(async () => {
+    setHasLoadFailed(false);
+
     const warnIfPartialLoad = () => {
       if (failedObservationIds.length === 0) return;
       showToast({
@@ -66,8 +69,14 @@ export function useLogViewDownload({
       setIsActionLoading(true);
       try {
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        const data = buildDataFromCache();
-        await copy(stringify(data, undefined, 2));
+        let serialized: string;
+        try {
+          serialized = stringify(buildDataFromCache(), undefined, 2);
+        } catch {
+          setHasLoadFailed(true);
+          return;
+        }
+        await copy(serialized);
       } catch {
         // Clipboard failure is reflected inline via copyStatus.
       } finally {
@@ -77,8 +86,15 @@ export function useLogViewDownload({
     }
 
     if (allObservationsData) {
+      let serialized: string;
       try {
-        await copy(stringify(allObservationsData, undefined, 2));
+        serialized = stringify(allObservationsData, undefined, 2);
+      } catch {
+        setHasLoadFailed(true);
+        return;
+      }
+      try {
+        await copy(serialized);
         warnIfPartialLoad();
       } catch {
         // Clipboard failure is reflected inline via copyStatus.
@@ -88,11 +104,18 @@ export function useLogViewDownload({
 
     setIsActionLoading(true);
     try {
-      const data = await loadAllData();
-      await copy(stringify(data, undefined, 2));
+      let serialized: string;
+      try {
+        const data = await loadAllData();
+        serialized = stringify(data, undefined, 2);
+      } catch {
+        setHasLoadFailed(true);
+        return;
+      }
+      await copy(serialized);
       warnIfPartialLoad();
     } catch {
-      // Clipboard or load failure is reflected inline via copyStatus.
+      // Clipboard failure is reflected inline via copyStatus.
     } finally {
       setIsActionLoading(false);
     }
@@ -105,9 +128,13 @@ export function useLogViewDownload({
     copy,
   ]);
 
+  const effectiveCopyStatus = hasLoadFailed
+    ? ({ kind: "failed" } as const)
+    : copyStatus;
+
   return {
     handleCopyJson,
     isActionLoading: isActionLoading || isLoadingAllData,
-    copyStatus,
+    copyStatus: effectiveCopyStatus,
   };
 }

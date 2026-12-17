@@ -110,12 +110,20 @@ function ConnectedDashboardWidgetTableContent({
     api.dashboardWidgets.create.useMutation();
 
   const fetchExportSource = useCallback(
-    async (widgetId: string): Promise<WidgetExportSource> => {
+    async (
+      widgetId: string,
+      options?: { shouldSilenceErrors?: boolean },
+    ): Promise<WidgetExportSource> => {
       if (!projectId) throw new Error("Project ID is missing");
 
       const widget = await utils.dashboardWidgets.get.fetch(
         { projectId, widgetId },
-        { staleTime: 30_000 },
+        {
+          staleTime: 30_000,
+          ...(options?.shouldSilenceErrors
+            ? { meta: { silentAllErrors: true } }
+            : {}),
+        },
       );
 
       if (widget.invalid)
@@ -176,7 +184,9 @@ function ConnectedDashboardWidgetTableContent({
 
       let exportSource: WidgetExportSource;
       try {
-        exportSource = await fetchExportSource(widgetId);
+        exportSource = await fetchExportSource(widgetId, {
+          shouldSilenceErrors: true,
+        });
       } catch {
         if (copyRequestIdRef.current === requestId) {
           setActiveCopy({ widgetId, phase: "load-failed" });

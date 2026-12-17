@@ -99,7 +99,6 @@ describe("useShareMenuItems", () => {
       type: "item",
       title: "Link copied",
       icon: Check,
-      shouldKeepOpen: true,
     });
 
     act(() => {
@@ -141,10 +140,13 @@ describe("useShareMenuItems", () => {
     );
     if (copyItem?.type !== "item") throw new Error("Expected copy item");
 
+    let clickResult: unknown;
     await act(async () => {
-      copyItem.onClick?.();
+      clickResult = copyItem.onClick?.();
       await Promise.resolve();
     });
+
+    expect(clickResult).toBe(false);
 
     expect(showSuccessToast).not.toHaveBeenCalled();
     expect(

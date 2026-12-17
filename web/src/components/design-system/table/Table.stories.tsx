@@ -269,8 +269,10 @@ function KeepOpenRowActionTableStory() {
           id: "copy",
           type: "item",
           title: copiedRowName === row.name ? "Copied" : "Copy row",
-          shouldKeepOpen: true,
-          onClick: () => setCopiedRowName(row.name),
+          onClick: () => {
+            setCopiedRowName(row.name);
+            return false;
+          },
         },
       ]}
     />
@@ -278,7 +280,7 @@ function KeepOpenRowActionTableStory() {
 }
 
 export const TestKeepOpenRowAction = meta.story({
-  name: "(Test) Row action with shouldKeepOpen stays open across action updates",
+  name: "(Test) Row action stays open across action updates when onClick returns false",
   render: () => <KeepOpenRowActionTableStory />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

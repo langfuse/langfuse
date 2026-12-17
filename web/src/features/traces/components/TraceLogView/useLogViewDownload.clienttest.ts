@@ -33,15 +33,22 @@ const observations: ObservationIOData[] = [
   },
 ];
 
-function renderDownloadHook(overrides?: { isCacheOnly?: boolean }) {
+function renderDownloadHook(overrides?: {
+  isCacheOnly?: boolean;
+  allObservationsData?: ObservationIOData[] | null;
+  loadAllData?: () => Promise<ObservationIOData[]>;
+}) {
   return renderHook(
     () =>
       useLogViewDownload({
         isCacheOnly: overrides?.isCacheOnly ?? false,
-        allObservationsData: observations,
+        allObservationsData:
+          overrides && "allObservationsData" in overrides
+            ? (overrides.allObservationsData ?? null)
+            : observations,
         isLoadingAllData: false,
         failedObservationIds: [],
-        loadAllData: async () => observations,
+        loadAllData: overrides?.loadAllData ?? (async () => observations),
         buildDataFromCache: () => observations,
       }),
     { wrapper: ClipboardProvider },
@@ -92,6 +99,22 @@ describe("useLogViewDownload", () => {
       await result.current.handleCopyJson();
     });
 
+    expect(result.current.copyStatus.kind).toBe("failed");
+    expect(toastCustom).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("reports failure inline without toasting when loading observations rejects", async () => {
+    const { result } = renderDownloadHook({
+      allObservationsData: null,
+      loadAllData: vi.fn().mockRejectedValue(new Error("network error")),
+    });
+
+    await act(async () => {
+      await result.current.handleCopyJson();
+    });
+
+    expect(writeText).not.toHaveBeenCalled();
     expect(result.current.copyStatus.kind).toBe("failed");
     expect(toastCustom).not.toHaveBeenCalled();
     expect(toastError).not.toHaveBeenCalled();

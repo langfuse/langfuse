@@ -285,8 +285,10 @@ export function PresetDashboardWidget({
           description:
             copyStatus.kind === "failed" ? "Clipboard unavailable" : undefined,
           icon: isCopied ? Check : CopyIcon,
-          shouldKeepOpen: true,
-          onClick: () => handleCopyToClipboard(selection),
+          onClick: () => {
+            handleCopyToClipboard(selection);
+            return false;
+          },
         },
         ...(!showDuplicateButton && duplicate
           ? [

@@ -90,10 +90,10 @@ export function useShareMenuItems({
         title: copyLinkTitle,
         description: isCopyFailed ? "Clipboard unavailable" : undefined,
         icon: isCopied ? Check : Link,
-        shouldKeepOpen: true,
         onClick: () => {
           capture("public_share:link_copied", { kind });
           copyShareLink();
+          return false;
         },
       },
       unshare,

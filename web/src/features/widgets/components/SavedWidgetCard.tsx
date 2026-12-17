@@ -188,8 +188,10 @@ export function SavedWidgetCard({
         description:
           copyStatus.kind === "failed" ? "Clipboard unavailable" : undefined,
         icon: isCopied ? Check : CopyIcon,
-        shouldKeepOpen: true,
-        onClick: copy,
+        onClick: () => {
+          copy();
+          return false;
+        },
       },
       {
         id: "download-json",

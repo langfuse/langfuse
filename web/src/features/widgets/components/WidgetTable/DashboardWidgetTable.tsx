@@ -237,13 +237,14 @@ export function DashboardWidgetTable({
           title: copyPresentation.title,
           description: copyPresentation.description,
           icon: copyStatus === "copied" ? Check : Copy,
-          shouldKeepOpen: true,
           disabled: row.invalid
             ? { reason: "Repair this widget's configuration before copying it" }
             : undefined,
           onClick: () => {
-            if (copyStatus === "copying") return;
-            onCopy(row);
+            if (copyStatus !== "copying") {
+              onCopy(row);
+            }
+            return false;
           },
         },
         {
