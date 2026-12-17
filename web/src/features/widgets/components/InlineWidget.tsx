@@ -210,7 +210,7 @@ export function useWidgetChart({
       },
       queryId: schedulerId,
       meta: {
-        silentHttpCodes: [412, 422],
+        silentAllErrors: true,
       },
       refreshKey: retryCount,
       useSSE: shouldUseWidgetSSE({
