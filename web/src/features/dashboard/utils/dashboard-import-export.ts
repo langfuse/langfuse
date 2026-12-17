@@ -1,3 +1,4 @@
+/* oxlint-disable logical-assignment-operators -- baseline before rule enablement */
 import { z } from "zod";
 import {
   HOME_DASHBOARD_PRESET_IDS,

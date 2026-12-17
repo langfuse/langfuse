@@ -1,3 +1,4 @@
+/* oxlint-disable logical-assignment-operators -- baseline before rule enablement */
 import type { StorybookConfig } from "@storybook/nextjs-vite";
 
 import { dirname, resolve } from "path";

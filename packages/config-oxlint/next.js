@@ -195,6 +195,7 @@ export default {
         "guard-for-in": "warn",
         "no-lonely-if": "warn",
         "prefer-const": "warn",
+        "logical-assignment-operators": "warn",
         "prefer-object-has-own": "warn",
         "no-self-compare": "warn",
         "prefer-exponentiation-operator": "warn",

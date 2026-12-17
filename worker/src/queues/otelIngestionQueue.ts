@@ -1,3 +1,4 @@
+/* oxlint-disable logical-assignment-operators -- baseline before rule enablement */
 import { Job, Processor, UnrecoverableError } from "bullmq";
 import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import type { EarlyOtelBatch } from "@langfuse/native";

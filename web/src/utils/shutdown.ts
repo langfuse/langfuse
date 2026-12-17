@@ -1,3 +1,4 @@
+/* oxlint-disable logical-assignment-operators -- baseline before rule enablement */
 // https://github.com/vercel/next.js/issues/51404
 // There is no official best way to gracefully shutdown a Next.js app in Docker.
 // This here is a workaround to handle SIGTERM and SIGINT signals.

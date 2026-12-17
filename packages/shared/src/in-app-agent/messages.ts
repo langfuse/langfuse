@@ -1,3 +1,4 @@
+/* oxlint-disable logical-assignment-operators -- baseline before rule enablement */
 /* eslint-disable @repo/no-length-as-boolean */
 import type { AgUiMessage } from "./schema";
 

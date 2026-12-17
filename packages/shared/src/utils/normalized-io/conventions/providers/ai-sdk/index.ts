@@ -1,3 +1,4 @@
+/* oxlint-disable logical-assignment-operators -- baseline before rule enablement */
 import { claimed, unmatched } from "../..";
 import {
   asRecord,
