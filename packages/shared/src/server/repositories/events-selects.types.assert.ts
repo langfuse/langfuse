@@ -24,6 +24,9 @@ import {
 export function eventsSelectsScopeTypeAssertions(): void {
   const db = getClickhouseKysely();
   const allTraceAggregates = traceAggregationSelects(TRACE_AGGREGATION_FIELDS);
+  // Every events column, so a CTE body below has the full events row.
+  const allEventsColumns: Array<keyof ClickHouseDatabase["events"] & string> =
+    [];
 
   db.selectFrom("events as e").select(allTraceAggregates);
   db.selectFrom("events_truncated as e").select(allTraceAggregates);
@@ -37,7 +40,7 @@ export function eventsSelectsScopeTypeAssertions(): void {
     .leftJoin("events as e", "e.trace_id", "t.id")
     // @ts-expect-error a left-joined `e`: its columns turn nullable
     .select(allTraceAggregates);
-  db.with("e", (qb) => qb.selectFrom("events").selectAll())
+  db.with("e", (qb) => qb.selectFrom("events").select(allEventsColumns))
     .selectFrom("traces as t")
     // @ts-expect-error a CTE named `e` is not read in FROM
     .select(allTraceAggregates);
@@ -51,12 +54,12 @@ export function eventsSelectsScopeTypeAssertions(): void {
     .select(allTraceAggregates);
 
   db.selectFrom("traces as t")
-    .selectAll()
+    .select("t.id")
     // @ts-expect-error no `e` in scope
     .where((eb) => eb(eventsTraceName(eb), "is not", null));
 
   db.selectFrom("observations as e")
-    .selectAll()
+    .select("e.trace_id")
     // @ts-expect-error `e` lacks events columns (`trace_name`, `is_app_root`)
     .where((eb) => eb(eventsTraceName(eb), "is not", null));
 
@@ -66,7 +69,7 @@ export function eventsSelectsScopeTypeAssertions(): void {
     // @ts-expect-error the subquery `e` lacks `completion_start_time`
     .select(eventsMetricsSecondsSelects);
 
-  db.with("e", (qb) => qb.selectFrom("events").selectAll())
+  db.with("e", (qb) => qb.selectFrom("events").select(allEventsColumns))
     // @ts-expect-error no FROM: `e` is never read
     .selectNoFrom((eb) => [eventsTraceName(eb).as("name")]);
 
