@@ -679,4 +679,74 @@ describe("buildReportMarkdownExport", () => {
       }),
     );
   });
+
+  it("falls back to an inline Markdown table when a pie chart exceeds the SVG category cap", () => {
+    const categoryCount = 25;
+    const pieConfig: MultiQueryConfig = {
+      title: "Requests by model",
+      description: "",
+      queries: [
+        {
+          id: "q1",
+          label: "Count",
+          view: "observations",
+          dimensions: [{ field: "providedModelName" }],
+          filters: [],
+          metrics: [{ id: "m1", measure: "count", aggregation: "count" }],
+        },
+      ],
+      display: { chartType: "PIE", rowLimit: 100 },
+    };
+    const pieSeries = Array.from({ length: categoryCount }, (_, index) => ({
+      id: `q1.m1.model-${index + 1}`,
+      label: `model-${index + 1}`,
+      unit: "count" as const,
+      aggregation: "count" as const,
+      color: "var(--chart-1)",
+      fillColor: "var(--chart-fill-1)",
+    }));
+    const pieRows = pieSeries.map((series) => ({
+      seriesId: series.id,
+      queryLabel: series.label,
+      value: 10,
+    }));
+
+    const result = buildReportMarkdownExport({
+      snapshot: makeBaseSnapshot({
+        documents: [
+          {
+            documentId: "main",
+            title: "Main",
+            properties: {},
+            blocks: [
+              {
+                id: "pie-25",
+                schema: "chart@1",
+                props: { config: pieConfig, timeRange: TIME_RANGE },
+              },
+            ],
+            resolvedBlocks: {
+              "pie-25": {
+                kind: "chart",
+                status: "ready",
+                config: makeTab("pie-25", pieConfig),
+                timeRange: TIME_RANGE,
+                result: {
+                  series: pieSeries,
+                  values: pieRows,
+                  timeSeries: [],
+                },
+              },
+            },
+          },
+        ],
+      }),
+      mode: "download",
+    });
+
+    expect(result.kind).toBe("markdown");
+    if (result.kind !== "markdown") return;
+    expect(result.markdown).toContain("| model-1 | 10 | 4.0% |");
+    expect(result.markdown).toContain("| model-25 | 10 | 4.0% |");
+  });
 });

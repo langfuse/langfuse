@@ -600,22 +600,29 @@ function renderBarTimeSeriesChart(ctx: ChartRenderContext): string | null {
   });
 }
 
+const MAX_SVG_CATEGORY_ENTRIES = 20;
+
 function buildCategoryEntries(
   ctx: ChartRenderContext,
-  sortDescending: boolean,
-): { label: string; value: number; color: string }[] {
+  options: { sortDescending: boolean; positiveOnly: boolean },
+): { label: string; value: number; color: string }[] | null {
   const byId = new Map(
     ctx.series.map((series, index) => [series.id, { series, index }]),
   );
   const rows = ctx.values.filter(
-    (row) => row.value !== null && Number.isFinite(row.value),
+    (row) =>
+      row.value !== null &&
+      Number.isFinite(row.value) &&
+      (!options.positiveOnly || row.value > 0),
   );
+  if (rows.length === 0 || rows.length > MAX_SVG_CATEGORY_ENTRIES) {
+    return null;
+  }
   const ordered = [...rows];
-  if (sortDescending) {
+  if (options.sortDescending) {
     ordered.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   }
-  const limit = Math.min(ctx.config.display.rowLimit ?? 100, 20);
-  return ordered.slice(0, limit).map((row, fallbackIndex) => {
+  return ordered.map((row, fallbackIndex) => {
     const entry = byId.get(row.seriesId);
     const index = entry?.index ?? fallbackIndex;
     const label = entry?.series.label ?? row.queryLabel;
@@ -629,8 +636,11 @@ function buildCategoryEntries(
 }
 
 function renderVerticalBarChart(ctx: ChartRenderContext): string | null {
-  const entries = buildCategoryEntries(ctx, false);
-  if (entries.length === 0) return null;
+  const entries = buildCategoryEntries(ctx, {
+    sortDescending: false,
+    positiveOnly: false,
+  });
+  if (!entries) return null;
 
   const minVal = Math.min(0, ...entries.map((e) => e.value));
   const maxVal = Math.max(0, ...entries.map((e) => e.value));
@@ -698,8 +708,11 @@ function renderHorizontalBarChart(ctx: ChartRenderContext): string | null {
   const hasExplicitOrder = ctx.config.queries.some(
     (query) => (query.orderBy?.length ?? 0) > 0,
   );
-  const entries = buildCategoryEntries(ctx, !hasExplicitOrder);
-  if (entries.length === 0) return null;
+  const entries = buildCategoryEntries(ctx, {
+    sortDescending: !hasExplicitOrder,
+    positiveOnly: false,
+  });
+  if (!entries) return null;
 
   const maxVal = Math.max(0, ...entries.map((e) => Math.abs(e.value)));
   const xDomainMax = maxVal === 0 ? 1 : maxVal;
@@ -737,8 +750,11 @@ function renderHorizontalBarChart(ctx: ChartRenderContext): string | null {
 }
 
 function renderPieChart(ctx: ChartRenderContext): string | null {
-  const entries = buildCategoryEntries(ctx, false).filter((e) => e.value > 0);
-  if (entries.length === 0) return null;
+  const entries = buildCategoryEntries(ctx, {
+    sortDescending: false,
+    positiveOnly: true,
+  });
+  if (!entries) return null;
 
   const total = entries.reduce((sum, item) => sum + item.value, 0);
   if (total <= 0) return null;
