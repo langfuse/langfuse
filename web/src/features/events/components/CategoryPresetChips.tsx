@@ -1,5 +1,4 @@
-/* eslint-disable @repo/no-null-render */
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import {
   Check,
   DollarSign,
@@ -8,7 +7,6 @@ import {
   type IconComponent,
 } from "@langfuse/icons";
 import {
-  SYSTEM_TABLE_VIEW_PRESET_CATEGORIES_ORDERED,
   SYSTEM_TABLE_VIEW_PRESET_CATEGORY_META,
   SystemTableViewPresetCategory,
   TableViewPresetTableName,
@@ -22,25 +20,13 @@ import {
   PopoverTrigger,
 } from "@/src/components/ui/popover";
 import { cn } from "@/src/utils/tailwind";
-import { useViewData } from "@/src/components/table/table-view-presets/hooks/useViewData";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { type CategoryPresetChipCatalog } from "@/src/features/events/components/categoryPresetChipCatalog";
 
 const CATEGORY_ICONS: Record<SystemTableViewPresetCategory, IconComponent> = {
   [SystemTableViewPresetCategory.SlowCalls]: Timer,
   [SystemTableViewPresetCategory.Errors]: ThumbsDown,
   [SystemTableViewPresetCategory.CostRegression]: DollarSign,
-};
-
-type PresetItem = {
-  id: string;
-  name: string;
-  description?: string;
-  // The filters/orderBy this preset applies. Absent for the disabled
-  // coming-soon placeholder.
-  state?: TableViewPresetState;
-  // A non-interactive "coming soon" placeholder (e.g. Low quality), rendered
-  // greyed with a "Soon" badge and no apply behavior.
-  disabled?: boolean;
 };
 
 // Applied on toggle-off: clears the preset's filters and sort back to the
@@ -53,19 +39,8 @@ const CLEARED_VIEW_STATE: TableViewPresetState = {
   searchQuery: "",
 };
 
-// Coming-soon placeholder shown under "Quality & Errors". Real, project-scoped
-// quality presets (eval scores + feedback) are a follow-up; this signals intent
-// without doing anything.
-const LOW_QUALITY_COMING_SOON: PresetItem = {
-  id: "__coming_soon_low_quality",
-  name: "Low quality",
-  description:
-    "Surface low eval scores & negative feedback — e.g. faithfulness < 0.7, CSAT ≤ 3",
-  disabled: true,
-};
-
 type CategoryPresetChipsProps = {
-  projectId: string;
+  catalog: CategoryPresetChipCatalog;
   /** The currently applied view id, used to render the active chip/row state. */
   activeViewId: string | null;
   /** Sets `?viewId` (deep-link/provenance); pass null to deselect. */
@@ -100,17 +75,14 @@ type CategoryPresetChipsProps = {
  * table-view manager (which sets `?viewId` for deep-linkable state).
  */
 export function CategoryPresetChips({
-  projectId,
+  catalog,
   activeViewId,
   onApplyView,
   applyViewState,
   onPreviewView,
 }: CategoryPresetChipsProps) {
   const capture = usePostHogClientCapture();
-  const { TableViewPresetsList } = useViewData({
-    tableName: TableViewPresetTableName.ObservationsEvents,
-    projectId,
-  });
+  const { presetsByCategory, categories } = catalog;
   // Pointer opens suppress Radix's focus-first-row so clicking a chip doesn't
   // instantly fire the first row's focus-preview; keyboard opens keep it, or
   // Tab would exit the (portaled) popover and rows would be unreachable.
@@ -135,50 +107,6 @@ export function CategoryPresetChips({
     if (outcomeRef.current === "no_interaction")
       outcomeRef.current = "previewed_only";
   };
-
-  const presetsByCategory = useMemo(() => {
-    // While the preset list is loading, render no chips at all (null below)
-    // rather than a lone Quality chip holding just the coming-soon placeholder
-    // — the other chips popping in on response would shift the toolbar row.
-    if (!TableViewPresetsList) return null;
-    const grouped = new Map<SystemTableViewPresetCategory, PresetItem[]>();
-    for (const view of TableViewPresetsList) {
-      if (!view.category) continue;
-      const list = grouped.get(view.category) ?? [];
-      list.push({
-        id: view.id,
-        name: view.name,
-        description: view.description,
-        state: {
-          filters: view.filters,
-          orderBy: view.orderBy,
-          columnOrder: view.columnOrder,
-          columnVisibility: view.columnVisibility,
-          searchQuery: view.searchQuery,
-        },
-      });
-      grouped.set(view.category, list);
-    }
-    // Quality lives under the Errors ("Quality & Errors") chip as a
-    // coming-soon placeholder for now — but only alongside real presets, so a
-    // catalog without categorized presets renders no chips (guard below).
-    const errorsList = grouped.get(SystemTableViewPresetCategory.Errors);
-    if (errorsList) {
-      grouped.set(SystemTableViewPresetCategory.Errors, [
-        ...errorsList,
-        LOW_QUALITY_COMING_SOON,
-      ]);
-    }
-    return grouped;
-  }, [TableViewPresetsList]);
-
-  const categories = presetsByCategory
-    ? SYSTEM_TABLE_VIEW_PRESET_CATEGORIES_ORDERED.filter(
-        (category) => (presetsByCategory.get(category)?.length ?? 0) > 0,
-      )
-    : [];
-
-  if (!presetsByCategory || categories.length === 0) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-2">

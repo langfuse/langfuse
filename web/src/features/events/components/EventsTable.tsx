@@ -186,6 +186,7 @@ import { usePendingTraceDeletions } from "@/src/features/traces/usePendingTraceD
 import { traceDeleteCandidateFromEventsRow } from "@/src/features/traces/pendingTraceDeletionMatch";
 import { MobileFullTextSearch } from "@/src/features/events/components/MobileFullTextSearch";
 import { CategoryPresetChips } from "@/src/features/events/components/CategoryPresetChips";
+import { useCategoryPresetChipCatalog } from "@/src/features/events/components/useCategoryPresetChipCatalog";
 import { TableViewPresetsDrawer } from "@/src/components/table/table-view-presets/components/data-table-view-presets-drawer";
 import { EventsChartView } from "@/src/features/chart-view/EventsChartView";
 import { ViewModeToggle } from "@/src/features/chart-view/components/ViewModeToggle";
@@ -373,6 +374,7 @@ export default function ObservationsEventsTable({
   }, [omittedFilter, showTopicFilter]);
   // Also names the per-facet Topics columns, which session views show too.
   const topicFilterOptions = useTopicFilterOptions(projectId, canViewTopics);
+  const categoryPresetChipCatalog = useCategoryPresetChipCatalog(projectId);
 
   const { setDetailPageList } = useDetailPageLists();
   const [selectedRows, setSelectedRows] = useState<RowSelectionState>({});
@@ -2222,9 +2224,10 @@ export default function ObservationsEventsTable({
               }
               presets={
                 !showToolbar ||
-                tableStatePolicy.disableSavedViews ? undefined : (
+                tableStatePolicy.disableSavedViews ||
+                !categoryPresetChipCatalog ? undefined : (
                   <CategoryPresetChips
-                    projectId={projectId}
+                    catalog={categoryPresetChipCatalog}
                     // URL viewId only — the sessionStorage appliedViewId can
                     // go stale under explicit URL state and light the wrong
                     // chip (see demoteViewOnUserFilterEdit).
@@ -2498,16 +2501,18 @@ export default function ObservationsEventsTable({
                   !showToolbar ||
                   tableStatePolicy.disableSavedViews ? undefined : (
                     <div className="flex flex-wrap items-center gap-2">
-                      <CategoryPresetChips
-                        projectId={projectId}
-                        // URL viewId only — the sessionStorage appliedViewId
-                        // can go stale under explicit URL state and light the
-                        // wrong chip (see demoteViewOnUserFilterEdit).
-                        activeViewId={viewControllers.selectedViewId}
-                        onApplyView={viewControllers.handleSetViewId}
-                        applyViewState={viewControllers.applyViewState}
-                        onPreviewView={previewViewInSearchBar}
-                      />
+                      {categoryPresetChipCatalog && (
+                        <CategoryPresetChips
+                          catalog={categoryPresetChipCatalog}
+                          // URL viewId only — the sessionStorage appliedViewId
+                          // can go stale under explicit URL state and light the
+                          // wrong chip (see demoteViewOnUserFilterEdit).
+                          activeViewId={viewControllers.selectedViewId}
+                          onApplyView={viewControllers.handleSetViewId}
+                          applyViewState={viewControllers.applyViewState}
+                          onPreviewView={previewViewInSearchBar}
+                        />
+                      )}
                       <TableViewPresetsDrawer
                         viewConfig={{
                           tableName:
