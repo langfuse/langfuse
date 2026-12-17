@@ -193,21 +193,31 @@ function checkSelects(value: unknown, parent: Scope | undefined): void {
   });
 }
 
+/** Checks the keys of `select`, then every select nested in it. */
 function checkSelect(select: SelectQueryNode, parent: Scope | undefined): void {
   const scope: Scope = { select, ctes: cteBodies(select), parent };
   for (const { slot, key } of groupingKeys(select)) {
-    const read = carriedRead(key, {
-      scope,
-      lambdaParams: new Set(),
-      resolving: new Set(),
-    });
-    if (read) {
-      throw new QueryCompileError(
-        `${slot} key reads ${read.relation}.${read.column}, a large value of "${read.table}": its groups are unbounded in number and key length. Group by a bounded expression of it (a comparison, length(), has()), or compile with { allowLargeGroupings: true } only for a project on the large-grouping allowlist.`,
-      );
-    }
+    assertNoLargeKey(slot, key, scope);
   }
   for (const child of Object.values(select)) checkSelects(child, scope);
+}
+
+/** Throws `QueryCompileError` when `key`, resolved in `scope`, carries a large value. */
+function assertNoLargeKey(
+  slot: string,
+  key: OperationNode,
+  scope: Scope,
+): void {
+  const read = carriedRead(key, {
+    scope,
+    lambdaParams: new Set(),
+    resolving: new Set(),
+  });
+  if (read) {
+    throw new QueryCompileError(
+      `${slot} key reads ${read.relation}.${read.column}, a large value of "${read.table}": its groups are unbounded in number and key length. Group by a bounded expression of it (a comparison, length(), has()), or compile with { allowLargeGroupings: true } only for a project on the large-grouping allowlist.`,
+    );
+  }
 }
 
 function cteBodies(select: SelectQueryNode): ReadonlyMap<string, CteBody> {
