@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 export type ModernSessionFilterDialogViewActions =
@@ -32,6 +33,7 @@ type ModernSessionFilterDialogContentProps = {
   initialFilters: FilterState;
   filterColumns: FilterBuilderColumn[];
   viewActions: ModernSessionFilterDialogViewActions;
+  error?: string;
   onCancel: () => void;
   onApplyFilters: (filters: FilterState) => void;
 };
@@ -40,6 +42,7 @@ export function ModernSessionFilterDialogContent({
   initialFilters,
   filterColumns,
   viewActions,
+  error,
   onCancel,
   onApplyFilters,
 }: ModernSessionFilterDialogContentProps) {
@@ -58,6 +61,7 @@ export function ModernSessionFilterDialogContent({
             onChange={setFilters}
           />
         </ScopedPopoverLayer>
+        {error ? <FormError message={error} /> : null}
       </DialogBody>
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>

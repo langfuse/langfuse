@@ -48,6 +48,7 @@ import { useStore } from "zustand";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
 import type { TableAction } from "@/src/features/table/types";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Pen, Trash } from "@langfuse/icons";
 
 type DatasetTableRow = {
@@ -108,11 +109,13 @@ function DatasetsMultiSelectActionMenu({
   projectId,
   searchQuery,
   store,
+  onBatchDeleteQueued,
 }: {
   currentFolderPath: string | undefined;
   projectId: string;
   searchQuery: string | null;
   store: DatasetsTableStore;
+  onBatchDeleteQueued: () => void;
 }) {
   const selectAll = useStore(store, (state) => state.selectAll);
   const selectedCount = useStore(
@@ -130,6 +133,11 @@ function DatasetsMultiSelectActionMenu({
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
   const deleteManyMutation = api.datasets.deleteMany.useMutation({
+    onSuccess: (data) => {
+      if (data.deletedCount === null) {
+        onBatchDeleteQueued();
+      }
+    },
     onSettled: () => {
       utils.datasets.invalidate();
     },
@@ -186,6 +194,7 @@ function DatasetsTableToolbar({
   store,
   totalCount,
   viewControllers,
+  onBatchDeleteQueued,
 }: {
   columnOrder: ReturnType<typeof useColumnOrder<DatasetTableRow>>[0];
   columnVisibility: ReturnType<typeof useColumnVisibility<DatasetTableRow>>[0];
@@ -205,6 +214,7 @@ function DatasetsTableToolbar({
   store: DatasetsTableStore;
   totalCount: number | null;
   viewControllers: DatasetTableViewControllers;
+  onBatchDeleteQueued: () => void;
 }) {
   const selectAll = useStore(store, (state) => state.selectAll);
   const selectedPageRowIds = useStore(
@@ -245,6 +255,7 @@ function DatasetsTableToolbar({
           projectId={projectId}
           searchQuery={searchQuery}
           store={store}
+          onBatchDeleteQueued={onBatchDeleteQueued}
         />,
       ]}
       multiSelect={{
@@ -274,6 +285,7 @@ export function DatasetsTable(props: { projectId: string }) {
     rowHeights.activeHeightPx,
   );
   const [datasetsTableStore] = useState(() => createDatasetsTableStore());
+  const [batchDeleteQueuedBanner, setBatchDeleteQueuedBanner] = useState(false);
 
   const {
     paginationState,
@@ -631,7 +643,20 @@ export function DatasetsTable(props: { projectId: string }) {
         store={datasetsTableStore}
         totalCount={datasets.data?.totalDatasets ?? null}
         viewControllers={viewControllers}
+        onBatchDeleteQueued={() => setBatchDeleteQueuedBanner(true)}
       />
+      {batchDeleteQueuedBanner ? (
+        <div className="px-3 pb-2">
+          <Banner
+            variant="info"
+            role="status"
+            title="Dataset deletion queued"
+            onDismiss={() => setBatchDeleteQueuedBanner(false)}
+          >
+            Selected datasets are being deleted in the background.
+          </Banner>
+        </div>
+      ) : null}
       <DataTable
         tableName="datasets"
         columns={columns}

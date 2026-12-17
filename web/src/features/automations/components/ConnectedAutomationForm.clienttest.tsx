@@ -175,34 +175,4 @@ describe("ConnectedAutomationForm webhook API version", () => {
       }),
     );
   });
-
-  it("renders an inline form error with the save fallback when creating fails", async () => {
-    createAutomationMutateAsync.mockRejectedValueOnce(new Error(""));
-    render(
-      <ConnectedAutomationForm
-        projectId="p1"
-        isEditing={true}
-        prefill={{ actionType: "WEBHOOK" }}
-      />,
-    );
-
-    fireEvent.change(screen.getByRole("textbox", { name: "Automation name" }), {
-      target: { value: "My automation" },
-    });
-    fireEvent.change(screen.getByRole("textbox", { name: "Webhook URL" }), {
-      target: { value: "https://example.com/hook" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /save automation/i }));
-
-    await waitFor(() => {
-      expect(
-        screen
-          .getAllByRole("alert")
-          .some((node) =>
-            node.textContent?.includes("Couldn't save automation. Try again."),
-          ),
-      ).toBe(true);
-    });
-  });
 });

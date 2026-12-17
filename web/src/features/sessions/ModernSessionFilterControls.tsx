@@ -27,6 +27,7 @@ import type { useTableViewManager } from "@/src/components/table/table-view-pres
 import { useViewData } from "@/src/components/table/table-view-presets/hooks/useViewData";
 import { useViewMutations } from "@/src/components/table/table-view-presets/hooks/useViewMutations";
 import { Dialog } from "@/src/components/ui/dialog";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
@@ -78,6 +79,8 @@ export function ModernSessionFilterControls({
   const [saveViewDialogOpen, setSaveViewDialogOpen] = useState(false);
   const [manageViewsOpen, setManageViewsOpen] = useState(false);
   const [filtersToSave, setFiltersToSave] = useState<FilterState>([]);
+  const [saveViewError, setSaveViewError] = useState<string | null>(null);
+  const [updateViewError, setUpdateViewError] = useState<string | null>(null);
   const activeFilterCount = filterState.length;
   const { TableViewPresetsList } = useViewData({
     tableName: TableViewPresetTableName.SessionDetail,
@@ -90,6 +93,13 @@ export function ModernSessionFilterControls({
   const { createMutation, updateConfigMutation } = useViewMutations({
     handleSetViewId: viewControllers.handleSetViewId,
     applyViewState: viewControllers.applyViewState,
+    onError: (error, action) => {
+      if (action === "create") {
+        setSaveViewError(formatActionError(error, "save view"));
+      } else if (action === "update") {
+        setUpdateViewError(formatActionError(error, "update view"));
+      }
+    },
   });
 
   const matchingSystemPreset = SESSION_DETAIL_SYSTEM_PRESETS.find(
@@ -106,6 +116,7 @@ export function ModernSessionFilterControls({
   const activeViewName = matchingSystemPreset?.name ?? matchingSavedView?.name;
 
   const openFilterDialog = () => {
+    setUpdateViewError(null);
     setFilterDialogOpen(true);
     capture("table:filter_builder_open", {
       tableName: "session-detail",
@@ -152,25 +163,34 @@ export function ModernSessionFilterControls({
   };
 
   const saveView = (name: string) => {
+    setSaveViewError(null);
     capture("saved_views:create", {
       tableName: TableViewPresetTableName.SessionDetail,
     });
-    createMutation.mutate({
-      name,
-      tableName: TableViewPresetTableName.SessionDetail,
-      projectId,
-      orderBy: null,
-      filters: filtersToSave,
-      columnOrder: currentViewState.columnOrder,
-      columnVisibility: currentViewState.columnVisibility,
-      searchQuery: "",
-    });
-    setSaveViewDialogOpen(false);
+    createMutation.mutate(
+      {
+        name,
+        tableName: TableViewPresetTableName.SessionDetail,
+        projectId,
+        orderBy: null,
+        filters: filtersToSave,
+        columnOrder: currentViewState.columnOrder,
+        columnVisibility: currentViewState.columnVisibility,
+        searchQuery: "",
+      },
+      {
+        onSuccess: () => {
+          setSaveViewError(null);
+          setSaveViewDialogOpen(false);
+        },
+      },
+    );
   };
 
   const updateCurrentView = (filters: FilterState) => {
     if (!updateView) return;
 
+    setUpdateViewError(null);
     capture("saved_views:update_config", {
       tableName: TableViewPresetTableName.SessionDetail,
       viewId: updateView.id,
@@ -198,6 +218,7 @@ export function ModernSessionFilterControls({
       },
       {
         onSuccess: () => {
+          setUpdateViewError(null);
           onChange(filters);
           setFilterDialogOpen(false);
         },
@@ -206,6 +227,8 @@ export function ModernSessionFilterControls({
   };
 
   const openSaveViewDialog = (filters: FilterState) => {
+    setSaveViewError(null);
+    setUpdateViewError(null);
     setFiltersToSave(filters);
     setFilterDialogOpen(false);
     setSaveViewDialogOpen(true);
@@ -291,14 +314,24 @@ export function ModernSessionFilterControls({
         onClearFilters: clearFilters,
       })}
 
-      <Dialog open={filterDialogOpen} onOpenChange={setFilterDialogOpen}>
+      <Dialog
+        open={filterDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) setUpdateViewError(null);
+          setFilterDialogOpen(open);
+        }}
+      >
         {filterDialogOpen ? (
           <ModernSessionFilterDialogContent
             key={viewControllers.filterEditorResetKey}
             initialFilters={filterState}
             filterColumns={filterColumns}
             viewActions={filterDialogViewActions}
-            onCancel={() => setFilterDialogOpen(false)}
+            error={updateViewError ?? undefined}
+            onCancel={() => {
+              setUpdateViewError(null);
+              setFilterDialogOpen(false);
+            }}
             onApplyFilters={applyFilters}
           />
         ) : null}
@@ -307,6 +340,7 @@ export function ModernSessionFilterControls({
       <Dialog
         open={saveViewDialogOpen}
         onOpenChange={(open) => {
+          if (!open) setSaveViewError(null);
           setSaveViewDialogOpen(open);
           if (!open) setFilterDialogOpen(true);
         }}
@@ -316,6 +350,7 @@ export function ModernSessionFilterControls({
             allowedOwnerships={["PROJECT"]}
             showOwnership={false}
             isSaving={createMutation.isPending}
+            error={saveViewError ?? undefined}
             onSave={saveView}
           />
         ) : null}
