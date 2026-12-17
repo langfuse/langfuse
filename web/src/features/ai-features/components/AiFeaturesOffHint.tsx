@@ -61,11 +61,12 @@ export function AiFeaturesOffHint({
               role="group"
               aria-label={label}
               className={cn(
-                "ring-offset-background focus-visible:ring-ring cursor-not-allowed items-center gap-1 rounded-md *:pointer-events-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+                "ring-offset-background focus-visible:ring-ring cursor-not-allowed items-center gap-1 rounded-md focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
                 layout === "block" ? "flex" : "inline-flex",
               )}
             >
-              {children}
+              {/* Pointer events land on the trigger, so a disabled control still opens the card. */}
+              <span className="pointer-events-none contents">{children}</span>
             </span>
           )}
         </HoverCard>
