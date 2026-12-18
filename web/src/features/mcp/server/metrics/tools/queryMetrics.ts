@@ -16,9 +16,163 @@ import { McpAdvancedFilterBaseSchema } from "../../../core/filter-schema";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 import { MCP_CLICKHOUSE_SETTINGS } from "../../../core/clickhouse-settings";
 import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEntitlementLimit";
+import { distance } from "fastest-levenshtein";
 import { z } from "zod";
 
 const DEFAULT_ROW_LIMIT = 100;
+const MAX_FIELD_SUGGESTIONS = 3;
+// Words that name a kind of field rather than its subject, so "modelId"
+// matches "providedModelName" on "model".
+const GENERIC_FIELD_NAME_WORDS = new Set(["id", "ids", "name", "names"]);
+
+type MetricsQuery = z.infer<typeof MetricsQueryObjectV2>;
+
+const suggestFieldNames = (field: string, candidates: string[]): string[] => {
+  const lowerField = field.toLowerCase();
+  const caseInsensitiveMatches = candidates.filter(
+    (candidate) => candidate.toLowerCase() === lowerField,
+  );
+  if (caseInsensitiveMatches.length > 0) {
+    return caseInsensitiveMatches;
+  }
+
+  const words = field
+    .split(/(?=[A-Z])|[^a-zA-Z0-9]+/)
+    .map((word) => word.toLowerCase())
+    .filter((word) => word && !GENERIC_FIELD_NAME_WORDS.has(word));
+  const wordMatches =
+    words.length > 0
+      ? candidates.filter((candidate) =>
+          words.every((word) => candidate.toLowerCase().includes(word)),
+        )
+      : [];
+
+  const maxDistance = Math.max(2, Math.floor(field.length / 4));
+  const closeMatches = candidates
+    .map((candidate) => ({
+      candidate,
+      distance: distance(lowerField, candidate.toLowerCase()),
+    }))
+    .filter((match) => match.distance <= maxDistance)
+    .sort((a, b) => a.distance - b.distance)
+    .map((match) => match.candidate);
+
+  return [...new Set([...wordMatches, ...closeMatches])].slice(
+    0,
+    MAX_FIELD_SUGGESTIONS,
+  );
+};
+
+const formatSuggestions = (suggestions: string[]) =>
+  suggestions.length > 0
+    ? ` Did you mean ${suggestions.map((name) => `'${name}'`).join(" or ")}?`
+    : "";
+
+/**
+ * Rejects dimension, measure, and filter column names the view does not
+ * declare, suggesting close names and pointing out a measure used as a
+ * dimension (or the reverse) so the agent can retry without another schema
+ * lookup.
+ */
+const assertKnownMetricFields = (input: MetricsQuery) => {
+  const view = viewDeclarations.v2[input.view];
+  const dimensionNames = Object.keys(view.dimensions);
+  const measureNames = Object.keys(view.measures);
+  const problems: string[] = [];
+
+  for (const { field } of input.dimensions) {
+    if (Object.hasOwn(view.dimensions, field)) continue;
+    const hint = Object.hasOwn(view.measures, field)
+      ? ` '${field}' is a measure: add it to metrics instead, for example {"measure":"${field}","aggregation":"sum"}.`
+      : formatSuggestions(suggestFieldNames(field, dimensionNames));
+    problems.push(
+      `Invalid dimension '${field}' for view '${input.view}'.${hint} Valid dimensions: ${dimensionNames.join(", ")}.`,
+    );
+  }
+
+  for (const { measure } of input.metrics) {
+    if (Object.hasOwn(view.measures, measure)) continue;
+    const hint = Object.hasOwn(view.dimensions, measure)
+      ? ` '${measure}' is a dimension: group by it with dimensions [{"field":"${measure}"}] instead.`
+      : formatSuggestions(suggestFieldNames(measure, measureNames));
+    problems.push(
+      `Invalid metric '${measure}' for view '${input.view}'.${hint} Valid measures: ${measureNames.join(", ")}.`,
+    );
+  }
+
+  for (const { column } of input.filters) {
+    if (
+      Object.hasOwn(view.dimensions, column) ||
+      column === view.timeDimension ||
+      column === "metadata" ||
+      (column.endsWith("Name") && Object.hasOwn(view.dimensions, "name"))
+    ) {
+      continue;
+    }
+    problems.push(
+      `Invalid filter column '${column}' for view '${input.view}'.${formatSuggestions(suggestFieldNames(column, dimensionNames))} Filter on a dimension of the view or on metadata.`,
+    );
+  }
+
+  if (problems.length > 0) {
+    throw new InvalidRequestError(
+      `${problems.join(" ")} Call getMetricsSchema for the fields of each view.`,
+    );
+  }
+};
+
+/**
+ * Grouping by a high cardinality dimension needs an explicit row limit and a
+ * descending order on a measure. Fill in whichever the agent left out (the
+ * default row limit, and a descending order on the first orderable metric)
+ * so the query returns the top rows instead of failing. An order that is only
+ * ascending is left alone because it asks for the bottom rows.
+ */
+const applyDefaultTopN = (
+  input: MetricsQuery,
+): { query: MetricsQuery; notice?: string } => {
+  const validation = validateQuery(input, "v2");
+  if (
+    validation.valid ||
+    validation.highCardinality?.code !== "missing_top_n"
+  ) {
+    return { query: input };
+  }
+
+  const hasDescendingOrder =
+    input.orderBy?.some((orderBy) => orderBy.direction === "desc") ?? false;
+  const orderableMetric = input.metrics.find(
+    (metric) => metric.aggregation !== "histogram",
+  );
+  if (
+    !hasDescendingOrder &&
+    ((input.orderBy?.length ?? 0) > 0 || !orderableMetric)
+  ) {
+    return { query: input };
+  }
+
+  const orderBy =
+    hasDescendingOrder || !orderableMetric
+      ? input.orderBy
+      : [
+          {
+            field: `${orderableMetric.aggregation}_${orderableMetric.measure}`,
+            direction: "desc" as const,
+          },
+        ];
+  const rowLimit = input.config?.row_limit ?? DEFAULT_ROW_LIMIT;
+  const ranking = orderBy
+    ?.map((order) => `${order.field} ${order.direction}`)
+    .join(", ");
+  return {
+    query: {
+      ...input,
+      orderBy,
+      config: { ...input.config, row_limit: rowLimit },
+    },
+    notice: `Grouping by high cardinality dimension(s) '${validation.highCardinality.dimensions.join(", ")}' returns the top ${rowLimit} rows by ${ranking}. Pass orderBy and config.row_limit to choose a different ranking or size.`,
+  };
+};
 
 const normalizeMetricFilters = (
   input: z.infer<typeof MetricsQueryObjectV2>,
@@ -161,6 +315,7 @@ export const [queryMetricsTool, handleQueryMetrics] = defineTool({
         "mcp.metrics_view": input.view,
       },
       fn: async () => {
+        assertKnownMetricFields(input);
         const normalizedInputUnclamped = normalizeMetricOrderByFields(
           normalizeMetricFilters(input),
         );
@@ -168,12 +323,12 @@ export const [queryMetricsTool, handleQueryMetrics] = defineTool({
           plan: context.plan,
           fromTimestamp: normalizedInputUnclamped.fromTimestamp,
         });
-        const normalizedInput = {
+        const { query: normalizedInput, notice } = applyDefaultTopN({
           ...normalizedInputUnclamped,
           fromTimestamp:
             dataAccessWindow.effectiveFromTimestamp?.toISOString() ??
             normalizedInputUnclamped.fromTimestamp,
-        };
+        });
         const validation = validateQuery(normalizedInput, "v2");
 
         if (!validation.valid) {
@@ -198,7 +353,7 @@ export const [queryMetricsTool, handleQueryMetrics] = defineTool({
           { clickhouseSettings: MCP_CLICKHOUSE_SETTINGS },
         );
 
-        return { data: result };
+        return notice ? { data: result, meta: { notice } } : { data: result };
       },
     });
   },

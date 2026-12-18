@@ -160,31 +160,41 @@ export const ObservationMcpFilterBaseSchema = z
     `Advanced observation filter object. Example: ${OBSERVATION_MCP_FILTER_EXAMPLE_JSON}. The explicit form ${OBSERVATION_MCP_FILTER_EXAMPLE_WITH_TYPE_JSON} is also accepted.`,
   );
 
-const normalizeExactObservationIdFilter = (filter: unknown) => {
+/**
+ * Rewrites `=` with a single string on an options column (such as id, name,
+ * type, level, or tags) to `any of [value]`, the only form those columns take.
+ */
+const normalizeExactOptionsFilter = (filter: unknown) => {
   if (!filter || typeof filter !== "object" || Array.isArray(filter)) {
     return filter;
   }
 
   const candidate = filter as Record<string, unknown>;
+  const columnType =
+    typeof candidate.column === "string"
+      ? OBSERVATION_MCP_FILTER_COLUMN_TYPES.get(candidate.column)
+      : undefined;
   if (
-    candidate.column !== "id" ||
+    (columnType !== "stringOptions" && columnType !== "arrayOptions") ||
     candidate.operator !== "=" ||
     typeof candidate.value !== "string" ||
-    (candidate.type !== undefined && candidate.type !== "string")
+    (candidate.type !== undefined &&
+      candidate.type !== "string" &&
+      candidate.type !== columnType)
   ) {
     return filter;
   }
 
   return {
     ...candidate,
-    type: "stringOptions",
+    type: columnType,
     operator: "any of",
     value: [candidate.value],
   };
 };
 
 export const ObservationMcpFilterSchema = z.preprocess(
-  normalizeExactObservationIdFilter,
+  normalizeExactOptionsFilter,
   z
     .object({ column: z.string() })
     .loose()

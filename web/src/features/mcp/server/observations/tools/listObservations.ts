@@ -103,13 +103,47 @@ const ListObservationsInputSchema = ListObservationsBaseSchema.extend({
 
 type ListObservationsInput = z.infer<typeof ListObservationsInputSchema>;
 
+const OBSERVATION_ADVERTISED_RANGE_MS = 14 * 24 * 60 * 60 * 1000;
+const MAX_LISTED_SPLIT_WINDOWS = 6;
+
+/**
+ * Adjacent windows of at most 14 days covering the requested range, newest
+ * first to match the result order. Only the first few are listed so a very
+ * long range does not produce an oversized error.
+ */
+const formatSplitWindows = (from: Date, to: Date) => {
+  const windows: string[] = [];
+  let windowTo = to.getTime();
+  const fromMs = from.getTime();
+  while (windowTo > fromMs) {
+    const windowFrom = Math.max(
+      fromMs,
+      windowTo - OBSERVATION_ADVERTISED_RANGE_MS,
+    );
+    windows.push(
+      `{"fromStartTime":"${new Date(windowFrom).toISOString()}","toStartTime":"${new Date(windowTo).toISOString()}"}`,
+    );
+    windowTo = windowFrom;
+  }
+
+  const listed = windows.slice(0, MAX_LISTED_SPLIT_WINDOWS).join(", ");
+  return windows.length > MAX_LISTED_SPLIT_WINDOWS
+    ? `${listed}, and ${windows.length - MAX_LISTED_SPLIT_WINDOWS} more windows continuing the same way`
+    : listed;
+};
+
 const assertAllowedObservationRange = (input: ListObservationsInput) => {
-  const rangeMs =
-    new Date(input.toStartTime).getTime() -
-    new Date(input.fromStartTime).getTime();
-  if (rangeMs <= 0 || rangeMs > OBSERVATION_MAX_RANGE_MS) {
+  const from = new Date(input.fromStartTime);
+  const to = new Date(input.toStartTime);
+  const rangeMs = to.getTime() - from.getTime();
+  const requirement =
+    "listObservations requires fromStartTime before toStartTime with a maximum range of 14 days (336 elapsed hours).";
+  if (rangeMs <= 0) {
+    throw new InvalidRequestError(requirement);
+  }
+  if (rangeMs > OBSERVATION_MAX_RANGE_MS) {
     throw new InvalidRequestError(
-      "listObservations requires fromStartTime before toStartTime with a maximum range of 14 days (336 elapsed hours). For example, 2026-10-01T00:00:00Z to 2026-10-15T00:00:00Z is valid; 2026-10-15T23:59:59Z exceeds the limit. Split longer ranges into adjacent requests of at most 336 hours each.",
+      `${requirement} This range spans ${Math.ceil(rangeMs / (60 * 60 * 1000))} hours. Split it into adjacent requests, newest first: ${formatSplitWindows(from, to)}. Keep the other arguments unchanged and page each window with its own cursor. To count or aggregate over the whole range in one call, use queryMetrics instead.`,
     );
   }
 };
