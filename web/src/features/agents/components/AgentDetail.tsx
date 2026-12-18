@@ -224,6 +224,13 @@ export function AgentDetail({
           href={agentRowsHref(projectId, { name }, range, filters, search)}
         />
       </div>
+      {rows === "runs" &&
+        (filters.length > 0 || search.searchQuery?.trim()) && (
+          <p className="text-muted-foreground text-xs">
+            For inferred runs, filters and search match the supporting
+            observation. Open the row to see its values.
+          </p>
+        )}
       <div className="grid flex-1 grid-cols-1">
         {!tab && initialRows.isPending ? (
           <SkeletonGroup className="flex flex-col gap-2 pt-1">
