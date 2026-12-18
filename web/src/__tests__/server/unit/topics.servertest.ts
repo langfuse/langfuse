@@ -12,7 +12,15 @@ import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import { TOPICS_BACKFILL_TRACE_LIMIT } from "@/src/features/topics/backfill-limit";
 import type { Role } from "@langfuse/shared";
 import type * as topicsServer from "@langfuse/shared/topics/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import {
   topicEmbeddingConfigSchema,
   DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
@@ -954,6 +962,12 @@ describe("Topics current results", () => {
   });
 
   it("counts over the published map's window and names its topics", async () => {
+    // Keep the cohort within the lookback cap but distinct from the 7-day fallback.
+    vi.setSystemTime(timeRange.to.getTime() + 86_400_000);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
     mocks.listTopicFacets.mockResolvedValue([
       {
         id: facetId,
