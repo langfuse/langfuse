@@ -1354,6 +1354,10 @@ export class IngestionService {
 
     const final_usage_details = this.getUsageUnits(observationRecord);
 
+    this.recordUnnormalizedProviderUsage(
+      final_usage_details.provided_usage_details,
+    );
+
     const final_cost_details = calculateModelUsageCosts({
       model: { model: internalModel, pricingTiers },
       usageDetails: final_usage_details.usage_details ?? {},
@@ -1388,6 +1392,32 @@ export class IngestionService {
       usage_pricing_tier_id: final_cost_details.usage_pricing_tier_id,
       usage_pricing_tier_name: final_cost_details.usage_pricing_tier_name,
     };
+  }
+
+  private recordUnnormalizedProviderUsage(
+    providedUsageDetails: Record<string, number>,
+  ): void {
+    if (
+      "input_tokens" in providedUsageDetails &&
+      "output_tokens" in providedUsageDetails &&
+      "total_tokens" in providedUsageDetails
+    ) {
+      recordIncrement(
+        "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+        1,
+        { format: "openai_responses" },
+      );
+    } else if (
+      "prompt_tokens" in providedUsageDetails &&
+      "completion_tokens" in providedUsageDetails &&
+      "total_tokens" in providedUsageDetails
+    ) {
+      recordIncrement(
+        "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+        1,
+        { format: "openai_completions" },
+      );
+    }
   }
 
   private recordInferredCostOutcome(params: {

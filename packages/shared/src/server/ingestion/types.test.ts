@@ -1,16 +1,7 @@
-import { beforeEach, describe, it, expect, vi } from "vitest";
-
-const recordIncrementMock = vi.hoisted(() => vi.fn());
-vi.mock("../instrumentation", () => ({
-  recordIncrement: (...args: unknown[]) => recordIncrementMock(...args),
-}));
-
+import { describe, it, expect } from "vitest";
 import { UsageDetails } from "./types";
 
 describe("OpenAI usage schemas with nested cache_write_tokens_details", () => {
-  beforeEach(() => {
-    recordIncrementMock.mockClear();
-  });
   it("normalizes Responses usage with nested cache_write_tokens_details and splits by TTL", () => {
     const parsed = UsageDetails.parse({
       input_tokens: 1557,
@@ -137,51 +128,5 @@ describe("OpenAI usage schemas with nested cache_write_tokens_details", () => {
       output_reasoning_tokens: 10,
       total: 1050,
     });
-  });
-
-  it("emits unnormalized_provider_keys only when OpenAI-shaped payloads fall back to RawUsageDetails", () => {
-    // Normal OpenAI Responses payload -> normalized, no metric.
-    UsageDetails.parse({
-      input_tokens: 100,
-      output_tokens: 20,
-      total_tokens: 120,
-    });
-    // Native Anthropic Messages payload (no total_tokens) -> expected RawUsageDetails, no metric.
-    UsageDetails.parse({
-      input_tokens: 100,
-      output_tokens: 20,
-      cache_read_input_tokens: 50,
-    });
-    // Custom usage keys -> no metric.
-    UsageDetails.parse({ input: 100, output: 20, total: 120 });
-    expect(recordIncrementMock).not.toHaveBeenCalled();
-
-    // OpenAI Responses payload rejected by schema -> falls back to RawUsageDetails and emits metric.
-    UsageDetails.parse({
-      input_tokens: 100,
-      output_tokens: 20,
-      total_tokens: 120,
-      input_tokens_details: "unexpected-shape",
-    });
-    expect(recordIncrementMock).toHaveBeenCalledWith(
-      "langfuse.ingestion.usage_details.unnormalized_provider_keys",
-      1,
-      { format: "openai_responses" },
-    );
-
-    recordIncrementMock.mockClear();
-
-    // OpenAI Chat Completions payload rejected by schema -> emits openai_completions metric.
-    UsageDetails.parse({
-      prompt_tokens: 100,
-      completion_tokens: 20,
-      total_tokens: 120,
-      prompt_tokens_details: "unexpected-shape",
-    });
-    expect(recordIncrementMock).toHaveBeenCalledWith(
-      "langfuse.ingestion.usage_details.unnormalized_provider_keys",
-      1,
-      { format: "openai_completions" },
-    );
   });
 });

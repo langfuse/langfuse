@@ -1197,14 +1197,43 @@ describe("IngestionService unit tests", () => {
         "otel/project-id/raw-event.json",
       );
 
-    // 1. Managed model + unnormalized keys -> unpriced
+    // 1. Managed model + unnormalized OpenAI Responses keys -> unpriced + unnormalized_provider_keys
     mocks.findModelOverride = async () => makeModelLookup("managed", 0.00001);
     await runEvent({ input_tokens: 100, output_tokens: 20, total_tokens: 120 });
+    expect(mocks.recordIncrement).toHaveBeenCalledWith(
+      "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+      1,
+      { format: "openai_responses" },
+    );
     expect(mocks.recordIncrement).toHaveBeenCalledWith(
       "langfuse.ingestion.cost_details.inferred",
       1,
       { outcome: "unpriced", model_scope: "managed", write_path: "events" },
     );
+
+    // 1b. Unnormalized OpenAI Chat Completions keys -> openai_completions format
+    mocks.recordIncrement.mockReset();
+    await runEvent({
+      prompt_tokens: 100,
+      completion_tokens: 20,
+      total_tokens: 120,
+    });
+    expect(mocks.recordIncrement).toHaveBeenCalledWith(
+      "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+      1,
+      { format: "openai_completions" },
+    );
+
+    // 1c. Native Anthropic Messages (input_tokens + output_tokens, no total_tokens) -> no unnormalized_provider_keys
+    mocks.recordIncrement.mockReset();
+    await runEvent({ input_tokens: 100, output_tokens: 20 });
+    expect(
+      mocks.recordIncrement.mock.calls.filter(
+        ([name]) =>
+          name ===
+          "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+      ),
+    ).toHaveLength(0);
 
     // 2. Managed free model ($0 price) + normal keys -> priced (NOT unpriced)
     mocks.recordIncrement.mockReset();
