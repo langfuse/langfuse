@@ -26,6 +26,9 @@ export function useEvaluatorTestAvailability(projectId: string) {
   const isTraceTarget = useEvaluatorSetupStore(
     (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
   );
+  const isSessionTarget = useEvaluatorSetupStore(
+    (state) => state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT,
+  );
   const traceSample = useEvaluatorTraceSample(projectId);
   const selectedObservation = useEvaluatorSetupStore(
     (state) => state.selectedObservation,
@@ -53,6 +56,9 @@ export function useEvaluatorTestAvailability(projectId: string) {
       : null,
   );
 
+  if (isSessionTarget) {
+    return "Tests on sessions are coming soon.";
+  }
   if (scoreOutputReason) {
     return scoreOutputReason;
   }

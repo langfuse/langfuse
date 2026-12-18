@@ -12,6 +12,7 @@ export function EvaluatorTestPanelContainer({
   projectId,
   sampleSelector,
   traceSampleSelector,
+  sessionSampleSelector,
   heading,
   testResult,
   testPending,
@@ -20,15 +21,14 @@ export function EvaluatorTestPanelContainer({
   projectId: string;
   sampleSelector: ReactNode;
   traceSampleSelector: ReactNode;
+  sessionSampleSelector: ReactNode;
   heading: ReactNode;
   testResult: unknown;
   testPending: boolean;
   onRunTest: () => void;
 }) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
-  const isTraceTarget = useEvaluatorSetupStore(
-    (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
-  );
+  const targetObject = useEvaluatorSetupStore((state) => state.targetObject);
 
   if (!traceEvalsAvailable) {
     return (
@@ -46,11 +46,17 @@ export function EvaluatorTestPanelContainer({
     );
   }
 
+  const sampleSelectors = {
+    [EvalTargetObject.EVENT]: sampleSelector,
+    [EvalTargetObject.TRACE_TRANSCRIPT]: traceSampleSelector,
+    [EvalTargetObject.SESSION_TRANSCRIPT]: sessionSampleSelector,
+  };
+
   return (
     <EvaluatorTestPanel
       pinTestSection
       heading={heading}
-      sampleSelector={isTraceTarget ? traceSampleSelector : sampleSelector}
+      sampleSelector={sampleSelectors[targetObject]}
       testSection={
         <EvaluatorTestStrip
           projectId={projectId}

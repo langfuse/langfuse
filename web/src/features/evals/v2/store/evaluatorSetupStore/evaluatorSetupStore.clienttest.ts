@@ -148,6 +148,28 @@ describe("createEvaluatorSetupStore", () => {
     });
   });
 
+  it("maps session messages to the transcript like trace messages", () => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      mode: "create",
+    });
+    const { actions } = store.getState();
+
+    actions.setTargetObject(EvalTargetObject.SESSION_TRANSCRIPT);
+    expect(store.getState().promptMessages[0]?.content).toContain(
+      "{{messages}}",
+    );
+    expect(store.getState().variableFields).toEqual({
+      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+    });
+
+    actions.setType("DECISION_MODEL");
+    expect(store.getState().stateKeys).toEqual(["messages"]);
+    expect(store.getState().variableFields).toEqual({
+      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+    });
+  });
+
   it("swaps only untouched decision model state keys when the test target changes", () => {
     const untouched = createEvaluatorSetupStore({
       initialEvaluator: null,

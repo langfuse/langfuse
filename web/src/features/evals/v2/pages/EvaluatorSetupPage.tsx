@@ -32,6 +32,7 @@ import { EvaluatorSetupFooter } from "@/src/features/evals/v2/components/Evaluat
 import { SampleObservationSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleObservationSelectorContainer/SampleObservationSelectorContainer";
 import { EvaluatorTestPanelContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/EvaluatorTestPanelContainer/EvaluatorTestPanelContainer";
 import { TraceSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TraceSampleSelectorContainer/TraceSampleSelectorContainer";
+import { SessionSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SessionSampleSelectorContainer/SessionSampleSelectorContainer";
 import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleScopeSwitcher/SampleScopeSwitcher";
 import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
@@ -1030,8 +1031,17 @@ export function EvaluatorSetupPage(
           onOpenTrace={openSampleTrace}
         />
       }
+      sessionSampleSelector={
+        <SessionSampleSelectorContainer
+          projectId={projectId}
+          timeRange={absoluteTimeRange}
+        />
+      }
       heading={
-        <SampleScopeSwitcher onTargetObjectChange={changeSampleTarget} />
+        <SampleScopeSwitcher
+          projectId={projectId}
+          onTargetObjectChange={changeSampleTarget}
+        />
       }
       testResult={testResult}
       testPending={testEvaluator.isPending}

@@ -198,7 +198,10 @@ import {
 } from "./clickhouse";
 import { EventsObservationRecordReadType } from "./definitions";
 import { eventsMatchingFilterQuery } from "./events-filter";
-import { sessionTranscriptFilterDefinition } from "../../features/evals/traceTranscriptFilters";
+import {
+  MATCHING_SESSIONS_MAX_WINDOW_MS,
+  sessionTranscriptFilterDefinition,
+} from "../../features/evals/traceTranscriptFilters";
 import {
   INTERNAL_INGESTION_SDK_NAMES,
   UNKNOWN_INGESTION_SDK_VALUE,
@@ -5135,8 +5138,6 @@ export const getTracesIdentifierForSessionFromEvents = async (
   }));
 };
 
-const SESSION_IDS_MAX_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-
 /**
  * Sessions with an event in `[from, to)` that meets every condition of a
  * session rule filter on its own, latest such event first. `timestamp` is the
@@ -5157,7 +5158,7 @@ export const getSessionIdsFromEvents = async ({
   limit: number;
 }): Promise<{ sessionId: string; timestamp: Date }[]> => {
   const windowMs = to.getTime() - from.getTime();
-  if (!(windowMs > 0 && windowMs <= SESSION_IDS_MAX_WINDOW_MS)) {
+  if (!(windowMs > 0 && windowMs <= MATCHING_SESSIONS_MAX_WINDOW_MS)) {
     throw new InvalidRequestError(
       "The time window must end after it starts and span at most 30 days.",
     );

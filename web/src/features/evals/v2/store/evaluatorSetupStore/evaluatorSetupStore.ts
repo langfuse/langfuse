@@ -3,6 +3,7 @@ import {
   EvalTemplateTypeEnum,
   experimentTargetEvalVariableColumns,
   isTraceTranscriptEvalType,
+  isTranscriptTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
   type FilterState,
   type ModelConfig,
@@ -19,6 +20,7 @@ import { DEFAULT_OBSERVATION_FILTER_WHEN_REMAPPING } from "@/src/features/evals/
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { TRACE_TRANSCRIPT_DEFAULT_FIELD } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
+import type { SessionSample } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
 import type {
   ActiveVariableMapping,
   VariableFieldState,
@@ -56,7 +58,7 @@ function buildInitialStateKeys(
   targetObject: EvaluatorTargetObject,
 ): string[] {
   if (definition?.type === "DECISION_MODEL") return definition.vars;
-  return targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+  return isTranscriptTargetObject(targetObject)
     ? DEFAULT_TRACE_STATE_KEYS
     : DEFAULT_STATE_KEYS;
 }
@@ -109,10 +111,11 @@ function buildInitialQuestions(
     : [];
 }
 
-/** What the test runs on: one observation or a whole trace transcript. */
+/** What the test runs on: one observation, or all messages of a trace or session. */
 export type EvaluatorTargetObject =
   | typeof EvalTargetObject.EVENT
-  | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+  | typeof EvalTargetObject.TRACE_TRANSCRIPT
+  | typeof EvalTargetObject.SESSION_TRANSCRIPT;
 
 /** A height the user gave the expanded test strip, and the default height it returns to. */
 type TestResultSize = { height: number; defaultHeight: number };
@@ -152,6 +155,8 @@ type EvaluatorSetupStoreActions = {
   setSampleFilter: (sampleFilter: FilterState) => void;
   setTargetObject: (targetObject: EvaluatorTargetObject) => void;
   setTraceSampleFilter: (traceSampleFilter: FilterState) => void;
+  setSessionSampleFilter: (sessionSampleFilter: FilterState) => void;
+  setSelectedSession: (selectedSession: SessionSample | null) => void;
   setPromptPreviewEnabled: (promptPreviewEnabled: boolean) => void;
   setTestPanelOpen: (testPanelOpen: boolean) => void;
   setRawResultOpen: (rawResultOpen: boolean) => void;
@@ -187,6 +192,8 @@ export type EvaluatorSetupStoreState = {
   sampleFilter: FilterState;
   targetObject: EvaluatorTargetObject;
   traceSampleFilter: FilterState;
+  sessionSampleFilter: FilterState;
+  selectedSession: SessionSample | null;
   promptPreviewEnabled: boolean;
   testPanelOpen: boolean;
   rawResultOpen: boolean;
@@ -225,10 +232,9 @@ function starterPromptForTarget(
   return [
     {
       ...message,
-      content:
-        targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-          ? DEFAULT_TRACE_PROMPT
-          : DEFAULT_PROMPT,
+      content: isTranscriptTargetObject(targetObject)
+        ? DEFAULT_TRACE_PROMPT
+        : DEFAULT_PROMPT,
     },
   ];
 }
@@ -264,7 +270,7 @@ function starterStateKeysForTarget(
       referencesStateKey(question, state.stateKeys),
     );
   if (!isUntouchedStarter) return state.stateKeys;
-  return targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+  return isTranscriptTargetObject(targetObject)
     ? DEFAULT_TRACE_STATE_KEYS
     : DEFAULT_STATE_KEYS;
 }
@@ -277,7 +283,7 @@ const targetChange = (
   const promptMessages = starterPromptForTarget(state, targetObject);
   const stateKeys = starterStateKeysForTarget(state, targetObject);
   const initialTraceFields =
-    targetObject === EvalTargetObject.TRACE_TRANSCRIPT &&
+    isTranscriptTargetObject(targetObject) &&
     state.initialDefinition?.type === state.type
       ? buildInitialVariableFields(state.initialDefinition)
       : {};
@@ -287,24 +293,23 @@ const targetChange = (
     activeMapping: null,
     promptMessages,
     stateKeys,
-    variableFields:
-      targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-        ? Object.fromEntries(
-            prepareEvaluatorDraft({
-              ...state,
-              promptMessages,
-              stateKeys,
-            }).mappings.map(({ variable }) => {
-              const initialField = initialTraceFields[variable];
-              return [
-                variable,
-                initialField?.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
-                  ? initialField
-                  : TRACE_TRANSCRIPT_DEFAULT_FIELD,
-              ];
-            }),
-          )
-        : {},
+    variableFields: isTranscriptTargetObject(targetObject)
+      ? Object.fromEntries(
+          prepareEvaluatorDraft({
+            ...state,
+            promptMessages,
+            stateKeys,
+          }).mappings.map(({ variable }) => {
+            const initialField = initialTraceFields[variable];
+            return [
+              variable,
+              initialField?.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
+                ? initialField
+                : TRACE_TRANSCRIPT_DEFAULT_FIELD,
+            ];
+          }),
+        )
+      : {},
   };
 };
 
@@ -417,6 +422,8 @@ export function createEvaluatorSetupStore({
     ],
     targetObject,
     traceSampleFilter: [],
+    sessionSampleFilter: [],
+    selectedSession: null,
     promptPreviewEnabled: false,
     testPanelOpen: true,
     rawResultOpen: false,
@@ -426,16 +433,15 @@ export function createEvaluatorSetupStore({
         set((state) => {
           if (type === state.type) return state;
           const target = (() => {
-            if (state.targetObject !== EvalTargetObject.TRACE_TRANSCRIPT)
-              return {};
-            // Types that cannot run on a trace transcript test on observations.
+            if (!isTranscriptTargetObject(state.targetObject)) return {};
+            // Types that cannot run on a transcript test on observations.
             if (!isTraceTranscriptEvalType(type)) {
               return targetChange(state, EvalTargetObject.EVENT);
             }
-            // On a trace transcript the mappings follow the type's variables.
+            // On a transcript the mappings follow the type's variables.
             const { promptMessages, stateKeys, variableFields } = targetChange(
               { ...state, type },
-              EvalTargetObject.TRACE_TRANSCRIPT,
+              state.targetObject,
             );
             return { promptMessages, stateKeys, variableFields };
           })();
@@ -700,6 +706,9 @@ export function createEvaluatorSetupStore({
               },
         ),
       setTraceSampleFilter: (traceSampleFilter) => set({ traceSampleFilter }),
+      setSessionSampleFilter: (sessionSampleFilter) =>
+        set({ sessionSampleFilter }),
+      setSelectedSession: (selectedSession) => set({ selectedSession }),
       setPromptPreviewEnabled: (promptPreviewEnabled) =>
         set({ promptPreviewEnabled }),
       setTestPanelOpen: (testPanelOpen) => set({ testPanelOpen }),
