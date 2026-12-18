@@ -33,6 +33,20 @@ service:
       request: GetMediaUploadUrlRequest
       response: GetMediaUploadUrlResponse
 
+    getUploadUrlsBatch:
+      docs: >-
+        Create associations for every media occurrence in one request. When a
+        file needs uploading, only its first occurrence receives a presigned
+        upload URL. Later occurrences of the same SHA-256 hash and files already
+        uploaded with the requested content type receive a null uploadUrl.
+        Items with the same hash must have the same content type and length.
+      method: POST
+      path: /media/batch
+      request: GetMediaUploadUrlsBatchRequest
+      response:
+        status-code: 201
+        type: GetMediaUploadUrlsBatchResponse
+
 types:
   GetMediaResponse:
     properties:
@@ -107,6 +121,21 @@ types:
       mediaId:
         type: string
         docs: The unique langfuse identifier of a media record
+
+  GetMediaUploadUrlsBatchRequest:
+    properties:
+      items:
+        type: list<GetMediaUploadUrlRequest>
+        docs: Media upload requests (1 to 100 items per batch).
+        validation:
+          minItems: 1
+          maxItems: 100
+
+  GetMediaUploadUrlsBatchResponse:
+    properties:
+      results:
+        type: list<GetMediaUploadUrlResponse>
+        docs: One result per item, in the same order as the request.
 
   MediaContentType:
     enum:
