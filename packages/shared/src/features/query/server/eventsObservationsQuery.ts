@@ -16,6 +16,7 @@
  *   aggregates those rows. The score count needs it: the scores join
  *   repeats an observation once per score.
  */
+import { type InclusiveTimeWindow } from "../../../query-ast/timeWindow";
 import { expressionBuilder, type AliasableExpression } from "kysely";
 import { eventsObservationsView } from "../dataModel";
 import type { PredicateCondition } from "../../../query-ast/predicate";
@@ -25,6 +26,8 @@ import {
   arrayJoinElements,
   dedup,
   withoutDedup,
+  column,
+  within,
 } from "../../../server/query-ast/extensions";
 import {
   type Condition,
@@ -51,7 +54,6 @@ import {
   type AppliedDimensionType,
   type AppliedMetricType,
   type FilterColumn,
-  type TimeWindow,
   atLevel,
   pairExpandDimension,
   dimensionAlias,
@@ -146,14 +148,14 @@ function lowerObservationsFilter(
  * them.
  */
 function astObservationsSource({
-  window: { from, to },
+  window,
   filters,
   extraEventsConditions,
   joinsScores,
   skipScoresFinal,
   pairDimension,
 }: {
-  window: TimeWindow;
+  window: InclusiveTimeWindow;
   filters: ObservationsFilter[];
   extraEventsConditions: readonly Condition[];
   joinsScores: boolean;
@@ -176,9 +178,9 @@ function astObservationsSource({
       events = events.where(conjunct);
     }
   }
-  events = events
-    .where("e.start_time", ">=", from)
-    .where("e.start_time", "<=", to);
+  events = events.$call(
+    within(column("e.start_time"), window, { bind: "utc" }),
+  );
 
   // … inner join scores [final] on <join> … and scores.timestamp between <from> and <to>
   // The builder stays typed over `e` alone; the one measure that reads
@@ -193,8 +195,7 @@ function astObservationsSource({
           }),
         ),
       )
-      .where("scores.timestamp", ">=", from)
-      .where("scores.timestamp", "<=", to);
+      .$call(within(column("scores.timestamp"), window, { bind: "utc" }));
     return withScores.$call(
       skipScoresFinal
         ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)

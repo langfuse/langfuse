@@ -589,8 +589,8 @@ describeGolden("golden: events metadata map and session resolution", () => {
     for await (const _ of getEventsForAnalyticsIntegrations(
       FIXED_PROJECT_ID,
       "golden-project-name",
-      FIXED_FROM_TIMESTAMP,
       FIXED_START_TIME,
+      FIXED_TO_TIMESTAMP,
     )) {
       // The harness streams no rows.
     }
@@ -1210,7 +1210,7 @@ describeGolden("golden: events export streams family", () => {
     await drain(
       getEventsForBlobStorageExport(
         FIXED_PROJECT_ID,
-        FIXED_FROM_TIMESTAMP,
+        FIXED_START_TIME,
         FIXED_TO_TIMESTAMP,
       ),
     );
@@ -1223,7 +1223,7 @@ describeGolden("golden: events export streams family", () => {
       await drain(
         getEventsForBlobStorageExport(
           FIXED_PROJECT_ID,
-          FIXED_FROM_TIMESTAMP,
+          FIXED_START_TIME,
           FIXED_TO_TIMESTAMP,
           [group],
         ),
@@ -1236,7 +1236,7 @@ describeGolden("golden: events export streams family", () => {
     await drain(
       getEventsForBlobStorageExport(
         FIXED_PROJECT_ID,
-        FIXED_FROM_TIMESTAMP,
+        FIXED_START_TIME,
         FIXED_TO_TIMESTAMP,
         [],
       ),
@@ -1248,7 +1248,7 @@ describeGolden("golden: events export streams family", () => {
     await drain(
       getEventsForBlobStorageExport(
         FIXED_PROJECT_ID,
-        FIXED_FROM_TIMESTAMP,
+        FIXED_START_TIME,
         FIXED_TO_TIMESTAMP,
         [...OBSERVATION_FIELD_GROUPS_FULL].reverse(),
       ),
@@ -1267,7 +1267,7 @@ describeGolden("golden: events export streams family", () => {
       await drain(
         getEventsForBlobStorageExportRaw(
           FIXED_PROJECT_ID,
-          FIXED_FROM_TIMESTAMP,
+          FIXED_START_TIME,
           FIXED_TO_TIMESTAMP,
           fieldGroups ? [...fieldGroups] : undefined,
           convertLatencyToSeconds,
@@ -1282,7 +1282,7 @@ describeGolden("golden: events export streams family", () => {
     async (convertLatencyToSeconds) => {
       await getEventsForBlobStorageExportParquet(
         FIXED_PROJECT_ID,
-        FIXED_FROM_TIMESTAMP,
+        FIXED_START_TIME,
         FIXED_TO_TIMESTAMP,
         undefined,
         convertLatencyToSeconds,

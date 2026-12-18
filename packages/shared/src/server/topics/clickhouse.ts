@@ -29,7 +29,10 @@ import {
   topicSourceSchema,
   topicTimeRangeSchema,
 } from "../../topics";
-import { parseTimeWindow } from "../../query-ast/timeWindow";
+import {
+  NO_PRACTICAL_TIME_WINDOW_CAP_MS,
+  parseTimeWindow,
+} from "../../query-ast/timeWindow";
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 import { traceException } from "../instrumentation";
@@ -177,7 +180,10 @@ const numberMap = (values: Record<string, number | string>) =>
 
 /** The latest row of each topic version in `ids` created in the window; callers add the select. */
 function latestTopicVersions(ids: string[], timeRange: TopicTimeRange) {
-  const { from, to } = topicTimeRangeSchema.parse(timeRange);
+  // A union of run definition ranges, so no topic range cap applies.
+  const window = parseTimeWindow(timeRange, {
+    maxSpanMs: NO_PRACTICAL_TIME_WINDOW_CAP_MS,
+  });
   return getClickhouseKysely()
     .selectFrom("topics as t")
     .$call(
@@ -187,8 +193,7 @@ function latestTopicVersions(ids: string[], timeRange: TopicTimeRange) {
       ),
     )
     .where("t.id", "in", ids)
-    .where("t.created_at", ">=", from)
-    .where("t.created_at", "<", to)
+    .$call(within(column("t.created_at"), window))
     .orderBy("t.created_at", "desc")
     .$call(
       limitBy({

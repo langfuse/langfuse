@@ -13,6 +13,7 @@
  * - Single level: only a query with no measure that groups by trace id at
  *   most, which needs no per-trace fold.
  */
+import { type InclusiveTimeWindow } from "../../../query-ast/timeWindow";
 import {
   expressionBuilder,
   type AliasableExpression,
@@ -30,6 +31,8 @@ import {
   toNullable,
   dedup,
   withoutDedup,
+  column,
+  within,
 } from "../../../server/query-ast/extensions";
 import { SKIP_SCORES_DEDUP_REASON } from "../../../server/clickhouse/queryOptions";
 import { lowerEventsFieldCondition } from "../../../server/repositories/events-predicate";
@@ -51,7 +54,6 @@ import {
   type AppliedDimensionType,
   type AppliedMetricType,
   type TimeBucketOf,
-  type TimeWindow,
   type FilterColumn,
   HOUR_MS,
   atLevel,
@@ -95,7 +97,7 @@ export const eventsTracesAstView = defineAstView<TracesDb, "e", TracesFilter>({
   lowerFilter: lowerTracesFilter,
   plan: (input) => ({ level: levelIfAllowed(input) }),
   source: ({ window, filters, relations, ctx }) => {
-    const windowHours = window.durationMs / HOUR_MS;
+    const windowHours = (window.to.getTime() - window.from.getTime()) / HOUR_MS;
     return astTracesSource({
       window,
       filters,
@@ -154,7 +156,7 @@ function astTracesSource({
   skipScoresFinal,
   restrictToRootEvents,
 }: {
-  window: TimeWindow;
+  window: InclusiveTimeWindow;
   filters: TracesFilter[];
   joinsScores: boolean;
   skipScoresFinal: boolean;
@@ -164,9 +166,9 @@ function astTracesSource({
   for (const { conjuncts } of filters.filter((f) => !f.pruning)) {
     for (const conjunct of conjuncts) events = events.where(conjunct);
   }
-  events = events
-    .where("e.start_time", ">=", window.from)
-    .where("e.start_time", "<=", window.to);
+  events = events.$call(
+    within(column("e.start_time"), window, { bind: "utc" }),
+  );
 
   let joined = events.$if(joinsScores, (qb) => {
     const withScores = qb
@@ -175,8 +177,7 @@ function astTracesSource({
           eventsTracesScoresJoin(eb, { liveScoresOnly: skipScoresFinal }),
         ),
       )
-      .where("scores.timestamp", ">=", window.from)
-      .where("scores.timestamp", "<=", window.to);
+      .$call(within(column("scores.timestamp"), window, { bind: "utc" }));
     return withScores.$call(
       skipScoresFinal
         ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
@@ -201,7 +202,7 @@ function astTracesSource({
  */
 function rootEventCondition(
   eb: EventsExpressionBuilder,
-  window: TimeWindow,
+  window: InclusiveTimeWindow,
 ): Expression<SqlBool> {
   return eb.or([
     eb("e.trace_id", "in", rootEventTraceIds(window)),
@@ -215,13 +216,12 @@ function rootEventCondition(
  * stays on `events_core` when a metadata filter routes the outer read to
  * `events_full`.
  */
-function rootEventTraceIds(window: TimeWindow) {
+function rootEventTraceIds(window: InclusiveTimeWindow) {
   return getClickhouseKysely()
     .selectFrom("events as e")
     .select("e.trace_id")
     .where((eb) => eventsIsRootObservation(eb))
-    .where("e.start_time", ">=", window.from)
-    .where("e.start_time", "<=", window.to);
+    .$call(within(column("e.start_time"), window, { bind: "utc" }));
 }
 
 /**

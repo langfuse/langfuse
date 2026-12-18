@@ -4,8 +4,10 @@ import type {
   traceTranscriptFilterDefinition,
 } from "../../features/evals/traceTranscriptFilters";
 import { conditionFromFilter } from "../../query-ast/filterStateCodec";
+import { type TimeWindow } from "../../query-ast/timeWindow";
 import type { FilterState } from "../../types";
 import { getClickhouseKysely } from "../query-ast/dialect";
+import { column, within } from "../query-ast/extensions";
 import { excludeInternalEvalEnvironments } from "../topics/clickhouse";
 import {
   lowerEventsFieldCondition,
@@ -51,26 +53,23 @@ const matchesRule = scopedToEvents(
 );
 
 /**
- * Events in `[from, to)` outside internal eval environments that each meet
+ * Events in `window` outside internal eval environments that each meet
  * every filter condition on their own, as rule dispatch matches them, with
  * columns resolved through `filterDefinition`. Callers add their own
  * conditions, grouping and selection.
  */
 export function eventsMatchingFilterQuery({
-  from,
-  to,
+  window,
   filter,
   filterDefinition,
 }: {
-  from: Date;
-  to: Date;
+  window: TimeWindow;
   filter: FilterState;
   filterDefinition: TranscriptFilterDefinition;
 }) {
   return getClickhouseKysely()
     .selectFrom("events as e")
-    .where("e.start_time", ">=", from)
-    .where("e.start_time", "<", to)
+    .$call(within(column("e.start_time"), window))
     .$call(excludeInternalEvalEnvironments((eb) => eb.ref("e.environment")))
     .$if(filter.length > 0, (qb) =>
       qb.where((eb) => matchesRule(eb, filter, filterDefinition)),

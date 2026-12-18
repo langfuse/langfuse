@@ -15,7 +15,23 @@ describe("parseTimeWindow", () => {
     ).toEqual({
       from: new Date("2026-01-01T00:00:00Z"),
       to: new Date("2026-01-08T00:00:00Z"),
+      end: "exclusive",
     });
+  });
+
+  it("accepts from == to only as an inclusive window", () => {
+    const instant = {
+      from: "2026-01-01T00:00:00Z",
+      to: "2026-01-01T00:00:00Z",
+    };
+    expect(parseTimeWindow(instant, { maxSpanMs, end: "inclusive" })).toEqual({
+      from: new Date(instant.from),
+      to: new Date(instant.to),
+      end: "inclusive",
+    });
+    expect(() => parseTimeWindow(instant, { maxSpanMs })).toThrow(
+      "Choose an end time after the start time.",
+    );
   });
 
   it.each([

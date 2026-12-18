@@ -7,6 +7,10 @@
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import type { StartTimeBounds } from "../../../server/repositories/events-row-selection";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import {
+  NO_PRACTICAL_TIME_WINDOW_CAP_MS,
+  parseTimeWindow,
+} from "../../../query-ast/timeWindow";
 import type { AgentScope } from "../agentScope";
 import type { PredicateOr } from "../../../query-ast/predicate";
 import {
@@ -17,7 +21,8 @@ import {
   groupArrayIf,
   ifElse,
   tuple,
-  utcDateTime,
+  column,
+  within,
   arrayFilter,
   arrayLength,
   arrayMap,
@@ -157,12 +162,16 @@ function selectedKeys(name: string, { from, to }: StartTimeBounds) {
       "Agent selections require a bounded time range.",
     );
   }
+  // Filter bounds `>= t and <= t` select the one instant `t`.
+  const window = parseTimeWindow(
+    { from: new Date(from), to: new Date(to) },
+    { maxSpanMs: NO_PRACTICAL_TIME_WINDOW_CAP_MS, end: "inclusive" },
+  );
   const eb = eventsExpressionBuilder();
   const named = lowerEventsPredicate(eb, agentScopePredicate(name));
   const source = getClickhouseKysely()
     .selectFrom("events as e")
-    .where("e.start_time", ">=", utcDateTime(new Date(from)))
-    .where("e.start_time", "<=", utcDateTime(new Date(to)))
+    .$call(within(column("e.start_time"), window, { bind: "utc" }))
     .where("e.trace_id", "!=", literal(""));
   // A trace can still have multiple versions of an observation until
   // background merges finish. Carry the winning version into the outer read.

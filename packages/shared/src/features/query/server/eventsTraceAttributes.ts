@@ -1,6 +1,6 @@
-import type { Expression } from "kysely";
-
+import { type InclusiveTimeWindow } from "../../../query-ast/timeWindow";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
+import { column, within } from "../../../server/query-ast/extensions";
 import { traceAggregationSelects } from "../../../server/repositories/events-selects";
 
 /** The trace attributes the score views read, in the order they are selected. */
@@ -31,7 +31,7 @@ export type TraceAttributeColumn = (typeof TRACE_ATTRIBUTE_COLUMNS)[number];
  * where e.start_time >= <from> and e.start_time <= <to> group by e.trace_id, e.project_id
  */
 export function eventsTraceAttributes(
-  window: { from: Expression<Date>; to: Expression<Date> },
+  window: InclusiveTimeWindow,
   columns: readonly TraceAttributeColumn[],
 ) {
   return getClickhouseKysely()
@@ -39,7 +39,6 @@ export function eventsTraceAttributes(
     .select((eb) =>
       traceAggregationSelects(["id", "project_id", ...columns])(eb),
     )
-    .where("e.start_time", ">=", window.from)
-    .where("e.start_time", "<=", window.to)
+    .$call(within(column("e.start_time"), window, { bind: "utc" }))
     .groupBy(["e.trace_id", "e.project_id"]);
 }

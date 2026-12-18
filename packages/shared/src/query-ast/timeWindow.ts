@@ -1,15 +1,26 @@
 /**
- * A time range a read may scan: `from` before `to`, and at most a
- * caller-chosen span long. The brand makes the schema the only producer, so a
- * query helper that takes a `TimeWindow` (`within` in the server query AST)
- * can't be handed raw dates, an inverted range, or one longer than its cap.
- * A deliberate `as TimeWindow` still forges one.
+ * A time range a read may scan, at most a caller-chosen span long. It
+ * carries how it ends:
+ *
+ * - {@link TimeWindow}: `from < to`, read `< to`.
+ * - {@link InclusiveTimeWindow}: `from <= to`, read `<= to`.
+ *
+ * The brands make the schema the only producer, so `within` in the server
+ * query AST can't be handed raw dates, an inverted or over-long range, or an
+ * empty range read with an exclusive end. A deliberate `as TimeWindow` still
+ * forges one.
  */
 import { z } from "zod";
 
 import { InvalidRequestError } from "../errors/InvalidRequestError";
 
 const DAY_MS = 86_400_000;
+
+/**
+ * A span cap for a read whose range has no product limit: years 0000-9999,
+ * the range every window's dates already fall in.
+ */
+export const NO_PRACTICAL_TIME_WINDOW_CAP_MS = 10_000 * 366 * DAY_MS;
 
 /**
  * Dates outside years 0000-9999 print with a signed six-digit year
@@ -24,27 +35,75 @@ const dateWithFourDigitYear = z.coerce
     message: "Choose a date between the years 0000 and 9999.",
   });
 
-/**
- * Validates `{ from, to }` (dates or date strings) as a {@link TimeWindow} at
- * most `maxSpanMs` long. Put it in a router input, so an invalid range is a
- * 400 before any query runs; elsewhere use {@link parseTimeWindow}.
- */
-export function timeWindowSchema({ maxSpanMs }: { maxSpanMs: number }) {
-  return z
+/** `{ from, to }` in order (`ordered`), at most `maxSpanMs` apart. */
+const checkedRange = (
+  maxSpanMs: number,
+  ordered: (from: Date, to: Date) => boolean,
+  orderMessage: string,
+) =>
+  z
     .object({ from: dateWithFourDigitYear, to: dateWithFourDigitYear })
-    .refine(({ from, to }) => from < to, {
-      message: "Choose an end time after the start time.",
+    .refine(({ from, to }) => ordered(from, to), {
+      message: orderMessage,
       path: ["to"],
     })
     .refine(({ from, to }) => to.getTime() - from.getTime() <= maxSpanMs, {
       message: `Select a time range of at most ${formatSpan(maxSpanMs)}.`,
       path: ["to"],
-    })
+    });
+
+const exclusiveWindowSchema = (maxSpanMs: number) =>
+  checkedRange(
+    maxSpanMs,
+    (from, to) => from < to,
+    "Choose an end time after the start time.",
+  )
+    .transform(({ from, to }) => ({ from, to, end: "exclusive" as const }))
     .brand<"TimeWindow">();
-}
+
+const inclusiveWindowSchema = (maxSpanMs: number) =>
+  checkedRange(
+    maxSpanMs,
+    (from, to) => from <= to,
+    "Choose an end time at or after the start time.",
+  )
+    .transform(({ from, to }) => ({ from, to, end: "inclusive" as const }))
+    .brand<"InclusiveTimeWindow">();
 
 /** A checked `{ from, to }`: `from < to`, span capped. `within` reads `from <= t < to`. */
-export type TimeWindow = z.output<ReturnType<typeof timeWindowSchema>>;
+export type TimeWindow = z.output<ReturnType<typeof exclusiveWindowSchema>>;
+
+/**
+ * A checked `{ from, to }`: `from <= to`, span capped. `within` reads
+ * `from <= t <= to`, so `from == to` keeps the rows at that instant.
+ */
+export type InclusiveTimeWindow = z.output<
+  ReturnType<typeof inclusiveWindowSchema>
+>;
+
+/** The span cap, and which window to produce (default `"exclusive"`). */
+type WindowOptions = { maxSpanMs: number; end?: "exclusive" | "inclusive" };
+
+/**
+ * Validates `{ from, to }` (dates or date strings) as a window at most
+ * `maxSpanMs` long: a {@link TimeWindow} by default, an
+ * {@link InclusiveTimeWindow} with `end: "inclusive"`. Put it in a router
+ * input, so an invalid range is a 400 before any query runs; elsewhere use
+ * {@link parseTimeWindow}.
+ */
+export function timeWindowSchema(options: {
+  maxSpanMs: number;
+  end?: "exclusive";
+}): ReturnType<typeof exclusiveWindowSchema>;
+export function timeWindowSchema(options: {
+  maxSpanMs: number;
+  end: "inclusive";
+}): ReturnType<typeof inclusiveWindowSchema>;
+export function timeWindowSchema({ maxSpanMs, end }: WindowOptions) {
+  return end === "inclusive"
+    ? inclusiveWindowSchema(maxSpanMs)
+    : exclusiveWindowSchema(maxSpanMs);
+}
 
 /**
  * Parses `input` with {@link timeWindowSchema}. Throws `InvalidRequestError`
@@ -53,9 +112,20 @@ export type TimeWindow = z.output<ReturnType<typeof timeWindowSchema>>;
  */
 export function parseTimeWindow(
   input: unknown,
-  options: { maxSpanMs: number },
-): TimeWindow {
-  const parsed = timeWindowSchema(options).safeParse(input);
+  options: { maxSpanMs: number; end?: "exclusive" },
+): TimeWindow;
+export function parseTimeWindow(
+  input: unknown,
+  options: { maxSpanMs: number; end: "inclusive" },
+): InclusiveTimeWindow;
+export function parseTimeWindow(
+  input: unknown,
+  { maxSpanMs, end }: WindowOptions,
+): TimeWindow | InclusiveTimeWindow {
+  const parsed =
+    end === "inclusive"
+      ? inclusiveWindowSchema(maxSpanMs).safeParse(input)
+      : exclusiveWindowSchema(maxSpanMs).safeParse(input);
   if (!parsed.success) {
     throw new InvalidRequestError(parsed.error.issues[0]?.message);
   }

@@ -31,6 +31,11 @@
  *     ▼
  *   compile ──▶ { query, parameters }
  */
+import {
+  type InclusiveTimeWindow,
+  NO_PRACTICAL_TIME_WINDOW_CAP_MS,
+  parseTimeWindow,
+} from "../../../query-ast/timeWindow";
 import type {
   AliasableExpression,
   SelectQueryBuilder,
@@ -40,7 +45,7 @@ import { conditionFromFilter } from "../../../query-ast/filterStateCodec";
 import type { PredicateCondition } from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
-import { aliasRef, utcDateTime } from "../../../server/query-ast/extensions";
+import { aliasRef } from "../../../server/query-ast/extensions";
 import type { Condition } from "../../../server/repositories/events-predicate";
 import type { QueryType, ViewDeclarationType, ViewVersion } from "../types";
 import type { QueryLevel } from "./registryEntry";
@@ -50,7 +55,6 @@ import {
   type AppliedMetricType,
   type BucketValues,
   type FilterColumn,
-  type TimeWindow,
   applyBucketingDimension,
   assertKnownRelationTables,
   astBucketSelection,
@@ -121,7 +125,10 @@ export type PlanInput<F> = ViewQueryInput<F> & {
 };
 
 /** What `source` reads: {@link PlanInput}, the view's plan and the query's time window. */
-type SourceInput<F, P> = PlanInput<F> & { plan: P; window: TimeWindow };
+type SourceInput<F, P> = PlanInput<F> & {
+  plan: P;
+  window: InclusiveTimeWindow;
+};
 
 /** What every view's `plan` returns: the query's level, besides what the view adds. */
 export type ViewPlan = { level: QueryLevel };
@@ -389,14 +396,11 @@ function buildAstViewQuery<
     metrics,
     bucket,
   );
-  const from = new Date(query.fromTimestamp);
-  const to = new Date(query.toTimestamp);
-  const window: TimeWindow = {
-    from: utcDateTime(from),
-    to: utcDateTime(to),
-    instants: { from, to },
-    durationMs: to.getTime() - from.getTime(),
-  };
+  // The query types already require `from < to`; reads keep `<= to`.
+  const window = parseTimeWindow(
+    { from: query.fromTimestamp, to: query.toTimestamp },
+    { maxSpanMs: NO_PRACTICAL_TIME_WINDOW_CAP_MS, end: "inclusive" },
+  );
   const source = spec.source({
     ...input,
     relations,

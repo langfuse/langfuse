@@ -7,6 +7,7 @@ import {
   type TopicFacetRef,
   type TopicTimeRange,
 } from "../../topics";
+import { parseTimeWindow, type TimeWindow } from "../../query-ast/timeWindow";
 import type { FilterState } from "../../types";
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { queryClickhouseAst } from "../query-ast/exec";
@@ -59,15 +60,17 @@ type PreviewInput = {
   embeddingConfig?: Required<TopicEmbeddingConfig>;
 };
 
-function assertPreviewInput({
-  window,
-  sampling = 1,
-  sampleLimit,
-}: PreviewInput) {
-  const duration = window.to.getTime() - window.from.getTime();
-  if (!(duration > 0 && duration <= TOPICS_PREVIEW_MAX_DAYS * 86_400_000)) {
-    throw new InvalidRequestError("Invalid Topics preview window.");
-  }
+/** {@link PreviewInput} with its window checked. */
+type CheckedPreviewInput = Omit<PreviewInput, "window"> & {
+  window: TimeWindow;
+};
+
+/** `input` with its window parsed; throws `InvalidRequestError` on a bad window or sampling. */
+function checkPreviewInput(input: PreviewInput): CheckedPreviewInput {
+  const { sampling = 1, sampleLimit } = input;
+  const window = parseTimeWindow(input.window, {
+    maxSpanMs: TOPICS_PREVIEW_MAX_DAYS * 86_400_000,
+  });
   if (
     !(sampling > 0 && sampling <= 1) ||
     (sampleLimit !== undefined &&
@@ -77,12 +80,13 @@ function assertPreviewInput({
   ) {
     throw new InvalidRequestError("Invalid Topics preview sampling.");
   }
+  return { ...input, window };
 }
 
-async function estimateCounts(input: PreviewInput) {
+async function estimateCounts(input: CheckedPreviewInput) {
   // uniqCombined uses 64-bit hashes for String IDs and stays bounded in memory.
   const query = eventsMatchingFilterQuery({
-    ...input.window,
+    window: input.window,
     filter: input.filter,
     filterDefinition: traceTranscriptFilterDefinition,
   })
@@ -102,13 +106,13 @@ async function estimateCounts(input: PreviewInput) {
 
 /** Apply `prefilter` first: ClickHouse evaluates AND lazily, so SHA-256 runs only on its survivors. */
 function sampledObservations(
-  input: PreviewInput,
+  input: CheckedPreviewInput,
   prefilter?: Parameters<
     ReturnType<typeof eventsMatchingFilterQuery>["where"]
   >[0],
 ) {
   return eventsMatchingFilterQuery({
-    ...input.window,
+    window: input.window,
     filter: input.filter,
     filterDefinition: traceTranscriptFilterDefinition,
   })
@@ -117,7 +121,7 @@ function sampledObservations(
     .where((eb) => sampled(eb, input.sampling ?? 1));
 }
 
-async function examples(input: PreviewInput, sampledCount: number) {
+async function examples(input: CheckedPreviewInput, sampledCount: number) {
   if (!input.sampleLimit || !sampledCount) return [];
   // Only group the stable hash prefix, not the whole cohort. Reduce repeated
   // observations before sorting so a single long trace cannot exhaust the sort.
@@ -155,7 +159,10 @@ async function examples(input: PreviewInput, sampledCount: number) {
   }));
 }
 
-async function summaryCoverage(input: PreviewInput, sampledCount: number) {
+async function summaryCoverage(
+  input: CheckedPreviewInput,
+  sampledCount: number,
+) {
   const { projectId, facets = [], embeddingConfig, window } = input;
   if (facets.length === 0) return [];
   if (!embeddingConfig) {
@@ -198,8 +205,8 @@ async function summaryCoverage(input: PreviewInput, sampledCount: number) {
 }
 
 /** Counts and coverage are estimates; examples and coverage use the live sampling predicate. */
-export async function selectTopicTracePreview(input: PreviewInput) {
-  assertPreviewInput(input);
+export async function selectTopicTracePreview(rawInput: PreviewInput) {
+  const input = checkPreviewInput(rawInput);
   try {
     const counts = await estimateCounts(input);
     const [traces, coverage] = await Promise.all([
