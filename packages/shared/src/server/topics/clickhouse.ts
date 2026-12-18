@@ -858,30 +858,6 @@ type TopicWindowRead = {
   traces?: TopicCohortTraces;
 };
 
-/** How many compatible summaries a window holds, counted as a fit's sample counts them. */
-export async function countTopicWindowSummaries(
-  read: TopicWindowRead,
-): Promise<number> {
-  const { projectId, traces } = read;
-  const [counted] = await queryClickhouse<{ count: string }>({
-    query: clusteringSummariesSql(
-      "count() AS count",
-      "trace_id, processing_state, embedding_model, environment",
-      traces && { traces },
-    ),
-    params: sampledReadParams(
-      projectId,
-      read.facet,
-      read.embeddingConfig,
-      read.timeRange,
-      traces,
-    ),
-    tags: { route: "topics-window-assignment-count", projectId },
-    ...sampledReadOptions,
-  });
-  return Number(counted?.count ?? 0);
-}
-
 /**
  * Decodes the whole rows at the start of `bytes`, a RowBinary stream of
  * streamTopicWindowSummaries, into `rows`. Returns the bytes consumed; the
