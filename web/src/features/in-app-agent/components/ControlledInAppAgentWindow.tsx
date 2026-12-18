@@ -246,11 +246,7 @@ export function ControlledInAppAgentWindow(
       onSubmit={submit}
       messageQueue={{
         messages: queuedMessages,
-        onQueue:
-          pendingToolApprovals.length > 0 ||
-          displayedPendingToolApprovals.length > 0
-            ? null
-            : queueMessage,
+        onQueue: isAwaitingApproval ? null : queueMessage,
         onRemove: removeQueuedMessage,
       }}
       executionUi={windowExecutionUi}
