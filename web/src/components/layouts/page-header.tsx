@@ -10,6 +10,8 @@ import { PageHeaderControlsSlotTarget } from "@/src/components/layouts/page-head
 import { InAppAiAgentButton } from "@/src/components/nav/InAppAiAgentButton";
 import { TopbarBrand } from "@/src/components/nav/TopbarBrand";
 import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
+import { AppSwitcher } from "@/src/features/app-switcher/components/AppSwitcher";
+import { useIsAppSwitcherEnabled } from "@/src/features/app-switcher/useIsAppSwitcherEnabled";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import {
   PageTabs,
@@ -94,6 +96,7 @@ const PageHeader = ({
 }: PageHeaderProps) => {
   const appNavigation = useAppNavigation();
   const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
+  const isAppSwitcherEnabled = useIsAppSwitcherEnabled();
   // The sidebar control + brand mark only make sense where a real sidebar
   // exists to toggle/mirror. On the sidebar-less MinimalLayout (public/shared
   // trace and session views) show the page's own leadingControl instead — no
@@ -131,6 +134,7 @@ const PageHeader = ({
             <div className="flex min-h-[43px] min-w-0 flex-wrap items-center gap-2">
               {SidebarControl ? (
                 <>
+                  {isAppSwitcherEnabled && <AppSwitcher />}
                   <div className="relative z-10 flex items-center">
                     <SidebarControl />
                   </div>

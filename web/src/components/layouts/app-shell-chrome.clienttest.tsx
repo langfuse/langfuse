@@ -55,6 +55,10 @@ vi.mock("@/src/features/in-app-agent/components/InAppAiAgentProvider", () => ({
   useIsInAppAgentLauncherVisible: () => true,
 }));
 
+vi.mock("@/src/features/app-switcher/useIsAppSwitcherEnabled", () => ({
+  useIsAppSwitcherEnabled: () => false,
+}));
+
 vi.mock("@/src/components/nav/TopbarBrand", () => ({
   TopbarBrand: () => null,
 }));
